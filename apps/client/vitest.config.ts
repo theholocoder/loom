@@ -33,6 +33,14 @@ export default defineConfig({
         },
       },
       {
+        test: {
+          name: 'claude-code-contract',
+          include: ['test/claude-code-contract/**/*.test.ts'],
+          environment: 'node',
+          testTimeout: 240000,
+        },
+      },
+      {
         plugins: [react()],
         test: {
           name: 'seam-b',

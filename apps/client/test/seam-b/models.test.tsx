@@ -95,7 +95,7 @@ describe('the model and Effort pickers before a Session exists', () => {
 
     fireEvent.click(model);
     await waitFor(() => expect(listed('Models')).toEqual(['Pulse Freeopencode/pulse-free', 'Claude Sonnet 5.5anthropic/claude-sonnet-5-5']));
-    expect(main.invoked.filter((i) => i.command === 'projects.models')).toEqual([{ command: 'projects.models', params: { id: 1 } }]);
+    expect(main.invoked.filter((i) => i.command === 'projects.models')).toEqual([{ command: 'projects.models', params: { id: 1, agent: 'OpenCode' } }]);
     fireEvent.click(screen.getByRole('option', { name: /claude-sonnet-5-5/ }));
     expect(model.textContent).toBe('Claude Sonnet 5.5');
     // The id stays in its tooltip.

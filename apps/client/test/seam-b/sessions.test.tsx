@@ -104,7 +104,7 @@ describe('starting a Session', () => {
 
     await waitFor(() =>
       expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', base: { name: 'release/1.2', remote: true }, approvalMode: 'supervised', prompt: 'Backport the fix' } },
+        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', base: { name: 'release/1.2', remote: true }, approvalMode: 'supervised', prompt: 'Backport the fix' } },
       ]),
     );
   });
@@ -175,8 +175,8 @@ describe('starting a Session', () => {
 
     await waitFor(() =>
       expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', existing: { worktree: '/home/dev/loom-worktrees/49' }, approvalMode: 'supervised', prompt: 'Carry on' } },
-        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', existing: { branch: { name: 'feature/login', remote: true } }, approvalMode: 'supervised', prompt: 'Carry on' } },
+        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', existing: { worktree: '/home/dev/loom-worktrees/49' }, approvalMode: 'supervised', prompt: 'Carry on' } },
+        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', existing: { branch: { name: 'feature/login', remote: true } }, approvalMode: 'supervised', prompt: 'Carry on' } },
       ]),
     );
   });
@@ -302,7 +302,7 @@ describe('starting a Session', () => {
 
     await waitFor(() => expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy());
     expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-      { command: 'sessions.create', params: { projectId: 1, workingCopy: 'checkout', approvalMode: 'supervised', prompt: 'Say hello' } },
+      { command: 'sessions.create', params: { projectId: 1, workingCopy: 'checkout', agent: 'OpenCode', approvalMode: 'supervised', prompt: 'Say hello' } },
     ]);
     expect(screen.getByRole('heading', { name: 'Say hello' })).toBeTruthy();
   });
@@ -331,7 +331,7 @@ describe('starting a Session', () => {
 
     await waitFor(() => expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy());
     expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-      { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', branch: 'loom/login', approvalMode: 'supervised', prompt: 'Fix the login bug, please' } },
+      { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', branch: 'loom/login', approvalMode: 'supervised', prompt: 'Fix the login bug, please' } },
     ]);
   });
 
@@ -386,7 +386,7 @@ describe('starting a Session', () => {
 
     await waitFor(() =>
       expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', approvalMode: 'supervised', prompt: 'Fix the login bug' } },
+        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', approvalMode: 'supervised', prompt: 'Fix the login bug' } },
       ]),
     );
   });

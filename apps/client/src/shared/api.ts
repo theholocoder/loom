@@ -1830,6 +1830,7 @@ export interface Commands {
       prompt: string;
       attachments?: NewAttachment[];
       approvalMode?: ApprovalMode;
+      agent?: string;
     } & ModelPick;
     result: Session;
   };

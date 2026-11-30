@@ -198,16 +198,21 @@ export function NewSession({
   const branchError = branchProblem && `"${typedBranch}" can't be a branch name: ${branchProblem}`;
   const branchErrorId = useId();
   const suggested = !chosen ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
+  const environments = useTopic('environments');
+  const readyAgents = (environments?.find((e) => e.id === chosen?.checkout.environmentId)?.agents ?? []).filter((a) => a.state === 'ready').map((a) => a.name);
+  const [pickedAgent, setAgent] = useState<string>();
+  const agent = pickedAgent !== undefined && readyAgents.includes(pickedAgent) ? pickedAgent : readyAgents.includes(NEW_SESSIONS_AGENT) || readyAgents.length === 0 ? NEW_SESSIONS_AGENT : readyAgents[0]!;
+  const projectDefault = agent === NEW_SESSIONS_AGENT ? chosen?.defaultModel : undefined;
   // The model and Effort picked; until then, the Project's default, or else the agent's own.
-  const models = useCheckoutModels(chosen?.id);
+  const models = useCheckoutModels(chosen?.id, agent);
   const [pickedModel, setModel] = useState<string>();
   const [pickedEffort, setEffort] = useState<string>();
-  const model = pickedModel ?? chosen?.defaultModel?.model;
+  const model = pickedModel ?? projectDefault?.model;
   // A model picked starts on its own default Effort, not the Project's default model's.
-  const defaultEffort = pickedModel === undefined ? chosen?.defaultModel?.effort : undefined;
+  const defaultEffort = pickedModel === undefined ? projectDefault?.effort : undefined;
   const effort = pickedEffort ?? defaultEffort;
   const efforts = effortsOf(models.listed, model);
-  const { commands, refresh: refreshCommands } = useAgentCommands(chosen?.id);
+  const { commands, refresh: refreshCommands } = useAgentCommands(chosen?.id, undefined, agent);
   // The Approval mode picked; until then, the default from Settings.
   const approvalModeDefault = useTopic('settings')?.approvalModeDefault ?? 'supervised';
   const [pickedMode, setApprovalMode] = useState<ApprovalMode>();
@@ -236,7 +241,7 @@ export function NewSession({
       // The Project's default Effort goes as it is while the models aren't listed to check it against.
       const taken = effortTaken(models.listed, model, effort);
       const pick = { ...(model !== undefined && { model }), ...(taken !== undefined && { effort: taken }) };
-      onStarted(await api.invoke('sessions.create', { projectId: chosen.id, ...params, ...(issue ? { issue } : {}), ...pick, approvalMode, prompt, ...(attachments.length ? { attachments } : {}) }));
+      onStarted(await api.invoke('sessions.create', { projectId: chosen.id, ...params, ...(issue ? { issue } : {}), agent, ...pick, approvalMode, prompt, ...(attachments.length ? { attachments } : {}) }));
       return true;
     } catch (e) {
       setError((e as Error).message);
@@ -273,8 +278,8 @@ export function NewSession({
       </div>
       {chosen && (
         <Composer
-          agent={NEW_SESSIONS_AGENT}
-          placeholder={needsWorktree ? 'Pick the worktree to work in first.' : `Tell ${NEW_SESSIONS_AGENT} what to do…`}
+          agent={agent}
+          placeholder={needsWorktree ? 'Pick the worktree to work in first.' : `Tell ${agent} what to do…`}
           tips={!needsWorktree}
           focusRequest={focusRequest}
           onSend={start}
@@ -334,8 +339,22 @@ export function NewSession({
                   setFocusRequest((n) => n + 1);
                 }}
               />
+              {readyAgents.length > 1 && (
+                <Select
+                  variant="compact"
+                  label="Agent"
+                  icon={<Bot className="sm" />}
+                  value={agent}
+                  options={readyAgents.map((name) => ({ value: name, label: name }))}
+                  onChange={(picked) => {
+                    setAgent(picked);
+                    setModel(undefined);
+                    setEffort(undefined);
+                  }}
+                />
+              )}
               <ModelPickers
-                agent={NEW_SESSIONS_AGENT}
+                agent={agent}
                 models={models.listed}
                 model={model}
                 efforts={efforts}

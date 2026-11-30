@@ -1,6 +1,6 @@
-import { CLAUDE_CODE_NAME, type AgentStatus } from '../../shared/api';
+import { CLAUDE_CODE_NAME, type AgentStatus, type BridgeInfo } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
-import type { AgentAdapter } from './adapter';
+import type { AcpAdapter, AcpProfile, AcpToolCall } from './acp-adapter';
 import type { WrapperInstaller } from './claude-agent-acp';
 import type { Agent, DetectContext } from './registry';
 import { isOlder, parseVersion } from './version';
@@ -10,17 +10,70 @@ const CLAUDE_CODE = { name: CLAUDE_CODE_NAME, minVersion: CLAUDE_CODE_MIN_VERSIO
 
 const COMMAND_TIMEOUT_MS = 10_000;
 
-export const CLAUDE_CODE_NOT_DRIVEN: AgentAdapter = {
-  name: CLAUDE_CODE_NAME,
-  open: () => Promise.reject(new Error("Loom can't run Claude Code Sessions yet.")),
-};
+const CLAUDE_CODE_TOOLS = [
+  'agent',
+  'askuserquestion',
+  'bash',
+  'bashoutput',
+  'edit',
+  'enterplanmode',
+  'exitplanmode',
+  'glob',
+  'grep',
+  'killshell',
+  'ls',
+  'monitor',
+  'multiedit',
+  'notebookedit',
+  'read',
+  'skill',
+  'slashcommand',
+  'task',
+  'taskcreate',
+  'taskget',
+  'tasklist',
+  'taskoutput',
+  'taskstop',
+  'taskupdate',
+  'todowrite',
+  'webfetch',
+  'websearch',
+  'write',
+];
 
-export function claudeCodeAgent(adapter: AgentAdapter, wrapper: WrapperInstaller): Agent {
+type ClaudeCodeToolCall = AcpToolCall & { name?: unknown; _meta?: { claudeCode?: { toolName?: unknown } } };
+
+export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpProfile {
+  return {
+    name: CLAUDE_CODE_NAME,
+    command: 'claude-agent-acp',
+    args: [],
+    launch: (environment) => {
+      const bridge = environment.bridge?.();
+      const claude = environment.agentStatus?.(CLAUDE_CODE_NAME);
+      if (!bridge || claude?.state !== 'ready' || !claude.path) throw new Error(`Claude Code isn't ready in ${environment.label}.`);
+      return { command: wrapperPath(bridge), env: { CLAUDE_CODE_EXECUTABLE: claude.path } };
+    },
+    sessionParams: ({ tempDir, attachmentsDir, toolsOff }) => ({
+      additionalDirectories: [tempDir, ...(attachmentsDir ? [attachmentsDir] : [])],
+      ...(toolsOff ? { _meta: { claudeCode: { options: { tools: [] } } } } : {}),
+    }),
+    ownTools: new Set(CLAUDE_CODE_TOOLS),
+    toolName: (call) => text((call as ClaudeCodeToolCall).name) ?? text((call as ClaudeCodeToolCall)._meta?.claudeCode?.toolName),
+    configOptionIds: { model: 'model', effort: 'effort' },
+  };
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+export function claudeCodeAgent(wrapper: WrapperInstaller, adapter: AcpAdapter): Agent {
   return {
     name: CLAUDE_CODE_NAME,
     adapter,
     detect: (call, context) => detectClaudeCode(call, context, wrapper),
-    probeCheckout: async () => ({ models: [], commands: [] }),
+    probeCheckout: (_call, directory, environment) => adapter.probe(environment, directory),
   };
 }
 

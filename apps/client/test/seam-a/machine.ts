@@ -68,6 +68,20 @@ export interface OpencodeScript {
 export interface ClaudeScript {
   version: string;
   signedIn: boolean;
+  acp?: {
+    models?: Array<{ value: string; name: string; efforts?: string[] }>;
+    commands?: Array<{ name: string; description?: string }>;
+    turns?: AcpTurn[];
+    resumedTurns?: AcpTurn[];
+    refuse?: boolean;
+  };
+}
+
+export interface ClaudeAcpMessage {
+  pid: number;
+  cwd: string;
+  executable: string;
+  message: { id?: number; method?: string; params?: Record<string, unknown> };
 }
 
 /** A session's usage as the `opencode` stand-in keeps it, in OpenCode's `GET /api/session` shape. */
@@ -397,6 +411,10 @@ exec "$@"
 
   claudeInvocations(): string[][] {
     return this.invocations('claude');
+  }
+
+  claudeAcpMessages(): ClaudeAcpMessage[] {
+    return this.scripts.filter((script) => basename(script) === 'claude.json').flatMap((script) => readLines(`${script}.acp.log`).map((line) => JSON.parse(line) as ClaudeAcpMessage));
   }
 
   /**

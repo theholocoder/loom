@@ -413,6 +413,7 @@ export class Sessions {
       if (params.branch !== undefined || params.base !== undefined) throw new Error("A Session on an existing branch or worktree doesn't name or base a new one.");
     }
     if (params.base !== undefined) checkBranch(params.base, 'A base');
+    const agent = this.agentFor(projectId, params.agent);
     const newAttachments = await checkAttachments(params.attachments);
     const text = promptText(issue ? [issuePrompt(issue), params.prompt.trim()].filter(Boolean).join('\n\n') : params.prompt, { attached: newAttachments.length > 0 });
     let path = project.checkout.path;
@@ -450,7 +451,7 @@ export class Sessions {
       title: titleOf(text || newAttachments[0]!.name),
       working_copy_kind: workingCopy,
       working_copy_path: path,
-      agent: this.options.agents.forNewSessions.name,
+      agent,
       agent_session_id: null,
       status: 'working' as const,
       waiting_reason: null,
@@ -512,6 +513,14 @@ export class Sessions {
     void this.lookUpBranch(id);
     void this.run(id, message);
     return this.sessions.get(id)!;
+  }
+
+  private agentFor(projectId: number, name: unknown): string {
+    if (name === undefined) return this.options.agents.forNewSessions.name;
+    if (typeof name !== 'string' || !this.options.agents.find(name)) throw new Error(`Loom can't run ${String(name)}.`);
+    const environment = this.environmentOf({ projectId });
+    if (environment.agentStatus?.(name)?.state !== 'ready') throw new Error(`${name} isn't ready in ${environment.label}.`);
+    return name;
   }
 
   /** Lets go of one claim on an existing worktree a Session was starting in. */
@@ -930,7 +939,7 @@ export class Sessions {
     if (!offered) return;
     const found = offered.find((m) => m.id === model);
     if (!found) throw new Error(`${agent} doesn't offer ${model} in this Project.`);
-    if (effort !== undefined && !(found.efforts ?? []).includes(effort)) throw new Error(`${agent} offers no Effort ${effort} for ${modelNameIn(offered, model) ?? model}.`);
+    if (effort !== undefined && found.efforts !== undefined && !found.efforts.includes(effort)) throw new Error(`${agent} offers no Effort ${effort} for ${modelNameIn(offered, model) ?? model}.`);
   }
 
   /** Puts a message at the end of the Session's queue. */
@@ -2348,10 +2357,10 @@ export class Sessions {
    * Loom's MCP server only answers it. The agent calls it itself, or from a
    * script it ran (OpenCode's Code Mode), which names its calls once it ends.
    */
-  private noticeLinkCall(id: number, { toolCallId, title, status, scriptCalls }: Extract<AgentEvent, { type: 'tool-started' | 'tool-updated' }>): void {
+  private noticeLinkCall(id: number, { toolCallId, name, title, status, scriptCalls }: Extract<AgentEvent, { type: 'tool-started' | 'tool-updated' }>): void {
     if (scriptCalls && (status === 'completed' || status === 'failed')) this.noticeScriptLinks(id, scriptCalls);
     let calls = this.linkCalls.get(id);
-    const tool = title === undefined ? undefined : linkToolOf(title);
+    const tool = [name, title].reduce<LinkTool | undefined>((found, named) => found ?? (named === undefined ? undefined : linkToolOf(named)), undefined);
     if (tool) {
       if (!calls) this.linkCalls.set(id, (calls = new Map()));
       calls.set(toolCallId, tool);
@@ -2811,9 +2820,8 @@ function checkIssue(issue: ForgeLink): void {
   }
 }
 
-/** Rejects a model that isn't named `provider/model`, and an Effort level with no name. */
 function checkPick({ model, effort }: { [K in keyof ModelPick]?: unknown }): void {
-  if (model !== undefined && (typeof model !== 'string' || !model.includes('/'))) throw new Error('A model is named provider/model.');
+  if (model !== undefined && (typeof model !== 'string' || !model)) throw new Error('A model needs a name.');
   if (effort !== undefined && (typeof effort !== 'string' || !effort)) throw new Error('An Effort level needs a name.');
 }
 

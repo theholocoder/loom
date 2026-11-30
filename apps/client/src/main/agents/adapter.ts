@@ -2,7 +2,7 @@
 // every agent through it; how an agent is spoken to (ACP for OpenCode) stays
 // behind it. Adapters report facts as events; the Session service derives
 // Session status from them.
-import type { AgentCommand, AgentConfig, Answer, ApprovalPolicy, ModelPick, FileChange, PlanEntry, QuestionField, SubagentStatus, TokenCounts, ToolStatus } from '../../shared/api';
+import type { AgentCommand, AgentConfig, AgentStatus, Answer, ApprovalPolicy, BridgeInfo, ModelPick, FileChange, PlanEntry, QuestionField, SubagentStatus, TokenCounts, ToolStatus } from '../../shared/api';
 import type { Channel, ChannelParams } from '../environments/channel';
 import type { BridgeCall } from '../environments/exec';
 
@@ -10,6 +10,8 @@ import type { BridgeCall } from '../environments/exec';
 export interface AgentEnvironment {
   label: string;
   openChannel(params: ChannelParams): Promise<Channel>;
+  bridge?(): BridgeInfo | undefined;
+  agentStatus?(agent: string): AgentStatus | undefined;
 }
 
 /** What an agent reports, in Loom's vocabulary. */

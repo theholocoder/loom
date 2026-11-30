@@ -1,10 +1,12 @@
 // An AgentAdapter for any agent that speaks ACP v1 over stdio, one process per
 // Session (ADR 0005). A profile says how to start a given agent; ACP itself
 // stays inside this module, translated into Loom's AgentEvents.
-import { isImage, type AgentConfig, type Answer, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
-import { ResumeRefused, type AgentAdapter, type AgentUsageSource, type AgentEvent, type AgentPrompt, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
+import { DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type Answer, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
+import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
 import { systemClock, type Clock, type TimerHandle } from '../clock';
 import { isNotFound } from '../environments/exec';
+import { tempDirOf } from '../environments/folders';
+import type { CheckoutOffer } from './registry';
 import { AcpConnection, AcpError } from './acp';
 import { agentCommandsOf } from './commands';
 
@@ -14,7 +16,9 @@ export interface AcpProfile {
   command: string;
   args: string[];
   /** Variables the agent's process gets for this Session: its approval rules. */
-  env?: (options: Pick<OpenOptions, 'approvals' | 'workingCopy' | 'tempDir' | 'attachmentsDir' | 'toolsOff'>) => Record<string, string>;
+  env?: (options: SessionSettings) => Record<string, string>;
+  launch?: (environment: AgentEnvironment) => { command: string; env: Record<string, string> };
+  sessionParams?: (options: SessionSettings) => Record<string, unknown>;
   /** The agent's own tools; any other is from the user's MCP servers or plugins. */
   ownTools: ReadonlySet<string>;
   /**
@@ -33,6 +37,8 @@ export interface AcpProfile {
   /** Where the agent keeps its conversations' usage, if Loom can read it (AgentAdapter.usage). */
   usage?: AgentUsageSource;
 }
+
+export type SessionSettings = Pick<OpenOptions, 'approvals' | 'workingCopy' | 'tempDir' | 'attachmentsDir' | 'toolsOff'>;
 
 export interface PermissionOptionIds {
   allowOnce: string;
@@ -86,6 +92,8 @@ export const BACKGROUND_RUN_QUIET_MS = 10_000;
  */
 const EXIT_GRACE_MS = 5_000;
 
+const PROBE_COMMANDS_MS = 5_000;
+
 /** The name Loom's MCP server goes by: agents prefix its tools with it (`loom_link_merge_request`). */
 export const LOOM_MCP_SERVER = 'loom';
 
@@ -110,13 +118,43 @@ export class AcpAdapter implements AgentAdapter {
     return this.profile.usage;
   }
 
+  async probe(environment: AgentEnvironment, directory: string): Promise<CheckoutOffer> {
+    let config: AgentConfig | undefined;
+    let commands: AgentCommand[] | undefined;
+    let announced!: () => void;
+    const listed = new Promise<void>((resolve) => (announced = resolve));
+    const session = await this.open({
+      environment,
+      workingCopy: directory,
+      tempDir: tempDirOf(environment.bridge?.() ?? {}),
+      approvals: DEFAULT_APPROVALS,
+      onEvent: (event) => {
+        if (event.type === 'config') config = event.config;
+        if (event.type !== 'commands') return;
+        commands = event.commands;
+        announced();
+      },
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([listed, new Promise<void>((resolve) => (timer = setTimeout(resolve, PROBE_COMMANDS_MS)))]);
+    } finally {
+      clearTimeout(timer);
+      await session.close();
+    }
+    const models = (config?.models ?? []).map((model) => (model.id === config?.model ? { ...model, efforts: config.efforts, default: true as const } : model));
+    return { models, commands: commands ?? [] };
+  }
+
   async open({ environment, workingCopy, tempDir, attachmentsDir, approvals, toolsOff, loomTools, resume, onEvent }: OpenOptions): Promise<AgentSession> {
     // The user's own setup (the agent's config, MCP servers, plugins, skills,
     // AGENTS.md) loads as it would in their terminal: the agent starts in the
     // working copy with the Environment's own env and only the profile's args,
     // plus the profile's variables for the Session's approval rules.
-    const env = this.profile.env?.({ approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}) });
-    const channel = await environment.openChannel({ command: this.profile.command, args: this.profile.args, cwd: workingCopy, ...(env ? { env } : {}) }).catch((error: unknown) => {
+    const settings: SessionSettings = { approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}) };
+    const launch = this.profile.launch?.(environment);
+    const env = { ...this.profile.env?.(settings), ...launch?.env };
+    const channel = await environment.openChannel({ command: launch?.command ?? this.profile.command, args: this.profile.args, cwd: workingCopy, ...(Object.keys(env).length ? { env } : {}) }).catch((error: unknown) => {
       if (isNotFound(error)) throw new Error(`${this.profile.name} isn't installed in ${environment.label}, or isn't on your shell's PATH.`);
       throw error;
     });
@@ -357,12 +395,13 @@ export class AcpAdapter implements AgentAdapter {
       if (subagents?.canStop?.(initialized?.agentCapabilities)) stopSubagent = subagents.stop;
       // Beside the user's own tools, Loom's MCP server, whose one tool the agent calls to link a Merge request.
       const mcpServers = loomTools ? [{ name: LOOM_MCP_SERVER, command: loomTools.command, args: loomTools.args, env: [] }] : [];
+      const extra = profile.sessionParams?.(settings) ?? {};
       let reported: unknown;
       if (resume === undefined) {
-        ({ sessionId, configOptions: reported } = await connection.request<{ sessionId: string; configOptions?: unknown }>('session/new', { cwd: workingCopy, mcpServers }));
+        ({ sessionId, configOptions: reported } = await connection.request<{ sessionId: string; configOptions?: unknown }>('session/new', { cwd: workingCopy, mcpServers, ...extra }));
       } else {
         sessionId = resume;
-        const params = { sessionId, cwd: workingCopy, mcpServers };
+        const params = { sessionId, cwd: workingCopy, mcpServers, ...extra };
         const capabilities = initialized?.agentCapabilities;
         // `session/resume` takes the conversation up as it is; failing that, `session/load` replays it first.
         // Only the agent's own answer turns it down: a process or transport that fails is a failure to start.

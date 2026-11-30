@@ -9,7 +9,7 @@ import type { AgentAdapter } from './agents/adapter';
 import { AcpAdapter } from './agents/acp-adapter';
 import { OPENCODE_ACP, openCodeAgent } from './agents/opencode';
 import { CLAUDE_AGENT_ACP, GITHUB_RELEASES, WrapperInstaller, type ReleaseSource, type WrapperRelease } from './agents/claude-agent-acp';
-import { CLAUDE_CODE_NOT_DRIVEN, claudeCodeAgent } from './agents/claude-code';
+import { claudeCodeAcp, claudeCodeAgent } from './agents/claude-code';
 import { Agents, type Agent } from './agents/registry';
 import type { Clock } from './clock';
 import { distroOf, NATIVE_ENVIRONMENT_ID, wslEnvironmentId } from '../shared/environment-ids';
@@ -152,9 +152,10 @@ function damaged(userDataDir: string, error: DatabaseDamagedError): DatabaseStat
 async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic<DatabaseStatus>, updates: Updates): Promise<Loom> {
   const spawnBridge: SpawnBridge = options.spawnBridge ?? ((command, args, env) => spawn(command, args, { stdio: 'pipe', env: { ...process.env, ...env } }));
 
+  const claudeWrapper = new WrapperInstaller({ ...(options.claudeWrapper ?? { release: CLAUDE_AGENT_ACP, source: GITHUB_RELEASES }), userDataDir: options.userDataDir });
   const agents = new Agents([
     ...(options.openCodeStandIns?.length ? options.openCodeStandIns : [new AcpAdapter(OPENCODE_ACP, options.appVersion, options.clock)]).map(openCodeAgent),
-    claudeCodeAgent(CLAUDE_CODE_NOT_DRIVEN, new WrapperInstaller({ ...(options.claudeWrapper ?? { release: CLAUDE_AGENT_ACP, source: GITHUB_RELEASES }), userDataDir: options.userDataDir })),
+    claudeCodeAgent(claudeWrapper, new AcpAdapter(claudeCodeAcp((bridge) => claudeWrapper.path(bridge)), options.appVersion, options.clock)),
     ...(options.otherAgents ?? []),
   ]);
   const environments = new Topic<EnvironmentStatus[]>([]);
@@ -282,6 +283,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       request: environment.request,
       home: () => environment.status.bridge?.home || undefined,
       openChannel: (params) => environment.openChannel(params),
+      bridge: () => environment.status.bridge,
+      agentStatus: (agent) => environment.status.agents?.find((a) => a.name === agent),
       ready: async () => {
         await environment.ready();
         if (agents.all().some(({ adapter }) => adapter.usage && !usageSync.covers(adapter.name, environment.status.id))) await usageReads.get(environment.status.id);

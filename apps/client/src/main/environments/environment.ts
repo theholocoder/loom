@@ -268,7 +268,12 @@ export class Environment {
     if (kept && !fresh) return kept;
     let asked = this.asking.get(key);
     if (!asked) {
-      const probe = agent.probeCheckout((method, timeoutMs, params) => this.request(method, timeoutMs, params), path);
+      const probe = agent.probeCheckout((method, timeoutMs, params) => this.request(method, timeoutMs, params), path, {
+        label: this.options.label,
+        openChannel: (params) => this.openChannel(params),
+        bridge: () => this.current.bridge,
+        agentStatus: (name) => this.current.agents?.find((a) => a.name === name),
+      });
       this.asking.set(key, probe);
       asked = probe;
       const settled = (keep: boolean) => {
