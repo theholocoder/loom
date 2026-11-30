@@ -638,6 +638,7 @@ export class Sessions {
   async steer({ id, queuedId }: { id: number; queuedId: number }): Promise<void> {
     this.get(id);
     await this.loadTranscript(id);
+    await this.switched(id);
     const message = this.queued(id, queuedId);
     const agent = this.live.get(id);
     const steerable = () => {
@@ -651,29 +652,32 @@ export class Sessions {
     const steer = steerable();
     const current = this.queued(id, queuedId);
     this.dequeue(id, current.id);
-    let steered: Steered;
+    let steered: Steered | Error;
     try {
       steered = await steer({ text: current.text, files });
     } catch (error) {
-      if (this.deleted.has(id)) return;
-      this.putInQueue(id, current);
-      if (this.get(id).status === 'archived') return;
-      throw error;
+      steered = error as Error;
     }
     if (this.deleted.has(id)) return;
-    if (steered === 'taken' && this.get(id).status !== 'archived') {
+    const archived = this.get(id).status === 'archived';
+    if (steered === 'taken' && !archived) {
       this.endStreaming(id);
-      this.addItem(id, { kind: 'user', ...messageOf(current) });
-    } else if (steered === 'not-taken' && this.betweenRunsOrFinished(id)) {
-      this.reply(id, messageOf(current));
-    } else {
-      this.putInQueue(id, current);
+      return this.addItem(id, { kind: 'user', ...messageOf(current) });
     }
+    if (steered === 'not-taken' && this.betweenRunsOrFinished(id)) {
+      try {
+        return this.reply(id, messageOf(current));
+      } catch (error) {
+        steered = error as Error;
+      }
+    }
+    this.putInQueue(id, current);
+    if (steered instanceof Error && !archived) throw steered;
   }
 
   private betweenRunsOrFinished(id: number): boolean {
     const { status, waitingReason } = this.get(id);
-    return (status === 'working' && this.betweenRuns.has(id)) || (status === 'waiting' && waitingReason === 'finished');
+    return (status === 'working' && this.betweenRuns.has(id) && !this.interrupting.has(id)) || (status === 'waiting' && waitingReason === 'finished');
   }
 
   async setModel({ id, model, effort }: { id: number } & ModelPick): Promise<void> {

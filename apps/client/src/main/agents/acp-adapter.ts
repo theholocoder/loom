@@ -65,10 +65,8 @@ export interface AgentLink {
 }
 
 export interface AcpSteering {
-  steer: (agent: AgentLink, sessionId: string, prompt: PromptBlock[]) => Promise<SteerOutcome>;
+  steer: (agent: AgentLink, sessionId: string, prompt: PromptBlock[]) => Promise<Steered>;
 }
-
-export type SteerOutcome = 'injected' | 'idle';
 
 export type PromptBlock = Record<string, unknown>;
 
@@ -153,10 +151,6 @@ export class AcpAdapter implements AgentAdapter {
     const settings: SessionSettings = { approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}) };
     const launch = this.profile.launch?.(environment);
     const env = { ...this.profile.env?.(settings), ...launch?.env };
-    const followUps: Array<{ message: AgentPrompt; settle: (steered: Steered) => void }> = [];
-    const dropFollowUps = () => {
-      for (const { settle } of followUps.splice(0)) settle('not-taken');
-    };
     const channel = await environment.openChannel({ command: launch?.command ?? this.profile.command, args: this.profile.args, cwd: workingCopy, ...(Object.keys(env).length ? { env } : {}) }).catch((error: unknown) => {
       if (isNotFound(error)) throw new Error(`${this.profile.name} isn't installed in ${environment.label}, or isn't on your shell's PATH.`);
       throw error;
@@ -382,7 +376,6 @@ export class AcpAdapter implements AgentAdapter {
       },
       onClose: (reason) => {
         asked.clear();
-        dropFollowUps();
         endBackground({ settle: false });
         if (abandoned) return;
         onEvent({ type: 'closed', error: reason });
@@ -456,10 +449,13 @@ export class AcpAdapter implements AgentAdapter {
     };
     const steering = this.profile.steering;
     const agentLink: AgentLink = { request: (method, params) => connection.request(method, params), notify: (method, params) => connection.notify(method, params) };
-    let cancelled = false;
-    const run = (message: AgentPrompt) => {
+    let stopped = false;
+    const prompt = (message: AgentPrompt) => {
+      endBackground({ settle: false });
+      stopped = false;
       prompting = true;
       running.clear();
+      onEvent({ type: 'run-started' });
       const ended = () => {
         prompting = false;
         running.clear();
@@ -469,26 +465,13 @@ export class AcpAdapter implements AgentAdapter {
           ended();
           const tokens = tokensOf(response?.usage);
           if (tokens) onEvent({ type: 'turn-usage', tokens });
-          const next = response?.stopReason === 'cancelled' ? undefined : followUps.shift();
-          if (next) {
-            next.settle('taken');
-            return run(next.message);
-          }
-          dropFollowUps();
           onEvent({ type: 'run-settled' });
         },
         (error: Error) => {
           ended();
-          dropFollowUps();
           onEvent({ type: 'run-failed', error: error.message });
         },
       );
-    };
-    const prompt = (message: AgentPrompt) => {
-      endBackground({ settle: false });
-      cancelled = false;
-      onEvent({ type: 'run-started' });
-      run(message);
     };
     return {
       id,
@@ -499,8 +482,7 @@ export class AcpAdapter implements AgentAdapter {
       prompt,
       answer: (requestId, response) => asked.get(requestId)?.answer(response),
       cancel: () => {
-        cancelled = true;
-        dropFollowUps();
+        stopped = true;
         for (const request of [...asked.values()]) request.cancel();
         void connection.notify('session/cancel', { sessionId: id }).catch(() => {});
         endBackground();
@@ -508,16 +490,13 @@ export class AcpAdapter implements AgentAdapter {
       ...(steering
         ? {
             steer: async (message: AgentPrompt): Promise<Steered> => {
-              let outcome: SteerOutcome;
+              let steered: Steered;
               try {
-                outcome = await steering.steer(agentLink, id, promptBlocks(message, images));
+                steered = await steering.steer(agentLink, id, promptBlocks(message, images));
               } catch (error) {
                 throw new Error(`${name} could not take the message mid-run: ${(error as Error).message}`);
               }
-              if (cancelled) return 'not-taken';
-              if (outcome === 'injected') return 'taken';
-              if (!prompting) return 'not-taken';
-              return new Promise<Steered>((settle) => followUps.push({ message, settle }));
+              return stopped ? 'not-taken' : steered;
             },
           }
         : {}),

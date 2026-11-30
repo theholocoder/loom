@@ -88,8 +88,8 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
 const CLAUDE_CODE_STEERING: AcpSteering = {
   async steer({ request }, sessionId, prompt) {
     const { outcome } = ((await request('_session/steering', { sessionId, prompt, _meta: { steering: { idleBehavior: 'promptRequired' } } })) ?? {}) as { outcome?: unknown };
-    if (outcome === 'injected') return 'injected';
-    if (outcome === 'promptRequired') return 'idle';
+    if (outcome === 'injected') return 'taken';
+    if (outcome === 'promptRequired') return 'not-taken';
     throw new Error(`it answered ${JSON.stringify(outcome)}`);
   },
 };

@@ -10,5 +10,5 @@ ACP has no way to give a running prompt another message: a second `session/promp
 ## Consequences
 
 - The wrapper is pinned (ADR 0014), so Loom doesn't read its advertisement: a Claude Code Session can always steer, and the contract suite pins the request down against the real wrapper.
-- A message joins the transcript only once Claude Code has taken it. When the wrapper hands it back while Loom still waits on the run's `session/prompt` (the turn ended as Loom steered), the adapter prompts with it as soon as that run settles, and the Session stays Working. When Stop, a failure or the end of the process comes first, or the run had already ended, it is not taken: it goes back to its place in the queue, or, if nothing is running any more, it is sent as the next message.
+- A message joins the transcript only once Claude Code has taken it. One it hands back, or takes into a run Stop then cancels, goes back to its place in the queue: the run's end sends it next, as any Queued message, unless the run was stopped. If nothing is running any more by then, it is sent at once.
 - OpenCode's ACP bridge has no such request: its Sessions keep Send now (ADR 0005).
