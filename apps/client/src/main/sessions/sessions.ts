@@ -4,7 +4,7 @@
 import type { Transaction } from 'kysely';
 import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type HighlightCounts, type Issue, type ModelChoice, type ModelPick, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
-import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall } from '../agents/adapter';
+import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall } from '../agents/adapter';
 import type { Clock, TimerHandle } from '../clock';
 import { exec, type ExecResult } from '../environments/exec';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
@@ -25,11 +25,12 @@ import { checkAttachments, type Attachments } from './attachments';
 import { recordSpan, recordTurn } from '../usage/usage';
 import { Subagents } from './subagents';
 import type { AskingSubagent, NewAttachment, Subagent } from '../../shared/api';
+import type { Agents } from '../agents/registry';
 
 export interface SessionsOptions {
   db: LoomDatabase;
   clock: Clock;
-  adapter: AgentAdapter;
+  agents: Agents;
   project: (id: number) => Project | undefined;
   /** The Environment with this id, if Loom knows it. */
   environment: (id: string) => SessionEnvironment | undefined;
@@ -449,7 +450,7 @@ export class Sessions {
       title: titleOf(text || newAttachments[0]!.name),
       working_copy_kind: workingCopy,
       working_copy_path: path,
-      agent: this.options.adapter.name,
+      agent: this.options.agents.forNewSessions.name,
       agent_session_id: null,
       status: 'working' as const,
       waiting_reason: null,
@@ -710,7 +711,7 @@ export class Sessions {
     this.get(id);
     const agent = this.live.get(id);
     if (!agent || this.subagents.find(id, subagentId)?.status !== 'running') throw new Error('That Subagent is not running.');
-    if (!agent.stopSubagent) throw new Error(`${this.options.adapter.name} can't stop one Subagent on its own.`);
+    if (!agent.stopSubagent) throw new Error(`${this.get(id).agent} can't stop one Subagent on its own.`);
     await agent.stopSubagent(subagentId);
   }
 
@@ -833,7 +834,8 @@ export class Sessions {
     const agent = this.live.get(id);
     /** The agent's steer, throwing unless it can take the message now. */
     const steerable = () => {
-      if (!this.options.adapter.canSteer || !agent?.steer) throw new Error(`${this.options.adapter.name} can't take a message mid-run: use Send now.`);
+      const session = this.get(id);
+      if (!this.adapterOf(session).canSteer || !agent?.steer) throw new Error(`${session.agent} can't take a message mid-run: use Send now.`);
       if (this.get(id).status !== 'working' || this.interrupting.has(id) || this.live.get(id) !== agent) throw new Error('The agent is not working on this Session: use Send now.');
       return agent.steer.bind(agent);
     };
@@ -909,7 +911,7 @@ export class Sessions {
       }
     } else {
       // An Effort level alone is checked against the model the Session runs on.
-      await this.checkOffered(session.projectId, { model: next.model ?? running.model, effort: next.effort });
+      await this.checkOffered(session.projectId, session.agent, { model: next.model ?? running.model, effort: next.effort });
     }
     if (this.get(id).status === 'archived' && !this.reopenable(id)) return;
     this.update(id, { model: next.model, effort: next.effort });
@@ -922,14 +924,13 @@ export class Sessions {
    * the Project's checkout. What can't be known (the models can't be listed,
    * or the agent's own default model) is left for the agent to turn down.
    */
-  private async checkOffered(projectId: number, { model, effort }: ModelPick): Promise<void> {
+  private async checkOffered(projectId: number, agent: string, { model, effort }: ModelPick): Promise<void> {
     if (model === undefined) return;
     const offered = await this.options.models(projectId).catch(() => undefined);
     if (!offered) return;
     const found = offered.find((m) => m.id === model);
-    const name = this.options.adapter.name;
-    if (!found) throw new Error(`${name} doesn't offer ${model} in this Project.`);
-    if (effort !== undefined && !(found.efforts ?? []).includes(effort)) throw new Error(`${name} offers no Effort ${effort} for ${modelNameIn(offered, model) ?? model}.`);
+    if (!found) throw new Error(`${agent} doesn't offer ${model} in this Project.`);
+    if (effort !== undefined && !(found.efforts ?? []).includes(effort)) throw new Error(`${agent} offers no Effort ${effort} for ${modelNameIn(offered, model) ?? model}.`);
   }
 
   /** Puts a message at the end of the Session's queue. */
@@ -954,7 +955,11 @@ export class Sessions {
 
   /** The Session, with what its agent can do. */
   private withCapabilities(session: Session): Session {
-    return this.options.adapter.canSteer ? { ...session, canSteer: true } : session;
+    return this.options.agents.find(session.agent)?.adapter.canSteer ? { ...session, canSteer: true } : session;
+  }
+
+  private adapterOf(session: Session) {
+    return this.options.agents.get(session.agent).adapter;
   }
 
   /**
@@ -1878,7 +1883,7 @@ export class Sessions {
     try {
       return await this.options.attachments.deliver(id, attachments, { request: environment.request, folder: environment.attachmentsDir(), local: environment.local }, delivering.signal);
     } catch (error) {
-      throw new Error(`Loom could not give ${this.options.adapter.name} the attachments: ${(error as Error).message}`);
+      throw new Error(`Loom could not give ${this.get(id).agent} the attachments: ${(error as Error).message}`);
     } finally {
       if (this.delivering.get(id) === delivering) this.delivering.delete(id);
     }
@@ -1895,7 +1900,7 @@ export class Sessions {
     await this.closing.get(id);
     let opened: AgentSession | undefined;
     const executable = environment.bridgeExecutable();
-    const agent = await this.options.adapter.open({
+    const agent = await this.adapterOf(session).open({
       environment,
       workingCopy: session.workingCopy.path,
       tempDir: environment.tempDir(),
@@ -2023,7 +2028,7 @@ export class Sessions {
         return this.afterTurn(id);
       case 'closed':
         this.live.delete(id);
-        this.fail(id, event.error ?? `${this.options.adapter.name} stopped`);
+        this.fail(id, event.error ?? `${this.get(id).agent} stopped`);
         this.subagentsGone(id);
         // A run it ended is a turn that ended; with none, Session highlights finds nothing new to check.
         return this.turnEnded(id);

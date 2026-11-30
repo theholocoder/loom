@@ -47,6 +47,8 @@ export const OPENCODE_NAME = 'OpenCode';
 /** The oldest OpenCode Loom drives. V1 OpenCode (`opencode-ai` 1.x) is refused. */
 export const OPENCODE_MIN_VERSION = '2.1.4';
 
+export const NEW_SESSIONS_AGENT = OPENCODE_NAME;
+
 /**
  * - `unknown`: not checked yet.
  * - `missing`: not on the Environment's PATH.

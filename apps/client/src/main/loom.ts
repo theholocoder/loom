@@ -7,7 +7,8 @@ import { modelNameIn } from '../shared/api';
 import { slashed } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
 import { AcpAdapter } from './agents/acp-adapter';
-import { OPENCODE_ACP } from './agents/opencode';
+import { OPENCODE_ACP, openCodeAgent } from './agents/opencode';
+import { Agents } from './agents/registry';
 import type { Clock } from './clock';
 import { distroOf, NATIVE_ENVIRONMENT_ID, wslEnvironmentId } from '../shared/environment-ids';
 import { windowsPath } from '../shared/environment-paths';
@@ -48,8 +49,7 @@ export interface LoomOptions {
   chooseFolder?: (defaultPath?: string) => Promise<string | null>;
   /** Opens a URL in the user's browser. */
   openExternal: (url: string) => Promise<void>;
-  /** The agent Sessions run on; OpenCode over ACP unless a test gives another. */
-  adapter?: AgentAdapter;
+  openCodeStandIns?: AgentAdapter[];
   /** Shows a desktop notification; `onClick` asks the window to open its Session. None are shown without it. */
   notify?: (notification: DesktopNotification) => void;
   /** Whether Loom's window has the focus; taken as not without it. */
@@ -147,6 +147,7 @@ function damaged(userDataDir: string, error: DatabaseDamagedError): DatabaseStat
 async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic<DatabaseStatus>, updates: Updates): Promise<Loom> {
   const spawnBridge: SpawnBridge = options.spawnBridge ?? ((command, args, env) => spawn(command, args, { stdio: 'pipe', env: { ...process.env, ...env } }));
 
+  const agents = new Agents((options.openCodeStandIns?.length ? options.openCodeStandIns : [new AcpAdapter(OPENCODE_ACP, options.appVersion, options.clock)]).map(openCodeAgent));
   const environments = new Topic<EnvironmentStatus[]>([]);
   let babysit: Babysit | undefined;
   const environmentsById = new Map<string, Environment>();
@@ -182,6 +183,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     launch: async () => ({ command: options.bridgePath, args: [] }),
     appVersion: options.appVersion,
     clock: options.clock,
+    agent: agents.forNewSessions,
     spawnBridge,
     onChange: watchEnvironment(),
   });
@@ -211,6 +213,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       },
       appVersion: options.appVersion,
       clock: options.clock,
+      agent: agents.forNewSessions,
       spawnBridge,
       onChange: watchEnvironment(),
     });
@@ -272,7 +275,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       openChannel: (params) => environment.openChannel(params),
       ready: async () => {
         await environment.ready();
-        if (adapter.usage && !usageSync.covers(adapter.name, environment.status.id)) await usageReads.get(environment.status.id);
+        if (agents.all().some(({ adapter }) => adapter.usage && !usageSync.covers(adapter.name, environment.status.id))) await usageReads.get(environment.status.id);
       },
       restart: () => environment.restart(),
       tempDir: () => tempDirOf(environment.status.bridge?.os, environment.status.bridge?.home),
@@ -349,13 +352,12 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     environment: environmentForSession,
     linkIssue: (id, issue) => sessionService.linkIssue({ id, issue }),
   });
-  const adapter = options.adapter ?? new AcpAdapter(OPENCODE_ACP, options.appVersion, options.clock);
   const usage = new Topic<UsageStatus>({ counting: false, revision: 0 });
   // Usage read from the agents' own records, where they keep them (ADR 0012).
   const usageSync = await UsageSync.load({
     db,
     clock: options.clock,
-    agents: adapter.usage ? [{ name: adapter.name, usage: adapter.usage }] : [],
+    agents: agents.all().flatMap(({ name, adapter }) => (adapter.usage ? [{ name, usage: adapter.usage }] : [])),
     environment: (id) => {
       const environment = environmentById(id);
       return environment?.status.state === 'connected' ? environment.request : undefined;
@@ -386,7 +388,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const sessionService = await Sessions.load({
     db,
     clock: options.clock,
-    adapter,
+    agents,
     project: (id) => projectService.list().find((p) => p.id === id),
     environment: sessionEnvironmentById,
     worktreeRoot: () => settingsService.value.worktreeRoot,
@@ -418,7 +420,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   highlights = await Highlights.load({
     db,
     clock: options.clock,
-    adapter,
+    agents,
     settings: () => settingsService.value.highlights,
     session: sessionOf,
     sessions: () => sessionService.list(),
@@ -426,19 +428,18 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     transcript: (id) => sessionService.transcriptItems(id),
     projectName,
     onCounts: (id, counts) => sessionService.setHighlightCounts(id, counts),
-    // A check runs on the adapter's agent, whichever its Session's is.
     usage: {
       covers: (session) => {
         const key = usageOf(session);
-        return !!key && usageSync.covers(adapter.name, key.environmentId);
+        return !!key && usageSync.covers(key.agent, key.environmentId);
       },
       register: async (session, conversationId) => {
         const key = usageOf(session);
-        if (key) await usageSync.registerHighlights(adapter.name, key.environmentId, conversationId, session.id);
+        if (key) await usageSync.registerHighlights(key.agent, key.environmentId, conversationId, session.id);
       },
       changed: (session) => {
         const key = usageOf(session);
-        if (key) void usageSync.sync(key.environmentId, adapter.name);
+        if (key) void usageSync.sync(key.environmentId, key.agent);
       },
     },
   });
