@@ -206,8 +206,6 @@ type listResult struct {
 	Names []string `json:"names"`
 }
 
-// listFolder names what a folder holds, in order; none for a folder that
-// isn't there.
 func listFolder(params listParams) (*listResult, *Error) {
 	if params.Path == "" {
 		return nil, &Error{Code: "bad_params", Message: "files.list needs a path"}

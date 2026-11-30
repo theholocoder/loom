@@ -28,7 +28,6 @@ import { uploadFile } from '../environments/upload';
 /** The folder in `userData` attachments are kept in. */
 export const ATTACHMENTS_FOLDER = 'attachments';
 
-/** How long the bridge gets to start a copy, hashing the file already there first. */
 const COPY_TIMEOUT_MS = 5 * 60_000;
 
 /** How long the bridge gets to remove a Session's copies. */

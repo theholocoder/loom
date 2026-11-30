@@ -1009,7 +1009,6 @@ function AgentCell({ agent, inline }: { agent: AgentStatus; inline?: boolean }) 
   );
 }
 
-/** How far installing what drives the agent has got. */
 function installLabel({ install }: AgentStatus): string {
   const label = install?.step === 'copying' ? 'installing its wrapper' : 'downloading its wrapper';
   return install?.progress === undefined ? label : `${label} ${Math.floor(install.progress * 100)}%`;
@@ -1037,7 +1036,6 @@ function AgentIcon({ agent }: { agent: AgentStatus }) {
   }
 }
 
-/** The command that installs Claude Code natively in an Environment of `os`. */
 function claudeCodeInstaller(os?: string): string {
   return os === 'windows' ? 'in PowerShell: irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash';
 }

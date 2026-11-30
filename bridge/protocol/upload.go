@@ -45,11 +45,10 @@ func newUploads() *uploads {
 }
 
 type uploadBeginParams struct {
-	Path   string `json:"path"`
-	Size   int64  `json:"size"`
-	Sha256 string `json:"sha256"`
-	// Executable lands the file runnable by all.
-	Executable bool `json:"executable"`
+	Path       string `json:"path"`
+	Size       int64  `json:"size"`
+	Sha256     string `json:"sha256"`
+	Executable bool   `json:"executable"`
 }
 
 type uploadBeginResult struct {
@@ -214,12 +213,11 @@ func unknownUpload(id string) *Error {
 }
 
 type copyToParams struct {
-	From   string `json:"from"`
-	To     string `json:"to"`
-	Size   int64  `json:"size"`
-	Sha256 string `json:"sha256"`
-	// Executable lands the copy runnable by all.
-	Executable bool `json:"executable"`
+	From       string `json:"from"`
+	To         string `json:"to"`
+	Size       int64  `json:"size"`
+	Sha256     string `json:"sha256"`
+	Executable bool   `json:"executable"`
 }
 
 type copyToResult struct {
@@ -309,8 +307,6 @@ func createBeside(path string) (*os.File, error) {
 	return os.CreateTemp(dir, ".loom-write-*")
 }
 
-// putInPlace closes a file made by createBeside and renames it to path
-// with mode, or removes it on failure.
 func putInPlace(file *os.File, path string, mode os.FileMode) error {
 	err := file.Close()
 	if err == nil {

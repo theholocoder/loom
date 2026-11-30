@@ -1,7 +1,3 @@
-// Detecting the user's installed Claude Code in an Environment, through its
-// bridge: installed (on the PATH) and recent enough (`claude --version`),
-// signed in (`claude auth status --json`), then the ACP wrapper Loom drives
-// it with installed there (ADR 0014).
 import { CLAUDE_CODE_NAME, type AgentStatus } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import type { AgentAdapter } from './adapter';
@@ -9,13 +5,11 @@ import type { WrapperInstaller } from './claude-agent-acp';
 import type { Agent, DetectContext } from './registry';
 import { isOlder, parseVersion } from './version';
 
-/** The oldest Claude Code Loom drives: the one the pinned wrapper was tested against. */
 export const CLAUDE_CODE_MIN_VERSION = '2.1.332';
 const CLAUDE_CODE = { name: CLAUDE_CODE_NAME, minVersion: CLAUDE_CODE_MIN_VERSION };
 
 const COMMAND_TIMEOUT_MS = 10_000;
 
-/** Runs no Session yet: Claude Code is detected and its wrapper installed, but not driven. */
 export const CLAUDE_CODE_NOT_DRIVEN: AgentAdapter = {
   name: CLAUDE_CODE_NAME,
   open: () => Promise.reject(new Error("Loom can't run Claude Code Sessions yet.")),

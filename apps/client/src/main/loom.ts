@@ -53,9 +53,7 @@ export interface LoomOptions {
   /** Opens a URL in the user's browser. */
   openExternal: (url: string) => Promise<void>;
   openCodeStandIns?: AgentAdapter[];
-  /** The Claude Code wrapper Loom installs, and where it comes from: the pinned release, from GitHub, without it. */
   claudeWrapper?: { release: WrapperRelease; source: ReleaseSource };
-  /** Agents registered after OpenCode and Claude Code. */
   otherAgents?: Agent[];
   /** Shows a desktop notification; `onClick` asks the window to open its Session. None are shown without it. */
   notify?: (notification: DesktopNotification) => void;

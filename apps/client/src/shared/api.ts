@@ -44,7 +44,6 @@ export type ShellEnvironmentSource = 'interactive' | 'login' | 'bridge';
 /** OpenCode, as Loom names it. */
 export const OPENCODE_NAME = 'OpenCode';
 
-/** Claude Code, as Loom names it. */
 export const CLAUDE_CODE_NAME = 'Claude Code';
 
 export const NEW_SESSIONS_AGENT = OPENCODE_NAME;
@@ -61,7 +60,6 @@ export const NEW_SESSIONS_AGENT = OPENCODE_NAME;
  */
 export type AgentState = 'unknown' | 'missing' | 'unsupported' | 'signed-out' | 'installing' | 'ready' | 'error';
 
-/** What Loom is doing installing what drives an agent, and how far along it is (0 to 1), when it knows. */
 export interface AgentInstall {
   step: 'downloading' | 'copying';
   progress?: number;
@@ -81,7 +79,6 @@ export interface AgentStatus {
   path?: string;
   /** Why the check failed, when `error`. */
   error?: string;
-  /** How the install goes, when `installing`. */
   install?: AgentInstall;
 }
 

@@ -65,11 +65,8 @@ export interface OpencodeScript {
   };
 }
 
-/** What the scripted `claude` stand-in reports (see stand-ins/claude.mjs). */
 export interface ClaudeScript {
-  /** The version `claude --version` prints, such as `2.1.332`. */
   version: string;
-  /** Whether `claude auth status --json` says it is signed in. */
   signedIn: boolean;
 }
 
@@ -394,12 +391,10 @@ exec "$@"
     this.installStandIn('opencode', opencodeStandIn, script, binDir);
   }
 
-  /** Installs the scripted `claude` stand-in into `binDir`. */
   installClaude(script: ClaudeScript, binDir = this.binDir()): void {
     this.installStandIn('claude', claudeStandIn, script, binDir);
   }
 
-  /** Every `claude` invocation's arguments, in order. */
   claudeInvocations(): string[][] {
     return this.invocations('claude');
   }

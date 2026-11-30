@@ -1,6 +1,3 @@
-// A stand-in for the Claude Code wrapper's releases: the release source main
-// downloads from serves archives built here, laid out as the real ones are (the
-// wrapper and a bundled `claude` beside it), with no network.
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { crc32, deflateRawSync, gzipSync } from 'node:zlib';
@@ -9,17 +6,12 @@ import type { ReleaseSource, WrapperBinary, WrapperPlatform, WrapperRelease } fr
 export interface StandInWrapper {
   release: WrapperRelease;
   source: ReleaseSource;
-  /** The wrapper binary each archive holds, as the release pins it. */
   binary(platform: WrapperPlatform): Buffer;
-  /** The archives downloaded, in order. */
   downloads: string[];
-  /** The archives hold a wrapper other than the one pinned, until set back. */
   tampered: boolean;
-  /** Downloads fail, as with no network, until set back. */
   offline: boolean;
 }
 
-/** The wrapper of `version`, served by a source that counts its downloads. */
 export function standInWrapper(version = '0.113.0'): StandInWrapper {
   const content = (platform: WrapperPlatform, tampered = false) =>
     Buffer.from(`#!/bin/sh\necho claude-agent-acp ${version} ${platform}${tampered ? ' tampered' : ''}\n`);

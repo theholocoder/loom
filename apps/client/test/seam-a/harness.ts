@@ -145,9 +145,7 @@ export async function startMain(
     /** An agent standing in for OpenCode over ACP, for what no ACP agent does yet. */
     adapter?: AgentAdapter;
     adapters?: AgentAdapter[];
-    /** Agents registered after OpenCode and Claude Code. */
     otherAgents?: Agent[];
-    /** The Claude Code wrapper's releases; a stand-in of its own without it. */
     claudeWrapper?: StandInWrapper;
     /** The clock time main starts at. */
     now?: number;

@@ -15,7 +15,6 @@ const checked = (id = 'native') => (envs: EnvironmentStatus[]) => {
   return !!agent && !agent.checking && agent.state !== 'unknown';
 };
 
-/** Loom's data folder in the Environment whose home is `home`. */
 const loomData = (home: string, os: 'linux' | 'windows' = windows ? 'windows' : 'linux') => (os === 'windows' ? join(home, 'AppData/Local/loom') : join(home, '.local/share/loom'));
 const installedWrapper = (home: string, version = '0.113.0', name = binaryName) => join(loomData(home), 'claude-agent-acp', version, name);
 
@@ -209,4 +208,3 @@ describe('the Claude Code wrapper', () => {
     expect(wrapper.downloads).toHaveLength(1);
   });
 });
-

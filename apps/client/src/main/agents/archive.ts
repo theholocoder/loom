@@ -1,5 +1,3 @@
-// Taking one file out of a release archive (a `.tar.gz` or a `.zip`),
-// streamed to disk and hashed on the way, without unpacking the rest.
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -7,16 +5,11 @@ import { Transform, type Readable, type TransformCallback } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createInflateRaw } from 'node:zlib';
 
-/** What a file taken out of an archive turned out to be. */
 export interface Extracted {
   size: number;
   sha256: string;
 }
 
-/**
- * Writes the file named `name` (at any depth) of the archive at `archive` to
- * `to`; rejects when the archive holds none.
- */
 export async function extractFile(archive: string, name: string, to: string): Promise<Extracted> {
   if (archive.endsWith('.zip')) return extractFromZip(archive, name, to);
   if (archive.endsWith('.tar.gz') || archive.endsWith('.tgz')) return extractFromTarGz(archive, name, to);
@@ -27,7 +20,6 @@ function baseName(path: string): string {
   return path.replace(/\/+$/, '').split('/').pop() ?? '';
 }
 
-/** Writes what comes out of `stages` to `to`. */
 async function writeHashed(to: string, ...stages: [Readable, ...Transform[]]): Promise<Extracted> {
   const hash = createHash('sha256');
   let size = 0;
@@ -44,17 +36,13 @@ async function writeHashed(to: string, ...stages: [Readable, ...Transform[]]): P
 
 const BLOCK = 512;
 
-/** The tar stream's entry `name`'s bytes, and nothing else; errors when it has none. */
 class TarEntry extends Transform {
   private buffered: Buffer = Buffer.alloc(0);
-  /** Bytes of the current entry still to come. */
   private left = 0;
-  /** Bytes padding the current entry to a whole block, still to skip. */
   private padding = 0;
   private wanted = false;
   private found = false;
   private done = false;
-  /** A long name given by the entry before (GNU `L` or pax `path`). */
   private longName: string | undefined;
   private longHeader: { type: string; chunks: Buffer[] } | undefined;
 

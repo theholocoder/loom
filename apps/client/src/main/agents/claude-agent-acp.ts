@@ -1,8 +1,3 @@
-// The ACP wrapper Claude Code needs, `claude-agent-acp`, which Loom provides
-// (ADR 0014): each Loom release pins one version and the SHA-256 of its
-// binary for each platform. Main downloads the release archive for an
-// Environment's platform once, keeps only the wrapper, checks it and caches
-// it on this machine, then sends it into each Environment through its bridge.
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, rename, rm } from 'node:fs/promises';
@@ -19,10 +14,8 @@ import { extractFile } from './archive';
 
 export type WrapperPlatform = 'linux-x64' | 'windows-x64';
 
-/** The wrapper's binary for one platform, and the release archive it comes in. */
 export interface WrapperBinary {
   archive: string;
-  /** Its file name, in the archive and once installed. */
   name: string;
   size: number;
   sha256: string;
@@ -33,7 +26,6 @@ export interface WrapperRelease {
   binaries: Record<WrapperPlatform, WrapperBinary>;
 }
 
-/** The release this Loom drives Claude Code with, tested against Claude Code 2.1.332. */
 export const CLAUDE_AGENT_ACP: WrapperRelease = {
   version: '0.113.0',
   binaries: {
@@ -42,13 +34,10 @@ export const CLAUDE_AGENT_ACP: WrapperRelease = {
   },
 };
 
-/** Where release archives come from. */
 export interface ReleaseSource {
-  /** The archive `archive` of the release `version`, and its size when known. */
   open(version: string, archive: string): Promise<{ body: Readable; size?: number }>;
 }
 
-/** The wrapper's GitHub releases. */
 export const GITHUB_RELEASES: ReleaseSource = {
   async open(version, archive) {
     const url = `https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v${version}/${archive}`;
@@ -59,7 +48,6 @@ export const GITHUB_RELEASES: ReleaseSource = {
   },
 };
 
-/** The folder in `userData` the checked binaries are cached in, by version and platform. */
 export const WRAPPER_CACHE_FOLDER = 'claude-agent-acp';
 
 function platformOf({ os, arch }: BridgeInfo): WrapperPlatform | undefined {
@@ -69,11 +57,8 @@ function platformOf({ os, arch }: BridgeInfo): WrapperPlatform | undefined {
   return undefined;
 }
 
-/** Downloads, caches and installs one pinned release of the wrapper. */
 export class WrapperInstaller {
-  /** The downloads going, by platform: Environments of one platform share one. */
   private downloads = new Map<WrapperPlatform, Promise<string>>();
-  /** Who hears each download's progress. */
   private listeners = new Map<WrapperPlatform, Set<(install: AgentInstall) => void>>();
 
   constructor(private readonly options: { release: WrapperRelease; source: ReleaseSource; userDataDir: string }) {}
@@ -82,17 +67,11 @@ export class WrapperInstaller {
     return this.options.release.version;
   }
 
-  /** Where the wrapper goes in the Environment the bridge runs in. */
   path(bridge: BridgeInfo): string {
     const { binary } = this.binaryFor(bridge);
     return `${this.folder(bridge)}/${this.version}/${binary.name}`;
   }
 
-  /**
-   * Installs the wrapper in the Environment, unless it is there already,
-   * downloading it first unless this machine has it; then removes the other
-   * versions there. `onProgress` hears each step. Resolves to its path.
-   */
   async install(call: BridgeCall, { bridge, local }: Pick<DetectContext, 'bridge' | 'local'>, onProgress: (install: AgentInstall) => void): Promise<string> {
     const { platform, binary } = this.binaryFor(bridge);
     const path = this.path(bridge);
@@ -122,7 +101,6 @@ export class WrapperInstaller {
     return { platform, binary: this.options.release.binaries[platform] };
   }
 
-  /** The checked binary for `platform` on this machine, downloaded unless it is there. */
   private cached(platform: WrapperPlatform, binary: WrapperBinary, onProgress: (install: AgentInstall) => void): Promise<string> {
     let download = this.downloads.get(platform);
     const listeners = (this.listeners.get(platform) ?? new Set()).add(onProgress);
@@ -176,7 +154,6 @@ export class WrapperInstaller {
   }
 }
 
-/** The SHA-256 of the file at `path`, or undefined when there is none. */
 async function sha256Of(path: string): Promise<string | undefined> {
   const hash = createHash('sha256');
   try {
@@ -187,6 +164,5 @@ async function sha256Of(path: string): Promise<string | undefined> {
   return hash.digest('hex');
 }
 
-/** How long the bridge gets to list the installed versions, and to remove one. */
 const LIST_TIMEOUT_MS = 30_000;
 const REMOVE_TIMEOUT_MS = 60_000;

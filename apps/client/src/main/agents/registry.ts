@@ -7,13 +7,9 @@ export interface CheckoutOffer {
   commands: AgentCommand[];
 }
 
-/** The Environment an agent is checked in. */
 export interface DetectContext {
-  /** Its bridge, as its handshake reported it. */
   bridge: BridgeInfo;
-  /** Whether it is this machine's own, where its bridge reads this machine's files. */
   local: boolean;
-  /** Shows a state the check goes through before it ends, such as installing. */
   report(status: Omit<AgentStatus, 'checking'>): void;
 }
 
