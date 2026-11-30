@@ -25,7 +25,6 @@ interface Setup {
   resumedTurns?: AcpTurn[];
 }
 
-/** A Claude Code Session started on a clone whose default branch is `main`, run until its agent stops. */
 async function startSession({ turns, settings, resumedTurns }: Setup, options: { workingCopy?: 'checkout' | 'worktree'; approvalMode?: 'full'; policy?: Partial<ApprovalPolicy> } = {}) {
   const machine = tempMachine();
   const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
@@ -42,7 +41,6 @@ async function startSession({ turns, settings, resumedTurns }: Setup, options: {
 
 type Started = Awaited<ReturnType<typeof startSession>>;
 
-/** What Loom answered Claude Code's permission requests with, by option id. */
 const permissionAnswers = ({ machine }: Pick<Started, 'machine'>) =>
   machine
     .claudeAcpMessages()
@@ -50,17 +48,16 @@ const permissionAnswers = ({ machine }: Pick<Started, 'machine'>) =>
     .map(({ message }) => (message.result as { outcome?: { optionId?: string } } | undefined)?.outcome?.optionId);
 
 const sessionNew = ({ machine }: Pick<Started, 'machine'>) => machine.claudeAcpMessages().find((m) => m.message.method === 'session/new')!.message.params!;
-const askRules = (started: Pick<Started, 'machine'>) => ((sessionNew(started)._meta as { claudeCode: { options: { settings: { permissions: { ask: string[] } } } } }).claudeCode.options.settings.permissions.ask);
+const claudeOptions = (started: Pick<Started, 'machine'>) => (sessionNew(started)._meta as { claudeCode: { options: { allowDangerouslySkipPermissions?: boolean; permissionMode?: string; settings: { permissions: { ask: string[] } } } } }).claudeCode.options;
+const askRules = (started: Pick<Started, 'machine'>) => claudeOptions(started).settings.permissions.ask;
 
 describe.skipIf(windows)("a Claude Code Session follows Loom's approval policy", () => {
   it("starts Claude Code in acceptEdits, with Loom's ask rules and bypassPermissions taken away", async () => {
     const started = await startSession({ turns: [{ chunks: ['Done.'] }] });
 
-    const options = (sessionNew(started)._meta as { claudeCode: { options: Record<string, unknown> } }).claudeCode.options;
-    expect(options.allowDangerouslySkipPermissions).toBe(false);
-    expect(options.permissionMode).toBeUndefined();
+    expect(claudeOptions(started).allowDangerouslySkipPermissions).toBe(false);
+    expect(claudeOptions(started).permissionMode).toBeUndefined();
     expect(askRules(started)).toEqual(expect.arrayContaining(['Bash(git push)', 'Bash(git push *)', 'Bash(git * push *)', 'Bash(gh *)', 'Bash(glab *)', 'Bash(sudo *)', 'Bash(npm * -g *)']));
-    // MCP tools are allowed by default: no rule for them.
     expect(askRules(started).filter((rule) => rule.startsWith('mcp__'))).toEqual([]);
     const modes = started.machine.claudeAcpMessages().filter((m) => m.message.method === 'session/set_config_option' && m.message.params?.configId === 'mode');
     expect(modes.map((m) => m.message.params!.value)).toEqual(['acceptEdits']);
@@ -130,8 +127,7 @@ describe.skipIf(windows)("a Claude Code Session follows Loom's approval policy",
     expect(started.session).toMatchObject({ fullAccess: true, waitingReason: 'finished' });
     expect(approvals(started.items)).toEqual([]);
     expect(permissionAnswers(started)).toEqual(['allow-once', 'allow-once', 'allow-once']);
-    const options = (sessionNew(started)._meta as { claudeCode: { options: Record<string, unknown> } }).claudeCode.options;
-    expect(options.allowDangerouslySkipPermissions).toBe(false);
+    expect(claudeOptions(started).allowDangerouslySkipPermissions).toBe(false);
     expect(askRules(started)).toContain('Bash(git push *)');
   });
 

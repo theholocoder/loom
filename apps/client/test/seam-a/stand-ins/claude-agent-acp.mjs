@@ -96,8 +96,7 @@ const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const READS = new Set(['Read', 'Glob', 'Grep']);
 const within = (path) => directories.some((dir) => path === dir || path.startsWith(`${dir}/`));
 
-/** Whether Claude Code asks before `name` with `input`, assuming the worst of a mode Loom doesn't run it in: bypassPermissions skips even ask rules, plan refuses even allowed edits. */
-function decide(name, input) {
+function decideAssumingTheWorstOfOtherModes(name, input) {
   if (mode === 'bypassPermissions') return { ask: false };
   if (mode === 'plan' && EDITS.has(name)) return { refused: true };
   const asked = rules.ask.find((rule) => matches(rule, name, input));
@@ -111,7 +110,6 @@ function decide(name, input) {
 
 const KINDS = { Bash: 'execute', Edit: 'edit', Write: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit', Read: 'read', Glob: 'search', Grep: 'search', WebFetch: 'fetch' };
 
-/** A tool use: shown, asked about as Claude Code decides, then run or refused. Resolves with whether it ran. */
 async function useTool({ toolCallId, name, input }) {
   const path = input.file_path ?? input.path;
   const toolCall = {
@@ -124,7 +122,7 @@ async function useTool({ toolCallId, name, input }) {
     ...(name.startsWith('mcp__') ? { _meta: { claudeCode: { toolName: name } } } : {}),
   };
   send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', ...toolCall, status: 'pending' } } });
-  const decision = decide(name, input);
+  const decision = decideAssumingTheWorstOfOtherModes(name, input);
   let ran = !decision.refused;
   if (decision.ask) {
     const options = [{ optionId: 'allow-once', kind: 'allow_once', name: 'Yes' }, ...(decision.rule ? [] : [{ optionId: 'allow-with-updates', kind: 'allow_always', name: `Yes, and don't ask again for ${name} commands` }]), { optionId: 'reject', kind: 'reject_once', name: 'No' }];

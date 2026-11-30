@@ -20,7 +20,7 @@ export interface AcpProfile {
   toolOutput?: (rawOutput: unknown) => string | undefined;
   scriptCalls?: (call: AcpToolCall) => ScriptCall[] | undefined;
   configOptionIds?: { model?: string; effort?: string };
-  mode?: string;
+  permissionMode?: string;
   permissionOptionIds?: PermissionOptionIds;
   subagents?: AcpSubagents;
   usage?: AgentUsageSource;
@@ -358,7 +358,7 @@ export class AcpAdapter implements AgentAdapter {
         reported = taken?.configOptions;
       }
       configured(reported);
-      const mode = this.profile.mode;
+      const mode = this.profile.permissionMode;
       const modeOption = mode === undefined ? undefined : optionOf(options, MODE, undefined);
       if (mode !== undefined && modeOption?.currentValue !== mode) {
         if (!modeOption) throw new Error(`it offers no mode ${mode}`);
@@ -708,7 +708,7 @@ function approvalActionOf(call: NonNullable<PermissionRequest['toolCall']>, { ow
     cwd: command === undefined ? undefined : cwd,
     paths: command === undefined ? paths : [],
     extension: name !== undefined && !ownTools.has(name.toLowerCase()),
-    loom: name !== undefined && LOOM_TOOL.test(name) ? true : undefined,
+    loomTool: name !== undefined && LOOM_TOOL.test(name) ? true : undefined,
     always: permissionOption(options, 'allow_always') ? true : undefined,
   });
 }
