@@ -33,8 +33,12 @@ _Avoid_: Thought level, variant, reasoning effort
 A conversation the agent of a **Session** starts on its own to do part of the work, possibly starting Subagents of its own. It belongs to that Session: no status, **Inbox** entry, archive or composer of its own, and it isn't listed as a Session. It runs, completes, fails or is stopped; it can be stopped on its own, apart from the Session's run. Its conversation is kept with the Session, and can be read but not replied to.
 _Avoid_: Child session, task, sub-session
 
+**Background command**:
+A shell command the agent of a **Session**, or one of its **Subagents**, left running on its own while it went on, such as a long build or a dev server. It runs until it ends, or until the agent's process does: **Stop**, while only Background commands run, stops that process to end them all, and the next message takes the conversation up again. Loom can't stop one of them alone.
+_Avoid_: Background task, async task, job
+
 **Working** (Session status):
-The agent is currently running, or any of the **Session**'s **Subagents** is; the Session does not need the user's attention. While only Subagents run, a message to the Session goes to its agent at once rather than being queued, and **Stop** has no run to interrupt.
+The agent is currently running, or any of the **Session**'s **Subagents** or **Background commands** is; the Session does not need the user's attention. While only Subagents or Background commands run, a message to the Session goes to its agent at once rather than being queued, and **Stop** has no run to interrupt: it ends the Background commands when no Subagent runs.
 
 **Waiting** (Session status):
 The agent has finished, was stopped or interrupted, hit an error, is stuck, has asked a question, is held on an **Approval request**, its **Merge request** has new feedback from **Babysit**, or was merged or closed while its worktree has uncommitted changes or unpushed commits; the **Session** needs the user's attention.
@@ -111,7 +115,7 @@ _Avoid_: Bottom bar, bottom area
 Which kind of **Panel** sits in which **Panel area** and **Panel stack**, and each kind's size. One for the whole app, kept when Loom quits. Which Panels are open, which one is shown and whether each Panel area is shown belong to each **Session**.
 
 **Glance strip**:
-The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, the context used, its issue), each opening its detail. They wrap onto a second row when the header is narrow.
+The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, the context used, its issue, its **Subagents**), each opening its detail, and how many **Background commands** run. They wrap onto a second row when the header is narrow.
 _Avoid_: Status bar, Session info
 
 **Session details**:

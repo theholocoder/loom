@@ -224,6 +224,7 @@ export function SessionHeader({
         <ChangesChip stat={session.diffStat} onClick={onShowChanges} />
         <ContextChip session={session} anchor={anchors.context} expanded={details === 'context'} onClick={() => toggleDetails('context')} />
         <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
+        <BackgroundCommandsChip count={session.backgroundCommands} />
         <SubagentsChip
           session={session}
           open={popover?.kind === 'subagents'}
@@ -235,6 +236,18 @@ export function SessionHeader({
         />
       </div>
     </>
+  );
+}
+
+function BackgroundCommandsChip({ count }: { count: number | undefined }) {
+  if (!count) return null;
+  return (
+    <span className="g-chip">
+      <span className="g-static" title="Commands the agent left running in the background. The Session is Working until they end.">
+        <SquareTerminal className="sm" />
+        {count === 1 ? '1 Background command' : `${count} Background commands`}
+      </span>
+    </span>
   );
 }
 

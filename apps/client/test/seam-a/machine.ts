@@ -34,6 +34,7 @@ export interface ClaudeScript {
     turns?: AcpTurn[];
     resumedTurns?: AcpTurn[];
     refuse?: boolean;
+    holdConfig?: string;
   };
 }
 
@@ -77,7 +78,7 @@ export interface AcpTurn {
   chunks?: Array<
     | string
     | { hold: string }
-    | { update: Record<string, unknown> }
+    | { update: Record<string, unknown>; session?: string }
     | { bigOutput: { toolCallId: string; bytes: number } }
     | { elicit: { message: string; requestedSchema: Record<string, unknown>; toolCallId?: string }; from?: string }
     | { permission: PermissionToolCall; from?: string; options?: Array<{ optionId: string; kind: string; name: string }> }
@@ -87,7 +88,7 @@ export interface AcpTurn {
   after?: Array<
     | string
     | { hold: string }
-    | { update: Record<string, unknown> }
+    | { update: Record<string, unknown>; session?: string }
     | { notify: { method: string; params: Record<string, unknown> } }
     | { permission: PermissionToolCall; from?: string }
     | { elicit: { message: string; requestedSchema: Record<string, unknown>; toolCallId?: string }; from?: string }
