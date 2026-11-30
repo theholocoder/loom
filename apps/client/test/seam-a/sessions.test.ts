@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 /** A machine with a ready OpenCode playing `turns`, and a git checkout. */
@@ -179,7 +179,7 @@ describe('a checkout Session', () => {
     const machine = tempMachine();
     const checkout = machine.gitRepo('billing-api');
     const main = await startMain({ machine });
-    await waitFor(main.api, 'environments', (envs) => envs[0]?.agent?.state === 'missing');
+    await waitFor(main.api, 'environments', (envs) => envs[0]?.agents?.[0]?.state === 'missing');
     const project = await main.api.invoke('projects.link', { path: checkout });
 
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });

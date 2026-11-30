@@ -41,11 +41,8 @@ export type EnvironmentState = 'idle' | 'starting' | 'connected' | 'unresponsive
  */
 export type ShellEnvironmentSource = 'interactive' | 'login' | 'bridge';
 
-/** The agent v1 runs Sessions on. */
+/** OpenCode, as Loom names it. */
 export const OPENCODE_NAME = 'OpenCode';
-
-/** The oldest OpenCode Loom drives. V1 OpenCode (`opencode-ai` 1.x) is refused. */
-export const OPENCODE_MIN_VERSION = '2.1.4';
 
 export const NEW_SESSIONS_AGENT = OPENCODE_NAME;
 
@@ -59,12 +56,14 @@ export const NEW_SESSIONS_AGENT = OPENCODE_NAME;
  */
 export type AgentState = 'unknown' | 'missing' | 'unsupported' | 'signed-out' | 'ready' | 'error';
 
-/** Whether an Environment's agent is ready to run Sessions. */
+/** Whether one of an Environment's agents is ready to run Sessions. */
 export interface AgentStatus {
   name: string;
   state: AgentState;
   /** Whether a check is running; the other fields are from the last one. */
   checking: boolean;
+  /** The oldest version Loom drives. */
+  minVersion?: string;
   /** The version the agent reported, as `major.minor.patch`. */
   version?: string;
   /** Where the agent was found. */
@@ -165,8 +164,8 @@ export interface EnvironmentStatus {
   lastSeenAt?: number;
   /** Present once the bridge has resolved its shell environment. */
   shellEnvironment?: ShellEnvironmentSource;
-  /** Present once the Environment is connected. */
-  agent?: AgentStatus;
+  /** Each agent Loom runs Sessions on, in the order Loom lists them; present once the Environment is connected. */
+  agents?: AgentStatus[];
 }
 
 /** Where a Project's checkout is on this machine. */
@@ -1678,15 +1677,16 @@ export interface Commands {
   /** Checks every Project's Forge again, and resolves once done. */
   'projects.check': { params: void; result: void };
   /**
-   * The models the agent offers in the Project's checkout, for starting a
-   * Session: asked of a private agent probe (never `opencode models`), once
-   * per checkout until the agent is checked again (`environments.detect`).
+   * The models `agent` (the one new Sessions start on while absent) offers
+   * in the Project's checkout, for starting a Session: asked of a private
+   * agent probe (never `opencode models`), once per agent and checkout until
+   * the agents are checked again (`environments.detect`).
    * Models the user turned off are left out; the one the agent runs without
    * one picked is marked `default`, when it says which.
    */
-  'projects.models': { params: { id: number }; result: ModelChoice[] };
+  'projects.models': { params: { id: number; agent?: string }; result: ModelChoice[] };
   /**
-   * The commands and skills the agent offers in the Project's checkout, for
+   * The commands and skills `agent` (as `projects.models`) offers in the Project's checkout, for
    * the composer's `/`: commands first, then skills, as the agent lists them.
    * Asked of the same agent probe as `projects.models`, and kept as long;
    * with `fresh`, the agent is asked again (the user may have added a skill
@@ -1694,7 +1694,7 @@ export interface Commands {
    * is; what was kept answers if it can't be asked. Empty when the agent
    * can't list them.
    */
-  'projects.commands': { params: { id: number; fresh?: boolean }; result: AgentCommand[] };
+  'projects.commands': { params: { id: number; agent?: string; fresh?: boolean }; result: AgentCommand[] };
   /**
    * The files in the Project's checkout, as `sessions.files` lists a
    * Session's, for @-mentions before a Session exists; with `ref`, the

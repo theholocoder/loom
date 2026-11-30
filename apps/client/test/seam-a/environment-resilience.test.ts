@@ -6,7 +6,7 @@ import { realBridgePath, startMain, tempDir, tempMachine, waitFor, type AcpTurn,
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 
 const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')!;
-const agentReady = (envs: EnvironmentStatus[]) => native(envs)?.agent?.state === 'ready';
+const agentReady = (envs: EnvironmentStatus[]) => native(envs)?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {

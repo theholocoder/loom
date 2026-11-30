@@ -911,6 +911,7 @@ input.toggle:disabled { cursor: not-allowed; }
 .welcome h2 { font-size: 13px; font-weight: 650; margin: 18px 0 0; color: var(--muted); }
 .environment-check { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .environment-check .row { gap: 8px; flex-wrap: wrap; }
+.agent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 
 /* Settings' theme picker: a small window drawn in each theme, by its own
    [data-theme] block; Match system draws its light and dark themes side by side. */

@@ -239,7 +239,7 @@ test('closing the window with a Working Session asks first, and quitting stops i
         new Promise<void>((resolve) => {
           const loom = (globalThis as unknown as { loom: LoomApi }).loom;
           loom.subscribe('environments', (envs: EnvironmentStatus[]) => {
-            if (envs.find((e) => e.id === 'native')?.agent?.state === 'ready') resolve();
+            if (envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready')) resolve();
           });
         }),
     );
@@ -300,7 +300,7 @@ test('Ctrl+` opens a terminal in the dock, which takes what is typed, Ctrl+C inc
         new Promise<void>((resolve) => {
           const loom = (globalThis as unknown as { loom: LoomApi }).loom;
           loom.subscribe('environments', (envs: EnvironmentStatus[]) => {
-            if (envs.find((e) => e.id === 'native')?.agent?.state === 'ready') resolve();
+            if (envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready')) resolve();
           });
         }),
     );

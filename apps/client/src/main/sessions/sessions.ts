@@ -53,8 +53,8 @@ export interface SessionsOptions {
   approvals: () => ApprovalPolicy;
   /** How long a Working Session's agent may say nothing before the Session is stuck, as the setting is now. */
   stuckAfterMs: () => number;
-  /** The models the agent offers in the Project's checkout (see `projects.models`); may reject when they can't be listed now. */
-  models: (projectId: number) => Promise<ModelChoice[]>;
+  /** The models `agent` offers in the Project's checkout (see `projects.models`); may reject when they can't be listed now. */
+  models: (projectId: number, agent: string) => Promise<ModelChoice[]>;
   /** Where the files attached to messages are kept. */
   attachments: Attachments;
   /** A turn has ended, however it did: its transcript runs through item `throughItem`. For Session highlights. */
@@ -926,7 +926,7 @@ export class Sessions {
    */
   private async checkOffered(projectId: number, agent: string, { model, effort }: ModelPick): Promise<void> {
     if (model === undefined) return;
-    const offered = await this.options.models(projectId).catch(() => undefined);
+    const offered = await this.options.models(projectId, agent).catch(() => undefined);
     if (!offered) return;
     const found = offered.find((m) => m.id === model);
     if (!found) throw new Error(`${agent} doesn't offer ${model} in this Project.`);

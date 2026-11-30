@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
-import type { AgentCommand, BridgeInfo, EnvironmentStatus, ModelChoice, ShellEnvironmentSource } from '../../shared/api';
+import type { AgentCommand, AgentStatus, BridgeInfo, EnvironmentStatus, ModelChoice, ShellEnvironmentSource } from '../../shared/api';
 import type { Agent, CheckoutOffer } from '../agents/registry';
+import type { BridgeCall } from './exec';
 import type { Clock, TimerHandle } from '../clock';
 import { BridgeConnection } from './bridge-connection';
 import type { Channel, ChannelParams } from './channel';
@@ -34,12 +35,22 @@ export interface EnvironmentOptions {
   launch: () => Promise<BridgeLaunch>;
   install?: () => Promise<void>;
   waitsForUse?: boolean;
-  agent: Pick<Agent, 'name' | 'detect' | 'probeCheckout'>;
+  /** The agents Loom runs Sessions on, checked in this order. */
+  agents: ReadonlyArray<Pick<Agent, 'name' | 'detect' | 'probeCheckout'>>;
   /** The Client's version, which the bridge must have been built with. */
   appVersion: string;
   clock: Clock;
   spawnBridge: SpawnBridge;
   onChange: (status: EnvironmentStatus) => void;
+}
+
+/** What `agent` reports of itself, or why it couldn't be checked. */
+async function detectOrFail(agent: Pick<Agent, 'name' | 'detect'>, call: BridgeCall): Promise<Omit<AgentStatus, 'checking'>> {
+  try {
+    return await agent.detect(call);
+  } catch (error) {
+    return { name: agent.name, state: 'error', error: (error as Error).message };
+  }
 }
 
 /** One Environment, driven through its long-lived loom-bridge process. */
@@ -48,15 +59,16 @@ export class Environment {
   private current: EnvironmentStatus;
   private pingTimer: TimerHandle | undefined;
   private stopped = false;
-  private detecting: Promise<void> | undefined;
+  /** The check of the agents running, and the connection it runs on. */
+  private detecting: { connection: BridgeConnection; done: Promise<void> } | undefined;
   private child: ChildProcess | undefined;
   private restartTimer: TimerHandle | undefined;
   /** Restarts tried since the bridge last connected. */
   private restarts = 0;
   private waiters: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
-  /** What the agent offers, by checkout, until the agent is checked again. */
+  /** What each agent offers, by agent and checkout, until the agents are checked again. */
   private offers = new Map<string, Promise<CheckoutOffer>>();
-  /** Asks of the agent running, by checkout. */
+  /** Asks of the agents running, by agent and checkout. */
   private asking = new Map<string, Promise<CheckoutOffer>>();
 
   constructor(private readonly options: EnvironmentOptions) {
@@ -100,7 +112,7 @@ export class Environment {
       // Either the bridge went away, which its close listener has reported,
       // or it was slow; detecting below covers both.
     }
-    await this.detectAgent();
+    await this.detectAgents();
   }
 
   private async installThenHandshake(notInstalled: string): Promise<Handshake> {
@@ -183,22 +195,32 @@ export class Environment {
   }
 
   /**
-   * Checks the Environment's agent, unless the bridge isn't connected. A
-   * check already running is joined rather than repeated.
+   * Checks each of the Environment's agents, unless the bridge isn't
+   * connected. A check already running is joined rather than repeated.
    */
-  detectAgent(): Promise<void> {
+  detectAgents(): Promise<void> {
     const connection = this.connected();
     if (!connection) return Promise.resolve();
-    // Checked again, the agent may offer other models (the user signed in to a provider, or out), commands and skills.
+    // Checked again, an agent may offer other models (the user signed in to a provider, or out), commands and skills.
     this.offers.clear();
     this.asking.clear();
-    this.detecting ??= (async () => {
-      const previous = this.current.agent ?? { name: this.options.agent.name, state: 'unknown' as const };
-      this.update({ agent: { ...previous, checking: true } });
-      const agent = await this.options.agent.detect((method, timeoutMs, params) => connection.request(method, timeoutMs, params));
-      if (this.connection === connection) this.update({ agent: { ...agent, checking: false } });
-    })().finally(() => (this.detecting = undefined));
-    return this.detecting;
+    if (this.detecting?.connection !== connection) {
+      const done = (async () => {
+        const call: BridgeCall = (method, timeoutMs, params) => connection.request(method, timeoutMs, params);
+        const previous = this.options.agents.map(({ name }) => this.current.agents?.find((a) => a.name === name) ?? { name, state: 'unknown' as const });
+        this.update({ agents: previous.map((agent) => ({ ...agent, checking: true })) });
+        await Promise.all(
+          this.options.agents.map(async (agent) => {
+            const status = await detectOrFail(agent, call);
+            if (this.connection === connection) this.update({ agents: (this.current.agents ?? []).map((a) => (a.name === agent.name ? { ...status, checking: false } : a)) });
+          }),
+        );
+      })().finally(() => {
+        if (this.detecting?.done === done) this.detecting = undefined;
+      });
+      this.detecting = { connection, done };
+    }
+    return this.detecting.done;
   }
 
   /**
@@ -210,43 +232,46 @@ export class Environment {
     if (!connection) throw new Error(`${this.options.label} is not connected`);
     await this.readShellEnvironment(connection, 'environment.reload');
     // A check started before the reload would report the old environment.
-    await this.detecting;
-    await this.detectAgent();
+    await this.detecting?.done;
+    await this.detectAgents();
   }
 
-  /** The models the agent offers in the checkout at `path` (see `offer`). */
-  async listModels(path: string): Promise<ModelChoice[]> {
-    return (await this.offer(path)).models;
+  /** The models `agent` offers in the checkout at `path` (see `offer`). */
+  async listModels(agent: string, path: string): Promise<ModelChoice[]> {
+    return (await this.offer(agent, path)).models;
   }
 
   /**
-   * The commands and skills the agent offers in the checkout at `path` (see
+   * The commands and skills `agent` offers in the checkout at `path` (see
    * `offer`); asked of it again when `fresh`, as skills may have been added.
    */
-  async listCommands(path: string, fresh = false): Promise<AgentCommand[]> {
-    return (await this.offer(path, fresh)).commands;
+  async listCommands(agent: string, path: string, fresh = false): Promise<AgentCommand[]> {
+    return (await this.offer(agent, path, fresh)).commands;
   }
 
   /**
-   * What the agent offers in the checkout at `path`, asked once per checkout
-   * until the agent is checked again, or until asked `fresh`; a failed ask is
+   * What `agent` offers in the checkout at `path`, asked once per agent and
+   * checkout until the agents are checked again, or until asked `fresh`; a failed ask is
    * asked again, and so is one that listed no models, as the agent may not
    * have loaded them yet. An ask already running is joined rather than
    * repeated; a fresh one that fails answers what was kept.
    */
-  private offer(path: string, fresh = false): Promise<CheckoutOffer> {
-    const kept = this.offers.get(path);
+  private offer(agentName: string, path: string, fresh = false): Promise<CheckoutOffer> {
+    const agent = this.options.agents.find((a) => a.name === agentName);
+    if (!agent) return Promise.reject(new Error(`Loom can't run ${agentName}.`));
+    const key = JSON.stringify([agentName, path]);
+    const kept = this.offers.get(key);
     if (kept && !fresh) return kept;
-    let asked = this.asking.get(path);
+    let asked = this.asking.get(key);
     if (!asked) {
-      const probe = this.options.agent.probeCheckout((method, timeoutMs, params) => this.request(method, timeoutMs, params), path);
-      this.asking.set(path, probe);
+      const probe = agent.probeCheckout((method, timeoutMs, params) => this.request(method, timeoutMs, params), path);
+      this.asking.set(key, probe);
       asked = probe;
       const settled = (keep: boolean) => {
-        // Asked before the agent was checked again, it isn't kept.
-        if (this.asking.get(path) !== probe) return;
-        this.asking.delete(path);
-        if (keep) this.offers.set(path, probe);
+        // Asked before the agents were checked again, it isn't kept.
+        if (this.asking.get(key) !== probe) return;
+        this.asking.delete(key);
+        if (keep) this.offers.set(key, probe);
       };
       probe.then(({ models }) => settled(models.length > 0), () => settled(false));
     }

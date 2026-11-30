@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type StandInModel } from './harness';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 // The first is OpenCode's default for a new session.
@@ -323,7 +323,7 @@ describe('changing the model and Effort between runs', () => {
     await exited;
     await waitFor(main.api, 'sessions', session(id, (s) => s.waitingReason === 'error'));
     main.clock.advance(1_000);
-    await waitFor(main.api, 'environments', (envs) => envs.some((e) => e.id === 'native' && e.state === 'connected' && e.agent?.state === 'ready' && !e.agent.checking));
+    await waitFor(main.api, 'environments', (envs) => envs.some((e) => e.id === 'native' && e.state === 'connected' && !!e.agents?.some((a) => a.state === 'ready' && !a.checking)));
 
     await expect(main.api.invoke('sessions.setModel', { id, model: 'openai/gpt-old' })).rejects.toThrow(/openai\/gpt-old/);
     await expect(main.api.invoke('sessions.setModel', { id, model: 'opencode/pulse-free', effort: 'max' })).rejects.toThrow(/Effort/);

@@ -5,7 +5,7 @@ import { processEnded, startMain, tempDir, tempMachine, until, waitFor, type Acp
 import { MAX_CHECKS } from '../../src/main/sessions/highlights';
 import type { EnvironmentStatus, Session, SessionHighlights } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const models = [
   { providerID: 'anthropic', id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', context: 200_000 },
