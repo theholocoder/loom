@@ -12,6 +12,7 @@ import { agentCommandsOf } from './commands';
 import type { Agent, CheckoutOffer } from './registry';
 import { NO_TOOLS, OPENCODE_TOOLS, openCodePermission } from './opencode-permission';
 import { openCodeUsage } from './opencode-usage';
+import { isOlder, parseVersion } from './version';
 
 /**
  * Sessions run on `opencode acp`, one process each, with Loom's approval
@@ -68,7 +69,7 @@ export async function detectOpenCode(call: BridgeCall): Promise<Omit<AgentStatus
   const version = parseVersion(result.stdout);
   if (!version) return { ...found, state: 'error', error: `opencode --version printed no version: ${result.stdout.trim()}` };
   const status = { ...found, version: version.join('.') };
-  if (compare(version, parseVersion(OPENCODE_MIN_VERSION)!) < 0) return { ...status, state: 'unsupported' };
+  if (isOlder(version, OPENCODE_MIN_VERSION)) return { ...status, state: 'unsupported' };
 
   let integrations: Integration[];
   try {
@@ -111,14 +112,4 @@ export async function probeOpenCodeCheckout(call: BridgeCall, directory: string)
     }),
     commands: [...agentCommandsOf('command', commands), ...agentCommandsOf('skill', skills)],
   };
-}
-
-/** `opencode v2.1.4`, `v2.1.4` or `1.19.4` → [major, minor, patch]. */
-function parseVersion(text: string): [number, number, number] | undefined {
-  const match = /(\d+)\.(\d+)\.(\d+)/.exec(text);
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
-}
-
-function compare([a1, a2, a3]: [number, number, number], [b1, b2, b3]: [number, number, number]): number {
-  return a1 - b1 || a2 - b2 || a3 - b3;
 }

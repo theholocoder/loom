@@ -65,6 +65,11 @@ export interface OpencodeScript {
   };
 }
 
+export interface ClaudeScript {
+  version: string;
+  signedIn: boolean;
+}
+
 /** A session's usage as the `opencode` stand-in keeps it, in OpenCode's `GET /api/session` shape. */
 interface StandInSession {
   id: string;
@@ -281,6 +286,7 @@ export type ForgeCli = 'gh' | 'glab';
 
 const opencodeStandIn = fileURLToPath(new URL('./stand-ins/opencode.mjs', import.meta.url));
 const forgeCliStandIn = fileURLToPath(new URL('./stand-ins/forge-cli.mjs', import.meta.url));
+const claudeStandIn = fileURLToPath(new URL('./stand-ins/claude.mjs', import.meta.url));
 const editorStandIn = fileURLToPath(new URL('./stand-ins/editor.mjs', import.meta.url));
 
 /** One run of a stub editor (see stand-ins/editor.mjs). */
@@ -383,6 +389,14 @@ exec "$@"
   /** Installs the scripted `opencode` stand-in into `binDir`. */
   installOpencode(script: OpencodeScript, binDir = this.binDir()): void {
     this.installStandIn('opencode', opencodeStandIn, script, binDir);
+  }
+
+  installClaude(script: ClaudeScript, binDir = this.binDir()): void {
+    this.installStandIn('claude', claudeStandIn, script, binDir);
+  }
+
+  claudeInvocations(): string[][] {
+    return this.invocations('claude');
   }
 
   /**

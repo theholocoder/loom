@@ -7,8 +7,8 @@ import type { EnvironmentStatus } from '../../src/shared/api';
 const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native');
 const openCode = (envs: EnvironmentStatus[]) => native(envs)?.agents?.find((a) => a.name === 'OpenCode');
 const checked = (envs: EnvironmentStatus[]) => {
-  const agent = openCode(envs);
-  return !!agent && !agent.checking && agent.state !== 'unknown';
+  const agents = native(envs)?.agents;
+  return !!agents?.length && agents.every((a) => !a.checking && a.state !== 'unknown');
 };
 
 const signedIn = [
@@ -172,6 +172,7 @@ describe('several agents', () => {
 
     expect(native(envs)?.agents).toMatchObject([
       { name: 'OpenCode', state: 'ready', version: '2.1.4', checking: false },
+      { name: 'Claude Code', state: 'missing', checking: false },
       { name: 'Beta', state: 'missing', checking: false },
     ]);
   });
@@ -190,6 +191,7 @@ describe('several agents', () => {
 
     expect(native(await main.api.invoke('environments.list'))?.agents).toMatchObject([
       { name: 'OpenCode', state: 'ready', checking: false },
+      { name: 'Claude Code', state: 'missing', checking: false },
       { name: 'Beta', state: 'ready', checking: false },
     ]);
   });

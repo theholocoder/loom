@@ -1,4 +1,4 @@
-import type { AgentCommand, AgentStatus, ModelChoice } from '../../shared/api';
+import type { AgentCommand, AgentStatus, BridgeInfo, ModelChoice } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import type { AgentAdapter } from './adapter';
 
@@ -7,10 +7,16 @@ export interface CheckoutOffer {
   commands: AgentCommand[];
 }
 
+export interface DetectContext {
+  bridge: BridgeInfo;
+  local: boolean;
+  report(status: Omit<AgentStatus, 'checking'>): void;
+}
+
 export interface Agent {
   readonly name: string;
   readonly adapter: AgentAdapter;
-  detect(call: BridgeCall): Promise<Omit<AgentStatus, 'checking'>>;
+  detect(call: BridgeCall, context: DetectContext): Promise<Omit<AgentStatus, 'checking'>>;
   probeCheckout(call: BridgeCall, directory: string): Promise<CheckoutOffer>;
 }
 

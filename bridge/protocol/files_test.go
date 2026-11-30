@@ -1,6 +1,7 @@
 package protocol_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -216,5 +217,26 @@ func TestFilesStatNeedsARoot(t *testing.T) {
 
 	if code := p.response(1)["error"].(map[string]any)["code"]; code != "bad_params" {
 		t.Fatalf("files.stat without a root: error %v, want bad_params", code)
+	}
+}
+
+func TestListNamesWhatAFolderHoldsAndNothingForAFolderThatIsNot(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "0.112.0"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "notes.md"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := startBridge(t)
+
+	listed := p.call(1, "files.list", map[string]any{"path": dir})["names"]
+	missing := p.call(2, "files.list", map[string]any{"path": filepath.Join(dir, "absent")})["names"]
+
+	if fmt.Sprint(listed) != "[0.112.0 notes.md]" {
+		t.Errorf("files.list = %v, want [0.112.0 notes.md]", listed)
+	}
+	if fmt.Sprint(missing) != "[]" {
+		t.Errorf("files.list of a missing folder = %v, want []", missing)
 	}
 }

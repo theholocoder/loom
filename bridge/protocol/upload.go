@@ -32,6 +32,7 @@ type upload struct {
 	path    string
 	size    int64
 	sha256  string
+	mode    os.FileMode
 	file    *os.File
 	hash    hash.Hash
 	written int64
@@ -44,9 +45,10 @@ func newUploads() *uploads {
 }
 
 type uploadBeginParams struct {
-	Path   string `json:"path"`
-	Size   int64  `json:"size"`
-	Sha256 string `json:"sha256"`
+	Path       string `json:"path"`
+	Size       int64  `json:"size"`
+	Sha256     string `json:"sha256"`
+	Executable bool   `json:"executable"`
 }
 
 type uploadBeginResult struct {
@@ -71,7 +73,7 @@ func (u *uploads) begin(params uploadBeginParams) (*uploadBeginResult, *Error) {
 	defer u.mu.Unlock()
 	u.next++
 	id := strconv.Itoa(u.next)
-	up := &upload{path: params.Path, size: params.Size, sha256: strings.ToLower(params.Sha256), file: file, hash: sha256.New(), touched: time.Now()}
+	up := &upload{path: params.Path, size: params.Size, sha256: strings.ToLower(params.Sha256), mode: modeOf(params.Executable), file: file, hash: sha256.New(), touched: time.Now()}
 	up.idle = time.AfterFunc(uploadIdleTimeout, func() { u.expire(id, up) })
 	u.open[id] = up
 	return &uploadBeginResult{Upload: id}, nil
@@ -139,7 +141,7 @@ func (u *uploads) end(params uploadParams) (*struct{}, *Error) {
 		discard(file)
 		return nil, &Error{Code: "hash_mismatch", Message: "the upload's content doesn't hash to its sha256"}
 	}
-	if err := putInPlace(file, up.path); err != nil {
+	if err := putInPlace(file, up.path, up.mode); err != nil {
 		return nil, &Error{Code: "write_failed", Message: err.Error()}
 	}
 	return &struct{}{}, nil
@@ -211,10 +213,11 @@ func unknownUpload(id string) *Error {
 }
 
 type copyToParams struct {
-	From   string `json:"from"`
-	To     string `json:"to"`
-	Size   int64  `json:"size"`
-	Sha256 string `json:"sha256"`
+	From       string `json:"from"`
+	To         string `json:"to"`
+	Size       int64  `json:"size"`
+	Sha256     string `json:"sha256"`
+	Executable bool   `json:"executable"`
 }
 
 type copyToResult struct {
@@ -231,13 +234,13 @@ func copyTo(params copyToParams) (*copyToResult, *Error) {
 	if isPresent(params.To, params.Size, strings.ToLower(params.Sha256)) {
 		return &copyToResult{Present: true}, nil
 	}
-	if err := copyInPlace(params.From, params.To); err != nil {
+	if err := copyInPlace(params.From, params.To, modeOf(params.Executable)); err != nil {
 		return nil, &Error{Code: "copy_failed", Message: err.Error()}
 	}
 	return &copyToResult{}, nil
 }
 
-func copyInPlace(from, to string) error {
+func copyInPlace(from, to string, mode os.FileMode) error {
 	src, err := os.Open(from)
 	if err != nil {
 		return err
@@ -258,7 +261,7 @@ func copyInPlace(from, to string) error {
 			return err
 		}
 	}
-	return putInPlace(dst, to)
+	return putInPlace(dst, to, mode)
 }
 
 type removeParams struct {
@@ -304,12 +307,10 @@ func createBeside(path string) (*os.File, error) {
 	return os.CreateTemp(dir, ".loom-write-*")
 }
 
-// putInPlace closes a file made by createBeside and renames it to path,
-// readable by all, or removes it on failure.
-func putInPlace(file *os.File, path string) error {
+func putInPlace(file *os.File, path string, mode os.FileMode) error {
 	err := file.Close()
 	if err == nil {
-		err = os.Chmod(file.Name(), 0o644)
+		err = os.Chmod(file.Name(), mode)
 	}
 	if err == nil {
 		err = os.Rename(file.Name(), path)
@@ -323,6 +324,13 @@ func putInPlace(file *os.File, path string) error {
 func discard(file *os.File) {
 	file.Close()
 	os.Remove(file.Name())
+}
+
+func modeOf(executable bool) os.FileMode {
+	if executable {
+		return 0o755
+	}
+	return 0o644
 }
 
 func isSha256(s string) bool {

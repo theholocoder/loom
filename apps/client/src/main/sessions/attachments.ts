@@ -6,7 +6,7 @@
 // on this machine, sent in chunks to one elsewhere.
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -24,17 +24,11 @@ import {
 } from '../../shared/api';
 import type { PromptFile } from '../agents/adapter';
 import type { BridgeCall } from '../environments/exec';
+import { uploadFile } from '../environments/upload';
 
 /** The folder in `userData` attachments are kept in. */
 export const ATTACHMENTS_FOLDER = 'attachments';
 
-/** How many bytes of a file go in one `files.upload.chunk`: few enough that a ping behind it is never late. */
-const CHUNK_BYTES = 1024 * 1024;
-
-/** How long the bridge gets to write one chunk, or to put a whole upload in place. */
-const CHUNK_TIMEOUT_MS = 30_000;
-
-/** How long the bridge gets to start an upload or a copy, hashing the file already there first. */
 const COPY_TIMEOUT_MS = 5 * 60_000;
 
 /** How long the bridge gets to remove a Session's copies. */
@@ -125,7 +119,7 @@ export class Attachments {
       const source = this.path(sessionId, attachment);
       const path = `${environment.folder}/${sessionId}/${hash}/${name}`;
       if (environment.local) await environment.request('files.copyTo', COPY_TIMEOUT_MS, { from: source, to: path, size, sha256: hash });
-      else await upload(environment.request, source, path, attachment, signal);
+      else await uploadFile(environment.request, source, path, { name, size, sha256: hash }, { signal });
       // Only a small image's content is kept for the agent; it reads the rest from its copy.
       const inline = isImage(mimeType) && size <= MAX_INLINE_IMAGE_BYTES;
       files.push({ path, name, mimeType, size, ...(inline ? { data: await readFile(source) } : {}) });
@@ -145,32 +139,6 @@ export class Attachments {
 
   private path(sessionId: number, { hash, name }: Pick<Attachment, 'hash' | 'name'>): string {
     return join(this.userDataDir, ATTACHMENTS_FOLDER, String(sessionId), `${hash}${extensionOf(name)}`);
-  }
-}
-
-/**
- * Sends a stored file to `path` in the Environment in chunks, one at a time,
- * read into one buffer; nothing when the bridge says it is there already.
- */
-async function upload(request: BridgeCall, source: string, path: string, { name, size, hash }: Attachment, signal: AbortSignal | undefined): Promise<void> {
-  const begun = await request<{ upload?: string; present: boolean }>('files.upload.begin', COPY_TIMEOUT_MS, { path, size, sha256: hash });
-  if (begun.present) return;
-  const file = await open(source, 'r');
-  try {
-    const buffer = Buffer.alloc(Math.min(CHUNK_BYTES, size));
-    for (let offset = 0; offset < size; ) {
-      signal?.throwIfAborted();
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, offset);
-      if (!bytesRead) throw new Error(`"${name}" is shorter than when it was attached.`);
-      await request('files.upload.chunk', CHUNK_TIMEOUT_MS, { upload: begun.upload, offset, data: buffer.subarray(0, bytesRead).toString('base64') });
-      offset += bytesRead;
-    }
-    await request('files.upload.end', CHUNK_TIMEOUT_MS, { upload: begun.upload });
-  } catch (error) {
-    void request('files.upload.abort', CHUNK_TIMEOUT_MS, { upload: begun.upload }).catch(() => {});
-    throw error;
-  } finally {
-    await file.close();
   }
 }
 

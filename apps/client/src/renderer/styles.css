@@ -384,7 +384,7 @@ button.search { border: 0; width: 100%; text-align: left; }
 .error-details summary:hover { color: var(--text); }
 .error-details pre { margin: 4px 0 0; padding: 6px 8px; max-height: 14em; max-width: min(70ch, 100%); font-size: 11.5px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .warn { color: var(--wait); font-size: 12px; max-width: 46ch; margin-top: 2px; }
-.ag-ready { color: var(--ok); } .ag-checking { color: var(--work); } .ag-signed-out, .ag-unsupported { color: var(--wait); }
+.ag-ready { color: var(--ok); } .ag-checking, .ag-installing { color: var(--work); } .ag-signed-out, .ag-unsupported { color: var(--wait); }
 .ag-missing, .ag-error { color: var(--err); } .ag-unknown { color: var(--muted); }
 .fg-available { color: var(--ok); } .fg-checking { color: var(--work); } .fg-off { color: var(--wait); } .fg-unknown { color: var(--muted); } .fg-local { color: var(--muted); cursor: help; }
 .page-error, .page-note { gap: 6px; }

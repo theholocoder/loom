@@ -279,3 +279,38 @@ func TestFilesRemoveTakesAFolderAndAllInIt(t *testing.T) {
 		t.Fatalf("folder still there: %v", err)
 	}
 }
+
+func TestAnExecutableUploadLandsRunnable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no executable bit")
+	}
+	target := filepath.Join(t.TempDir(), "0.113.0", "claude-agent-acp")
+	p := startBridge(t)
+
+	begun := p.call(1, "files.upload.begin", map[string]any{"path": target, "size": 3, "sha256": sha("bin"), "executable": true})
+	p.call(2, "files.upload.chunk", map[string]any{"upload": begun["upload"], "offset": 0, "data": []byte("bin")})
+	p.call(3, "files.upload.end", map[string]any{"upload": begun["upload"]})
+
+	if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("uploaded file = %v, %v; want mode 0755", info, err)
+	}
+}
+
+func TestAnExecutableCopyLandsRunnable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no executable bit")
+	}
+	dir := t.TempDir()
+	from := filepath.Join(dir, "cached")
+	if err := os.WriteFile(from, []byte("bin"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	to := filepath.Join(dir, "0.113.0", "claude-agent-acp")
+	p := startBridge(t)
+
+	p.call(1, "files.copyTo", map[string]any{"from": from, "to": to, "size": 3, "sha256": sha("bin"), "executable": true})
+
+	if info, err := os.Stat(to); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("copied file = %v, %v; want mode 0755", info, err)
+	}
+}
