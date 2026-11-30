@@ -12,6 +12,7 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import type { AgentInstall, BridgeInfo } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
+import { dataDirOf } from '../environments/folders';
 import { BEGIN_TIMEOUT_MS, isUploaded, uploadFile } from '../environments/upload';
 import type { DetectContext } from './registry';
 import { extractFile } from './archive';
@@ -60,13 +61,6 @@ export const GITHUB_RELEASES: ReleaseSource = {
 
 /** The folder in `userData` the checked binaries are cached in, by version and platform. */
 export const WRAPPER_CACHE_FOLDER = 'claude-agent-acp';
-
-/** Loom's data folder in an Environment, where installed wrappers go. */
-function dataDirOf({ os, home }: BridgeInfo): string {
-  const slashed = home.replaceAll('\\', '/');
-  if (os === 'windows') return `${slashed}/AppData/Local/loom`;
-  return `${slashed}/.local/share/loom`;
-}
 
 function platformOf({ os, arch }: BridgeInfo): WrapperPlatform | undefined {
   if (arch !== 'amd64') return undefined;

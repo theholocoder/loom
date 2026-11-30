@@ -15,6 +15,7 @@ import type { Clock } from './clock';
 import { distroOf, NATIVE_ENVIRONMENT_ID, wslEnvironmentId } from '../shared/environment-ids';
 import { windowsPath } from '../shared/environment-paths';
 import { bridgeBinaryPath } from './environments/bridge-path';
+import { attachmentsDirOf, tempDirOf } from './environments/folders';
 import { BridgeNotInstalled, Environment, type SpawnBridge } from './environments/environment';
 import { Projects } from './projects/projects';
 import { Attachments } from './sessions/attachments';
@@ -288,8 +289,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
         if (agents.all().some(({ adapter }) => adapter.usage && !usageSync.covers(adapter.name, environment.status.id))) await usageReads.get(environment.status.id);
       },
       restart: () => environment.restart(),
-      tempDir: () => tempDirOf(environment.status.bridge?.os, environment.status.bridge?.home),
-      attachmentsDir: () => attachmentsDirOf(environment.status.bridge?.os, environment.status.bridge?.home),
+      tempDir: () => tempDirOf(environment.status.bridge ?? {}),
+      attachmentsDir: () => attachmentsDirOf(environment.status.bridge ?? {}),
       local: environment === native,
       bridgeExecutable: () => environment.status.bridge?.executable || undefined,
     };
@@ -702,26 +703,4 @@ const WSL_DISTRO_TIMEOUT_MS = 130_000;
 function wslEnv(): Record<string, string> {
   const shared = ['LOOM_BRIDGE_SENTRY_DSN', 'LOOM_SENTRY_RELEASE', 'LOOM_SENTRY_ENVIRONMENT'].filter((name) => process.env[name]).map((name) => `${name}/u`);
   return { WSL_UTF8: '1', WSLENV: [process.env.WSLENV, ...shared].filter(Boolean).join(':') };
-}
-
-/**
- * The Environment's temp directory: `/tmp`, or on native Windows `%TEMP%`,
- * which the bridge doesn't report, so its usual place under the home.
- */
-function tempDirOf(os: string | undefined, home: string | undefined): string {
-  if (os === 'windows' && home) return `${home.replaceAll('\\', '/')}/AppData/Local/Temp`;
-  return '/tmp';
-}
-
-/**
- * Where the agent's copies of attachments go in the Environment: in the
- * user's cache folder rather than the temp directory, which may be in memory,
- * or in the temp directory when the bridge gives no home.
- */
-function attachmentsDirOf(os: string | undefined, home: string | undefined): string {
-  if (!home) return `${tempDirOf(os, home)}/loom-attachments`;
-  const slashed = home.replaceAll('\\', '/');
-  if (os === 'windows') return `${slashed}/AppData/Local/loom/attachments`;
-  if (os === 'darwin') return `${slashed}/Library/Caches/loom/attachments`;
-  return `${slashed}/.cache/loom/attachments`;
 }

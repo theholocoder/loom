@@ -884,7 +884,7 @@ function EnvironmentRow({ env }: { env: EnvironmentStatus }) {
         {env.error && <div className="err"><ErrorText text={env.error} /></div>}
       </td>
       <td>
-        {env.agents?.length ? <AgentList agents={env.agents} /> : <span className="muted">—</span>}
+        {env.agents?.length ? <AgentList agents={env.agents} os={env.bridge?.os} /> : <span className="muted">—</span>}
         <EnvironmentWarnings env={env} />
       </td>
       <td>{env.bridge ? <span className="tech">{`loom-bridge ${env.bridge.version}`}</span> : <span className="muted">—</span>}</td>
@@ -943,7 +943,7 @@ export function EnvironmentCheck() {
           </div>
           {env.error && <div className="err"><ErrorText text={env.error} /></div>}
           <EnvironmentWarnings env={env} />
-          {hints && env.agents?.map((agent) => <AgentWarning key={agent.name} agent={agent} />)}
+          {hints && env.agents?.map((agent) => <AgentWarning key={agent.name} agent={agent} os={env.bridge?.os} />)}
         </li>
       ))}
     </ul>
@@ -951,21 +951,21 @@ export function EnvironmentCheck() {
 }
 
 /** Each agent of an Environment on a line of its own: its name, version, state, and what to fix. */
-function AgentList({ agents }: { agents: AgentStatus[] }) {
+function AgentList({ agents, os }: { agents: AgentStatus[]; os?: string }) {
   return (
     <ul className="agent-list" aria-label="Agents">
       {agents.map((agent) => (
         <li key={agent.name}>
           <AgentCell agent={agent} />
-          <AgentWarning agent={agent} />
+          <AgentWarning agent={agent} os={os} />
         </li>
       ))}
     </ul>
   );
 }
 
-function AgentWarning({ agent }: { agent: AgentStatus }) {
-  return <Warning text={agentWarning(agent)} />;
+function AgentWarning({ agent, os }: { agent: AgentStatus; os?: string }) {
+  return <Warning text={agentWarning(agent, os)} />;
 }
 
 function Warning({ text }: { text: string | undefined }) {
@@ -1037,18 +1037,25 @@ function AgentIcon({ agent }: { agent: AgentStatus }) {
   }
 }
 
+/** The command that installs Claude Code natively in an Environment of `os`. */
+function claudeCodeInstaller(os?: string): string {
+  return os === 'windows' ? 'in PowerShell: irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash';
+}
+
 /** What to fix before the agent can run Sessions, if anything. */
-function agentWarning(agent: AgentStatus): string | undefined {
+function agentWarning(agent: AgentStatus, os?: string): string | undefined {
   const openCode = agent.name === OPENCODE_NAME;
   const claudeCode = agent.name === CLAUDE_CODE_NAME;
-  const install = `Install ${agent.name}${agent.minVersion ? ` ${agent.minVersion} or later` : ''}${claudeCode ? ' (npm install -g @anthropic-ai/claude-code)' : ''}, then Reload.`;
+  const install = `Install ${agent.name}${agent.minVersion ? ` ${agent.minVersion} or later` : ''}${claudeCode ? ` (${claudeCodeInstaller(os)})` : ''}, then Reload.`;
   switch (agent.state) {
     case 'missing':
       return `${agent.name} isn't installed in this Environment, or isn't on your shell's PATH. ${install}`;
     case 'unsupported':
       return openCode && agent.version?.startsWith('1.')
         ? `${agent.name} ${agent.version} is V1 OpenCode (opencode-ai), which is not supported. ${install}`
-        : `${agent.name} ${agent.version} is too old. ${install}`;
+        : claudeCode
+          ? `${agent.name} ${agent.version} is too old. Run claude update to get ${agent.minVersion} or later, then Reload.`
+          : `${agent.name} ${agent.version} is too old. ${install}`;
     case 'signed-out':
       if (claudeCode) return `${agent.name} isn't signed in. Run claude auth login in a terminal, then Reload.`;
       return `${agent.name} isn't signed in${openCode ? ' to any model provider' : ''}. Sign in from ${agent.name}; Loom checks again whenever Settings opens.`;
