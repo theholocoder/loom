@@ -1,38 +1,31 @@
-// An AgentAdapter for any agent that speaks ACP v1 over stdio, one process per
-// Session (ADR 0005). A profile says how to start a given agent; ACP itself
-// stays inside this module, translated into Loom's AgentEvents.
-import { isImage, type AgentConfig, type Answer, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
-import { ResumeRefused, type AgentAdapter, type AgentUsageSource, type AgentEvent, type AgentPrompt, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
+import { DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type Answer, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
+import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
 import { systemClock, type Clock, type TimerHandle } from '../clock';
 import { isNotFound } from '../environments/exec';
+import { tempDirOf } from '../environments/folders';
+import type { CheckoutOffer } from './registry';
 import { AcpConnection, AcpError } from './acp';
 import { agentCommandsOf } from './commands';
 
-/** How to start one ACP agent. */
 export interface AcpProfile {
   name: string;
   command: string;
   args: string[];
-  /** Variables the agent's process gets for this Session: its approval rules. */
-  env?: (options: Pick<OpenOptions, 'approvals' | 'workingCopy' | 'tempDir' | 'attachmentsDir' | 'toolsOff'>) => Record<string, string>;
-  /** The agent's own tools; any other is from the user's MCP servers or plugins. */
+  env?: (options: SessionSettings) => Record<string, string>;
+  launch?: (environment: AgentEnvironment) => { command: string; env: Record<string, string> };
+  sessionParams?: (options: SessionSettings) => Record<string, unknown>;
   ownTools: ReadonlySet<string>;
-  /**
-   * The agent's tool that writes its plan, as `todos` in its input, if it
-   * has one rather than ACP's plan updates: its calls are the plan, not tool calls.
-   */
   planTool?: string;
   toolName?: (call: AcpToolCall) => string | undefined;
   toolOutput?: (rawOutput: unknown) => string | undefined;
   scriptCalls?: (call: AcpToolCall) => ScriptCall[] | undefined;
-  /** For an agent that leaves an option's category out, which ACP allows. */
   configOptionIds?: { model?: string; effort?: string };
-  /** For an agent that leaves an option's kind out. */
   permissionOptionIds?: PermissionOptionIds;
   subagents?: AcpSubagents;
-  /** Where the agent keeps its conversations' usage, if Loom can read it (AgentAdapter.usage). */
   usage?: AgentUsageSource;
 }
+
+export type SessionSettings = Pick<OpenOptions, 'approvals' | 'workingCopy' | 'tempDir' | 'attachmentsDir' | 'toolsOff'>;
 
 export interface PermissionOptionIds {
   allowOnce: string;
@@ -48,21 +41,17 @@ export interface SubagentInput {
 
 export type SubagentNews = {
   childId: string;
-  /** Absent when the session's own agent started it. */
   parentId?: string;
   depth?: number;
   title?: string;
 } & ({ type: 'status'; status?: SubagentStatus; error?: string; usage?: unknown } | { type: 'update'; update?: SessionUpdate });
 
 export interface AcpSubagents {
-  /** `initialize`'s client capabilities `_meta`. */
   optIn?: Record<string, unknown>;
-  /** Sees every notification, `session/update` included. */
   news: (method: string, params: unknown, sessionId: string) => SubagentNews | undefined;
   startsSubagent: (name: string) => boolean;
   inputOf: (rawInput: unknown) => SubagentInput | undefined;
   startedId: (call: AcpToolCall) => string | undefined;
-  /** Strips what the agent adds to tell a Subagent's calls apart from the session's own. */
   ownCall: <C extends AcpToolCall>(call: C, childId: string, title: string | undefined) => C;
   ownMessage: (message: string, title: string | undefined) => string;
   permissionAsker: (call: (AcpToolCall & { _meta?: unknown }) | undefined) => string | undefined;
@@ -73,20 +62,12 @@ export interface AcpSubagents {
 
 const PROTOCOL_VERSION = 1;
 
-/**
- * How long a run the agent started on its own (a background run, as on a
- * Subagent's result) may say nothing, with no tool call running and nothing
- * asked, before it counts as ended: the agent reports no end to it.
- */
 export const BACKGROUND_RUN_QUIET_MS = 10_000;
 
-/**
- * How long an agent gets to exit once its stdin is closed before it is
- * killed. Real time rather than the Clock, like the bridge's own shutdown.
- */
 const EXIT_GRACE_MS = 5_000;
 
-/** The name Loom's MCP server goes by: agents prefix its tools with it (`loom_link_merge_request`). */
+const PROBE_COMMANDS_MS = 5_000;
+
 export const LOOM_MCP_SERVER = 'loom';
 
 export interface SessionUpdate {
@@ -96,9 +77,7 @@ export interface SessionUpdate {
 export class AcpAdapter implements AgentAdapter {
   constructor(
     private readonly profile: AcpProfile,
-    /** The Client's version, reported in `initialize`. */
     private readonly clientVersion: string,
-    /** What background runs' quiet is timed on. */
     private readonly clock: Clock = systemClock,
   ) {}
 
@@ -110,24 +89,46 @@ export class AcpAdapter implements AgentAdapter {
     return this.profile.usage;
   }
 
+  async probe(environment: AgentEnvironment, directory: string): Promise<CheckoutOffer> {
+    let config: AgentConfig | undefined;
+    let commands: AgentCommand[] | undefined;
+    let announced!: () => void;
+    const listed = new Promise<void>((resolve) => (announced = resolve));
+    const session = await this.open({
+      environment,
+      workingCopy: directory,
+      tempDir: tempDirOf(environment.bridge?.() ?? {}),
+      approvals: DEFAULT_APPROVALS,
+      onEvent: (event) => {
+        if (event.type === 'config') config = event.config;
+        if (event.type !== 'commands') return;
+        commands = event.commands;
+        announced();
+      },
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([listed, new Promise<void>((resolve) => (timer = setTimeout(resolve, PROBE_COMMANDS_MS)))]);
+    } finally {
+      clearTimeout(timer);
+      await session.close();
+    }
+    const models = (config?.models ?? []).map((model) => (model.id === config?.model ? { ...model, efforts: config.efforts, default: true as const } : model));
+    return { models, commands: commands ?? [] };
+  }
+
   async open({ environment, workingCopy, tempDir, attachmentsDir, approvals, toolsOff, loomTools, resume, onEvent }: OpenOptions): Promise<AgentSession> {
-    // The user's own setup (the agent's config, MCP servers, plugins, skills,
-    // AGENTS.md) loads as it would in their terminal: the agent starts in the
-    // working copy with the Environment's own env and only the profile's args,
-    // plus the profile's variables for the Session's approval rules.
-    const env = this.profile.env?.({ approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}) });
-    const channel = await environment.openChannel({ command: this.profile.command, args: this.profile.args, cwd: workingCopy, ...(env ? { env } : {}) }).catch((error: unknown) => {
+    const settings: SessionSettings = { approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}) };
+    const launch = this.profile.launch?.(environment);
+    const env = { ...this.profile.env?.(settings), ...launch?.env };
+    const channel = await environment.openChannel({ command: launch?.command ?? this.profile.command, args: this.profile.args, cwd: workingCopy, ...(Object.keys(env).length ? { env } : {}) }).catch((error: unknown) => {
       if (isNotFound(error)) throw new Error(`${this.profile.name} isn't installed in ${environment.label}, or isn't on your shell's PATH.`);
       throw error;
     });
     let sessionId: string | undefined;
-    /** Commands announced before the session's id was known, for whichever session they were. */
     let earlyCommands: { forSession: string; update: SessionUpdate } | undefined;
-    /** While `session/load` replays the conversation's history, which Loom has already. */
     let replaying = false;
-    /** Once opening has failed: the process is killed, and its end is no news for the Session. */
     let abandoned = false;
-    /** The agent's config options as it last reported them, and what Loom reads of them. */
     let options: ConfigOption[] = [];
     const ids = this.profile.configOptionIds ?? {};
     let config: AgentConfig = configOf(options, ids);
@@ -137,10 +138,6 @@ export class AcpAdapter implements AgentAdapter {
       config = configOf(options, ids);
       onEvent({ type: 'config', config });
     };
-    /**
-     * Elicitations and permission requests waiting on the user, by the
-     * requestId Loom gave them: answered by the user, or cancelled with the run.
-     */
     const asked = new Map<string, { answer: (response: AgentResponse) => void; cancel: () => void }>();
     let asks = 0;
     const ask = <T,>(prefix: string, event: (requestId: string) => AgentEvent, respond: (response: AgentResponse) => T | undefined, cancelled: T) => {
@@ -149,7 +146,6 @@ export class AcpAdapter implements AgentAdapter {
         const settle = (result: T) => {
           asked.delete(requestId);
           resolve(result);
-          // A background run waiting on the answer may go quiet from now.
           quietLater();
         };
         asked.set(requestId, {
@@ -164,16 +160,11 @@ export class AcpAdapter implements AgentAdapter {
     };
     const profile = this.profile;
     const { subagents } = profile;
-    /** What translating this session's updates needs. */
     const context: UpdateContext = { calls: new Map(), workingCopy, profile };
-    /** Whether Loom's `session/prompt` is open: updates that come with none are a background run's. */
     let prompting = false;
-    /** The run the agent started on its own, while it goes, with the timer that ends it once quiet. */
     let background: { quiet?: TimerHandle } | undefined;
-    /** The tool calls of the session's own run still running: a background run isn't quiet while one is. */
     const running = new Set<string>();
     const clock = this.clock;
-    /** Ends the background run once it has said nothing for BACKGROUND_RUN_QUIET_MS, from now, unless it waits on something. */
     const quietLater = () => {
       if (!background) return;
       if (background.quiet !== undefined) clock.clearTimeout(background.quiet);
@@ -187,7 +178,6 @@ export class AcpAdapter implements AgentAdapter {
       onEvent({ type: 'run-started', background: true });
       quietLater();
     };
-    /** Ends the background run going, if any: reported as settled unless a prompt takes over. */
     const endBackground = ({ settle = true } = {}) => {
       if (!background) return;
       if (background.quiet !== undefined) clock.clearTimeout(background.quiet);
@@ -195,12 +185,9 @@ export class AcpAdapter implements AgentAdapter {
       running.clear();
       if (settle) onEvent({ type: 'run-settled' });
     };
-    /** The Subagents the agent reported, by its id for them. */
     const children = new Map<string, Child>();
-    /** Subagent tool calls not linked to their Subagent yet, by their parent's id ('' for the session's own). */
     const unlinked = new Map<string, Array<{ toolCallId: string; input: SubagentInput }>>();
     const reportChild = (child: Child, error?: string) => onEvent({ type: 'subagent-status', subagent: childReport(child, error) });
-    /** Links `child` to the subagent tool call that started it: `toolCallId` when the agent said which, else the first by its description. */
     const link = (child: Child, toolCallId?: string): boolean => {
       if (child.toolCallId !== undefined) return false;
       const calls = unlinked.get(child.parentId ?? '') ?? [];
@@ -214,7 +201,6 @@ export class AcpAdapter implements AgentAdapter {
       Object.assign(child, { toolCallId: call!.toolCallId, ...call!.input });
       return true;
     };
-    /** Keeps what a tool call event says that background runs and Subagents need: whether it runs, and what a subagent tool call starts. */
     const noteCall = (event: AgentEvent, parent: string, update: SessionUpdate) => {
       if (event.type !== 'tool-started' && event.type !== 'tool-updated') return;
       if (parent === '') {
@@ -230,21 +216,18 @@ export class AcpAdapter implements AgentAdapter {
         if (known) known.input = input;
         else if (![...children.values()].some((c) => c.toolCallId === event.toolCallId)) calls.push({ toolCallId: event.toolCallId, input });
         unlinked.set(parent, calls);
-        // Its Subagent may have been reported first.
         const waiting = [...children.values()].find((c) => (c.parentId ?? '') === parent && c.toolCallId === undefined && c.title === input.description);
         if (waiting && link(waiting)) reportChild(waiting);
       }
       const started = event.subagentId === undefined ? undefined : children.get(event.subagentId);
       if (started && link(started, event.toolCallId)) reportChild(started);
     };
-    /** Reports what Loom shows of a session update, if anything. */
     const report = (update: SessionUpdate) => {
       const event = translate(update, context);
       if (!event) return;
       noteCall(event, '', update);
       onEvent(event);
     };
-    /** What the agent reported of one of its Subagents. */
     const childUpdated = (news: SubagentNews, own: NonNullable<AcpProfile['subagents']>) => {
       const id = news.childId;
       let child = children.get(id);
@@ -258,7 +241,6 @@ export class AcpAdapter implements AgentAdapter {
         const { status } = news;
         if (!status) return;
         const ended = status !== 'running';
-        // The result of one the session's agent started starts its next run: Working from now, not between.
         if (ended && child.parentId === undefined && child.status === 'running') startBackground();
         child.status = status;
         const tokens = tokensOf(news.usage);
@@ -273,11 +255,6 @@ export class AcpAdapter implements AgentAdapter {
       noteCall(event, child.id, update);
       onEvent({ type: 'subagent-event', subagentId: id, event: event as SubagentEvent });
     };
-    /**
-     * Which Subagent a request is from: undefined for the session's own; null
-     * for one Loom doesn't know. A request under the session's own id may name
-     * the Subagent apart (`named`); one under the Subagent's own id is taken too.
-     */
     const askerOf = (forSession: unknown, named: string | undefined): string | undefined | null => {
       const asker = forSession === sessionId ? named : forSession;
       if (asker === undefined) return undefined;
@@ -291,7 +268,6 @@ export class AcpAdapter implements AgentAdapter {
         }
         if (method !== 'session/update') return;
         const { sessionId: forSession, update } = params as { sessionId: string; update: SessionUpdate };
-        // The agent may announce its commands before its answer to `session/new` is read, and does while it replays history.
         if (update?.sessionUpdate === 'available_commands_update') {
           if (sessionId === undefined) return void (earlyCommands = { forSession, update });
           if (forSession === sessionId) report(update);
@@ -299,7 +275,6 @@ export class AcpAdapter implements AgentAdapter {
         }
         if (forSession !== sessionId || replaying) return;
         if (update.sessionUpdate === 'config_option_update') return configured((update as { configOptions?: unknown }).configOptions);
-        // With no prompt open, what the agent does is a run of its own (on a Subagent's result); news such as its usage isn't.
         const doing = subagents !== undefined && BACKGROUND_WORK.has(update.sessionUpdate);
         if (doing) startBackground();
         report(update);
@@ -324,7 +299,6 @@ export class AcpAdapter implements AgentAdapter {
         const asker = askerOf(request.sessionId, subagents?.questionAsker(request.toolCallId, (id) => children.has(id)));
         if (asker === null) return Promise.resolve({ action: 'cancel' });
         const fields = request.mode === 'form' ? fieldsOf(request.requestedSchema) : undefined;
-        // A form Loom can't show is cancelled, as an agent does when it can't show one.
         if (!fields) return Promise.resolve({ action: 'cancel' });
         const title = asker ? children.get(asker)?.title : undefined;
         const message = typeof request.message === 'string' ? (subagents ? subagents.ownMessage(request.message, title) : request.message) : '';
@@ -342,30 +316,25 @@ export class AcpAdapter implements AgentAdapter {
         onEvent({ type: 'closed', error: reason });
       },
     });
-    /** Whether the agent takes images inline in a prompt, as `initialize` said. */
     let images = false;
     let stopSubagent: AcpSubagents['stop'];
     try {
       const initialized = await connection.request<{ agentCapabilities?: AgentCapabilities }>('initialize', {
         protocolVersion: PROTOCOL_VERSION,
-        // Without `elicitation.form`, an agent skips its questions and tells the model the user couldn't be asked.
-        // With the opt-in, the agent reports its Subagents apart, rather than mixing them into the session's own updates.
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} }, ...(subagents?.optIn ? { _meta: subagents.optIn } : {}) },
         clientInfo: { name: 'loom', version: this.clientVersion },
       });
       images = initialized?.agentCapabilities?.promptCapabilities?.image === true;
       if (subagents?.canStop?.(initialized?.agentCapabilities)) stopSubagent = subagents.stop;
-      // Beside the user's own tools, Loom's MCP server, whose one tool the agent calls to link a Merge request.
       const mcpServers = loomTools ? [{ name: LOOM_MCP_SERVER, command: loomTools.command, args: loomTools.args, env: [] }] : [];
+      const extra = profile.sessionParams?.(settings) ?? {};
       let reported: unknown;
       if (resume === undefined) {
-        ({ sessionId, configOptions: reported } = await connection.request<{ sessionId: string; configOptions?: unknown }>('session/new', { cwd: workingCopy, mcpServers }));
+        ({ sessionId, configOptions: reported } = await connection.request<{ sessionId: string; configOptions?: unknown }>('session/new', { cwd: workingCopy, mcpServers, ...extra }));
       } else {
         sessionId = resume;
-        const params = { sessionId, cwd: workingCopy, mcpServers };
+        const params = { sessionId, cwd: workingCopy, mcpServers, ...extra };
         const capabilities = initialized?.agentCapabilities;
-        // `session/resume` takes the conversation up as it is; failing that, `session/load` replays it first.
-        // Only the agent's own answer turns it down: a process or transport that fails is a failure to start.
         const refusal = (error: unknown) => {
           if (error instanceof AcpError) return error;
           throw error;
@@ -396,7 +365,6 @@ export class AcpAdapter implements AgentAdapter {
     }
     const id = sessionId;
     const name = this.profile.name;
-    /** Sets one config option; the agent answers with all of them as they now are. */
     const set = async (category: string, fallbackId: string | undefined, value: string, what: string) => {
       const option = optionOf(options, category, fallbackId);
       if (!option) throw new Error(`${name} offers no ${what} to pick here.`);
@@ -414,7 +382,6 @@ export class AcpAdapter implements AgentAdapter {
         if (effort !== undefined && effort !== config.effort) await set(EFFORT, ids.effort, effort, 'Effort');
       },
       prompt: (prompt) => {
-        // The prompt's run takes over from a background one Loom took to be going.
         endBackground({ settle: false });
         prompting = true;
         running.clear();
@@ -426,7 +393,6 @@ export class AcpAdapter implements AgentAdapter {
         connection.request<{ stopReason: string; usage?: unknown }>('session/prompt', { sessionId: id, prompt: promptBlocks(prompt, images) }).then(
           (response) => {
             ended();
-            // ACP's per-turn usage is unstable: what doesn't fit is left out, never a failure.
             const tokens = tokensOf(response?.usage);
             if (tokens) onEvent({ type: 'turn-usage', tokens });
             onEvent({ type: 'run-settled' });
@@ -438,8 +404,6 @@ export class AcpAdapter implements AgentAdapter {
         );
       },
       answer: (requestId, response) => asked.get(requestId)?.answer(response),
-      // ACP: the client answers what the agent still asks as cancelled; the run then ends as cancelled.
-      // A background run has no prompt to end: Loom stops waiting on it.
       cancel: () => {
         for (const request of [...asked.values()]) request.cancel();
         void connection.notify('session/cancel', { sessionId: id }).catch(() => {});
@@ -469,11 +433,6 @@ export class AcpAdapter implements AgentAdapter {
   }
 }
 
-/**
- * A prompt as ACP content blocks: its text, then a link to each attached
- * file's copy in the Environment, which every ACP agent takes; an image goes
- * inline instead to an agent that takes images, still naming its copy.
- */
 function promptBlocks({ text, files }: AgentPrompt, images: boolean): Array<Record<string, unknown>> {
   return [
     ...(text ? [{ type: 'text', text }] : []),
@@ -485,33 +444,27 @@ function promptBlocks({ text, files }: AgentPrompt, images: boolean): Array<Reco
   ];
 }
 
-/** A `file://` URI for an absolute path, `/home/…` or `C:/…`. */
 function fileUri(path: string): string {
   const slashed = path.replaceAll('\\', '/');
   return `file://${slashed.startsWith('/') ? '' : '/'}${encodeURI(slashed).replaceAll('?', '%3F').replaceAll('#', '%23')}`;
 }
 
-/** What translating a session's updates needs. */
 interface UpdateContext {
-  /** The name and kind of each tool call, by its id, as the agent reported them first: its updates leave them out. */
   calls: Map<string, { name?: string; kind?: string }>;
   workingCopy: string;
   profile: AcpProfile;
 }
 
-/** What Loom keeps of one Subagent while its agent runs. */
 interface Child extends Partial<SubagentInput> {
   id: string;
   parentId?: string;
   depth: number;
-  /** What the agent calls it: the description it was given. */
   title?: string;
   status: SubagentStatus;
   toolCallId?: string;
   context: UpdateContext;
 }
 
-/** The session updates that are the agent at work, which start a background run with no prompt open. */
 const BACKGROUND_WORK = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan']);
 
 const SUBAGENT_EVENTS = new Set<AgentEvent['type']>(['text-delta', 'thinking-delta', 'plan', 'tool-started', 'tool-updated']);
@@ -532,7 +485,6 @@ function translate(update: SessionUpdate, { calls, workingCopy, profile }: Updat
       const { used, size, cost } = update as { used?: unknown; size?: unknown; cost?: { amount?: unknown; currency?: unknown } };
       if (!isCount(used) || !isCount(size) || size === 0) return undefined;
       const amount = cost?.amount;
-      // Only USD is summed; a cost in another currency isn't one Loom can add up.
       const reported = typeof amount === 'number' && Number.isFinite(amount) && amount >= 0 && (cost?.currency ?? 'USD') === 'USD' ? amount : undefined;
       return { type: 'usage', used, size, ...(reported === undefined ? {} : { cost: reported }) };
     }
@@ -574,7 +526,6 @@ function translate(update: SessionUpdate, { calls, workingCopy, profile }: Updat
         subagentId: subagents && name !== undefined && subagents.startsSubagent(name) ? subagents.startedId(call) : undefined,
       };
       const title = typeof call.title === 'string' && call.title.trim() ? call.title : undefined;
-      // ACP leaves out what didn't change; so does the event.
       const defined = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as typeof fields;
       if (update.sessionUpdate === 'tool_call') return { type: 'tool-started', title: title ?? 'Tool call', ...defined };
       return { type: 'tool-updated', ...(title ? { title } : {}), ...defined };
@@ -583,16 +534,12 @@ function translate(update: SessionUpdate, { calls, workingCopy, profile }: Updat
   return undefined;
 }
 
-/** What Loom reads of the capabilities an ACP agent reports in `initialize`. */
 export interface AgentCapabilities {
   loadSession?: unknown;
   promptCapabilities?: { image?: unknown };
-  /** `resume` is ACP's unstable `session/resume`, `close` its `session/close`. */
   sessionCapabilities?: { resume?: unknown; close?: unknown };
 }
 
-// ACP v1's session config options: Loom reads the model and Effort ones, by
-// category (ACP's `thought_level` for Effort), and leaves the rest alone.
 interface ConfigOption {
   id?: unknown;
   category?: unknown;
@@ -604,13 +551,11 @@ interface ConfigOption {
 const MODEL = 'model';
 const EFFORT = 'thought_level';
 
-/** The select option of `category`, if the agent has one; else the one of id `fallbackId`. */
 function optionOf(options: ConfigOption[], category: string, fallbackId: string | undefined): (ConfigOption & { id: string }) | undefined {
   const selects = options.filter((o): o is ConfigOption & { id: string } => typeof o?.id === 'string' && o.type === 'select');
   return selects.find((o) => o.category === category) ?? (fallbackId === undefined ? undefined : selects.find((o) => o.id === fallbackId));
 }
 
-/** The values of a select option, with their names, flattened out of any groups. */
 function choicesOf(option: ConfigOption | undefined): Array<{ value: string; name?: string }> {
   const flat = (list: unknown): Array<{ value: string; name?: string }> =>
     Array.isArray(list)
@@ -621,12 +566,10 @@ function choicesOf(option: ConfigOption | undefined): Array<{ value: string; nam
   return flat(option?.options);
 }
 
-/** What Loom reads of the agent's config options: its models, as `provider/model`, and the current model's Effort levels. */
 function configOf(options: ConfigOption[], ids: NonNullable<AcpProfile['configOptionIds']>): AgentConfig {
   const model = optionOf(options, MODEL, ids.model);
   const effort = optionOf(options, EFFORT, ids.effort);
   const models: ModelChoice[] = choicesOf(model).map(({ value, name }) => {
-    // A model named `provider/Name` has its provider in its id already.
     const provider = value.split('/', 1)[0]!;
     const shown = name?.startsWith(`${provider}/`) ? name.slice(provider.length + 1) : name;
     return { id: value, name: shown || value };
@@ -640,7 +583,6 @@ function configOf(options: ConfigOption[], ids: NonNullable<AcpProfile['configOp
   };
 }
 
-/** ACP's `PromptResponse.usage` (unstable) as Loom's token counts; undefined unless it has input and output counts. */
 function tokensOf(usage: unknown): TokenCounts | undefined {
   if (typeof usage !== 'object' || usage === null) return undefined;
   const u = usage as Record<string, unknown>;
@@ -653,7 +595,6 @@ function isCount(value: unknown): value is number {
   return Number.isInteger(value) && (value as number) >= 0;
 }
 
-// ACP v1's shapes for the updates Loom shows. Anything else in them is ignored.
 interface ContentChunk {
   content?: { type: string; text?: string };
 }
@@ -671,18 +612,15 @@ export interface AcpToolCall {
 
 const STATUSES: Record<string, ToolStatus> = { pending: 'running', in_progress: 'running', completed: 'completed', failed: 'failed' };
 
-/** The tool's output as text: its content blocks but its diffs, or else its raw output. */
 function outputOf({ content, rawOutput }: AcpToolCall, profile: AcpProfile): string | undefined {
   if (Array.isArray(content) && content.length > 0) {
     const blocks = content.filter((block) => !isDiff(block));
-    // A call that only changed files has nothing else to say.
     return blocks.length ? blocks.map(contentText).join('\n') : undefined;
   }
   if (rawOutput === undefined || rawOutput === null) return undefined;
   return profile.toolOutput?.(rawOutput) ?? stringOf(rawOutput);
 }
 
-/** One tool call content block as text; what isn't text is summarised. */
 function contentText(block: unknown): string {
   const { type, content } = (block ?? {}) as { type?: unknown; content?: { type?: unknown; text?: unknown } };
   if (type === 'content') return content?.type === 'text' && typeof content.text === 'string' ? content.text : `[${String(content?.type ?? 'content')}]`;
@@ -691,7 +629,6 @@ function contentText(block: unknown): string {
 
 const PLAN_STATUSES = new Set<string>(['pending', 'in_progress', 'completed', 'cancelled']);
 
-/** A plan's steps, as ACP's entries or a plan tool's todos give them: those with text, a status Loom doesn't know read as pending. */
 function planOf(entries: unknown[]): PlanEntry[] {
   return entries.flatMap((entry) => {
     const { content, status } = (entry ?? {}) as { content?: unknown; status?: unknown };
@@ -700,11 +637,6 @@ function planOf(entries: unknown[]): PlanEntry[] {
   });
 }
 
-/**
- * What the call worked on: what it searched for or fetched, as its input
- * says, or else the files and folders it names, the working copy itself left
- * out. Undefined when it says neither.
- */
 function subjectOf({ rawInput, locations }: AcpToolCall, workingCopy: string): string | undefined {
   const input = (rawInput ?? {}) as { pattern?: unknown; query?: unknown; url?: unknown };
   const sought = [input.pattern, input.query, input.url].find((value): value is string => typeof value === 'string' && value !== '');
@@ -714,7 +646,6 @@ function subjectOf({ rawInput, locations }: AcpToolCall, workingCopy: string): s
   return named.length ? named.join(', ') : undefined;
 }
 
-/** ACP's diff content block: a file's text before (null for a new file) and after. */
 interface AcpDiff {
   type: 'diff';
   path: string;
@@ -727,14 +658,12 @@ function isDiff(block: unknown): block is AcpDiff {
   return type === 'diff' && typeof path === 'string' && typeof newText === 'string' && (oldText === undefined || oldText === null || typeof oldText === 'string');
 }
 
-/** The files the call changed, as its diff blocks say; undefined when it has none. */
 function diffsOf({ content }: AcpToolCall, workingCopy: string): ToolCall['diffs'] {
   if (!Array.isArray(content)) return undefined;
   const diffs = content.filter(isDiff).map(({ path, oldText, newText }) => ({ path: inWorkingCopy(path, workingCopy), ...(typeof oldText === 'string' ? { oldText } : {}), newText }));
   return diffs.length ? diffs : undefined;
 }
 
-/** `path` from the working copy when it is in there (`src/app.ts`), else as it is. */
 function inWorkingCopy(path: string, workingCopy: string): string {
   const slashed = (p: string) => p.replaceAll('\\', '/');
   const root = slashed(workingCopy).replace(/\/+$/, '');
@@ -746,17 +675,14 @@ function stringOf(value: unknown): string {
   return typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? '';
 }
 
-// ACP v1's permission request: the tool call the agent wants to make, and the options to answer with.
 interface PermissionRequest {
   sessionId?: unknown;
   toolCall?: AcpToolCall & { _meta?: unknown };
   options?: unknown;
 }
 
-/** What the agent wants to do, from its tool call: the command for a shell one, the paths for the rest. */
 function approvalActionOf(call: NonNullable<PermissionRequest['toolCall']>, { ownTools, toolName }: AcpProfile, options: unknown): ApprovalAction {
   const input = (call.rawInput ?? {}) as { command?: unknown; cwd?: unknown; workdir?: unknown };
-  // ACP itself only gives a tool's kind, which says nothing of whose it is.
   const name = toolName?.(call);
   const tool = name ?? (typeof call.kind === 'string' ? call.kind : 'tool');
   const command = typeof input.command === 'string' ? input.command : undefined;
@@ -769,34 +695,24 @@ function approvalActionOf(call: NonNullable<PermissionRequest['toolCall']>, { ow
     title: typeof call.title === 'string' && call.title.trim() ? call.title : (command ?? tool),
     command,
     cwd: command === undefined ? undefined : cwd,
-    // A shell command's location is the folder it runs in, not what it touches.
     paths: command === undefined ? paths : [],
     extension: name !== undefined && !ownTools.has(name.toLowerCase()),
     always: permissionOption(options, 'allow_always') ? true : undefined,
   });
 }
 
-/** The agent's option of ACP kind `kind`, if it offers one. */
 function permissionOption(options: unknown, kind: string): { optionId: string } | undefined {
   return Array.isArray(options) ? options.find((o: { kind?: unknown; optionId?: unknown }) => o?.kind === kind && typeof o.optionId === 'string') : undefined;
 }
 
-/** ACP v1's answer to a permission request: an option picked, or cancelled with the run. */
 type PermissionResponse = { outcome: { outcome: 'selected'; optionId: string } } | { outcome: { outcome: 'cancelled' } };
 
-/**
- * Loom answers "once" or "reject", and "always" only when the user picked
- * it: a grant for the Session lives in Loom, the agent's "always" in the
- * agent. Options are picked by kind, falling back to the profile's ids;
- * with neither, the request is cancelled.
- */
 function permissionResponse(options: unknown, { approved, always }: { approved: boolean; always?: boolean }, ids: PermissionOptionIds | undefined): PermissionResponse {
   const [kind, fallback] = !approved ? (['reject_once', 'rejectOnce'] as const) : always ? (['allow_always', 'allowAlways'] as const) : (['allow_once', 'allowOnce'] as const);
   const optionId = permissionOption(options, kind)?.optionId ?? ids?.[fallback];
   return optionId === undefined ? { outcome: { outcome: 'cancelled' } } : { outcome: { outcome: 'selected', optionId } };
 }
 
-// ACP v1's form elicitation: a flat JSON Schema object of primitive fields.
 interface ElicitationRequest {
   sessionId?: unknown;
   toolCallId?: unknown;
@@ -833,7 +749,6 @@ function elicitationResponse(response: Extract<AgentResponse, { kind: 'question'
 
 const FORMATS = new Set(['email', 'uri', 'date', 'date-time']);
 
-/** The fields of a form's schema, in order; undefined if one of them isn't a kind Loom can show. */
 function fieldsOf(schema: ElicitationRequest['requestedSchema']): QuestionField[] | undefined {
   const required = new Set(Array.isArray(schema?.required) ? schema.required : []);
   const fields: QuestionField[] = [];
@@ -869,7 +784,6 @@ function fieldOf(key: string, p: PropertySchema, required: boolean): QuestionFie
   return undefined;
 }
 
-/** Titled options (`oneOf`/`anyOf` of `{const, title}`), or else plain `enum` values with their optional `enumNames`. */
 function optionsOf(titled: unknown, values?: unknown, names?: unknown): QuestionOption[] | undefined {
   if (Array.isArray(titled)) {
     const options = titled
@@ -897,7 +811,6 @@ function count(value: unknown): number | undefined {
   return Number.isInteger(value) && (value as number) >= 0 ? (value as number) : undefined;
 }
 
-/** Drops absent fields, so what Loom stores and compares has none. */
 function defined<T extends object>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 }
