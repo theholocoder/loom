@@ -11,7 +11,7 @@ import { AcpAdapter, BACKGROUND_RUN_QUIET_MS } from '../../src/main/agents/acp-a
 import type { AgentAdapter } from '../../src/main/agents/adapter';
 import { OPENCODE_ACP } from '../../src/main/agents/opencode';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const models = [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free' }];
 

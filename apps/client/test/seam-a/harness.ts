@@ -11,6 +11,7 @@ import { afterAll, afterEach } from 'vitest';
 import { createLoom, type Loom } from '../../src/main/loom';
 import type { Clock, TimerHandle } from '../../src/main/clock';
 import type { AgentAdapter } from '../../src/main/agents/adapter';
+import type { Agent } from '../../src/main/agents/registry';
 import type { Updater } from '../../src/main/updates';
 import type { SqliteDriver } from '../../src/main/storage/sqlite';
 import type { Feedback, LoomApi, TopicArgs, TopicName, Topics } from '../../src/shared/api';
@@ -142,6 +143,8 @@ export async function startMain(
     /** An agent standing in for OpenCode over ACP, for what no ACP agent does yet. */
     adapter?: AgentAdapter;
     adapters?: AgentAdapter[];
+    /** Agents registered after OpenCode. */
+    otherAgents?: Agent[];
     /** The clock time main starts at. */
     now?: number;
     /** The system's regional format, as Electron reports it. */
@@ -172,6 +175,7 @@ export async function startMain(
     clock,
     maxUntrackedCounted: options.maxUntrackedCounted,
     openCodeStandIns: options.adapters ?? (options.adapter && [options.adapter]),
+    otherAgents: options.otherAgents,
     systemLocale: options.systemLocale,
     updater: options.updater,
     sqliteDriver: options.sqliteDriver,

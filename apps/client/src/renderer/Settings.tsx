@@ -1,6 +1,6 @@
 import { Bell, CalendarClock, CircleCheckBig, CirclePause, CircleX, CodeXml, FileDiff, FolderTree, Keyboard, LoaderCircle, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, X, type LucideIcon } from 'lucide-react';
-import { isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, NEW_SESSIONS_AGENT, OPENCODE_MIN_VERSION, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
+import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, NEW_SESSIONS_AGENT, OPENCODE_NAME, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
 import { assignedBindings, checkShortcut, DEFAULT_KEYBINDINGS, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
 import { ErrorText } from './ErrorText';
@@ -884,7 +884,7 @@ function EnvironmentRow({ env }: { env: EnvironmentStatus }) {
         {env.error && <div className="err"><ErrorText text={env.error} /></div>}
       </td>
       <td>
-        {env.agent ? <AgentCell agent={env.agent} /> : <span className="muted">—</span>}
+        {env.agents?.length ? <AgentList agents={env.agents} /> : <span className="muted">—</span>}
         <EnvironmentWarnings env={env} />
       </td>
       <td>{env.bridge ? <span className="tech">{`loom-bridge ${env.bridge.version}`}</span> : <span className="muted">—</span>}</td>
@@ -913,13 +913,20 @@ function EnvironmentRow({ env }: { env: EnvironmentStatus }) {
   );
 }
 
+/** Whether some agent is ready to run Sessions in some Environment. */
+export function anyAgentReady(environments: readonly EnvironmentStatus[] | undefined): boolean {
+  return !!environments?.some((env) => env.state === 'connected' && env.agents?.some((agent) => agent.state === 'ready'));
+}
+
 /**
- * The welcome's short check: each Environment, its state and its agent's,
- * and what to fix; the full table, with Reload, is in Settings.
+ * The welcome's short check: each Environment, its state and its agents',
+ * and what to fix, until some agent is ready; the full table, with Reload,
+ * is in Settings.
  */
 export function EnvironmentCheck() {
   const environments = useTopic('environments');
   if (!environments?.length) return <div className="muted">Starting your Environments…</div>;
+  const hints = !anyAgentReady(environments);
   return (
     <ul className="environment-check" aria-label="Environments">
       {environments.map((env) => (
@@ -927,18 +934,47 @@ export function EnvironmentCheck() {
           <div className="row">
             <b>{env.label}</b>
             <EnvironmentState env={env} />
-            {env.agent && (
-              <>
+            {env.agents?.map((agent) => (
+              <Fragment key={agent.name}>
                 <span className="muted">·</span>
-                <AgentCell agent={env.agent} inline />
-              </>
-            )}
+                <AgentCell agent={agent} inline />
+              </Fragment>
+            ))}
           </div>
           {env.error && <div className="err"><ErrorText text={env.error} /></div>}
           <EnvironmentWarnings env={env} />
+          {hints && env.agents?.map((agent) => <AgentWarning key={agent.name} agent={agent} />)}
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Each agent of an Environment on a line of its own: its name, version, state, and what to fix. */
+function AgentList({ agents }: { agents: AgentStatus[] }) {
+  return (
+    <ul className="agent-list" aria-label="Agents">
+      {agents.map((agent) => (
+        <li key={agent.name}>
+          <AgentCell agent={agent} />
+          <AgentWarning agent={agent} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AgentWarning({ agent }: { agent: AgentStatus }) {
+  return <Warning text={agentWarning(agent)} />;
+}
+
+function Warning({ text }: { text: string | undefined }) {
+  return (
+    text && (
+      <div className="warn" role="alert">
+        {text}
+      </div>
+    )
   );
 }
 
@@ -951,14 +987,9 @@ function EnvironmentState({ env }: { env: EnvironmentStatus }) {
   );
 }
 
-/** What to fix in the Environment, its shell or its agent, before Sessions can run there. */
+/** What to fix in the Environment's shell before its agents can be found there. */
 function EnvironmentWarnings({ env }: { env: EnvironmentStatus }) {
-  const warnings = [shellWarning(env), env.agent && agentWarning(env.agent)].filter((w): w is string => !!w);
-  return warnings.map((warning) => (
-    <div key={warning} className="warn" role="alert">
-      {warning}
-    </div>
-  ));
+  return <Warning text={shellWarning(env)} />;
 }
 
 /** The agent's name, version and state: on two lines, or `inline` on one. */
@@ -1002,16 +1033,17 @@ function AgentIcon({ agent }: { agent: AgentStatus }) {
 
 /** What to fix before the agent can run Sessions, if anything. */
 function agentWarning(agent: AgentStatus): string | undefined {
-  const install = `Install OpenCode ${OPENCODE_MIN_VERSION} or later, then Reload.`;
+  const openCode = agent.name === OPENCODE_NAME;
+  const install = `Install ${agent.name}${agent.minVersion ? ` ${agent.minVersion} or later` : ''}, then Reload.`;
   switch (agent.state) {
     case 'missing':
       return `${agent.name} isn't installed in this Environment, or isn't on your shell's PATH. ${install}`;
     case 'unsupported':
-      return agent.version?.startsWith('1.')
+      return openCode && agent.version?.startsWith('1.')
         ? `${agent.name} ${agent.version} is V1 OpenCode (opencode-ai), which is not supported. ${install}`
         : `${agent.name} ${agent.version} is too old. ${install}`;
     case 'signed-out':
-      return `${agent.name} isn't signed in to any model provider. Sign in from ${agent.name}; Loom checks again whenever Settings opens.`;
+      return `${agent.name} isn't signed in${openCode ? ' to any model provider' : ''}. Sign in from ${agent.name}; Loom checks again whenever Settings opens.`;
     case 'error':
       return `Loom couldn't check ${agent.name}: ${agent.error}`;
     default:

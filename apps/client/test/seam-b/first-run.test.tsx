@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { EnvironmentStatus, Project } from '../../src/shared/api';
+import type { AgentStatus, EnvironmentStatus, Project } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -28,13 +28,13 @@ const loom: Project = {
   forge: { state: 'no-remote', checking: false },
 };
 
-const native = (agent: EnvironmentStatus['agent']): EnvironmentStatus => ({
+const native = (...agents: AgentStatus[]): EnvironmentStatus => ({
   id: 'native',
   label: 'Native',
   state: 'connected',
   bridge: { protocolVersion: 3, version: '0.1.0', os: 'linux', arch: 'amd64', home: '/home/dev' },
   lastSeenAt: 1,
-  agent,
+  agents,
 });
 
 /** Main linking `/home/dev/code/loom` as the loom Project, and publishing it as main does. */
@@ -88,10 +88,21 @@ describe('the welcome, with no Project', () => {
   });
 
   it('says what to fix when the agent is missing', () => {
-    renderApp(new FakeMain({ environments: [native({ name: 'OpenCode', state: 'missing', checking: false })] }));
+    renderApp(new FakeMain({ environments: [native({ name: 'OpenCode', state: 'missing', checking: false, minVersion: '2.1.4' })] }));
 
     const welcome = screen.getByRole('region', { name: 'Welcome' });
+    expect(within(welcome).getByRole('heading', { name: 'Ready to run a coding agent?' })).toBeTruthy();
     expect(within(welcome).getByRole('alert').textContent).toMatch("OpenCode isn't installed in this Environment");
+  });
+
+  it('passes once any agent is ready in some Environment, asking for none of the others', () => {
+    const ubuntu: EnvironmentStatus = { ...native({ name: 'OpenCode', state: 'missing', checking: false }, { name: 'Claude Code', state: 'ready', checking: false, version: '2.3.0' }), id: 'wsl:Ubuntu', label: 'Ubuntu', distro: 'Ubuntu' };
+    renderApp(new FakeMain({ environments: [native({ name: 'OpenCode', state: 'missing', checking: false }, { name: 'Claude Code', state: 'missing', checking: false }), ubuntu] }));
+
+    const welcome = screen.getByRole('region', { name: 'Welcome' });
+    expect(within(welcome).getByRole('heading', { name: 'A coding agent is ready' })).toBeTruthy();
+    expect(within(welcome).queryByRole('alert')).toBeNull();
+    expect(within(welcome).queryByRole('heading', { name: /OpenCode/ })).toBeNull();
   });
 
   it('gives way to "No Session selected." once there is a Project', () => {

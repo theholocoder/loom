@@ -8,7 +8,7 @@ import { slashed } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
 import { AcpAdapter } from './agents/acp-adapter';
 import { OPENCODE_ACP, openCodeAgent } from './agents/opencode';
-import { Agents } from './agents/registry';
+import { Agents, type Agent } from './agents/registry';
 import type { Clock } from './clock';
 import { distroOf, NATIVE_ENVIRONMENT_ID, wslEnvironmentId } from '../shared/environment-ids';
 import { windowsPath } from '../shared/environment-paths';
@@ -50,6 +50,8 @@ export interface LoomOptions {
   /** Opens a URL in the user's browser. */
   openExternal: (url: string) => Promise<void>;
   openCodeStandIns?: AgentAdapter[];
+  /** Agents registered after OpenCode. */
+  otherAgents?: Agent[];
   /** Shows a desktop notification; `onClick` asks the window to open its Session. None are shown without it. */
   notify?: (notification: DesktopNotification) => void;
   /** Whether Loom's window has the focus; taken as not without it. */
@@ -147,7 +149,10 @@ function damaged(userDataDir: string, error: DatabaseDamagedError): DatabaseStat
 async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic<DatabaseStatus>, updates: Updates): Promise<Loom> {
   const spawnBridge: SpawnBridge = options.spawnBridge ?? ((command, args, env) => spawn(command, args, { stdio: 'pipe', env: { ...process.env, ...env } }));
 
-  const agents = new Agents((options.openCodeStandIns?.length ? options.openCodeStandIns : [new AcpAdapter(OPENCODE_ACP, options.appVersion, options.clock)]).map(openCodeAgent));
+  const agents = new Agents([
+    ...(options.openCodeStandIns?.length ? options.openCodeStandIns : [new AcpAdapter(OPENCODE_ACP, options.appVersion, options.clock)]).map(openCodeAgent),
+    ...(options.otherAgents ?? []),
+  ]);
   const environments = new Topic<EnvironmentStatus[]>([]);
   let babysit: Babysit | undefined;
   const environmentsById = new Map<string, Environment>();
@@ -183,7 +188,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     launch: async () => ({ command: options.bridgePath, args: [] }),
     appVersion: options.appVersion,
     clock: options.clock,
-    agent: agents.forNewSessions,
+    agents: agents.all(),
     spawnBridge,
     onChange: watchEnvironment(),
   });
@@ -213,7 +218,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       },
       appVersion: options.appVersion,
       clock: options.clock,
-      agent: agents.forNewSessions,
+      agents: agents.all(),
       spawnBridge,
       onChange: watchEnvironment(),
     });
@@ -306,15 +311,15 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     await environment.ready();
     return { environment, path: checkout.path };
   };
-  /** The models the agent offers in the Project's checkout, once its Environment is up. */
-  const listModels = async (projectId: number) => {
+  /** The models `agent` offers in the Project's checkout, once its Environment is up. */
+  const listModels = async (projectId: number, agent = agents.forNewSessions.name) => {
     const { environment, path } = await readyCheckout(projectId);
-    return environment.listModels(path);
+    return environment.listModels(agent, path);
   };
-  /** The commands and skills the agent offers in the Project's checkout, once its Environment is up; asked of it again when `fresh`. */
-  const listCommands = async (projectId: number, fresh?: boolean) => {
+  /** The commands and skills `agent` offers in the Project's checkout, once its Environment is up; asked of it again when `fresh`. */
+  const listCommands = async (projectId: number, agent = agents.forNewSessions.name, fresh?: boolean) => {
     const { environment, path } = await readyCheckout(projectId);
-    return environment.listCommands(path, fresh);
+    return environment.listCommands(agent, path, fresh);
   };
   const sessions = new Topic<Session[]>([]);
   const openSession = new Topic<OpenSessionRequest | null>(null);
@@ -410,10 +415,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     approvalModeDefault: () => settingsService.value.approvalModeDefault,
     attachments: new Attachments(options.userDataDir),
     // Only checking what the user picked: not worth holding the change while the Environment starts.
-    models: (projectId) => {
+    models: (projectId, agent) => {
       const environment = environmentById(environmentIdOf(projectId));
       if (!environment) return Promise.reject(new Error(`unknown Environment for Project ${projectId}`));
-      return environment.status.state === 'connected' ? listModels(projectId) : Promise.reject(new Error(`${environment.status.label} is not connected`));
+      return environment.status.state === 'connected' ? listModels(projectId, agent) : Promise.reject(new Error(`${environment.status.label} is not connected`));
     },
   });
   sessions.set(sessionService.list());
@@ -497,11 +502,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'environments.list': () => environments.value,
     'environments.detect': async () => {
       await listDistros();
-      await Promise.all([...environmentsById.values()].map((e) => e.detectAgent()));
+      await Promise.all([...environmentsById.values()].map((e) => e.detectAgents()));
     },
     'environments.start': async ({ id }) => {
       const environment = knownEnvironment(id);
-      if (environment.status.state === 'connected') return environment.detectAgent();
+      if (environment.status.state === 'connected') return environment.detectAgents();
       await environment.restart();
       await environment.ready();
     },
@@ -534,8 +539,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'projects.issues': ({ id, search }) => projectService.issues(id, search),
     'projects.branches': ({ id }) => sessionService.branches(id),
     'projects.check': () => projectService.checkForges(),
-    'projects.models': ({ id }) => listModels(id),
-    'projects.commands': ({ id, fresh }) => listCommands(id, fresh),
+    'projects.models': ({ id, agent }) => listModels(id, agent),
+    'projects.commands': ({ id, agent, fresh }) => listCommands(id, agent, fresh),
     'projects.files': ({ id, ref }) => sessionService.projectFiles(id, ref),
     'sessions.check': async () => {
       await Promise.all(environments.value.map((e) => sessionService.lookUpBranches(e.id)));

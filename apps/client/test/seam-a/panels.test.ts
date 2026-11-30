@@ -209,7 +209,7 @@ describe("each Session's Panels, as main serves them", () => {
     machine.installOpencode({ version: 'opencode v2.1.4', integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }], acp: { turns: [{ chunks: ['Done'] }] } });
     const checkout = machine.gitRepo('billing-api');
     const main = await startMain({ machine });
-    await waitFor(main.api, 'environments', (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready');
+    await waitFor(main.api, 'environments', (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true);
     const project = await main.api.invoke('projects.link', { path: checkout });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix it' });
     await waitFor(main.api, 'sessions', (list: Session[]) => list.some((s) => s.id === id && s.status === 'waiting'));

@@ -251,7 +251,7 @@ describe('/ skills and commands', () => {
     type(prompt, '/');
 
     await waitFor(() => expect(options(composer)).toEqual(['/review', '/compact', '/tdd', '/grill-me']));
-    expect(main.invoked.find((i) => i.command === 'projects.commands')?.params).toEqual({ id: project.id });
+    expect(main.invoked.find((i) => i.command === 'projects.commands')?.params).toEqual({ id: project.id, agent: 'OpenCode' });
     expect(composer.getByRole('option', { name: '/tdd' }).textContent).toContain('Test-driven development.');
   });
 
@@ -265,7 +265,7 @@ describe('/ skills and commands', () => {
     type(prompt, '/');
 
     await waitFor(() => expect(options(composer)).toEqual(['/init', '/tdd', '/grill-me', '/release']));
-    expect(main.invoked.filter((i) => i.command === 'projects.commands').map((i) => i.params)).toEqual([{ id: project.id }, { id: project.id, fresh: true }]);
+    expect(main.invoked.filter((i) => i.command === 'projects.commands').map((i) => i.params)).toEqual([{ id: project.id, agent: 'OpenCode' }, { id: project.id, agent: 'OpenCode', fresh: true }]);
     // Typing on after `/` doesn't ask again.
     type(prompt, '/re');
     type(prompt, '');
