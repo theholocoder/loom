@@ -151,8 +151,10 @@ describe.skipIf(windows)("a Claude Code Session's runs", () => {
             { update: { sessionUpdate: 'plan', entries: [{ content: 'Fix the total', status: 'in_progress', priority: 'medium' }] } },
             { update: { sessionUpdate: 'tool_call', toolCallId: 'toolu_1', name: 'Edit', title: 'Edit `src/total.ts`', kind: 'edit', status: 'pending', locations: [{ path: '$CWD/src/total.ts' }], rawInput: { file_path: '$CWD/src/total.ts', old_string: 'a - b', new_string: 'a + b' } } },
             { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_1', status: 'completed', content: [{ type: 'diff', path: '$CWD/src/total.ts', oldText: 'a - b', newText: 'a + b' }] } },
-            { update: { sessionUpdate: 'tool_call', toolCallId: 'toolu_2', name: 'Bash', title: 'npm test', kind: 'execute', status: 'pending', rawInput: { command: 'npm test', description: 'Run the tests' } } },
-            { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_2', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: '3 passed' } }] } },
+            { update: { sessionUpdate: 'tool_call', toolCallId: 'toolu_2', name: 'Bash', title: 'Terminal', kind: 'execute', status: 'pending', rawInput: {}, content: [{ type: 'terminal', terminalId: 'toolu_2' }], _meta: { terminal_info: { terminal_id: 'toolu_2' } } } },
+            { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_2', title: 'npm test', rawInput: { command: 'npm test', description: 'Run the tests' } } },
+            { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_2', _meta: { terminal_output: { terminal_id: 'toolu_2', data: '3 passed' } } } },
+            { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_2', status: 'completed', _meta: { claudeCode: { toolName: 'Bash' }, terminal_exit: { terminal_id: 'toolu_2', exit_code: 0, signal: null } } } },
             'Fixed.',
           ],
         },
@@ -167,7 +169,7 @@ describe.skipIf(windows)("a Claude Code Session's runs", () => {
       { kind: 'thinking', text: 'Fix the total.' },
       { kind: 'plan', entries: [{ content: 'Fix the total', status: 'in_progress' }] },
       { kind: 'tool', toolCallId: 'toolu_1', name: 'Edit', toolKind: 'edit', subject: 'src/total.ts', status: 'completed', diffs: [{ path: 'src/total.ts', oldText: 'a - b', newText: 'a + b' }] },
-      { kind: 'tool', toolCallId: 'toolu_2', name: 'Bash', command: 'npm test', status: 'completed', output: '3 passed' },
+      { kind: 'tool', toolCallId: 'toolu_2', name: 'Bash', title: 'npm test', command: 'npm test', status: 'completed', output: '3 passed' },
       { kind: 'agent', text: 'Fixed.' },
     ]);
   });

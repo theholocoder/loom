@@ -34,6 +34,7 @@ export function Composer({
   clearKey,
   queueing = false,
   onStop,
+  stopLabel,
   queue,
   remarks,
   gauge,
@@ -71,8 +72,9 @@ export function Composer({
   clearKey?: string;
   /** Whether what is sent joins the queue, the agent working: the button says Queue. */
   queueing?: boolean;
-  /** Given while the agent works: Stop interrupts its run. */
+  /** Given while the agent works, Stop interrupting its run, or while only Background commands run, Stop ending them. */
   onStop?: () => void;
+  stopLabel?: string;
   /** The Session's queue, shown above the prompt box. */
   queue?: ReactNode;
   /** What the controls under the prompt box have to say, such as why sending failed: shown just above it. */
@@ -397,7 +399,7 @@ export function Composer({
           <span className="grow" />
           {gauge}
           {onStop && (
-            <button className="send" type="button" onClick={onStop}>
+            <button className="send" type="button" aria-label={stopLabel} title={stopLabel} onClick={onStop}>
               <Square />
               Stop
             </button>

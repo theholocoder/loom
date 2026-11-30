@@ -1,6 +1,6 @@
-import { CLAUDE_CODE_NAME, type AgentStatus, type ApprovalPolicy, type BridgeInfo } from '../../shared/api';
+import { CLAUDE_CODE_NAME, type AgentStatus, type ApprovalPolicy, type BridgeInfo, type SubagentStatus } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
-import type { AcpAdapter, AcpProfile, AcpToolCall } from './acp-adapter';
+import type { AcpAdapter, AcpProfile, AcpSubagents, BackgroundCommandNews, SessionUpdate, SubagentNews } from './acp-adapter';
 import { askedCommands } from './asked-commands';
 import type { WrapperInstaller } from './claude-agent-acp';
 import type { Agent, DetectContext } from './registry';
@@ -42,7 +42,14 @@ const CLAUDE_CODE_TOOLS = [
   'write',
 ];
 
-type ClaudeCodeToolCall = AcpToolCall & { name?: unknown; _meta?: { claudeCode?: { toolName?: unknown } } };
+interface ClaudeCodeMeta {
+  claudeCode?: { toolName?: unknown; toolResponse?: { backgroundTaskId?: unknown } };
+  terminal_exit?: unknown;
+}
+
+function claudeCodeMeta(update: object): ClaudeCodeMeta | undefined {
+  return (update as { _meta?: ClaudeCodeMeta })._meta;
+}
 
 export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpProfile {
   return {
@@ -69,13 +76,102 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
     }),
     permissionMode: 'acceptEdits',
     ownTools: new Set(CLAUDE_CODE_TOOLS),
-    toolName: ({ name, _meta }: ClaudeCodeToolCall) => text(name) ?? text(_meta?.claudeCode?.toolName),
+    toolName: (call) => text((call as { name?: unknown }).name) ?? text(claudeCodeMeta(call)?.claudeCode?.toolName),
     configOptionIds: { model: 'model', effort: 'effort' },
+    subagents: CLAUDE_CODE_SUBAGENTS,
+    clientCapabilities: { _meta: { terminal_output: true } },
+    backgroundCommand,
   };
 }
 
 function askRules(policy: ApprovalPolicy): string[] {
   return [...askedCommands(policy).map((pattern) => `Bash(${pattern})`), ...(policy.mcp === 'ask' ? ['mcp__*'] : [])];
+}
+
+function backgroundCommand(update: SessionUpdate): BackgroundCommandNews | undefined {
+  const { toolCallId } = update as SessionUpdate & { toolCallId?: unknown };
+  const meta = claudeCodeMeta(update);
+  if (update.sessionUpdate !== 'tool_call_update' || typeof toolCallId !== 'string') return undefined;
+  if (meta?.terminal_exit !== undefined) return { toolCallId, running: false };
+  if (text(meta?.claudeCode?.toolResponse?.backgroundTaskId)) return { toolCallId, running: true };
+  return undefined;
+}
+
+interface SubagentUpdate extends SessionUpdate {
+  sessionId?: unknown;
+  title?: unknown;
+  description?: unknown;
+  state?: { state?: unknown; stopReason?: unknown; error?: unknown };
+  messageId?: unknown;
+  senderSessionId?: unknown;
+  recipientSessionId?: unknown;
+  recipientMessageId?: unknown;
+  content?: unknown;
+  configOptions?: unknown;
+}
+
+const CLAUDE_CODE_SUBAGENTS: AcpSubagents = {
+  capabilities: { subagents: {} },
+  news(method, params, rootId, parentOf): SubagentNews | undefined {
+    if (method !== 'session/update') return undefined;
+    const known = (id: string) => parentOf(id) !== undefined;
+    const { sessionId: updatedSession, update } = (params ?? {}) as { sessionId?: unknown; update?: SubagentUpdate };
+    if (typeof updatedSession !== 'string' || !update) return undefined;
+    const parent = updatedSession === rootId ? {} : { parentId: updatedSession };
+    if (update.sessionUpdate === 'subagent_update') {
+      const childId = text(update.sessionId);
+      if (!childId || (updatedSession !== rootId && !known(updatedSession))) return undefined;
+      const title = text(update.title);
+      const agent = text(update.description);
+      return { childId, ...parent, ...(title ? { title } : {}), type: 'status', ...stateOf(update.state), ...(agent ? { agent } : {}) };
+    }
+    if (update.sessionUpdate === 'session_message') {
+      const toolCallId = text(update.recipientMessageId);
+      const recipient = text(update.recipientSessionId);
+      if (toolCallId && update.senderSessionId === updatedSession && recipient && parentOf(recipient) === updatedSession) return { childId: recipient, ...parent, type: 'launched', toolCallId };
+      if (updatedSession === rootId || !known(updatedSession) || update.senderSessionId !== updatedSession) return undefined;
+      const message = messageText(update.content);
+      return message ? { childId: updatedSession, type: 'update', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: message } } as SessionUpdate } : undefined;
+    }
+    if (updatedSession === rootId || !known(updatedSession)) return undefined;
+    if (update.sessionUpdate === 'config_option_update') {
+      const model = configValue(update.configOptions, 'model');
+      const agent = configValue(update.configOptions, 'agent');
+      return { childId: updatedSession, type: 'status', ...(model ? { model } : {}), ...(agent ? { agent } : {}) };
+    }
+    return { childId: updatedSession, type: 'update', update };
+  },
+  startsSubagent: (name) => name === 'Agent' || name === 'Task',
+  startedId: ({ content }) => (Array.isArray(content) ? content.find((block: { type?: unknown; sessionId?: unknown }) => block?.type === 'session' && text(block.sessionId))?.sessionId : undefined),
+  stop: ({ notify }, subagentId) => notify('session/cancel', { sessionId: subagentId }),
+};
+
+function stateOf(state: SubagentUpdate['state']): { status?: SubagentStatus; error?: string } {
+  switch (state?.state) {
+    case 'running':
+    case 'requires_action':
+      return { status: 'running' };
+    case 'unknown':
+      return { status: 'interrupted' };
+    case 'idle':
+      if (state.stopReason === 'cancelled') return { status: 'interrupted' };
+      if (state.stopReason !== 'error') return { status: 'completed' };
+      const error = text((state.error as { message?: unknown } | undefined)?.message);
+      return { status: 'failed', ...(error ? { error } : {}) };
+  }
+  return {};
+}
+
+function configValue(options: unknown, id: string): string | undefined {
+  if (!Array.isArray(options)) return undefined;
+  const option = options.find((o: { id?: unknown; category?: unknown }) => o?.id === id || o?.category === id) as { currentValue?: unknown } | undefined;
+  return text(option?.currentValue);
+}
+
+function messageText(content: unknown): string | undefined {
+  if (!Array.isArray(content)) return undefined;
+  const message = content.flatMap((block: { type?: unknown; text?: unknown }) => (block?.type === 'text' && typeof block.text === 'string' ? [block.text] : [])).join('\n');
+  return message || undefined;
 }
 
 function text(value: unknown): string | undefined {

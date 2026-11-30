@@ -1,6 +1,6 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, CircleCheckBig, CirclePause, FolderOpen, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageCircleQuestionMark, MessageSquareQuote, MessageSquareWarning, Navigation, OctagonX, Paperclip, Pause, Pencil, Play, RotateCw, SendHorizontal, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
-import { APPROVAL_MODES, mergeRequestRef, NEW_SESSIONS_AGENT, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, modelNameIn, type ModelChoice, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
+import { APPROVAL_MODES, mergeRequestRef, stopsBackgroundCommands, NEW_SESSIONS_AGENT, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, modelNameIn, type ModelChoice, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
 import { goingOn } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, suggestBranch } from '../shared/branches';
 import { splitDetails, withDetails } from '../shared/errors';
@@ -492,7 +492,7 @@ export function SessionView({
   const menu = useSessionMenu(session, actionFailed);
   const status = statusOf(session);
   const working = session.status === 'working';
-  const agentWorking = working && !session.subagentsOnly;
+  const agentWorking = working && !session.backgroundOnly;
   const stopSubagent = session.canStopSubagents ? (subagentId: string) => void runCommand(() => api.invoke('sessions.stopSubagent', { id: session.id, subagentId })) : undefined;
   const unshownError = session.waitingReason === 'error' && session.error && !items.some((i) => i.kind === 'error') ? session.error : undefined;
   const environment = useTopic('environments')?.find((e) => e.id === project?.checkout.environmentId);
@@ -863,7 +863,8 @@ export function SessionView({
               />
             }
             gauge={session.context && <ContextGauge context={session.context} />}
-            onStop={agentWorking ? () => void runCommand(() => api.invoke('sessions.stop', { id: session.id })) : undefined}
+            onStop={agentWorking || stopsBackgroundCommands(session) ? () => void runCommand(() => api.invoke('sessions.stop', { id: session.id })) : undefined}
+            stopLabel={agentWorking ? undefined : 'Stop the Background commands'}
             queue={
               session.queue && session.status !== 'archived' ? (
                 <Queue

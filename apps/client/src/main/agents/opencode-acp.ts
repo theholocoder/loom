@@ -37,7 +37,7 @@ const CHILD_SESSION = 'opencode/child-session';
 const CHILD_STATUSES: Record<string, SubagentStatus> = { created: 'running', running: 'running', completed: 'completed', failed: 'failed', interrupted: 'interrupted' };
 
 export const OPENCODE_SUBAGENTS: AcpSubagents = {
-  optIn: { [CHILD_UPDATES]: true },
+  capabilities: { _meta: { [CHILD_UPDATES]: true } },
   news(method, params, sessionId): SubagentNews | undefined {
     if (method !== CHILD_UPDATE) return undefined;
     const update = (params ?? {}) as Record<string, unknown>;
@@ -78,8 +78,7 @@ export const OPENCODE_SUBAGENTS: AcpSubagents = {
     return prefix !== toolCallId && known(prefix) ? prefix : undefined;
   },
   canStop: (capabilities) => capabilities?.loadSession === true && !!capabilities.sessionCapabilities?.close,
-  async stop(request, subagentId, workingCopy) {
-    // Closing a loaded session interrupts it; its replayed history is dropped by the adapter.
+  async stop({ request }, subagentId, workingCopy) {
     await request('session/load', { sessionId: subagentId, cwd: workingCopy, mcpServers: [] });
     await request('session/close', { sessionId: subagentId });
   },

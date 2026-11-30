@@ -26,6 +26,7 @@ export type AgentEvent =
   | { type: 'usage'; used: number; size: number; cost?: number }
   | { type: 'turn-usage'; tokens: TokenCounts }
   | { type: 'subagent-usage'; subagentId: string; tokens: TokenCounts }
+  | { type: 'background-commands'; running: number }
   | { type: 'run-settled' }
   | { type: 'run-failed'; error: string }
   | { type: 'closed'; error?: string };

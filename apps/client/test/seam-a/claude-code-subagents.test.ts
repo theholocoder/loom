@@ -1,0 +1,411 @@
+// Claude Code's Subagents. claude-agent-acp 0.113.0, to a client that
+// declares `clientCapabilities.subagents`, runs each Agent or Task subagent
+// as an ACP session of its own (ACP's subagents RFD): `subagent_update` on
+// the parent announces it and reports its state, the Agent call that launched
+// it is replaced by the `session_message` of its prompt, under that call's id,
+// and its own traffic comes under its session id. The shapes here are as
+// recorded from it.
+import { describe, expect, it } from 'vitest';
+import { BACKGROUND_RUN_QUIET_MS } from '../../src/main/agents/acp-adapter';
+import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
+import type { EnvironmentStatus, Session, Subagent, TranscriptItem } from '../../src/shared/api';
+import { processEnded, startMain, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
+
+const windows = process.platform === 'win32';
+
+type Chunk = NonNullable<AcpTurn['after']>[number];
+
+const MODELS = [
+  { value: 'default', name: 'Default (recommended)' },
+  { value: 'haiku', name: 'Haiku 5.5' },
+];
+
+const claudeReady = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready';
+
+async function started(turns: AcpTurn[], resumedTurns?: AcpTurn[], holdConfig?: string) {
+  const machine = tempMachine();
+  machine.installClaude({ version: '2.1.332', signedIn: true, acp: { models: MODELS, turns, ...(resumedTurns ? { resumedTurns } : {}), ...(holdConfig ? { holdConfig } : {}) } });
+  const main = await startMain({ machine });
+  await waitFor(main.api, 'environments', claudeReady);
+  await main.api.invoke('settings.setNotification', { kind: 'finished', on: true });
+  const project = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
+  const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the login bug' });
+  return { machine, main, id };
+}
+
+const ROOT = '$ROOT';
+
+function launches(child: string, callId: string, { title, prompt = `Do: ${title}`, agent = 'general-purpose', parent = ROOT }: { title: string; prompt?: string; agent?: string; parent?: string }): Chunk[] {
+  const message = { sessionUpdate: 'session_message', messageId: callId, senderSessionId: parent, recipientSessionId: child, content: [{ type: 'text', text: prompt }] };
+  return [
+    { session: parent, update: { sessionUpdate: 'subagent_update', sessionId: child, title, description: agent, capabilities: { cancel: {} }, state: { state: 'running' } } },
+    { session: parent, update: { ...message, recipientMessageId: callId } },
+    { session: child, update: { ...message, senderMessageId: callId } },
+    { session: child, update: { sessionUpdate: 'config_option_update', configOptions: [{ id: 'agent', name: 'Agent', description: 'Subagent type', type: 'select', currentValue: agent, options: [{ value: agent, name: agent }] }] } },
+  ];
+}
+
+const runsOn = (child: string, callId: string, model: { value: string; name: string }, agent = 'general-purpose'): Chunk => ({
+  session: child,
+  update: {
+    sessionUpdate: 'config_option_update',
+    configOptions: [
+      { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model.value, options: [model] },
+      { id: 'agent', name: 'Agent', description: 'Subagent type', type: 'select', currentValue: agent, options: [{ value: agent, name: agent }] },
+    ],
+    _meta: { claudeCode: { parentToolUseId: callId } },
+  },
+});
+
+function answers(child: string, messageId: string, text: string, parent = ROOT): Chunk[] {
+  const message = { sessionUpdate: 'session_message', messageId, senderSessionId: child, recipientSessionId: parent, content: [{ type: 'text', text }] };
+  return [
+    { session: child, update: { ...message, recipientMessageId: messageId } },
+    { session: parent, update: { ...message, senderMessageId: messageId } },
+  ];
+}
+
+const ends = (child: string, stopReason = 'end_turn', parent = ROOT): Chunk => ({ session: parent, update: { sessionUpdate: 'subagent_update', sessionId: child, state: { state: 'idle', stopReason } } });
+
+const inSubagent = (subagent: string, callId: string, { _meta, ...update }: Record<string, unknown> & { _meta?: { claudeCode?: Record<string, unknown> } }): Chunk => ({
+  session: subagent,
+  update: { ...update, _meta: { ..._meta, claudeCode: { ..._meta?.claudeCode, toolName: update.name ?? 'Bash', parentToolUseId: callId } } },
+});
+
+const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
+  const found = sessions.find((s) => s.id === id);
+  return !!found && check(found);
+};
+
+const subagentsOf = (main: MainHarness, id: number, check: (subagents: Subagent[]) => boolean) => waitFor(main.api, 'subagents', check, { sessionId: id });
+const transcriptOf = (main: MainHarness, id: number, subagentId: string, check: (items: TranscriptItem[]) => boolean) =>
+  waitFor(main.api, 'subagentTranscript', check, { sessionId: id, subagentId });
+
+describe.skipIf(windows)("a Claude Code Session's Subagents", () => {
+  it('lists each, nested ones with their parent, with its description, type and model, linked to the call that launched it, its conversation its own', async () => {
+    const { machine, main, id } = await started([
+      {
+        chunks: [
+          'Handing off.',
+          ...launches('a_outer', 'toolu_outer', { title: 'Explore auth', agent: 'Explore' }),
+          runsOn('a_outer', 'toolu_outer', { value: 'haiku', name: 'Haiku 5.5' }, 'Explore'),
+          inSubagent('a_outer', 'toolu_outer', { sessionUpdate: 'tool_call', toolCallId: 'toolu_grep', name: 'Grep', title: 'grep checkSession', kind: 'search', status: 'pending', rawInput: { pattern: 'checkSession' } }),
+          inSubagent('a_outer', 'toolu_outer', { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_grep', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'src/auth.ts:12' } }] }),
+          ...launches('a_inner', 'toolu_inner', { title: 'Read the tests', parent: 'a_outer' }),
+          ...answers('a_inner', 'toolu_inner_reply', 'The tests cover it.', 'a_outer'),
+          ends('a_inner', 'end_turn', 'a_outer'),
+          ...answers('a_outer', 'toolu_outer_reply', 'Sessions are checked in auth.ts.'),
+          ends('a_outer'),
+        ],
+      },
+    ]);
+
+    const subagents = await subagentsOf(main, id, (list) => list.length === 2 && list.every((s) => s.status === 'completed'));
+    expect(subagents.map(({ startedAt: _s, endedAt: _e, ...rest }) => rest)).toEqual([
+      { id: 'a_outer', depth: 1, toolCallId: 'toolu_outer', agent: 'Explore', description: 'Explore auth', model: 'haiku', status: 'completed' },
+      { id: 'a_inner', parentId: 'a_outer', depth: 2, toolCallId: 'toolu_inner', agent: 'general-purpose', description: 'Read the tests', status: 'completed' },
+    ]);
+
+    const outer = await transcriptOf(main, id, 'a_outer', (items) => items.some((i) => i.kind === 'agent'));
+    expect(outer.map(({ id: _id, ...rest }) => rest)).toEqual([
+      expect.objectContaining({ kind: 'tool', toolCallId: 'toolu_grep', name: 'Grep', status: 'completed', subject: 'checkSession', output: 'src/auth.ts:12' }),
+      expect.objectContaining({ kind: 'tool', toolCallId: 'toolu_inner', status: 'completed', subagentId: 'a_inner' }),
+      { kind: 'agent', at: expect.any(Number), text: 'Sessions are checked in auth.ts.', streaming: false },
+    ]);
+    const inner = await transcriptOf(main, id, 'a_inner', (items) => items.length > 0);
+    expect(inner.map(({ id: _id, ...rest }) => rest)).toEqual([{ kind: 'agent', at: expect.any(Number), text: 'The tests cover it.', streaming: false }]);
+
+    const own = await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'tool' && i.status === 'completed'), { sessionId: id });
+    expect(own.filter((i) => i.kind === 'agent').map((i) => (i as { text: string }).text)).toEqual(['Handing off.']);
+    expect(own.filter((i) => i.kind === 'tool')).toEqual([expect.objectContaining({ toolCallId: 'toolu_outer', status: 'completed', subagentId: 'a_outer' })]);
+
+    const initialize = machine.claudeAcpMessages().find((m) => m.message.method === 'initialize')!.message.params as { clientCapabilities: Record<string, unknown> };
+    expect(initialize.clientCapabilities).toMatchObject({ subagents: {} });
+    expect(initialize.clientCapabilities._meta).toEqual({ terminal_output: true });
+  });
+
+  it('stays Working while a Subagent outlives the prompt, with no idle stop, and goes Waiting once it and the run its result starts have ended', async () => {
+    const { machine, main, id } = await started([
+      {
+        chunks: ['Starting a Subagent.', ...launches('a_bg', 'toolu_bg', { title: 'Explore auth' }), ' It runs in the background.'],
+        after: [{ hold: 'subagent-done' }, ...answers('a_bg', 'toolu_bg_reply', 'Found it.'), ends('a_bg'), { hold: 'result' }, 'The Subagent found it in auth.ts.'],
+      },
+    ]);
+    await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text.endsWith('background.')), { sessionId: id });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.backgroundOnly === true));
+
+    await main.elapse(IDLE_STOP_MS + 60_000);
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working', runningSubagents: 1, backgroundOnly: true });
+    expect(main.notifications).toEqual([]);
+    expect(new Set(machine.claudeAcpMessages().map((m) => m.pid)).size).toBe(1);
+
+    machine.release('subagent-done');
+    await subagentsOf(main, id, (list) => list[0]?.status === 'completed');
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working' });
+
+    machine.release('result');
+    await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'The Subagent found it in auth.ts.'), { sessionId: id });
+    await main.elapse(BACKGROUND_RUN_QUIET_MS);
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'finished'));
+    expect(main.notifications.map((n) => n.body)).toEqual(['billing-api: Finished']);
+  });
+
+  it("stops one Subagent alone, leaving the Session's run and the other Subagent going", async () => {
+    const { machine, main, id } = await started([
+      {
+        chunks: [...launches('a_one', 'toolu_one', { title: 'Explore auth' }), ...launches('a_two', 'toolu_two', { title: 'Explore billing' }), 'Two at work.'],
+        hold: 'turn',
+      },
+    ]);
+    await subagentsOf(main, id, (list) => list.length === 2 && list.every((s) => s.status === 'running'));
+    await waitFor(main.api, 'sessions', session(id, (s) => s.canStopSubagents === true));
+
+    await main.api.invoke('sessions.stopSubagent', { id, subagentId: 'a_one' });
+
+    const list = await subagentsOf(main, id, (l) => l[0]!.status === 'interrupted');
+    expect(list[1]!.status).toBe('running');
+    const cancels = machine.claudeAcpMessages().filter((m) => m.message.method === 'session/cancel' || m.message.method === '_session/async_task/stop');
+    expect(cancels.map((m) => m.message)).toEqual([expect.objectContaining({ method: 'session/cancel', params: { sessionId: 'a_one' } })]);
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working', runningSubagents: 1 });
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)!.backgroundOnly).toBeUndefined();
+    await expect(main.api.invoke('sessions.stopSubagent', { id, subagentId: 'a_one' })).rejects.toThrow('not running');
+    machine.release('turn');
+  });
+
+  it("puts a Subagent's Approval request in the Session, named for the Subagent, and goes back to Working on the answer", async () => {
+    const write = { toolCallId: 'toolu_w', name: 'Write', title: 'Write /home/elsewhere/a.txt', kind: 'edit', locations: [{ path: '/home/elsewhere/a.txt' }], rawInput: { file_path: '/home/elsewhere/a.txt', content: 'hi\n' }, _meta: { claudeCode: { toolName: 'Write' } } };
+    const { machine, main, id } = await started([
+      { chunks: [...launches('a_sub', 'toolu_sub', { title: 'Explore auth' }), 'Waiting on it.'], after: [{ permission: write, from: 'a_sub' }, ...answers('a_sub', 'toolu_sub_reply', 'Written.'), { hold: 'never' }] },
+    ]);
+    const items = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'approval'), { sessionId: id });
+    const card = items.find((i) => i.kind === 'approval')!;
+    expect(card).toMatchObject({ kind: 'approval', title: 'Write /home/elsewhere/a.txt', state: 'asked', subagent: { id: 'a_sub', description: 'Explore auth' } });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'approval'));
+
+    await main.api.invoke('sessions.approve', { id, itemId: card.id, decision: 'once' });
+    await transcriptOf(main, id, 'a_sub', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Written.'));
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working', backgroundOnly: true });
+    const answered = machine.claudeAcpMessages().filter((m) => m.message.result?.outcome);
+    expect(answered.map((m) => m.message.result)).toEqual([{ outcome: { outcome: 'selected', optionId: 'allow' } }]);
+  });
+
+  it("puts a Subagent's question in the Session, named for the Subagent, and sends the answer back", async () => {
+    const form = { message: 'Which color?', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Color' } }, required: [] } };
+    const { machine, main, id } = await started([
+      { chunks: [...launches('a_sub', 'toolu_sub', { title: 'Explore auth' }), 'Waiting on it.'], after: [{ elicit: form, from: 'a_sub' }, ...answers('a_sub', 'toolu_sub_reply', 'Blue it is.'), { hold: 'never' }] },
+    ]);
+    const items = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'question'), { sessionId: id });
+    const card = items.find((i) => i.kind === 'question')!;
+    expect(card).toMatchObject({ kind: 'question', message: 'Which color?', state: 'asked', subagent: { id: 'a_sub', description: 'Explore auth' } });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'question'));
+
+    await main.api.invoke('sessions.answer', { id, itemId: card.id, answer: { q0: 'blue' } });
+    await transcriptOf(main, id, 'a_sub', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Blue it is.'));
+    const answered = machine.claudeAcpMessages().filter((m) => m.message.result?.action);
+    expect(answered.map((m) => m.message.result)).toEqual([{ action: 'accept', content: { q0: 'blue' } }]);
+  });
+
+  it('stays Working while a background command outlives the prompt, takes a message at once, and goes Waiting once it and the run its end starts have ended', async () => {
+    const loop = 'for i in $(seq 1 12); do echo tick $i; sleep 1; done';
+    const { machine, main, id } = await started([
+      {
+        chunks: [
+          { update: { sessionUpdate: 'tool_call', toolCallId: 'toolu_bg', name: 'Bash', title: 'Terminal', kind: 'execute', status: 'pending', rawInput: {}, content: [{ type: 'terminal', terminalId: 'toolu_bg' }], _meta: { terminal_info: { terminal_id: 'toolu_bg' } } } },
+          { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_bg', title: loop, rawInput: { command: loop, run_in_background: true } } },
+          { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_bg', _meta: { claudeCode: { toolName: 'Bash', toolResponse: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bt93naduk' } } } } },
+          { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_bg', _meta: { terminal_output: { terminal_id: 'toolu_bg', data: 'Command running in background with ID: bt93naduk.' } } } },
+          { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_bg', status: 'completed', _meta: { claudeCode: { toolName: 'Bash' } } } },
+          'Started.',
+        ],
+        after: [{ hold: 'command-done' }, { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_bg', _meta: { terminal_exit: { terminal_id: 'toolu_bg', exit_code: null, signal: null } } } }, { hold: 'result' }, 'The command finished.'],
+      },
+      { chunks: ['Noted.'] },
+    ]);
+    const items = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Started.' && !i.streaming), { sessionId: id });
+    expect(items.find((i) => i.kind === 'tool')).toMatchObject({ toolCallId: 'toolu_bg', command: loop, status: 'completed', output: 'Command running in background with ID: bt93naduk.' });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.backgroundOnly === true));
+
+    await main.elapse(IDLE_STOP_MS + 60 * 60_000);
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working', backgroundOnly: true });
+    expect(main.notifications).toEqual([]);
+    expect(new Set(machine.claudeAcpMessages().map((m) => m.pid)).size).toBe(1);
+
+    await main.api.invoke('sessions.send', { id, prompt: 'Meanwhile, note this' });
+    await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Noted.'), { sessionId: id });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working' && s.backgroundOnly === true));
+
+    machine.release('command-done');
+    machine.release('result');
+    await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && i.text === 'The command finished.'), { sessionId: id });
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working' });
+    await main.elapse(BACKGROUND_RUN_QUIET_MS);
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'finished'));
+  });
+
+  it('counts no background command that ended as soon as it went to the background, whichever of its result and its end came first', async () => {
+    const backgrounded = (toolCallId: string) => ({ claudeCode: { toolName: 'Bash', toolResponse: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: `bt_${toolCallId}` } } });
+    const exit = (toolCallId: string) => ({ terminal_exit: { terminal_id: toolCallId, exit_code: 0, signal: null } });
+    const { main, id } = await started([
+      {
+        chunks: [
+          { update: { sessionUpdate: 'tool_call', toolCallId: 'toolu_same', name: 'Bash', title: 'true', kind: 'execute', status: 'pending', rawInput: { command: 'true', run_in_background: true } } },
+          { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_same', status: 'completed', _meta: { ...backgrounded('toolu_same'), ...exit('toolu_same') } } },
+          { update: { sessionUpdate: 'tool_call', toolCallId: 'toolu_early', name: 'Bash', title: 'true', kind: 'execute', status: 'pending', rawInput: { command: 'true', run_in_background: true } } },
+          { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_early', _meta: exit('toolu_early') } },
+          { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_early', status: 'completed', _meta: backgrounded('toolu_early') } },
+          'Both done.',
+        ],
+      },
+    ]);
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'finished'));
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)!.backgroundOnly).toBeUndefined();
+  });
+
+  it("stays Working on a command a Subagent left in the background after the Subagent ended, until the command ends", async () => {
+    const { machine, main, id } = await started([
+      {
+        chunks: [
+          ...launches('a_sub', 'toolu_sub', { title: 'Start the server' }),
+          inSubagent('a_sub', 'toolu_sub', { sessionUpdate: 'tool_call', toolCallId: 'toolu_srv', name: 'Bash', title: 'npm run build', kind: 'execute', status: 'pending', rawInput: { command: 'npm run build', run_in_background: true } }),
+          inSubagent('a_sub', 'toolu_sub', { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_srv', status: 'completed', _meta: { claudeCode: { toolName: 'Bash', parentToolUseId: 'toolu_sub', toolResponse: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bt_srv' } } } }),
+          ...answers('a_sub', 'toolu_sub_reply', 'Started it.'),
+          ends('a_sub'),
+          'It builds in the background.',
+        ],
+        after: [{ hold: 'built' }, { session: 'a_sub', update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_srv', _meta: { terminal_exit: { terminal_id: 'toolu_srv', exit_code: 0, signal: null } } } }],
+      },
+    ]);
+    await subagentsOf(main, id, (list) => list[0]?.status === 'completed');
+    await main.elapse(BACKGROUND_RUN_QUIET_MS);
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working' && s.backgroundOnly === true));
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)!.runningSubagents).toBeUndefined();
+
+    machine.release('built');
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'finished'));
+  });
+
+  it("ends its Background commands with a second Stop, by stopping its agent's process, and takes the conversation up again on the next message", async () => {
+    const { machine, main, id } = await started(
+      [
+        {
+          chunks: [
+            { update: { sessionUpdate: 'tool_call', toolCallId: 'toolu_bg', name: 'Bash', title: 'npm run dev', kind: 'execute', status: 'pending', rawInput: { command: 'npm run dev', run_in_background: true } } },
+            { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_bg', status: 'completed', _meta: { claudeCode: { toolName: 'Bash', toolResponse: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bt_dev' } } } } },
+            'Serving.',
+          ],
+          hold: 'turn',
+        },
+      ],
+      [{ chunks: ['Back at it.'] }],
+    );
+    await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Serving.'), { sessionId: id });
+
+    await main.api.invoke('sessions.stop', { id });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working' && s.backgroundOnly === true && s.backgroundCommands === 1));
+    const [pid] = new Set(machine.claudeAcpMessages().map((m) => m.pid));
+
+    await main.api.invoke('sessions.stop', { id });
+    const [stopped] = await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'stopped'));
+    expect(stopped).not.toHaveProperty('backgroundOnly');
+    expect(stopped).not.toHaveProperty('backgroundCommands');
+    await waitFor(main.api, 'transcript', (all) => all.filter((i) => i.kind === 'interruption').length === 2, { sessionId: id });
+    await processEnded(pid!);
+    expect(main.notifications).toEqual([]);
+    await expect(main.api.invoke('sessions.stop', { id })).rejects.toThrow('not working');
+
+    await main.api.invoke('sessions.send', { id, prompt: 'Carry on' });
+    await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Back at it.'), { sessionId: id });
+    expect(machine.claudeAcpMessages().filter((m) => m.message.method === 'session/resume')).toHaveLength(1);
+  });
+
+  it('links a Subagent to its Agent call when an Approval request showed that call first, with one card for both', async () => {
+    const input = { description: 'Explore auth', prompt: 'Find where sessions are checked.', subagent_type: 'Explore' };
+    const agentCall = { toolCallId: 'toolu_ag', name: 'Agent', title: 'Explore auth', kind: 'think', locations: [], rawInput: input, _meta: { claudeCode: { toolName: 'Agent' } } };
+    const { main, id } = await started([
+      {
+        chunks: [
+          { update: { sessionUpdate: 'tool_call', ...agentCall, status: 'pending' } },
+          { permission: agentCall },
+          { update: { sessionUpdate: 'subagent_update', sessionId: 'a_x', title: 'Explore auth', description: 'Explore', capabilities: { cancel: {} }, state: { state: 'running' } } },
+          { session: 'a_x', update: { sessionUpdate: 'session_message', messageId: 'toolu_ag', senderSessionId: '$ROOT', recipientSessionId: 'a_x', content: [{ type: 'text', text: input.prompt }], senderMessageId: 'toolu_ag' } },
+          { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_ag', status: 'in_progress', content: [{ type: 'session', sessionId: 'a_x' }] } },
+          ...answers('a_x', 'toolu_x_reply', 'In auth.ts.'),
+          ends('a_x'),
+          { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_ag', status: 'completed' } },
+          'Done.',
+        ],
+      },
+    ]);
+    const approval = (await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'approval'), { sessionId: id })).find((i) => i.kind === 'approval')!;
+    await main.api.invoke('sessions.approve', { id, itemId: approval.id, decision: 'once' });
+
+    const [subagent] = await subagentsOf(main, id, (list) => list[0]?.status === 'completed');
+    expect(subagent).toMatchObject({ id: 'a_x', toolCallId: 'toolu_ag', agent: 'Explore', description: 'Explore auth' });
+    const own = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Done.'), { sessionId: id });
+    expect(own.filter((i) => i.kind === 'tool')).toEqual([expect.objectContaining({ toolCallId: 'toolu_ag', name: 'Agent', status: 'completed', subagentId: 'a_x' })]);
+    expect(own.find((i) => i.kind === 'tool')).not.toHaveProperty('output');
+  });
+
+  it('links each of two shown Agent calls with the same description to the Subagent its own call names', async () => {
+    const input = { description: 'Explore', prompt: 'Look around.', subagent_type: 'Explore' };
+    const call = (toolCallId: string) => ({ toolCallId, name: 'Agent', title: 'Explore', kind: 'think', locations: [], rawInput: input, _meta: { claudeCode: { toolName: 'Agent' } } });
+    const announce = (subagent: string): Chunk => ({ update: { sessionUpdate: 'subagent_update', sessionId: subagent, title: 'Explore', description: 'Explore', capabilities: { cancel: {} }, state: { state: 'running' } } });
+    const names = (toolCallId: string, subagent: string): Chunk => ({ update: { sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress', content: [{ type: 'session', sessionId: subagent }] } });
+    const { main, id } = await started([
+      {
+        chunks: [
+          { update: { sessionUpdate: 'tool_call', ...call('toolu_one'), status: 'pending' } },
+          { update: { sessionUpdate: 'tool_call', ...call('toolu_two'), status: 'pending' } },
+          announce('a_two'),
+          names('toolu_two', 'a_two'),
+          announce('a_one'),
+          names('toolu_one', 'a_one'),
+          'Both at work.',
+        ],
+      },
+    ]);
+    const list = await subagentsOf(main, id, (all) => all.length === 2 && all.every((s) => s.toolCallId !== undefined));
+    expect(Object.fromEntries(list.map((s) => [s.id, s.toolCallId]))).toEqual({ a_one: 'toolu_one', a_two: 'toolu_two' });
+  });
+
+  it("draws the card of a hidden launch even after a shown Agent call with the same description whose Subagent was never reported", async () => {
+    const shown = { toolCallId: 'toolu_shown', name: 'Agent', title: 'Explore auth', kind: 'think', rawInput: { description: 'Explore auth', prompt: 'Look.', subagent_type: 'Explore' }, _meta: { claudeCode: { toolName: 'Agent' } } };
+    const { main, id } = await started([
+      {
+        chunks: [
+          { update: { sessionUpdate: 'tool_call', ...shown, status: 'pending' } },
+          { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_shown', status: 'failed' } },
+          ...launches('a_hidden', 'toolu_hidden', { title: 'Explore auth', agent: 'Explore' }),
+          'Retried.',
+        ],
+      },
+    ]);
+    const [subagent] = await subagentsOf(main, id, (list) => list[0]?.toolCallId !== undefined);
+    expect(subagent).toMatchObject({ id: 'a_hidden', toolCallId: 'toolu_hidden' });
+    const own = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'tool' && i.toolCallId === 'toolu_hidden'), { sessionId: id });
+    expect(own.find((i) => i.kind === 'tool' && i.toolCallId === 'toolu_hidden')).toMatchObject({ subagentId: 'a_hidden', status: 'running' });
+    expect(own.find((i) => i.kind === 'tool' && i.toolCallId === 'toolu_shown')).not.toHaveProperty('subagentId');
+  });
+
+  it("interrupts the run of a message given during a model change, when Stop comes after it, rather than failing", async () => {
+    const backgrounded = [
+      { update: { sessionUpdate: 'tool_call', toolCallId: 'toolu_bg', name: 'Bash', title: 'npm run dev', kind: 'execute', status: 'pending', rawInput: { command: 'npm run dev', run_in_background: true } } },
+      { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_bg', status: 'completed', _meta: { claudeCode: { toolName: 'Bash', toolResponse: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bt_dev' } } } } },
+      'Serving.',
+    ];
+    const { machine, main, id } = await started([{ chunks: backgrounded }, { chunks: ['Looking.'], hold: 'never' }], undefined, 'switch');
+    await waitFor(main.api, 'sessions', session(id, (s) => s.backgroundOnly === true && s.backgroundCommands === 1));
+
+    const switching = main.api.invoke('sessions.setModel', { id, model: 'haiku' });
+    const sending = main.api.invoke('sessions.send', { id, prompt: 'Look at the logs' });
+    await new Promise((resolve) => setImmediate(resolve));
+    const stopping = main.api.invoke('sessions.stop', { id });
+    machine.release('switch');
+    await Promise.all([switching, sending, stopping]);
+
+    const items = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'interruption'), { sessionId: id });
+    expect(items.some((i) => i.kind === 'user' && i.text === 'Look at the logs')).toBe(true);
+    expect(items.filter((i) => i.kind === 'error')).toEqual([]);
+    expect(machine.claudeAcpMessages().filter((m) => m.message.method === 'session/cancel')).toHaveLength(1);
+  });
+});
