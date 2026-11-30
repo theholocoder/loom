@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import type { AgentCommand, AgentStatus, BridgeInfo, EnvironmentStatus, ModelChoice, ShellEnvironmentSource } from '../../shared/api';
-import type { Agent, CheckoutOffer } from '../agents/registry';
+import type { Agent, CheckoutOffer, DetectContext } from '../agents/registry';
 import type { BridgeCall } from './exec';
 import type { Clock, TimerHandle } from '../clock';
 import { BridgeConnection } from './bridge-connection';
@@ -26,7 +26,7 @@ export const RESTART_BACKOFF_MS = [1_000, 5_000, 30_000];
 /** Resolving the shell environment runs the shell twice at most, 5 s each. */
 export const SHELL_ENVIRONMENT_TIMEOUT_MS = 15_000;
 /** The bridge protocol version this Client speaks. */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export interface EnvironmentOptions {
   id: string;
@@ -45,9 +45,9 @@ export interface EnvironmentOptions {
 }
 
 /** What `agent` reports of itself, or why it couldn't be checked. */
-async function detectOrFail(agent: Pick<Agent, 'name' | 'detect'>, call: BridgeCall): Promise<Omit<AgentStatus, 'checking'>> {
+async function detectOrFail(agent: Pick<Agent, 'name' | 'detect'>, call: BridgeCall, context: DetectContext): Promise<Omit<AgentStatus, 'checking'>> {
   try {
-    return await agent.detect(call);
+    return await agent.detect(call, context);
   } catch (error) {
     return { name: agent.name, state: 'error', error: (error as Error).message };
   }
@@ -209,10 +209,14 @@ export class Environment {
         const call: BridgeCall = (method, timeoutMs, params) => connection.request(method, timeoutMs, params);
         const previous = this.options.agents.map(({ name }) => this.current.agents?.find((a) => a.name === name) ?? { name, state: 'unknown' as const });
         this.update({ agents: previous.map((agent) => ({ ...agent, checking: true })) });
+        const show = (name: string, status: AgentStatus) => {
+          if (this.connection === connection) this.update({ agents: (this.current.agents ?? []).map((a) => (a.name === name ? status : a)) });
+        };
+        const bridge = this.current.bridge!;
         await Promise.all(
           this.options.agents.map(async (agent) => {
-            const status = await detectOrFail(agent, call);
-            if (this.connection === connection) this.update({ agents: (this.current.agents ?? []).map((a) => (a.name === agent.name ? { ...status, checking: false } : a)) });
+            const status = await detectOrFail(agent, call, { bridge, local: !this.options.distro, report: (passing) => show(agent.name, { ...passing, checking: true }) });
+            show(agent.name, { ...status, checking: false });
           }),
         );
       })().finally(() => {

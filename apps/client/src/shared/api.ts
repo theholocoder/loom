@@ -44,6 +44,8 @@ export type ShellEnvironmentSource = 'interactive' | 'login' | 'bridge';
 /** OpenCode, as Loom names it. */
 export const OPENCODE_NAME = 'OpenCode';
 
+export const CLAUDE_CODE_NAME = 'Claude Code';
+
 export const NEW_SESSIONS_AGENT = OPENCODE_NAME;
 
 /**
@@ -51,10 +53,17 @@ export const NEW_SESSIONS_AGENT = OPENCODE_NAME;
  * - `missing`: not on the Environment's PATH.
  * - `unsupported`: older than the minimum version, V1 OpenCode included.
  * - `signed-out`: installed, but signed in to no model provider.
+ * - `installing`: installed, recent enough and signed in, and Loom is
+ *   installing what it needs to drive it (Claude Code's ACP wrapper).
  * - `ready`: installed, recent enough and signed in.
- * - `error`: the check itself failed.
+ * - `error`: the check itself failed, or the install.
  */
-export type AgentState = 'unknown' | 'missing' | 'unsupported' | 'signed-out' | 'ready' | 'error';
+export type AgentState = 'unknown' | 'missing' | 'unsupported' | 'signed-out' | 'installing' | 'ready' | 'error';
+
+export interface AgentInstall {
+  step: 'downloading' | 'copying';
+  progress?: number;
+}
 
 /** Whether one of an Environment's agents is ready to run Sessions. */
 export interface AgentStatus {
@@ -70,6 +79,7 @@ export interface AgentStatus {
   path?: string;
   /** Why the check failed, when `error`. */
   error?: string;
+  install?: AgentInstall;
 }
 
 /** A model the agent can run, as its own providers offer it. */
