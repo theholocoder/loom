@@ -22,13 +22,53 @@ export interface AcpProfile {
    * has one rather than ACP's plan updates: its calls are the plan, not tool calls.
    */
   planTool?: string;
-  /**
-   * The agent's tool that starts a Subagent, if it reports its Subagents as
-   * OpenCode does (`opencode/session/child_update`, which Loom opts into).
-   */
-  subagentTool?: string;
+  toolName?: (call: AcpToolCall) => string | undefined;
+  toolOutput?: (rawOutput: unknown) => string | undefined;
+  scriptCalls?: (call: AcpToolCall) => ScriptCall[] | undefined;
+  /** For an agent that leaves an option's category out, which ACP allows. */
+  configOptionIds?: { model?: string; effort?: string };
+  /** For an agent that leaves an option's kind out. */
+  permissionOptionIds?: PermissionOptionIds;
+  subagents?: AcpSubagents;
   /** Where the agent keeps its conversations' usage, if Loom can read it (AgentAdapter.usage). */
   usage?: AgentUsageSource;
+}
+
+export interface PermissionOptionIds {
+  allowOnce: string;
+  allowAlways: string;
+  rejectOnce: string;
+}
+
+export interface SubagentInput {
+  description: string;
+  agent?: string;
+  model?: string;
+}
+
+export type SubagentNews = {
+  childId: string;
+  /** Absent when the session's own agent started it. */
+  parentId?: string;
+  depth?: number;
+  title?: string;
+} & ({ type: 'status'; status?: SubagentStatus; error?: string; usage?: unknown } | { type: 'update'; update?: SessionUpdate });
+
+export interface AcpSubagents {
+  /** `initialize`'s client capabilities `_meta`. */
+  optIn?: Record<string, unknown>;
+  /** Sees every notification, `session/update` included. */
+  news: (method: string, params: unknown, sessionId: string) => SubagentNews | undefined;
+  startsSubagent: (name: string) => boolean;
+  inputOf: (rawInput: unknown) => SubagentInput | undefined;
+  startedId: (call: AcpToolCall) => string | undefined;
+  /** Strips what the agent adds to tell a Subagent's calls apart from the session's own. */
+  ownCall: <C extends AcpToolCall>(call: C, childId: string, title: string | undefined) => C;
+  ownMessage: (message: string, title: string | undefined) => string;
+  permissionAsker: (call: (AcpToolCall & { _meta?: unknown }) | undefined) => string | undefined;
+  questionAsker: (toolCallId: unknown, known: (id: string) => boolean) => string | undefined;
+  canStop?: (capabilities: AgentCapabilities | undefined) => boolean;
+  stop?: (request: (method: string, params: unknown) => Promise<unknown>, subagentId: string, workingCopy: string) => Promise<void>;
 }
 
 const PROTOCOL_VERSION = 1;
@@ -40,20 +80,16 @@ const PROTOCOL_VERSION = 1;
  */
 export const BACKGROUND_RUN_QUIET_MS = 10_000;
 
-/** OpenCode's opt-in to its Subagents' updates, and the notification they come in. */
-const CHILD_UPDATES = 'opencode/child-session-updates';
-const CHILD_UPDATE = 'opencode/session/child_update';
-
 /**
  * How long an agent gets to exit once its stdin is closed before it is
  * killed. Real time rather than the Clock, like the bridge's own shutdown.
  */
 const EXIT_GRACE_MS = 5_000;
 
-/** The name Loom's MCP server goes by: agents prefix its tools with it (OpenCode: `loom_link_merge_request`). */
+/** The name Loom's MCP server goes by: agents prefix its tools with it (`loom_link_merge_request`). */
 export const LOOM_MCP_SERVER = 'loom';
 
-interface SessionUpdate {
+export interface SessionUpdate {
   sessionUpdate: string;
 }
 
@@ -75,7 +111,7 @@ export class AcpAdapter implements AgentAdapter {
   }
 
   async open({ environment, workingCopy, tempDir, attachmentsDir, approvals, toolsOff, loomTools, resume, onEvent }: OpenOptions): Promise<AgentSession> {
-    // The user's own setup (OpenCode config, MCP servers, plugins, skills,
+    // The user's own setup (the agent's config, MCP servers, plugins, skills,
     // AGENTS.md) loads as it would in their terminal: the agent starts in the
     // working copy with the Environment's own env and only the profile's args,
     // plus the profile's variables for the Session's approval rules.
@@ -93,11 +129,12 @@ export class AcpAdapter implements AgentAdapter {
     let abandoned = false;
     /** The agent's config options as it last reported them, and what Loom reads of them. */
     let options: ConfigOption[] = [];
-    let config: AgentConfig = configOf(options);
+    const ids = this.profile.configOptionIds ?? {};
+    let config: AgentConfig = configOf(options, ids);
     const configured = (reported: unknown) => {
       if (!Array.isArray(reported)) return;
       options = reported as ConfigOption[];
-      config = configOf(options);
+      config = configOf(options, ids);
       onEvent({ type: 'config', config });
     };
     /**
@@ -125,9 +162,10 @@ export class AcpAdapter implements AgentAdapter {
         onEvent(event(requestId));
       });
     };
-    const { planTool, subagentTool } = this.profile;
+    const profile = this.profile;
+    const { subagents } = profile;
     /** What translating this session's updates needs. */
-    const context: UpdateContext = { calls: new Map(), workingCopy, planTool, subagentTool };
+    const context: UpdateContext = { calls: new Map(), workingCopy, profile };
     /** Whether Loom's `session/prompt` is open: updates that come with none are a background run's. */
     let prompting = false;
     /** The run the agent started on its own, while it goes, with the timer that ends it once quiet. */
@@ -184,8 +222,8 @@ export class AcpAdapter implements AgentAdapter {
         else if (event.status !== undefined) running.delete(event.toolCallId);
       }
       const named = (parent === '' ? context : children.get(parent)?.context)?.calls.get(event.toolCallId)?.name;
-      if (subagentTool === undefined || named !== subagentTool) return;
-      const input = subagentInputOf((update as AcpToolCall).rawInput);
+      if (!subagents || named === undefined || !subagents.startsSubagent(named)) return;
+      const input = subagents.inputOf((update as AcpToolCall).rawInput);
       if (input) {
         const calls = unlinked.get(parent) ?? [];
         const known = calls.find((c) => c.toolCallId === event.toolCallId);
@@ -207,31 +245,29 @@ export class AcpAdapter implements AgentAdapter {
       onEvent(event);
     };
     /** What the agent reported of one of its Subagents. */
-    const childUpdated = (params: ChildUpdate) => {
-      const id = params.childSessionId;
-      if (typeof id !== 'string' || !id) return;
+    const childUpdated = (news: SubagentNews, own: NonNullable<AcpProfile['subagents']>) => {
+      const id = news.childId;
       let child = children.get(id);
       if (!child) {
-        const parentId = typeof params.parentSessionId === 'string' && params.parentSessionId !== sessionId ? params.parentSessionId : undefined;
-        child = { id, depth: count(params.depth) ?? 1, status: 'running', context: { calls: new Map(), workingCopy, planTool, subagentTool }, ...(parentId ? { parentId } : {}), ...(text(params.title) ? { title: params.title as string } : {}) };
+        child = { id, depth: news.depth ?? 1, status: 'running', context: { calls: new Map(), workingCopy, profile }, ...(news.parentId ? { parentId: news.parentId } : {}), ...(news.title ? { title: news.title } : {}) };
         children.set(id, child);
         link(child);
-        if (params.type !== 'status') reportChild(child);
+        if (news.type !== 'status') reportChild(child);
       }
-      if (params.type === 'status') {
-        const status = typeof params.status === 'string' ? CHILD_STATUSES[params.status] : undefined;
+      if (news.type === 'status') {
+        const { status } = news;
         if (!status) return;
         const ended = status !== 'running';
         // The result of one the session's agent started starts its next run: Working from now, not between.
         if (ended && child.parentId === undefined && child.status === 'running') startBackground();
         child.status = status;
-        const tokens = tokensOf(params.usage);
+        const tokens = tokensOf(news.usage);
         if (tokens) onEvent({ type: 'subagent-usage', subagentId: id, tokens });
-        reportChild(child, errorOf(params.error));
+        reportChild(child, news.error);
         return;
       }
-      if (params.type !== 'update' || typeof params.update !== 'object' || params.update === null) return;
-      const update = unprefixed(params.update as SessionUpdate, child.id, text(params.title));
+      if (!news.update) return;
+      const update = own.ownCall(news.update as SessionUpdate & AcpToolCall, child.id, news.title);
       const event = translate(update, child.context);
       if (!event || !SUBAGENT_EVENTS.has(event.type)) return;
       noteCall(event, child.id, update);
@@ -239,9 +275,8 @@ export class AcpAdapter implements AgentAdapter {
     };
     /**
      * Which Subagent a request is from: undefined for the session's own; null
-     * for one Loom doesn't know. OpenCode 2.4.2 asks for a Subagent under the
-     * session's own id, naming the Subagent apart (`named`); a request under
-     * the Subagent's own id is taken too.
+     * for one Loom doesn't know. A request under the session's own id may name
+     * the Subagent apart (`named`); one under the Subagent's own id is taken too.
      */
     const askerOf = (forSession: unknown, named: string | undefined): string | undefined | null => {
       const asker = forSession === sessionId ? named : forSession;
@@ -250,9 +285,9 @@ export class AcpAdapter implements AgentAdapter {
     };
     const connection = new AcpConnection(channel, {
       onNotification: (method, params) => {
-        if (method === CHILD_UPDATE) {
-          if (subagentTool === undefined || replaying || sessionId === undefined || (params as ChildUpdate)?.rootSessionId !== sessionId) return;
-          return childUpdated(params as ChildUpdate);
+        if (subagents && !replaying && sessionId !== undefined) {
+          const news = subagents.news(method, params, sessionId);
+          if (news) return childUpdated(news, subagents);
         }
         if (method !== 'session/update') return;
         const { sessionId: forSession, update } = params as { sessionId: string; update: SessionUpdate };
@@ -265,7 +300,7 @@ export class AcpAdapter implements AgentAdapter {
         if (forSession !== sessionId || replaying) return;
         if (update.sessionUpdate === 'config_option_update') return configured((update as { configOptions?: unknown }).configOptions);
         // With no prompt open, what the agent does is a run of its own (on a Subagent's result); news such as its usage isn't.
-        const doing = subagentTool !== undefined && BACKGROUND_WORK.has(update.sessionUpdate);
+        const doing = subagents !== undefined && BACKGROUND_WORK.has(update.sessionUpdate);
         if (doing) startBackground();
         report(update);
         if (doing) quietLater();
@@ -273,28 +308,26 @@ export class AcpAdapter implements AgentAdapter {
       onRequest: (method, params) => {
         if (method === 'session/request_permission') {
           const request = params as PermissionRequest;
-          const asker = askerOf(request.sessionId, childOf(request.toolCall));
+          const asker = askerOf(request.sessionId, subagents?.permissionAsker(request.toolCall));
           if (asker === null) return Promise.resolve({ outcome: { outcome: 'cancelled' } });
-          const call = asker === undefined || !request.toolCall ? request.toolCall : unprefixed(request.toolCall as AcpToolCall & SessionUpdate, asker, children.get(asker)?.title);
-          const action = approvalActionOf(call ?? {}, this.profile.ownTools, request.options);
+          const call = asker === undefined || !request.toolCall || !subagents ? request.toolCall : subagents.ownCall(request.toolCall, asker, children.get(asker)?.title);
+          const action = approvalActionOf(call ?? {}, profile, request.options);
           return ask<PermissionResponse>(
             'permission',
             (requestId) => ({ type: 'approval-asked', requestId, action, ...(asker ? { subagentId: asker } : {}) }),
-            (response) => (response.kind === 'approval' ? permissionResponse(request.options, response) : undefined),
+            (response) => (response.kind === 'approval' ? permissionResponse(request.options, response, profile.permissionOptionIds) : undefined),
             { outcome: { outcome: 'cancelled' } },
           );
         }
         if (method !== 'elicitation/create') return undefined;
         const request = params as ElicitationRequest;
-        // OpenCode 2.4.2 names the Subagent asking by the prefix of the tool call it asks from (`<id>:`).
-        const prefix = typeof request.toolCallId === 'string' ? request.toolCallId.split(':')[0] : undefined;
-        const asker = askerOf(request.sessionId, prefix !== undefined && prefix !== request.toolCallId && children.has(prefix) ? prefix : undefined);
+        const asker = askerOf(request.sessionId, subagents?.questionAsker(request.toolCallId, (id) => children.has(id)));
         if (asker === null) return Promise.resolve({ action: 'cancel' });
         const fields = request.mode === 'form' ? fieldsOf(request.requestedSchema) : undefined;
-        // A form Loom can't show is cancelled, as OpenCode does when it can't show one.
+        // A form Loom can't show is cancelled, as an agent does when it can't show one.
         if (!fields) return Promise.resolve({ action: 'cancel' });
         const title = asker ? children.get(asker)?.title : undefined;
-        const message = typeof request.message === 'string' ? (title && request.message.startsWith(`${title}: `) ? request.message.slice(title.length + 2) : request.message) : '';
+        const message = typeof request.message === 'string' ? (subagents ? subagents.ownMessage(request.message, title) : request.message) : '';
         return ask<ElicitationResponse>(
           'elicitation',
           (requestId) => ({ type: 'question-asked', requestId, message, fields, ...(asker ? { subagentId: asker } : {}) }),
@@ -311,18 +344,17 @@ export class AcpAdapter implements AgentAdapter {
     });
     /** Whether the agent takes images inline in a prompt, as `initialize` said. */
     let images = false;
-    let canStopSubagents = false;
+    let stopSubagent: AcpSubagents['stop'];
     try {
       const initialized = await connection.request<{ agentCapabilities?: AgentCapabilities }>('initialize', {
         protocolVersion: PROTOCOL_VERSION,
-        // Without `elicitation.form`, OpenCode skips its questions and tells the model the user couldn't be asked.
-        // With the opt-in, OpenCode reports its Subagents apart, rather than mixing them into the session's own updates.
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} }, ...(subagentTool !== undefined ? { _meta: { [CHILD_UPDATES]: true } } : {}) },
+        // Without `elicitation.form`, an agent skips its questions and tells the model the user couldn't be asked.
+        // With the opt-in, the agent reports its Subagents apart, rather than mixing them into the session's own updates.
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} }, ...(subagents?.optIn ? { _meta: subagents.optIn } : {}) },
         clientInfo: { name: 'loom', version: this.clientVersion },
       });
       images = initialized?.agentCapabilities?.promptCapabilities?.image === true;
-      // Stopping one Subagent takes it up as a session of its own, then closes it, which interrupts it (OpenCode 2.4.2).
-      canStopSubagents = subagentTool !== undefined && initialized?.agentCapabilities?.loadSession === true && !!initialized.agentCapabilities.sessionCapabilities?.close;
+      if (subagents?.canStop?.(initialized?.agentCapabilities)) stopSubagent = subagents.stop;
       // Beside the user's own tools, Loom's MCP server, whose one tool the agent calls to link a Merge request.
       const mcpServers = loomTools ? [{ name: LOOM_MCP_SERVER, command: loomTools.command, args: loomTools.args, env: [] }] : [];
       let reported: unknown;
@@ -365,8 +397,8 @@ export class AcpAdapter implements AgentAdapter {
     const id = sessionId;
     const name = this.profile.name;
     /** Sets one config option; the agent answers with all of them as they now are. */
-    const set = async (category: string, value: string, what: string) => {
-      const option = optionOf(options, category);
+    const set = async (category: string, fallbackId: string | undefined, value: string, what: string) => {
+      const option = optionOf(options, category, fallbackId);
       if (!option) throw new Error(`${name} offers no ${what} to pick here.`);
       try {
         const { configOptions } = await connection.request<{ configOptions?: unknown }>('session/set_config_option', { sessionId: id, configId: option.id, value });
@@ -378,8 +410,8 @@ export class AcpAdapter implements AgentAdapter {
     return {
       id,
       configure: async ({ model, effort }: ModelPick) => {
-        if (model !== undefined && model !== config.model) await set(MODEL, model, 'the model');
-        if (effort !== undefined && effort !== config.effort) await set(EFFORT, effort, 'Effort');
+        if (model !== undefined && model !== config.model) await set(MODEL, ids.model, model, 'the model');
+        if (effort !== undefined && effort !== config.effort) await set(EFFORT, ids.effort, effort, 'Effort');
       },
       prompt: (prompt) => {
         // The prompt's run takes over from a background one Loom took to be going.
@@ -413,15 +445,13 @@ export class AcpAdapter implements AgentAdapter {
         void connection.notify('session/cancel', { sessionId: id }).catch(() => {});
         endBackground();
       },
-      ...(canStopSubagents
+      ...(stopSubagent
         ? {
             stopSubagent: async (subagentId: string) => {
               const child = children.get(subagentId);
               if (child?.status !== 'running') throw new Error('That Subagent is not running.');
               try {
-                // Its history, replayed, is no news: updates for any session but this one are left out.
-                await connection.request('session/load', { sessionId: subagentId, cwd: workingCopy, mcpServers: [] });
-                await connection.request('session/close', { sessionId: subagentId });
+                await stopSubagent((method, params) => connection.request(method, params), subagentId, workingCopy);
               } catch (error) {
                 throw new Error(`${name} could not stop the Subagent: ${(error as Error).message}`);
               }
@@ -466,25 +496,7 @@ interface UpdateContext {
   /** The name and kind of each tool call, by its id, as the agent reported them first: its updates leave them out. */
   calls: Map<string, { name?: string; kind?: string }>;
   workingCopy: string;
-  /** See AcpProfile.planTool. */
-  planTool?: string;
-  /** See AcpProfile.subagentTool. */
-  subagentTool?: string;
-}
-
-/** OpenCode 2.4.2's `opencode/session/child_update`: a status, or one of the Subagent's own session updates. */
-interface ChildUpdate {
-  rootSessionId?: unknown;
-  childSessionId?: unknown;
-  parentSessionId?: unknown;
-  depth?: unknown;
-  title?: unknown;
-  type?: unknown;
-  status?: unknown;
-  error?: unknown;
-  update?: unknown;
-  /** Its tokens, in ACP's `PromptResponse.usage` shape, should the agent ever report them. */
-  usage?: unknown;
+  profile: AcpProfile;
 }
 
 /** What Loom keeps of one Subagent while its agent runs. */
@@ -499,48 +511,17 @@ interface Child extends Partial<SubagentInput> {
   context: UpdateContext;
 }
 
-/** What a subagent tool call's input says of the Subagent. */
-interface SubagentInput {
-  description: string;
-  agent?: string;
-  model?: string;
-}
-
 /** The session updates that are the agent at work, which start a background run with no prompt open. */
 const BACKGROUND_WORK = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan']);
 
-const CHILD_STATUSES: Record<string, SubagentStatus> = { created: 'running', running: 'running', completed: 'completed', failed: 'failed', interrupted: 'interrupted' };
 const SUBAGENT_EVENTS = new Set<AgentEvent['type']>(['text-delta', 'thinking-delta', 'plan', 'tool-started', 'tool-updated']);
 
 function childReport({ id, parentId, depth, status, title, toolCallId, description, agent, model }: Child, error?: string): SubagentReport {
   return defined({ subagentId: id, parentId, depth, status, description: description ?? title, toolCallId, agent, model, error: status === 'failed' ? error : undefined });
 }
 
-/** The subagent tool's input, once it has its description: what to do, as which agent, on which model. */
-function subagentInputOf(input: unknown): SubagentInput | undefined {
-  const { description, agent, model } = (input ?? {}) as { description?: unknown; agent?: unknown; model?: unknown };
-  if (!text(description)) return undefined;
-  const { providerID, modelID } = (typeof model === 'object' && model !== null ? model : {}) as { providerID?: unknown; modelID?: unknown };
-  const picked = text(model) ?? (text(providerID) && text(modelID) ? `${providerID as string}/${modelID as string}` : undefined);
-  return defined({ description: description as string, agent: text(agent), model: picked });
-}
-
-/** A Subagent's update as its own: OpenCode prefixes its tool calls' ids with the Subagent's (`<id>:`) and their titles with its title (`<title>: `). */
-function unprefixed<U extends SessionUpdate | AcpToolCall>(update: U, child: string, title: string | undefined): U {
-  const call = update as AcpToolCall;
-  const out = { ...update } as AcpToolCall;
-  if (typeof call.toolCallId === 'string' && call.toolCallId.startsWith(`${child}:`)) out.toolCallId = call.toolCallId.slice(child.length + 1);
-  if (title && typeof call.title === 'string' && call.title.startsWith(`${title}: `)) out.title = call.title.slice(title.length + 2);
-  return out as U;
-}
-
-function errorOf(error: unknown): string | undefined {
-  if (text(error)) return error as string;
-  const message = (error as { message?: unknown } | undefined)?.message;
-  return text(message);
-}
-
-function translate(update: SessionUpdate, { calls, workingCopy, planTool, subagentTool }: UpdateContext): AgentEvent | undefined {
+function translate(update: SessionUpdate, { calls, workingCopy, profile }: UpdateContext): AgentEvent | undefined {
+  const { planTool, subagents } = profile;
   switch (update.sessionUpdate) {
     case 'available_commands_update': {
       const listed = (update as { availableCommands?: unknown }).availableCommands;
@@ -570,8 +551,7 @@ function translate(update: SessionUpdate, { calls, workingCopy, planTool, subage
       const call = update as AcpToolCall;
       if (typeof call.toolCallId !== 'string') return undefined;
       const known = calls.get(call.toolCallId) ?? {};
-      // OpenCode names its tool beside ACP's fields, on the call's start only.
-      const name = known.name ?? (typeof call.name === 'string' && call.name ? call.name : undefined);
+      const name = known.name ?? profile.toolName?.(call);
       const reportedKind = typeof call.kind === 'string' ? call.kind : undefined;
       const kind = reportedKind ?? known.kind;
       calls.set(call.toolCallId, { ...(name ? { name } : {}), ...(kind ? { kind } : {}) });
@@ -588,10 +568,10 @@ function translate(update: SessionUpdate, { calls, workingCopy, planTool, subage
         subject: subjectOf(call, workingCopy),
         status: STATUSES[call.status as string],
         input: call.rawInput === undefined ? undefined : stringOf(call.rawInput),
-        output: outputOf(call),
+        output: outputOf(call, profile),
         diffs: diffsOf(call, workingCopy),
-        scriptCalls: scriptCallsOf(call),
-        subagentId: subagentTool !== undefined && name === subagentTool ? text((call.rawOutput as { metadata?: { sessionID?: unknown } } | undefined)?.metadata?.sessionID) : undefined,
+        scriptCalls: profile.scriptCalls?.(call),
+        subagentId: subagents && name !== undefined && subagents.startsSubagent(name) ? subagents.startedId(call) : undefined,
       };
       const title = typeof call.title === 'string' && call.title.trim() ? call.title : undefined;
       // ACP leaves out what didn't change; so does the event.
@@ -604,7 +584,7 @@ function translate(update: SessionUpdate, { calls, workingCopy, planTool, subage
 }
 
 /** What Loom reads of the capabilities an ACP agent reports in `initialize`. */
-interface AgentCapabilities {
+export interface AgentCapabilities {
   loadSession?: unknown;
   promptCapabilities?: { image?: unknown };
   /** `resume` is ACP's unstable `session/resume`, `close` its `session/close`. */
@@ -623,13 +603,11 @@ interface ConfigOption {
 
 const MODEL = 'model';
 const EFFORT = 'thought_level';
-/** The id of each category's option, as OpenCode names them, for an agent that leaves the category out: ACP makes it optional. */
-const OPTION_IDS: Record<string, string> = { [MODEL]: 'model', [EFFORT]: 'effort' };
 
-/** The select option of `category`, if the agent has one; else the one of that category's usual id. */
-function optionOf(options: ConfigOption[], category: string): (ConfigOption & { id: string }) | undefined {
+/** The select option of `category`, if the agent has one; else the one of id `fallbackId`. */
+function optionOf(options: ConfigOption[], category: string, fallbackId: string | undefined): (ConfigOption & { id: string }) | undefined {
   const selects = options.filter((o): o is ConfigOption & { id: string } => typeof o?.id === 'string' && o.type === 'select');
-  return selects.find((o) => o.category === category) ?? selects.find((o) => o.id === OPTION_IDS[category]);
+  return selects.find((o) => o.category === category) ?? (fallbackId === undefined ? undefined : selects.find((o) => o.id === fallbackId));
 }
 
 /** The values of a select option, with their names, flattened out of any groups. */
@@ -644,11 +622,11 @@ function choicesOf(option: ConfigOption | undefined): Array<{ value: string; nam
 }
 
 /** What Loom reads of the agent's config options: its models, as `provider/model`, and the current model's Effort levels. */
-function configOf(options: ConfigOption[]): AgentConfig {
-  const model = optionOf(options, MODEL);
-  const effort = optionOf(options, EFFORT);
+function configOf(options: ConfigOption[], ids: NonNullable<AcpProfile['configOptionIds']>): AgentConfig {
+  const model = optionOf(options, MODEL, ids.model);
+  const effort = optionOf(options, EFFORT, ids.effort);
   const models: ModelChoice[] = choicesOf(model).map(({ value, name }) => {
-    // OpenCode names a model `provider/Name`; the provider is in its id already.
+    // A model named `provider/Name` has its provider in its id already.
     const provider = value.split('/', 1)[0]!;
     const shown = name?.startsWith(`${provider}/`) ? name.slice(provider.length + 1) : name;
     return { id: value, name: shown || value };
@@ -680,10 +658,8 @@ interface ContentChunk {
   content?: { type: string; text?: string };
 }
 
-interface AcpToolCall {
+export interface AcpToolCall {
   toolCallId?: unknown;
-  /** OpenCode's own: the tool's name. */
-  name?: unknown;
   locations?: unknown;
   title?: unknown;
   kind?: unknown;
@@ -695,35 +671,15 @@ interface AcpToolCall {
 
 const STATUSES: Record<string, ToolStatus> = { pending: 'running', in_progress: 'running', completed: 'completed', failed: 'failed' };
 
-/** OpenCode's Code Mode script statuses, as Loom's. */
-const SCRIPT_STATUSES: Record<string, ToolStatus> = { running: 'running', completed: 'completed', error: 'failed' };
-
-/**
- * The tools an OpenCode Code Mode script (its `execute` tool) called, as its
- * ended call's `rawOutput.metadata.toolCalls` lists them; undefined without.
- */
-function scriptCallsOf({ rawOutput }: AcpToolCall): ScriptCall[] | undefined {
-  const listed = (rawOutput as { metadata?: { toolCalls?: unknown } } | undefined)?.metadata?.toolCalls;
-  if (!Array.isArray(listed)) return undefined;
-  return listed.flatMap((entry): ScriptCall[] => {
-    const { tool, status, input } = (entry ?? {}) as { tool?: unknown; status?: unknown; input?: unknown };
-    const known = typeof status === 'string' ? SCRIPT_STATUSES[status] : undefined;
-    if (typeof tool !== 'string' || !tool || !known) return [];
-    return [{ name: tool, status: known, ...(input === undefined ? {} : { input: stringOf(input) }) }];
-  });
-}
-
 /** The tool's output as text: its content blocks but its diffs, or else its raw output. */
-function outputOf({ content, rawOutput }: AcpToolCall): string | undefined {
+function outputOf({ content, rawOutput }: AcpToolCall, profile: AcpProfile): string | undefined {
   if (Array.isArray(content) && content.length > 0) {
     const blocks = content.filter((block) => !isDiff(block));
     // A call that only changed files has nothing else to say.
     return blocks.length ? blocks.map(contentText).join('\n') : undefined;
   }
   if (rawOutput === undefined || rawOutput === null) return undefined;
-  // OpenCode puts the text a tool returned in `output`, beside its metadata.
-  const output = (rawOutput as { output?: unknown }).output;
-  return typeof output === 'string' ? output : stringOf(rawOutput);
+  return profile.toolOutput?.(rawOutput) ?? stringOf(rawOutput);
 }
 
 /** One tool call content block as text; what isn't text is summarised. */
@@ -735,7 +691,7 @@ function contentText(block: unknown): string {
 
 const PLAN_STATUSES = new Set<string>(['pending', 'in_progress', 'completed', 'cancelled']);
 
-/** A plan's steps, as ACP's entries or OpenCode's todos give them: those with text, a status Loom doesn't know read as pending. */
+/** A plan's steps, as ACP's entries or a plan tool's todos give them: those with text, a status Loom doesn't know read as pending. */
 function planOf(entries: unknown[]): PlanEntry[] {
   return entries.flatMap((entry) => {
     const { content, status } = (entry ?? {}) as { content?: unknown; status?: unknown };
@@ -793,23 +749,15 @@ function stringOf(value: unknown): string {
 // ACP v1's permission request: the tool call the agent wants to make, and the options to answer with.
 interface PermissionRequest {
   sessionId?: unknown;
-  toolCall?: AcpToolCall & { _meta?: { [CHILD_SESSION]?: { id?: unknown } } };
+  toolCall?: AcpToolCall & { _meta?: unknown };
   options?: unknown;
 }
 
-/** Where OpenCode 2.4.2 names the Subagent a permission request is from, in its tool call's `_meta`. */
-const CHILD_SESSION = 'opencode/child-session';
-
-/** The Subagent a permission request's tool call names as asking, if any. */
-function childOf(call: PermissionRequest['toolCall']): string | undefined {
-  return text(call?._meta?.[CHILD_SESSION]?.id);
-}
-
 /** What the agent wants to do, from its tool call: the command for a shell one, the paths for the rest. */
-function approvalActionOf(call: NonNullable<PermissionRequest['toolCall']>, ownTools: ReadonlySet<string>, options: unknown): ApprovalAction {
+function approvalActionOf(call: NonNullable<PermissionRequest['toolCall']>, { ownTools, toolName }: AcpProfile, options: unknown): ApprovalAction {
   const input = (call.rawInput ?? {}) as { command?: unknown; cwd?: unknown; workdir?: unknown };
-  // OpenCode names the tool; ACP itself only gives its kind, which says nothing of whose it is.
-  const name = typeof call.name === 'string' && call.name ? call.name : undefined;
+  // ACP itself only gives a tool's kind, which says nothing of whose it is.
+  const name = toolName?.(call);
   const tool = name ?? (typeof call.kind === 'string' ? call.kind : 'tool');
   const command = typeof input.command === 'string' ? input.command : undefined;
   const cwd = typeof input.workdir === 'string' ? input.workdir : typeof input.cwd === 'string' ? input.cwd : undefined;
@@ -839,11 +787,13 @@ type PermissionResponse = { outcome: { outcome: 'selected'; optionId: string } }
 /**
  * Loom answers "once" or "reject", and "always" only when the user picked
  * it: a grant for the Session lives in Loom, the agent's "always" in the
- * agent. Options are picked by kind, falling back to OpenCode's ids.
+ * agent. Options are picked by kind, falling back to the profile's ids;
+ * with neither, the request is cancelled.
  */
-function permissionResponse(options: unknown, { approved, always }: { approved: boolean; always?: boolean }): PermissionResponse {
-  const [kind, fallback] = !approved ? ['reject_once', 'reject'] : always ? ['allow_always', 'always'] : ['allow_once', 'once'];
-  return { outcome: { outcome: 'selected', optionId: permissionOption(options, kind)?.optionId ?? fallback } };
+function permissionResponse(options: unknown, { approved, always }: { approved: boolean; always?: boolean }, ids: PermissionOptionIds | undefined): PermissionResponse {
+  const [kind, fallback] = !approved ? (['reject_once', 'rejectOnce'] as const) : always ? (['allow_always', 'allowAlways'] as const) : (['allow_once', 'allowOnce'] as const);
+  const optionId = permissionOption(options, kind)?.optionId ?? ids?.[fallback];
+  return optionId === undefined ? { outcome: { outcome: 'cancelled' } } : { outcome: { outcome: 'selected', optionId } };
 }
 
 // ACP v1's form elicitation: a flat JSON Schema object of primitive fields.
