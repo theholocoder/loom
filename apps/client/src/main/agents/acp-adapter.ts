@@ -473,7 +473,8 @@ function promptBlocks({ text, files }: AgentPrompt, images: boolean): Array<Reco
     from = end;
   }
   const tail = text.slice(from);
-  if (referenced.length ? tail.trim() : tail) blocks.push({ type: 'text', text: tail });
+  const blankAfterReferences = referenced.length > 0 && !tail.trim();
+  if (tail && !blankAfterReferences) blocks.push({ type: 'text', text: tail });
   return [...blocks, ...unreferenced.map(fileBlock)];
 }
 

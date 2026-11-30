@@ -920,6 +920,13 @@ export interface Attachment {
   hash: string;
 }
 
+/** A name that is a plain file name in any Environment: its last part, without characters Windows or the shell would trip on. */
+export function attachmentFileName(name: string): string {
+  const last = name.split(/[\\/]/).at(-1) ?? '';
+  // eslint-disable-next-line no-control-regex
+  return last.replace(/[\u0000-\u001f<>:"|?*]/g, '_').replace(/^\.+/, '').trim().slice(0, 200);
+}
+
 /** How the prompt refers to an attachment by its name, where it was pasted: the agent gets the attachment right after it. */
 export function attachmentReference(name: string): string {
   return `[${name}]`;
