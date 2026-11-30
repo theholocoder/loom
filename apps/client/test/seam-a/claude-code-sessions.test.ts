@@ -395,6 +395,66 @@ describe.skipIf(windows)('steering a Claude Code run', () => {
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)?.queue).toBeUndefined();
   });
 
+  it('sends the message as the next prompt when the run ended, leaving a Background command running, while Claude Code was being steered', async () => {
+    const background = [
+      { update: { sessionUpdate: 'tool_call', toolCallId: 'toolu_bg', name: 'Bash', title: 'npm run dev', kind: 'execute', status: 'pending', rawInput: { command: 'npm run dev', run_in_background: true } } },
+      { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_bg', status: 'completed', _meta: { claudeCode: { toolName: 'Bash', toolResponse: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bt_dev' } } } } },
+      'Serving.',
+    ];
+    const { main, machine, id, listed } = await workingOn({ turns: [{ chunks: background, hold: 'done' }, { chunks: ['Test added.'] }], steers: [{ holdAnswer: 'steering' }] });
+    const steered = main.api.invoke('sessions.steer', { id, queuedId: listed.queue![0]!.id });
+    await until(() => machine.claudeAcpMessages().some((m) => m.message.method === '_session/steering'));
+    machine.release('done');
+    await waitFor(main.api, 'sessions', session(id, (s) => s.backgroundOnly === true));
+
+    machine.release('steering');
+    await steered;
+
+    await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Test added.' && !i.streaming), { sessionId: id });
+    expect(shown(await waitFor(main.api, 'transcript', (all) => all.length > 0, { sessionId: id }))).toEqual([
+      ['user', 'Fix the login bug'],
+      ['agent', 'Serving.'],
+      ['user', 'Add a test too'],
+      ['agent', 'Test added.'],
+    ]);
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)?.queue).toBeUndefined();
+  });
+
+  it('keeps the message queued when Claude Code took it into the run Stop then cancelled', async () => {
+    const { main, machine, id, listed } = await workingOn({ turns: [{ chunks: ['Fixing it.'], hold: 'never' }], steers: [{ holdReply: 'steering' }] });
+    const steered = main.api.invoke('sessions.steer', { id, queuedId: listed.queue![0]!.id });
+    await until(() => machine.claudeAcpMessages().some((m) => m.message.method === '_session/steering'));
+    await main.api.invoke('sessions.stop', { id });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+
+    machine.release('steering');
+    await steered;
+
+    const [stopped] = (await main.api.invoke('sessions.list')).filter((s) => s.id === id);
+    expect(stopped).toMatchObject({ waitingReason: 'stopped', queue: [{ id: listed.queue![0]!.id, text: 'Add a test too' }] });
+    expect(shown(await waitFor(main.api, 'transcript', (all) => all.at(-1)?.kind === 'interruption', { sessionId: id }))).toEqual([
+      ['user', 'Fix the login bug'],
+      ['agent', 'Fixing it.'],
+    ]);
+  });
+
+  it('keeps the message queued, for when the Session reopens, when it is archived while Claude Code is being steered', async () => {
+    const { main, machine, id, listed } = await workingOn({ turns: [{ chunks: ['Fixing it.'], hold: 'never' }], steers: [{ holdReply: 'steering' }] });
+    const steered = main.api.invoke('sessions.steer', { id, queuedId: listed.queue![0]!.id });
+    await until(() => machine.claudeAcpMessages().some((m) => m.message.method === '_session/steering'));
+
+    await main.api.invoke('sessions.archive', { id });
+    machine.release('steering');
+    await steered;
+
+    const [archived] = (await main.api.invoke('sessions.list')).filter((s) => s.id === id);
+    expect(archived).toMatchObject({ status: 'archived', queue: [{ id: listed.queue![0]!.id, text: 'Add a test too' }] });
+    expect(shown(await waitFor(main.api, 'transcript', (all) => all.length > 0, { sessionId: id }))).toEqual([
+      ['user', 'Fix the login bug'],
+      ['agent', 'Fixing it.'],
+    ]);
+  });
+
   it('Stop interrupts the run and keeps the queue', async () => {
     const { main, machine, id } = await workingOn({ turns: [{ chunks: ['Fixing it.'], hold: 'never' }] });
 

@@ -1,5 +1,5 @@
 import { DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type Answer, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
-import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
+import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
 import { systemClock, type Clock, type TimerHandle } from '../clock';
 import { isNotFound } from '../environments/exec';
 import { tempDirOf } from '../environments/folders';
@@ -153,9 +153,9 @@ export class AcpAdapter implements AgentAdapter {
     const settings: SessionSettings = { approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}) };
     const launch = this.profile.launch?.(environment);
     const env = { ...this.profile.env?.(settings), ...launch?.env };
-    const followUps: Array<{ message: AgentPrompt; taken: (taken: boolean) => void }> = [];
+    const followUps: Array<{ message: AgentPrompt; settle: (steered: Steered) => void }> = [];
     const dropFollowUps = () => {
-      for (const { taken } of followUps.splice(0)) taken(false);
+      for (const { settle } of followUps.splice(0)) settle('not-taken');
     };
     const channel = await environment.openChannel({ command: launch?.command ?? this.profile.command, args: this.profile.args, cwd: workingCopy, ...(Object.keys(env).length ? { env } : {}) }).catch((error: unknown) => {
       if (isNotFound(error)) throw new Error(`${this.profile.name} isn't installed in ${environment.label}, or isn't on your shell's PATH.`);
@@ -471,7 +471,7 @@ export class AcpAdapter implements AgentAdapter {
           if (tokens) onEvent({ type: 'turn-usage', tokens });
           const next = response?.stopReason === 'cancelled' ? undefined : followUps.shift();
           if (next) {
-            next.taken(true);
+            next.settle('taken');
             return run(next.message);
           }
           dropFollowUps();
@@ -507,16 +507,17 @@ export class AcpAdapter implements AgentAdapter {
       },
       ...(steering
         ? {
-            steer: async (message: AgentPrompt) => {
+            steer: async (message: AgentPrompt): Promise<Steered> => {
               let outcome: SteerOutcome;
               try {
                 outcome = await steering.steer(agentLink, id, promptBlocks(message, images));
               } catch (error) {
                 throw new Error(`${name} could not take the message mid-run: ${(error as Error).message}`);
               }
-              if (outcome === 'injected') return true;
-              if (!prompting || cancelled) return false;
-              return new Promise<boolean>((taken) => followUps.push({ message, taken }));
+              if (cancelled) return 'not-taken';
+              if (outcome === 'injected') return 'taken';
+              if (!prompting) return 'not-taken';
+              return new Promise<Steered>((settle) => followUps.push({ message, settle }));
             },
           }
         : {}),

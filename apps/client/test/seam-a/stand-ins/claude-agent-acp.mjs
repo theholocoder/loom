@@ -236,13 +236,11 @@ lines.on('line', async (line) => {
     const steer = script.steers?.[steers++] ?? { chunks: [] };
     if (steer.holdAnswer) await released(steer.holdAnswer);
     if (steer.error) return send({ id, error: { code: -32603, message: steer.error } });
-    if (!running) {
-      if (params._meta?.steering?.idleBehavior === 'promptRequired') return send({ id, result: { outcome: 'promptRequired', reason: 'noRunningTurn' } });
-      return send({ id, error: { code: -32603, message: 'claude-agent-acp stand-in: unscripted detached turn' } });
-    }
     const current = running;
-    send({ id, result: { outcome: 'injected' } });
-    current.steered = Promise.all([current.steered, play(steer.chunks ?? [], current)]);
+    if (!current && params._meta?.steering?.idleBehavior !== 'promptRequired') return send({ id, error: { code: -32603, message: 'claude-agent-acp stand-in: unscripted detached turn' } });
+    if (current) current.steered = Promise.all([current.steered, play(steer.chunks ?? [], current)]);
+    if (steer.holdReply) await released(steer.holdReply);
+    send({ id, result: current ? { outcome: 'injected' } : { outcome: 'promptRequired', reason: 'noRunningTurn' } });
   } else if (id !== undefined) {
     send({ id, error: { code: -32601, message: `claude-agent-acp stand-in: unscripted method ${method}` } });
   }

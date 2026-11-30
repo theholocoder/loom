@@ -316,7 +316,7 @@ class SteerableAgent implements AgentAdapter {
       },
       steer: async ({ text }) => {
         this.steered.push(text);
-        return true;
+        return 'taken' as const;
       },
       answer: () => {},
       cancel: () => {},

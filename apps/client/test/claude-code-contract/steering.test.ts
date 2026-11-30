@@ -37,14 +37,14 @@ describe.skipIf(!enabled)('real Claude Code: steering', () => {
 
     agent.prompt({ text: 'Run `sleep 6` with the Bash tool in the foreground. Then end your turn, saying only: slept.', files: [] });
     await until(() => events.some((e) => e.type === 'tool-started' && e.name === 'Bash'));
-    expect(await agent.steer!({ text: 'Also end your reply with the word BANANA.', files: [] })).toBe(true);
+    expect(await agent.steer!({ text: 'Also end your reply with the word BANANA.', files: [] })).toBe('taken');
     await until(() => ended().length > 0);
 
     expect(ended()).toEqual([{ type: 'run-settled' }]);
     expect(events.filter((e) => e.type === 'run-started')).toHaveLength(1);
     expect(said()).toContain('BANANA');
 
-    expect(await agent.steer!({ text: 'Say only: CHERRY.', files: [] })).toBe(false);
+    expect(await agent.steer!({ text: 'Say only: CHERRY.', files: [] })).toBe('not-taken');
     expect(events.filter((e) => e.type === 'run-started')).toHaveLength(1);
   });
 });

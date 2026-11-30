@@ -1,7 +1,7 @@
 import type { Transaction } from 'kysely';
 import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, stopsBackgroundCommands, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type HighlightCounts, type Issue, type ModelChoice, type ModelPick, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
-import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall } from '../agents/adapter';
+import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
 import type { Clock, TimerHandle } from '../clock';
 import { exec, type ExecResult } from '../environments/exec';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
@@ -651,23 +651,29 @@ export class Sessions {
     const steer = steerable();
     const current = this.queued(id, queuedId);
     this.dequeue(id, current.id);
-    let taken: boolean;
+    let steered: Steered;
     try {
-      taken = await steer({ text: current.text, files });
+      steered = await steer({ text: current.text, files });
     } catch (error) {
+      if (this.deleted.has(id)) return;
       this.putInQueue(id, current);
+      if (this.get(id).status === 'archived') return;
       throw error;
     }
-    if (taken) {
+    if (this.deleted.has(id)) return;
+    if (steered === 'taken' && this.get(id).status !== 'archived') {
       this.endStreaming(id);
       this.addItem(id, { kind: 'user', ...messageOf(current) });
-      return;
+    } else if (steered === 'not-taken' && this.betweenRunsOrFinished(id)) {
+      this.reply(id, messageOf(current));
+    } else {
+      this.putInQueue(id, current);
     }
-    this.putInQueue(id, current);
+  }
+
+  private betweenRunsOrFinished(id: number): boolean {
     const { status, waitingReason } = this.get(id);
-    if (status !== 'waiting' || waitingReason !== 'finished') return;
-    this.reply(id, messageOf(current));
-    this.dequeue(id, current.id);
+    return (status === 'working' && this.betweenRuns.has(id)) || (status === 'waiting' && waitingReason === 'finished');
   }
 
   async setModel({ id, model, effort }: { id: number } & ModelPick): Promise<void> {
