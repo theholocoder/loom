@@ -23,7 +23,14 @@ export interface AcpProfile {
   permissionMode?: string;
   permissionOptionIds?: PermissionOptionIds;
   subagents?: AcpSubagents;
+  clientCapabilities?: Record<string, unknown>;
+  backgroundCommand?: (update: SessionUpdate) => BackgroundCommandNews | undefined;
   usage?: AgentUsageSource;
+}
+
+export interface BackgroundCommandNews {
+  toolCallId: string;
+  running: boolean;
 }
 
 export type SessionSettings = Pick<OpenOptions, 'approvals' | 'workingCopy' | 'tempDir' | 'attachmentsDir' | 'toolsOff'>;
@@ -45,20 +52,29 @@ export type SubagentNews = {
   parentId?: string;
   depth?: number;
   title?: string;
-} & ({ type: 'status'; status?: SubagentStatus; error?: string; usage?: unknown } | { type: 'update'; update?: SessionUpdate });
+} & (
+  | { type: 'status'; status?: SubagentStatus; error?: string; usage?: unknown; agent?: string; model?: string }
+  | { type: 'update'; update?: SessionUpdate }
+  | { type: 'launched'; toolCallId: string }
+);
+
+export interface AgentLink {
+  request(method: string, params: unknown): Promise<unknown>;
+  notify(method: string, params: unknown): Promise<void>;
+}
 
 export interface AcpSubagents {
-  optIn?: Record<string, unknown>;
-  news: (method: string, params: unknown, sessionId: string) => SubagentNews | undefined;
-  startsSubagent: (name: string) => boolean;
-  inputOf: (rawInput: unknown) => SubagentInput | undefined;
-  startedId: (call: AcpToolCall) => string | undefined;
-  ownCall: <C extends AcpToolCall>(call: C, childId: string, title: string | undefined) => C;
-  ownMessage: (message: string, title: string | undefined) => string;
-  permissionAsker: (call: (AcpToolCall & { _meta?: unknown }) | undefined) => string | undefined;
-  questionAsker: (toolCallId: unknown, known: (id: string) => boolean) => string | undefined;
+  capabilities: Record<string, unknown>;
+  news: (method: string, params: unknown, sessionId: string, parentOf: (id: string) => string | undefined) => SubagentNews | undefined;
+  startsSubagent?: (name: string) => boolean;
+  inputOf?: (rawInput: unknown) => SubagentInput | undefined;
+  startedId?: (call: AcpToolCall) => string | undefined;
+  ownCall?: <C extends AcpToolCall>(call: C, childId: string, title: string | undefined) => C;
+  ownMessage?: (message: string, title: string | undefined) => string;
+  permissionAsker?: (call: (AcpToolCall & { _meta?: unknown }) | undefined) => string | undefined;
+  questionAsker?: (toolCallId: unknown, known: (id: string) => boolean) => string | undefined;
   canStop?: (capabilities: AgentCapabilities | undefined) => boolean;
-  stop?: (request: (method: string, params: unknown) => Promise<unknown>, subagentId: string, workingCopy: string) => Promise<void>;
+  stop?: (agent: AgentLink, subagentId: string, workingCopy: string) => Promise<void>;
 }
 
 const PROTOCOL_VERSION = 1;
@@ -211,8 +227,8 @@ export class AcpAdapter implements AgentAdapter {
         else if (event.status !== undefined) running.delete(event.toolCallId);
       }
       const named = (parent === '' ? context : children.get(parent)?.context)?.calls.get(event.toolCallId)?.name;
-      if (!subagents || named === undefined || !subagents.startsSubagent(named)) return;
-      const input = subagents.inputOf((update as AcpToolCall).rawInput);
+      if (!subagents?.startsSubagent || named === undefined || !subagents.startsSubagent(named)) return;
+      const input = subagents.inputOf?.((update as AcpToolCall).rawInput);
       if (input) {
         const calls = unlinked.get(parent) ?? [];
         const known = calls.find((c) => c.toolCallId === event.toolCallId);
@@ -231,28 +247,50 @@ export class AcpAdapter implements AgentAdapter {
       noteCall(event, '', update);
       onEvent(event);
     };
+    const inParent = (child: Child, event: SubagentEvent) => {
+      if (child.parentId === undefined) onEvent(event);
+      else onEvent({ type: 'subagent-event', subagentId: child.parentId, event });
+    };
+    const launched = (child: Child, toolCallId: string) => {
+      if (child.toolCallId !== undefined) return;
+      child.toolCallId = toolCallId;
+      child.drawnCardId = toolCallId;
+      reportChild(child);
+      inParent(child, { type: 'tool-started', toolCallId, title: child.title ?? 'Subagent', status: 'running', subagentId: child.id });
+    };
     const childUpdated = (news: SubagentNews, own: NonNullable<AcpProfile['subagents']>) => {
       const id = news.childId;
       let child = children.get(id);
       if (!child) {
-        child = { id, depth: news.depth ?? 1, status: 'running', context: { calls: new Map(), workingCopy, profile }, ...(news.parentId ? { parentId: news.parentId } : {}), ...(news.title ? { title: news.title } : {}) };
+        if (news.type === 'launched') return;
+        const depth = news.depth ?? (news.parentId === undefined ? 1 : (children.get(news.parentId)?.depth ?? 0) + 1);
+        child = { id, depth, status: 'running', context: { calls: new Map(), workingCopy, profile }, ...(news.parentId ? { parentId: news.parentId } : {}), ...(news.title ? { title: news.title } : {}) };
         children.set(id, child);
         link(child);
         if (news.type !== 'status') reportChild(child);
       }
+      if (news.type === 'launched') return launched(child, news.toolCallId);
       if (news.type === 'status') {
-        const { status } = news;
-        if (!status) return;
+        const { status, agent, model } = news;
+        const relabelled = (agent !== undefined && agent !== child.agent) || (model !== undefined && model !== child.model);
+        if (agent !== undefined) child.agent = agent;
+        if (model !== undefined) child.model = model;
+        if (!status) {
+          if (relabelled) reportChild(child);
+          return;
+        }
         const ended = status !== 'running';
         if (ended && child.parentId === undefined && child.status === 'running') startBackground();
+        const wasRunning = child.status === 'running';
         child.status = status;
         const tokens = tokensOf(news.usage);
         if (tokens) onEvent({ type: 'subagent-usage', subagentId: id, tokens });
         reportChild(child, news.error);
+        if (ended && wasRunning && child.drawnCardId !== undefined) inParent(child, { type: 'tool-updated', toolCallId: child.drawnCardId, status: status === 'failed' ? 'failed' : 'completed', subagentId: child.id });
         return;
       }
       if (!news.update) return;
-      const update = own.ownCall(news.update as SessionUpdate & AcpToolCall, child.id, news.title);
+      const update = own.ownCall ? own.ownCall(news.update as SessionUpdate & AcpToolCall, child.id, news.title) : (news.update as SessionUpdate & AcpToolCall);
       const event = translate(update, child.context);
       if (!event || !SUBAGENT_EVENTS.has(event.type)) return;
       noteCall(event, child.id, update);
@@ -263,10 +301,23 @@ export class AcpAdapter implements AgentAdapter {
       if (asker === undefined) return undefined;
       return typeof asker === 'string' && children.has(asker) ? asker : null;
     };
+    const backgroundCommands = new Set<string>();
+    const endedCommands = new Set<string>();
+    const noteBackgroundCommand = (update: SessionUpdate | undefined) => {
+      const command = update && profile.backgroundCommand?.(update);
+      if (!command) return;
+      if (!command.running) endedCommands.add(command.toolCallId);
+      const running = command.running && !endedCommands.has(command.toolCallId);
+      if (backgroundCommands.has(command.toolCallId) === running) return;
+      if (running) backgroundCommands.add(command.toolCallId);
+      else backgroundCommands.delete(command.toolCallId);
+      onEvent({ type: 'background-commands', running: backgroundCommands.size });
+    };
     const connection = new AcpConnection(channel, {
       onNotification: (method, params) => {
+        if (method === 'session/update' && !replaying && sessionId !== undefined) noteBackgroundCommand((params as { update?: SessionUpdate }).update);
         if (subagents && !replaying && sessionId !== undefined) {
-          const news = subagents.news(method, params, sessionId);
+          const news = subagents.news(method, params, sessionId, (id) => (children.has(id) ? (children.get(id)!.parentId ?? sessionId) : undefined));
           if (news) return childUpdated(news, subagents);
         }
         if (method !== 'session/update') return;
@@ -286,9 +337,9 @@ export class AcpAdapter implements AgentAdapter {
       onRequest: (method, params) => {
         if (method === 'session/request_permission') {
           const request = params as PermissionRequest;
-          const asker = askerOf(request.sessionId, subagents?.permissionAsker(request.toolCall));
+          const asker = askerOf(request.sessionId, subagents?.permissionAsker?.(request.toolCall));
           if (asker === null) return Promise.resolve({ outcome: { outcome: 'cancelled' } });
-          const call = asker === undefined || !request.toolCall || !subagents ? request.toolCall : subagents.ownCall(request.toolCall, asker, children.get(asker)?.title);
+          const call = asker === undefined || !request.toolCall || !subagents?.ownCall ? request.toolCall : subagents.ownCall(request.toolCall, asker, children.get(asker)?.title);
           const action = approvalActionOf(call ?? {}, profile, request.options);
           return ask<PermissionResponse>(
             'permission',
@@ -299,12 +350,12 @@ export class AcpAdapter implements AgentAdapter {
         }
         if (method !== 'elicitation/create') return undefined;
         const request = params as ElicitationRequest;
-        const asker = askerOf(request.sessionId, subagents?.questionAsker(request.toolCallId, (id) => children.has(id)));
+        const asker = askerOf(request.sessionId, subagents?.questionAsker?.(request.toolCallId, (id) => children.has(id)));
         if (asker === null) return Promise.resolve({ action: 'cancel' });
         const fields = request.mode === 'form' ? fieldsOf(request.requestedSchema) : undefined;
         if (!fields) return Promise.resolve({ action: 'cancel' });
         const title = asker ? children.get(asker)?.title : undefined;
-        const message = typeof request.message === 'string' ? (subagents ? subagents.ownMessage(request.message, title) : request.message) : '';
+        const message = typeof request.message === 'string' ? (subagents?.ownMessage ? subagents.ownMessage(request.message, title) : request.message) : '';
         return ask<ElicitationResponse>(
           'elicitation',
           (requestId) => ({ type: 'question-asked', requestId, message, fields, ...(asker ? { subagentId: asker } : {}) }),
@@ -324,11 +375,11 @@ export class AcpAdapter implements AgentAdapter {
     try {
       const initialized = await connection.request<{ agentCapabilities?: AgentCapabilities }>('initialize', {
         protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} }, ...(subagents?.optIn ? { _meta: subagents.optIn } : {}) },
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} }, ...mergedCapabilities(profile.clientCapabilities, subagents?.capabilities) },
         clientInfo: { name: 'loom', version: this.clientVersion },
       });
       images = initialized?.agentCapabilities?.promptCapabilities?.image === true;
-      if (subagents?.canStop?.(initialized?.agentCapabilities)) stopSubagent = subagents.stop;
+      if (subagents?.stop && (subagents.canStop?.(initialized?.agentCapabilities) ?? true)) stopSubagent = subagents.stop;
       const mcpServers = loomTools ? [{ name: LOOM_MCP_SERVER, command: loomTools.command, args: loomTools.args, env: [] }] : [];
       const extra = profile.sessionParams?.(settings) ?? {};
       let reported: unknown;
@@ -425,7 +476,7 @@ export class AcpAdapter implements AgentAdapter {
               const child = children.get(subagentId);
               if (child?.status !== 'running') throw new Error('That Subagent is not running.');
               try {
-                await stopSubagent((method, params) => connection.request(method, params), subagentId, workingCopy);
+                await stopSubagent({ request: (method, params) => connection.request(method, params), notify: (method, params) => connection.notify(method, params) }, subagentId, workingCopy);
               } catch (error) {
                 throw new Error(`${name} could not stop the Subagent: ${(error as Error).message}`);
               }
@@ -441,6 +492,12 @@ export class AcpAdapter implements AgentAdapter {
       },
     };
   }
+}
+
+function mergedCapabilities(...parts: Array<Record<string, unknown> | undefined>): Record<string, unknown> {
+  const merged = Object.assign({}, ...parts) as Record<string, unknown>;
+  const metas = parts.flatMap((part) => (part?._meta ? [part._meta as Record<string, unknown>] : []));
+  return metas.length ? { ...merged, _meta: Object.assign({}, ...metas) as Record<string, unknown> } : merged;
 }
 
 function promptBlocks({ text, files }: AgentPrompt, images: boolean): Array<Record<string, unknown>> {
@@ -493,6 +550,7 @@ interface Child extends Partial<SubagentInput> {
   title?: string;
   status: SubagentStatus;
   toolCallId?: string;
+  drawnCardId?: string;
   context: UpdateContext;
 }
 
@@ -554,7 +612,7 @@ function translate(update: SessionUpdate, { calls, workingCopy, profile }: Updat
         output: outputOf(call, profile),
         diffs: diffsOf(call, workingCopy),
         scriptCalls: profile.scriptCalls?.(call),
-        subagentId: subagents && name !== undefined && subagents.startsSubagent(name) ? subagents.startedId(call) : undefined,
+        subagentId: name !== undefined && subagents?.startsSubagent?.(name) ? subagents.startedId?.(call) : undefined,
       };
       const title = typeof call.title === 'string' && call.title.trim() ? call.title : undefined;
       const defined = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as typeof fields;
@@ -640,14 +698,18 @@ export interface AcpToolCall {
   content?: unknown;
   rawInput?: unknown;
   rawOutput?: unknown;
+  _meta?: unknown;
 }
 
 const STATUSES: Record<string, ToolStatus> = { pending: 'running', in_progress: 'running', completed: 'completed', failed: 'failed' };
 
-function outputOf({ content, rawOutput }: AcpToolCall, profile: AcpProfile): string | undefined {
+function outputOf({ content, rawOutput, _meta }: AcpToolCall, profile: AcpProfile): string | undefined {
+  const terminal = (_meta as { terminal_output?: { data?: unknown } } | undefined)?.terminal_output?.data;
+  if (typeof terminal === 'string') return terminal;
   if (Array.isArray(content) && content.length > 0) {
-    const blocks = content.filter((block) => !isDiff(block));
-    return blocks.length ? blocks.map(contentText).join('\n') : undefined;
+    const blocks = content.filter((block) => !isDiff(block) && !isReference(block));
+    if (blocks.length) return blocks.map(contentText).join('\n');
+    if (!content.every(isReference)) return undefined;
   }
   if (rawOutput === undefined || rawOutput === null) return undefined;
   return profile.toolOutput?.(rawOutput) ?? stringOf(rawOutput);
@@ -683,6 +745,12 @@ interface AcpDiff {
   path: string;
   oldText?: string | null;
   newText: string;
+}
+
+const REFERENCE_BLOCKS = new Set(['terminal', 'session']);
+
+function isReference(block: unknown): boolean {
+  return REFERENCE_BLOCKS.has((block as { type?: unknown } | undefined)?.type as string);
 }
 
 function isDiff(block: unknown): block is AcpDiff {

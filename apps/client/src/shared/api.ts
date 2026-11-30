@@ -386,7 +386,8 @@ export interface Session {
   canSteer?: boolean;
   canStopSubagents?: true;
   runningSubagents?: number;
-  subagentsOnly?: true;
+  backgroundCommands?: number;
+  backgroundOnly?: true;
   model?: string;
   effort?: string;
   agentConfig?: AgentConfig;
@@ -400,6 +401,10 @@ export interface Session {
   snoozedUntil?: number;
   createdAt: number;
   updatedAt: number;
+}
+
+export function stopsBackgroundCommands({ status, backgroundOnly, backgroundCommands, runningSubagents }: Session): boolean {
+  return status === 'working' && backgroundOnly === true && (backgroundCommands ?? 0) > 0 && !runningSubagents;
 }
 
 export interface HighlightCounts {

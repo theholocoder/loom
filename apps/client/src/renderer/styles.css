@@ -639,6 +639,7 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .g-chip { display: inline-flex; align-items: stretch; height: 26px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 12.5px; overflow: hidden; flex: none; max-width: 100%; }
 .g-chip > button { display: inline-flex; align-items: center; min-width: 0; border: 0; border-radius: 0; background: none; padding: 0 9px; gap: 5px; color: var(--text); white-space: nowrap; cursor: pointer; font: inherit; }
 .g-chip > button:hover, .g-chip > button[aria-expanded="true"] { background: var(--hover); }
+.g-chip > .g-static { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; color: var(--muted); white-space: nowrap; }
 .g-chip > button + button { border-left: 1px solid var(--line); }
 .g-chip > button:first-child { padding-left: 10px; } .g-chip > button:last-child { padding-right: 10px; }
 .g-chip.quiet > button { color: var(--muted); }

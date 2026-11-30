@@ -178,7 +178,7 @@ describe('Subagents', () => {
   });
 
   it("leave the Session's Stop to its agent's run: while only Subagents work, there is none, and a message goes now", () => {
-    openSession({ runningSubagents: 1, subagentsOnly: true });
+    openSession({ runningSubagents: 1, backgroundOnly: true });
 
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
     expect((screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement).placeholder).toMatch(/^Reply to OpenCode…/);
@@ -195,5 +195,22 @@ describe('Subagents', () => {
     const view = screen.getByRole('log', { name: 'Subagent Explore auth' });
     fireEvent.click(within(view).getByRole('button', { name: 'Answer it in the Session' }));
     expect(chat()).toBeTruthy();
+  });
+
+  it('show the Background commands left running in a chip, and a Stop that ends them while only they run', () => {
+    const { main } = openSession({ backgroundOnly: true, backgroundCommands: 2 }, { items: [], subagents: [] });
+
+    expect(within(screen.getByRole('group', { name: 'Session at a glance' })).getByText('2 Background commands')).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement).placeholder).toMatch(/^Reply to OpenCode…/);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop the Background commands' }));
+    expect(main.invoked).toContainEqual({ command: 'sessions.stop', params: { id: 7 } });
+  });
+
+  it('offer no Stop for Background commands while a Subagent works too', () => {
+    openSession({ backgroundOnly: true, backgroundCommands: 1, runningSubagents: 1 });
+
+    expect(within(screen.getByRole('group', { name: 'Session at a glance' })).getByText('1 Background command')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop the Background commands' })).toBeNull();
   });
 });

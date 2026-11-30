@@ -1,5 +1,5 @@
 import type { Transaction } from 'kysely';
-import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type HighlightCounts, type Issue, type ModelChoice, type ModelPick, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
+import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, stopsBackgroundCommands, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type HighlightCounts, type Issue, type ModelChoice, type ModelPick, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall } from '../agents/adapter';
 import type { Clock, TimerHandle } from '../clock';
@@ -131,6 +131,7 @@ export class Sessions {
   private readonly spans = this.perSession<OpenSpan>();
   private readonly wakes = this.perSessionTimers();
   private readonly betweenRuns = this.perSession<true>();
+  private readonly backgroundCommands = this.perSession<number>();
   private readonly subagents: Subagents;
 
   private constructor(private readonly options: SessionsOptions) {
@@ -528,8 +529,13 @@ export class Sessions {
   async stop({ id }: { id: number }): Promise<void> {
     this.get(id);
     await this.loadTranscript(id);
-    if (!this.inRun(id)) throw new Error('The agent is not working on this Session.');
-    this.interrupt(id, {});
+    await this.switched(id);
+    if (this.inRun(id)) return this.interrupt(id, {});
+    if (!stopsBackgroundCommands(this.get(id))) throw new Error('The agent is not working on this Session.');
+    this.addItem(id, { kind: 'interruption', by: 'stop' });
+    this.closeAgent(id, 'stop its Background commands');
+    this.backgroundGone(id);
+    this.setStatus(id, { status: 'waiting', waitingReason: 'stopped' });
   }
 
   async stopSubagent({ id, subagentId }: { id: number; subagentId: string }): Promise<void> {
@@ -568,21 +574,26 @@ export class Sessions {
   }
 
   private runEnded(id: number, reason: Extract<WaitingReason, 'finished' | 'stopped'>): void {
-    if (this.subagents.running(id) === 0) return this.setStatus(id, { status: 'waiting', waitingReason: reason });
+    if (this.runningInBackground(id) === 0) return this.setStatus(id, { status: 'waiting', waitingReason: reason });
     this.betweenRuns.set(id, true);
     if (!this.asks.has(id)) this.setStatus(id, { status: 'working' });
-    this.subagentsChanged(id);
+    this.backgroundChanged(id);
   }
 
-  private subagentsChanged(id: number): void {
+  private runningInBackground(id: number): number {
+    return this.subagents.running(id) + (this.backgroundCommands.get(id) ?? 0);
+  }
+
+  private backgroundChanged(id: number): void {
     const running = this.subagents.running(id);
-    if (running === 0 && this.betweenRuns.has(id)) {
+    const commands = this.backgroundCommands.get(id);
+    if (this.runningInBackground(id) === 0 && this.betweenRuns.has(id)) {
       this.betweenRuns.delete(id);
       if (this.get(id).status === 'working') this.setStatus(id, { status: 'waiting', waitingReason: 'finished' });
     }
     const session = this.get(id);
-    const subagentsOnly = this.betweenRuns.has(id) ? (true as const) : undefined;
-    if (session.runningSubagents !== (running || undefined) || session.subagentsOnly !== subagentsOnly) this.update(id, { runningSubagents: running || undefined, subagentsOnly });
+    const backgroundOnly = this.betweenRuns.has(id) ? (true as const) : undefined;
+    if (session.runningSubagents !== (running || undefined) || session.backgroundCommands !== commands || session.backgroundOnly !== backgroundOnly) this.update(id, { runningSubagents: running || undefined, backgroundCommands: commands, backgroundOnly });
     this.watchIdle(id);
   }
 
@@ -601,10 +612,11 @@ export class Sessions {
     if (this.get(id).status === 'waiting') this.setStatus(id, { status: 'working' });
   }
 
-  private subagentsGone(id: number): void {
+  private backgroundGone(id: number): void {
     this.subagents.endAll(id);
+    this.backgroundCommands.delete(id);
     this.betweenRuns.delete(id);
-    this.subagentsChanged(id);
+    this.backgroundChanged(id);
   }
 
   async sendNow({ id, queuedId }: { id: number; queuedId: number }): Promise<void> {
@@ -1397,7 +1409,7 @@ export class Sessions {
       if (this.options.project(this.get(id).projectId)?.checkout.environmentId !== environmentId) continue;
       this.live.delete(id);
       this.fail(id, ENVIRONMENT_RESTARTED, { evenIfWaiting: true });
-      this.subagentsGone(id);
+      this.backgroundGone(id);
     }
   }
 
@@ -1456,7 +1468,7 @@ export class Sessions {
 
   private leaveBetweenRuns(id: number): void {
     if (!this.betweenRuns.delete(id)) return;
-    this.subagentsChanged(id);
+    this.backgroundChanged(id);
     this.watchStuck(id);
   }
 
@@ -1518,7 +1530,7 @@ export class Sessions {
     if (event.type === 'run-settled' || event.type === 'run-failed' || event.type === 'closed' || (event.type === 'subagent-status' && event.subagent.status !== 'running')) this.usageChanged(id);
     if (event.type === 'closed' && this.archiving.has(id)) {
       this.live.delete(id);
-      return this.subagentsGone(id);
+      return this.backgroundGone(id);
     }
     if (this.shuttingDown || this.get(id).status === 'archived') return;
     this.watchStuck(id);
@@ -1534,7 +1546,11 @@ export class Sessions {
       case 'subagent-status':
         if (!this.subagents.report(id, event.subagent)) return;
         if (event.subagent.status !== 'running') this.expireAsks(id, event.subagent.subagentId);
-        return this.subagentsChanged(id);
+        return this.backgroundChanged(id);
+      case 'background-commands':
+        if (event.running === 0) this.backgroundCommands.delete(id);
+        else this.backgroundCommands.set(id, event.running);
+        return this.backgroundChanged(id);
       case 'subagent-event':
         return this.subagents.event(id, event.subagentId, event.event);
       case 'config':
@@ -1592,7 +1608,7 @@ export class Sessions {
       case 'closed':
         this.live.delete(id);
         this.fail(id, event.error ?? `${this.get(id).agent} stopped`);
-        this.subagentsGone(id);
+        this.backgroundGone(id);
         return this.turnEnded(id);
     }
   }
@@ -2134,20 +2150,24 @@ export class Sessions {
     const handle = this.idleStops.get(id);
     if (handle !== undefined) this.options.clock.clearTimeout(handle);
     this.idleStops.delete(id);
-    if (this.shuttingDown || this.get(id).status !== 'waiting' || this.inRun(id) || !this.live.has(id) || this.subagents.running(id) > 0) return;
+    if (this.shuttingDown || this.get(id).status !== 'waiting' || this.inRun(id) || !this.live.has(id) || this.runningInBackground(id) > 0) return;
     this.idleStops.set(id, this.options.clock.setTimeout(() => this.stopIdle(id), IDLE_STOP_MS));
   }
 
   private stopIdle(id: number): void {
     this.idleStops.delete(id);
-    if (this.shuttingDown || this.get(id).status !== 'waiting' || this.inRun(id) || this.subagents.running(id) > 0) return;
+    if (this.shuttingDown || this.get(id).status !== 'waiting' || this.inRun(id) || this.runningInBackground(id) > 0) return;
     if (this.switching.has(id)) return;
+    this.closeAgent(id, 'stop its idle agent');
+  }
+
+  private closeAgent(id: number, why: string): void {
     const agent = this.live.get(id);
     if (!agent) return;
     this.live.delete(id);
     const closed = agent
       .close()
-      .catch((error: unknown) => console.error(`could not stop Session ${id}'s idle agent:`, error))
+      .catch((error: unknown) => console.error(`could not ${why} in Session ${id}:`, error))
       .finally(() => {
         if (this.closing.get(id) === closed) this.closing.delete(id);
       });

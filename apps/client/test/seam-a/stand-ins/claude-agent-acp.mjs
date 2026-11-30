@@ -21,6 +21,38 @@ const granted = [];
 let resumed = false;
 let prompts = 0;
 let running;
+const children = new Map();
+
+const CLAUDE_OPTIONS = [
+  { optionId: 'allow', kind: 'allow_once', name: 'Yes' },
+  { optionId: 'allow_always', kind: 'allow_always', name: 'Yes, and always allow' },
+  { optionId: 'reject', kind: 'reject_once', name: 'No' },
+];
+
+function update(chunk) {
+  const { session: on = sessionId, update: sent } = inWorkingCopy({ session: chunk.session, update: withToolName(chunk.update) });
+  if (sent.sessionUpdate === 'subagent_update') {
+    if (sent.state?.state === 'idle') children.delete(sent.sessionId);
+    else children.set(sent.sessionId, on);
+  }
+  send({ method: 'session/update', params: { sessionId: on, update: sent } });
+}
+
+async function play(chunks, current) {
+  for (const chunk of chunks) {
+    if (current?.cancelled) break;
+    if (typeof chunk === 'string') {
+      send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: chunk } } } });
+      continue;
+    }
+    if (chunk.hold) await (current ? Promise.race([released(chunk.hold), current.stopped]) : released(chunk.hold));
+    if (current?.cancelled) break;
+    if (chunk.update) update(chunk);
+    if (chunk.permission) await ask('session/request_permission', { sessionId: chunk.from ?? sessionId, toolCall: { status: 'pending', ...chunk.permission }, options: chunk.options ?? CLAUDE_OPTIONS });
+    if (chunk.elicit) await ask('elicitation/create', { sessionId: chunk.from ?? sessionId, mode: 'form', ...chunk.elicit });
+    if (chunk.tool && !(await useTool(inWorkingCopy(chunk.tool)))) break;
+  }
+}
 
 const turns = () => (resumed && script.resumedTurns) || script.turns || [];
 
@@ -161,6 +193,7 @@ lines.on('line', async (line) => {
     send({ id, result: { configOptions: configOptions() } });
     announceCommands();
   } else if (method === 'session/set_config_option') {
+    if (script.holdConfig && params.configId !== 'mode') await released(script.holdConfig);
     const { configId, value } = params;
     if (configId === 'model') {
       const model = models.find((m) => m.value === value);
@@ -176,6 +209,9 @@ lines.on('line', async (line) => {
       return send({ id, error: { code: -32602, message: `Unknown config option: ${configId}` } });
     }
     send({ id, result: { configOptions: configOptions() } });
+  } else if (method === 'session/cancel' && params.sessionId !== sessionId) {
+    const parent = children.get(params.sessionId);
+    if (parent !== undefined) update({ session: parent, update: { sessionUpdate: 'subagent_update', sessionId: params.sessionId, state: { state: 'idle', stopReason: 'cancelled' } } });
   } else if (method === 'session/cancel') {
     if (running) {
       running.cancelled = true;
@@ -186,22 +222,13 @@ lines.on('line', async (line) => {
     const current = { cancelled: false };
     current.stopped = new Promise((resolve) => (current.stop = resolve));
     running = current;
-    for (const chunk of turn.chunks ?? []) {
-      if (current.cancelled) break;
-      if (typeof chunk === 'string') {
-        send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: chunk } } } });
-        continue;
-      }
-      if (chunk.hold) await Promise.race([released(chunk.hold), current.stopped]);
-      if (current.cancelled) break;
-      if (chunk.update) send({ method: 'session/update', params: { sessionId, update: withToolName(inWorkingCopy(chunk.update)) } });
-      if (chunk.tool && !(await useTool(inWorkingCopy(chunk.tool)))) break;
-    }
+    await play(turn.chunks ?? [], current);
     if (!current.cancelled && turn.hold) await Promise.race([released(turn.hold), current.stopped]);
     running = undefined;
     if (current.cancelled) return send({ id, result: { stopReason: 'cancelled' } });
     if (turn.error) return send({ id, error: { code: -32603, message: turn.error } });
     send({ id, result: { stopReason: 'end_turn' } });
+    if (turn.after) await play(turn.after);
   } else if (id !== undefined) {
     send({ id, error: { code: -32601, message: `claude-agent-acp stand-in: unscripted method ${method}` } });
   }
@@ -209,10 +236,10 @@ lines.on('line', async (line) => {
 lines.on('close', () => process.exit(0));
 
 function inWorkingCopy(update) {
-  return JSON.parse(JSON.stringify(update).replaceAll('$CWD', process.cwd()));
+  return JSON.parse(JSON.stringify(update).replaceAll('$CWD', process.cwd()).replaceAll('"$ROOT"', JSON.stringify(sessionId)));
 }
 
 function withToolName(update) {
   if (update.sessionUpdate !== 'tool_call' || typeof update.name !== 'string') return update;
-  return { ...update, _meta: { claudeCode: { toolName: update.name } } };
+  return { ...update, _meta: { ...update._meta, claudeCode: { ...update._meta?.claudeCode, toolName: update.name } } };
 }
