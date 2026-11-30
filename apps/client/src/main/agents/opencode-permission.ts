@@ -15,7 +15,7 @@
 // Loom's settings too, Allow meaning the agent goes ahead.
 import type { ApprovalPolicy } from '../../shared/api';
 import { slashed } from '../../shared/paths';
-import { GLOBAL_FLAG_CLIS, SYSTEM_INSTALLS } from '../sessions/approvals';
+import { askedCommands } from './asked-commands';
 
 export interface PermissionScope {
   policy: ApprovalPolicy;
@@ -50,17 +50,6 @@ export const OPENCODE_TOOLS = [
   'doom_loop',
 ];
 
-/** The shell commands Loom's `system` category is about; they match what sessions/approvals.ts recognises. */
-const SYSTEM_COMMANDS = [
-  'sudo *',
-  'doas *',
-  ...GLOBAL_FLAG_CLIS.flatMap((cli) => ['-g', '--global'].flatMap((flag) => [`${cli} ${flag} *`, `${cli} * ${flag}`, `${cli} * ${flag} *`])),
-  'yarn global *',
-  'uv tool install *',
-  ...['pip', 'pip3'].flatMap((cli) => [`${cli} install *--user*`, `${cli} install *--break-system-packages*`]),
-  ...Object.entries(SYSTEM_INSTALLS).flatMap(([cli, subs]) => subs.map((sub) => `${cli} ${sub.startsWith('-') ? `${sub}*` : sub} *`)),
-];
-
 type Effect = 'ask' | 'allow' | 'deny';
 export type OpenCodePermission = Record<string, Effect | Record<string, Effect>>;
 
@@ -75,16 +64,7 @@ export function openCodePermission({ policy, workingCopy, tempDir, attachmentsDi
     permission['loom_*'] = 'allow';
   }
   const shell: Record<string, Effect> = policy.mcp === 'ask' ? { '*': 'allow' } : {};
-  // Always: a push to the default branch asks whatever the settings say.
-  shell['git push'] = 'ask';
-  shell['git push *'] = 'ask';
-  shell['git * push'] = 'ask';
-  shell['git * push *'] = 'ask';
-  if (policy.forge === 'ask' || policy.ownMergeRequest === 'ask') {
-    shell['gh *'] = 'ask';
-    shell['glab *'] = 'ask';
-  }
-  if (policy.system === 'ask') for (const pattern of SYSTEM_COMMANDS) shell[pattern] = 'ask';
+  for (const pattern of askedCommands(policy)) shell[pattern] = 'ask';
   permission.shell = shell;
   if (policy.writeElsewhere === 'ask') {
     const allowed = [workingCopy, tempDir, ...(attachmentsDir ? [attachmentsDir] : [])];
