@@ -57,7 +57,7 @@
 // `sessionList`, `opencode api --standalone session.list` lists them as
 // OpenCode 2.4.2 does: newest change first, paged by `limit` and `cursor`.
 // Without it, it fails as an OpenCode without that command would.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -110,7 +110,10 @@ function recordUsage(id, { parentID, model, tokens, cost, at }) {
     time: { updated: Math.max(now, completed) },
     steps: [...was.steps, { id: `msg_${String(completed).padStart(15, '0')}_${was.steps.length}`, type: 'assistant', time: { created: completed - 1, completed }, ...(model ? { model } : {}), tokens: step, cost: stepCost }],
   };
-  writeFileSync(`${scriptPath}.sessions.json`, JSON.stringify(sessions));
+  const file = `${scriptPath}.sessions.json`;
+  const written = `${file}.${process.pid}`;
+  writeFileSync(written, JSON.stringify(sessions));
+  renameSync(written, file);
 }
 
 /** The `--param key=value`s of an `opencode api` command. */
