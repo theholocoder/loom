@@ -1,8 +1,8 @@
 // An AgentAdapter for any agent that speaks ACP v1 over stdio, one process per
 // Session (ADR 0005). A profile says how to start a given agent; ACP itself
 // stays inside this module, translated into Loom's AgentEvents.
-import { isImage, type AgentConfig, type Answer, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
-import { ResumeRefused, type AgentAdapter, type AgentUsageSource, type AgentEvent, type AgentPrompt, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
+import { attachmentReference, isImage, type AgentConfig, type Answer, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
+import { ResumeRefused, type AgentAdapter, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
 import { systemClock, type Clock, type TimerHandle } from '../clock';
 import { isNotFound } from '../environments/exec';
 import { AcpConnection, AcpError } from './acp';
@@ -440,19 +440,42 @@ export class AcpAdapter implements AgentAdapter {
 }
 
 /**
- * A prompt as ACP content blocks: its text, then a link to each attached
- * file's copy in the Environment, which every ACP agent takes; an image goes
- * inline instead to an agent that takes images, still naming its copy.
+ * A prompt as ACP content blocks: its text, with each attached file right
+ * after its first reference in it (see `attachmentReference`), and the files
+ * not referred to after it all. A file goes as a link to its copy in the
+ * Environment, which every ACP agent takes; an image goes inline instead to
+ * an agent that takes images, still naming its copy.
  */
 function promptBlocks({ text, files }: AgentPrompt, images: boolean): Array<Record<string, unknown>> {
-  return [
-    ...(text ? [{ type: 'text', text }] : []),
-    ...files.map(({ path, name, mimeType, size, data }) => {
-      const uri = fileUri(path);
-      if (images && isImage(mimeType) && data) return { type: 'image', mimeType, data: Buffer.from(data).toString('base64'), uri };
-      return { type: 'resource_link', name, uri, mimeType, size };
-    }),
-  ];
+  const fileBlock = ({ path, name, mimeType, size, data }: PromptFile) => {
+    const uri = fileUri(path);
+    if (images && isImage(mimeType) && data) return { type: 'image', mimeType, data: Buffer.from(data).toString('base64'), uri };
+    return { type: 'resource_link', name, uri, mimeType, size };
+  };
+  const placed = new Set<string>();
+  const referenced: Array<{ end: number; file: PromptFile }> = [];
+  const unreferenced: PromptFile[] = [];
+  for (const file of files) {
+    const reference = attachmentReference(file.name);
+    const at = placed.has(file.name) ? -1 : text.indexOf(reference);
+    if (at < 0) unreferenced.push(file);
+    else {
+      placed.add(file.name);
+      referenced.push({ end: at + reference.length, file });
+    }
+  }
+  referenced.sort((a, b) => a.end - b.end);
+  const blocks: Array<Record<string, unknown>> = [];
+  let from = 0;
+  for (const { end, file } of referenced) {
+    if (end > from) blocks.push({ type: 'text', text: text.slice(from, end) });
+    blocks.push(fileBlock(file));
+    from = end;
+  }
+  const tail = text.slice(from);
+  const blankAfterReferences = referenced.length > 0 && !tail.trim();
+  if (tail && !blankAfterReferences) blocks.push({ type: 'text', text: tail });
+  return [...blocks, ...unreferenced.map(fileBlock)];
 }
 
 /** A `file://` URI for an absolute path, `/home/…` or `C:/…`. */

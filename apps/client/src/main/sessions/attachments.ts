@@ -11,6 +11,7 @@ import { isAbsolute, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
+  attachmentFileName,
   bytesLabel,
   isImage,
   MAX_ATTACHMENT_BYTES,
@@ -102,7 +103,7 @@ export class Attachments {
         await rm(partial, { force: true });
         throw error;
       }
-      const name = fileName(attachment.name);
+      const name = attachmentFileName(attachment.name);
       const kept: Attachment = { name, mimeType: mimeTypeOf(name, attachment.mimeType), size, hash: hash.digest('hex') };
       await rename(partial, this.path(sessionId, kept));
       stored.push(kept);
@@ -185,7 +186,7 @@ export async function checkAttachments(attachments: unknown): Promise<NewAttachm
   if (attachments.length > MAX_ATTACHMENTS) throw new Error(`A message can have at most ${MAX_ATTACHMENTS} attachments.`);
   let total = 0;
   for (const attachment of attachments as Array<{ name?: unknown; mimeType?: unknown; path?: unknown; data?: unknown } | null>) {
-    if (typeof attachment?.name !== 'string' || !fileName(attachment.name)) throw new Error('An attachment needs a file name.');
+    if (typeof attachment?.name !== 'string' || !attachmentFileName(attachment.name)) throw new Error('An attachment needs a file name.');
     if (attachment.mimeType !== undefined && typeof attachment.mimeType !== 'string') throw new Error(`The media type of "${attachment.name}" must be text.`);
     const tooBig = (cap: number) => new Error(`"${attachment.name as string}" is over ${bytesLabel(cap)}, too big to attach.`);
     if ('path' in attachment) {
@@ -209,13 +210,6 @@ async function fileSize(path: unknown): Promise<number | undefined> {
   if (typeof path !== 'string' || !isAbsolute(path)) return undefined;
   const found = await stat(path).catch(() => undefined);
   return found?.isFile() ? found.size : undefined;
-}
-
-/** A name that is a plain file name in any Environment: its last part, without characters Windows or the shell would trip on. */
-function fileName(name: string): string {
-  const last = name.split(/[\\/]/).at(-1) ?? '';
-  // eslint-disable-next-line no-control-regex
-  return last.replace(/[\u0000-\u001f<>:"|?*]/g, '_').replace(/^\.+/, '').trim().slice(0, 200);
 }
 
 /** The file's extension, with its dot, lower-cased; empty if it has none Loom would keep. */

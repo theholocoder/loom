@@ -122,6 +122,69 @@ describe('attachments in the composer', () => {
     expect(within(composer.getByRole('list', { name: 'Attachments' })).getByRole('listitem').textContent).toContain('image.png');
   });
 
+  it('refers to each pasted image where it was pasted, under a name of its own, and sends it under that name', async () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const { composer, prompt } = openSession(main);
+    const screenshot = () => new File([new Uint8Array([1])], 'image.png', { type: 'image/png' });
+
+    type(prompt, 'The error: ');
+    fireEvent.paste(prompt, { clipboardData: { files: [screenshot()] } });
+    type(prompt, `${prompt.value} then after a reload: `);
+    fireEvent.paste(prompt, { clipboardData: { files: [screenshot()] } });
+
+    expect(prompt.value).toBe('The error: [image.png] then after a reload: [image-2.png]');
+    const chips = within(composer.getByRole('list', { name: 'Attachments' }));
+    expect(chips.getAllByRole('listitem').map((li) => li.textContent)).toEqual([expect.stringContaining('image.png'), expect.stringContaining('image-2.png')]);
+    fireEvent.click(composer.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => expect(main.invoked.some((i) => i.command === 'sessions.send')).toBe(true));
+    const sent = main.invoked.find((i) => i.command === 'sessions.send')!.params as { prompt: string; attachments: Array<{ name: string }> };
+    expect(sent.prompt).toBe('The error: [image.png] then after a reload: [image-2.png]');
+    expect(sent.attachments.map(({ name }) => name)).toEqual(['image.png', 'image-2.png']);
+  });
+
+  it('refers to several files pasted at once, separated by spaces', () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const { prompt } = openSession(main);
+
+    type(prompt, 'See ');
+    fireEvent.paste(prompt, {
+      clipboardData: { files: [new File(['a'], 'before.png', { type: 'image/png' }), new File(['b'], 'after.png', { type: 'image/png' })] },
+    });
+
+    expect(prompt.value).toBe('See [before.png] [after.png]');
+  });
+
+  it('names a file pasted while a send is going against the ones sent, so that they still differ if it fails', async () => {
+    let fail!: (error: Error) => void;
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.send': () => new Promise<void>((_, reject) => (fail = reject)) });
+    const { composer, prompt } = openSession(main);
+    const screenshot = () => new File([new Uint8Array([1])], 'image.png', { type: 'image/png' });
+
+    fireEvent.paste(prompt, { clipboardData: { files: [screenshot()] } });
+    fireEvent.click(composer.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(main.invoked.some((i) => i.command === 'sessions.send')).toBe(true));
+    fireEvent.paste(prompt, { clipboardData: { files: [screenshot()] } });
+    fail(new Error('offline'));
+
+    await waitFor(() => expect(prompt.value).toBe('[image.png]\n[image-2.png]'));
+    const chips = within(composer.getByRole('list', { name: 'Attachments' }));
+    expect(chips.getAllByRole('listitem').map((li) => li.textContent)).toEqual([expect.stringContaining('image.png'), expect.stringContaining('image-2.png')]);
+  });
+
+  it("removes a pasted image's reference from the prompt with its chip", () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const { composer, prompt } = openSession(main);
+
+    type(prompt, 'Look: ');
+    fireEvent.paste(prompt, { clipboardData: { files: [new File([new Uint8Array([1])], 'image.png', { type: 'image/png' })] } });
+    type(prompt, `${prompt.value} and fix it`);
+    fireEvent.click(composer.getByRole('button', { name: 'Remove image.png' }));
+
+    expect(prompt.value).toBe('Look: and fix it');
+    expect(composer.queryByRole('list', { name: 'Attachments' })).toBeNull();
+  });
+
   it("shows what a sent message had attached, and a queued message's attachments", () => {
     const attachment = { name: 'crash.log', mimeType: 'text/plain', size: 2048, hash: 'ab'.repeat(32) };
     const working: Session = { ...finished, status: 'working', waitingReason: undefined, queue: [{ id: 3, text: 'And this', attachments: [attachment] }] };
