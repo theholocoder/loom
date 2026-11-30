@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
-import { OPENCODE_NAME, type AgentCommand, type BridgeInfo, type EnvironmentStatus, type ModelChoice, type ShellEnvironmentSource } from '../../shared/api';
-import { detectOpenCode, probeOpenCodeCheckout, type CheckoutOffer } from '../agents/opencode';
+import type { AgentCommand, BridgeInfo, EnvironmentStatus, ModelChoice, ShellEnvironmentSource } from '../../shared/api';
+import type { Agent, CheckoutOffer } from '../agents/registry';
 import type { Clock, TimerHandle } from '../clock';
 import { BridgeConnection } from './bridge-connection';
 import type { Channel, ChannelParams } from './channel';
@@ -34,6 +34,7 @@ export interface EnvironmentOptions {
   launch: () => Promise<BridgeLaunch>;
   install?: () => Promise<void>;
   waitsForUse?: boolean;
+  agent: Pick<Agent, 'name' | 'detect' | 'probeCheckout'>;
   /** The Client's version, which the bridge must have been built with. */
   appVersion: string;
   clock: Clock;
@@ -192,9 +193,9 @@ export class Environment {
     this.offers.clear();
     this.asking.clear();
     this.detecting ??= (async () => {
-      const previous = this.current.agent ?? { name: OPENCODE_NAME, state: 'unknown' as const };
+      const previous = this.current.agent ?? { name: this.options.agent.name, state: 'unknown' as const };
       this.update({ agent: { ...previous, checking: true } });
-      const agent = await detectOpenCode((method, timeoutMs, params) => connection.request(method, timeoutMs, params));
+      const agent = await this.options.agent.detect((method, timeoutMs, params) => connection.request(method, timeoutMs, params));
       if (this.connection === connection) this.update({ agent: { ...agent, checking: false } });
     })().finally(() => (this.detecting = undefined));
     return this.detecting;
@@ -238,7 +239,7 @@ export class Environment {
     if (kept && !fresh) return kept;
     let asked = this.asking.get(path);
     if (!asked) {
-      const probe = probeOpenCodeCheckout((method, timeoutMs, params) => this.request(method, timeoutMs, params), path);
+      const probe = this.options.agent.probeCheckout((method, timeoutMs, params) => this.request(method, timeoutMs, params), path);
       this.asking.set(path, probe);
       asked = probe;
       const settled = (keep: boolean) => {

@@ -3,10 +3,12 @@
 // in (a private `opencode serve --stdio` lists a connected integration). It
 // never runs `opencode auth list` or `opencode models`, which start the
 // user's shared background service.
-import { DEFAULT_EFFORT, OPENCODE_MIN_VERSION, OPENCODE_NAME, type AgentCommand, type AgentStatus, type ModelChoice } from '../../shared/api';
+import { DEFAULT_EFFORT, OPENCODE_MIN_VERSION, OPENCODE_NAME, type AgentStatus } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
+import type { AgentAdapter } from './adapter';
 import type { AcpProfile } from './acp-adapter';
 import { agentCommandsOf } from './commands';
+import type { Agent, CheckoutOffer } from './registry';
 import { NO_TOOLS, OPENCODE_TOOLS, openCodePermission } from './opencode-permission';
 import { openCodeUsage } from './opencode-usage';
 
@@ -30,6 +32,10 @@ export const OPENCODE_ACP: AcpProfile = {
   // OpenCode 2.4.2 keeps every session's usage, Subagents' and the user's own included, and lists it.
   usage: openCodeUsage,
 };
+export function openCodeAgent(adapter: AgentAdapter): Agent {
+  return { name: adapter.name, adapter, detect: detectOpenCode, probeCheckout: probeOpenCodeCheckout };
+}
+
 const VERSION_TIMEOUT_MS = 10_000;
 // The bridge gives the probe 15 s; this leaves it room to answer.
 const PROBE_REQUEST_TIMEOUT_MS = 20_000;
@@ -72,12 +78,6 @@ interface ApiModel {
   name?: unknown;
   enabled?: unknown;
   variants?: Array<{ id?: unknown }>;
-}
-
-/** What OpenCode offers in a checkout: its models, and its commands and skills. */
-export interface CheckoutOffer {
-  models: ModelChoice[];
-  commands: AgentCommand[];
 }
 
 /**

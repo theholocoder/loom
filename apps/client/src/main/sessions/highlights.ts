@@ -8,7 +8,8 @@
 // others are pending, first come first checked. The checks' usage counts on
 // the dashboard, but isn't the Session's own.
 import { DEFAULT_APPROVALS, modelNameIn, type Highlight, type HighlightCounts, type HighlightResolution, type HighlightsSettings, type Session, type SessionHighlights, type TokenCounts, type TranscriptItem } from '../../shared/api';
-import type { AgentAdapter, AgentEnvironment, AgentEvent, AgentSession } from '../agents/adapter';
+import type { AgentEnvironment, AgentEvent, AgentSession } from '../agents/adapter';
+import type { Agents } from '../agents/registry';
 import type { Clock, TimerHandle } from '../clock';
 import type { BridgeCall } from '../environments/exec';
 import type { LoomDatabase } from '../storage/database';
@@ -38,7 +39,7 @@ export interface HighlightsEnvironment extends AgentEnvironment {
 export interface HighlightsOptions {
   db: LoomDatabase;
   clock: Clock;
-  adapter: AgentAdapter;
+  agents: Agents;
   /** The Session highlights setting, as it is now. */
   settings: () => HighlightsSettings;
   session: (id: number) => Session | undefined;
@@ -331,6 +332,7 @@ export class Highlights {
   private async ask(session: Session, prompt: string, pick: { model?: string; effort?: string }): Promise<string> {
     const environment = this.options.environment(session);
     if (!environment) throw new Error(`Loom has no Environment for Session ${session.id}.`);
+    const { adapter } = this.options.agents.get(session.agent);
     await environment.ready();
     let reply = '';
     let settle: (outcome: { error?: string }) => void = () => {};
@@ -362,7 +364,7 @@ export class Highlights {
         case 'run-failed':
           return settle({ error: event.error });
         case 'closed':
-          return settle({ error: event.error ?? `${this.options.adapter.name} stopped` });
+          return settle({ error: event.error ?? `${adapter.name} stopped` });
       }
     };
     const tempDir = environment.tempDir();
@@ -371,7 +373,7 @@ export class Highlights {
     const readme = "Session highlights' checks run here, with every tool refused.\n";
     await environment.request('files.write', WRITE_TIMEOUT_MS, { path: `${folder}/README.md`, data: Buffer.from(readme, 'utf8').toString('base64') });
     // `toolsOff` stands in for any approval policy; the adapter still takes one.
-    agent = await this.options.adapter.open({ environment, workingCopy: folder, tempDir, approvals: DEFAULT_APPROVALS, toolsOff: true, onEvent });
+    agent = await adapter.open({ environment, workingCopy: folder, tempDir, approvals: DEFAULT_APPROVALS, toolsOff: true, onEvent });
     const usage = this.options.usage?.covers(session) ? this.options.usage : undefined;
     let timer: TimerHandle | undefined;
     try {
