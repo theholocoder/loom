@@ -22,11 +22,8 @@ type Handshake = { kind: 'connected'; connection: BridgeConnection } | { kind: '
 export const HANDSHAKE_TIMEOUT_MS = 20_000;
 export const PING_INTERVAL_MS = 30_000;
 export const PING_TIMEOUT_MS = 10_000;
-/** How long to wait before each restart of a bridge that died; after the last, the Environment is failed. */
 export const RESTART_BACKOFF_MS = [1_000, 5_000, 30_000];
-/** Resolving the shell environment runs the shell twice at most, 5 s each. */
 export const SHELL_ENVIRONMENT_TIMEOUT_MS = 15_000;
-/** The bridge protocol version this Client speaks. */
 export const PROTOCOL_VERSION = 6;
 
 export interface EnvironmentOptions {
@@ -36,16 +33,13 @@ export interface EnvironmentOptions {
   launch: () => Promise<BridgeLaunch>;
   install?: () => Promise<void>;
   waitsForUse?: boolean;
-  /** The agents Loom runs Sessions on, checked in this order. */
   agents: ReadonlyArray<Pick<Agent, 'name' | 'detect' | 'probeCheckout'>>;
-  /** The Client's version, which the bridge must have been built with. */
   appVersion: string;
   clock: Clock;
   spawnBridge: SpawnBridge;
   onChange: (status: EnvironmentStatus) => void;
 }
 
-/** What `agent` reports of itself, or why it couldn't be checked. */
 async function detectOrFail(agent: Pick<Agent, 'name' | 'detect'>, call: BridgeCall, context: DetectContext): Promise<Omit<AgentStatus, 'checking'>> {
   try {
     return await agent.detect(call, context);
@@ -54,22 +48,17 @@ async function detectOrFail(agent: Pick<Agent, 'name' | 'detect'>, call: BridgeC
   }
 }
 
-/** One Environment, driven through its long-lived loom-bridge process. */
 export class Environment {
   private connection: BridgeConnection | undefined;
   private current: EnvironmentStatus;
   private pingTimer: TimerHandle | undefined;
   private stopped = false;
-  /** The check of the agents running, and the connection it runs on. */
   private detecting: { connection: BridgeConnection; done: Promise<void> } | undefined;
   private child: ChildProcess | undefined;
   private restartTimer: TimerHandle | undefined;
-  /** Restarts tried since the bridge last connected. */
   private restarts = 0;
   private waiters: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
-  /** What each agent offers, by agent and checkout, until the agents are checked again. */
   private offers = new Map<string, Promise<CheckoutOffer>>();
-  /** Asks of the agents running, by agent and checkout. */
   private asking = new Map<string, Promise<CheckoutOffer>>();
 
   constructor(private readonly options: EnvironmentOptions) {
@@ -110,8 +99,6 @@ export class Environment {
     try {
       await this.readShellEnvironment(started.connection, 'environment.get');
     } catch {
-      // Either the bridge went away, which its close listener has reported,
-      // or it was slow; detecting below covers both.
     }
     await this.detectAgents();
   }
@@ -143,7 +130,6 @@ export class Environment {
     this.connection = connection;
     this.child = child;
     connection.onClose((reason) => {
-      // A bridge that dies while starting fails its handshake, handled below.
       if (this.connection !== connection || this.stopped) return;
       if (this.current.state !== 'connected' && this.current.state !== 'unresponsive') return;
       this.cancelPing();
@@ -167,10 +153,6 @@ export class Environment {
     }
   }
 
-  /**
-   * A start that failed: during restarts, the next one is tried after its
-   * backoff; otherwise, or once they're used up, the Environment is failed.
-   */
   private startFailed(error: string): void {
     if (this.stopped) return;
     if (this.restarts > 0 && this.restarts < RESTART_BACKOFF_MS.length) {
@@ -181,7 +163,6 @@ export class Environment {
     }
   }
 
-  /** Starts the bridge again after the next backoff delay. */
   private scheduleRestart(): void {
     if (this.stopped) return;
     const delay = RESTART_BACKOFF_MS[this.restarts++]!;
@@ -195,14 +176,9 @@ export class Environment {
     return new Error(this.current.error ? `${this.options.label} could not start: ${this.current.error}` : `${this.options.label} is not connected`);
   }
 
-  /**
-   * Checks each of the Environment's agents, unless the bridge isn't
-   * connected. A check already running is joined rather than repeated.
-   */
   detectAgents(): Promise<void> {
     const connection = this.connected();
     if (!connection) return Promise.resolve();
-    // Checked again, an agent may offer other models (the user signed in to a provider, or out), commands and skills.
     this.offers.clear();
     this.asking.clear();
     if (this.detecting?.connection !== connection) {
@@ -228,39 +204,22 @@ export class Environment {
     return this.detecting.done;
   }
 
-  /**
-   * Re-reads the shell environment for processes started from now on (running
-   * ones keep theirs), then checks the agent again.
-   */
   async reload(): Promise<void> {
     const connection = this.connected();
     if (!connection) throw new Error(`${this.options.label} is not connected`);
     await this.readShellEnvironment(connection, 'environment.reload');
-    // A check started before the reload would report the old environment.
     await this.detecting?.done;
     await this.detectAgents();
   }
 
-  /** The models `agent` offers in the checkout at `path` (see `offer`). */
   async listModels(agent: string, path: string): Promise<ModelChoice[]> {
     return (await this.offer(agent, path)).models;
   }
 
-  /**
-   * The commands and skills `agent` offers in the checkout at `path` (see
-   * `offer`); asked of it again when `fresh`, as skills may have been added.
-   */
   async listCommands(agent: string, path: string, fresh = false): Promise<AgentCommand[]> {
     return (await this.offer(agent, path, fresh)).commands;
   }
 
-  /**
-   * What `agent` offers in the checkout at `path`, asked once per agent and
-   * checkout until the agents are checked again, or until asked `fresh`; a failed ask is
-   * asked again, and so is one that listed no models, as the agent may not
-   * have loaded them yet. An ask already running is joined rather than
-   * repeated; a fresh one that fails answers what was kept.
-   */
   private offer(agentName: string, path: string, fresh = false): Promise<CheckoutOffer> {
     const agent = this.options.agents.find((a) => a.name === agentName);
     if (!agent) return Promise.reject(new Error(`Loom can't run ${agentName}.`));
@@ -273,7 +232,6 @@ export class Environment {
       this.asking.set(key, probe);
       asked = probe;
       const settled = (keep: boolean) => {
-        // Asked before the agents were checked again, it isn't kept.
         if (this.asking.get(key) !== probe) return;
         this.asking.delete(key);
         if (keep) this.offers.set(key, probe);
@@ -292,14 +250,12 @@ export class Environment {
     };
   }
 
-  /** Sends one request to the bridge; rejects unless the Environment is connected. */
   readonly request = <T>(method: string, timeoutMs: number, params?: unknown): Promise<T> => {
     const connection = this.connected();
     if (!connection) return Promise.reject(new Error(`${this.options.label} is not connected`));
     return connection.request<T>(method, timeoutMs, params);
   };
 
-  /** Starts a process on a channel; rejects unless the Environment is connected. */
   openChannel(params: ChannelParams): Promise<Channel> {
     const connection = this.connected();
     if (!connection) return Promise.reject(new Error(`${this.options.label} is not connected`));
@@ -310,7 +266,6 @@ export class Environment {
     return this.current.state === 'connected' ? this.connection : undefined;
   }
 
-  /** Records where the bridge's shell environment came from, after `method` resolves it. */
   private async readShellEnvironment(connection: BridgeConnection, method: 'environment.get' | 'environment.reload'): Promise<void> {
     const { source } = await connection.request<{ source: ShellEnvironmentSource }>(method, SHELL_ENVIRONMENT_TIMEOUT_MS);
     if (this.connection === connection) this.update({ shellEnvironment: source });
@@ -334,7 +289,6 @@ export class Environment {
         this.update({ state: 'connected', lastSeenAt: this.options.clock.now() });
       } catch {
         if (this.connection !== connection || this.stopped || this.current.state !== 'connected') return;
-        // A bridge that doesn't answer is killed, and so restarted.
         this.update({ state: 'unresponsive' });
         this.child?.kill('SIGKILL');
       }
