@@ -22,17 +22,13 @@ export interface AcpProfile {
    * has one rather than ACP's plan updates: its calls are the plan, not tool calls.
    */
   planTool?: string;
-  /** The tool a call is of, where the agent names it beside ACP's fields; ACP itself only gives its kind. */
   toolName?: (call: AcpToolCall) => string | undefined;
-  /** The text a tool returned, where the agent puts it in its raw output; else the raw output is shown whole. */
   toolOutput?: (rawOutput: unknown) => string | undefined;
-  /** The tools a script the call ran called in turn, if the agent runs scripts of tool calls. */
   scriptCalls?: (call: AcpToolCall) => ScriptCall[] | undefined;
-  /** The ids of the model and Effort options, for an agent that leaves their category out: ACP makes it optional. */
+  /** For an agent that leaves an option's category out, which ACP allows. */
   configOptionIds?: { model?: string; effort?: string };
-  /** The ids of the agent's permission options, for an agent that leaves their kind out. */
+  /** For an agent that leaves an option's kind out. */
   permissionOptionIds?: PermissionOptionIds;
-  /** How the agent reports its Subagents, if Loom can follow them. */
   subagents?: AcpSubagents;
   /** Where the agent keeps its conversations' usage, if Loom can read it (AgentAdapter.usage). */
   usage?: AgentUsageSource;
@@ -44,45 +40,34 @@ export interface PermissionOptionIds {
   rejectOnce: string;
 }
 
-/** What a Subagent-starting tool call's input says of the Subagent. */
 export interface SubagentInput {
   description: string;
   agent?: string;
   model?: string;
 }
 
-/** What the agent reported of one of its Subagents: its status, or one of its own session updates. */
 export type SubagentNews = {
   childId: string;
-  /** The Subagent that started it, if it isn't the session's own agent. */
+  /** Absent when the session's own agent started it. */
   parentId?: string;
   depth?: number;
   title?: string;
 } & ({ type: 'status'; status?: SubagentStatus; error?: string; usage?: unknown } | { type: 'update'; update?: SessionUpdate });
 
-/** How an agent reports its Subagents, and how one is stopped. */
 export interface AcpSubagents {
-  /** The `_meta` of `initialize`'s client capabilities that opts into the agent's Subagent reports. */
+  /** `initialize`'s client capabilities `_meta`. */
   optIn?: Record<string, unknown>;
-  /** A notification, `session/update` included, as news of one of session `sessionId`'s Subagents, if it is one. */
+  /** Sees every notification, `session/update` included. */
   news: (method: string, params: unknown, sessionId: string) => SubagentNews | undefined;
-  /** Whether a call to the tool `name` starts a Subagent. */
   startsSubagent: (name: string) => boolean;
-  /** What a Subagent-starting call's input says of it, once it says what it is for. */
   inputOf: (rawInput: unknown) => SubagentInput | undefined;
-  /** The id of the Subagent a Subagent-starting call started, once it says. */
   startedId: (call: AcpToolCall) => string | undefined;
-  /** One of a Subagent's tool calls as its own, rid of what the agent adds to tell it apart. */
+  /** Strips what the agent adds to tell a Subagent's calls apart from the session's own. */
   ownCall: <C extends AcpToolCall>(call: C, childId: string, title: string | undefined) => C;
-  /** A Subagent's question's message as its own. */
   ownMessage: (message: string, title: string | undefined) => string;
-  /** The Subagent a permission request asked under the session's own id is from, if its tool call names one. */
   permissionAsker: (call: (AcpToolCall & { _meta?: unknown }) | undefined) => string | undefined;
-  /** The Subagent a question asked under the session's own id is from, if its tool call's id names one Loom `known`s. */
   questionAsker: (toolCallId: unknown, known: (id: string) => boolean) => string | undefined;
-  /** Whether one Subagent can be stopped alone, given the agent's capabilities. */
   canStop?: (capabilities: AgentCapabilities | undefined) => boolean;
-  /** Stops one Subagent alone. */
   stop?: (request: (method: string, params: unknown) => Promise<unknown>, subagentId: string, workingCopy: string) => Promise<void>;
 }
 
