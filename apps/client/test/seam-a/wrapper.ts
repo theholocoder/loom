@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import { crc32, deflateRawSync, gzipSync } from 'node:zlib';
 import type { ReleaseSource, WrapperBinary, WrapperPlatform, WrapperRelease } from '../../src/main/agents/claude-agent-acp';
 
@@ -12,9 +13,11 @@ export interface StandInWrapper {
   offline: boolean;
 }
 
+const acpStandIn = fileURLToPath(new URL('./stand-ins/claude-agent-acp.mjs', import.meta.url));
+
 export function standInWrapper(version = '0.113.0'): StandInWrapper {
   const content = (platform: WrapperPlatform, tampered = false) =>
-    Buffer.from(`#!/bin/sh\necho claude-agent-acp ${version} ${platform}${tampered ? ' tampered' : ''}\n`);
+    Buffer.from(`#!/bin/sh\n# claude-agent-acp ${version} ${platform}${tampered ? ' tampered' : ''}\nexec '${process.execPath}' '${acpStandIn}' "$@"\n`);
   const pinned = (platform: WrapperPlatform, archive: string, name: string): WrapperBinary => {
     const data = content(platform);
     return { archive, name, size: data.length, sha256: createHash('sha256').update(data).digest('hex') };

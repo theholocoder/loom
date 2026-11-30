@@ -26,7 +26,7 @@ _Avoid_: Host, runtime, target
 The coding agent a **Session** runs on (OpenCode, or Claude Code beside it), installed on the developer's machine and signed in to their own model providers. Loom drives it with the user's own setup (skills, extensions, MCP servers), but never configures its providers or holds its credentials.
 
 **Effort**:
-How much reasoning the agent's model puts into each prompt, at one of the levels the **Agent** offers for that model (`default` among them; some models have none). Picked with the model (shown by the name its provider gives it, `provider/model` in its tooltip) for a **Session**: both change only between runs, from the next prompt.
+How much reasoning the agent's model puts into each prompt, at one of the levels the **Agent** offers for that model (`default` among them; some models have none). Picked with the model (shown by the name the **Agent** gives it, its id in its tooltip: `provider/model` for OpenCode) for a **Session**: both change only between runs, from the next prompt.
 _Avoid_: Thought level, variant, reasoning effort
 
 **Subagent**:

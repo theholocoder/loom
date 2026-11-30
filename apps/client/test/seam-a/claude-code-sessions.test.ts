@@ -1,0 +1,282 @@
+import { describe, expect, it } from 'vitest';
+import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
+import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+import { processEnded, startMain, tempMachine, waitFor, type ClaudeScript, type Machine } from './harness';
+
+const windows = process.platform === 'win32';
+
+const claudeReady = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready';
+
+const MODELS = [
+  { value: 'default', name: 'Default (recommended)', efforts: ['low', 'medium', 'high'] },
+  { value: 'claude-fable-5-2', name: 'Fable 5.2', efforts: ['low', 'high', 'max'] },
+  { value: 'haiku', name: 'Haiku' },
+];
+
+async function withClaudeCode(acp: ClaudeScript['acp'] = {}, machine: Machine = tempMachine(), origin?: string) {
+  machine.installClaude({ version: '2.1.332', signedIn: true, acp: { models: MODELS, ...acp } });
+  const checkout = machine.gitRepo('billing-api', origin ? { origin } : undefined);
+  const main = await startMain({ machine });
+  await waitFor(main.api, 'environments', claudeReady);
+  const project = await main.api.invoke('projects.link', { path: checkout });
+  return { main, machine, project, checkout };
+}
+
+const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
+  const found = sessions.find((s) => s.id === id);
+  return !!found && check(found);
+};
+const finished = (s: Session) => s.status === 'waiting' && s.waitingReason === 'finished';
+const agentSaid = (items: TranscriptItem[]) => items.filter((i) => i.kind === 'agent').map((i) => (i as { text: string }).text);
+
+describe.skipIf(windows)('a Session on Claude Code', () => {
+  it("runs the user's own claude through the wrapper, and streams its reply", async () => {
+    const { main, machine, project, checkout } = await withClaudeCode({ turns: [{ chunks: ['Hello ', 'from Claude Code.'] }] });
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Say hello' });
+
+    expect(created.agent).toBe('Claude Code');
+    await waitFor(main.api, 'sessions', session(created.id, finished));
+    const items = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && !i.streaming), { sessionId: created.id });
+    expect(agentSaid(items)).toEqual(['Hello from Claude Code.']);
+    const [initialize] = machine.claudeAcpMessages();
+    expect(initialize).toMatchObject({ cwd: checkout, executable: expect.stringMatching(/\/claude$/), message: { method: 'initialize' } });
+  });
+
+  it("starts with Loom's MCP server, and lets it work in the temp and attachments folders", async () => {
+    const { main, machine, project, checkout } = await withClaudeCode();
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
+    await waitFor(main.api, 'sessions', session(created.id, finished));
+
+    const started = machine.claudeAcpMessages().find((m) => m.message.method === 'session/new')!.message.params!;
+    expect(started).toMatchObject({ cwd: checkout, mcpServers: [{ name: 'loom', command: expect.stringContaining('loom-bridge'), args: ['mcp'] }] });
+    expect(started.additionalDirectories).toEqual(['/tmp', expect.stringMatching(/\/attachments$/)]);
+  });
+});
+
+describe('picking the agent of a new Session', () => {
+  it("rejects an agent that isn't ready in the Project's Environment, and one Loom can't run", async () => {
+    const machine = tempMachine();
+    machine.installClaude({ version: '2.1.332', signedIn: false });
+    const main = await startMain({ machine });
+    await waitFor(main.api, 'environments', (envs) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'signed-out');
+    const project = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
+
+    await expect(main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' })).rejects.toThrow("Claude Code isn't ready in Native.");
+    await expect(main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Codex', prompt: 'Hi' })).rejects.toThrow("Loom can't run Codex.");
+    expect(await main.api.invoke('sessions.list')).toEqual([]);
+  });
+});
+
+describe.skipIf(windows)("Claude Code's models and Effort", () => {
+  it("lists the models Claude Code offers in the Project's checkout, by the name it gives them, the Effort levels of the one it runs without a pick", async () => {
+    const { main, project, checkout } = await withClaudeCode();
+
+    const listed = await main.api.invoke('projects.models', { id: project.id, agent: 'Claude Code' });
+
+    expect(listed).toEqual([
+      { id: 'default', name: 'Default (recommended)', efforts: ['default', 'low', 'medium', 'high'], default: true },
+      { id: 'claude-fable-5-2', name: 'Fable 5.2' },
+      { id: 'haiku', name: 'Haiku' },
+    ]);
+    void checkout;
+  });
+
+  it("fails the first run, Waiting on an error, on a model Claude Code doesn't offer, as one of OpenCode's", async () => {
+    const { main, machine, project } = await withClaudeCode();
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', model: 'anthropic/claude-sonnet-5-5', prompt: 'Hi' });
+
+    const [failed] = await waitFor(main.api, 'sessions', session(created.id, (s) => s.waitingReason === 'error'));
+    expect(failed!.error).toContain('anthropic/claude-sonnet-5-5');
+    expect(machine.claudeAcpMessages().map((m) => m.message.method)).not.toContain('session/prompt');
+  });
+
+  it("takes an Effort for a model other than the one Claude Code runs, whose levels it doesn't list, while the Session's agent is stopped", async () => {
+    const { main, machine, project } = await withClaudeCode({ turns: [{ chunks: ['One.'] }, { chunks: ['Two.'] }] });
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'One' });
+    await waitFor(main.api, 'sessions', session(created.id, finished));
+    await main.elapse(IDLE_STOP_MS);
+    await processEnded(machine.claudeAcpMessages()[0]!.pid);
+
+    await main.api.invoke('sessions.setModel', { id: created.id, model: 'claude-fable-5-2', effort: 'max' });
+
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === created.id)).toMatchObject({ model: 'claude-fable-5-2', effort: 'max' });
+  });
+
+  it('runs the model and Effort picked from the first prompt, and another picked from the next', async () => {
+    const { main, machine, project } = await withClaudeCode({ turns: [{ chunks: ['One.'] }, { chunks: ['Two.'] }] });
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', model: 'claude-fable-5-2', effort: 'max', prompt: 'One' });
+    await waitFor(main.api, 'sessions', session(created.id, finished));
+    await main.api.invoke('sessions.setModel', { id: created.id, model: 'haiku' });
+    await main.api.invoke('sessions.send', { id: created.id, prompt: 'Two' });
+    await waitFor(main.api, 'sessions', session(created.id, (s) => finished(s) && s.agentConfig?.model === 'haiku'));
+
+    const asked = machine
+      .claudeAcpMessages()
+      .filter((m) => m.message.method === 'session/set_config_option' || m.message.method === 'session/prompt')
+      .map(({ message: { method, params } }) => (method === 'session/prompt' ? 'prompt' : `${String(params!.configId)}=${String(params!.value)}`));
+    expect(asked).toEqual(['model=claude-fable-5-2', 'effort=max', 'prompt', 'model=haiku', 'prompt']);
+  });
+});
+
+describe.skipIf(windows)("Claude Code's commands and skills", () => {
+  it("offers what Claude Code announces in the Project's checkout before a Session exists, then what its Session announces", async () => {
+    const commands = [
+      { name: 'review', description: 'Review the branch' },
+      { name: 'deploy-docs', description: "The Project's own skill" },
+    ];
+    const { main, project } = await withClaudeCode({ commands });
+
+    expect(await main.api.invoke('projects.commands', { id: project.id, agent: 'Claude Code' })).toEqual([
+      { kind: 'command', name: 'review', description: 'Review the branch' },
+      { kind: 'command', name: 'deploy-docs', description: "The Project's own skill" },
+    ]);
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
+    const [announced] = await waitFor(main.api, 'sessions', session(created.id, (s) => !!s.agentCommands && finished(s)));
+    expect(announced!.agentCommands?.map((c) => c.name)).toEqual(['review', 'deploy-docs']);
+  });
+});
+
+describe.skipIf(windows)("a Claude Code Session's runs", () => {
+  it('streams its thinking, its plan, and its tool calls with their diffs and output', async () => {
+    const { main, project } = await withClaudeCode({
+      turns: [
+        {
+          chunks: [
+            { update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Fix the total.' } } },
+            { update: { sessionUpdate: 'plan', entries: [{ content: 'Fix the total', status: 'in_progress', priority: 'medium' }] } },
+            { update: { sessionUpdate: 'tool_call', toolCallId: 'toolu_1', name: 'Edit', title: 'Edit `src/total.ts`', kind: 'edit', status: 'pending', locations: [{ path: '$CWD/src/total.ts' }], rawInput: { file_path: '$CWD/src/total.ts', old_string: 'a - b', new_string: 'a + b' } } },
+            { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_1', status: 'completed', content: [{ type: 'diff', path: '$CWD/src/total.ts', oldText: 'a - b', newText: 'a + b' }] } },
+            { update: { sessionUpdate: 'tool_call', toolCallId: 'toolu_2', name: 'Bash', title: 'npm test', kind: 'execute', status: 'pending', rawInput: { command: 'npm test', description: 'Run the tests' } } },
+            { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_2', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: '3 passed' } }] } },
+            'Fixed.',
+          ],
+        },
+      ],
+    });
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the total' });
+    await waitFor(main.api, 'sessions', session(created.id, finished));
+    const items = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && !i.streaming), { sessionId: created.id });
+
+    expect(items.filter((i) => i.kind !== 'user')).toMatchObject([
+      { kind: 'thinking', text: 'Fix the total.' },
+      { kind: 'plan', entries: [{ content: 'Fix the total', status: 'in_progress' }] },
+      { kind: 'tool', toolCallId: 'toolu_1', name: 'Edit', toolKind: 'edit', subject: 'src/total.ts', status: 'completed', diffs: [{ path: 'src/total.ts', oldText: 'a - b', newText: 'a + b' }] },
+      { kind: 'tool', toolCallId: 'toolu_2', name: 'Bash', command: 'npm test', status: 'completed', output: '3 passed' },
+      { kind: 'agent', text: 'Fixed.' },
+    ]);
+  });
+
+  it("fails with Claude Code's own message", async () => {
+    const { main, project } = await withClaudeCode({ turns: [{ chunks: ['Working'], error: 'Credit balance is too low' }] });
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
+
+    const [failed] = await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting' && s.waitingReason === 'error'));
+    expect(failed!.error).toBe('Credit balance is too low');
+  });
+});
+
+describe.skipIf(windows)("Loom's link tools in a Claude Code Session", () => {
+  it('links the Merge request Claude Code names with mcp__loom__link_merge_request', async () => {
+    const origin = 'https://github.com/acme/billing-api.git';
+    const machine = tempMachine();
+    machine.installForgeCli('gh', { signedInHosts: ['github.com'], mergeRequests: [{ number: 40, url: 'https://github.com/acme/billing-api/pull/40', branch: 'someone/fork-branch' }] });
+    const { main, project } = await withClaudeCode(
+      {
+        turns: [
+          {
+            chunks: [
+              { update: { sessionUpdate: 'tool_call', toolCallId: 'toolu_link', name: 'mcp__loom__link_merge_request', title: 'loom: link_merge_request', kind: 'other', status: 'pending', rawInput: { number: 40 } } },
+              { update: { sessionUpdate: 'tool_call_update', toolCallId: 'toolu_link', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'Loom links Merge request 40…' } }] } },
+              'Linked it.',
+            ],
+          },
+        ],
+      },
+      machine,
+      origin,
+    );
+    await waitFor(main.api, 'projects', (list) => list.some((p) => p.id === project.id && p.forge.state === 'available'));
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Link it' });
+
+    const [linked] = await waitFor(main.api, 'sessions', session(created.id, (s) => !!s.mergeRequest));
+    expect(linked!.mergeRequest).toEqual({ number: 40, url: 'https://github.com/acme/billing-api/pull/40' });
+  });
+});
+
+describe.skipIf(windows)('Attachments in a Claude Code Session', () => {
+  it('sends Claude Code an image inline and another file by the path of its copy', async () => {
+    const { main, machine, project } = await withClaudeCode({ turns: [{ chunks: ['Seen.'] }] });
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+
+    const created = await main.api.invoke('sessions.create', {
+      projectId: project.id,
+      workingCopy: 'checkout',
+      agent: 'Claude Code',
+      prompt: 'Look',
+      attachments: [
+        { name: 'screenshot.png', mimeType: 'image/png', data: png },
+        { name: 'notes.txt', data: new TextEncoder().encode('notes') },
+      ],
+    });
+    await waitFor(main.api, 'sessions', session(created.id, finished));
+
+    const prompt = machine.claudeAcpMessages().find((m) => m.message.method === 'session/prompt')!.message.params!.prompt;
+    expect(prompt).toEqual([
+      { type: 'text', text: 'Look' },
+      { type: 'image', mimeType: 'image/png', data: Buffer.from(png).toString('base64'), uri: expect.stringMatching(/\/screenshot\.png$/) },
+      { type: 'resource_link', name: 'notes.txt', uri: expect.stringMatching(/^file:\/\/\/.*\/notes\.txt$/), mimeType: 'text/plain', size: 5 },
+    ]);
+  });
+});
+
+describe.skipIf(windows)('reopening a Claude Code Session', () => {
+  it('takes up its Claude Code conversation again', async () => {
+    const { main, machine, project } = await withClaudeCode({ turns: [{ chunks: ['Done.'] }], resumedTurns: [{ chunks: ['Back at it.'] }] });
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'First' });
+    const [done] = await waitFor(main.api, 'sessions', session(created.id, finished));
+    await main.api.invoke('sessions.archive', { id: created.id });
+    await processEnded(machine.claudeAcpMessages()[0]!.pid);
+
+    await main.api.invoke('sessions.send', { id: created.id, prompt: 'One more thing' });
+
+    await waitFor(main.api, 'sessions', session(created.id, finished));
+    expect(machine.claudeAcpMessages().find((m) => m.message.method === 'session/resume')?.message.params?.sessionId).toBe(done!.agentSessionId);
+    const items = await waitFor(main.api, 'transcript', (all) => all.filter((i) => i.kind === 'agent' && !i.streaming).length === 2, { sessionId: created.id });
+    expect(agentSaid(items)).toEqual(['Done.', 'Back at it.']);
+  });
+
+  it('stops Claude Code once the Session has waited idle, and takes its conversation up again with the next prompt', async () => {
+    const { main, machine, project } = await withClaudeCode({ turns: [{ chunks: ['Done.'] }], resumedTurns: [{ chunks: ['Again.'] }] });
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'First' });
+    const [done] = await waitFor(main.api, 'sessions', session(created.id, finished));
+
+    await main.elapse(IDLE_STOP_MS);
+    await processEnded(machine.claudeAcpMessages()[0]!.pid);
+    await main.api.invoke('sessions.send', { id: created.id, prompt: 'Second' });
+
+    await waitFor(main.api, 'sessions', session(created.id, finished));
+    expect(machine.claudeAcpMessages().find((m) => m.message.method === 'session/resume')?.message.params?.sessionId).toBe(done!.agentSessionId);
+  });
+
+  it("says so when Claude Code can't take its conversation up again", async () => {
+    const { main, machine, project } = await withClaudeCode({ turns: [{ chunks: ['Done.'] }] });
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'First' });
+    await waitFor(main.api, 'sessions', session(created.id, finished));
+    await main.api.invoke('sessions.archive', { id: created.id });
+    await processEnded(machine.claudeAcpMessages()[0]!.pid);
+    machine.installClaude({ version: '2.1.332', signedIn: true, acp: { models: MODELS, refuse: true } });
+
+    await main.api.invoke('sessions.send', { id: created.id, prompt: 'One more thing' });
+
+    const [failed] = await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting' && s.waitingReason === 'error'));
+    expect(failed!.error).toMatch(/^Claude Code could not resume this Session's conversation: Resource not found.*The next prompt starts a new conversation\.$/);
+  });
+});

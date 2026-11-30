@@ -45,7 +45,6 @@ const fromIssue: Session = {
 function startNewSession() {
   fireEvent.click(screen.getByRole('button', { name: 'New' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-  // With Projects, the Project picker comes first: take the highlighted one.
   const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
   if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
   return screen.getByRole('main', { name: 'New Session' });
@@ -75,7 +74,7 @@ describe('starting a Session from an issue', () => {
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy());
-    expect(main.invoked.find((i) => i.command === 'sessions.create')?.params).toEqual({ projectId: 1, workingCopy: 'worktree', issue: loginBug, approvalMode: 'supervised', prompt: '' });
+    expect(main.invoked.find((i) => i.command === 'sessions.create')?.params).toEqual({ projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', issue: loginBug, approvalMode: 'supervised', prompt: '' });
     expect(main.invoked.find((i) => i.command === 'projects.issues')?.params).toEqual({ id: 1 });
   });
 
@@ -95,9 +94,7 @@ describe('starting a Session from an issue', () => {
     const search = screen.getByRole('textbox', { name: 'Search issues' });
     expect(document.activeElement).toBe(search);
     await screen.findByRole('option', { name: '#7 Dark mode' });
-    // The first listed, the one Enter picks, shows it.
     expect(screen.getAllByRole('option')[0]!.hasAttribute('data-enter')).toBe(true);
-    // Pressed before the search's own list comes, Enter picks from that list, not the one shown.
     fireEvent.change(search, { target: { value: 'login' } });
     fireEvent.keyDown(search, { key: 'Enter' });
 
@@ -178,7 +175,6 @@ describe("a Session's linked issue", () => {
   it('links the issue a pasted URL names, with Enter', async () => {
     const main = renderApp(
       new FakeMain({ projects: [project], sessions: [plain] }, {
-        // Main reads the issue a URL names (searchIssues).
         'projects.issues': ({ search }) => (search === darkMode.url ? [darkMode] : [loginBug]),
         'sessions.linkIssue': ({ issue }) => main.publish('sessions', [{ ...plain, issue }]),
       }),
@@ -246,7 +242,6 @@ describe('the Issue Panel', () => {
     comments: 2,
     body: 'Signing in with **SSO** returns a 500.',
   };
-  /** The Issue Panel, shown from the `#31` chip in the Glance strip if it isn't shown. */
   const panel = () => {
     if (!screen.queryByRole('tabpanel', { name: 'Issue' })) fireEvent.click(within(glance()).getByRole('button', { name: '#31' }));
     return screen.getByRole('tabpanel', { name: 'Issue' });
@@ -265,7 +260,6 @@ describe('the Issue Panel', () => {
     expect(within(shown).getByText(/Opened by aduval/).textContent).toBe('Opened by aduval · 3 h ago');
     expect(within(shown).getByText('2 comments')).toBeTruthy();
     expect(within(shown).getByText('SSO').tagName).toBe('STRONG');
-    // Not opened in the browser: the Panel has the button for that.
     expect(main.invoked.some((i) => i.command === 'links.open')).toBe(false);
   });
 
