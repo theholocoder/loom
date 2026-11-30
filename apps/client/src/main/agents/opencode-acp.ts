@@ -36,25 +36,11 @@ const CHILD_UPDATE = 'opencode/session/child_update';
 const CHILD_SESSION = 'opencode/child-session';
 const CHILD_STATUSES: Record<string, SubagentStatus> = { created: 'running', running: 'running', completed: 'completed', failed: 'failed', interrupted: 'interrupted' };
 
-interface ChildUpdate {
-  rootSessionId?: unknown;
-  childSessionId?: unknown;
-  parentSessionId?: unknown;
-  depth?: unknown;
-  title?: unknown;
-  type?: unknown;
-  status?: unknown;
-  error?: unknown;
-  update?: unknown;
-  /** Not reported by OpenCode 2.4.2. */
-  usage?: unknown;
-}
-
 export const OPENCODE_SUBAGENTS: AcpSubagents = {
   optIn: { [CHILD_UPDATES]: true },
   news(method, params, sessionId): SubagentNews | undefined {
     if (method !== CHILD_UPDATE) return undefined;
-    const update = (params ?? {}) as ChildUpdate;
+    const update = (params ?? {}) as Record<string, unknown>;
     if (update.rootSessionId !== sessionId || !text(update.childSessionId)) return undefined;
     const parentId = text(update.parentSessionId);
     const about = {
