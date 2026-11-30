@@ -20,6 +20,7 @@ let directories = [];
 const granted = [];
 let resumed = false;
 let prompts = 0;
+let steers = 0;
 let running;
 const children = new Map();
 
@@ -179,7 +180,7 @@ lines.on('line', async (line) => {
     return resolve(message);
   }
   if (method === 'initialize') {
-    send({ id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true, embeddedContext: true }, loadSession: true, sessionCapabilities: { additionalDirectories: {}, close: {}, resume: {} } }, agentInfo: { name: '@agentclientprotocol/claude-agent-acp', version: '0.113.0' }, authMethods: [] } });
+    send({ id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true, embeddedContext: true }, loadSession: true, sessionCapabilities: { additionalDirectories: {}, close: {}, resume: {} } }, agentInfo: { name: '@agentclientprotocol/claude-agent-acp', version: '0.113.0' }, authMethods: [], _meta: { steering: { supported: true } } } });
   } else if (method === 'session/new') {
     start(params);
     sessionId = `0b9d6c1e-0000-4000-8000-${String(process.pid).padStart(12, '0')}`;
@@ -224,11 +225,22 @@ lines.on('line', async (line) => {
     running = current;
     await play(turn.chunks ?? [], current);
     if (!current.cancelled && turn.hold) await Promise.race([released(turn.hold), current.stopped]);
+    await current.steered;
     running = undefined;
+    if (!current.cancelled && turn.settling) await released(turn.settling);
     if (current.cancelled) return send({ id, result: { stopReason: 'cancelled' } });
     if (turn.error) return send({ id, error: { code: -32603, message: turn.error } });
     send({ id, result: { stopReason: 'end_turn' } });
     if (turn.after) await play(turn.after);
+  } else if (method === '_session/steering') {
+    if (!running) {
+      if (params._meta?.steering?.idleBehavior === 'promptRequired') return send({ id, result: { outcome: 'promptRequired', reason: 'noRunningTurn' } });
+      return send({ id, error: { code: -32603, message: 'claude-agent-acp stand-in: unscripted detached turn' } });
+    }
+    const steer = script.steers?.[steers++] ?? { chunks: [] };
+    const current = running;
+    send({ id, result: { outcome: 'injected' } });
+    current.steered = Promise.all([current.steered, play(steer.chunks ?? [], current)]);
   } else if (id !== undefined) {
     send({ id, error: { code: -32601, message: `claude-agent-acp stand-in: unscripted method ${method}` } });
   }

@@ -300,7 +300,7 @@ describe("a Working Session's queue", () => {
   });
 });
 
-/** An agent that takes messages mid-run, which no ACP agent Loom drives does yet; its runs never end. */
+/** An agent that takes messages mid-run; its runs never end. */
 class SteerableAgent implements AgentAdapter {
   readonly name = 'Steerable';
   readonly canSteer = true;
@@ -315,7 +315,7 @@ class SteerableAgent implements AgentAdapter {
         emit({ type: 'run-started' });
         emit({ type: 'text-delta', text: 'On it.' });
       },
-      steer: ({ text }) => this.steered.push(text),
+      steer: async ({ text }) => void this.steered.push(text),
       answer: () => {},
       cancel: () => {},
       close: async () => {},

@@ -1,6 +1,6 @@
 import { CLAUDE_CODE_NAME, type AgentStatus, type ApprovalPolicy, type BridgeInfo, type SubagentStatus } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
-import type { AcpAdapter, AcpProfile, AcpSubagents, BackgroundCommandNews, SessionUpdate, SubagentNews } from './acp-adapter';
+import type { AcpAdapter, AcpProfile, AcpSteering, AcpSubagents, BackgroundCommandNews, SessionUpdate, SubagentNews } from './acp-adapter';
 import { askedCommands } from './asked-commands';
 import type { WrapperInstaller } from './claude-agent-acp';
 import type { Agent, DetectContext } from './registry';
@@ -79,10 +79,19 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
     toolName: (call) => text((call as { name?: unknown }).name) ?? text(claudeCodeMeta(call)?.claudeCode?.toolName),
     configOptionIds: { model: 'model', effort: 'effort' },
     subagents: CLAUDE_CODE_SUBAGENTS,
+    steering: CLAUDE_CODE_STEERING,
     clientCapabilities: { _meta: { terminal_output: true } },
     backgroundCommand,
   };
 }
+
+const CLAUDE_CODE_STEERING: AcpSteering = {
+  supported: (initialized) => (initialized as { _meta?: { steering?: { supported?: unknown } } } | undefined)?._meta?.steering?.supported === true,
+  async steer({ request }, sessionId, prompt) {
+    const steered = (await request('_session/steering', { sessionId, prompt, _meta: { steering: { idleBehavior: 'promptRequired' } } })) as { outcome?: unknown } | undefined;
+    return steered?.outcome === 'promptRequired' ? 'idle' : 'injected';
+  },
+};
 
 function askRules(policy: ApprovalPolicy): string[] {
   return [...askedCommands(policy).map((pattern) => `Bash(${pattern})`), ...(policy.mcp === 'ask' ? ['mcp__*'] : [])];

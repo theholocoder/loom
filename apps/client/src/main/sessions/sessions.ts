@@ -653,7 +653,7 @@ export class Sessions {
     this.dequeue(id, current.id);
     this.endStreaming(id);
     this.addItem(id, { kind: 'user', ...messageOf(current) });
-    steer({ text: current.text, files });
+    await steer({ text: current.text, files });
   }
 
   async setModel({ id, model, effort }: { id: number } & ModelPick): Promise<void> {

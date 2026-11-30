@@ -282,3 +282,68 @@ describe.skipIf(windows)('reopening a Claude Code Session', () => {
     expect(failed!.error).toMatch(/^Claude Code could not resume this Session's conversation: Resource not found.*The next prompt starts a new conversation\.$/);
   });
 });
+
+describe.skipIf(windows)('steering a Claude Code run', () => {
+  const shown = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'user' || i.kind === 'agent' ? [[i.kind, i.text]] : []));
+
+  async function workingOn(acp: ClaudeScript['acp']) {
+    const { main, machine, project } = await withClaudeCode(acp);
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the login bug' });
+    await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent'), { sessionId: id });
+    await main.api.invoke('sessions.send', { id, prompt: 'Add a test too' });
+    const [listed] = await waitFor(main.api, 'sessions', session(id, (s) => s.queue?.length === 1));
+    return { main, machine, id, listed: listed! };
+  }
+
+  it('gives a queued message to the run going, with _session/steering, without interrupting it', async () => {
+    const { main, machine, id, listed } = await workingOn({ turns: [{ chunks: ['Fixing it.', { hold: 'steered' }, 'Fixed, with a test.'] }], steers: [{ chunks: ['Adding a test.'] }] });
+    expect(listed.canSteer).toBe(true);
+
+    await main.api.invoke('sessions.steer', { id, queuedId: listed.queue![0]!.id });
+
+    const [steering] = machine.claudeAcpMessages().filter((m) => m.message.method === '_session/steering');
+    expect(steering!.message.params).toEqual({ sessionId: expect.any(String), prompt: [{ type: 'text', text: 'Add a test too' }], _meta: { steering: { idleBehavior: 'promptRequired' } } });
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working' });
+    machine.release('steered');
+    await waitFor(main.api, 'sessions', session(id, finished));
+    expect(shown(await waitFor(main.api, 'transcript', (all) => all.every((i) => i.kind !== 'agent' || !i.streaming), { sessionId: id }))).toEqual([
+      ['user', 'Fix the login bug'],
+      ['agent', 'Fixing it.'],
+      ['user', 'Add a test too'],
+      ['agent', 'Adding a test.Fixed, with a test.'],
+    ]);
+    const methods = machine.claudeAcpMessages().map((m) => m.message.method);
+    expect(methods).not.toContain('session/cancel');
+    expect(methods.filter((m) => m === 'session/prompt')).toHaveLength(1);
+  });
+
+  it('prompts with the message once the run settles, when Claude Code had just ended it as Loom steered', async () => {
+    const { main, machine, id, listed } = await workingOn({ turns: [{ chunks: ['Fixing it.'], settling: 'answer' }, { chunks: ['Test added.'] }] });
+
+    await main.api.invoke('sessions.steer', { id, queuedId: listed.queue![0]!.id });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.queue === undefined));
+    machine.release('answer');
+
+    await waitFor(main.api, 'sessions', session(id, finished));
+    expect(shown(await waitFor(main.api, 'transcript', (all) => all.every((i) => i.kind !== 'agent' || !i.streaming), { sessionId: id }))).toEqual([
+      ['user', 'Fix the login bug'],
+      ['agent', 'Fixing it.'],
+      ['user', 'Add a test too'],
+      ['agent', 'Test added.'],
+    ]);
+    expect(machine.claudeAcpMessages().filter((m) => m.message.method === 'session/prompt').map((m) => m.message.params!.prompt)).toEqual([
+      [{ type: 'text', text: 'Fix the login bug' }],
+      [{ type: 'text', text: 'Add a test too' }],
+    ]);
+  });
+
+  it('Stop interrupts the run and keeps the queue', async () => {
+    const { main, machine, id } = await workingOn({ turns: [{ chunks: ['Fixing it.'], hold: 'never' }] });
+
+    await main.api.invoke('sessions.stop', { id });
+
+    const [stopped] = await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+    expect(stopped).toMatchObject({ waitingReason: 'stopped', queue: [{ text: 'Add a test too' }] });
+    expect(machine.claudeAcpMessages().filter((m) => m.message.method === 'session/cancel')).toHaveLength(1);
+  });
+});

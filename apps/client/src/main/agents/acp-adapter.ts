@@ -23,6 +23,7 @@ export interface AcpProfile {
   permissionMode?: string;
   permissionOptionIds?: PermissionOptionIds;
   subagents?: AcpSubagents;
+  steering?: AcpSteering;
   clientCapabilities?: Record<string, unknown>;
   backgroundCommand?: (update: SessionUpdate) => BackgroundCommandNews | undefined;
   usage?: AgentUsageSource;
@@ -63,6 +64,13 @@ export interface AgentLink {
   notify(method: string, params: unknown): Promise<void>;
 }
 
+export interface AcpSteering {
+  supported: (initialized: unknown) => boolean;
+  steer: (agent: AgentLink, sessionId: string, prompt: PromptBlock[]) => Promise<'injected' | 'idle'>;
+}
+
+export type PromptBlock = Record<string, unknown>;
+
 export interface AcpSubagents {
   capabilities: Record<string, unknown>;
   news: (method: string, params: unknown, sessionId: string, parentOf: (id: string) => string | undefined) => SubagentNews | undefined;
@@ -102,6 +110,10 @@ export class AcpAdapter implements AgentAdapter {
 
   get name(): string {
     return this.profile.name;
+  }
+
+  get canSteer(): boolean {
+    return this.profile.steering !== undefined;
   }
 
   get usage(): AgentUsageSource | undefined {
@@ -372,6 +384,7 @@ export class AcpAdapter implements AgentAdapter {
     });
     let images = false;
     let stopSubagent: AcpSubagents['stop'];
+    let steering: AcpSteering | undefined;
     try {
       const initialized = await connection.request<{ agentCapabilities?: AgentCapabilities }>('initialize', {
         protocolVersion: PROTOCOL_VERSION,
@@ -380,6 +393,7 @@ export class AcpAdapter implements AgentAdapter {
       });
       images = initialized?.agentCapabilities?.promptCapabilities?.image === true;
       if (subagents?.stop && (subagents.canStop?.(initialized?.agentCapabilities) ?? true)) stopSubagent = subagents.stop;
+      if (profile.steering?.supported(initialized)) steering = profile.steering;
       const mcpServers = loomTools ? [{ name: LOOM_MCP_SERVER, command: loomTools.command, args: loomTools.args, env: [] }] : [];
       const extra = profile.sessionParams?.(settings) ?? {};
       let reported: unknown;
@@ -436,47 +450,73 @@ export class AcpAdapter implements AgentAdapter {
         throw new Error(`${name} could not switch to ${what} ${value}: ${(error as Error).message}`);
       }
     };
+    const agentLink: AgentLink = { request: (method, params) => connection.request(method, params), notify: (method, params) => connection.notify(method, params) };
+    let followUp: AgentPrompt | undefined;
+    const run = (message: AgentPrompt) => {
+      prompting = true;
+      running.clear();
+      const ended = () => {
+        prompting = false;
+        running.clear();
+      };
+      connection.request<{ stopReason: string; usage?: unknown }>('session/prompt', { sessionId: id, prompt: promptBlocks(message, images) }).then(
+        (response) => {
+          ended();
+          const tokens = tokensOf(response?.usage);
+          if (tokens) onEvent({ type: 'turn-usage', tokens });
+          const next = followUp;
+          followUp = undefined;
+          if (next && response?.stopReason !== 'cancelled') return run(next);
+          onEvent({ type: 'run-settled' });
+        },
+        (error: Error) => {
+          ended();
+          followUp = undefined;
+          onEvent({ type: 'run-failed', error: error.message });
+        },
+      );
+    };
+    const prompt = (message: AgentPrompt) => {
+      endBackground({ settle: false });
+      onEvent({ type: 'run-started' });
+      run(message);
+    };
     return {
       id,
       configure: async ({ model, effort }: ModelPick) => {
         if (model !== undefined && model !== config.model) await set(MODEL, ids.model, model, 'the model');
         if (effort !== undefined && effort !== config.effort) await set(EFFORT, ids.effort, effort, 'Effort');
       },
-      prompt: (prompt) => {
-        endBackground({ settle: false });
-        prompting = true;
-        running.clear();
-        onEvent({ type: 'run-started' });
-        const ended = () => {
-          prompting = false;
-          running.clear();
-        };
-        connection.request<{ stopReason: string; usage?: unknown }>('session/prompt', { sessionId: id, prompt: promptBlocks(prompt, images) }).then(
-          (response) => {
-            ended();
-            const tokens = tokensOf(response?.usage);
-            if (tokens) onEvent({ type: 'turn-usage', tokens });
-            onEvent({ type: 'run-settled' });
-          },
-          (error: Error) => {
-            ended();
-            onEvent({ type: 'run-failed', error: error.message });
-          },
-        );
-      },
+      prompt,
       answer: (requestId, response) => asked.get(requestId)?.answer(response),
       cancel: () => {
+        followUp = undefined;
         for (const request of [...asked.values()]) request.cancel();
         void connection.notify('session/cancel', { sessionId: id }).catch(() => {});
         endBackground();
       },
+      ...(steering
+        ? {
+            steer: async (message: AgentPrompt) => {
+              let taken: 'injected' | 'idle';
+              try {
+                taken = await steering.steer(agentLink, id, promptBlocks(message, images));
+              } catch (error) {
+                throw new Error(`${name} could not take the message mid-run: ${(error as Error).message}`);
+              }
+              if (taken === 'injected') return;
+              if (prompting) followUp = message;
+              else prompt(message);
+            },
+          }
+        : {}),
       ...(stopSubagent
         ? {
             stopSubagent: async (subagentId: string) => {
               const child = children.get(subagentId);
               if (child?.status !== 'running') throw new Error('That Subagent is not running.');
               try {
-                await stopSubagent({ request: (method, params) => connection.request(method, params), notify: (method, params) => connection.notify(method, params) }, subagentId, workingCopy);
+                await stopSubagent(agentLink, subagentId, workingCopy);
               } catch (error) {
                 throw new Error(`${name} could not stop the Subagent: ${(error as Error).message}`);
               }
@@ -500,7 +540,7 @@ function mergedCapabilities(...parts: Array<Record<string, unknown> | undefined>
   return metas.length ? { ...merged, _meta: Object.assign({}, ...metas) as Record<string, unknown> } : merged;
 }
 
-function promptBlocks({ text, files }: AgentPrompt, images: boolean): Array<Record<string, unknown>> {
+function promptBlocks({ text, files }: AgentPrompt, images: boolean): PromptBlock[] {
   return [
     ...(text ? [{ type: 'text', text }] : []),
     ...files.map(({ path, name, mimeType, size, data }) => {

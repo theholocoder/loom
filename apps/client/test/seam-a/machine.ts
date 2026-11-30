@@ -33,6 +33,7 @@ export interface ClaudeScript {
     commands?: Array<{ name: string; description?: string }>;
     turns?: AcpTurn[];
     resumedTurns?: AcpTurn[];
+    steers?: AcpTurn[];
     refuse?: boolean;
     holdConfig?: string;
   };
@@ -94,6 +95,7 @@ export interface AcpTurn {
     | { elicit: { message: string; requestedSchema: Record<string, unknown>; toolCallId?: string }; from?: string }
   >;
   hold?: string;
+  settling?: string;
   error?: string;
   used?: number;
   cost?: number;
