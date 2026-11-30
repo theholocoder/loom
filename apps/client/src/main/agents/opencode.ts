@@ -7,6 +7,7 @@ import { DEFAULT_EFFORT, OPENCODE_MIN_VERSION, OPENCODE_NAME, type AgentStatus }
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import type { AgentAdapter } from './adapter';
 import type { AcpProfile } from './acp-adapter';
+import { OPENCODE_CONFIG_OPTION_IDS, OPENCODE_PERMISSION_OPTION_IDS, OPENCODE_SUBAGENTS, openCodeScriptCalls, openCodeToolName, openCodeToolOutput } from './opencode-acp';
 import { agentCommandsOf } from './commands';
 import type { Agent, CheckoutOffer } from './registry';
 import { NO_TOOLS, OPENCODE_TOOLS, openCodePermission } from './opencode-permission';
@@ -27,8 +28,12 @@ export const OPENCODE_ACP: AcpProfile = {
   ownTools: new Set(OPENCODE_TOOLS),
   // OpenCode keeps its to-do list with a tool, and tells ACP nothing else of it.
   planTool: 'todowrite',
-  // OpenCode 2.4.2 runs Subagents in the background, and reports them apart to a client that opts in.
-  subagentTool: 'subagent',
+  toolName: openCodeToolName,
+  toolOutput: openCodeToolOutput,
+  scriptCalls: openCodeScriptCalls,
+  configOptionIds: OPENCODE_CONFIG_OPTION_IDS,
+  permissionOptionIds: OPENCODE_PERMISSION_OPTION_IDS,
+  subagents: OPENCODE_SUBAGENTS,
   // OpenCode 2.4.2 keeps every session's usage, Subagents' and the user's own included, and lists it.
   usage: openCodeUsage,
 };
