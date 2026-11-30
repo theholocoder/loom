@@ -284,6 +284,9 @@ describe.skipIf(windows)('reopening a Claude Code Session', () => {
 });
 
 describe.skipIf(windows)('steering a Claude Code run', () => {
+  const until = async (check: () => boolean) => {
+    while (!check()) await new Promise((resolve) => setTimeout(resolve, 10));
+  };
   const shown = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'user' || i.kind === 'agent' ? [[i.kind, i.text]] : []));
 
   async function workingOn(acp: ClaudeScript['acp']) {
@@ -296,7 +299,7 @@ describe.skipIf(windows)('steering a Claude Code run', () => {
   }
 
   it('gives a queued message to the run going, with _session/steering, without interrupting it', async () => {
-    const { main, machine, id, listed } = await workingOn({ turns: [{ chunks: ['Fixing it.', { hold: 'steered' }, 'Fixed, with a test.'] }], steers: [{ chunks: ['Adding a test.'] }] });
+    const { main, machine, id, listed } = await workingOn({ turns: [{ chunks: ['Fixing it.'], hold: 'done' }], steers: [{ chunks: [{ hold: 'reply' }, 'Adding a test.'] }] });
     expect(listed.canSteer).toBe(true);
 
     await main.api.invoke('sessions.steer', { id, queuedId: listed.queue![0]!.id });
@@ -304,13 +307,15 @@ describe.skipIf(windows)('steering a Claude Code run', () => {
     const [steering] = machine.claudeAcpMessages().filter((m) => m.message.method === '_session/steering');
     expect(steering!.message.params).toEqual({ sessionId: expect.any(String), prompt: [{ type: 'text', text: 'Add a test too' }], _meta: { steering: { idleBehavior: 'promptRequired' } } });
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working' });
-    machine.release('steered');
+    machine.release('reply');
+    await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Adding a test.'), { sessionId: id });
+    machine.release('done');
     await waitFor(main.api, 'sessions', session(id, finished));
     expect(shown(await waitFor(main.api, 'transcript', (all) => all.every((i) => i.kind !== 'agent' || !i.streaming), { sessionId: id }))).toEqual([
       ['user', 'Fix the login bug'],
       ['agent', 'Fixing it.'],
       ['user', 'Add a test too'],
-      ['agent', 'Adding a test.Fixed, with a test.'],
+      ['agent', 'Adding a test.'],
     ]);
     const methods = machine.claudeAcpMessages().map((m) => m.message.method);
     expect(methods).not.toContain('session/cancel');
@@ -320,9 +325,10 @@ describe.skipIf(windows)('steering a Claude Code run', () => {
   it('prompts with the message once the run settles, when Claude Code had just ended it as Loom steered', async () => {
     const { main, machine, id, listed } = await workingOn({ turns: [{ chunks: ['Fixing it.'], settling: 'answer' }, { chunks: ['Test added.'] }] });
 
-    await main.api.invoke('sessions.steer', { id, queuedId: listed.queue![0]!.id });
-    await waitFor(main.api, 'sessions', session(id, (s) => s.queue === undefined));
+    const steered = main.api.invoke('sessions.steer', { id, queuedId: listed.queue![0]!.id });
+    await until(() => machine.claudeAcpMessages().some((m) => m.message.method === '_session/steering'));
     machine.release('answer');
+    await steered;
 
     await waitFor(main.api, 'sessions', session(id, finished));
     expect(shown(await waitFor(main.api, 'transcript', (all) => all.every((i) => i.kind !== 'agent' || !i.streaming), { sessionId: id }))).toEqual([
@@ -335,6 +341,58 @@ describe.skipIf(windows)('steering a Claude Code run', () => {
       [{ type: 'text', text: 'Fix the login bug' }],
       [{ type: 'text', text: 'Add a test too' }],
     ]);
+  });
+
+  it('keeps the message queued when Stop comes before Claude Code could take it', async () => {
+    const { main, machine, id, listed } = await workingOn({ turns: [{ chunks: ['Fixing it.'], settling: 'answer' }] });
+    const steered = main.api.invoke('sessions.steer', { id, queuedId: listed.queue![0]!.id });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.queue === undefined));
+    await until(() => machine.claudeAcpMessages().some((m) => m.message.method === '_session/steering'));
+
+    await main.api.invoke('sessions.stop', { id });
+    machine.release('answer');
+
+    await steered;
+    const [stopped] = await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+    expect(stopped).toMatchObject({ waitingReason: 'stopped', queue: [{ id: listed.queue![0]!.id, text: 'Add a test too' }] });
+    expect(shown(await waitFor(main.api, 'transcript', (all) => all.at(-1)?.kind === 'interruption', { sessionId: id }))).toEqual([
+      ['user', 'Fix the login bug'],
+      ['agent', 'Fixing it.'],
+    ]);
+    expect(machine.claudeAcpMessages().filter((m) => m.message.method === 'session/prompt')).toHaveLength(1);
+  });
+
+  it("keeps the message queued, and says why, when Claude Code can't take it", async () => {
+    const { main, id, listed } = await workingOn({ turns: [{ chunks: ['Fixing it.'], hold: 'never' }], steers: [{ error: 'Session ended' }] });
+
+    await expect(main.api.invoke('sessions.steer', { id, queuedId: listed.queue![0]!.id })).rejects.toThrow('Claude Code could not take the message mid-run: Session ended');
+
+    const [kept] = (await main.api.invoke('sessions.list')).filter((s) => s.id === id);
+    expect(kept).toMatchObject({ status: 'working', queue: [{ id: listed.queue![0]!.id, text: 'Add a test too' }] });
+    expect(shown(await waitFor(main.api, 'transcript', (all) => all.length > 0, { sessionId: id }))).toEqual([
+      ['user', 'Fix the login bug'],
+      ['agent', 'Fixing it.'],
+    ]);
+  });
+
+  it('sends the message as the next prompt when the run ended while Claude Code was being steered', async () => {
+    const { main, machine, id, listed } = await workingOn({ turns: [{ chunks: ['Fixing it.'], hold: 'done' }, { chunks: ['Test added.'] }], steers: [{ holdAnswer: 'steering' }] });
+    const steered = main.api.invoke('sessions.steer', { id, queuedId: listed.queue![0]!.id });
+    await until(() => machine.claudeAcpMessages().some((m) => m.message.method === '_session/steering'));
+    machine.release('done');
+    await waitFor(main.api, 'sessions', session(id, finished));
+
+    machine.release('steering');
+    await steered;
+
+    await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Test added.' && !i.streaming), { sessionId: id });
+    expect(shown(await waitFor(main.api, 'transcript', (all) => all.length > 0, { sessionId: id }))).toEqual([
+      ['user', 'Fix the login bug'],
+      ['agent', 'Fixing it.'],
+      ['user', 'Add a test too'],
+      ['agent', 'Test added.'],
+    ]);
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)?.queue).toBeUndefined();
   });
 
   it('Stop interrupts the run and keeps the queue', async () => {

@@ -233,11 +233,13 @@ lines.on('line', async (line) => {
     send({ id, result: { stopReason: 'end_turn' } });
     if (turn.after) await play(turn.after);
   } else if (method === '_session/steering') {
+    const steer = script.steers?.[steers++] ?? { chunks: [] };
+    if (steer.holdAnswer) await released(steer.holdAnswer);
+    if (steer.error) return send({ id, error: { code: -32603, message: steer.error } });
     if (!running) {
       if (params._meta?.steering?.idleBehavior === 'promptRequired') return send({ id, result: { outcome: 'promptRequired', reason: 'noRunningTurn' } });
       return send({ id, error: { code: -32603, message: 'claude-agent-acp stand-in: unscripted detached turn' } });
     }
-    const steer = script.steers?.[steers++] ?? { chunks: [] };
     const current = running;
     send({ id, result: { outcome: 'injected' } });
     current.steered = Promise.all([current.steered, play(steer.chunks ?? [], current)]);

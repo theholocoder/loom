@@ -33,7 +33,7 @@ export interface ClaudeScript {
     commands?: Array<{ name: string; description?: string }>;
     turns?: AcpTurn[];
     resumedTurns?: AcpTurn[];
-    steers?: AcpTurn[];
+    steers?: Array<AcpTurn & { holdAnswer?: string }>;
     refuse?: boolean;
     holdConfig?: string;
   };

@@ -314,7 +314,10 @@ class SteerableAgent implements AgentAdapter {
         emit({ type: 'run-started' });
         emit({ type: 'text-delta', text: 'On it.' });
       },
-      steer: async ({ text }) => void this.steered.push(text),
+      steer: async ({ text }) => {
+        this.steered.push(text);
+        return true;
+      },
       answer: () => {},
       cancel: () => {},
       close: async () => {},

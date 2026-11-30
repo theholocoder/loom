@@ -12,7 +12,7 @@ afterEach(async () => {
 });
 
 describe.skipIf(!enabled)('real Claude Code: steering', () => {
-  it('takes a message into the run going with _session/steering, and prompts with one when no run is going', async () => {
+  it('takes a message into the run going with _session/steering, and turns one down when no run is going', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'loom-claude-code-steering-'));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     execFileSync('git', ['init', '--quiet', dir]);
@@ -37,18 +37,14 @@ describe.skipIf(!enabled)('real Claude Code: steering', () => {
 
     agent.prompt({ text: 'Run `sleep 6` with the Bash tool in the foreground. Then end your turn, saying only: slept.', files: [] });
     await until(() => events.some((e) => e.type === 'tool-started' && e.name === 'Bash'));
-    await agent.steer!({ text: 'Also end your reply with the word BANANA.', files: [] });
+    expect(await agent.steer!({ text: 'Also end your reply with the word BANANA.', files: [] })).toBe(true);
     await until(() => ended().length > 0);
 
     expect(ended()).toEqual([{ type: 'run-settled' }]);
     expect(events.filter((e) => e.type === 'run-started')).toHaveLength(1);
     expect(said()).toContain('BANANA');
 
-    await agent.steer!({ text: 'Say only: CHERRY.', files: [] });
-    await until(() => ended().length > 1);
-
-    expect(ended()).toEqual([{ type: 'run-settled' }, { type: 'run-settled' }]);
-    expect(events.filter((e) => e.type === 'run-started')).toHaveLength(2);
-    expect(said()).toContain('CHERRY');
+    expect(await agent.steer!({ text: 'Say only: CHERRY.', files: [] })).toBe(false);
+    expect(events.filter((e) => e.type === 'run-started')).toHaveLength(1);
   });
 });

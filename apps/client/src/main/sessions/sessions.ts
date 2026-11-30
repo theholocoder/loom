@@ -651,9 +651,23 @@ export class Sessions {
     const steer = steerable();
     const current = this.queued(id, queuedId);
     this.dequeue(id, current.id);
-    this.endStreaming(id);
-    this.addItem(id, { kind: 'user', ...messageOf(current) });
-    await steer({ text: current.text, files });
+    let taken: boolean;
+    try {
+      taken = await steer({ text: current.text, files });
+    } catch (error) {
+      this.putInQueue(id, current);
+      throw error;
+    }
+    if (taken) {
+      this.endStreaming(id);
+      this.addItem(id, { kind: 'user', ...messageOf(current) });
+      return;
+    }
+    this.putInQueue(id, current);
+    const { status, waitingReason } = this.get(id);
+    if (status !== 'waiting' || waitingReason !== 'finished') return;
+    this.reply(id, messageOf(current));
+    this.dequeue(id, current.id);
   }
 
   async setModel({ id, model, effort }: { id: number } & ModelPick): Promise<void> {
@@ -718,10 +732,15 @@ export class Sessions {
 
   private enqueue(id: number, { text, attachments }: Message): QueuedMessage {
     const message: QueuedMessage = withoutUndefined({ id: this.nextQueuedId++, text, attachments });
-    this.update(id, { queue: [...(this.get(id).queue ?? []), message] });
+    this.putInQueue(id, message);
+    return message;
+  }
+
+  private putInQueue(id: number, message: QueuedMessage): void {
+    this.update(id, { queue: [...(this.get(id).queue ?? []), message].sort((a, b) => a.id - b.id) });
+    const { text, attachments } = message;
     const row = { id: message.id, session_id: id, text, attachments: attachments ? JSON.stringify(attachments) : null, created_at: this.options.clock.now() };
     this.write((trx) => trx.insertInto('queued_messages').values(row).execute());
-    return message;
   }
 
   private dequeue(id: number, queuedId?: number): QueuedMessage | undefined {

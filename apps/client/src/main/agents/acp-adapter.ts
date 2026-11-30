@@ -153,6 +153,10 @@ export class AcpAdapter implements AgentAdapter {
     const settings: SessionSettings = { approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}) };
     const launch = this.profile.launch?.(environment);
     const env = { ...this.profile.env?.(settings), ...launch?.env };
+    const followUps: Array<{ message: AgentPrompt; taken: (taken: boolean) => void }> = [];
+    const dropFollowUps = () => {
+      for (const { taken } of followUps.splice(0)) taken(false);
+    };
     const channel = await environment.openChannel({ command: launch?.command ?? this.profile.command, args: this.profile.args, cwd: workingCopy, ...(Object.keys(env).length ? { env } : {}) }).catch((error: unknown) => {
       if (isNotFound(error)) throw new Error(`${this.profile.name} isn't installed in ${environment.label}, or isn't on your shell's PATH.`);
       throw error;
@@ -378,6 +382,7 @@ export class AcpAdapter implements AgentAdapter {
       },
       onClose: (reason) => {
         asked.clear();
+        dropFollowUps();
         endBackground({ settle: false });
         if (abandoned) return;
         onEvent({ type: 'closed', error: reason });
@@ -451,7 +456,7 @@ export class AcpAdapter implements AgentAdapter {
     };
     const steering = this.profile.steering;
     const agentLink: AgentLink = { request: (method, params) => connection.request(method, params), notify: (method, params) => connection.notify(method, params) };
-    let followUp: AgentPrompt | undefined;
+    let cancelled = false;
     const run = (message: AgentPrompt) => {
       prompting = true;
       running.clear();
@@ -464,20 +469,24 @@ export class AcpAdapter implements AgentAdapter {
           ended();
           const tokens = tokensOf(response?.usage);
           if (tokens) onEvent({ type: 'turn-usage', tokens });
-          const next = followUp;
-          followUp = undefined;
-          if (next && response?.stopReason !== 'cancelled') return run(next);
+          const next = response?.stopReason === 'cancelled' ? undefined : followUps.shift();
+          if (next) {
+            next.taken(true);
+            return run(next.message);
+          }
+          dropFollowUps();
           onEvent({ type: 'run-settled' });
         },
         (error: Error) => {
           ended();
-          followUp = undefined;
+          dropFollowUps();
           onEvent({ type: 'run-failed', error: error.message });
         },
       );
     };
     const prompt = (message: AgentPrompt) => {
       endBackground({ settle: false });
+      cancelled = false;
       onEvent({ type: 'run-started' });
       run(message);
     };
@@ -490,7 +499,8 @@ export class AcpAdapter implements AgentAdapter {
       prompt,
       answer: (requestId, response) => asked.get(requestId)?.answer(response),
       cancel: () => {
-        followUp = undefined;
+        cancelled = true;
+        dropFollowUps();
         for (const request of [...asked.values()]) request.cancel();
         void connection.notify('session/cancel', { sessionId: id }).catch(() => {});
         endBackground();
@@ -498,15 +508,15 @@ export class AcpAdapter implements AgentAdapter {
       ...(steering
         ? {
             steer: async (message: AgentPrompt) => {
-              let taken: SteerOutcome;
+              let outcome: SteerOutcome;
               try {
-                taken = await steering.steer(agentLink, id, promptBlocks(message, images));
+                outcome = await steering.steer(agentLink, id, promptBlocks(message, images));
               } catch (error) {
                 throw new Error(`${name} could not take the message mid-run: ${(error as Error).message}`);
               }
-              if (taken === 'injected') return;
-              if (prompting) followUp = message;
-              else prompt(message);
+              if (outcome === 'injected') return true;
+              if (!prompting || cancelled) return false;
+              return new Promise<boolean>((taken) => followUps.push({ message, taken }));
             },
           }
         : {}),
