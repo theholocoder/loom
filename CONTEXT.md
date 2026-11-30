@@ -44,7 +44,11 @@ A message the user, or **Babysit**'s auto-prompt, sent a **Working** Session, wa
 
 **Attachment**:
 A file or image the user sends with a message, up to 1 GiB (32 MiB for one pasted, which has no path). Loom keeps it with the **Session**'s history on the **Client** machine. With that message, Loom puts a copy into the **Environment**'s cache folder for the agent to read, unless that copy is there already. The copy is removed when the **Session** is deleted.
+One pasted gets a name no other Attachment of the message has (`image.png`, then `image-2.png`), and a **Reference** to it goes into the prompt where it was pasted.
 _Avoid_: Upload
+
+**Reference**:
+An **Attachment**'s name in brackets in a message's text, `[image.png]`, saying which Attachment a sentence means. The agent gets the Attachment right after its first Reference; an Attachment with none comes after the whole text. Removing an Attachment from the composer removes its References too.
 
 **Approval request**:
 The agent paused before an action that reaches beyond its **Session**'s own branch and working copy, until the user approves or denies it. A guardrail against mistakes, not a security boundary. Only the agent's actions ask: one the user starts in Loom themselves, such as squashing and merging the **Merge request** from its **Panel**, is confirmed in its own dialog instead.
