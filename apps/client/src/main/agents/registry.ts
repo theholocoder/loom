@@ -1,0 +1,43 @@
+import type { AgentCommand, AgentStatus, ModelChoice } from '../../shared/api';
+import type { BridgeCall } from '../environments/exec';
+import type { AgentAdapter } from './adapter';
+
+export interface CheckoutOffer {
+  models: ModelChoice[];
+  commands: AgentCommand[];
+}
+
+export interface Agent {
+  readonly name: string;
+  readonly adapter: AgentAdapter;
+  detect(call: BridgeCall): Promise<Omit<AgentStatus, 'checking'>>;
+  probeCheckout(call: BridgeCall, directory: string): Promise<CheckoutOffer>;
+}
+
+export class Agents {
+  private readonly byName: ReadonlyMap<string, Agent>;
+
+  constructor(agents: readonly Agent[]) {
+    if (agents.length === 0) throw new Error('Loom needs an agent to run Sessions on');
+    this.byName = new Map(agents.map((agent) => [agent.name, agent]));
+    if (this.byName.size !== agents.length) throw new Error('two agents have the same name');
+  }
+
+  get forNewSessions(): Agent {
+    return this.all()[0]!;
+  }
+
+  find(name: string): Agent | undefined {
+    return this.byName.get(name);
+  }
+
+  get(name: string): Agent {
+    const agent = this.find(name);
+    if (!agent) throw new Error(`Loom can't run ${name}.`);
+    return agent;
+  }
+
+  all(): Agent[] {
+    return [...this.byName.values()];
+  }
+}

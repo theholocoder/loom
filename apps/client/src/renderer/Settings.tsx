@@ -1,6 +1,6 @@
 import { Bell, CalendarClock, CircleCheckBig, CirclePause, CircleX, CodeXml, FileDiff, FolderTree, Keyboard, LoaderCircle, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, OPENCODE_MIN_VERSION, OPENCODE_NAME, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
+import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, NEW_SESSIONS_AGENT, OPENCODE_MIN_VERSION, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
 import { assignedBindings, checkShortcut, DEFAULT_KEYBINDINGS, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
 import { ErrorText } from './ErrorText';
@@ -531,13 +531,13 @@ function HighlightsModel() {
   const models = useCheckoutModels(projectId);
   const { save, saved, error } = useSaving();
   if (!highlights) return null;
-  if (projectId === undefined) return <span className="muted">Add a Project to pick one from {OPENCODE_NAME}'s models.</span>;
+  if (projectId === undefined) return <span className="muted">Add a Project to pick one from {NEW_SESSIONS_AGENT}'s models.</span>;
   const change = (change: Partial<HighlightsSettings>) => void save(api.invoke('settings.setHighlights', withoutUndefined({ ...highlights, ...change })));
   return (
     <>
       <div className="row">
         <ModelPickers
-          agent={OPENCODE_NAME}
+          agent={NEW_SESSIONS_AGENT}
           models={models.listed}
           model={highlights.model}
           efforts={effortsOf(models.listed, highlights.model)}
@@ -850,7 +850,7 @@ const SECTIONS: SettingsSection[] = [
     id: 'environments',
     title: 'Environments',
     icon: Server,
-    keywords: `bridge agent ${OPENCODE_NAME} reload shell`,
+    keywords: 'bridge agent opencode reload shell',
     settings: [],
     Body: EnvironmentsTable,
   },
@@ -1005,15 +1005,15 @@ function agentWarning(agent: AgentStatus): string | undefined {
   const install = `Install OpenCode ${OPENCODE_MIN_VERSION} or later, then Reload.`;
   switch (agent.state) {
     case 'missing':
-      return `OpenCode isn't installed in this Environment, or isn't on your shell's PATH. ${install}`;
+      return `${agent.name} isn't installed in this Environment, or isn't on your shell's PATH. ${install}`;
     case 'unsupported':
       return agent.version?.startsWith('1.')
-        ? `OpenCode ${agent.version} is V1 OpenCode (opencode-ai), which is not supported. ${install}`
-        : `OpenCode ${agent.version} is too old. ${install}`;
+        ? `${agent.name} ${agent.version} is V1 OpenCode (opencode-ai), which is not supported. ${install}`
+        : `${agent.name} ${agent.version} is too old. ${install}`;
     case 'signed-out':
-      return "OpenCode isn't signed in to any model provider. Sign in from OpenCode; Loom checks again whenever Settings opens.";
+      return `${agent.name} isn't signed in to any model provider. Sign in from ${agent.name}; Loom checks again whenever Settings opens.`;
     case 'error':
-      return `Loom couldn't check OpenCode: ${agent.error}`;
+      return `Loom couldn't check ${agent.name}: ${agent.error}`;
     default:
       return undefined;
   }

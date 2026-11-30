@@ -2,7 +2,7 @@
 // docs/prototypes/ui-layout.html.
 import { AlarmClock, AlarmClockOff, Archive, Bot, CircleCheckBig, CirclePause, FolderOpen, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageCircleQuestionMark, MessageSquareQuote, MessageSquareWarning, Navigation, OctagonX, Paperclip, Pause, Pencil, Play, RotateCw, SendHorizontal, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
-import { APPROVAL_MODES, mergeRequestRef, OPENCODE_NAME, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, modelNameIn, type ModelChoice, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
+import { APPROVAL_MODES, mergeRequestRef, NEW_SESSIONS_AGENT, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, modelNameIn, type ModelChoice, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
 import { goingOn } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, suggestBranch } from '../shared/branches';
 import { splitDetails, withDetails } from '../shared/errors';
@@ -273,8 +273,8 @@ export function NewSession({
       </div>
       {chosen && (
         <Composer
-          agent={OPENCODE_NAME}
-          placeholder={needsWorktree ? 'Pick the worktree to work in first.' : `Tell ${OPENCODE_NAME} what to do…`}
+          agent={NEW_SESSIONS_AGENT}
+          placeholder={needsWorktree ? 'Pick the worktree to work in first.' : `Tell ${NEW_SESSIONS_AGENT} what to do…`}
           tips={!needsWorktree}
           focusRequest={focusRequest}
           onSend={start}
@@ -335,7 +335,7 @@ export function NewSession({
                 }}
               />
               <ModelPickers
-                agent={OPENCODE_NAME}
+                agent={NEW_SESSIONS_AGENT}
                 models={models.listed}
                 model={model}
                 efforts={efforts}

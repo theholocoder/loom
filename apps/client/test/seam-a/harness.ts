@@ -141,6 +141,8 @@ export async function startMain(
     maxUntrackedCounted?: number;
     /** An agent standing in for OpenCode over ACP, for what no ACP agent does yet. */
     adapter?: AgentAdapter;
+    /** Several agents standing in for OpenCode; new Sessions run on the first. */
+    adapters?: AgentAdapter[];
     /** The clock time main starts at. */
     now?: number;
     /** The system's regional format, as Electron reports it. */
@@ -170,7 +172,7 @@ export async function startMain(
     appVersion: options.appVersion ?? appVersion,
     clock,
     maxUntrackedCounted: options.maxUntrackedCounted,
-    adapter: options.adapter,
+    adapters: options.adapters ?? (options.adapter && [options.adapter]),
     systemLocale: options.systemLocale,
     updater: options.updater,
     sqliteDriver: options.sqliteDriver,

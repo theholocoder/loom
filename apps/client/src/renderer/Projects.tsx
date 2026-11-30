@@ -1,6 +1,6 @@
 import { ArchiveRestore, CircleCheckBig, CircleX, FolderGit2, FolderOpen, GitBranch, LoaderCircle, MessageSquarePlus, Palette, Search, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { FORGE_CLI, FORGE_NAMES, OPENCODE_NAME, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession } from '../shared/api';
+import { FORGE_CLI, FORGE_NAMES, NEW_SESSIONS_AGENT, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession } from '../shared/api';
 import { distroOf, NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { isSlowCheckout } from '../shared/environment-paths';
 import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf } from '../shared/branches';
@@ -484,7 +484,7 @@ function DefaultModelPicker({ project, edit }: { project: Project; edit: EditPro
     <>
       <div className="row project-model">
         <ModelPickers
-          agent={OPENCODE_NAME}
+          agent={NEW_SESSIONS_AGENT}
           models={models.listed}
           model={pick?.model}
           efforts={effortsOf(models.listed, pick?.model)}
@@ -497,7 +497,7 @@ function DefaultModelPicker({ project, edit }: { project: Project; edit: EditPro
       </div>
       {pick && (
         <button type="button" className="link project-model-reset" onClick={() => change(null)}>
-          Use {OPENCODE_NAME}'s own
+          Use {NEW_SESSIONS_AGENT}'s own
         </button>
       )}
       <SaveFeedback saved={saved} error={error} />
