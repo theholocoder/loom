@@ -494,6 +494,7 @@ export class AcpAdapter implements AgentAdapter {
               try {
                 steered = await steering.steer(agentLink, id, promptBlocks(message, images));
               } catch (error) {
+                if (cancels !== before) return 'stopped';
                 throw new Error(`${name} could not take the message mid-run: ${(error as Error).message}`);
               }
               return cancels === before ? steered : 'stopped';

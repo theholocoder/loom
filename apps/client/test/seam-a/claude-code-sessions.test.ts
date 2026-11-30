@@ -343,7 +343,7 @@ describe.skipIf(windows)('steering a Claude Code run', () => {
     ]);
   });
 
-  it('keeps a message Claude Code handed back queued when Stop then ends the run', async () => {
+  it('keeps the message queued when Stop comes as Claude Code ends the run it was steered into', async () => {
     const { main, machine, id, listed } = await workingOn({ turns: [{ chunks: ['Fixing it.'], settling: 'answer' }] });
     const steered = main.api.invoke('sessions.steer', { id, queuedId: listed.queue![0]!.id });
     await waitFor(main.api, 'sessions', session(id, (s) => s.queue === undefined));
