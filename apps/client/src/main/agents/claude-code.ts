@@ -1,6 +1,7 @@
-import { CLAUDE_CODE_NAME, type AgentStatus, type BridgeInfo } from '../../shared/api';
+import { CLAUDE_CODE_NAME, type AgentStatus, type ApprovalPolicy, type BridgeInfo } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import type { AcpAdapter, AcpProfile, AcpToolCall } from './acp-adapter';
+import { askedCommands } from './asked-commands';
 import type { WrapperInstaller } from './claude-agent-acp';
 import type { Agent, DetectContext } from './registry';
 import { isOlder, parseVersion } from './version';
@@ -54,14 +55,27 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
       if (!bridge || claude?.state !== 'ready' || !claude.path) throw new Error(`Claude Code isn't ready in ${environment.label}.`);
       return { command: wrapperPath(bridge), env: { CLAUDE_CODE_EXECUTABLE: claude.path } };
     },
-    sessionParams: ({ tempDir, attachmentsDir, toolsOff }) => ({
+    sessionParams: ({ approvals, tempDir, attachmentsDir, toolsOff }) => ({
       additionalDirectories: [tempDir, ...(attachmentsDir ? [attachmentsDir] : [])],
-      ...(toolsOff ? { _meta: { claudeCode: { options: { tools: [] } } } } : {}),
+      _meta: {
+        claudeCode: {
+          options: {
+            allowDangerouslySkipPermissions: false,
+            settings: { permissions: { ask: askRules(approvals) } },
+            ...(toolsOff ? { tools: [] } : {}),
+          },
+        },
+      },
     }),
+    mode: 'acceptEdits',
     ownTools: new Set(CLAUDE_CODE_TOOLS),
     toolName: ({ name, _meta }: ClaudeCodeToolCall) => text(name) ?? text(_meta?.claudeCode?.toolName),
     configOptionIds: { model: 'model', effort: 'effort' },
   };
+}
+
+function askRules(policy: ApprovalPolicy): string[] {
+  return [...askedCommands(policy).map((pattern) => `Bash(${pattern})`), ...(policy.mcp === 'ask' ? ['mcp__*'] : [])];
 }
 
 function text(value: unknown): string | undefined {

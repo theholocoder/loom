@@ -48,6 +48,7 @@ export function mayPush(action: ApprovalAction): boolean {
  * rest of the line through.
  */
 export function classifyApproval(action: ApprovalAction, context: ApprovalContext): ApprovalVerdict[] {
+  if (action.loom) return [{ allowed: true }];
   if (action.extension) return [{ category: 'mcp' }];
   if (action.command !== undefined) return classifyCommand(action.command, action.cwd ?? context.workingCopy, context);
   const outside = action.paths.some((path) => isOutside(path, context));

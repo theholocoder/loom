@@ -20,6 +20,7 @@ export interface AcpProfile {
   toolOutput?: (rawOutput: unknown) => string | undefined;
   scriptCalls?: (call: AcpToolCall) => ScriptCall[] | undefined;
   configOptionIds?: { model?: string; effort?: string };
+  mode?: string;
   permissionOptionIds?: PermissionOptionIds;
   subagents?: AcpSubagents;
   usage?: AgentUsageSource;
@@ -69,6 +70,8 @@ const EXIT_GRACE_MS = 5_000;
 const PROBE_COMMANDS_MS = 5_000;
 
 export const LOOM_MCP_SERVER = 'loom';
+
+const LOOM_TOOL = new RegExp(`^(?:mcp__${LOOM_MCP_SERVER}__|${LOOM_MCP_SERVER}_)`);
 
 export interface SessionUpdate {
   sessionUpdate: string;
@@ -355,6 +358,13 @@ export class AcpAdapter implements AgentAdapter {
         reported = taken?.configOptions;
       }
       configured(reported);
+      const mode = this.profile.mode;
+      const modeOption = mode === undefined ? undefined : optionOf(options, MODE, undefined);
+      if (mode !== undefined && modeOption?.currentValue !== mode) {
+        if (!modeOption) throw new Error(`it offers no mode ${mode}`);
+        const switched = await connection.request<{ configOptions?: unknown }>('session/set_config_option', { sessionId, configId: modeOption.id, value: mode });
+        configured(switched?.configOptions);
+      }
       if (earlyCommands?.forSession === sessionId) report(earlyCommands.update);
       earlyCommands = undefined;
     } catch (error) {
@@ -550,6 +560,7 @@ interface ConfigOption {
 
 const MODEL = 'model';
 const EFFORT = 'thought_level';
+const MODE = 'mode';
 
 function optionOf(options: ConfigOption[], category: string, fallbackId: string | undefined): (ConfigOption & { id: string }) | undefined {
   const selects = options.filter((o): o is ConfigOption & { id: string } => typeof o?.id === 'string' && o.type === 'select');
@@ -697,6 +708,7 @@ function approvalActionOf(call: NonNullable<PermissionRequest['toolCall']>, { ow
     cwd: command === undefined ? undefined : cwd,
     paths: command === undefined ? paths : [],
     extension: name !== undefined && !ownTools.has(name.toLowerCase()),
+    loom: name !== undefined && LOOM_TOOL.test(name) ? true : undefined,
     always: permissionOption(options, 'allow_always') ? true : undefined,
   });
 }

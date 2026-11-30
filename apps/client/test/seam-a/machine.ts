@@ -27,6 +27,7 @@ export interface OpencodeScript {
 export interface ClaudeScript {
   version: string;
   signedIn: boolean;
+  settings?: { permissions?: { allow?: string[]; ask?: string[]; defaultMode?: string } };
   acp?: {
     models?: Array<{ value: string; name: string; efforts?: string[] }>;
     commands?: Array<{ name: string; description?: string }>;
@@ -40,7 +41,7 @@ export interface ClaudeAcpMessage {
   pid: number;
   cwd: string;
   executable: string;
-  message: { id?: number; method?: string; params?: Record<string, unknown> };
+  message: { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown> };
 }
 
 interface StandInSession {
@@ -81,6 +82,7 @@ export interface AcpTurn {
     | { elicit: { message: string; requestedSchema: Record<string, unknown>; toolCallId?: string }; from?: string }
     | { permission: PermissionToolCall; from?: string; options?: Array<{ optionId: string; kind: string; name: string }> }
     | { notify: { method: string; params: Record<string, unknown> } }
+    | { tool: ClaudeToolUse }
   >;
   after?: Array<
     | string
@@ -104,6 +106,12 @@ export interface AcpTokens {
   thoughtTokens?: number;
   cachedReadTokens?: number;
   cachedWriteTokens?: number;
+}
+
+export interface ClaudeToolUse {
+  toolCallId: string;
+  name: string;
+  input: Record<string, unknown>;
 }
 
 export interface PermissionToolCall {

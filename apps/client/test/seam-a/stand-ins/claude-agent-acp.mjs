@@ -8,22 +8,29 @@ if (!executable) {
   process.exit(1);
 }
 const scriptPath = `${executable}.json`;
-const script = JSON.parse(readFileSync(scriptPath, 'utf8')).acp ?? {};
+const { acp: script = {}, settings: userSettings = {} } = JSON.parse(readFileSync(scriptPath, 'utf8'));
 
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
 const models = script.models ?? [];
 let selection = { model: models[0], effort: 'default' };
 let sessionId;
+let mode = 'default';
+let rules = { allow: [], ask: [] };
+let directories = [];
+const granted = [];
 let resumed = false;
 let prompts = 0;
 let running;
 
 const turns = () => (resumed && script.resumedTurns) || script.turns || [];
 
+const MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions'];
+
 function configOptions() {
   const efforts = selection.model?.efforts ?? [];
+  const modes = MODES.filter((m) => m !== 'bypassPermissions' || bypassAllowed);
   return [
-    { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'default', options: [{ value: 'default', name: 'Default' }, { value: 'acceptEdits', name: 'Accept Edits' }, { value: 'plan', name: 'Plan Mode' }] },
+    { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: mode, options: modes.map((value) => ({ value, name: value })) },
     { id: 'model', name: 'Model', description: 'AI model to use', category: 'model', type: 'select', currentValue: selection.model?.value ?? 'default', options: models.map(({ value, name }) => ({ value, name })) },
     ...(efforts.length
       ? [{ id: 'effort', name: 'Effort', category: 'thought_level', type: 'select', currentValue: selection.effort, options: [{ value: 'default', name: 'Default' }, ...efforts.map((value) => ({ value, name: value }))] }]
@@ -44,20 +51,113 @@ function released(name) {
   });
 }
 
+let bypassAllowed = true;
+let nextRequestId = 1000;
+const responses = new Map();
+const ask = (method, params) =>
+  new Promise((resolve) => {
+    const id = nextRequestId++;
+    responses.set(id, resolve);
+    send({ id, method, params });
+  });
+
+function start(params) {
+  const options = params._meta?.claudeCode?.options ?? {};
+  const user = userSettings.permissions ?? {};
+  const loom = options.settings?.permissions ?? {};
+  bypassAllowed = options.allowDangerouslySkipPermissions !== false;
+  rules = { allow: [...(user.allow ?? []), ...(loom.allow ?? [])], ask: [...(user.ask ?? []), ...(loom.ask ?? [])] };
+  directories = [params.cwd, ...(params.additionalDirectories ?? [])];
+  const wanted = user.defaultMode ?? 'default';
+  mode = wanted === 'bypassPermissions' && !bypassAllowed ? 'default' : wanted;
+}
+
+function glob(rule, value) {
+  const pattern = rule.replace(/:\*$/, ' *');
+  const source = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*');
+  return new RegExp(`^${source}$`, 's').test(value) || (pattern.endsWith(' *') && value === pattern.slice(0, -2));
+}
+
+function matches(rule, name, input) {
+  const [, tool, content] = /^([^(]+)(?:\((.*)\))?$/s.exec(rule) ?? [];
+  if (tool === undefined) return false;
+  if (tool.startsWith('mcp__')) {
+    if (!name.startsWith('mcp__')) return false;
+    const [, server] = name.split('__');
+    return tool === 'mcp__*' || tool === `mcp__${server}` || tool === `mcp__${server}__*` || tool === name;
+  }
+  if (tool !== name) return false;
+  if (content === undefined) return true;
+  if (name === 'Bash') return String(input.command).split(/\s*(?:&&|\|\||;|\|)\s*/).some((part) => glob(content, part.trim()));
+  return glob(content, String(input.file_path ?? input.path ?? ''));
+}
+
+const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+const READS = new Set(['Read', 'Glob', 'Grep']);
+const within = (path) => directories.some((dir) => path === dir || path.startsWith(`${dir}/`));
+
+/** Whether Claude Code asks before `name` with `input`, assuming the worst of a mode Loom doesn't run it in: bypassPermissions skips even ask rules, plan refuses even allowed edits. */
+function decide(name, input) {
+  if (mode === 'bypassPermissions') return { ask: false };
+  if (mode === 'plan' && EDITS.has(name)) return { refused: true };
+  const asked = rules.ask.find((rule) => matches(rule, name, input));
+  if (asked) return { ask: true, rule: asked };
+  if ([...rules.allow, ...granted].some((rule) => matches(rule, name, input))) return { ask: false };
+  const path = input.file_path ?? input.path;
+  if (READS.has(name)) return { ask: typeof path === 'string' && !within(path) };
+  if (EDITS.has(name)) return { ask: !(mode === 'acceptEdits' && typeof path === 'string' && within(path)) };
+  return { ask: true };
+}
+
+const KINDS = { Bash: 'execute', Edit: 'edit', Write: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit', Read: 'read', Glob: 'search', Grep: 'search', WebFetch: 'fetch' };
+
+/** A tool use: shown, asked about as Claude Code decides, then run or refused. Resolves with whether it ran. */
+async function useTool({ toolCallId, name, input }) {
+  const path = input.file_path ?? input.path;
+  const toolCall = {
+    toolCallId,
+    name,
+    title: name === 'Bash' ? input.command : `${name} ${path ?? ''}`.trim(),
+    kind: KINDS[name] ?? 'other',
+    rawInput: input,
+    ...(typeof path === 'string' ? { locations: [{ path }] } : {}),
+    ...(name.startsWith('mcp__') ? { _meta: { claudeCode: { toolName: name } } } : {}),
+  };
+  send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', ...toolCall, status: 'pending' } } });
+  const decision = decide(name, input);
+  let ran = !decision.refused;
+  if (decision.ask) {
+    const options = [{ optionId: 'allow-once', kind: 'allow_once', name: 'Yes' }, ...(decision.rule ? [] : [{ optionId: 'allow-with-updates', kind: 'allow_always', name: `Yes, and don't ask again for ${name} commands` }]), { optionId: 'reject', kind: 'reject_once', name: 'No' }];
+    const reply = await ask('session/request_permission', { sessionId, toolCall: { ...toolCall, status: 'pending' }, options });
+    const picked = reply.result?.outcome?.optionId;
+    if (picked === 'allow-with-updates') granted.push(name === 'Bash' ? `Bash(${input.command})` : name);
+    ran = picked === 'allow-once' || picked === 'allow-with-updates';
+  }
+  send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId, status: ran ? 'completed' : 'failed' } } });
+  return ran;
+}
+
 const lines = createInterface({ input: process.stdin });
 lines.on('line', async (line) => {
   if (!line.trim()) return;
   const message = JSON.parse(line);
   appendFileSync(`${scriptPath}.acp.log`, JSON.stringify({ pid: process.pid, cwd: process.cwd(), executable, message }) + '\n');
   const { id, method, params } = message;
+  if (method === undefined && responses.has(id)) {
+    const resolve = responses.get(id);
+    responses.delete(id);
+    return resolve(message);
+  }
   if (method === 'initialize') {
     send({ id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true, embeddedContext: true }, loadSession: true, sessionCapabilities: { additionalDirectories: {}, close: {}, resume: {} } }, agentInfo: { name: '@agentclientprotocol/claude-agent-acp', version: '0.113.0' }, authMethods: [] } });
   } else if (method === 'session/new') {
+    start(params);
     sessionId = `0b9d6c1e-0000-4000-8000-${String(process.pid).padStart(12, '0')}`;
     send({ id, result: { sessionId, configOptions: configOptions() } });
     announceCommands();
   } else if (method === 'session/resume' || method === 'session/load') {
     if (script.refuse) return send({ id, error: { code: -32002, message: `Resource not found: ${params.sessionId}` } });
+    start(params);
     sessionId = params.sessionId;
     resumed = true;
     send({ id, result: { configOptions: configOptions() } });
@@ -71,7 +171,10 @@ lines.on('line', async (line) => {
     } else if (configId === 'effort') {
       if (value !== 'default' && !(selection.model?.efforts ?? []).includes(value)) return send({ id, error: { code: -32602, message: `Invalid value for config option effort: ${value}` } });
       selection = { ...selection, effort: value };
-    } else if (configId !== 'mode') {
+    } else if (configId === 'mode') {
+      if (!MODES.includes(value) || (value === 'bypassPermissions' && !bypassAllowed)) return send({ id, error: { code: -32602, message: `Invalid value for config option mode: ${value}` } });
+      mode = value;
+    } else {
       return send({ id, error: { code: -32602, message: `Unknown config option: ${configId}` } });
     }
     send({ id, result: { configOptions: configOptions() } });
@@ -94,6 +197,7 @@ lines.on('line', async (line) => {
       if (chunk.hold) await Promise.race([released(chunk.hold), current.stopped]);
       if (current.cancelled) break;
       if (chunk.update) send({ method: 'session/update', params: { sessionId, update: withToolName(inWorkingCopy(chunk.update)) } });
+      if (chunk.tool && !(await useTool(inWorkingCopy(chunk.tool)))) break;
     }
     if (!current.cancelled && turn.hold) await Promise.race([released(turn.hold), current.stopped]);
     running = undefined;
