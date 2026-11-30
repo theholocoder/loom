@@ -148,7 +148,7 @@ describe('adding a checkout of a removed Project', () => {
 
     const offer = await screen.findByRole('alertdialog', { name: 'Restore loom?' });
     expect(offer.textContent).toMatch(/14 archived Sessions/);
-    expect(document.activeElement).toBe(within(offer).getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(document.activeElement).toBe(within(offer).getByRole('button', { name: 'Restore' })));
     expect(main.invoked.map((i) => i.command)).not.toContain('projects.link');
 
     fireEvent.click(within(offer).getByRole('button', { name: 'Restore' }));
