@@ -920,6 +920,11 @@ export interface Attachment {
   hash: string;
 }
 
+/** How the prompt refers to an attachment by its name, where it was pasted: the agent gets the attachment right after it. */
+export function attachmentReference(name: string): string {
+  return `[${name}]`;
+}
+
 /** Whether a media type is an image's, which goes to the agent as an image when it takes them. */
 export function isImage(mimeType: string): boolean {
   return mimeType.startsWith('image/');

@@ -4,7 +4,7 @@
 // and commands.
 import { ArrowUp, Box, ClipboardPaste, Copy, FileText, FolderGit2, Image, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { bytesLabel, diffCommentRange, isConversationComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type Attachment, type LoomApi, type MessageComment, type NewAttachment, type SkillSource } from '../shared/api';
+import { attachmentReference, bytesLabel, diffCommentRange, isConversationComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type Attachment, type LoomApi, type MessageComment, type NewAttachment, type SkillSource } from '../shared/api';
 import { useApi } from './api';
 import { splitDetails } from '../shared/errors';
 import { addToContextMenu, copyText } from './ContextMenu';
@@ -139,8 +139,11 @@ export function Composer({
     else setDraft('');
   }, [clearKey]);
   /** The files attached so far, each with a key of its own: the same file may be attached twice. */
-  const [files, setFiles] = useKeptState<Array<{ key: number; file: File }>>(draftKey, 'files', []);
+  const [files, setFiles] = useKeptState<AttachedFile[]>(draftKey, 'files', []);
   const nextKey = useRef(files.reduce((next, { key }) => Math.max(next, key + 1), 0));
+  /** The files attached, as they are since the last attach, before React has rendered them. */
+  const latestFiles = useRef(files);
+  latestFiles.current = files;
   const attachable = canAttach && !disabled;
   const attached = attachable ? files : [];
   const [sending, setSending] = useState(false);
@@ -149,14 +152,34 @@ export function Composer({
   const api = useApi();
   /** Why the files last attached were not all taken: some were too big. */
   const [refused, setRefused] = useState<string>();
-  const attach = (added: Iterable<File>) => {
+  /** Attaches the files; pasted, each gets a name no other attachment has, and a reference to it goes in place of the selection. */
+  const attach = (added: Iterable<File>, { pasted = false } = {}) => {
     const list = [...added];
     if (!list.length) return;
     const refusals = list.map((file) => tooBigToAttach(api, file));
     const tooBig = refusals.filter(Boolean);
     setRefused(tooBig.length ? tooBig.join(' ') : undefined);
     const taken = list.filter((_, index) => !refusals[index]);
-    if (taken.length) setFiles((current) => [...current, ...taken.map((file) => ({ key: nextKey.current++, file }))]);
+    if (!taken.length) return;
+    const names = new Set(latestFiles.current.map(attachedName));
+    const entries = taken.map((file): AttachedFile => {
+      if (!pasted) return { key: nextKey.current++, file };
+      const name = unusedName(nameOf(file), names);
+      names.add(name);
+      return { key: nextKey.current++, file, name };
+    });
+    latestFiles.current = [...latestFiles.current, ...entries];
+    setFiles(latestFiles.current);
+    if (pasted) replaceSelection(entries.map((entry) => attachmentReference(attachedName(entry))).join(' '));
+  };
+  /** Removes an attachment, and its references in the prompt unless another attachment has its name. */
+  const detach = (key: number) => {
+    const gone = files.find((f) => f.key === key);
+    const rest = files.filter((f) => f.key !== key);
+    setFiles(rest);
+    if (!gone || rest.some((f) => attachedName(f) === attachedName(gone))) return;
+    const reference = attachmentReference(attachedName(gone));
+    if (draft.includes(reference)) setDraft(draft.replaceAll(reference, ''), draft.slice(0, caret).replaceAll(reference, '').length);
   };
 
   const menu = useMenu({ draft, caret, commands, loadFiles });
@@ -182,7 +205,7 @@ export function Composer({
     if (sent.for !== undefined) answeredFor.current = sent.for;
     let accepted = false;
     try {
-      const attachments = await Promise.all(sent.files.map(({ file }) => readAttachment(api, file)));
+      const attachments = await Promise.all(sent.files.map((entry) => readAttachment(api, entry.file, attachedName(entry))));
       accepted = await onSend(sent.text, attachments);
     } finally {
       setSending(false);
@@ -247,7 +270,7 @@ export function Composer({
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     if (!attachable || !event.clipboardData.files.length) return;
     event.preventDefault();
-    attach(event.clipboardData.files);
+    attach(event.clipboardData.files, { pasted: true });
   };
   /** Puts `text` in place of the prompt's selection, the caret after it, as typing would. */
   const replaceSelection = (text: string) => {
@@ -266,7 +289,7 @@ export function Composer({
     if (attachable) {
       const images = await clipboardImages().catch(() => []);
       if (images.length) {
-        attach(images);
+        attach(images, { pasted: true });
         return;
       }
     }
@@ -330,15 +353,9 @@ export function Composer({
         )}
         {attached.length > 0 && (
           <ul className="attachments" aria-label="Attachments">
-            {attached.map(({ key, file }) => (
-              <AttachmentChip key={key} name={nameOf(file)} mimeType={file.type} size={file.size}>
-                <button
-                  className="icon-btn sm"
-                  type="button"
-                  aria-label={`Remove ${nameOf(file)}`}
-                  title="Remove"
-                  onClick={() => setFiles((current) => current.filter((f) => f.key !== key))}
-                >
+            {attached.map((entry) => (
+              <AttachmentChip key={entry.key} name={attachedName(entry)} mimeType={entry.file.type} size={entry.file.size}>
+                <button className="icon-btn sm" type="button" aria-label={`Remove ${attachedName(entry)}`} title="Remove" onClick={() => detach(entry.key)}>
                   <X className="sm" />
                 </button>
               </AttachmentChip>
@@ -757,9 +774,32 @@ function nameOf(file: File): string {
   return file.name || 'Pasted file';
 }
 
-/** The file as main takes it: by its path, or read whole when it has none, as one pasted. */
-async function readAttachment(api: LoomApi, file: File): Promise<NewAttachment> {
-  const named = { name: nameOf(file), ...(file.type ? { mimeType: file.type } : {}) };
+/** A file attached in the composer, with a key of its own; pasted, with the name it is sent under, which no other attachment has. */
+interface AttachedFile {
+  key: number;
+  file: File;
+  name?: string;
+}
+
+/** The name an attached file is shown and sent under. */
+function attachedName({ file, name }: AttachedFile): string {
+  return name ?? nameOf(file);
+}
+
+/** `name`, or if taken, `name` numbered before its extension: `image-2.png`, `image-3.png`… */
+function unusedName(name: string, taken: Set<string>): string {
+  if (!taken.has(name)) return name;
+  const dot = name.lastIndexOf('.');
+  const [stem, extension] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  for (let n = 2; ; n++) {
+    const numbered = `${stem}-${n}${extension}`;
+    if (!taken.has(numbered)) return numbered;
+  }
+}
+
+/** The file as main takes it, under `name`: by its path, or read whole when it has none, as one pasted. */
+async function readAttachment(api: LoomApi, file: File, name: string): Promise<NewAttachment> {
+  const named = { name, ...(file.type ? { mimeType: file.type } : {}) };
   const path = api.pathOf?.(file);
   if (path) return { ...named, path };
   return { ...named, data: new Uint8Array(await file.arrayBuffer()) };

@@ -240,7 +240,7 @@ describe("the composer's right-click menu", () => {
     await waitFor(() => expect(prompt().value).toBe('Fix a login bug'));
   });
 
-  it('attaches an image on the clipboard, as Ctrl+V does, typing nothing', async () => {
+  it('attaches an image on the clipboard, as Ctrl+V does, referring to it at the caret', async () => {
     openSession();
     fireEvent.change(prompt(), { target: { value: 'Look' } });
     pastedImage = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
@@ -248,7 +248,7 @@ describe("the composer's right-click menu", () => {
     pick('Paste');
     const attachments = await screen.findByRole('list', { name: 'Attachments' });
     expect(within(attachments).getByRole('listitem').textContent).toContain('Pasted image.png');
-    expect(prompt().value).toBe('Look');
+    expect(prompt().value).toBe('Look[Pasted image.png]');
   });
 
   it("can't cut or copy with nothing selected", () => {

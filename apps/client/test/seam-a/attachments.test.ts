@@ -94,6 +94,33 @@ describe('attachments', () => {
     expect(new Uint8Array(readFileSync(fileURLToPath(prompt![1]!.uri as string)))).toEqual(png);
   });
 
+  it('puts each attachment right after its first reference in the prompt, and the rest at the end', async () => {
+    const { machine, checkout } = machineWith([{ chunks: ['Two errors.'] }], { images: true });
+    const { main, project } = await withProject(machine, checkout);
+    const first = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]);
+    const second = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 2]);
+
+    const { id } = await main.api.invoke('sessions.create', {
+      projectId: project.id,
+      workingCopy: 'checkout',
+      prompt: 'The error: [image.png] then after a reload: [image-2.png]',
+      attachments: [
+        { name: 'notes.txt', data: bytes('notes') },
+        { name: 'image-2.png', mimeType: 'image/png', data: second },
+        { name: 'image.png', mimeType: 'image/png', data: first },
+      ],
+    });
+
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+    expect(prompts(machine)[0]).toEqual([
+      { type: 'text', text: 'The error: [image.png]' },
+      { type: 'image', mimeType: 'image/png', data: Buffer.from(first).toString('base64'), uri: expect.stringMatching(/\/image\.png$/) },
+      { type: 'text', text: ' then after a reload: [image-2.png]' },
+      { type: 'image', mimeType: 'image/png', data: Buffer.from(second).toString('base64'), uri: expect.stringMatching(/\/image-2\.png$/) },
+      { type: 'resource_link', name: 'notes.txt', uri: expect.any(String), mimeType: 'text/plain', size: 5 },
+    ]);
+  });
+
   it('takes a reply that is only an attachment', async () => {
     const { machine, checkout } = machineWith([{ chunks: ['Send the log.'] }, { chunks: ['Found it.'] }]);
     const { main, project } = await withProject(machine, checkout);
