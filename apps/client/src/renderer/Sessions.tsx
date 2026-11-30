@@ -141,6 +141,12 @@ function filesRef(choice: WorkingCopyChoice, { existing, base }: { existing?: Ex
   return {};
 }
 
+function agentAmong(ready: string[], picked: string | undefined): string {
+  if (picked !== undefined && ready.includes(picked)) return picked;
+  if (ready.length === 0 || ready.includes(NEW_SESSIONS_AGENT)) return NEW_SESSIONS_AGENT;
+  return ready[0]!;
+}
+
 /** Starting a Session: which Project, which working copy, and the first prompt. */
 /**
  * `pickIssue` opens the issue picker at once, for starting from an issue;
@@ -200,8 +206,8 @@ export function NewSession({
   const suggested = !chosen ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const environments = useTopic('environments');
   const readyAgents = (environments?.find((e) => e.id === chosen?.checkout.environmentId)?.agents ?? []).filter((a) => a.state === 'ready').map((a) => a.name);
-  const [pickedAgent, setAgent] = useState<string>();
-  const agent = pickedAgent !== undefined && readyAgents.includes(pickedAgent) ? pickedAgent : readyAgents.includes(NEW_SESSIONS_AGENT) || readyAgents.length === 0 ? NEW_SESSIONS_AGENT : readyAgents[0]!;
+  const [pickedAgent, setPickedAgent] = useState<string>();
+  const agent = agentAmong(readyAgents, pickedAgent);
   const projectDefault = agent === NEW_SESSIONS_AGENT ? chosen?.defaultModel : undefined;
   // The model and Effort picked; until then, the Project's default, or else the agent's own.
   const models = useCheckoutModels(chosen?.id, agent);
@@ -347,7 +353,7 @@ export function NewSession({
                   value={agent}
                   options={readyAgents.map((name) => ({ value: name, label: name }))}
                   onChange={(picked) => {
-                    setAgent(picked);
+                    setPickedAgent(picked);
                     setModel(undefined);
                     setEffort(undefined);
                   }}

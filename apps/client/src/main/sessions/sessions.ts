@@ -2360,7 +2360,7 @@ export class Sessions {
   private noticeLinkCall(id: number, { toolCallId, name, title, status, scriptCalls }: Extract<AgentEvent, { type: 'tool-started' | 'tool-updated' }>): void {
     if (scriptCalls && (status === 'completed' || status === 'failed')) this.noticeScriptLinks(id, scriptCalls);
     let calls = this.linkCalls.get(id);
-    const tool = [name, title].reduce<LinkTool | undefined>((found, named) => found ?? (named === undefined ? undefined : linkToolOf(named)), undefined);
+    const tool = linkToolOf(name ?? '') ?? linkToolOf(title ?? '');
     if (tool) {
       if (!calls) this.linkCalls.set(id, (calls = new Map()));
       calls.set(toolCallId, tool);

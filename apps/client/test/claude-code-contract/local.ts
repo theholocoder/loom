@@ -1,9 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
-import type { AgentEnvironment } from '../../src/main/agents/adapter';
 import { AcpAdapter } from '../../src/main/agents/acp-adapter';
 import { claudeCodeAcp } from '../../src/main/agents/claude-code';
-import type { OpenOptions } from '../../src/main/agents/adapter';
+import type { AgentEnvironment, OpenOptions } from '../../src/main/agents/adapter';
 import { CLAUDE_CODE_NAME, DEFAULT_APPROVALS } from '../../src/shared/api';
 import { local as native } from '../opencode-contract/local';
 

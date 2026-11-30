@@ -59,7 +59,7 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
       ...(toolsOff ? { _meta: { claudeCode: { options: { tools: [] } } } } : {}),
     }),
     ownTools: new Set(CLAUDE_CODE_TOOLS),
-    toolName: (call) => text((call as ClaudeCodeToolCall).name) ?? text((call as ClaudeCodeToolCall)._meta?.claudeCode?.toolName),
+    toolName: ({ name, _meta }: ClaudeCodeToolCall) => text(name) ?? text(_meta?.claudeCode?.toolName),
     configOptionIds: { model: 'model', effort: 'effort' },
   };
 }

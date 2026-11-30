@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import type { AgentCommand, AgentStatus, BridgeInfo, EnvironmentStatus, ModelChoice, ShellEnvironmentSource } from '../../shared/api';
+import type { AgentEnvironment } from '../agents/adapter';
 import type { Agent, CheckoutOffer, DetectContext } from '../agents/registry';
 import type { BridgeCall } from './exec';
 import type { Clock, TimerHandle } from '../clock';
@@ -268,12 +269,7 @@ export class Environment {
     if (kept && !fresh) return kept;
     let asked = this.asking.get(key);
     if (!asked) {
-      const probe = agent.probeCheckout((method, timeoutMs, params) => this.request(method, timeoutMs, params), path, {
-        label: this.options.label,
-        openChannel: (params) => this.openChannel(params),
-        bridge: () => this.current.bridge,
-        agentStatus: (name) => this.current.agents?.find((a) => a.name === name),
-      });
+      const probe = agent.probeCheckout((method, timeoutMs, params) => this.request(method, timeoutMs, params), path, this.forAgents);
       this.asking.set(key, probe);
       asked = probe;
       const settled = (keep: boolean) => {
@@ -285,6 +281,15 @@ export class Environment {
       probe.then(({ models }) => settled(models.length > 0), () => settled(false));
     }
     return kept ? asked.catch(() => kept) : asked;
+  }
+
+  get forAgents(): AgentEnvironment {
+    return {
+      label: this.options.label,
+      openChannel: (params) => this.openChannel(params),
+      bridge: () => this.current.bridge,
+      agentStatus: (name) => this.current.agents?.find((a) => a.name === name),
+    };
   }
 
   /** Sends one request to the bridge; rejects unless the Environment is connected. */

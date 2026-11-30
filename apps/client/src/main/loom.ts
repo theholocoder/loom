@@ -279,12 +279,9 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     const known = sessionEnvironments.get(environment);
     if (known) return known;
     const made: SessionEnvironment = {
-      label: environment.status.label,
+      ...environment.forAgents,
       request: environment.request,
       home: () => environment.status.bridge?.home || undefined,
-      openChannel: (params) => environment.openChannel(params),
-      bridge: () => environment.status.bridge,
-      agentStatus: (agent) => environment.status.agents?.find((a) => a.name === agent),
       ready: async () => {
         await environment.ready();
         if (agents.all().some(({ adapter }) => adapter.usage && !usageSync.covers(adapter.name, environment.status.id))) await usageReads.get(environment.status.id);
