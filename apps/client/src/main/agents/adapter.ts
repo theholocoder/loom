@@ -73,6 +73,7 @@ export interface ApprovalAction {
   cwd?: string;
   paths: string[];
   extension: boolean;
+  loomTool?: true;
   always?: true;
 }
 

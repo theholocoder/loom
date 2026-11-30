@@ -118,7 +118,7 @@ describe.skipIf(windows)("Claude Code's models and Effort", () => {
       .claudeAcpMessages()
       .filter((m) => m.message.method === 'session/set_config_option' || m.message.method === 'session/prompt')
       .map(({ message: { method, params } }) => (method === 'session/prompt' ? 'prompt' : `${String(params!.configId)}=${String(params!.value)}`));
-    expect(asked).toEqual(['model=claude-fable-5-2', 'effort=max', 'prompt', 'model=haiku', 'prompt']);
+    expect(asked).toEqual(['mode=acceptEdits', 'model=claude-fable-5-2', 'effort=max', 'prompt', 'model=haiku', 'prompt']);
   });
 });
 
