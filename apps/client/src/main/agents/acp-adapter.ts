@@ -64,7 +64,7 @@ export type SubagentNews = {
 export interface AcpSubagents {
   /** The `_meta` of `initialize`'s client capabilities that opts into the agent's Subagent reports. */
   optIn?: Record<string, unknown>;
-  /** A notification as news of one of session `sessionId`'s Subagents, if it is one. */
+  /** A notification, `session/update` included, as news of one of session `sessionId`'s Subagents, if it is one. */
   news: (method: string, params: unknown, sessionId: string) => SubagentNews | undefined;
   /** Whether a call to the tool `name` starts a Subagent. */
   startsSubagent: (name: string) => boolean;
@@ -80,11 +80,10 @@ export interface AcpSubagents {
   permissionAsker: (call: (AcpToolCall & { _meta?: unknown }) | undefined) => string | undefined;
   /** The Subagent a question asked under the session's own id is from, if its tool call's id names one Loom `known`s. */
   questionAsker: (toolCallId: unknown, known: (id: string) => boolean) => string | undefined;
-  /** How one Subagent is stopped alone, if the agent's capabilities allow it. */
-  stop?: {
-    can: (capabilities: AgentCapabilities | undefined) => boolean;
-    stop: (request: (method: string, params: unknown) => Promise<unknown>, subagentId: string, workingCopy: string) => Promise<void>;
-  };
+  /** Whether one Subagent can be stopped alone, given the agent's capabilities. */
+  canStop?: (capabilities: AgentCapabilities | undefined) => boolean;
+  /** Stops one Subagent alone. */
+  stop?: (request: (method: string, params: unknown) => Promise<unknown>, subagentId: string, workingCopy: string) => Promise<void>;
 }
 
 const PROTOCOL_VERSION = 1;
@@ -301,12 +300,11 @@ export class AcpAdapter implements AgentAdapter {
     };
     const connection = new AcpConnection(channel, {
       onNotification: (method, params) => {
-        if (method !== 'session/update') {
-          if (!subagents || replaying || sessionId === undefined) return;
+        if (subagents && !replaying && sessionId !== undefined) {
           const news = subagents.news(method, params, sessionId);
-          if (news) childUpdated(news, subagents);
-          return;
+          if (news) return childUpdated(news, subagents);
         }
+        if (method !== 'session/update') return;
         const { sessionId: forSession, update } = params as { sessionId: string; update: SessionUpdate };
         // The agent may announce its commands before its answer to `session/new` is read, and does while it replays history.
         if (update?.sessionUpdate === 'available_commands_update') {
@@ -361,7 +359,7 @@ export class AcpAdapter implements AgentAdapter {
     });
     /** Whether the agent takes images inline in a prompt, as `initialize` said. */
     let images = false;
-    let stopSubagent: NonNullable<AcpSubagents['stop']>['stop'] | undefined;
+    let stopSubagent: AcpSubagents['stop'];
     try {
       const initialized = await connection.request<{ agentCapabilities?: AgentCapabilities }>('initialize', {
         protocolVersion: PROTOCOL_VERSION,
@@ -371,8 +369,7 @@ export class AcpAdapter implements AgentAdapter {
         clientInfo: { name: 'loom', version: this.clientVersion },
       });
       images = initialized?.agentCapabilities?.promptCapabilities?.image === true;
-      const stopOne = subagents?.stop;
-      if (stopOne?.can(initialized?.agentCapabilities)) stopSubagent = stopOne.stop;
+      if (subagents?.canStop?.(initialized?.agentCapabilities)) stopSubagent = subagents.stop;
       // Beside the user's own tools, Loom's MCP server, whose one tool the agent calls to link a Merge request.
       const mcpServers = loomTools ? [{ name: LOOM_MCP_SERVER, command: loomTools.command, args: loomTools.args, env: [] }] : [];
       let reported: unknown;

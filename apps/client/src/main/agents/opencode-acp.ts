@@ -107,13 +107,11 @@ export const OPENCODE_SUBAGENTS: AcpSubagents = {
     return prefix !== toolCallId && known(prefix) ? prefix : undefined;
   },
   // Stopping one takes it up as a session of its own, then closes it, which interrupts it.
-  stop: {
-    can: (capabilities) => capabilities?.loadSession === true && !!capabilities.sessionCapabilities?.close,
-    async stop(request, subagentId, workingCopy) {
-      // Its history, replayed, is no news: updates for any session but the Session's own are left out.
-      await request('session/load', { sessionId: subagentId, cwd: workingCopy, mcpServers: [] });
-      await request('session/close', { sessionId: subagentId });
-    },
+  canStop: (capabilities) => capabilities?.loadSession === true && !!capabilities.sessionCapabilities?.close,
+  async stop(request, subagentId, workingCopy) {
+    // Its history, replayed, is no news: updates for any session but the Session's own are left out.
+    await request('session/load', { sessionId: subagentId, cwd: workingCopy, mcpServers: [] });
+    await request('session/close', { sessionId: subagentId });
   },
 };
 
