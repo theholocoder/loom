@@ -65,9 +65,10 @@ export interface AgentLink {
 }
 
 export interface AcpSteering {
-  supported: (initialized: unknown) => boolean;
-  steer: (agent: AgentLink, sessionId: string, prompt: PromptBlock[]) => Promise<'injected' | 'idle'>;
+  steer: (agent: AgentLink, sessionId: string, prompt: PromptBlock[]) => Promise<SteerOutcome>;
 }
+
+export type SteerOutcome = 'injected' | 'idle';
 
 export type PromptBlock = Record<string, unknown>;
 
@@ -384,7 +385,6 @@ export class AcpAdapter implements AgentAdapter {
     });
     let images = false;
     let stopSubagent: AcpSubagents['stop'];
-    let steering: AcpSteering | undefined;
     try {
       const initialized = await connection.request<{ agentCapabilities?: AgentCapabilities }>('initialize', {
         protocolVersion: PROTOCOL_VERSION,
@@ -393,7 +393,6 @@ export class AcpAdapter implements AgentAdapter {
       });
       images = initialized?.agentCapabilities?.promptCapabilities?.image === true;
       if (subagents?.stop && (subagents.canStop?.(initialized?.agentCapabilities) ?? true)) stopSubagent = subagents.stop;
-      if (profile.steering?.supported(initialized)) steering = profile.steering;
       const mcpServers = loomTools ? [{ name: LOOM_MCP_SERVER, command: loomTools.command, args: loomTools.args, env: [] }] : [];
       const extra = profile.sessionParams?.(settings) ?? {};
       let reported: unknown;
@@ -450,6 +449,7 @@ export class AcpAdapter implements AgentAdapter {
         throw new Error(`${name} could not switch to ${what} ${value}: ${(error as Error).message}`);
       }
     };
+    const steering = this.profile.steering;
     const agentLink: AgentLink = { request: (method, params) => connection.request(method, params), notify: (method, params) => connection.notify(method, params) };
     let followUp: AgentPrompt | undefined;
     const run = (message: AgentPrompt) => {
@@ -498,7 +498,7 @@ export class AcpAdapter implements AgentAdapter {
       ...(steering
         ? {
             steer: async (message: AgentPrompt) => {
-              let taken: 'injected' | 'idle';
+              let taken: SteerOutcome;
               try {
                 taken = await steering.steer(agentLink, id, promptBlocks(message, images));
               } catch (error) {

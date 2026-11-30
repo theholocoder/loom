@@ -180,7 +180,7 @@ lines.on('line', async (line) => {
     return resolve(message);
   }
   if (method === 'initialize') {
-    send({ id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true, embeddedContext: true }, loadSession: true, sessionCapabilities: { additionalDirectories: {}, close: {}, resume: {} } }, agentInfo: { name: '@agentclientprotocol/claude-agent-acp', version: '0.113.0' }, authMethods: [], _meta: { steering: { supported: true } } } });
+    send({ id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true, embeddedContext: true }, loadSession: true, sessionCapabilities: { additionalDirectories: {}, close: {}, resume: {} } }, agentInfo: { name: '@agentclientprotocol/claude-agent-acp', version: '0.113.0' }, authMethods: [] } });
   } else if (method === 'session/new') {
     start(params);
     sessionId = `0b9d6c1e-0000-4000-8000-${String(process.pid).padStart(12, '0')}`;

@@ -86,10 +86,11 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
 }
 
 const CLAUDE_CODE_STEERING: AcpSteering = {
-  supported: (initialized) => (initialized as { _meta?: { steering?: { supported?: unknown } } } | undefined)?._meta?.steering?.supported === true,
   async steer({ request }, sessionId, prompt) {
-    const steered = (await request('_session/steering', { sessionId, prompt, _meta: { steering: { idleBehavior: 'promptRequired' } } })) as { outcome?: unknown } | undefined;
-    return steered?.outcome === 'promptRequired' ? 'idle' : 'injected';
+    const { outcome } = ((await request('_session/steering', { sessionId, prompt, _meta: { steering: { idleBehavior: 'promptRequired' } } })) ?? {}) as { outcome?: unknown };
+    if (outcome === 'injected') return 'injected';
+    if (outcome === 'promptRequired') return 'idle';
+    throw new Error(`it answered ${JSON.stringify(outcome)}`);
   },
 };
 

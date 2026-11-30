@@ -300,7 +300,6 @@ describe("a Working Session's queue", () => {
   });
 });
 
-/** An agent that takes messages mid-run; its runs never end. */
 class SteerableAgent implements AgentAdapter {
   readonly name = 'Steerable';
   readonly canSteer = true;
