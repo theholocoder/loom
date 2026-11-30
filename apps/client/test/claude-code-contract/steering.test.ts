@@ -44,7 +44,7 @@ describe.skipIf(!enabled)('real Claude Code: steering', () => {
     expect(events.filter((e) => e.type === 'run-started')).toHaveLength(1);
     expect(said()).toContain('BANANA');
 
-    expect(await agent.steer!({ text: 'Say only: CHERRY.', files: [] })).toBe('not-taken');
+    expect(await agent.steer!({ text: 'Say only: CHERRY.', files: [] })).toBe('handed-back');
     expect(events.filter((e) => e.type === 'run-started')).toHaveLength(1);
   });
 });

@@ -65,7 +65,7 @@ export interface AgentLink {
 }
 
 export interface AcpSteering {
-  steer: (agent: AgentLink, sessionId: string, prompt: PromptBlock[]) => Promise<Steered>;
+  steer: (agent: AgentLink, sessionId: string, prompt: PromptBlock[]) => Promise<Exclude<Steered, 'stopped'>>;
 }
 
 export type PromptBlock = Record<string, unknown>;
@@ -449,10 +449,9 @@ export class AcpAdapter implements AgentAdapter {
     };
     const steering = this.profile.steering;
     const agentLink: AgentLink = { request: (method, params) => connection.request(method, params), notify: (method, params) => connection.notify(method, params) };
-    let stopped = false;
+    let cancels = 0;
     const prompt = (message: AgentPrompt) => {
       endBackground({ settle: false });
-      stopped = false;
       prompting = true;
       running.clear();
       onEvent({ type: 'run-started' });
@@ -482,7 +481,7 @@ export class AcpAdapter implements AgentAdapter {
       prompt,
       answer: (requestId, response) => asked.get(requestId)?.answer(response),
       cancel: () => {
-        stopped = true;
+        cancels += 1;
         for (const request of [...asked.values()]) request.cancel();
         void connection.notify('session/cancel', { sessionId: id }).catch(() => {});
         endBackground();
@@ -490,13 +489,14 @@ export class AcpAdapter implements AgentAdapter {
       ...(steering
         ? {
             steer: async (message: AgentPrompt): Promise<Steered> => {
+              const before = cancels;
               let steered: Steered;
               try {
                 steered = await steering.steer(agentLink, id, promptBlocks(message, images));
               } catch (error) {
                 throw new Error(`${name} could not take the message mid-run: ${(error as Error).message}`);
               }
-              return stopped ? 'not-taken' : steered;
+              return cancels === before ? steered : 'stopped';
             },
           }
         : {}),

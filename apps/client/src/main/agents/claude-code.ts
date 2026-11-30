@@ -89,7 +89,7 @@ const CLAUDE_CODE_STEERING: AcpSteering = {
   async steer({ request }, sessionId, prompt) {
     const { outcome } = ((await request('_session/steering', { sessionId, prompt, _meta: { steering: { idleBehavior: 'promptRequired' } } })) ?? {}) as { outcome?: unknown };
     if (outcome === 'injected') return 'taken';
-    if (outcome === 'promptRequired') return 'not-taken';
+    if (outcome === 'promptRequired') return 'handed-back';
     throw new Error(`it answered ${JSON.stringify(outcome)}`);
   },
 };

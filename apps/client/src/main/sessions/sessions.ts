@@ -652,27 +652,24 @@ export class Sessions {
     const steer = steerable();
     const current = this.queued(id, queuedId);
     this.dequeue(id, current.id);
-    let steered: Steered | Error;
+    let steered: Steered;
     try {
       steered = await steer({ text: current.text, files });
     } catch (error) {
-      steered = error as Error;
+      if (this.deleted.has(id)) return;
+      this.putInQueue(id, current);
+      if (this.get(id).status !== 'archived') throw error;
+      return;
     }
     if (this.deleted.has(id)) return;
-    const archived = this.get(id).status === 'archived';
-    if (steered === 'taken' && !archived) {
+    if (steered === 'taken' && this.get(id).status !== 'archived') {
       this.endStreaming(id);
       return this.addItem(id, { kind: 'user', ...messageOf(current) });
     }
-    if (steered === 'not-taken' && this.betweenRunsOrFinished(id)) {
-      try {
-        return this.reply(id, messageOf(current));
-      } catch (error) {
-        steered = error as Error;
-      }
-    }
     this.putInQueue(id, current);
-    if (steered instanceof Error && !archived) throw steered;
+    if (steered !== 'handed-back' || !this.betweenRunsOrFinished(id)) return;
+    this.reply(id, messageOf(current));
+    this.dequeue(id, current.id);
   }
 
   private betweenRunsOrFinished(id: number): boolean {

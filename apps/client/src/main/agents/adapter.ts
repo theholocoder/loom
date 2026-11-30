@@ -134,7 +134,7 @@ export interface AgentSession {
   close(): Promise<void>;
 }
 
-export type Steered = 'taken' | 'not-taken';
+export type Steered = 'taken' | 'handed-back' | 'stopped';
 
 export interface AgentPrompt {
   text: string;
