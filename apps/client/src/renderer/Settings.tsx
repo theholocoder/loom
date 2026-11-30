@@ -1,6 +1,6 @@
 import { Bell, CalendarClock, CircleCheckBig, CirclePause, CircleX, CodeXml, FileDiff, FolderTree, Keyboard, LoaderCircle, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, NEW_SESSIONS_AGENT, OPENCODE_NAME, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
+import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, NEW_SESSIONS_AGENT, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
 import { assignedBindings, checkShortcut, DEFAULT_KEYBINDINGS, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
 import { ErrorText } from './ErrorText';
@@ -994,14 +994,14 @@ function EnvironmentWarnings({ env }: { env: EnvironmentStatus }) {
 
 /** The agent's name, version and state: on two lines, or `inline` on one. */
 function AgentCell({ agent, inline }: { agent: AgentStatus; inline?: boolean }) {
-  const label = agent.checking ? 'checking' : agent.state;
+  const label = agent.state === 'installing' ? installLabel(agent) : agent.checking ? 'checking' : agent.state;
   const Name = inline ? 'span' : 'div';
   return (
     <>
       <Name className="tech" title={agent.path}>
         {agent.version ? `${agent.name} ${agent.version}` : agent.name}
       </Name>
-      <span className={`row ag-${agent.checking ? 'checking' : agent.state}`}>
+      <span className={`row ag-${agent.checking && agent.state !== 'installing' ? 'checking' : agent.state}`}>
         <AgentIcon agent={agent} />
         <span>{label}</span>
       </span>
@@ -1009,8 +1009,14 @@ function AgentCell({ agent, inline }: { agent: AgentStatus; inline?: boolean }) 
   );
 }
 
+/** How far installing what drives the agent has got. */
+function installLabel({ install }: AgentStatus): string {
+  const label = install?.step === 'copying' ? 'installing its wrapper' : 'downloading its wrapper';
+  return install?.progress === undefined ? label : `${label} ${Math.floor(install.progress * 100)}%`;
+}
+
 function AgentIcon({ agent }: { agent: AgentStatus }) {
-  if (agent.checking) {
+  if (agent.checking || agent.state === 'installing') {
     return (
       <span className="spin">
         <LoaderCircle className="sm" />
@@ -1034,7 +1040,8 @@ function AgentIcon({ agent }: { agent: AgentStatus }) {
 /** What to fix before the agent can run Sessions, if anything. */
 function agentWarning(agent: AgentStatus): string | undefined {
   const openCode = agent.name === OPENCODE_NAME;
-  const install = `Install ${agent.name}${agent.minVersion ? ` ${agent.minVersion} or later` : ''}, then Reload.`;
+  const claudeCode = agent.name === CLAUDE_CODE_NAME;
+  const install = `Install ${agent.name}${agent.minVersion ? ` ${agent.minVersion} or later` : ''}${claudeCode ? ' (npm install -g @anthropic-ai/claude-code)' : ''}, then Reload.`;
   switch (agent.state) {
     case 'missing':
       return `${agent.name} isn't installed in this Environment, or isn't on your shell's PATH. ${install}`;
@@ -1043,9 +1050,10 @@ function agentWarning(agent: AgentStatus): string | undefined {
         ? `${agent.name} ${agent.version} is V1 OpenCode (opencode-ai), which is not supported. ${install}`
         : `${agent.name} ${agent.version} is too old. ${install}`;
     case 'signed-out':
+      if (claudeCode) return `${agent.name} isn't signed in. Run claude auth login in a terminal, then Reload.`;
       return `${agent.name} isn't signed in${openCode ? ' to any model provider' : ''}. Sign in from ${agent.name}; Loom checks again whenever Settings opens.`;
     case 'error':
-      return `Loom couldn't check ${agent.name}: ${agent.error}`;
+      return `Loom couldn't check ${agent.name}: ${agent.error?.replace(/[^.!?]$/, '$&.')} Reload to try again.`;
     default:
       return undefined;
   }

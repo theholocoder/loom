@@ -18,6 +18,7 @@ import type { Feedback, LoomApi, TopicArgs, TopicName, Topics } from '../../src/
 import { bridgeBinaryPath } from '../../src/main/environments/bridge-path';
 import { PING_INTERVAL_MS } from '../../src/main/environments/environment';
 import clientPackage from '../../package.json';
+import { standInWrapper, type StandInWrapper } from './wrapper';
 
 export const appVersion = clientPackage.version;
 
@@ -63,6 +64,7 @@ export class ManualClock implements Clock {
 }
 
 export * from './machine';
+export * from './wrapper';
 import { Machine, removeTemplates, type EditorInvocation } from './machine';
 
 afterAll(removeTemplates);
@@ -143,8 +145,10 @@ export async function startMain(
     /** An agent standing in for OpenCode over ACP, for what no ACP agent does yet. */
     adapter?: AgentAdapter;
     adapters?: AgentAdapter[];
-    /** Agents registered after OpenCode. */
+    /** Agents registered after OpenCode and Claude Code. */
     otherAgents?: Agent[];
+    /** The Claude Code wrapper's releases; a stand-in of its own without it. */
+    claudeWrapper?: StandInWrapper;
     /** The clock time main starts at. */
     now?: number;
     /** The system's regional format, as Electron reports it. */
@@ -176,6 +180,7 @@ export async function startMain(
     maxUntrackedCounted: options.maxUntrackedCounted,
     openCodeStandIns: options.adapters ?? (options.adapter && [options.adapter]),
     otherAgents: options.otherAgents,
+    claudeWrapper: options.claudeWrapper ?? standInWrapper(),
     systemLocale: options.systemLocale,
     updater: options.updater,
     sqliteDriver: options.sqliteDriver,

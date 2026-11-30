@@ -156,7 +156,7 @@ func writeFile(params fileWriteParams) (*struct{}, *Error) {
 		discard(file)
 		return nil, &Error{Code: "write_failed", Message: err.Error()}
 	}
-	if err := putInPlace(file, params.Path); err != nil {
+	if err := putInPlace(file, params.Path, modeOf(false)); err != nil {
 		return nil, &Error{Code: "write_failed", Message: err.Error()}
 	}
 	return &struct{}{}, nil
@@ -196,4 +196,32 @@ func statFiles(params statParams) (*statResult, *Error) {
 		}
 	}
 	return &statResult{Files: files}, nil
+}
+
+type listParams struct {
+	Path string `json:"path"`
+}
+
+type listResult struct {
+	Names []string `json:"names"`
+}
+
+// listFolder names what a folder holds, in order; none for a folder that
+// isn't there.
+func listFolder(params listParams) (*listResult, *Error) {
+	if params.Path == "" {
+		return nil, &Error{Code: "bad_params", Message: "files.list needs a path"}
+	}
+	entries, err := os.ReadDir(params.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return &listResult{Names: []string{}}, nil
+	}
+	if err != nil {
+		return nil, &Error{Code: "list_failed", Message: err.Error()}
+	}
+	names := make([]string, len(entries))
+	for i, entry := range entries {
+		names[i] = entry.Name()
+	}
+	return &listResult{Names: names}, nil
 }

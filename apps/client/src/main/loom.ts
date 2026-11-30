@@ -8,6 +8,8 @@ import { slashed } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
 import { AcpAdapter } from './agents/acp-adapter';
 import { OPENCODE_ACP, openCodeAgent } from './agents/opencode';
+import { CLAUDE_AGENT_ACP, GITHUB_RELEASES, WrapperInstaller, type ReleaseSource, type WrapperRelease } from './agents/claude-agent-acp';
+import { CLAUDE_CODE_NOT_DRIVEN, claudeCodeAgent } from './agents/claude-code';
 import { Agents, type Agent } from './agents/registry';
 import type { Clock } from './clock';
 import { distroOf, NATIVE_ENVIRONMENT_ID, wslEnvironmentId } from '../shared/environment-ids';
@@ -50,7 +52,9 @@ export interface LoomOptions {
   /** Opens a URL in the user's browser. */
   openExternal: (url: string) => Promise<void>;
   openCodeStandIns?: AgentAdapter[];
-  /** Agents registered after OpenCode. */
+  /** The Claude Code wrapper Loom installs, and where it comes from: the pinned release, from GitHub, without it. */
+  claudeWrapper?: { release: WrapperRelease; source: ReleaseSource };
+  /** Agents registered after OpenCode and Claude Code. */
   otherAgents?: Agent[];
   /** Shows a desktop notification; `onClick` asks the window to open its Session. None are shown without it. */
   notify?: (notification: DesktopNotification) => void;
@@ -151,6 +155,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
 
   const agents = new Agents([
     ...(options.openCodeStandIns?.length ? options.openCodeStandIns : [new AcpAdapter(OPENCODE_ACP, options.appVersion, options.clock)]).map(openCodeAgent),
+    claudeCodeAgent(CLAUDE_CODE_NOT_DRIVEN, new WrapperInstaller({ ...(options.claudeWrapper ?? { release: CLAUDE_AGENT_ACP, source: GITHUB_RELEASES }), userDataDir: options.userDataDir })),
     ...(options.otherAgents ?? []),
   ]);
   const environments = new Topic<EnvironmentStatus[]>([]);

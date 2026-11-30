@@ -65,6 +65,14 @@ export interface OpencodeScript {
   };
 }
 
+/** What the scripted `claude` stand-in reports (see stand-ins/claude.mjs). */
+export interface ClaudeScript {
+  /** The version `claude --version` prints, such as `2.1.332`. */
+  version: string;
+  /** Whether `claude auth status --json` says it is signed in. */
+  signedIn: boolean;
+}
+
 /** A session's usage as the `opencode` stand-in keeps it, in OpenCode's `GET /api/session` shape. */
 interface StandInSession {
   id: string;
@@ -281,6 +289,7 @@ export type ForgeCli = 'gh' | 'glab';
 
 const opencodeStandIn = fileURLToPath(new URL('./stand-ins/opencode.mjs', import.meta.url));
 const forgeCliStandIn = fileURLToPath(new URL('./stand-ins/forge-cli.mjs', import.meta.url));
+const claudeStandIn = fileURLToPath(new URL('./stand-ins/claude.mjs', import.meta.url));
 const editorStandIn = fileURLToPath(new URL('./stand-ins/editor.mjs', import.meta.url));
 
 /** One run of a stub editor (see stand-ins/editor.mjs). */
@@ -383,6 +392,16 @@ exec "$@"
   /** Installs the scripted `opencode` stand-in into `binDir`. */
   installOpencode(script: OpencodeScript, binDir = this.binDir()): void {
     this.installStandIn('opencode', opencodeStandIn, script, binDir);
+  }
+
+  /** Installs the scripted `claude` stand-in into `binDir`. */
+  installClaude(script: ClaudeScript, binDir = this.binDir()): void {
+    this.installStandIn('claude', claudeStandIn, script, binDir);
+  }
+
+  /** Every `claude` invocation's arguments, in order. */
+  claudeInvocations(): string[][] {
+    return this.invocations('claude');
   }
 
   /**

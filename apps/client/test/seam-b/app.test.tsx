@@ -178,11 +178,30 @@ describe('Settings: the agent in each Environment', () => {
     const agents = within(within(row).getByRole('list', { name: 'Agents' })).getAllByRole('listitem');
     expect(agents.map((a) => a.textContent)).toEqual([
       expect.stringMatching(/^OpenCode 2\.1\.4ready$/),
-      expect.stringMatching(/^Claude Code 2\.2\.9unsupported.*Claude Code 2\.2\.9 is too old\. Install Claude Code 2\.3\.0 or later, then Reload\.$/),
+      expect.stringMatching(/^Claude Code 2\.2\.9unsupported.*Claude Code 2\.2\.9 is too old\. Install Claude Code 2\.3\.0 or later \(npm install -g @anthropic-ai\/claude-code\), then Reload\.$/),
       expect.stringMatching(/^Pi 1\.0\.0signed-out.*Pi isn't signed in\. Sign in from Pi; Loom checks again whenever Settings opens\.$/),
     ]);
     expect(within(agents[1]!).getByText('Claude Code 2.2.9').getAttribute('title')).toBe('/usr/bin/claude');
     expect(within(row).getAllByRole('alert')).toHaveLength(2);
+  });
+
+  it.each([
+    [{ state: 'missing' }, /^Claude Codemissing.*Install Claude Code 2\.1\.332 or later \(npm install -g @anthropic-ai\/claude-code\), then Reload\.$/],
+    [{ state: 'unsupported', version: '2.1.300' }, /Claude Code 2\.1\.300 is too old\. Install Claude Code 2\.1\.332 or later \(npm install -g @anthropic-ai\/claude-code\), then Reload\.$/],
+    [{ state: 'signed-out', version: '2.1.332' }, /Claude Code isn't signed in\. Run claude auth login in a terminal, then Reload\.$/],
+    [{ state: 'installing', version: '2.1.332', checking: true, install: { step: 'downloading', progress: 0.42 } }, /^Claude Code 2\.1\.332downloading its wrapper 42%$/],
+    [{ state: 'installing', version: '2.1.332', checking: true, install: { step: 'copying', progress: 0.8 } }, /^Claude Code 2\.1\.332installing its wrapper 80%$/],
+    [{ state: 'installing', version: '2.1.332', checking: true, install: { step: 'downloading' } }, /^Claude Code 2\.1\.332downloading its wrapper$/],
+    [{ state: 'error', version: '2.1.332', error: 'could not install the Claude Code wrapper 0.113.0: SHA-256 mismatch' }, /could not install the Claude Code wrapper 0\.113\.0: SHA-256 mismatch\. Reload to try again\.$/],
+    [{ state: 'ready', version: '2.1.332' }, /^Claude Code 2\.1\.332ready$/],
+  ] as const)('shows Claude Code %o with its own hint', (status, text) => {
+    const { row } = openSettings({
+      ...withAgent({ state: 'ready', version: '2.1.4' }),
+      agents: [{ name: 'Claude Code', checking: false, minVersion: '2.1.332', ...status }],
+    });
+
+    const [agent] = within(within(row).getByRole('list', { name: 'Agents' })).getAllByRole('listitem');
+    expect(agent!.textContent).toMatch(text);
   });
 
   it('shows that a check is running', () => {
