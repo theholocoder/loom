@@ -247,8 +247,8 @@ describe("the composer's right-click menu", () => {
     fireEvent.contextMenu(prompt());
     pick('Paste');
     const attachments = await screen.findByRole('list', { name: 'Attachments' });
-    expect(within(attachments).getByRole('listitem').textContent).toContain('Pasted image.png');
-    expect(prompt().value).toBe('Look[Pasted image.png]');
+    expect(within(attachments).getByRole('listitem').textContent).toContain('image.png');
+    expect(prompt().value).toBe('Look[image.png]');
   });
 
   it("can't cut or copy with nothing selected", () => {

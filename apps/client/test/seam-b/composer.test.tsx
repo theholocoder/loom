@@ -143,6 +143,35 @@ describe('attachments in the composer', () => {
     expect(sent.attachments.map(({ name }) => name)).toEqual(['image.png', 'image-2.png']);
   });
 
+  it('refers to several files pasted at once, separated by spaces', () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const { prompt } = openSession(main);
+
+    type(prompt, 'See ');
+    fireEvent.paste(prompt, {
+      clipboardData: { files: [new File(['a'], 'before.png', { type: 'image/png' }), new File(['b'], 'after.png', { type: 'image/png' })] },
+    });
+
+    expect(prompt.value).toBe('See [before.png] [after.png]');
+  });
+
+  it('names a file pasted while a send is going against the ones sent, so that they still differ if it fails', async () => {
+    let fail!: (error: Error) => void;
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.send': () => new Promise<void>((_, reject) => (fail = reject)) });
+    const { composer, prompt } = openSession(main);
+    const screenshot = () => new File([new Uint8Array([1])], 'image.png', { type: 'image/png' });
+
+    fireEvent.paste(prompt, { clipboardData: { files: [screenshot()] } });
+    fireEvent.click(composer.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(main.invoked.some((i) => i.command === 'sessions.send')).toBe(true));
+    fireEvent.paste(prompt, { clipboardData: { files: [screenshot()] } });
+    fail(new Error('offline'));
+
+    await waitFor(() => expect(prompt.value).toBe('[image.png]\n[image-2.png]'));
+    const chips = within(composer.getByRole('list', { name: 'Attachments' }));
+    expect(chips.getAllByRole('listitem').map((li) => li.textContent)).toEqual([expect.stringContaining('image.png'), expect.stringContaining('image-2.png')]);
+  });
+
   it("removes a pasted image's reference from the prompt with its chip", () => {
     const main = new FakeMain({ projects: [project], sessions: [finished] });
     const { composer, prompt } = openSession(main);
@@ -152,7 +181,7 @@ describe('attachments in the composer', () => {
     type(prompt, `${prompt.value} and fix it`);
     fireEvent.click(composer.getByRole('button', { name: 'Remove image.png' }));
 
-    expect(prompt.value).toBe('Look:  and fix it');
+    expect(prompt.value).toBe('Look: and fix it');
     expect(composer.queryByRole('list', { name: 'Attachments' })).toBeNull();
   });
 

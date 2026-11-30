@@ -143,6 +143,7 @@ export function Composer({
   const nextKey = useRef(files.reduce((next, { key }) => Math.max(next, key + 1), 0));
   const latestFiles = useRef(files);
   latestFiles.current = files;
+  const sendingFiles = useRef<AttachedFile[]>([]);
   const attachable = canAttach && !disabled;
   const attached = attachable ? files : [];
   const [sending, setSending] = useState(false);
@@ -160,7 +161,7 @@ export function Composer({
     setRefused(tooBig.length ? tooBig.join(' ') : undefined);
     const taken = list.filter((_, index) => !refusals[index]);
     if (!taken.length) return;
-    const names = new Set(latestFiles.current.map(({ name }) => name));
+    const names = new Set([...latestFiles.current, ...sendingFiles.current].map(({ name }) => name));
     const entries = taken.map((file): AttachedFile => {
       if (!pasted) return { key: nextKey.current++, file, name: nameOf(file) };
       const name = unusedName(attachmentFileName(nameOf(file)) || nameOf(file), names);
@@ -179,8 +180,9 @@ export function Composer({
     if (!gone || latestFiles.current.some((f) => f.name === gone.name)) return;
     const reference = attachmentReference(gone.name);
     if (!draft.includes(reference)) return;
-    const at = draft.slice(0, caret).replaceAll(reference, '').length;
-    setDraft(draft.replaceAll(reference, ''), at);
+    const without = (text: string) => text.replaceAll(` ${reference} `, ' ').replaceAll(reference, '');
+    const at = without(draft.slice(0, caret)).length;
+    setDraft(without(draft), at);
     requestAnimationFrame(() => prompt.current?.setSelectionRange(at, at));
   };
 
@@ -204,6 +206,7 @@ export function Composer({
     setSending(true);
     setDraft('');
     setFiles([]);
+    sendingFiles.current = sent.files;
     if (sent.for !== undefined) answeredFor.current = sent.for;
     let accepted = false;
     try {
@@ -211,6 +214,7 @@ export function Composer({
       accepted = await onSend(sent.text, attachments);
     } finally {
       setSending(false);
+      sendingFiles.current = [];
       if (!accepted) {
         if (answeredFor.current === sent.for) answeredFor.current = undefined;
         // Not once what it answered is no longer asked; otherwise before what was typed since.
@@ -638,7 +642,7 @@ function AttachmentChip({ name, mimeType, size, children }: Pick<Attachment, 'na
   );
 }
 
-/** The images on the clipboard, as files named as pasted: one per clipboard item, in its first image type. */
+/** The images on the clipboard, named as Chromium names a pasted image (`image.png`): one per clipboard item, in its first image type. */
 async function clipboardImages(): Promise<File[]> {
   if (typeof navigator.clipboard.read !== 'function') return [];
   const items = await navigator.clipboard.read();
@@ -646,7 +650,7 @@ async function clipboardImages(): Promise<File[]> {
     const type = item.types.find(isImage);
     return type ? [{ item, type }] : [];
   });
-  return Promise.all(images.map(async ({ item, type }) => new File([await item.getType(type)], `Pasted image.${type.slice('image/'.length).split('+')[0]}`, { type })));
+  return Promise.all(images.map(async ({ item, type }) => new File([await item.getType(type)], `image.${type.slice('image/'.length).split('+')[0]}`, { type })));
 }
 
 /** What a comment is on, as its chip names it: the range of the diff, or the passage quoted. */
