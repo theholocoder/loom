@@ -3,7 +3,7 @@
 // in (a private `opencode serve --stdio` lists a connected integration). It
 // never runs `opencode auth list` or `opencode models`, which start the
 // user's shared background service.
-import { DEFAULT_EFFORT, OPENCODE_MIN_VERSION, OPENCODE_NAME, type AgentStatus } from '../../shared/api';
+import { DEFAULT_EFFORT, OPENCODE_NAME, type AgentStatus } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import type { AgentAdapter } from './adapter';
 import type { AcpProfile } from './acp-adapter';
@@ -41,6 +41,10 @@ export function openCodeAgent(adapter: AgentAdapter): Agent {
   return { name: adapter.name, adapter, detect: detectOpenCode, probeCheckout: probeOpenCodeCheckout };
 }
 
+/** The oldest OpenCode Loom drives. V1 OpenCode (`opencode-ai` 1.x) is refused. */
+export const OPENCODE_MIN_VERSION = '2.1.4';
+const OPENCODE = { name: OPENCODE_NAME, minVersion: OPENCODE_MIN_VERSION };
+
 const VERSION_TIMEOUT_MS = 10_000;
 // The bridge gives the probe 15 s; this leaves it room to answer.
 const PROBE_REQUEST_TIMEOUT_MS = 20_000;
@@ -54,10 +58,10 @@ export async function detectOpenCode(call: BridgeCall): Promise<Omit<AgentStatus
   try {
     result = await exec(call, 'opencode', ['--version'], VERSION_TIMEOUT_MS);
   } catch (error) {
-    if (isNotFound(error)) return { name: OPENCODE_NAME, state: 'missing' };
-    return { name: OPENCODE_NAME, state: 'error', error: `opencode --version failed: ${(error as Error).message}` };
+    if (isNotFound(error)) return { ...OPENCODE, state: 'missing' };
+    return { ...OPENCODE, state: 'error', error: `opencode --version failed: ${(error as Error).message}` };
   }
-  const found = { name: OPENCODE_NAME, path: result.path };
+  const found = { ...OPENCODE, path: result.path };
   if (result.exitCode !== 0) {
     return { ...found, state: 'error', error: `opencode --version exited with code ${result.exitCode}: ${(result.stderr || result.stdout).trim()}` };
   }

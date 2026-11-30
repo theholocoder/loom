@@ -509,7 +509,7 @@ export function SessionView({
   useEffect(() => setViewing(undefined), [session.id]);
   const viewed = viewing === undefined ? undefined : subagents.find((s) => s.id === viewing);
   const project = useTopic('projects')?.find((p) => p.id === session.projectId);
-  const { commands, refresh: refreshCommands } = useAgentCommands(project?.id, session.agentCommands);
+  const { commands, refresh: refreshCommands } = useAgentCommands(project?.id, session.agentCommands, session.agent);
   const removedProject = useRemovedProject(session.projectId);
   // An archived Session takes a message, which reopens it, while its Project is there.
   const readOnly = session.status === 'archived' && !project;

@@ -6,7 +6,7 @@ import { processEnded, startMain, tempDir, tempMachine, waitFor, type AcpTurn, t
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 import { CONTINUE_PROMPT, IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 const models = [

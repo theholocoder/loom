@@ -3,7 +3,7 @@ import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } 
 import type { AgentAdapter, AgentEvent, AgentSession, OpenOptions } from '../../src/main/agents/adapter';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 /** A machine with a ready OpenCode playing `turns`, and a git checkout. */

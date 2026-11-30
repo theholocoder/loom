@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { startMain, tempMachine, waitFor, type MainHarness } from './harness';
 import type { EnvironmentStatus, LoomApi, Session, TerminalInfo } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 /** Main with a Waiting checkout Session on a fresh git checkout. */

@@ -6,7 +6,7 @@ import { startMain, tempDir, tempMachine, waitFor, type Machine, type OpencodeSc
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const models = [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free' }];
 const MINUTE = 60_000;
