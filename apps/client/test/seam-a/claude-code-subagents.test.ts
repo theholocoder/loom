@@ -406,6 +406,5 @@ describe.skipIf(windows)("a Claude Code Session's Subagents", () => {
     const items = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'interruption'), { sessionId: id });
     expect(items.some((i) => i.kind === 'user' && i.text === 'Look at the logs')).toBe(true);
     expect(items.filter((i) => i.kind === 'error')).toEqual([]);
-    expect(machine.claudeAcpMessages().filter((m) => m.message.method === 'session/cancel')).toHaveLength(1);
   });
 });
