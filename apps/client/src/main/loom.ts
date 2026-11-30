@@ -49,8 +49,7 @@ export interface LoomOptions {
   chooseFolder?: (defaultPath?: string) => Promise<string | null>;
   /** Opens a URL in the user's browser. */
   openExternal: (url: string) => Promise<void>;
-  /** Agents standing in for OpenCode, each detected and probed as OpenCode is; OpenCode over ACP alone unless a test gives some. */
-  adapters?: AgentAdapter[];
+  openCodeStandIns?: AgentAdapter[];
   /** Shows a desktop notification; `onClick` asks the window to open its Session. None are shown without it. */
   notify?: (notification: DesktopNotification) => void;
   /** Whether Loom's window has the focus; taken as not without it. */
@@ -148,7 +147,7 @@ function damaged(userDataDir: string, error: DatabaseDamagedError): DatabaseStat
 async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic<DatabaseStatus>, updates: Updates): Promise<Loom> {
   const spawnBridge: SpawnBridge = options.spawnBridge ?? ((command, args, env) => spawn(command, args, { stdio: 'pipe', env: { ...process.env, ...env } }));
 
-  const agents = new Agents((options.adapters?.length ? options.adapters : [new AcpAdapter(OPENCODE_ACP, options.appVersion, options.clock)]).map(openCodeAgent));
+  const agents = new Agents((options.openCodeStandIns?.length ? options.openCodeStandIns : [new AcpAdapter(OPENCODE_ACP, options.appVersion, options.clock)]).map(openCodeAgent));
   const environments = new Topic<EnvironmentStatus[]>([]);
   let babysit: Babysit | undefined;
   const environmentsById = new Map<string, Environment>();

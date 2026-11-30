@@ -834,7 +834,8 @@ export class Sessions {
     const agent = this.live.get(id);
     /** The agent's steer, throwing unless it can take the message now. */
     const steerable = () => {
-      if (!this.adapterOf(this.get(id)).canSteer || !agent?.steer) throw new Error(`${this.get(id).agent} can't take a message mid-run: use Send now.`);
+      const session = this.get(id);
+      if (!this.adapterOf(session).canSteer || !agent?.steer) throw new Error(`${session.agent} can't take a message mid-run: use Send now.`);
       if (this.get(id).status !== 'working' || this.interrupting.has(id) || this.live.get(id) !== agent) throw new Error('The agent is not working on this Session: use Send now.');
       return agent.steer.bind(agent);
     };
