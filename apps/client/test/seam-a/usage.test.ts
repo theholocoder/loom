@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
+import { comparable } from '../../src/main/usage/outside-places';
 import { git, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 
@@ -580,6 +581,8 @@ describe("usage from OpenCode's own records", () => {
     machine.useOpencodeOutsideLoom('ses_cask_b', { inputTokens: 20, outputTokens: 0 }, SONNET, { ...when, directory: `${worktrees}/cask/t3-b` });
   }
 
+  const folderKey = (path: string) => `folder:native:${comparable(path)}`;
+
   const placesOf = (dashboard: { perPlace: Array<{ key: string; label: string; folder?: string; tokens: number }> }) => dashboard.perPlace.map(({ key, label, folder, tokens }) => [key, label, folder, tokens]);
 
   it("puts use outside Loom in a worktree under its repository's Project, else together under its repository", async () => {
@@ -600,10 +603,10 @@ describe("usage from OpenCode's own records", () => {
 
     expect(placesOf(await settled(main))).toEqual([
       [`project:${project.id}`, 'loom', undefined, 100],
-      [`folder:native:${cask}`, 'cask', cask, 50],
-      [`folder:native:${bare}`, 'notes', bare, 4],
-      [`folder:native:${hidden}`, 'hub', hidden, 2],
-      [`folder:native:${dirname(dotGit)}`, 'plain', dirname(dotGit), 1],
+      [folderKey(cask), 'cask', cask, 50],
+      [folderKey(bare), 'notes', bare, 4],
+      [folderKey(hidden), 'hub', hidden, 2],
+      [folderKey(dirname(dotGit)), 'plain', dirname(dotGit), 1],
     ]);
   });
 
@@ -620,8 +623,8 @@ describe("usage from OpenCode's own records", () => {
 
     expect(placesOf(await settled(main))).toEqual([
       [`project:${project.id}`, 'loom', undefined, 109],
-      [`folder:native:${cask}`, 'cask', cask, 61],
-      [`folder:native:${worktrees}/axio`, 'axio', `${worktrees}/axio`, 7],
+      [folderKey(cask), 'cask', cask, 61],
+      [folderKey(`${worktrees}/axio`), 'axio', `${worktrees}/axio`, 7],
       ['folder:native:/w/specs', 'specs', '/w/specs', 5],
       ['folder:native:/w/worktrees/loom/draft', 'draft', '/w/worktrees/loom/draft', 3],
     ]);
@@ -640,8 +643,8 @@ describe("usage from OpenCode's own records", () => {
     const userDataDir = tempDir('loom-usage-');
     const first = await startNow(machine, checkout, { userDataDir });
     expect(placesOf(await settled(first.main))).toEqual([
-      [`folder:native:${clone}`, 'loom-copy', clone, 40],
-      [`folder:native:${stranger}`, 'stranger', stranger, 3],
+      [folderKey(clone), 'loom-copy', clone, 40],
+      [folderKey(stranger), 'stranger', stranger, 3],
     ]);
     await first.main.close();
     git(clone, 'remote', 'add', 'origin', 'https://github.com/me/loom.git');
@@ -651,7 +654,7 @@ describe("usage from OpenCode's own records", () => {
 
     expect(placesOf(await settled(later))).toEqual([
       [`project:${first.project.id}`, 'loom', undefined, 40],
-      [`folder:native:${stranger}`, 'stranger', stranger, 3],
+      [folderKey(stranger), 'stranger', stranger, 3],
     ]);
   });
 
@@ -682,8 +685,8 @@ describe("usage from OpenCode's own records", () => {
     await main.api.invoke('projects.link', { path: twin });
 
     expect(placesOf(await settled(main))).toEqual([
-      [`folder:native:${third}`, 'loom-copy', third, 40],
-      [`folder:native:${worktrees}/loom`, 'loom', `${worktrees}/loom`, 9],
+      [folderKey(third), 'loom-copy', third, 40],
+      [folderKey(`${worktrees}/loom`), 'loom', `${worktrees}/loom`, 9],
     ]);
   });
 
@@ -696,7 +699,7 @@ describe("usage from OpenCode's own records", () => {
 
     expect(placesOf(await main.api.invoke('usage.dashboard', { days: 7 }))).toEqual([
       [`project:${project.id}`, 'loom', undefined, 100],
-      [`folder:native:${cask}`, 'cask', cask, 50],
+      [folderKey(cask), 'cask', cask, 50],
     ]);
   });
 
@@ -719,7 +722,7 @@ describe("usage from OpenCode's own records", () => {
 
     expect(placesOf(await settled(later))).toEqual([
       [`project:${first.project.id}`, 'loom', undefined, 100],
-      [`folder:native:${cask}`, 'cask', cask, 50],
+      [folderKey(cask), 'cask', cask, 50],
     ]);
   });
 
