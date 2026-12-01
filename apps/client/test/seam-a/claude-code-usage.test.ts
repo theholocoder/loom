@@ -164,8 +164,7 @@ describe('usage kept from before cost could be unknown', () => {
   it('keeps every cost it had, and counts unknown ones apart', async () => {
     const { machine, checkout } = claudeMachine();
     const userDataDir = tempDir('loom-claude-usage-');
-    // A database as the release before Claude Code's usage (migration 25) left it.
-    await (await openDatabase(userDataDir, { migrations: migrations.slice(0, 24) })).destroy();
+    await (await openDatabase(userDataDir, { migrations: migrations.slice(0, CLAUDE_CODE_MIGRATION - 1) })).destroy();
     const db = new Database(join(userDataDir, 'loom.db'));
     const today = new Date();
     const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -182,3 +181,5 @@ describe('usage kept from before cost could be unknown', () => {
     expect(dashboard.unknownCostTokens).toBe(330);
   });
 });
+
+const CLAUDE_CODE_MIGRATION = 23;

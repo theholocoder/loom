@@ -384,13 +384,8 @@ export const migrations: Migration[] = [
     await sql`INSERT OR IGNORE INTO settings (key, value)
       SELECT 'defaultAgent', ${JSON.stringify('OpenCode')}
       WHERE EXISTS (SELECT 1 FROM projects) OR EXISTS (SELECT 1 FROM settings)`.execute(db);
-  },
-  async (db) => {
     await sql`UPDATE settings SET value = json_set(value, '$.agent', ${'OpenCode'})
       WHERE key = 'highlights' AND json_valid(value) AND json_type(value) = 'object' AND json_type(value, '$.agent') IS NULL`.execute(db);
-  },
-  async (db) => {
-    // A cost the agent doesn't record (Claude Code's) is unknown, not $0.
     for (const table of ['usage_buckets', 'highlight_usage', 'usage_baseline', 'outside_usage']) {
       const { rows } = await sql<{ type: string; name: string; sql: string | null }>`SELECT type, name, sql FROM sqlite_master WHERE tbl_name = ${table}`.execute(db);
       const create = rows.find((r) => r.type === 'table')!.sql!;

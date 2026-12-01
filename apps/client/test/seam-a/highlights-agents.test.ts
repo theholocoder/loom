@@ -148,4 +148,4 @@ describe('an install from before Session highlights picked its agent', () => {
   });
 });
 
-const HIGHLIGHTS_AGENT_MIGRATION = 24;
+const HIGHLIGHTS_AGENT_MIGRATION = 23;
