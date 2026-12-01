@@ -486,6 +486,8 @@ export function notificationKindOf(reason: WaitingReason): NotificationKind | un
 export interface SessionUsage {
   tokens: number;
   reportedCost: number;
+  /** Some of its usage has no known cost, which reportedCost leaves out. */
+  costUnknown?: true;
   workingMs: number;
   workingSince?: number;
 }
@@ -848,7 +850,10 @@ export interface UsageDashboard {
   days: UsageRange;
   perDay: Array<{ day: string; tokens: number; byPlace: Record<string, number> }>;
   tokens: number;
+  /** What the agents reported their usage cost, in USD. */
   reportedCost: number;
+  /** The tokens whose cost no agent reported (Claude Code's): not in reportedCost. */
+  unpricedTokens: number;
   sessionsStarted: number;
   outsideConversationsStarted: number;
   mergeRequestsMerged: number;

@@ -140,6 +140,11 @@ func (e Env) lookPath(name, pathList string) (string, error) {
 	return firstExecutable(candidates, exts)
 }
 
+// Get is the value of the variable key, "" when unset.
+func (e Env) Get(key string) string {
+	return e.get(key)
+}
+
 // get is the value of the variable key, compared as Windows does on Windows.
 func (e Env) get(key string) string {
 	for _, entry := range e.vars {

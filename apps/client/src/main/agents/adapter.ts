@@ -113,7 +113,8 @@ export interface UsageStep {
   endsRun: boolean;
   model?: string;
   tokens: TokenCounts;
-  cost: number;
+  /** In USD; absent when the agent doesn't record it. */
+  cost?: number;
 }
 
 export interface AgentAdapter {

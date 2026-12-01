@@ -19,8 +19,8 @@ export interface TurnUsage {
   /** Clock time the turn ended: its day is the one it is filed under. */
   endedAt: number;
   tokens: TokenCounts;
-  /** What the turn cost, in USD, as reported. */
-  cost: number;
+  /** What the turn cost, in USD, as reported; null when it isn't known. */
+  cost: number | null;
 }
 
 /**
@@ -48,7 +48,7 @@ export async function recordTurn(trx: Transaction<Schema>, turn: TurnUsage, tabl
     })
     .onConflict((oc) =>
       oc.columns(['session_id', 'day', 'model']).doUpdateSet((eb) => {
-        const column = (name: 'input_tokens' | 'output_tokens' | 'cache_read_tokens' | 'cache_write_tokens' | 'reasoning_tokens' | 'cost') => eb(`${table as 'usage_buckets'}.${name}`, '+', eb.ref(`excluded.${name}`));
+        const column = (name: 'input_tokens' | 'output_tokens' | 'cache_read_tokens' | 'cache_write_tokens' | 'reasoning_tokens') => eb(`${table as 'usage_buckets'}.${name}`, '+', eb.ref(`excluded.${name}`));
         return {
           project_name: eb.ref('excluded.project_name'),
           model_name: eb.fn.coalesce('excluded.model_name', `${table as 'usage_buckets'}.model_name`),
@@ -57,7 +57,7 @@ export async function recordTurn(trx: Transaction<Schema>, turn: TurnUsage, tabl
           cache_read_tokens: column('cache_read_tokens'),
           cache_write_tokens: column('cache_write_tokens'),
           reasoning_tokens: column('reasoning_tokens'),
-          cost: column('cost'),
+          cost: eb(`${table as 'usage_buckets'}.cost`, '+', eb.ref('excluded.cost')),
         };
       }),
     )
@@ -128,6 +128,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
 
   const mix: TokenCounts = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 };
   let reportedCost = 0;
+  let unpricedTokens = 0;
   const perDay = new Map(dayList.map((day) => [day, { day, tokens: 0, byPlace: {} as Record<string, number> }]));
   const perPlace = new Map<string, number>();
   /** Each Project's name, as of the latest day its usage was recorded. */
@@ -136,14 +137,15 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
   /** Each model's name, as of the latest day the agent gave it. */
   const modelNames = new Map<string, { name: string; day: string }>();
   const perSession = new Map<number, { tokens: number; projectId: number; byModel: Map<string, number> }>();
-  const count = (b: { day: string; model: string; cost: number } & TokenColumns, place: string) => {
+  const count = (b: { day: string; model: string; cost: number | null } & TokenColumns, place: string) => {
     const tokens = b.input_tokens + b.output_tokens + b.cache_read_tokens + b.cache_write_tokens + b.reasoning_tokens;
     mix.input += b.input_tokens;
     mix.output += b.output_tokens;
     mix.cacheRead += b.cache_read_tokens;
     mix.cacheWrite += b.cache_write_tokens;
     mix.reasoning += b.reasoning_tokens;
-    reportedCost += b.cost;
+    if (b.cost === null) unpricedTokens += tokens;
+    else reportedCost += b.cost;
     const day = perDay.get(b.day)!;
     day.tokens += tokens;
     day.byPlace[place] = (day.byPlace[place] ?? 0) + tokens;
@@ -241,13 +243,18 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
     perDay: [...perDay.values()],
     tokens: totalTokens(mix),
     reportedCost,
+    unpricedTokens,
     sessionsStarted: started.length,
     outsideConversationsStarted: Number(outsideStarted.count),
     mergeRequestsMerged: sessions.filter((s) => s.merge_request_state === 'merged' && s.archived_at !== null && s.archived_at >= since && s.archived_at <= now).length,
     medianRunMs: median([...runs, ...outsideRuns].map((s) => s.ended_at - s.started_at)),
     medianWaitMs: median(waits.map((s) => s.ended_at - s.started_at)),
     perPlace: places,
-    perModel: byTokens(perModel).map(({ key: model, tokens }) => withoutUndefined({ model, name: modelNames.get(model)?.name ?? knownModelName(model), tokens })),
+    perModel: sameModels(perModel).map(({ models, tokens }) => {
+      const model = models[0]!;
+      const name = models.map((m) => modelNames.get(m)?.name).find((n) => n !== undefined) ?? models.map(knownModelName).find((n) => n !== undefined);
+      return withoutUndefined({ model, name, tokens });
+    }),
     mix,
     cacheHitRate: prompt > 0 ? mix.cacheRead / prompt : undefined,
     outcomes,
@@ -309,6 +316,23 @@ function add<K>(map: Map<K, number>, key: K, value: number): void {
 /** Token counts by key, most first, then by key. */
 function byTokens<K extends string | number>(map: Map<K, number>): Array<{ key: K; tokens: number }> {
   return [...map.entries()].sort(([a, x], [b, y]) => y - x || String(a).localeCompare(String(b))).map(([key, tokens]) => ({ key, tokens }));
+}
+
+/**
+ * Token counts per model, the same model under several agents' ids
+ * (OpenCode's `anthropic/claude-x`, Claude Code's `claude-x` or its dated
+ * `claude-x-20261101`) together, most
+ * first: each with its ids, the most used first.
+ */
+function sameModels(perModel: Map<string, number>): Array<{ models: string[]; tokens: number }> {
+  const groups = new Map<string, { models: string[]; tokens: number }>();
+  for (const { key, tokens } of byTokens(perModel)) {
+    const id = key.slice(key.lastIndexOf('/') + 1).replace(/-\d{8}$/, '');
+    const group = groups.get(id) ?? groups.set(id, { models: [], tokens: 0 }).get(id)!;
+    group.models.push(key);
+    group.tokens += tokens;
+  }
+  return [...groups.values()].sort((a, b) => b.tokens - a.tokens || a.models[0]!.localeCompare(b.models[0]!));
 }
 
 function median(values: number[]): number | undefined {

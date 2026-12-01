@@ -17,6 +17,7 @@ export function emptyDashboard(days: UsageRange): UsageDashboard {
     perDay,
     tokens: 0,
     reportedCost: 0,
+    unpricedTokens: 0,
     sessionsStarted: 0,
     outsideConversationsStarted: 0,
     mergeRequestsMerged: 0,

@@ -240,6 +240,12 @@ describe('Session details', () => {
     expect(value(usage, 'Working time')).toBe('6m 40s');
   });
 
+  it('shows a Session whose cost its agent reports none of as unknown', () => {
+    renderApp({ ...full, agent: 'Claude Code', usage: { tokens: 125_000, reportedCost: 0, costUnknown: true, workingMs: 60_000 } });
+    fireEvent.keyDown(document.body, { key: 'i', ctrlKey: true });
+    expect(value(group('Usage'), 'Reported cost')).toBe('Unknown');
+  });
+
   it('updates live: usage, context and branch, the Working time counting while Working', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     vi.setSystemTime(100_000);

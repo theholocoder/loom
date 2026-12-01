@@ -1,0 +1,45 @@
+// Claude Code's own record of its conversations' usage, Loom's and the user's
+// own alike (ADR 0012): its JSONL transcripts in the Environment, Subagents'
+// included, which the bridge reads and pages (`claude.conversations`,
+// `claude.steps`) as they outgrow what `exec` passes on. They carry no cost.
+import type { TokenCounts } from '../../shared/api';
+import type { BridgeCall } from '../environments/exec';
+import type { AgentConversation, AgentUsageSource, UsageStep } from './adapter';
+
+const PAGE_TIMEOUT_MS = 60_000;
+/** How many pages one listing reads at most. */
+const MAX_PAGES = 500;
+
+interface ConversationsPage {
+  conversations: Array<{ id: string; parentId?: string; directory?: string; updatedAt: number; createdAt?: number }>;
+  next?: unknown;
+}
+
+interface StepsPage {
+  steps: Array<{ id: string; at: number; startedAt?: number; endsRun: boolean; model?: string; tokens: TokenCounts }>;
+  next?: unknown;
+}
+
+export const claudeCodeUsage: AgentUsageSource = {
+  async conversations(call: BridgeCall, since?: number): Promise<AgentConversation[]> {
+    const found: AgentConversation[] = [];
+    await pages<ConversationsPage>(call, 'claude.conversations', since === undefined ? {} : { since }, (page) => found.push(...page.conversations));
+    return found;
+  },
+
+  async steps(call: BridgeCall, id: string, since?: number): Promise<UsageStep[]> {
+    const found: UsageStep[] = [];
+    await pages<StepsPage>(call, 'claude.steps', { id, ...(since === undefined ? {} : { since }) }, (page) => found.push(...page.steps));
+    return found;
+  },
+};
+
+async function pages<T extends { next?: unknown }>(call: BridgeCall, method: string, params: Record<string, unknown>, each: (page: T) => void): Promise<void> {
+  let after: unknown;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const listed = await call<T>(method, PAGE_TIMEOUT_MS, after === undefined ? params : { ...params, after });
+    each(listed);
+    if (listed.next === undefined || listed.next === null) return;
+    after = listed.next;
+  }
+}
