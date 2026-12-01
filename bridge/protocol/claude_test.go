@@ -258,7 +258,8 @@ func TestClaudeStepsHonourSinceAndReadASubagentsTranscript(t *testing.T) {
 	}
 }
 
-func TestClaudeStepsPageALongTranscriptUnderTheFrameLimit(t *testing.T) {
+func TestClaudeStepsPageALongTranscript(t *testing.T) {
+	defer protocol.SetClaudeStepsPage(2000)()
 	p, projects := claudeBridge(t)
 	at := time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)
 	var lines [][]transcriptLine
@@ -269,8 +270,24 @@ func TestClaudeStepsPageALongTranscriptUnderTheFrameLimit(t *testing.T) {
 
 	got, pages := steps(t, p, 1, map[string]any{"id": "s1"})
 
-	if len(got) != 4500 || pages < 2 || got[4499]["id"] != "msg_04499" {
-		t.Fatalf("claude.steps listed %d steps in %d pages, want 4500 in several", len(got), pages)
+	if len(got) != 4500 || pages != 3 || got[4499]["id"] != "msg_04499" {
+		t.Fatalf("claude.steps listed %d steps in %d pages, want 4500 in 3", len(got), pages)
+	}
+}
+
+func TestClaudeStepsAFullPageFitsInAFrame(t *testing.T) {
+	p, projects := claudeBridge(t)
+	at := time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)
+	var lines [][]transcriptLine
+	for i := range 20000 {
+		lines = append(lines, assistantLines("s1", "/home/dev/loom", fmt.Sprintf("msg_%025d", i), "claude-sonnet-5-5-20261101", "tool_use", at.Add(time.Duration(i)*time.Second), usageOf(123456, 123456, 123456, 1234567, 1234567), "tool_use"))
+	}
+	writeTranscript(t, filepath.Join(projects, "-home-dev-loom", "s1.jsonl"), at, lines...)
+
+	got, pages := steps(t, p, 1, map[string]any{"id": "s1"})
+
+	if len(got) != 20000 || pages != 1 {
+		t.Fatalf("claude.steps listed %d steps in %d pages, want 20000 in one frame", len(got), pages)
 	}
 }
 

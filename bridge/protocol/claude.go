@@ -26,8 +26,10 @@ import (
 // bytes each, well under MaxFrameSize.
 const maxConversationsPage = 2000
 
-// maxStepsPage bounds the steps one answer lists: about 250 bytes each.
-const maxStepsPage = 2000
+// stepsPage bounds the steps one answer lists: about 250 bytes each, so a
+// page is about 5 MB, under MaxFrameSize. Each page reads the transcript
+// again: few pages keep a long one cheap. A variable for tests.
+var stepsPage = 20000
 
 // maxHeadLines bounds how far into a transcript its folder and start are
 // looked for.
@@ -398,9 +400,9 @@ func claudeSteps(env shellenv.Env, home string, params claudeStepsParams) (*clau
 	} else {
 		listed = nil
 	}
-	if len(listed) > maxStepsPage {
-		listed = listed[:maxStepsPage]
-		next := params.After + maxStepsPage
+	if len(listed) > stepsPage {
+		listed = listed[:stepsPage]
+		next := params.After + stepsPage
 		result.Next = &next
 	}
 	result.Steps = append(result.Steps, listed...)

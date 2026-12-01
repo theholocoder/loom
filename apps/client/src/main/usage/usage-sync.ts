@@ -261,7 +261,7 @@ export class UsageSync {
     let outside: Tally = new Map();
     const model = last?.model ?? before?.model ?? null;
     // What it used outside its steps (OpenCode's title) is its total beyond all accounted for, filed under its latest model.
-    let accounted = { tokens: plus(before ? tokensOfRow(before) : NOTHING, sumOf(steps)), cost: (before?.cost ?? 0) + costOf(steps) };
+    let accounted = { tokens: plus(before ? tokensOfRow(before) : NOTHING, sumOf(steps)), cost: (before?.cost ?? 0) + knownCostOf(steps) };
     if (conversation.total) {
       const extra = beyond(conversation.total, accounted);
       outside = tallyOf([{ at: conversation.updatedAt, ...(model ? { model } : {}), tokens: extra.tokens, cost: extra.cost }]);
@@ -421,7 +421,7 @@ export class UsageSync {
         pastSteps.push(...steps);
         if (row.past_total) {
           const total = JSON.parse(row.past_total) as { tokens: TokenCounts; cost: number };
-          const extra = beyond(total, { tokens: sumOf(steps), cost: costOf(steps) });
+          const extra = beyond(total, { tokens: sumOf(steps), cost: knownCostOf(steps) });
           const first = steps[0];
           tally = merged(tally, tallyOf([{ at: first?.at ?? row.backfill_through!, ...(first?.model ? { model: first.model } : {}), tokens: extra.tokens, cost: extra.cost }]));
         }
@@ -584,8 +584,8 @@ async function firstCounted(trx: Transaction<Schema>, agent: string, environment
   return fresh;
 }
 
-/** What the steps cost, as far as it is known. */
-function costOf(steps: UsageStep[]): number {
+/** What the steps cost, an unknown cost as none: what is measured against a total, which only an agent recording costs keeps. */
+function knownCostOf(steps: UsageStep[]): number {
   return steps.reduce((total, s) => total + (s.cost ?? 0), 0);
 }
 

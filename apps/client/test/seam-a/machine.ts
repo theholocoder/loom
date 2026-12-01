@@ -3,7 +3,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { claudeProjects, writeClaudeStep } from './stand-ins/claude-transcripts.mjs';
+import { claudeProjects, writeClaudeStep, type ClaudeStep } from './stand-ins/claude-transcripts.mjs';
 
 export interface OpencodeScript {
   version: string;
@@ -318,8 +318,8 @@ exec "$@"
     writeFileSync(file, JSON.stringify(sessions));
   }
 
-  useClaudeCodeOutsideLoom(session: string, tokens: AcpTokens, model: string, options: { at?: number; directory?: string; agent?: string; stop?: 'end_turn' | 'tool_use'; took?: number } = {}): void {
-    writeClaudeStep({ projects: claudeProjects(this.home), session, cwd: options.directory ?? this.home, model, tokens, ...options });
+  useClaudeCodeOutsideLoom(session: string, tokens: AcpTokens, model: string, { directory, ...step }: Partial<Pick<ClaudeStep, 'at' | 'agent' | 'stop' | 'took'>> & { directory?: string } = {}): void {
+    writeClaudeStep({ projects: claudeProjects(this.home), session, cwd: directory ?? this.home, model, tokens, ...step });
   }
 
   forkOpencodeSession(parentId: string, id: string): void {
