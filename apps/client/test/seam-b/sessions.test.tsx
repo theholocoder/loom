@@ -331,14 +331,14 @@ describe('starting a Session', () => {
     ]);
   });
 
-  it("leaves filler words out of the branch it suggests", () => {
+  const branchSuggestedFor = (pane: HTMLElement) => (value: string) => {
+    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value } });
+    return (within(pane).getByRole('textbox', { name: 'Branch' }) as HTMLInputElement).value;
+  };
+
+  it('leaves filler words out of the branch it suggests', () => {
     renderApp(new FakeMain({ projects: [project] }));
-    const pane = startNewSession();
-    const branch = () => (within(pane).getByRole('textbox', { name: 'Branch' }) as HTMLInputElement).value;
-    const suggestFor = (value: string) => {
-      fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value } });
-      return branch();
-    };
+    const suggestFor = branchSuggestedFor(startNewSession());
 
     expect(suggestFor('The login bug in the settings page')).toBe('loom/login-bug-settings-page');
     expect(suggestFor('Can you please fix the export?')).toBe('loom/fix-export');
@@ -348,12 +348,11 @@ describe('starting a Session', () => {
     expect(suggestFor('The')).toBe('loom/the');
   });
 
-  it('keeps whole the word the suggested branch reaches its length limit in, and drops the ones after', () => {
+  it("keeps whole the word that crosses the suggested branch's length limit, and drops the rest", () => {
     renderApp(new FakeMain({ projects: [project] }));
-    const pane = startNewSession();
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Refactor the authentication middleware into separate modules' } });
+    const suggestFor = branchSuggestedFor(startNewSession());
 
-    expect((within(pane).getByRole('textbox', { name: 'Branch' }) as HTMLInputElement).value).toBe('loom/refactor-authentication-middleware-separate');
+    expect(suggestFor('Refactor the authentication middleware into separate modules')).toBe('loom/refactor-authentication-middleware-separate');
   });
 
   it("says as it is typed that git wouldn't take the branch name, holding Send back until it would", () => {

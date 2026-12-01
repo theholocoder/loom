@@ -2,7 +2,7 @@
 // composer shows the name main will use.
 import type { ExistingBranch } from './api';
 
-const MAX_SLUG_LENGTH = 40;
+const SLUG_LENGTH = 40;
 
 const FILLER_WORDS = new Set(['the', 'a', 'an', 'of', 'to', 'in', 'on', 'at', 'for', 'and', 'or', 'with', 'from', 'into', 'by', 'as', 'please']);
 
@@ -10,8 +10,6 @@ const OPENERS = [
   'hey',
   'hi',
   'hello',
-  'ok',
-  'okay',
   'so',
   'please',
   'lets',
@@ -39,9 +37,9 @@ function withoutOpeners(words: string[]): string[] {
 /**
  * A branch-safe slug of the first line of `text`: its words but the opening
  * pleasantries and the filler ones, as lowercase ASCII letters and digits
- * joined by `-`. The word that reaches 40 characters is kept whole and the
- * ones after it dropped; only a word longer than that is cut. `session` when
- * nothing is left.
+ * joined by `-`. The word that reaches SLUG_LENGTH characters is kept whole
+ * and the ones after it dropped; only a word longer than that is cut.
+ * `session` when nothing is left.
  */
 export function slugOf(text: string): string {
   const all = (text.split('\n', 1)[0] ?? '')
@@ -54,9 +52,9 @@ export function slugOf(text: string): string {
   const words = meaningful.length ? meaningful : all;
   let slug = '';
   for (const word of words) {
-    if (slug.length >= MAX_SLUG_LENGTH) break;
-    const whole = word.slice(0, MAX_SLUG_LENGTH);
-    slug = slug ? `${slug}-${whole}` : whole;
+    if (slug.length >= SLUG_LENGTH) break;
+    const kept = word.slice(0, SLUG_LENGTH);
+    slug = slug ? `${slug}-${kept}` : kept;
   }
   return slug || 'session';
 }
