@@ -118,19 +118,19 @@ describe('the dashboard', () => {
     expect(tile(view, 'Cost').textContent).not.toContain('+ unknown');
   });
 
-  it('marks a cost Loom worked out as an estimate, and shows what a subscription included at API prices apart', async () => {
+  it('counts what a subscription included at API prices in the Cost, marked as an estimate, saying how much the plan covered', async () => {
     let counted: Pick<UsageDashboard, 'cost' | 'plans'> = { cost: { reported: 1, estimated: 2.4, apiEquivalent: 85.2, unknownTokens: 0 }, plans: ['Pro'] };
     const main = new FakeMain({ projects: [project], sessions: [session] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), ...counted }) });
     const view = openDashboard(main);
 
     await within(view).findByRole('group', { name: 'Tokens' });
-    expect(tile(view, 'Cost').textContent).toContain('≈ $3.40');
-    expect(tile(view, 'Cost').textContent).toContain('≈ $85.20 at API prices, included in Pro');
+    expect(tile(view, 'Cost').textContent).toContain('≈ $88.60');
+    expect(tile(view, 'Cost').textContent).toContain('Of which ≈ $85.20 at API prices, included in Pro');
     expect(tile(view, 'Cost').textContent).toContain('worked out from its tokens at Model prices');
 
     counted = { cost: { reported: 0, estimated: 0, apiEquivalent: 85.2, unknownTokens: 0 }, plans: ['Max'] };
     act(() => main.publish('usage', { counting: false, revision: 2 }));
-    await waitFor(() => expect(tile(view, 'Cost').textContent).toContain('$0.00≈ $85.20 at API prices, included in Max'));
+    await waitFor(() => expect(tile(view, 'Cost').textContent).toContain('≈ $85.20Of which ≈ $85.20 at API prices, included in Max'));
   });
 
   it('shows each model’s and each Top Session’s cost, what a subscription included dimmed apart', async () => {

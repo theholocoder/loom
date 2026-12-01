@@ -98,7 +98,7 @@ function Content({
     <>
       <div className="tiles">
         <Tile icon={Coins} label="Tokens" value={formatTokens(data.tokens)} detail={`over the last ${data.days} days`} />
-        <Tile icon={Receipt} label="Cost" value={`${data.cost.estimated > 0 ? '≈ ' : ''}${dollars(data.cost.reported + data.cost.estimated)}`} detail={costDetail(data.cost)} note={apiEquivalentNote(data.cost, data.plans)} />
+        <Tile icon={Receipt} label="Cost" value={`${data.cost.estimated + data.cost.apiEquivalent > 0 ? '≈ ' : ''}${dollars(data.cost.reported + data.cost.estimated + data.cost.apiEquivalent)}`} detail={costDetail(data.cost)} note={apiEquivalentNote(data.cost, data.plans)} />
         <Tile
           icon={MessagesSquare}
           label="Sessions started"
@@ -425,7 +425,7 @@ function costDetail(cost: UsageCost): string {
 
 function apiEquivalentNote(cost: UsageCost, plans: string[]): string | undefined {
   if (cost.apiEquivalent === 0) return undefined;
-  return `≈ ${dollars(cost.apiEquivalent)} at API prices, included in ${plans.join(' and ')}`;
+  return `Of which ≈ ${dollars(cost.apiEquivalent)} at API prices, included in ${plans.join(' and ')}`;
 }
 
 function dollars(usd: number): string {

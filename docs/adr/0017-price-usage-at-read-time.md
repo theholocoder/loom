@@ -13,7 +13,7 @@ A bucket is priced as:
 
 What a subscription includes isn't what the user pays per use. `claude auth status --json` says how Claude Code is signed in: `authMethod: "claude.ai"` with a `subscriptionType` is a subscription's plan, anything else (an API key, Bedrock or Vertex in `apiProvider`) is the API. An agent's usage source may say how it is billed (`AgentUsageSource.billing`), and Loom asks at each reading of its records. Each change is kept as a **Billing period** per agent and Environment (`agent_billing`): since when, and the plan, or none for the API.
 
-A priced bucket is classed by the Billing period in force at the end of its day, through the agent and Environment that ran it: a Session's (its Project's checkout's Environment), a Session highlights check's (its conversation's), or the bucket's own for use outside Loom. Priced on the API, it is an **Estimated cost** and counts in the Dashboard's Cost; priced on a plan, it is **API-equivalent**, shown apart, as what the plan included. An agent with no billing to tell (OpenCode) is billed by the API.
+A priced bucket is classed by the Billing period in force at the end of its day, through the agent and Environment that ran it: a Session's (its Project's checkout's Environment), a Session highlights check's (its conversation's), or the bucket's own for use outside Loom. Priced on the API, it is an **Estimated cost** and counts in the Dashboard's Cost; priced on a plan, it is **API-equivalent**, and counts in the Cost too, the Dashboard saying how much of it the plan covered: most users run on a subscription and want what their use is worth, not the little it costs them per use. An agent with no billing to tell (OpenCode) is billed by the API.
 
 ## Considered options
 

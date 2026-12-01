@@ -156,7 +156,7 @@ _Avoid_: Plan (the subscription itself), account
 The cost Loom worked out at **Model prices** for usage billed by the API that its agent reported no cost for. It counts in the Dashboard's Cost, marked ≈.
 
 **API-equivalent**:
-What usage a subscription's plan included would cost at **Model prices**: shown apart, never counted in the Cost, as what the plan is worth.
+What usage a subscription's plan included would cost at **Model prices**. It counts in the Dashboard's Cost, marked ≈, which says how much of it the plan covered: most users run on a subscription, and want what their use is worth.
 _Avoid_: Savings, value
 
 **Terminal**:
