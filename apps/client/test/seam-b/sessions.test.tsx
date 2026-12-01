@@ -318,7 +318,7 @@ describe('starting a Session', () => {
 
     expect(branch().placeholder).toBe('loom/…');
     fireEvent.change(prompt, { target: { value: 'Fix the login bug!' } });
-    expect(branch().value).toBe('loom/fix-the-login-bug');
+    expect(branch().value).toBe('loom/fix-login-bug');
 
     fireEvent.change(branch(), { target: { value: 'loom/login' } });
     fireEvent.change(prompt, { target: { value: 'Fix the login bug, please' } });
@@ -329,6 +329,31 @@ describe('starting a Session', () => {
     expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
       { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', branch: 'loom/login', approvalMode: 'supervised', prompt: 'Fix the login bug, please' } },
     ]);
+  });
+
+  it("leaves filler words out of the branch it suggests", () => {
+    renderApp(new FakeMain({ projects: [project] }));
+    const pane = startNewSession();
+    const branch = () => (within(pane).getByRole('textbox', { name: 'Branch' }) as HTMLInputElement).value;
+    const suggestFor = (value: string) => {
+      fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value } });
+      return branch();
+    };
+
+    expect(suggestFor('The login bug in the settings page')).toBe('loom/login-bug-settings-page');
+    expect(suggestFor('Can you please fix the export?')).toBe('loom/fix-export');
+    expect(suggestFor("Hey, I'd like you to add a theme")).toBe('loom/add-theme');
+    expect(suggestFor("Let's rename the projects")).toBe('loom/rename-projects');
+    expect(suggestFor("Don't retry the request on a timeout")).toBe('loom/dont-retry-request-timeout');
+    expect(suggestFor('The')).toBe('loom/the');
+  });
+
+  it('keeps whole the word the suggested branch reaches its length limit in, and drops the ones after', () => {
+    renderApp(new FakeMain({ projects: [project] }));
+    const pane = startNewSession();
+    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Refactor the authentication middleware into separate modules' } });
+
+    expect((within(pane).getByRole('textbox', { name: 'Branch' }) as HTMLInputElement).value).toBe('loom/refactor-authentication-middleware-separate');
   });
 
   it("says as it is typed that git wouldn't take the branch name, holding Send back until it would", () => {

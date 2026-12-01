@@ -174,9 +174,9 @@ describe('a Session started from an issue', () => {
     const first = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', issue: loginBug, prompt: '' });
     const second = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', issue: loginBug, prompt: 'Another try' });
 
-    expect(first).toMatchObject({ branch: 'loom/31-fix-the-login-bug', issue: { number: 31 } });
-    expect(git(first.workingCopy.path, 'symbolic-ref', '--short', 'HEAD')).toBe('loom/31-fix-the-login-bug');
-    expect(second).toMatchObject({ branch: 'loom/31-fix-the-login-bug-2', issue: { number: 31 } });
+    expect(first).toMatchObject({ branch: 'loom/31-fix-login-bug', issue: { number: 31 } });
+    expect(git(first.workingCopy.path, 'symbolic-ref', '--short', 'HEAD')).toBe('loom/31-fix-login-bug');
+    expect(second).toMatchObject({ branch: 'loom/31-fix-login-bug-2', issue: { number: 31 } });
     // The branch the user typed wins.
     const third = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', issue: loginBug, branch: 'loom/sso', prompt: '' });
     expect(third.branch).toBe('loom/sso');

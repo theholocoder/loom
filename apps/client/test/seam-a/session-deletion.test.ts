@@ -44,7 +44,7 @@ describe('deleting a Session', () => {
     expect((await main.api.invoke('sessions.list')).map((s) => s.id)).not.toContain(created.id);
     expect(existsSync(path)).toBe(false);
     expect(git(checkout, 'worktree', 'list', '--porcelain')).not.toContain(path);
-    expect(branches(checkout)).toContain('loom/fix-the-login-bug');
+    expect(branches(checkout)).toContain('loom/fix-login-bug');
     await processEnded(machine.acpMessages()[0]!.pid);
 
     // Gone from the database too: a restart doesn't bring it back.
@@ -98,7 +98,7 @@ describe('deleting a Session', () => {
 
     expect((await main.api.invoke('sessions.list')).map((s) => s.id)).not.toContain(created.id);
     await expect(main.api.invoke('sessions.send', { id: created.id, prompt: 'More' })).rejects.toThrow(`unknown Session ${created.id}`);
-    expect(branches(checkout)).toContain('loom/fix-the-login-bug');
+    expect(branches(checkout)).toContain('loom/fix-login-bug');
   });
 
   it("leaves a checkout Session's checkout as it is, and removes its attachments", async () => {

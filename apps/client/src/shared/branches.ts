@@ -4,24 +4,59 @@ import type { ExistingBranch } from './api';
 
 const MAX_SLUG_LENGTH = 40;
 
+const FILLER_WORDS = new Set(['the', 'a', 'an', 'of', 'to', 'in', 'on', 'at', 'for', 'and', 'or', 'with', 'from', 'into', 'by', 'as', 'please']);
+
+const OPENERS = [
+  'hey',
+  'hi',
+  'hello',
+  'ok',
+  'okay',
+  'so',
+  'please',
+  'lets',
+  'can you',
+  'could you',
+  'would you',
+  'will you',
+  'i want you to',
+  'i need you to',
+  'id like you to',
+  'i would like you to',
+  'i want to',
+  'i need to',
+  'id like to',
+  'i would like to',
+  'we need to',
+  'we should',
+].map((opener) => opener.split(' '));
+
+function withoutOpeners(words: string[]): string[] {
+  const opener = OPENERS.find((phrase) => phrase.every((word, i) => words[i] === word));
+  return opener ? withoutOpeners(words.slice(opener.length)) : words;
+}
+
 /**
- * A branch-safe slug of the first line of `text`: lowercase ASCII letters and
- * digits joined by `-`, cut at a word boundary. `session` when nothing is left.
+ * A branch-safe slug of the first line of `text`: its words but the opening
+ * pleasantries and the filler ones, as lowercase ASCII letters and digits
+ * joined by `-`. The word that reaches 40 characters is kept whole and the
+ * ones after it dropped; only a word longer than that is cut. `session` when
+ * nothing is left.
  */
 export function slugOf(text: string): string {
-  const words = (text.split('\n', 1)[0] ?? '')
+  const all = (text.split('\n', 1)[0] ?? '')
     .normalize('NFKD')
     .toLowerCase()
+    .replace(/['’]/g, '')
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
+  const meaningful = withoutOpeners(all).filter((word) => !FILLER_WORDS.has(word));
+  const words = meaningful.length ? meaningful : all;
   let slug = '';
   for (const word of words) {
-    const next = slug ? `${slug}-${word}` : word;
-    if (next.length > MAX_SLUG_LENGTH) {
-      if (!slug) slug = word.slice(0, MAX_SLUG_LENGTH);
-      break;
-    }
-    slug = next;
+    if (slug.length >= MAX_SLUG_LENGTH) break;
+    const whole = word.slice(0, MAX_SLUG_LENGTH);
+    slug = slug ? `${slug}-${whole}` : whole;
   }
   return slug || 'session';
 }

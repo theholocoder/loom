@@ -68,7 +68,7 @@ describe('removing a Project', () => {
 
     expect(await main.api.invoke('projects.remove', { id: project.id, discard: true })).toEqual({ removed: true });
     expect(existsSync(path)).toBe(false);
-    expect(git(checkout, 'for-each-ref', '--format=%(refname:short)', 'refs/heads')).toContain('loom/fix-the-login-bug');
+    expect(git(checkout, 'for-each-ref', '--format=%(refname:short)', 'refs/heads')).toContain('loom/fix-login-bug');
     expect(await main.api.invoke('projects.list')).toEqual([]);
   });
 
