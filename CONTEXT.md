@@ -46,7 +46,7 @@ _Avoid_: Background task, async task, job
 
 **Server**:
 Something running for a **Session**'s working copy and serving: a **Container**, or a local process listening on a TCP port with its working directory there (not on native Windows). Loom lists them in **Session details** and the **Glance strip**, and stops them on demand, or with the Session on **Archive** or **Delete** when its worktree goes with it and the user leaves "Stop them too" ticked. It never starts, restarts or configures them. A Server in a worktree belongs to that worktree's Sessions, not to a checkout Session whose checkout holds the worktree.
-_Avoid_: Service, process, Background command (a Background command is the agent's own; one may also be a Server)
+_Avoid_: Service, Background command (a Background command is the agent's own; one may also be a Server)
 
 **Container**:
 A running Docker container that is one of a **Session**'s **Servers**: its compose project's folder is in the working copy, or it bind-mounts a folder of it. Stopping one is `docker stop`, never `down`: the container, its volumes and networks stay.
@@ -194,6 +194,6 @@ _Avoid_: Locale (for the setting), date language
 ## Flagged ambiguities
 
 - "Discussion" was used for what is now **Session**; a Session is 1:1 with the agent's own conversation.
-- "Server", "Team", "Artifact" and Loom's own memory were dropped (ADR 0006): team knowledge, if any, reaches agents through the user's own MCP servers.
+- A Loom "Server", "Team", "Artifact" and Loom's own memory were dropped (ADR 0006): team knowledge, if any, reaches agents through the user's own MCP servers. A **Server** now means only one of a Session's own, never a server of Loom's.
 - "Sidebar" and "Session info" were the right-hand area and its first tab before the **Panel** model (ADR 0009): the area is now the **Side area**, and Session info is split between the **Glance strip** and **Session details**.
 - "In progress" / "working" in the original brief: resolved as **Waiting** (needs attention, shown in the **Inbox**) vs **Working** (agent busy, collapsed).

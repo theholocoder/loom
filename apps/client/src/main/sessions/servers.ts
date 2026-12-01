@@ -175,7 +175,7 @@ export class Servers {
     return [
       ...containers
         .filter((c) => c.places.some(ownedBy))
-        .map((c): Server => ({ kind: 'container', key: `container:${c.id}`, name: c.name, image: c.image, ports: c.ports, ...(c.startedAt === undefined ? {} : { startedAt: c.startedAt }) })),
+        .map((c): Server => ({ kind: 'container', key: `container:${c.id}`, id: c.id, name: c.name, image: c.image, ports: c.ports, ...(c.startedAt === undefined ? {} : { startedAt: c.startedAt }) })),
       ...listeners
         .filter((l) => ownedBy(l.cwd))
         .map((l): Server => ({ kind: 'local', key: `local:${l.pid}`, name: programName(l.command), pid: l.pid, command: l.command, ports: l.ports, ...(l.startedAt ? { startedAt: l.startedAt } : {}) })),
@@ -230,7 +230,7 @@ async function listening(call: BridgeCall): Promise<FoundListener[]> {
 }
 
 async function stopServers(call: BridgeCall, servers: Server[]): Promise<void> {
-  const containers = servers.flatMap((s) => (s.kind === 'container' ? [s.key.slice('container:'.length)] : []));
+  const containers = servers.flatMap((s) => (s.kind === 'container' ? [s.id] : []));
   const local = servers.flatMap((s) => (s.kind === 'local' ? [s.pid] : []));
   const stops: Promise<void>[] = local.map((pid) => call<unknown>('listeners.stop', LISTENER_STOP_TIMEOUT_MS, { pid }).then(() => undefined));
   if (containers.length) {

@@ -44,6 +44,7 @@ func (s *server) listListeners() (*listenersResult, *Error) {
 	sort.Slice(kept, func(i, j int) bool { return kept[i].Pid < kept[j].Pid })
 	return &listenersResult{Listeners: kept}, nil
 }
+
 func (s *server) stopListener(params stopListenerParams) (struct{}, *Error) {
 	if params.Pid <= 0 {
 		return struct{}{}, &Error{Code: "bad_params", Message: "listeners.stop needs a pid"}
@@ -53,6 +54,7 @@ func (s *server) stopListener(params stopListenerParams) (struct{}, *Error) {
 	}
 	return struct{}{}, stopTree(params.Pid, s.channels.grace)
 }
+
 func stopTree(pid int, grace time.Duration) *Error {
 	tree, err := processTree(pid)
 	if err != nil {
@@ -91,6 +93,7 @@ func waitGone(pids []int, deadline time.Time) bool {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
 func descendants(pid int, parents map[int]int) []int {
 	children := map[int][]int{}
 	for child, parent := range parents {

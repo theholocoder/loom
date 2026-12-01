@@ -359,7 +359,7 @@ export interface CloseSessionParams {
 }
 
 export type Server =
-  | { kind: 'container'; key: string; name: string; image: string; ports: number[]; startedAt?: number }
+  | { kind: 'container'; key: string; id: string; name: string; image: string; ports: number[]; startedAt?: number }
   | { kind: 'local'; key: string; name: string; pid: number; command: string; ports: number[]; startedAt?: number };
 
 export type ArchiveResult = { archived: true } | { archived: false; unsavedWork: UnsavedWork };

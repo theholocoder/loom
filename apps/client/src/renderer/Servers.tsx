@@ -1,5 +1,5 @@
 import { CircleStop, Container, Server as ServerIcon } from 'lucide-react';
-import { useState, type RefObject } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import type { Server, Session } from '../shared/api';
 import { useApi, useTopic } from './api';
 import { formatDuration } from './Dashboard';
@@ -38,6 +38,7 @@ export function ServersGroup({ session, servers, onError }: { session: Session; 
       ),
     );
   };
+  const now = useNow(UPTIME_TICK_MS);
   const openPort = (port: number) => attempt(onError, () => api.invoke('links.open', { url: `http://localhost:${port}` }));
   return (
     <section className="details-group" aria-label="Servers">
@@ -71,7 +72,7 @@ export function ServersGroup({ session, servers, onError }: { session: Session; 
                     :{port}
                   </button>
                 ))}
-                <span className="muted">{serverFacts(server)}</span>
+                <span className="muted">{serverFacts(server, now)}</span>
               </span>
               <span className="fact-actions">
                 <button className="icon-btn sm" type="button" title={`Stop ${server.name}`} aria-label={`Stop ${server.name}`} disabled={stopping.has(server.key)} onClick={() => stop([server.key])}>
@@ -86,7 +87,18 @@ export function ServersGroup({ session, servers, onError }: { session: Session; 
   );
 }
 
-function serverFacts(server: Server): string {
+const UPTIME_TICK_MS = 15_000;
+
+function useNow(everyMs: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(timer);
+  }, [everyMs]);
+  return now;
+}
+
+function serverFacts(server: Server, now: number): string {
   const what = server.kind === 'container' ? server.image : `pid ${server.pid}`;
-  return server.startedAt === undefined ? what : `${what} · up ${formatDuration(Math.max(0, Date.now() - server.startedAt))}`;
+  return server.startedAt === undefined ? what : `${what} · up ${formatDuration(Math.max(0, now - server.startedAt))}`;
 }

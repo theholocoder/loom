@@ -58,8 +58,8 @@ describe("a Session's Servers", () => {
     const servers = await waitFor(main.api, 'servers', (list) => list.length > 0, { sessionId: worktreeSession });
 
     expect(servers).toEqual([
-      { kind: 'container', key: `container:${'aaa'.padEnd(64, '0')}`, name: 'app-web-1', image: 'app-web-1:latest', ports: [3000, 3001], startedAt: Date.parse('2026-12-01T09:00:00.123Z') },
-      { kind: 'container', key: `container:${'bbb'.padEnd(64, '0')}`, name: 'scratch', image: 'scratch:latest', ports: [], startedAt: Date.parse('2026-12-01T09:00:00.123Z') },
+      { kind: 'container', key: `container:${'aaa'.padEnd(64, '0')}`, id: 'aaa'.padEnd(64, '0'), name: 'app-web-1', image: 'app-web-1:latest', ports: [3000, 3001], startedAt: Date.parse('2026-12-01T09:00:00.123Z') },
+      { kind: 'container', key: `container:${'bbb'.padEnd(64, '0')}`, id: 'bbb'.padEnd(64, '0'), name: 'scratch', image: 'scratch:latest', ports: [], startedAt: Date.parse('2026-12-01T09:00:00.123Z') },
     ]);
   });
 

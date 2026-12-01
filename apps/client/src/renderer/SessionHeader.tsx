@@ -42,7 +42,6 @@ import { canActOnForge, CHECK_STATES, checksSummary, countText, ENDED_LOOKS } fr
 import { ServersChip, useServers } from './Servers';
 import { SubagentsChip } from './Subagents';
 
-/** Where Session details opens from: the title, the branch chip, the context meter, the servers chip or the ⋯ menu. */
 export type DetailsAnchor = 'title' | 'branch' | 'context' | 'servers' | 'menu';
 
 /** The header's one popover open at a time, if any. */
