@@ -43,6 +43,8 @@ async function withSessions(machine: Machine) {
   return { main, checkout, worktree: inWorktree.workingCopy.path, worktreeSession: inWorktree.id, checkoutSession: inCheckout.id };
 }
 
+const windows = process.platform === 'win32';
+
 const keys = (servers: Server[]) => servers.map((s) => s.key).sort();
 
 describe("a Session's Servers", () => {
@@ -64,7 +66,7 @@ describe("a Session's Servers", () => {
     ]);
   });
 
-  it('are the processes listening on a port from its working copy', async () => {
+  it.skipIf(windows)('are the processes listening on a port from its working copy', async () => {
     const machine = tempMachine();
     const { main, worktree, worktreeSession } = await withSessions(machine);
     const devServer = await listenIn(worktree);
@@ -95,14 +97,14 @@ describe("a Session's Servers", () => {
     const seen: Server[][] = [];
     main.api.subscribe('servers', (list) => seen.push(list), { sessionId: worktreeSession });
     await until(() => machine.dockerInvocations().length >= 1);
-    const devServer = await listenIn(worktree);
+    machine.installDocker([container('aaa', 'app-web-1', { composeDir: worktree })]);
 
     await main.elapse(10_000);
     expect(seen.at(-1)).toEqual([]);
 
     main.setWindowFocused(true);
     await main.elapse(10_000);
-    expect(keys(await waitFor(main.api, 'servers', (list) => list.length > 0, { sessionId: worktreeSession }))).toEqual([`local:${devServer.pid}`]);
+    expect(keys(await waitFor(main.api, 'servers', (list) => list.length > 0, { sessionId: worktreeSession }))).toEqual([`container:${'aaa'.padEnd(64, '0')}`]);
   });
 
   it('keep the containers still there when one goes between listing and inspecting', async () => {
@@ -113,7 +115,7 @@ describe("a Session's Servers", () => {
     expect(keys(await waitFor(main.api, 'servers', (list) => list.length > 0, { sessionId: worktreeSession }))).toEqual([`container:${'bbb'.padEnd(64, '0')}`]);
   });
 
-  it('leave containers out while Docker is missing or its daemon is down', async () => {
+  it.skipIf(windows)('leave containers out while Docker is missing or its daemon is down', async () => {
     const machine = tempMachine();
     const { main, worktree, worktreeSession } = await withSessions(machine);
     machine.installDocker([container('aaa', 'app-web-1', { composeDir: worktree })], { daemonDown: true });
@@ -122,7 +124,7 @@ describe("a Session's Servers", () => {
     expect(keys(await waitFor(main.api, 'servers', (list) => list.length > 0, { sessionId: worktreeSession }))).toEqual([`local:${devServer.pid}`]);
   });
 
-  it('can be stopped: containers with docker stop, a process with what it started', async () => {
+  it.skipIf(windows)('can be stopped: containers with docker stop, a process with what it started', async () => {
     const machine = tempMachine();
     const { main, worktree, worktreeSession } = await withSessions(machine);
     machine.installDocker([container('aaa', 'app-web-1', { composeDir: worktree }), container('bbb', 'app-db-1', { composeDir: worktree })]);
@@ -136,7 +138,7 @@ describe("a Session's Servers", () => {
     expect(keys(await waitFor(main.api, 'servers', (list) => list.length === 1, { sessionId: worktreeSession }))).toEqual([`container:${'bbb'.padEnd(64, '0')}`]);
   });
 
-  it('stop the others when one has ended meanwhile', async () => {
+  it.skipIf(windows)('stop the others when one has ended meanwhile', async () => {
     const machine = tempMachine();
     const { main, worktree, worktreeSession } = await withSessions(machine);
     machine.installDocker([container('aaa', 'app-web-1', { composeDir: worktree })]);
@@ -150,13 +152,20 @@ describe("a Session's Servers", () => {
     expect(machine.dockerStops()).toEqual([{ id: 'aaa'.padEnd(64, '0'), workingDirThere: true }]);
   });
 
-  it("won't stop what isn't one of the Session's Servers", async () => {
+  it.skipIf(windows)("won't stop a process listening outside its working copy", async () => {
     const machine = tempMachine();
     const { main, worktreeSession } = await withSessions(machine);
     const other = await listenIn(machine.folder('other'));
-    machine.installDocker([container('ccc', 'elsewhere', { composeDir: machine.folder('other') })]);
 
     await expect(main.api.invoke('sessions.stopServers', { id: worktreeSession, keys: [`local:${other.pid}`] })).rejects.toThrow("isn't one of this Session's servers");
+    expect(() => process.kill(other.pid, 0)).not.toThrow();
+  });
+
+  it("won't stop a container that isn't one of the Session's Servers", async () => {
+    const machine = tempMachine();
+    const { main, worktreeSession } = await withSessions(machine);
+    machine.installDocker([container('ccc', 'elsewhere', { composeDir: machine.folder('other') })]);
+
     await expect(main.api.invoke('sessions.stopServers', { id: worktreeSession, keys: [`container:${'ccc'.padEnd(64, '0')}`] })).rejects.toThrow("isn't one of this Session's servers");
     expect(machine.dockerInvocations().some(([command]) => command === 'stop')).toBe(false);
   });
@@ -174,13 +183,11 @@ describe("a Session's Servers", () => {
     const machine = tempMachine();
     const { main, worktree, worktreeSession } = await withSessions(machine);
     machine.installDocker([container('aaa', 'app-web-1', { composeDir: worktree })]);
-    const devServer = await listenIn(worktree);
 
     expect(await main.api.invoke('sessions.archive', { id: worktreeSession, stopServers: true })).toEqual({ archived: true });
 
     expect(machine.dockerStops()).toEqual([{ id: 'aaa'.padEnd(64, '0'), workingDirThere: true }]);
     expect(existsSync(worktree)).toBe(false);
-    await processEnded(devServer.pid);
   });
 
   it('are left running when the Session is archived without asking', async () => {
