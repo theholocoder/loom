@@ -1,6 +1,6 @@
 import { Bell, CalendarClock, CircleCheckBig, CirclePause, CircleX, CodeXml, FileDiff, FolderTree, Keyboard, LoaderCircle, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, NEW_SESSIONS_AGENT, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
+import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, HIGHLIGHTS_AGENT, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
 import { assignedBindings, checkShortcut, DEFAULT_KEYBINDINGS, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
 import { ErrorText } from './ErrorText';
@@ -9,6 +9,7 @@ import { useSystemLocale } from './dates';
 import { NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { DATE_FORMATS, dateSettingsOf, Dates, HOUR_CYCLES, type DateSettings } from '../shared/dates';
 import { useTheme } from './appearance';
+import { FIRST_READY, useAgentOptions } from './agents';
 import { useCheckoutModels } from './checkout';
 import { effortsOf, ModelPickers } from './ModelPicker';
 import { Select } from './Popover';
@@ -325,6 +326,13 @@ function ApprovalModeDefault() {
   return <SelectSetting label="Default Approval mode" value={mode} options={APPROVAL_MODE_OPTIONS} change={(api, next) => api.invoke('settings.setApprovalModeDefault', { mode: next })} />;
 }
 
+function DefaultAgent({ label }: { label: string }) {
+  const settings = useTopic('settings');
+  const options = useAgentOptions(undefined, settings?.defaultAgent);
+  if (!settings) return null;
+  return <SelectSetting label={label} value={settings.defaultAgent ?? FIRST_READY} options={options} change={(api, next) => api.invoke('settings.setDefaultAgent', { agent: next })} />;
+}
+
 /** Whether the agent asks before one category of action beyond its working copy. */
 function ApprovalCategorySetting({ label, category }: { label: string; category: ApprovalCategory }) {
   const setting = useTopic('settings')?.approvals[category];
@@ -528,16 +536,16 @@ function HighlightsModel() {
   const api = useApi();
   const highlights = useTopic('settings')?.highlights;
   const projectId = useTopic('projects')?.[0]?.id;
-  const models = useCheckoutModels(projectId);
+  const models = useCheckoutModels(projectId, HIGHLIGHTS_AGENT);
   const { save, saved, error } = useSaving();
   if (!highlights) return null;
-  if (projectId === undefined) return <span className="muted">Add a Project to pick one from {NEW_SESSIONS_AGENT}'s models.</span>;
+  if (projectId === undefined) return <span className="muted">Add a Project to pick one from {HIGHLIGHTS_AGENT}'s models.</span>;
   const change = (change: Partial<HighlightsSettings>) => void save(api.invoke('settings.setHighlights', withoutUndefined({ ...highlights, ...change })));
   return (
     <>
       <div className="row">
         <ModelPickers
-          agent={NEW_SESSIONS_AGENT}
+          agent={HIGHLIGHTS_AGENT}
           models={models.listed}
           model={highlights.model}
           efforts={effortsOf(models.listed, highlights.model)}
@@ -693,6 +701,12 @@ const SECTIONS: SettingsSection[] = [
     title: 'Sessions',
     icon: MessagesSquare,
     settings: [
+      {
+        title: 'Default agent',
+        description: 'The agent new Projects start on, for their new Sessions. Each Project can pick another in its settings.',
+        keywords: 'opencode claude code project',
+        Control: DefaultAgent,
+      },
       {
         title: 'Stuck after (minutes)',
         description: 'A Working Session whose agent says nothing for this long goes Waiting as stuck. Waiting on your answer or approval never counts.',

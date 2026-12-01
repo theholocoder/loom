@@ -11,6 +11,7 @@ const project: Project = {
   id: 1,
   name: 'loom',
   color: 'blue',
+  defaultAgent: 'OpenCode',
   branchPrefix: 'loom',
   checkout: { environmentId: 'native', path: '/home/dev/loom' },
   forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'theholocoder/loom' },

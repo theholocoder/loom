@@ -22,7 +22,7 @@ export const OPENCODE_NAME = 'OpenCode';
 
 export const CLAUDE_CODE_NAME = 'Claude Code';
 
-export const NEW_SESSIONS_AGENT = OPENCODE_NAME;
+export const HIGHLIGHTS_AGENT = OPENCODE_NAME;
 
 export type AgentState = 'unknown' | 'missing' | 'unsupported' | 'signed-out' | 'installing' | 'ready' | 'error';
 
@@ -131,6 +131,7 @@ export interface Project {
   name: string;
   color: ProjectColor;
   avatar?: string;
+  defaultAgent?: string;
   defaultModel?: ModelPick;
   branchPrefix: string;
   defaultBranch?: string;
@@ -143,6 +144,7 @@ export interface ProjectEdit {
   name?: string;
   color?: ProjectColor;
   avatar?: string | null;
+  defaultAgent?: string;
   defaultModel?: ModelPick | null;
   defaultBranch?: string | null;
 }
@@ -597,6 +599,7 @@ export interface Settings extends Appearance, DateSettings {
   stuckAfterMinutes: number;
   autoPromptDefault: boolean;
   approvalModeDefault: ApprovalMode;
+  defaultAgent?: string;
   layout: LayoutSettings;
   inbox: InboxSettings;
   diffView: DiffViewSettings;
@@ -938,6 +941,7 @@ export interface Commands {
   'settings.setStuckAfterMinutes': { params: { minutes: number }; result: Settings };
   'settings.setAutoPromptDefault': { params: { on: boolean }; result: Settings };
   'settings.setApprovalModeDefault': { params: { mode: ApprovalMode }; result: Settings };
+  'settings.setDefaultAgent': { params: { agent: string }; result: Settings };
   'settings.setDiffCollapsedPatterns': { params: { patterns: string[] }; result: Settings };
   'settings.setApproval': { params: { category: ApprovalCategory; setting: ApprovalSetting }; result: Settings };
   'settings.setNotification': { params: { kind: NotificationKind; on: boolean }; result: Settings };

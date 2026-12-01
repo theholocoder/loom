@@ -627,7 +627,7 @@ describe("usage from OpenCode's own records", () => {
     machine.useOpencodeOutsideLoom('ses_mine', { inputTokens: 500, outputTokens: 50 }, SONNET, { at: DAY_TWO });
     const seen = Date.now();
     const userDataDir = tempDir('loom-usage-');
-    await (await openDatabase(userDataDir, { migrations: migrations.slice(0, -1) })).destroy();
+    await (await openDatabase(userDataDir, { migrations: migrations.slice(0, OUTSIDE_BY_FOLDER_MIGRATION - 1) })).destroy();
     const db = new Database(join(userDataDir, 'loom.db'));
     db.prepare("insert into projects (id, name, branch_prefix, created_at) values (1, 'loom', 'loom', 0)").run();
     db.prepare("insert into checkouts (project_id, environment_id, path) values (1, 'native', ?)").run(checkout);
@@ -763,3 +763,5 @@ describe("usage from OpenCode's own records", () => {
     expect((await waitFor(main.api, 'usage', (u) => !u.counting)).counting).toBe(false);
   });
 });
+
+const OUTSIDE_BY_FOLDER_MIGRATION = 22;

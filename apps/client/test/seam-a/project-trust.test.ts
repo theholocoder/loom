@@ -59,7 +59,7 @@ describe("trusting a Project's local files", () => {
     const userDataDir = tempDir('loom-trust-');
     const agent = new TrustAskingAgent();
     const main = await started(machine, agent, userDataDir);
-    const billing = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
+    const billing = await main.api.invoke('projects.edit', { id: (await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') })).id, defaultAgent: 'OpenCode' });
     const create = (projectId: number) => main.api.invoke('sessions.create', { projectId, workingCopy: 'checkout', prompt: 'Fix the tests' });
 
     // Two Sessions of the Project ask at once: both show the card.
@@ -95,7 +95,7 @@ describe("trusting a Project's local files", () => {
     expect(agent.answers).toEqual([true, true, true, true]);
 
     // Another Project is asked on its own, and keeps a refusal as well.
-    const shop = await again.api.invoke('projects.link', { path: machine.gitRepo('shop') });
+    const shop = await again.api.invoke('projects.edit', { id: (await again.api.invoke('projects.link', { path: machine.gitRepo('shop') })).id, defaultAgent: 'OpenCode' });
     const other = await again.api.invoke('sessions.create', { projectId: shop.id, workingCopy: 'checkout', prompt: 'Fix the tests' });
     await waitFor(again.api, 'sessions', asking(other.id));
     const asked = trustCard(await waitFor(again.api, 'transcript', (list) => !!trustCard(list), { sessionId: other.id }))!;
@@ -110,7 +110,7 @@ describe("trusting a Project's local files", () => {
     const machine = tempMachine();
     const agent = new TrustAskingAgent();
     const main = await started(machine, agent, tempDir('loom-trust-'));
-    const project = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
+    const project = await main.api.invoke('projects.edit', { id: (await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') })).id, defaultAgent: 'OpenCode' });
     const create = () => main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the tests' });
     const sessions = [await create(), await create()];
     const cards = [];

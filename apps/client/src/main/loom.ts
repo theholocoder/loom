@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import type { Commands, DatabaseStatus, EnvironmentStatus, Feedback, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, TopicParams, Topics, UsageStatus } from '../shared/api';
+import type { AgentStatus, Commands, DatabaseStatus, EnvironmentStatus, Feedback, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { modelNameIn } from '../shared/api';
 import { slashed } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
@@ -226,6 +226,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     onChange: (list) => projects.set(list),
     onRemovedChange: (list) => removedProjects.set(list),
+    agents,
+    defaultAgent: () => settingsService.value.defaultAgent,
   });
   projects.set(projectService.list());
   removedProjects.set(projectService.listRemoved());
@@ -243,9 +245,18 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       highlights?.settingsChanged();
       panels.settingsChanged();
     },
-    { checkWorktreeRootFolder: (root) => (native.status.state === 'connected' ? checkWorktreeRootFolder(forSessions(native), root) : Promise.resolve()) },
+    {
+      checkWorktreeRootFolder: (root) => (native.status.state === 'connected' ? checkWorktreeRootFolder(forSessions(native), root) : Promise.resolve()),
+      agents,
+    },
   );
   const settings = new Topic<SettingsValues>(settingsService.value);
+  const firstReady = (statuses: AgentStatus[]) => agents.all().find(({ name }) => statuses.some((status) => status.name === name && status.state === 'ready'))?.name;
+  let adoptingDefaultAgent: Promise<void> | undefined;
+  const unwatchFirstReady = environments.subscribe((list) => {
+    const first = firstReady(list.flatMap((environment) => environment.agents ?? []));
+    if (first) adoptingDefaultAgent = settingsService.adoptDefaultAgent(first);
+  });
 
   const sessionEnvironments = new Map<Environment, SessionEnvironment>();
   const forSessions = (environment: Environment): SessionEnvironment => {
@@ -281,20 +292,32 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     const environment = environmentById(id);
     if (environment?.status.state === 'idle') await environment.ready();
   };
+  const knownProject = (id: number) => {
+    const project = projectService.list().find((p) => p.id === id);
+    if (!project) throw new Error(`unknown Project ${id}`);
+    return project;
+  };
   const readyCheckout = async (projectId: number) => {
-    const checkout = projectService.list().find((p) => p.id === projectId)?.checkout;
-    if (!checkout) throw new Error(`unknown Project ${projectId}`);
-    const environment = knownEnvironment(checkout.environmentId);
+    const project = knownProject(projectId);
+    const environment = knownEnvironment(project.checkout.environmentId);
     await environment.ready();
-    return { environment, path: checkout.path };
+    return { environment, path: project.checkout.path };
   };
-  const listModels = async (projectId: number, agent = agents.forNewSessions.name) => {
-    const { environment, path } = await readyCheckout(projectId);
-    return environment.listModels(agent, path);
+  const newSessionAgent = async (projectId: number) => {
+    const project = knownProject(projectId);
+    if (project.defaultAgent !== undefined) return project.defaultAgent;
+    const environment = knownEnvironment(project.checkout.environmentId);
+    const agent = firstReady(await environment.settledAgents());
+    if (!agent) throw new Error(`No agent is ready in ${environment.status.label}.`);
+    return agent;
   };
-  const listCommands = async (projectId: number, agent = agents.forNewSessions.name, fresh?: boolean) => {
+  const listModels = async (projectId: number, agent?: string) => {
     const { environment, path } = await readyCheckout(projectId);
-    return environment.listCommands(agent, path, fresh);
+    return environment.listModels(agent ?? (await newSessionAgent(projectId)), path);
+  };
+  const listCommands = async (projectId: number, agent?: string, fresh?: boolean) => {
+    const { environment, path } = await readyCheckout(projectId);
+    return environment.listCommands(agent ?? (await newSessionAgent(projectId)), path, fresh);
   };
   const sessions = new Topic<Session[]>([]);
   const openSession = new Topic<OpenSessionRequest | null>(null);
@@ -361,6 +384,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     clock: options.clock,
     agents,
     project: (id) => projectService.list().find((p) => p.id === id),
+    newSessionAgent,
+    adoptDefaultAgent: (projectId, agent) => projectService.adoptDefaultAgent(projectId, agent),
     environment: sessionEnvironmentById,
     worktreeRoot: () => settingsService.value.worktreeRoot,
     onChange: (list) => {
@@ -515,6 +540,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'settings.setStuckAfterMinutes': ({ minutes }) => settingsService.setStuckAfterMinutes(minutes),
     'settings.setAutoPromptDefault': ({ on }) => settingsService.setAutoPromptDefault(on),
     'settings.setApprovalModeDefault': ({ mode }) => settingsService.setApprovalModeDefault(mode),
+    'settings.setDefaultAgent': ({ agent }) => settingsService.setDefaultAgent(agent),
     'settings.setDiffCollapsedPatterns': ({ patterns }) => settingsService.setDiffCollapsedPatterns(patterns),
     'settings.setAppearance': (appearance) => settingsService.setAppearance(appearance),
     'settings.setPanelSize': ({ kind, dimension, size }) => settingsService.setPanelSize(kind, dimension, size),
@@ -637,6 +663,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   return {
     api,
     close: async () => {
+      unwatchFirstReady();
+      await adoptingDefaultAgent;
       updates.stop();
       await babysitter.stop();
       await highlighter.stop();

@@ -29,12 +29,12 @@ const finished = (id: number) => (sessions: Session[]) => sessions.some((s) => s
 const replies = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'agent' ? [i.text] : []));
 
 describe('several agents', () => {
-  it('runs new Sessions on the first agent, and each Session on the agent it was started on', async () => {
+  it("runs new Sessions on the Project's default agent, and each Session on the agent it was started on", async () => {
     const machine = tempMachine();
     const userDataDir = tempDir('loom-agents-');
     const before = await startMain({ machine, userDataDir, adapters: [new NamedAgent('Alpha')] });
     await waitFor(before.api, 'environments', (envs) => envs.some((e) => e.state === 'connected'));
-    const project = await before.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
+    const project = await before.api.invoke('projects.edit', { id: (await before.api.invoke('projects.link', { path: machine.gitRepo('billing-api') })).id, defaultAgent: 'Alpha' });
     const { id: older } = await before.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'First' });
     await waitFor(before.api, 'sessions', finished(older));
     await before.close();
@@ -43,6 +43,7 @@ describe('several agents', () => {
     const beta = new NamedAgent('Beta');
     const main = await startMain({ machine, userDataDir, adapters: [beta, alpha] });
     await waitFor(main.api, 'environments', (envs) => envs.some((e) => e.state === 'connected'));
+    await main.api.invoke('projects.edit', { id: project.id, defaultAgent: 'Beta' });
     const { id: newer } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Second' });
     await waitFor(main.api, 'sessions', finished(newer));
     await main.api.invoke('sessions.send', { id: older, prompt: 'Again' });
