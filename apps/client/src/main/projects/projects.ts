@@ -11,7 +11,8 @@ import type { Clock } from '../clock';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import { describeFailure, NOT_A_REPOSITORY } from '../environments/failures';
 import type { LoomDatabase } from '../storage/database';
-import { detectForge, GIT_TIMEOUT_MS, parseRemote } from './forge';
+import { detectForge, GIT_TIMEOUT_MS } from './forge';
+import { originOf } from './git-repositories';
 import { searchIssues } from './issues';
 
 /** What the Projects service needs from an Environment. */
@@ -364,10 +365,7 @@ export class Projects {
  * of its origin, when origin is a network remote, or else where it is.
  */
 async function identityOf(environment: ProjectEnvironment, environmentId: string, checkout: string): Promise<string> {
-  const result = await exec(environment.request, 'git', ['-C', checkout, 'remote', 'get-url', 'origin'], GIT_TIMEOUT_MS);
-  const remote = result.exitCode === 0 ? parseRemote(result.stdout.trim()) : undefined;
-  // Forges match owner and name whatever their case.
-  return remote ? `${remote.host}/${remote.repository.toLowerCase()}` : placeIdentity(environmentId, checkout);
+  return (await originOf(environment.request, checkout))?.origin ?? placeIdentity(environmentId, checkout);
 }
 
 function placeIdentity(environmentId: string, checkout: string): string {

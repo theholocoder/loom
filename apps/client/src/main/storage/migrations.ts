@@ -396,4 +396,20 @@ export const migrations: Migration[] = [
       for (const index of rows.filter((r) => r.type === 'index' && r.sql)) await sql.raw(index.sql!).execute(db);
     }
   },
+  async (db) => {
+    await db.schema
+      .createTable('folder_repositories')
+      .addColumn('environment_id', 'text', (c) => c.notNull())
+      .addColumn('directory', 'text', (c) => c.notNull())
+      .addColumn('repository', 'text', (c) => c.notNull())
+      .addPrimaryKeyConstraint('folder_repositories_pk', ['environment_id', 'directory'])
+      .execute();
+    await db.schema
+      .createTable('repository_origins')
+      .addColumn('environment_id', 'text', (c) => c.notNull())
+      .addColumn('repository', 'text', (c) => c.notNull())
+      .addColumn('origin', 'text')
+      .addPrimaryKeyConstraint('repository_origins_pk', ['environment_id', 'repository'])
+      .execute();
+  },
 ];

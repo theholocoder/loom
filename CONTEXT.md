@@ -141,7 +141,7 @@ _Avoid_: Note (a review comment on a diff line), summary, notification
 The setting that has a model of the user's picking, usually a cheap one, check each turn of every **Session** for **Highlights**, as a conversation of its own with every tool refused. The user picks the **Agent**, then one of its models: checks run on it whichever agent a Session runs on. Off until turned on with both. Its usage counts on the dashboard under its model, but isn't the Session's own.
 
 **Use outside Loom**:
-The user's own conversations with an **Agent** that Loom didn't start, as the agent's records keep them, such as its TUI or scripts. Not **Sessions**: the dashboard counts them with Loom's, under the **Project** whose checkout or Session working copy they ran in, else under their folder, and the ones started in its range alongside Sessions started.
+The user's own conversations with an **Agent** that Loom didn't start, as the agent's records keep them, such as its TUI or scripts. Not **Sessions**: the dashboard counts them with Loom's, under the **Project** whose checkout or Session working copy they ran in, or whose repository they ran in a worktree or clone of, else under their git repository or folder, and the ones started in its range alongside Sessions started.
 _Avoid_: Session (for one Loom didn't start), external usage
 
 **Terminal**:

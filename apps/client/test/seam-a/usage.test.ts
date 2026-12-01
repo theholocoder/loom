@@ -1,8 +1,10 @@
-import { join } from 'node:path';
+import { mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
+import { comparable } from '../../src/main/usage/outside-places';
 import { git, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 
@@ -559,6 +561,169 @@ describe("usage from OpenCode's own records", () => {
     expect(new Set(colors).size).toBe(colors.length);
     expect(dashboard.perPlace.at(-1)!.color).toBeUndefined();
     expect(dashboard.perDay.at(-1)!.byPlace).toMatchObject({ [`project:${project.id}`]: 550, 'folder:native:/home/me/notes': 220, other: 9 });
+  });
+
+  function worktreesOf(machine: Machine, checkout: string) {
+    const worktrees = machine.folder('.t3/worktrees');
+    git(checkout, 'worktree', 'add', '--quiet', '-b', 'loom-fix', `${worktrees}/loom/t3-1`);
+    mkdirSync(`${worktrees}/loom/t3-1/src`);
+    const cask = machine.gitRepo('cask');
+    machine.commit(cask, 'README.md', '# cask\n');
+    git(cask, 'worktree', 'add', '--quiet', '-b', 'cask-a', `${worktrees}/cask/t3-a`);
+    git(cask, 'worktree', 'add', '--quiet', '-b', 'cask-b', `${worktrees}/cask/t3-b`);
+    return { worktrees, cask };
+  }
+
+  function useInWorktrees(machine: Machine, worktrees: string, at?: number) {
+    const when = at === undefined ? {} : { at };
+    machine.useOpencodeOutsideLoom('ses_loom', { inputTokens: 100, outputTokens: 0 }, SONNET, { ...when, directory: `${worktrees}/loom/t3-1/src` });
+    machine.useOpencodeOutsideLoom('ses_cask_a', { inputTokens: 30, outputTokens: 0 }, SONNET, { ...when, directory: `${worktrees}/cask/t3-a` });
+    machine.useOpencodeOutsideLoom('ses_cask_b', { inputTokens: 20, outputTokens: 0 }, SONNET, { ...when, directory: `${worktrees}/cask/t3-b` });
+  }
+
+  const folderKey = (path: string) => `folder:native:${comparable(path)}`;
+
+  const placesOf = (dashboard: { perPlace: Array<{ key: string; label: string; folder?: string; tokens: number }> }) => dashboard.perPlace.map(({ key, label, folder, tokens }) => [key, label, folder, tokens]);
+
+  it("puts use outside Loom in a worktree under its repository's Project, else together under its repository", async () => {
+    const { machine, checkout } = recordsMachine([]);
+    const { main, project } = await startNow(machine, checkout);
+    const { worktrees, cask } = worktreesOf(machine, checkout);
+    const bare = `${machine.folder('')}/notes.git`;
+    const hidden = `${machine.folder('hub')}/.bare`;
+    const dotGit = `${machine.folder('plain')}/.git`;
+    for (const [repository, worktree] of [[bare, `${worktrees}/notes/t3-n`], [hidden, `${worktrees}/hub/t3-h`], [dotGit, `${worktrees}/plain/t3-p`]] as const) {
+      git(cask, 'clone', '--quiet', '--bare', cask, repository);
+      git(repository, 'worktree', 'add', '--quiet', '-b', 'draft', worktree);
+    }
+    useInWorktrees(machine, worktrees);
+    machine.useOpencodeOutsideLoom('ses_notes', { inputTokens: 4, outputTokens: 0 }, SONNET, { directory: `${worktrees}/notes/t3-n` });
+    machine.useOpencodeOutsideLoom('ses_hub', { inputTokens: 2, outputTokens: 0 }, SONNET, { directory: `${worktrees}/hub/t3-h` });
+    machine.useOpencodeOutsideLoom('ses_plain', { inputTokens: 1, outputTokens: 0 }, SONNET, { directory: `${worktrees}/plain/t3-p` });
+
+    expect(placesOf(await settled(main))).toEqual([
+      [`project:${project.id}`, 'loom', undefined, 100],
+      [folderKey(cask), 'cask', cask, 50],
+      [folderKey(bare), 'notes', bare, 4],
+      [folderKey(hidden), 'hub', hidden, 2],
+      [folderKey(dirname(dotGit)), 'plain', dirname(dotGit), 1],
+    ]);
+  });
+
+  it('puts use outside Loom in a worktree git can no longer place under the repository of the worktrees beside it, else the Project or folder its path names', async () => {
+    const { machine, checkout } = recordsMachine([]);
+    const { main, project } = await startNow(machine, checkout);
+    const { worktrees, cask } = worktreesOf(machine, checkout);
+    useInWorktrees(machine, worktrees);
+    machine.useOpencodeOutsideLoom('ses_gone_cask', { inputTokens: 11, outputTokens: 0 }, SONNET, { directory: `${worktrees}/cask/t3-gone` });
+    machine.useOpencodeOutsideLoom('ses_gone_loom', { inputTokens: 9, outputTokens: 0 }, SONNET, { directory: `${worktrees}/loom/t3-gone` });
+    machine.useOpencodeOutsideLoom('ses_gone_axio', { inputTokens: 7, outputTokens: 0 }, SONNET, { directory: `${worktrees}/axio/t3-gone/src` });
+    machine.useOpencodeOutsideLoom('ses_gone_claude', { inputTokens: 5, outputTokens: 0 }, SONNET, { directory: '/w/specs/.claude/worktrees/fix-x' });
+    machine.useOpencodeOutsideLoom('ses_lookalike', { inputTokens: 3, outputTokens: 0 }, SONNET, { directory: '/w/worktrees/loom/draft' });
+
+    expect(placesOf(await settled(main))).toEqual([
+      [`project:${project.id}`, 'loom', undefined, 109],
+      [folderKey(cask), 'cask', cask, 61],
+      [folderKey(`${worktrees}/axio`), 'axio', `${worktrees}/axio`, 7],
+      ['folder:native:/w/specs', 'specs', '/w/specs', 5],
+      ['folder:native:/w/worktrees/loom/draft', 'draft', '/w/worktrees/loom/draft', 3],
+    ]);
+  });
+
+  it("puts use outside Loom in another clone of a Project's repository under that Project, by their origin, as origin is now", async () => {
+    const { machine, checkout } = recordsMachine([]);
+    git(checkout, 'remote', 'add', 'origin', 'git@github.com:me/Loom.git');
+    const clone = machine.gitRepo('elsewhere/loom-copy');
+    machine.commit(clone, 'README.md', '# loom\n');
+    const worktree = `${machine.folder('.t3/worktrees')}/loom-copy/t3-1`;
+    git(clone, 'worktree', 'add', '--quiet', '-b', 'fix', worktree);
+    const stranger = machine.gitRepo('stranger', { origin: 'https://github.com/someone/else.git' });
+    machine.useOpencodeOutsideLoom('ses_clone', { inputTokens: 40, outputTokens: 0 }, SONNET, { directory: worktree });
+    machine.useOpencodeOutsideLoom('ses_stranger', { inputTokens: 3, outputTokens: 0 }, SONNET, { directory: stranger });
+    const userDataDir = tempDir('loom-usage-');
+    const first = await startNow(machine, checkout, { userDataDir });
+    expect(placesOf(await settled(first.main))).toEqual([
+      [folderKey(clone), 'loom-copy', clone, 40],
+      [folderKey(stranger), 'stranger', stranger, 3],
+    ]);
+    await first.main.close();
+    git(clone, 'remote', 'add', 'origin', 'https://github.com/me/loom.git');
+
+    const later = await startMain({ machine, userDataDir, now: Date.now() });
+    await waitFor(later.api, 'environments', ready);
+
+    expect(placesOf(await settled(later))).toEqual([
+      [`project:${first.project.id}`, 'loom', undefined, 40],
+      [folderKey(stranger), 'stranger', stranger, 3],
+    ]);
+  });
+
+  it("puts use outside Loom in a worktree under the Project whose checkout is another worktree of its repository", async () => {
+    const { machine, checkout } = recordsMachine([]);
+    const worktrees = machine.folder('.t3/worktrees');
+    const linked = `${worktrees}/loom/t3-project`;
+    git(checkout, 'worktree', 'add', '--quiet', '-b', 'project', linked);
+    git(checkout, 'worktree', 'add', '--quiet', '-b', 'other', `${worktrees}/loom/t3-other`);
+    machine.useOpencodeOutsideLoom('ses_other', { inputTokens: 25, outputTokens: 0 }, SONNET, { directory: `${worktrees}/loom/t3-other` });
+    machine.useOpencodeOutsideLoom('ses_main', { inputTokens: 5, outputTokens: 0 }, SONNET, { directory: checkout });
+    const { main, project } = await startNow(machine, linked);
+
+    expect(placesOf(await settled(main))).toEqual([[`project:${project.id}`, project.name, undefined, 30]]);
+  });
+
+  it('guesses no Project for use outside Loom when several match its origin or the name its path gives', async () => {
+    const { machine, checkout } = recordsMachine([]);
+    git(checkout, 'remote', 'add', 'origin', 'git@github.com:me/loom.git');
+    const twin = machine.gitRepo('twin/loom', { origin: 'git@github.com:me/loom.git' });
+    machine.commit(twin, 'README.md', '# loom\n');
+    const third = machine.gitRepo('third/loom-copy', { origin: 'git@github.com:me/loom.git' });
+    machine.commit(third, 'README.md', '# loom\n');
+    const worktrees = machine.folder('.t3/worktrees');
+    machine.useOpencodeOutsideLoom('ses_third', { inputTokens: 40, outputTokens: 0 }, SONNET, { directory: third });
+    machine.useOpencodeOutsideLoom('ses_gone', { inputTokens: 9, outputTokens: 0 }, SONNET, { directory: `${worktrees}/loom/t3-gone` });
+    const { main } = await startNow(machine, checkout);
+    await main.api.invoke('projects.link', { path: twin });
+
+    expect(placesOf(await settled(main))).toEqual([
+      [folderKey(third), 'loom-copy', third, 40],
+      [folderKey(`${worktrees}/loom`), 'loom', `${worktrees}/loom`, 9],
+    ]);
+  });
+
+  it('places use outside Loom in worktrees from before Loom first read the records', async () => {
+    const { machine, checkout } = recordsMachine([]);
+    const { worktrees, cask } = worktreesOf(machine, checkout);
+    useInWorktrees(machine, worktrees, Date.now() - 2 * DAY_MS);
+    const { main, project } = await startNow(machine, checkout);
+    await waitFor(main.api, 'usage', (u) => !u.counting && u.revision > 0);
+
+    expect(placesOf(await main.api.invoke('usage.dashboard', { days: 7 }))).toEqual([
+      [`project:${project.id}`, 'loom', undefined, 100],
+      [folderKey(cask), 'cask', cask, 50],
+    ]);
+  });
+
+  it('places use outside Loom in worktrees it counted before an upgrade that knew no repositories', async () => {
+    const { machine, checkout } = recordsMachine([]);
+    const userDataDir = tempDir('loom-usage-');
+    const first = await startNow(machine, checkout, { userDataDir });
+    const { worktrees, cask } = worktreesOf(machine, checkout);
+    useInWorktrees(machine, worktrees);
+    await settled(first.main);
+    await first.main.close();
+    const db = new Database(join(userDataDir, 'loom.db'));
+    db.prepare('drop table folder_repositories').run();
+    db.prepare('drop table repository_origins').run();
+    db.pragma(`user_version = ${migrations.length - 1}`);
+    db.close();
+
+    const later = await startMain({ machine, userDataDir, now: Date.now() });
+    await waitFor(later.api, 'environments', ready);
+
+    expect(placesOf(await settled(later))).toEqual([
+      [`project:${first.project.id}`, 'loom', undefined, 100],
+      [folderKey(cask), 'cask', cask, 50],
+    ]);
   });
 
   it('counts the Sessions the user started outside Loom and their runs, from the prompt to the reply', async () => {

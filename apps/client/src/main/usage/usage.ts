@@ -3,9 +3,9 @@
 // Sessions' facts. Usage is kept indefinitely; nothing here deletes any.
 import type { Kysely, Transaction } from 'kysely';
 import { TOP_SESSIONS, totalTokens, USAGE_RANGES, type MergeRequestState, type SessionOutcome, type SessionStatus, type TokenCounts, type TopSession, type UsageDashboard, type UsagePlace, type UsageRange } from '../../shared/api';
-import { baseName, slashed } from '../../shared/paths';
 import { PROJECT_COLOR_NAMES, projectColorOf, type ProjectColor } from '../../shared/projects';
 import type { Schema, SessionSpansTable } from '../storage/schema';
+import { comparable, folderLabel, outsidePlaceFinder } from './outside-places';
 
 /** One turn's usage, as the Session service records it. */
 export interface TurnUsage {
@@ -92,7 +92,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
   const from = dayList[0]!;
   const to = dayList.at(-1)!;
 
-  const [sessionBuckets, highlightBuckets, outsideBuckets, sessions, spans, projectRows, checkouts, outsideRuns, outsideStarted] = await Promise.all([
+  const [sessionBuckets, highlightBuckets, outsideBuckets, sessions, spans, projectRows, checkouts, outsideRuns, outsideStarted, folderRepositories, repositoryOrigins] = await Promise.all([
     db.selectFrom('usage_buckets').selectAll().where('day', '>=', from).where('day', '<=', to).execute(),
     db.selectFrom('highlight_usage').selectAll().where('day', '>=', from).where('day', '<=', to).execute(),
     db.selectFrom('outside_usage').selectAll().where('day', '>=', from).where('day', '<=', to).execute(),
@@ -117,6 +117,8 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
       .where('started_at', '<=', now)
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .executeTakeFirstOrThrow(),
+    db.selectFrom('folder_repositories').selectAll().execute(),
+    db.selectFrom('repository_origins').selectAll().execute(),
   ]);
   // Every Project by id, removed ones too: removing a Project keeps its row.
   const projectsById = new Map(projectRows.map((r) => [r.id, r]));
@@ -205,22 +207,24 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
       });
     });
 
-  const projectOf = projectFinder([
-    ...checkouts.map((c) => ({ projectId: c.project_id, environmentId: c.environment_id, path: c.path })),
-    ...sessions.flatMap((s) => {
+  const placeOf = outsidePlaceFinder({
+    checkouts: checkouts.map((c) => ({ projectId: c.project_id, projectName: projectsById.get(c.project_id)?.name, environmentId: c.environment_id, path: c.path })),
+    workingCopies: sessions.flatMap((s) => {
       const checkout = checkouts.find((c) => c.project_id === s.project_id);
       return checkout ? [{ projectId: s.project_id, environmentId: checkout.environment_id, path: s.working_copy_path }] : [];
     }),
-  ]);
-  const outside = outsideBuckets.map((b) => ({ ...b, projectId: projectOf(b.environment_id, b.directory) }));
+    folderRepositories: folderRepositories.map((r) => ({ environmentId: r.environment_id, directory: r.directory, repository: r.repository })),
+    repositoryOrigins: repositoryOrigins.map((r) => ({ environmentId: r.environment_id, repository: r.repository, origin: r.origin })),
+  });
+  const outside = outsideBuckets.map((b) => ({ ...b, ...placeOf(b.environment_id, b.directory) }));
   const perFolder = new Map<string, number>();
-  for (const b of outside) if (b.projectId === undefined && b.directory) add(perFolder, folderKey(b.environment_id, b.directory), totalTokens(tokensOf(b)));
+  for (const b of outside) if (b.projectId === undefined && b.folder) add(perFolder, folderKey(b.environment_id, b.folder), totalTokens(tokensOf(b)));
   const folders = new Set(byTokens(perFolder).filter(({ tokens }) => tokens > 0).slice(0, MAX_FOLDERS).map(({ key }) => key));
   const folderPaths = new Map<string, string>();
   for (const b of outside) {
-    const folder = folderKey(b.environment_id, b.directory);
+    const folder = folderKey(b.environment_id, b.folder);
     const place = b.projectId !== undefined ? projectKey(b.projectId) : folders.has(folder) ? folder : OTHER_FOLDERS;
-    if (place === folder) folderPaths.set(folder, b.directory);
+    if (place === folder) folderPaths.set(folder, b.folder);
     count(b, place);
   }
   const colorsTaken = new Set<ProjectColor>();
@@ -234,7 +238,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
     }
     if (key === OTHER_FOLDERS) return { key, label: 'Other folders', tokens };
     const folder = folderPaths.get(key)!;
-    return withoutUndefined({ key, label: baseName(folder), folder, color: freeColors.shift(), tokens });
+    return withoutUndefined({ key, label: folderLabel(folder), folder, color: freeColors.shift(), tokens });
   });
 
   const prompt = mix.input + mix.cacheRead + mix.cacheWrite;
@@ -280,26 +284,8 @@ function folderKey(environmentId: string, directory: string): string {
   return `folder:${environmentId}:${comparable(directory)}`;
 }
 
-function comparable(path: string): string {
-  const plain = slashed(path);
-  return /^[A-Za-z]:(\/|$)/.test(plain) ? plain.toLowerCase() : plain;
-}
-
 function tokensOf(b: TokenColumns): TokenCounts {
   return { input: b.input_tokens, output: b.output_tokens, cacheRead: b.cache_read_tokens, cacheWrite: b.cache_write_tokens, reasoning: b.reasoning_tokens };
-}
-
-function projectFinder(places: Array<{ projectId: number; environmentId: string; path: string }>): (environmentId: string, directory: string) => number | undefined {
-  const all = places.map((p) => ({ ...p, path: comparable(p.path) })).filter((p) => p.path).sort((a, b) => b.path.length - a.path.length);
-  const found = new Map<string, number | undefined>();
-  return (environmentId, directory) => {
-    const key = `${environmentId}\0${directory}`;
-    if (found.has(key)) return found.get(key);
-    const path = comparable(directory);
-    const projectId = path ? all.find((p) => p.environmentId === environmentId && (path === p.path || path.startsWith(`${p.path}/`)))?.projectId : undefined;
-    found.set(key, projectId);
-    return projectId;
-  };
 }
 
 /** A clock time's day, `YYYY-MM-DD` in local time. */
