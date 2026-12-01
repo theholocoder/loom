@@ -25,6 +25,7 @@ import { useDelete } from './Delete';
 import { QuestionCard, TrustCard, useQuestionPanel } from './Questions';
 import { ApprovalCard } from './Approvals';
 import { ENDED, FeedbackCard, FeedbackInfoCard, MergeRequestEndedCard } from './FeedbackCards';
+import { CompactionDivider } from './Compaction';
 import { PlanCard, ThinkingBlock, ToolCard, ToolRunCard, withRuns } from './WorkCards';
 import { useConversationTail } from './conversation-tail';
 import { useAgentCommands, useCheckoutModels, useSessionModels } from './checkout';
@@ -765,6 +766,8 @@ export function SessionView({
                 )
               ) : item.kind === 'plan' ? (
                 <PlanCard key={item.id} item={item} />
+              ) : item.kind === 'compaction' ? (
+                <CompactionDivider key={item.id} item={item} />
               ) : item.kind === 'question' ? (
                 item.id !== firstAsked?.id && <QuestionCard key={item.id} item={item} />
               ) : item.kind === 'approval' ? (

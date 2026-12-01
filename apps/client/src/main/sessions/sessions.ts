@@ -127,6 +127,9 @@ export class Sessions {
   private readonly afterTurns = this.perSession<Promise<unknown>>();
   private readonly linkCalls = this.perSession<Map<string, LinkTool>>();
   private readonly plans = this.perSession<number>();
+  private readonly compactionSummaries = this.perSession<CompactionSummary>();
+  private readonly compactionsAwaitingAfter = this.perSession<number>();
+  private readonly compactAsked = this.perSession<true>();
   private readonly reportedCosts = this.perSession<number>();
   private readonly autoPromptsInARow = this.perSession<number>();
   private readonly runModels = this.perSession<string>();
@@ -1494,6 +1497,8 @@ export class Sessions {
       return;
     }
     if (this.interrupting.has(id)) return this.interrupted(id);
+    if (asksToCompact(text)) this.compactAsked.set(id, true);
+    else this.compactAsked.delete(id);
     agent.prompt({ text, files });
   }
 
@@ -1590,6 +1595,7 @@ export class Sessions {
         return this.update(id, { agentCommands: event.commands });
       case 'usage': {
         const context = { used: event.used, size: event.size };
+        this.noteContextAfterCompaction(id, event.used);
         this.update(id, { context });
         return this.save(id, { context_used: context.used, context_size: context.size });
       }
@@ -1600,6 +1606,12 @@ export class Sessions {
       case 'plan':
         if (!this.inRun(id)) return;
         return this.recordPlan(id, event.entries);
+      case 'compaction':
+        if (!this.inRun(id)) return;
+        return this.recordCompaction(id, event);
+      case 'compaction-summary':
+        if (!this.inRun(id)) return;
+        return this.streamCompactionSummary(id, event);
       case 'tool-started':
       case 'tool-updated':
         if (!this.inRun(id)) return;
@@ -2033,9 +2045,12 @@ export class Sessions {
     this.approvedCalls.delete(id);
     this.linkCalls.delete(id);
     this.plans.delete(id);
-    const ends = (i: TranscriptItem): i is Extract<TranscriptItem, { kind: 'tool' | 'question' | 'trust' | 'approval' }> => leftGoing(i) && !kept.has(i.id);
+    this.compactionSummaries.delete(id);
+    this.compactionsAwaitingAfter.delete(id);
+    this.compactAsked.delete(id);
+    const ends = (i: TranscriptItem): i is GoingItem => leftGoing(i) && !kept.has(i.id);
     if (!items.some(ends)) return;
-    const ended = items.map((i) => (!ends(i) ? i : i.kind === 'tool' ? { ...i, status: 'failed' as const } : { ...i, state: 'expired' as const }));
+    const ended = items.map((i) => (ends(i) ? endedItem(i) : i));
     this.transcript(id).set(ended);
     for (const [seq, item] of ended.entries()) if (item !== items[seq]) this.writeItem(id, item);
   }
@@ -2059,6 +2074,39 @@ export class Sessions {
       return this.addItem(id, { kind: 'tool', title: 'Tool call', status: 'running', ...changes, ...(truncated ? { truncated } : {}) });
     }
     this.replaceItem(id, { ...card, ...changes, ...(truncated ? { truncated } : {}) });
+  }
+
+  private recordCompaction(id: number, { compactionId, status, summary, error }: Extract<AgentEvent, { type: 'compaction' }>): void {
+    const streamed = this.compactionSummaries.get(id);
+    const kept = summary ?? (streamed?.compactionId === compactionId ? streamed.text.trim() || undefined : undefined);
+    if (status !== 'running') this.compactionSummaries.delete(id);
+    const ending = withoutUndefined({ status, summary: status === 'completed' ? kept : undefined, error: status === 'failed' ? error : undefined });
+    const items = this.transcript(id).value;
+    const card = items.findLast((i) => i.kind === 'compaction' && i.compactionId === compactionId);
+    if (card?.kind === 'compaction') {
+      if (card.status !== 'running' || status === 'running') return;
+      this.replaceItem(id, { ...card, ...ending });
+    } else {
+      this.endStreaming(id);
+      const before = this.get(id).context?.used;
+      const manual = this.compactAsked.has(id);
+      this.compactAsked.delete(id);
+      this.addItem(id, { kind: 'compaction', compactionId, ...ending, ...(manual ? { manual: true as const } : {}), ...(before ? { before } : {}) });
+    }
+    if (status === 'completed') this.compactionsAwaitingAfter.set(id, card?.id ?? items.length);
+  }
+
+  private streamCompactionSummary(id: number, { compactionId, text }: CompactionSummary): void {
+    const streamed = this.compactionSummaries.get(id);
+    this.compactionSummaries.set(id, { compactionId, text: (streamed?.compactionId === compactionId ? streamed.text : '') + text });
+  }
+
+  private noteContextAfterCompaction(id: number, used: number): void {
+    const seq = this.compactionsAwaitingAfter.get(id);
+    if (seq === undefined || used === 0) return;
+    this.compactionsAwaitingAfter.delete(id);
+    const card = this.transcript(id).value[seq];
+    if (card?.kind === 'compaction') this.replaceItem(id, { ...card, after: used });
   }
 
   private recordPlan(id: number, entries: PlanEntry[]): void {
@@ -2364,8 +2412,22 @@ function fromRow(row: Omit<SessionsTable, 'id'> & { id: number }): Session {
   });
 }
 
-function leftGoing(item: TranscriptItem): item is Extract<TranscriptItem, { kind: 'tool' | 'question' | 'trust' | 'approval' }> {
-  return (item.kind === 'tool' && item.status === 'running') || ((item.kind === 'question' || item.kind === 'trust' || item.kind === 'approval') && item.state === 'asked');
+type GoingItem = Extract<TranscriptItem, { kind: 'tool' | 'compaction' | 'question' | 'trust' | 'approval' }>;
+
+function leftGoing(item: TranscriptItem): item is GoingItem {
+  return ((item.kind === 'tool' || item.kind === 'compaction') && item.status === 'running') || ((item.kind === 'question' || item.kind === 'trust' || item.kind === 'approval') && item.state === 'asked');
+}
+
+function endedItem(item: GoingItem): TranscriptItem {
+  if (item.kind === 'tool') return { ...item, status: 'failed' };
+  if (item.kind === 'compaction') return { ...item, status: 'cancelled' };
+  return { ...item, state: 'expired' };
+}
+
+type CompactionSummary = Omit<Extract<AgentEvent, { type: 'compaction-summary' }>, 'type'>;
+
+function asksToCompact(text: string): boolean {
+  return /^\/compact(\s|$)/.test(text.trim());
 }
 
 function isStreamingText(item: TranscriptItem | undefined): item is Extract<TranscriptItem, { kind: 'agent' | 'thinking' }> {

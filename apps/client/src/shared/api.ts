@@ -767,6 +767,8 @@ export function toolLine(call: Pick<Extract<TranscriptItem, { kind: 'tool' }>, '
   return what === undefined ? { tool } : { tool, what };
 }
 
+export type CompactionStatus = 'running' | 'completed' | 'failed' | 'cancelled';
+
 export type PlanStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
 
 export interface PlanEntry {
@@ -783,6 +785,7 @@ export type TranscriptItem =
   | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; at?: number }
   | { kind: 'agent'; id: number; text: string; streaming: boolean; model?: string; at?: number }
   | { kind: 'plan'; id: number; entries: PlanEntry[] }
+  | { kind: 'compaction'; id: number; compactionId: string; status: CompactionStatus; manual?: true; before?: number; after?: number; summary?: string; error?: string }
   | { kind: 'thinking'; id: number; text: string; streaming: boolean; model?: string; at?: number }
   | {
       kind: 'tool';

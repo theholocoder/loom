@@ -1,4 +1,4 @@
-import { attachmentReference, DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type Answer, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
+import { attachmentReference, DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type Answer, type CompactionStatus, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
 import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
 import { systemClock, type Clock, type TimerHandle } from '../clock';
 import { isNotFound } from '../environments/exec';
@@ -386,7 +386,7 @@ export class AcpAdapter implements AgentAdapter {
     try {
       const initialized = await connection.request<{ agentCapabilities?: AgentCapabilities }>('initialize', {
         protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} }, ...mergedCapabilities(profile.clientCapabilities, subagents?.capabilities) },
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} }, session: { compaction: {} }, ...mergedCapabilities(profile.clientCapabilities, subagents?.capabilities) },
         clientInfo: { name: 'loom', version: this.clientVersion },
       });
       images = initialized?.agentCapabilities?.promptCapabilities?.image === true;
@@ -585,7 +585,7 @@ interface Child extends Partial<SubagentInput> {
   context: UpdateContext;
 }
 
-const BACKGROUND_WORK = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan']);
+const BACKGROUND_WORK = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan', 'compaction_update', 'compaction_summary_chunk']);
 
 const SUBAGENT_EVENTS = new Set<AgentEvent['type']>(['text-delta', 'thinking-delta', 'plan', 'tool-started', 'tool-updated']);
 
@@ -613,6 +613,18 @@ function translate(update: SessionUpdate, { calls, workingCopy, profile }: Updat
       const text = (update as ContentChunk).content?.type === 'text' ? (update as ContentChunk).content?.text : undefined;
       if (!text) return undefined;
       return { type: update.sessionUpdate === 'agent_message_chunk' ? 'text-delta' : 'thinking-delta', text };
+    }
+    case 'compaction_update': {
+      const { compactionId, status, summary, error } = update as { compactionId?: unknown; status?: unknown; summary?: unknown; error?: unknown };
+      const known = typeof status === 'string' ? COMPACTION_STATUSES[status] : undefined;
+      if (typeof compactionId !== 'string' || !compactionId || !known) return undefined;
+      const text = Array.isArray(summary) ? summary.map(contentBlockText).join('').trim() : '';
+      return { type: 'compaction', compactionId, status: known, ...(text ? { summary: text } : {}), ...(typeof error === 'string' && error ? { error } : {}) };
+    }
+    case 'compaction_summary_chunk': {
+      const { compactionId } = update as { compactionId?: unknown };
+      const text = contentBlockText((update as ContentChunk).content);
+      return typeof compactionId === 'string' && compactionId && text ? { type: 'compaction-summary', compactionId, text } : undefined;
     }
     case 'plan': {
       const { entries } = update as { entries?: unknown };
@@ -730,6 +742,13 @@ export interface AcpToolCall {
   rawInput?: unknown;
   rawOutput?: unknown;
   _meta?: unknown;
+}
+
+const COMPACTION_STATUSES: Record<string, CompactionStatus> = { in_progress: 'running', completed: 'completed', failed: 'failed', cancelled: 'cancelled' };
+
+function contentBlockText(block: unknown): string {
+  const { type, text } = (block ?? {}) as { type?: unknown; text?: unknown };
+  return type === 'text' && typeof text === 'string' ? text : '';
 }
 
 const STATUSES: Record<string, ToolStatus> = { pending: 'running', in_progress: 'running', completed: 'completed', failed: 'failed' };

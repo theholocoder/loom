@@ -36,6 +36,10 @@ _Avoid_: Thought level, variant, reasoning effort
 A conversation the agent of a **Session** starts on its own to do part of the work, possibly starting Subagents of its own. It belongs to that Session: no status, **Inbox** entry, archive or composer of its own, and it isn't listed as a Session. It runs, completes, fails or is stopped; it can be stopped on its own, apart from the Session's run. Its conversation is kept with the Session, and can be read but not replied to.
 _Avoid_: Child session, task, sub-session
 
+**Compaction**:
+The agent of a **Session** replacing the conversation so far with a summary of it, to free its context: on the user's `/compact`, or on its own when the context runs short. Loom keeps the whole conversation, and shows a divider where it happened: how many tokens of context it went from and to, and the summary the agent kept. A run that ends before the agent says how it went stops it.
+_Avoid_: Summarize, clear, condense
+
 **Background command**:
 A shell command the agent of a **Session**, or one of its **Subagents**, left running on its own while it went on, such as a long build or a dev server. It runs until it ends, or until the agent's process does: **Stop**, while only Background commands run, stops that process to end them all, and the next message takes the conversation up again. Loom can't stop one of them alone.
 _Avoid_: Background task, async task, job
