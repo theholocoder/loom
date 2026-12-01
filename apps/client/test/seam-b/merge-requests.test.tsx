@@ -21,6 +21,7 @@ const gitlab: Project = {
   id: 1,
   name: 'billing-api',
   color: 'blue',
+  defaultAgent: 'OpenCode',
   branchPrefix: 'loom',
   checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
   forge: { state: 'available', checking: false, kind: 'gitlab', repository: 'acme/billing-api' },

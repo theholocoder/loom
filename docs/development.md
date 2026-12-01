@@ -51,6 +51,14 @@ Another opt-in suite (`apps/client/test/opencode-contract`) runs Loom's ACP adap
 LOOM_OPENCODE_CONTRACT=1 pnpm --filter @loom/client exec vitest run --project opencode-contract
 ```
 
+### Real Claude Code contract suite
+
+`apps/client/test/claude-code-contract` runs Loom's ACP adapter with its Claude Code profile against the real `claude-agent-acp` Loom pins and your own installed, signed-in `claude`, with your own Claude Code settings. It checks what seam A's `claude-agent-acp` stand-in assumes: the model and Effort config options, commands with the Project's own, resuming a conversation and turning down one it doesn't know, that Loom's link tool is named `mcp__loom__link_merge_request` (it needs the bridge built: `pnpm bridge:build`), that Loom's approval rules hold with a Project's own settings pulling the other way (`defaultMode` `bypassPermissions` or `plan`, an allow rule for pushes): a push and a write outside the working copy ask, a write in it doesn't, that Subagents are reported as ACP subagent sessions (`subagent_update`) and one is stopped alone with `session/cancel` of its own session, that a command run in the background is followed until its terminal exits (`_meta.terminal_output`), that a message is steered into the run going with `_session/steering`, or turned down when no run is going, and that a session with tools off (Session highlights' checks: `tools: []` and `strictMcpConfig`) runs no tool, neither its own nor a Project MCP server's, and that a run's steps are in its session's transcript with what the run used, as the bridge's `claude.conversations` and `claude.steps` read them (it needs the bridge built too). Point `LOOM_CLAUDE_AGENT_ACP` at the pinned wrapper binary, such as the one Loom installed in `~/.local/share/loom/claude-agent-acp/<version>/`. It spends seven prompts of your default model and four of Haiku, and is skipped unless `LOOM_CLAUDE_CODE_CONTRACT=1`:
+
+```sh
+LOOM_CLAUDE_CODE_CONTRACT=1 LOOM_CLAUDE_AGENT_ACP=~/.local/share/loom/claude-agent-acp/0.113.0/claude-agent-acp pnpm --filter @loom/client exec vitest run --project claude-code-contract
+```
+
 ## Packaging and releasing
 
 `just package` builds the installer for this machine into `apps/client/dist`: a Linux x64 AppImage, or a Windows x64 per-user NSIS installer (no admin rights). Both are unsigned, and carry the `loom-bridge` binary in their resources (`resources/bridge`); the Windows installer carries the Linux one too, which Loom installs into each WSL distro it works in. electron-builder's config is `apps/client/electron-builder.yml`. Only main's run-time packages are `dependencies` in `apps/client/package.json`: what the renderer uses is bundled by Vite, so it belongs in `devDependencies` and stays out of the installer.

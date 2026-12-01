@@ -11,6 +11,7 @@ const project = (id: number, name: string, path: string): Project => ({
   id,
   name,
   color: 'blue',
+  defaultAgent: 'OpenCode',
   branchPrefix: 'loom',
   checkout: { environmentId: 'native', path },
   forge: { state: 'no-remote', checking: false },

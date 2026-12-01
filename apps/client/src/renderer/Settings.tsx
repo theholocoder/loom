@@ -1,6 +1,6 @@
 import { Bell, CalendarClock, CircleCheckBig, CirclePause, CircleX, CodeXml, FileDiff, FolderTree, Keyboard, LoaderCircle, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, X, type LucideIcon } from 'lucide-react';
-import { isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, OPENCODE_MIN_VERSION, OPENCODE_NAME, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
+import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
 import { assignedBindings, checkShortcut, DEFAULT_KEYBINDINGS, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
 import { ErrorText } from './ErrorText';
@@ -9,6 +9,7 @@ import { useSystemLocale } from './dates';
 import { NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { DATE_FORMATS, dateSettingsOf, Dates, HOUR_CYCLES, type DateSettings } from '../shared/dates';
 import { useTheme } from './appearance';
+import { FIRST_READY, useAgentOptions } from './agents';
 import { useCheckoutModels } from './checkout';
 import { effortsOf, ModelPickers } from './ModelPicker';
 import { Select } from './Popover';
@@ -325,6 +326,13 @@ function ApprovalModeDefault() {
   return <SelectSetting label="Default Approval mode" value={mode} options={APPROVAL_MODE_OPTIONS} change={(api, next) => api.invoke('settings.setApprovalModeDefault', { mode: next })} />;
 }
 
+function DefaultAgent({ label }: { label: string }) {
+  const settings = useTopic('settings');
+  const options = useAgentOptions(undefined, settings?.defaultAgent);
+  if (!settings) return null;
+  return <SelectSetting label={label} value={settings.defaultAgent ?? FIRST_READY} options={options} change={(api, next) => api.invoke('settings.setDefaultAgent', { agent: next })} />;
+}
+
 /** Whether the agent asks before one category of action beyond its working copy. */
 function ApprovalCategorySetting({ label, category }: { label: string; category: ApprovalCategory }) {
   const setting = useTopic('settings')?.approvals[category];
@@ -509,7 +517,7 @@ const SINGLE_KEYS = REMAPPABLE_SHORTCUTS.map((name) => SHORTCUTS[name].shortcut 
   .filter((shortcut) => !shortcut.ctrl)
   .map(shortcutLabel);
 
-/** Whether a model checks each turn for Session highlights; only once one is picked. */
+/** Whether a model checks each turn for Session highlights; only once its agent and model are picked. */
 function HighlightsOn({ label }: { label: string }) {
   const highlights = useTopic('settings')?.highlights;
   if (!highlights) return null;
@@ -517,27 +525,48 @@ function HighlightsOn({ label }: { label: string }) {
     <Toggle
       label={label}
       on={highlights.on}
-      disabled={!highlights.on && !highlights.model}
+      disabled={!highlights.on && !(highlights.agent && highlights.model)}
       change={(api, on) => api.invoke('settings.setHighlights', withoutUndefined({ ...highlights, on }))}
     />
   );
 }
 
-/** The model that checks for Session highlights, picked from those the agent offers in the first Project's checkout. */
+const NO_AGENT = '';
+
+function HighlightsAgent({ label }: { label: string }) {
+  const highlights = useTopic('settings')?.highlights;
+  const options = useAgentOptions(undefined, highlights?.agent).filter((option) => option.value !== FIRST_READY);
+  if (!highlights) return null;
+  return (
+    <SelectSetting
+      label={label}
+      value={highlights.agent ?? NO_AGENT}
+      options={highlights.agent ? options : [{ value: NO_AGENT, label: 'Pick an agent' }, ...options]}
+      change={(api, agent) => (agent === NO_AGENT || agent === highlights.agent ? Promise.resolve() : api.invoke('settings.setHighlights', { on: false, agent }))}
+    />
+  );
+}
+
+/** The model that checks for Session highlights, picked from those its agent offers in the first Project's checkout. */
 function HighlightsModel() {
-  const api = useApi();
   const highlights = useTopic('settings')?.highlights;
   const projectId = useTopic('projects')?.[0]?.id;
-  const models = useCheckoutModels(projectId);
-  const { save, saved, error } = useSaving();
   if (!highlights) return null;
-  if (projectId === undefined) return <span className="muted">Add a Project to pick one from {OPENCODE_NAME}'s models.</span>;
+  if (!highlights.agent) return <span className="muted">Pick the agent first.</span>;
+  if (projectId === undefined) return <span className="muted">Add a Project to pick one from {highlights.agent}'s models.</span>;
+  return <HighlightsModelOf highlights={highlights} agent={highlights.agent} projectId={projectId} />;
+}
+
+function HighlightsModelOf({ highlights, agent, projectId }: { highlights: HighlightsSettings; agent: string; projectId: number }) {
+  const api = useApi();
+  const models = useCheckoutModels(projectId, agent);
+  const { save, saved, error } = useSaving();
   const change = (change: Partial<HighlightsSettings>) => void save(api.invoke('settings.setHighlights', withoutUndefined({ ...highlights, ...change })));
   return (
     <>
       <div className="row">
         <ModelPickers
-          agent={OPENCODE_NAME}
+          agent={agent}
           models={models.listed}
           model={highlights.model}
           efforts={effortsOf(models.listed, highlights.model)}
@@ -694,6 +723,12 @@ const SECTIONS: SettingsSection[] = [
     icon: MessagesSquare,
     settings: [
       {
+        title: 'Default agent',
+        description: 'The agent new Projects start on, for their new Sessions. Each Project can pick another in its settings.',
+        keywords: 'opencode claude code project',
+        Control: DefaultAgent,
+      },
+      {
         title: 'Stuck after (minutes)',
         description: 'A Working Session whose agent says nothing for this long goes Waiting as stuck. Waiting on your answer or approval never counts.',
         keywords: 'timeout idle',
@@ -708,9 +743,15 @@ const SECTIONS: SettingsSection[] = [
       {
         title: 'Note highlights after each turn',
         description:
-          "After each turn, a model reads what the turn said and did and notes, in the Session's Highlights Panel, what you should know: what's left for you, what wasn't done, risks, assumptions and decisions. It turns on once its model is picked.",
+          "After each turn, a model reads what the turn said and did and notes, in the Session's Highlights Panel, what you should know: what's left for you, what wasn't done, risks, assumptions and decisions. It turns on once its agent and model are picked.",
         keywords: 'session highlights',
         Control: HighlightsOn,
+      },
+      {
+        title: 'Highlights agent',
+        description: 'The agent that checks every Session, whichever agent the Session runs on. Picking another turns highlights off until you pick one of its models.',
+        keywords: 'session highlights opencode claude code',
+        Control: HighlightsAgent,
       },
       {
         title: 'Highlights model',
@@ -850,7 +891,7 @@ const SECTIONS: SettingsSection[] = [
     id: 'environments',
     title: 'Environments',
     icon: Server,
-    keywords: `bridge agent ${OPENCODE_NAME} reload shell`,
+    keywords: 'bridge agent opencode reload shell',
     settings: [],
     Body: EnvironmentsTable,
   },
@@ -884,7 +925,7 @@ function EnvironmentRow({ env }: { env: EnvironmentStatus }) {
         {env.error && <div className="err"><ErrorText text={env.error} /></div>}
       </td>
       <td>
-        {env.agent ? <AgentCell agent={env.agent} /> : <span className="muted">—</span>}
+        {env.agents?.length ? <AgentList agents={env.agents} os={env.bridge?.os} /> : <span className="muted">—</span>}
         <EnvironmentWarnings env={env} />
       </td>
       <td>{env.bridge ? <span className="tech">{`loom-bridge ${env.bridge.version}`}</span> : <span className="muted">—</span>}</td>
@@ -913,13 +954,20 @@ function EnvironmentRow({ env }: { env: EnvironmentStatus }) {
   );
 }
 
+/** Whether some agent is ready to run Sessions in some Environment. */
+export function anyAgentReady(environments: readonly EnvironmentStatus[] | undefined): boolean {
+  return !!environments?.some((env) => env.state === 'connected' && env.agents?.some((agent) => agent.state === 'ready'));
+}
+
 /**
- * The welcome's short check: each Environment, its state and its agent's,
- * and what to fix; the full table, with Reload, is in Settings.
+ * The welcome's short check: each Environment, its state and its agents',
+ * and what to fix, until some agent is ready; the full table, with Reload,
+ * is in Settings.
  */
 export function EnvironmentCheck() {
   const environments = useTopic('environments');
   if (!environments?.length) return <div className="muted">Starting your Environments…</div>;
+  const hints = !anyAgentReady(environments);
   return (
     <ul className="environment-check" aria-label="Environments">
       {environments.map((env) => (
@@ -927,18 +975,47 @@ export function EnvironmentCheck() {
           <div className="row">
             <b>{env.label}</b>
             <EnvironmentState env={env} />
-            {env.agent && (
-              <>
+            {env.agents?.map((agent) => (
+              <Fragment key={agent.name}>
                 <span className="muted">·</span>
-                <AgentCell agent={env.agent} inline />
-              </>
-            )}
+                <AgentCell agent={agent} inline />
+              </Fragment>
+            ))}
           </div>
           {env.error && <div className="err"><ErrorText text={env.error} /></div>}
           <EnvironmentWarnings env={env} />
+          {hints && env.agents?.map((agent) => <AgentWarning key={agent.name} agent={agent} os={env.bridge?.os} />)}
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Each agent of an Environment on a line of its own: its name, version, state, and what to fix. */
+function AgentList({ agents, os }: { agents: AgentStatus[]; os?: string }) {
+  return (
+    <ul className="agent-list" aria-label="Agents">
+      {agents.map((agent) => (
+        <li key={agent.name}>
+          <AgentCell agent={agent} />
+          <AgentWarning agent={agent} os={os} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AgentWarning({ agent, os }: { agent: AgentStatus; os?: string }) {
+  return <Warning text={agentWarning(agent, os)} />;
+}
+
+function Warning({ text }: { text: string | undefined }) {
+  return (
+    text && (
+      <div className="warn" role="alert">
+        {text}
+      </div>
+    )
   );
 }
 
@@ -951,26 +1028,21 @@ function EnvironmentState({ env }: { env: EnvironmentStatus }) {
   );
 }
 
-/** What to fix in the Environment, its shell or its agent, before Sessions can run there. */
+/** What to fix in the Environment's shell before its agents can be found there. */
 function EnvironmentWarnings({ env }: { env: EnvironmentStatus }) {
-  const warnings = [shellWarning(env), env.agent && agentWarning(env.agent)].filter((w): w is string => !!w);
-  return warnings.map((warning) => (
-    <div key={warning} className="warn" role="alert">
-      {warning}
-    </div>
-  ));
+  return <Warning text={shellWarning(env)} />;
 }
 
 /** The agent's name, version and state: on two lines, or `inline` on one. */
 function AgentCell({ agent, inline }: { agent: AgentStatus; inline?: boolean }) {
-  const label = agent.checking ? 'checking' : agent.state;
+  const label = agent.state === 'installing' ? installLabel(agent) : agent.checking ? 'checking' : agent.state;
   const Name = inline ? 'span' : 'div';
   return (
     <>
       <Name className="tech" title={agent.path}>
         {agent.version ? `${agent.name} ${agent.version}` : agent.name}
       </Name>
-      <span className={`row ag-${agent.checking ? 'checking' : agent.state}`}>
+      <span className={`row ag-${agent.checking && agent.state !== 'installing' ? 'checking' : agent.state}`}>
         <AgentIcon agent={agent} />
         <span>{label}</span>
       </span>
@@ -978,8 +1050,13 @@ function AgentCell({ agent, inline }: { agent: AgentStatus; inline?: boolean }) 
   );
 }
 
+function installLabel({ install }: AgentStatus): string {
+  const label = install?.step === 'copying' ? 'installing its wrapper' : 'downloading its wrapper';
+  return install?.progress === undefined ? label : `${label} ${Math.floor(install.progress * 100)}%`;
+}
+
 function AgentIcon({ agent }: { agent: AgentStatus }) {
-  if (agent.checking) {
+  if (agent.checking || agent.state === 'installing') {
     return (
       <span className="spin">
         <LoaderCircle className="sm" />
@@ -1000,20 +1077,29 @@ function AgentIcon({ agent }: { agent: AgentStatus }) {
   }
 }
 
+function claudeCodeInstaller(os?: string): string {
+  return os === 'windows' ? 'in PowerShell: irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash';
+}
+
 /** What to fix before the agent can run Sessions, if anything. */
-function agentWarning(agent: AgentStatus): string | undefined {
-  const install = `Install OpenCode ${OPENCODE_MIN_VERSION} or later, then Reload.`;
+function agentWarning(agent: AgentStatus, os?: string): string | undefined {
+  const openCode = agent.name === OPENCODE_NAME;
+  const claudeCode = agent.name === CLAUDE_CODE_NAME;
+  const install = `Install ${agent.name}${agent.minVersion ? ` ${agent.minVersion} or later` : ''}${claudeCode ? ` (${claudeCodeInstaller(os)})` : ''}, then Reload.`;
   switch (agent.state) {
     case 'missing':
-      return `OpenCode isn't installed in this Environment, or isn't on your shell's PATH. ${install}`;
+      return `${agent.name} isn't installed in this Environment, or isn't on your shell's PATH. ${install}`;
     case 'unsupported':
-      return agent.version?.startsWith('1.')
-        ? `OpenCode ${agent.version} is V1 OpenCode (opencode-ai), which is not supported. ${install}`
-        : `OpenCode ${agent.version} is too old. ${install}`;
+      return openCode && agent.version?.startsWith('1.')
+        ? `${agent.name} ${agent.version} is V1 OpenCode (opencode-ai), which is not supported. ${install}`
+        : claudeCode
+          ? `${agent.name} ${agent.version} is too old. Run claude update to get ${agent.minVersion} or later, then Reload.`
+          : `${agent.name} ${agent.version} is too old. ${install}`;
     case 'signed-out':
-      return "OpenCode isn't signed in to any model provider. Sign in from OpenCode; Loom checks again whenever Settings opens.";
+      if (claudeCode) return `${agent.name} isn't signed in. Run claude auth login in a terminal, then Reload.`;
+      return `${agent.name} isn't signed in${openCode ? ' to any model provider' : ''}. Sign in from ${agent.name}; Loom checks again whenever Settings opens.`;
     case 'error':
-      return `Loom couldn't check OpenCode: ${agent.error}`;
+      return `Loom couldn't check ${agent.name}: ${agent.error?.replace(/[^.!?]$/, '$&.')} Reload to try again.`;
     default:
       return undefined;
   }

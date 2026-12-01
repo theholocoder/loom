@@ -21,6 +21,7 @@ const project: Project = {
   id: 1,
   name: 'billing-api',
   color: 'blue',
+  defaultAgent: 'OpenCode',
   branchPrefix: 'loom',
   checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
   forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
@@ -49,13 +50,11 @@ const inWorktree: Session = {
 function startNewSession() {
   fireEvent.click(screen.getByRole('button', { name: 'New' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-  // With Projects, the Project picker comes first: take the highlighted one.
   const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
   if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
   return screen.getByRole('main', { name: 'New Session' });
 }
 
-/** Opens the Session from the sidebar. */
 function open(main: FakeMain, session: Session) {
   if (session.status === 'working') fireEvent.click(screen.getByRole('button', { name: 'Working' }));
   if (session.status === 'archived') fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
@@ -70,7 +69,6 @@ describe('starting a Session', () => {
       ...['feature/login', 'release/1.2', 'trunk'].map((name) => ({ name, remote: true })),
       { name: 'loom/spike', remote: false },
     ],
-    // origin/trunk is checked out locally, so only offered as a base.
     existing: [
       { name: 'loom/spike', remote: false },
       { name: 'feature/login', remote: true },
@@ -104,7 +102,7 @@ describe('starting a Session', () => {
 
     await waitFor(() =>
       expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', base: { name: 'release/1.2', remote: true }, approvalMode: 'supervised', prompt: 'Backport the fix' } },
+        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', base: { name: 'release/1.2', remote: true }, approvalMode: 'supervised', prompt: 'Backport the fix' } },
       ]),
     );
   });
@@ -139,7 +137,6 @@ describe('starting a Session', () => {
 
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'projects.branches')).toHaveLength(1));
     fireEvent.click(picker);
-    // Listed again on opening, so worktrees and branches other Sessions took since don't show.
     expect(main.invoked.filter((i) => i.command === 'projects.branches')).toHaveLength(2);
     const listbox = await screen.findByRole('listbox', { name: 'Worktrees' });
     await waitFor(() =>
@@ -175,8 +172,8 @@ describe('starting a Session', () => {
 
     await waitFor(() =>
       expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', existing: { worktree: '/home/dev/loom-worktrees/49' }, approvalMode: 'supervised', prompt: 'Carry on' } },
-        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', existing: { branch: { name: 'feature/login', remote: true } }, approvalMode: 'supervised', prompt: 'Carry on' } },
+        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', existing: { worktree: '/home/dev/loom-worktrees/49' }, approvalMode: 'supervised', prompt: 'Carry on' } },
+        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', existing: { branch: { name: 'feature/login', remote: true } }, approvalMode: 'supervised', prompt: 'Carry on' } },
       ]),
     );
   });
@@ -267,7 +264,6 @@ describe('starting a Session', () => {
 
     fireEvent.click(within(pane).getByRole('button', { name: 'Working copy' }));
 
-    // A detached checkout has no branch to name.
     expect(within(screen.getByRole('listbox', { name: 'Working copy' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['New worktree', 'Stay on current branch']);
   });
 
@@ -302,7 +298,7 @@ describe('starting a Session', () => {
 
     await waitFor(() => expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy());
     expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-      { command: 'sessions.create', params: { projectId: 1, workingCopy: 'checkout', approvalMode: 'supervised', prompt: 'Say hello' } },
+      { command: 'sessions.create', params: { projectId: 1, workingCopy: 'checkout', agent: 'OpenCode', approvalMode: 'supervised', prompt: 'Say hello' } },
     ]);
     expect(screen.getByRole('heading', { name: 'Say hello' })).toBeTruthy();
   });
@@ -331,7 +327,7 @@ describe('starting a Session', () => {
 
     await waitFor(() => expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy());
     expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-      { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', branch: 'loom/login', approvalMode: 'supervised', prompt: 'Fix the login bug, please' } },
+      { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', branch: 'loom/login', approvalMode: 'supervised', prompt: 'Fix the login bug, please' } },
     ]);
   });
 
@@ -386,7 +382,7 @@ describe('starting a Session', () => {
 
     await waitFor(() =>
       expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', approvalMode: 'supervised', prompt: 'Fix the login bug' } },
+        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', approvalMode: 'supervised', prompt: 'Fix the login bug' } },
       ]),
     );
   });
@@ -404,7 +400,6 @@ describe('starting a Session', () => {
     fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Go' } });
     fireEvent.keyDown(within(pane).getByRole('textbox', { name: 'Prompt' }), { key: 'Enter' });
 
-    // By the composer's controls, not at the top of the pane.
     expect((await within(within(pane).getByRole('form', { name: 'Composer' })).findByRole('alert')).textContent).toBe('Native is not connected');
   });
 
@@ -450,7 +445,6 @@ describe('starting a Session', () => {
     expect(screen.queryByRole('listbox', { name: 'Working copy' })).toBeNull();
     expect(screen.getByRole('main', { name: 'New Session' })).toBe(pane);
 
-    // Esc doesn't throw away what was typed; Cancel would.
     const prompt = within(pane).getByRole('textbox', { name: 'Prompt' });
     fireEvent.change(prompt, { target: { value: 'Half a thought' } });
     fireEvent.keyDown(prompt, { key: 'Escape' });
@@ -483,13 +477,11 @@ describe('starting a Session', () => {
   });
 });
 
-/** The Session details popover, opening it with Ctrl+I if it isn't open. */
 function info(): HTMLElement {
   if (!screen.queryByRole('dialog', { name: 'Session details' })) fireEvent.keyDown(document.body, { key: 'i', ctrlKey: true });
   return screen.getByRole('dialog', { name: 'Session details' });
 }
 
-/** The Session header's ⋯ menu, opening it if it isn't open. */
 function sessionMenu(): HTMLElement {
   if (!screen.queryByRole('menu', { name: 'Session actions' })) fireEvent.click(within(screen.getByRole('region', { name: 'Session header' })).getByRole('button', { name: 'More actions' }));
   return screen.getByRole('menu', { name: 'Session actions' });
@@ -525,7 +517,6 @@ describe('a Session', () => {
     expect(within(sessionMenu()).queryByRole('menuitem', { name: 'Snooze…' })).toBeNull();
     fireEvent.click(within(sessionMenu()).getByRole('menuitem', { name: 'Reopen' }));
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.unarchive').map((i) => i.params)).toEqual([{ id: inWorktree.id }]));
-    // Its Project is still there, so a new message reopens it.
     expect(screen.getByRole('textbox').getAttribute('placeholder')).toBe('Reply to reopen this Session… @ to mention a file');
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false);
   });
@@ -591,7 +582,6 @@ describe('a Session', () => {
   });
 
   it('keeps showing the conversation where scrolling returns a promise, as in Electron', () => {
-    // Electron's Chromium resolves scrollIntoView with a promise; jsdom has none.
     const scroll = vi.fn(() => Promise.resolve());
     Element.prototype.scrollIntoView = scroll as unknown as Element['scrollIntoView'];
     try {
@@ -659,10 +649,6 @@ describe('a Session', () => {
   });
 
   describe('as the queue grows', () => {
-    /**
-     * The conversation's scroll, which jsdom doesn't lay out: `scrolledTo` as
-     * the user scrolled it, its content 1000px tall in a view `height` tall.
-     */
     function scrollable(scrolledTo: number) {
       const chat = screen.getByRole('log', { name: 'Conversation' });
       const view = { height: 300, top: scrolledTo };
@@ -677,7 +663,6 @@ describe('a Session', () => {
       const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
       const view = scrollable(700);
 
-      // The queue on the composer leaves the conversation less height.
       view.height = 240;
       act(() => main.publish('sessions', [{ ...working, queue: [{ id: 3, text: 'Then add tests' }] }]));
 
@@ -809,7 +794,6 @@ describe('a Session', () => {
     expect(screen.getByRole('status', { name: 'Session status' }).textContent).toBe('Stopped');
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
-    // Nothing runs to steer: Send now sends it as the reply.
     expect(within(screen.getByRole('list', { name: 'Queued messages' })).getByRole('button', { name: 'Send now' })).toBeTruthy();
   });
 
@@ -975,7 +959,6 @@ describe('open in editor and terminal', () => {
 
     fireEvent.click(within(header()).getByRole('button', { name: 'Open in editor' }));
 
-    // A toast, in view however far up the conversation is scrolled: not at its foot.
     const toast = await screen.findByRole('group', { name: 'What went wrong' });
     expect(within(toast).getByRole('alert').textContent).toContain("code isn't installed in Native");
     expect(within(screen.getByRole('log', { name: 'Conversation' })).queryByRole('alert')).toBeNull();

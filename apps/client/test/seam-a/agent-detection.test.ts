@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { Machine, startMain, waitFor } from './harness';
+import { exec, isNotFound } from '../../src/main/environments/exec';
+import type { Agent } from '../../src/main/agents/registry';
+import { Machine, startMain, tempMachine, waitFor } from './harness';
 import type { EnvironmentStatus } from '../../src/shared/api';
 
 const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native');
+const openCode = (envs: EnvironmentStatus[]) => native(envs)?.agents?.find((a) => a.name === 'OpenCode');
 const checked = (envs: EnvironmentStatus[]) => {
-  const agent = native(envs)?.agent;
-  return !!agent && !agent.checking && agent.state !== 'unknown';
+  const agents = native(envs)?.agents;
+  return !!agents?.length && agents.every((a) => !a.checking && a.state !== 'unknown');
 };
 
 const signedIn = [
@@ -20,7 +23,7 @@ const signedOut = [
 async function detectedAtStartup(machine: Machine) {
   const main = await startMain({ machine });
   const envs = await waitFor(main.api, 'environments', checked);
-  return { main, agent: native(envs)!.agent! };
+  return { main, agent: openCode(envs)! };
 }
 
 describe('detecting OpenCode at startup', () => {
@@ -109,7 +112,7 @@ describe('re-checking OpenCode', () => {
 
     await main.api.invoke('environments.detect');
 
-    expect(native(await main.api.invoke('environments.list'))?.agent).toMatchObject({ state: 'ready', checking: false });
+    expect(openCode(await main.api.invoke('environments.list'))).toMatchObject({ state: 'ready', checking: false });
   });
 
   // Native Windows has no login shell to re-read.
@@ -121,10 +124,10 @@ describe('re-checking OpenCode', () => {
     machine.addToShellPath(newBin);
 
     await main.api.invoke('environments.detect');
-    expect(native(await main.api.invoke('environments.list'))?.agent?.state).toBe('missing');
+    expect(openCode(await main.api.invoke('environments.list'))?.state).toBe('missing');
 
     await main.api.invoke('environments.reload', { id: 'native' });
-    expect(native(await main.api.invoke('environments.list'))?.agent?.state).toBe('ready');
+    expect(openCode(await main.api.invoke('environments.list'))?.state).toBe('ready');
   });
 
   it.skipIf(process.platform === 'win32')("reports that the Environment came from the user's login shell", async () => {
@@ -133,5 +136,85 @@ describe('re-checking OpenCode', () => {
     const envs = await waitFor(main.api, 'environments', (e) => native(e)?.shellEnvironment !== undefined);
 
     expect(native(envs)?.shellEnvironment).toBe('interactive');
+  });
+});
+
+describe('several agents', () => {
+  /** An agent found by running `beta --version`, offering one model and one command in every checkout. */
+  const beta = (probed: string[] = []): Agent => ({
+    name: 'Beta',
+    adapter: { name: 'Beta', open: () => Promise.reject(new Error('Beta runs no Session here')) },
+    detect: async (call) => {
+      try {
+        const { path } = await exec(call, 'beta', ['--version'], 10_000);
+        return { name: 'Beta', state: 'ready', version: '1.0.0', path };
+      } catch (error) {
+        if (isNotFound(error)) return { name: 'Beta', state: 'missing' };
+        throw error;
+      }
+    },
+    probeCheckout: async (_call, directory) => {
+      probed.push(directory);
+      return { models: [{ id: 'beta/one', name: 'Beta One' }], commands: [{ kind: 'command', name: 'beta-review' }] };
+    },
+  });
+  const allChecked = (envs: EnvironmentStatus[]) => {
+    const agents = native(envs)?.agents;
+    return !!agents?.length && agents.every((a) => !a.checking && a.state !== 'unknown');
+  };
+
+  it('reports a status for each agent, one missing not holding up the other', async () => {
+    const machine = tempMachine();
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn });
+    const main = await startMain({ machine, otherAgents: [beta()] });
+
+    const envs = await waitFor(main.api, 'environments', allChecked);
+
+    expect(native(envs)?.agents).toMatchObject([
+      { name: 'OpenCode', state: 'ready', version: '2.1.4', checking: false },
+      { name: 'Claude Code', state: 'missing', checking: false },
+      { name: 'Beta', state: 'missing', checking: false },
+    ]);
+  });
+
+  // Native Windows has no login shell to re-read.
+  it.skipIf(process.platform === 'win32')('checks every agent again on Reload', async () => {
+    const machine = tempMachine();
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn });
+    const main = await startMain({ machine, otherAgents: [beta()] });
+    await waitFor(main.api, 'environments', allChecked);
+    const newBin = machine.binDir('newly-installed');
+    machine.installEditor('beta', newBin);
+    machine.addToShellPath(newBin);
+
+    await main.api.invoke('environments.reload', { id: 'native' });
+
+    expect(native(await main.api.invoke('environments.list'))?.agents).toMatchObject([
+      { name: 'OpenCode', state: 'ready', checking: false },
+      { name: 'Claude Code', state: 'missing', checking: false },
+      { name: 'Beta', state: 'ready', checking: false },
+    ]);
+  });
+
+  it("asks each agent what it offers in a Project's checkout, and keeps it per agent", async () => {
+    const machine = tempMachine();
+    machine.installOpencode({
+      version: 'opencode v2.1.4',
+      integrations: signedIn,
+      models: [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free', context: 128_000 }],
+    });
+    const probed: string[] = [];
+    const main = await startMain({ machine, otherAgents: [beta(probed)] });
+    await waitFor(main.api, 'environments', allChecked);
+    const project = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
+
+    const openCode = await main.api.invoke('projects.models', { id: project.id });
+    const betaModels = await main.api.invoke('projects.models', { id: project.id, agent: 'Beta' });
+    const betaCommands = await main.api.invoke('projects.commands', { id: project.id, agent: 'Beta' });
+
+    expect(openCode.map((m) => m.id)).toEqual(['opencode/pulse-free']);
+    expect(betaModels).toEqual([{ id: 'beta/one', name: 'Beta One' }]);
+    expect(betaCommands).toEqual([{ kind: 'command', name: 'beta-review' }]);
+    expect(probed).toHaveLength(1);
   });
 });

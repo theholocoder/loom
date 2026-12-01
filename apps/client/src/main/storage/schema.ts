@@ -16,7 +16,7 @@ export interface ProjectsTable {
   color: Generated<string>;
   /** What its avatar shows, set by the user; null for its initials. */
   avatar: string | null;
-  /** The model a new Session in it starts on, `provider/model`; null for the agent's own. */
+  default_agent: string | null;
   default_model: string | null;
   /** The Effort level a new Session starts on with `default_model`; null for the model's own. */
   default_effort: string | null;
@@ -118,8 +118,8 @@ export interface UsageBucketsTable {
   cache_read_tokens: number;
   cache_write_tokens: number;
   reasoning_tokens: number;
-  /** In USD, as the agent reported it. */
-  cost: number;
+  /** In USD, as the agent reported it; null when it isn't known (the agent records none). */
+  cost: number | null;
 }
 
 /**
@@ -284,7 +284,8 @@ export interface UsageBaselineTable {
   cache_read_tokens: number;
   cache_write_tokens: number;
   reasoning_tokens: number;
-  cost: number;
+  /** In USD; null when it isn't known. */
+  cost: number | null;
 }
 
 /** A step Loom has counted, by when it completed, its model and what it used: a copy of it (in a forked conversation) isn't counted again. */
@@ -317,7 +318,8 @@ export interface OutsideUsageTable {
   cache_read_tokens: number;
   cache_write_tokens: number;
   reasoning_tokens: number;
-  cost: number;
+  /** In USD; null when it isn't known. */
+  cost: number | null;
 }
 
 export interface Schema {

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
-import type { AgentAdapter, AgentEvent, AgentSession, OpenOptions } from '../../src/main/agents/adapter';
+import type { AgentAdapter, AgentEvent, AgentSession, OpenOptions, Steered } from '../../src/main/agents/adapter';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 /** A machine with a ready OpenCode playing `turns`, and a git checkout. */
@@ -280,6 +280,7 @@ describe("a Working Session's queue", () => {
     const main = await startMain({ machine, adapter: agent });
     await waitFor(main.api, 'environments', (envs) => envs.some((e) => e.state === 'connected'));
     const project = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
+    await main.api.invoke('projects.edit', { id: project.id, defaultAgent: agent.name });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'First' });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
     await main.api.invoke('sessions.send', { id, prompt: 'Also this' });
@@ -300,7 +301,6 @@ describe("a Working Session's queue", () => {
   });
 });
 
-/** An agent that takes messages mid-run, which no ACP agent Loom drives does yet; its runs never end. */
 class SteerableAgent implements AgentAdapter {
   readonly name = 'Steerable';
   readonly canSteer = true;
@@ -315,7 +315,10 @@ class SteerableAgent implements AgentAdapter {
         emit({ type: 'run-started' });
         emit({ type: 'text-delta', text: 'On it.' });
       },
-      steer: ({ text }) => this.steered.push(text),
+      steer: async ({ text }): Promise<Steered> => {
+        this.steered.push(text);
+        return 'taken';
+      },
       answer: () => {},
       cancel: () => {},
       close: async () => {},

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type StandInModel } from './harness';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 // The first is OpenCode's default for a new session.
@@ -123,14 +123,13 @@ describe('the model and Effort a Session starts on', () => {
     expect(done.agentConfig?.effort).toBeUndefined();
   });
 
-  it('fails the first run, Waiting on an error, when the agent refuses the model picked', async () => {
+  it("refuses a Session on a model the agent doesn't offer in the Project", async () => {
     const { machine, checkout } = machineWith();
     const { main, project } = await withProject(machine, checkout);
 
-    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Hi', model: 'openai/gpt-old' });
+    await expect(main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Hi', model: 'openai/gpt-old' })).rejects.toThrow("OpenCode doesn't offer openai/gpt-old in this Project.");
 
-    const failed = (await waitFor(main.api, 'sessions', session(id, (s) => s.waitingReason === 'error'))).find((s) => s.id === id)!;
-    expect(failed.error).toContain('openai/gpt-old');
+    expect(await main.api.invoke('sessions.list')).toEqual([]);
     expect(asked(machine)).not.toContain('session/prompt');
   });
 });
@@ -323,7 +322,7 @@ describe('changing the model and Effort between runs', () => {
     await exited;
     await waitFor(main.api, 'sessions', session(id, (s) => s.waitingReason === 'error'));
     main.clock.advance(1_000);
-    await waitFor(main.api, 'environments', (envs) => envs.some((e) => e.id === 'native' && e.state === 'connected' && e.agent?.state === 'ready' && !e.agent.checking));
+    await waitFor(main.api, 'environments', (envs) => envs.some((e) => e.id === 'native' && e.state === 'connected' && !!e.agents?.some((a) => a.state === 'ready' && !a.checking)));
 
     await expect(main.api.invoke('sessions.setModel', { id, model: 'openai/gpt-old' })).rejects.toThrow(/openai\/gpt-old/);
     await expect(main.api.invoke('sessions.setModel', { id, model: 'opencode/pulse-free', effort: 'max' })).rejects.toThrow(/Effort/);

@@ -378,4 +378,22 @@ export const migrations: Migration[] = [
         past_total = json_object('tokens', json_object('input', input_tokens, 'output', output_tokens, 'reasoning', reasoning_tokens, 'cacheRead', cache_read_tokens, 'cacheWrite', cache_write_tokens), 'cost', cost)
       WHERE owner = 'outside'`.execute(db);
   },
+  async (db) => {
+    await db.schema.alterTable('projects').addColumn('default_agent', 'text').execute();
+    await sql`UPDATE projects SET default_model = NULL, default_effort = NULL`.execute(db);
+    await sql`UPDATE settings SET value = json_set(value, '$.agent', ${'OpenCode'})
+      WHERE key = 'highlights' AND json_valid(value) AND json_type(value) = 'object' AND json_type(value, '$.agent') IS NULL`.execute(db);
+    for (const table of ['usage_buckets', 'highlight_usage', 'usage_baseline', 'outside_usage']) {
+      const { rows } = await sql<{ type: string; name: string; sql: string | null }>`SELECT type, name, sql FROM sqlite_master WHERE tbl_name = ${table}`.execute(db);
+      const create = rows.find((r) => r.type === 'table')!.sql!;
+      const nullable = create.replace('"cost" real default 0 not null', '"cost" real');
+      if (nullable === create) throw new Error(`${table}'s cost column isn't as Loom made it`);
+      const renamed = nullable.replace(`CREATE TABLE "${table}"`, `CREATE TABLE "${table}_nullable_cost"`);
+      await sql.raw(renamed).execute(db);
+      await sql.raw(`INSERT INTO "${table}_nullable_cost" SELECT * FROM "${table}"`).execute(db);
+      await sql.raw(`DROP TABLE "${table}"`).execute(db);
+      await sql.raw(`ALTER TABLE "${table}_nullable_cost" RENAME TO "${table}"`).execute(db);
+      for (const index of rows.filter((r) => r.type === 'index' && r.sql)) await sql.raw(index.sql!).execute(db);
+    }
+  },
 ];

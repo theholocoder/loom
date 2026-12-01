@@ -23,7 +23,7 @@ import (
 
 // ProtocolVersion is bumped whenever the frames or messages change in a way
 // an older peer would not understand.
-const ProtocolVersion = 5
+const ProtocolVersion = 6
 
 // MaxFrameSize bounds a single frame so a corrupt length can't make the
 // bridge allocate without limit.
@@ -229,6 +229,12 @@ func (s *server) handle(ctx context.Context, req request) response {
 			return reply(nil, err)
 		}
 		return reply(removePath(params))
+	case "files.list":
+		var params listParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(listFolder(params))
 	case "files.stat":
 		var params statParams
 		if err := decodeParams(req.Params, &params); err != nil {
@@ -241,6 +247,18 @@ func (s *server) handle(ctx context.Context, req request) response {
 			return reply(nil, err)
 		}
 		return reply(probeOpencode(ctx, s.env.get(), params))
+	case "claude.conversations":
+		var params claudeConversationsParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(claudeConversations(s.env.get(), s.home, params))
+	case "claude.steps":
+		var params claudeStepsParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(claudeSteps(s.env.get(), s.home, params))
 	case "wsl.list":
 		return reply(s.listWSL(ctx))
 	case "wsl.bridge":

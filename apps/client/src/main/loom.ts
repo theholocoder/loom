@@ -1,17 +1,19 @@
-// Main's core, with no Electron in it: the Electron entry point and seam A
-// tests both build main through createLoom and talk to it only through `api`.
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import type { Commands, DatabaseStatus, EnvironmentStatus, Feedback, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, TopicParams, Topics, UsageStatus } from '../shared/api';
+import type { AgentStatus, Commands, DatabaseStatus, EnvironmentStatus, Feedback, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { modelNameIn } from '../shared/api';
 import { slashed } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
 import { AcpAdapter } from './agents/acp-adapter';
-import { OPENCODE_ACP } from './agents/opencode';
+import { OPENCODE_ACP, openCodeAgent } from './agents/opencode';
+import { CLAUDE_AGENT_ACP, GITHUB_RELEASES, WrapperInstaller, type ReleaseSource, type WrapperRelease } from './agents/claude-agent-acp';
+import { claudeCodeAcp, claudeCodeAgent } from './agents/claude-code';
+import { Agents, type Agent } from './agents/registry';
 import type { Clock } from './clock';
 import { distroOf, NATIVE_ENVIRONMENT_ID, wslEnvironmentId } from '../shared/environment-ids';
 import { windowsPath } from '../shared/environment-paths';
 import { bridgeBinaryPath } from './environments/bridge-path';
+import { attachmentsDirOf, tempDirOf } from './environments/folders';
 import { BridgeNotInstalled, Environment, type SpawnBridge } from './environments/environment';
 import { Projects } from './projects/projects';
 import { Attachments } from './sessions/attachments';
@@ -41,26 +43,18 @@ export interface LoomOptions {
   appVersion: string;
   bridgePath: string;
   clock: Clock;
-  /** How many untracked files a diff counts lines for (default: the diff service's). */
   maxUntrackedCounted?: number;
   spawnBridge?: SpawnBridge;
-  /** Shows the folder picker, opened in `defaultPath` if given; resolves to null if the user cancels. */
   chooseFolder?: (defaultPath?: string) => Promise<string | null>;
-  /** Opens a URL in the user's browser. */
   openExternal: (url: string) => Promise<void>;
-  /** The agent Sessions run on; OpenCode over ACP unless a test gives another. */
-  adapter?: AgentAdapter;
-  /** Shows a desktop notification; `onClick` asks the window to open its Session. None are shown without it. */
+  openCodeStandIns?: AgentAdapter[];
+  claudeWrapper?: { release: WrapperRelease; source: ReleaseSource };
+  otherAgents?: Agent[];
   notify?: (notification: DesktopNotification) => void;
-  /** Whether Loom's window has the focus; taken as not without it. */
   windowFocused?: () => boolean;
-  /** The system's regional format, such as `fr-FR`; Intl's own locale without it. */
   systemLocale?: string;
-  /** Looks for, downloads and installs releases; Loom looks for no updates without one, as in development. */
   updater?: Updater;
-  /** The SQLite driver; better-sqlite3 when its binary loads, node:sqlite otherwise. */
   sqliteDriver?: SqliteDriver;
-  /** Sends the user's feedback to Loom's makers; there's none to send without it, as in development. */
   sendFeedback?: (feedback: Feedback) => void;
 }
 
@@ -69,15 +63,9 @@ export interface Loom {
   close(): Promise<void>;
 }
 
-/**
- * Starts main. A damaged database doesn't stop it: main then serves only the
- * `database` topic, for the renderer's blocking screen, and
- * `database.restoreLatestSnapshot`, which starts everything else once done.
- */
 export async function createLoom(options: LoomOptions): Promise<Loom> {
   const database = new Topic<DatabaseStatus>({ state: 'ok' });
   const open = () => openDatabase(options.userDataDir, { now: () => options.clock.now(), driver: options.sqliteDriver });
-  // Looked for whatever state the database is in: a fixed release may be what it takes.
   const updates = new Updates(options.updater, options.clock);
   let started: Loom | undefined;
   try {
@@ -128,10 +116,8 @@ export async function createLoom(options: LoomOptions): Promise<Loom> {
   };
 }
 
-/** The longest feedback message sent, which is plenty for one. */
 const MAX_FEEDBACK = 10_000;
 
-/** Sends the user's feedback, as far as this build sends any; rejects an empty one. */
 async function sendFeedback(options: LoomOptions, { kind, message, email }: Feedback): Promise<void> {
   if (!options.sendFeedback) throw new Error('this build of Loom sends no feedback');
   const text = message.trim();
@@ -147,6 +133,12 @@ function damaged(userDataDir: string, error: DatabaseDamagedError): DatabaseStat
 async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic<DatabaseStatus>, updates: Updates): Promise<Loom> {
   const spawnBridge: SpawnBridge = options.spawnBridge ?? ((command, args, env) => spawn(command, args, { stdio: 'pipe', env: { ...process.env, ...env } }));
 
+  const claudeWrapper = new WrapperInstaller({ ...(options.claudeWrapper ?? { release: CLAUDE_AGENT_ACP, source: GITHUB_RELEASES }), userDataDir: options.userDataDir });
+  const agents = new Agents([
+    ...(options.openCodeStandIns?.length ? options.openCodeStandIns : [new AcpAdapter(OPENCODE_ACP, options.appVersion, options.clock)]).map(openCodeAgent),
+    claudeCodeAgent(claudeWrapper, new AcpAdapter(claudeCodeAcp((bridge) => claudeWrapper.path(bridge)), options.appVersion, options.clock)),
+    ...(options.otherAgents ?? []),
+  ]);
   const environments = new Topic<EnvironmentStatus[]>([]);
   let babysit: Babysit | undefined;
   const environmentsById = new Map<string, Environment>();
@@ -158,20 +150,14 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     let lastState: EnvironmentStatus['state'] | undefined;
     return (status: EnvironmentStatus) => {
       publishEnvironments();
-      // The Projects' Forges are checked whenever their Environment connects.
-      // onChange only fires once start() runs, after projectService exists.
       const isConnected = status.state === 'connected';
       if (isConnected && !wasConnected) {
-        // Babysit asks the Forge, so its first polls wait for that check.
         void projectService.checkForges(status.id).catch(() => {}).then(() => babysit?.pollAll());
-        // Branches may have changed while Loom wasn't looking.
         void sessionService.lookUpBranches(status.id);
-        // So may the agent's usage, in Loom and outside it.
         usageReads.set(status.id, usageSync.sync(status.id));
         if (status.id === NATIVE_ENVIRONMENT_ID) void listDistros();
       }
       wasConnected = isConnected;
-      // A bridge that was up and died took its agents with it.
       if (status.state === 'disconnected' && (lastState === 'connected' || lastState === 'unresponsive')) sessionService.environmentRestarted(status.id);
       lastState = status.state;
     };
@@ -182,6 +168,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     launch: async () => ({ command: options.bridgePath, args: [] }),
     appVersion: options.appVersion,
     clock: options.clock,
+    agents: agents.all(),
     spawnBridge,
     onChange: watchEnvironment(),
   });
@@ -211,6 +198,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       },
       appVersion: options.appVersion,
       clock: options.clock,
+      agents: agents.all(),
       spawnBridge,
       onChange: watchEnvironment(),
     });
@@ -238,6 +226,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     onChange: (list) => projects.set(list),
     onRemovedChange: (list) => removedProjects.set(list),
+    agents,
+    defaultAgent: () => settingsService.value.defaultAgent,
   });
   projects.set(projectService.list());
   removedProjects.set(projectService.listRemoved());
@@ -247,7 +237,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   }
 
   let highlights: Highlights | undefined;
-  // Each Session's Panels, served in the Layout without the Terminals that ended (ADR 0009).
   const panels = await Panels.load(db, { layout: () => settingsService.value.layout, ended: (id) => terminals.ended(id) });
   const settingsService = await Settings.load(
     db,
@@ -256,27 +245,34 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       highlights?.settingsChanged();
       panels.settingsChanged();
     },
-    // Checked where worktrees go, when Loom can: an Environment not up yet tells at the next worktree Session.
-    { checkWorktreeRootFolder: (root) => (native.status.state === 'connected' ? checkWorktreeRootFolder(forSessions(native), root) : Promise.resolve()) },
+    {
+      checkWorktreeRootFolder: (root) => (native.status.state === 'connected' ? checkWorktreeRootFolder(forSessions(native), root) : Promise.resolve()),
+      agents,
+    },
   );
   const settings = new Topic<SettingsValues>(settingsService.value);
+  const firstReady = (statuses: AgentStatus[]) => agents.all().find(({ name }) => statuses.some((status) => status.name === name && status.state === 'ready'))?.name;
+  let adoptingDefaultAgent: Promise<void> | undefined;
+  const unwatchFirstReady = environments.subscribe((list) => {
+    const first = firstReady(list.flatMap((environment) => environment.agents ?? []));
+    if (first) adoptingDefaultAgent = settingsService.adoptDefaultAgent(first);
+  });
 
   const sessionEnvironments = new Map<Environment, SessionEnvironment>();
   const forSessions = (environment: Environment): SessionEnvironment => {
     const known = sessionEnvironments.get(environment);
     if (known) return known;
     const made: SessionEnvironment = {
-      label: environment.status.label,
+      ...environment.forAgents,
       request: environment.request,
       home: () => environment.status.bridge?.home || undefined,
-      openChannel: (params) => environment.openChannel(params),
       ready: async () => {
         await environment.ready();
-        if (adapter.usage && !usageSync.covers(adapter.name, environment.status.id)) await usageReads.get(environment.status.id);
+        if (agents.all().some(({ adapter }) => adapter.usage && !usageSync.covers(adapter.name, environment.status.id))) await usageReads.get(environment.status.id);
       },
       restart: () => environment.restart(),
-      tempDir: () => tempDirOf(environment.status.bridge?.os, environment.status.bridge?.home),
-      attachmentsDir: () => attachmentsDirOf(environment.status.bridge?.os, environment.status.bridge?.home),
+      tempDir: () => tempDirOf(environment.status.bridge ?? {}),
+      attachmentsDir: () => attachmentsDirOf(environment.status.bridge ?? {}),
       local: environment === native,
       bridgeExecutable: () => environment.status.bridge?.executable || undefined,
     };
@@ -296,28 +292,36 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     const environment = environmentById(id);
     if (environment?.status.state === 'idle') await environment.ready();
   };
+  const knownProject = (id: number) => {
+    const project = projectService.list().find((p) => p.id === id);
+    if (!project) throw new Error(`unknown Project ${id}`);
+    return project;
+  };
   const readyCheckout = async (projectId: number) => {
-    const checkout = projectService.list().find((p) => p.id === projectId)?.checkout;
-    if (!checkout) throw new Error(`unknown Project ${projectId}`);
-    const environment = knownEnvironment(checkout.environmentId);
+    const project = knownProject(projectId);
+    const environment = knownEnvironment(project.checkout.environmentId);
     await environment.ready();
-    return { environment, path: checkout.path };
+    return { environment, path: project.checkout.path };
   };
-  /** The models the agent offers in the Project's checkout, once its Environment is up. */
-  const listModels = async (projectId: number) => {
-    const { environment, path } = await readyCheckout(projectId);
-    return environment.listModels(path);
+  const newSessionAgent = async (projectId: number) => {
+    const project = knownProject(projectId);
+    if (project.defaultAgent !== undefined) return project.defaultAgent;
+    const environment = knownEnvironment(project.checkout.environmentId);
+    const agent = firstReady(await environment.settledAgents());
+    if (!agent) throw new Error(`No agent is ready in ${environment.status.label}.`);
+    return agent;
   };
-  /** The commands and skills the agent offers in the Project's checkout, once its Environment is up; asked of it again when `fresh`. */
-  const listCommands = async (projectId: number, fresh?: boolean) => {
+  const listModels = async (projectId: number, agent?: string) => {
     const { environment, path } = await readyCheckout(projectId);
-    return environment.listCommands(path, fresh);
+    return environment.listModels(agent ?? (await newSessionAgent(projectId)), path);
+  };
+  const listCommands = async (projectId: number, agent?: string, fresh?: boolean) => {
+    const { environment, path } = await readyCheckout(projectId);
+    return environment.listCommands(agent ?? (await newSessionAgent(projectId)), path, fresh);
   };
   const sessions = new Topic<Session[]>([]);
   const openSession = new Topic<OpenSessionRequest | null>(null);
-  /** The Session the window shows, as the renderer last said. */
   let showing: number | null = null;
-  /** The Session with this id, if Loom has it. */
   const sessionOf = (id: number) => sessionService.list().find((s) => s.id === id);
   const projectName = (id: number) => projectService.list().find((p) => p.id === id)?.name ?? `Project ${id}`;
   const notifications = new Notifications({
@@ -328,11 +332,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     show: (notification) => options.notify?.(notification),
     open: (sessionId) => openSession.set({ sessionId, click: (openSession.value?.click ?? 0) + 1 }),
   });
-  /** The id of the Environment the Project's checkout is in. */
   const environmentIdOf = (projectId: number) => projectService.list().find((p) => p.id === projectId)?.checkout.environmentId;
-  /** The Environment a Session's agent and git run in, as the Session services take it, if Loom has it. */
   const environmentForSession = (session: Session) => sessionEnvironmentById(environmentIdOf(session.projectId));
-  /** The Environment a Session runs in, if Loom has it. */
   const sessionEnvironment = (session: Session) => environmentById(environmentIdOf(session.projectId));
   const terminals = new Terminals({
     session: sessionOf,
@@ -342,20 +343,17 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     onChange: (sessionId) => panels.terminalsChanged(sessionId),
   });
-  // What Loom reads from, and does on, each Session's Merge request and issue.
   const sessionForge = new SessionForge({
     session: sessionOf,
     project: (id) => projectService.list().find((p) => p.id === id),
     environment: environmentForSession,
     linkIssue: (id, issue) => sessionService.linkIssue({ id, issue }),
   });
-  const adapter = options.adapter ?? new AcpAdapter(OPENCODE_ACP, options.appVersion, options.clock);
   const usage = new Topic<UsageStatus>({ counting: false, revision: 0 });
-  // Usage read from the agents' own records, where they keep them (ADR 0012).
   const usageSync = await UsageSync.load({
     db,
     clock: options.clock,
-    agents: adapter.usage ? [{ name: adapter.name, usage: adapter.usage }] : [],
+    agents: agents.all().flatMap(({ name, adapter }) => (adapter.usage ? [{ name, usage: adapter.usage }] : [])),
     environment: (id) => {
       const environment = environmentById(id);
       return environment?.status.state === 'connected' ? environment.request : undefined;
@@ -364,7 +362,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       const environment = environmentById(environmentId);
       if (!environment) return false;
       const path = slashed(directory);
-      // Session highlights' checks' folder, and the worktrees Loom made (ADR 0012).
       if (path.endsWith('/loom-highlights')) return true;
       try {
         const root = expandRoot(forSessions(environment), settingsService.value.worktreeRoot).replaceAll('\\', '/');
@@ -378,16 +375,13 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     onStatus: (status) => usage.set(status),
   });
   usage.set(usageSync.status());
-  /** Each Session's agent and Environment, as its usage is counted. */
-  const usageOf = (session: Session) => {
-    const environmentId = environmentIdOf(session.projectId);
-    return environmentId === undefined ? undefined : { agent: session.agent, environmentId };
-  };
   const sessionService = await Sessions.load({
     db,
     clock: options.clock,
-    adapter,
+    agents,
     project: (id) => projectService.list().find((p) => p.id === id),
+    newSessionAgent,
+    adoptDefaultAgent: (projectId, agent) => projectService.adoptDefaultAgent(projectId, agent),
     environment: sessionEnvironmentById,
     worktreeRoot: () => settingsService.value.worktreeRoot,
     onChange: (list) => {
@@ -407,18 +401,17 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     autoPromptDefault: () => settingsService.value.autoPromptDefault,
     approvalModeDefault: () => settingsService.value.approvalModeDefault,
     attachments: new Attachments(options.userDataDir),
-    // Only checking what the user picked: not worth holding the change while the Environment starts.
-    models: (projectId) => {
+    models: (projectId, agent) => {
       const environment = environmentById(environmentIdOf(projectId));
       if (!environment) return Promise.reject(new Error(`unknown Environment for Project ${projectId}`));
-      return environment.status.state === 'connected' ? listModels(projectId) : Promise.reject(new Error(`${environment.status.label} is not connected`));
+      return environment.status.state === 'connected' ? listModels(projectId, agent) : Promise.reject(new Error(`${environment.status.label} is not connected`));
     },
   });
   sessions.set(sessionService.list());
   highlights = await Highlights.load({
     db,
     clock: options.clock,
-    adapter,
+    agents,
     settings: () => settingsService.value.highlights,
     session: sessionOf,
     sessions: () => sessionService.list(),
@@ -426,20 +419,13 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     transcript: (id) => sessionService.transcriptItems(id),
     projectName,
     onCounts: (id, counts) => sessionService.setHighlightCounts(id, counts),
-    // A check runs on the adapter's agent, whichever its Session's is.
     usage: {
-      covers: (session) => {
-        const key = usageOf(session);
-        return !!key && usageSync.covers(adapter.name, key.environmentId);
+      covers: (session, agent) => {
+        const environmentId = environmentIdOf(session.projectId);
+        return environmentId !== undefined && usageSync.covers(agent, environmentId);
       },
-      register: async (session, conversationId) => {
-        const key = usageOf(session);
-        if (key) await usageSync.registerHighlights(adapter.name, key.environmentId, conversationId, session.id);
-      },
-      changed: (session) => {
-        const key = usageOf(session);
-        if (key) void usageSync.sync(key.environmentId, adapter.name);
-      },
+      register: (session, agent, conversationId) => usageSync.registerHighlights(agent, environmentIdOf(session.projectId)!, conversationId, session.id),
+      changed: (session, agent) => void usageSync.sync(environmentIdOf(session.projectId)!, agent),
     },
   });
   const highlighter = highlights;
@@ -456,7 +442,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   void native.start();
   for (const { checkout } of projectService.list()) environmentById(checkout.environmentId)?.ready().catch(() => {});
 
-  /** Where the folder picker opens for a checkout in the Environment: a WSL distro's home, as Windows shows it, once it has started. */
   const folderToChooseIn = async (environmentId: string | undefined) => {
     const environment = environmentById(environmentId);
     const distro = environment?.status.distro;
@@ -465,7 +450,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     return windowsPath(distro, environment.status.bridge?.home || '/');
   };
 
-  /** Opens a Session's working copy in the user's editor or terminal, in its Environment. */
   const openInSession = (id: number, opener: Opener, file?: string) => {
     const session = sessionOf(id);
     if (!session) throw new Error(`unknown Session ${id}`);
@@ -496,11 +480,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'environments.list': () => environments.value,
     'environments.detect': async () => {
       await listDistros();
-      await Promise.all([...environmentsById.values()].map((e) => e.detectAgent()));
+      await Promise.all([...environmentsById.values()].map((e) => e.detectAgents()));
     },
     'environments.start': async ({ id }) => {
       const environment = knownEnvironment(id);
-      if (environment.status.state === 'connected') return environment.detectAgent();
+      if (environment.status.state === 'connected') return environment.detectAgents();
       await environment.restart();
       await environment.ready();
     },
@@ -533,8 +517,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'projects.issues': ({ id, search }) => projectService.issues(id, search),
     'projects.branches': ({ id }) => sessionService.branches(id),
     'projects.check': () => projectService.checkForges(),
-    'projects.models': ({ id }) => listModels(id),
-    'projects.commands': ({ id, fresh }) => listCommands(id, fresh),
+    'projects.models': ({ id, agent }) => listModels(id, agent),
+    'projects.commands': ({ id, agent, fresh }) => listCommands(id, agent, fresh),
     'projects.files': ({ id, ref }) => sessionService.projectFiles(id, ref),
     'sessions.check': async () => {
       await Promise.all(environments.value.map((e) => sessionService.lookUpBranches(e.id)));
@@ -546,6 +530,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'settings.setStuckAfterMinutes': ({ minutes }) => settingsService.setStuckAfterMinutes(minutes),
     'settings.setAutoPromptDefault': ({ on }) => settingsService.setAutoPromptDefault(on),
     'settings.setApprovalModeDefault': ({ mode }) => settingsService.setApprovalModeDefault(mode),
+    'settings.setDefaultAgent': ({ agent }) => settingsService.setDefaultAgent(agent),
     'settings.setDiffCollapsedPatterns': ({ patterns }) => settingsService.setDiffCollapsedPatterns(patterns),
     'settings.setAppearance': (appearance) => settingsService.setAppearance(appearance),
     'settings.setPanelSize': ({ kind, dimension, size }) => settingsService.setPanelSize(kind, dimension, size),
@@ -587,11 +572,9 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.mergeRequestDiff': (params) => sessionForge.mergeRequestDiff(params),
     'sessions.squashAndMerge': async (params) => {
       const result = await sessionForge.squashAndMerge(params);
-      // Babysit archives the Session once it sees it merged, so it looks now; without Babysit, the merge is just recorded.
       if (!babysitter.pollNow(params.id) && result.state && result.state !== 'open') sessionService.setMergeRequestState(params.id, result.state);
       return result;
     },
-    // Babysit reads the Merge request again, so that its notes show the reply, or go once resolved.
     'sessions.replyToReviewThread': async (params) => {
       await sessionForge.replyToReviewThread(params);
       babysitter.pollNow(params.id);
@@ -608,7 +591,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.rename': (params) => sessionService.rename(params),
     'sessions.searchConversations': async ({ words }) => {
       if (!Array.isArray(words)) throw new Error('A search needs the words to look for.');
-      // Searches the conversations as written so far, of the Sessions Loom has.
       await sessionService.flush();
       return searchConversations(db, new Set(sessionService.list().map((s) => s.id)), words);
     },
@@ -617,7 +599,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.issue': (params) => sessionForge.issue(params),
     'sessions.setPanels': async ({ id, panels: state }) => {
       if (!sessionService.list().some((s) => s.id === id)) throw new Error(`unknown Session ${id}`);
-      // Kept in the Layout a move asked for just before, not the one it replaces.
       await settingsService.layoutKept();
       return panels.set(id, state);
     },
@@ -672,6 +653,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   return {
     api,
     close: async () => {
+      unwatchFirstReady();
+      await adoptingDefaultAgent;
       updates.stop();
       await babysitter.stop();
       await highlighter.stop();
@@ -691,26 +674,4 @@ const WSL_DISTRO_TIMEOUT_MS = 130_000;
 function wslEnv(): Record<string, string> {
   const shared = ['LOOM_BRIDGE_SENTRY_DSN', 'LOOM_SENTRY_RELEASE', 'LOOM_SENTRY_ENVIRONMENT'].filter((name) => process.env[name]).map((name) => `${name}/u`);
   return { WSL_UTF8: '1', WSLENV: [process.env.WSLENV, ...shared].filter(Boolean).join(':') };
-}
-
-/**
- * The Environment's temp directory: `/tmp`, or on native Windows `%TEMP%`,
- * which the bridge doesn't report, so its usual place under the home.
- */
-function tempDirOf(os: string | undefined, home: string | undefined): string {
-  if (os === 'windows' && home) return `${home.replaceAll('\\', '/')}/AppData/Local/Temp`;
-  return '/tmp';
-}
-
-/**
- * Where the agent's copies of attachments go in the Environment: in the
- * user's cache folder rather than the temp directory, which may be in memory,
- * or in the temp directory when the bridge gives no home.
- */
-function attachmentsDirOf(os: string | undefined, home: string | undefined): string {
-  if (!home) return `${tempDirOf(os, home)}/loom-attachments`;
-  const slashed = home.replaceAll('\\', '/');
-  if (os === 'windows') return `${slashed}/AppData/Local/loom/attachments`;
-  if (os === 'darwin') return `${slashed}/Library/Caches/loom/attachments`;
-  return `${slashed}/.cache/loom/attachments`;
 }

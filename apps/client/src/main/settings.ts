@@ -6,14 +6,18 @@ import { clampInboxWidth, readInbox, type InboxSettings } from '../shared/window
 import { splitCommandLine } from './command-line';
 import { isDateFormat, isHourCycle, type DateSettings } from '../shared/dates';
 import { isAccent, isDarkTheme, isDensity, isFontSize, isLightTheme, isMonoFont, isThemeChoice, isUiFont, type Appearance } from '../shared/appearance';
+import type { Agents } from './agents/registry';
 import type { LoomDatabase } from './storage/database';
 
 export interface SettingsOptions {
   /** Rejects, saying why, a worktree root no worktree could go under. */
   checkWorktreeRootFolder?: (root: string) => Promise<void>;
+  agents: Pick<Agents, 'find' | 'get'>;
 }
 
 export class Settings {
+  private adopting: Promise<void> | undefined;
+
   private constructor(
     private readonly db: LoomDatabase,
     private current: SettingsValues,
@@ -22,7 +26,7 @@ export class Settings {
   ) {}
 
   /** The settings in the database, defaults for those never set. */
-  static async load(db: LoomDatabase, onChange: (settings: SettingsValues) => void, options: SettingsOptions = {}): Promise<Settings> {
+  static async load(db: LoomDatabase, onChange: (settings: SettingsValues) => void, options: SettingsOptions): Promise<Settings> {
     const rows = await db.selectFrom('settings').selectAll().execute();
     const stored = Object.fromEntries(rows.map((row) => [row.key, JSON.parse(row.value) as unknown]));
     const current = { ...DEFAULT_SETTINGS };
@@ -35,6 +39,7 @@ export class Settings {
     if (isStuckAfterMinutes(stored.stuckAfterMinutes)) current.stuckAfterMinutes = stored.stuckAfterMinutes;
     if (typeof stored.autoPromptDefault === 'boolean') current.autoPromptDefault = stored.autoPromptDefault;
     if (isApprovalMode(stored.approvalModeDefault)) current.approvalModeDefault = stored.approvalModeDefault;
+    if (typeof stored.defaultAgent === 'string' && options.agents.find(stored.defaultAgent)) current.defaultAgent = stored.defaultAgent;
     // Categories stored are kept; one Loom no longer has is dropped, and a new one gets its default.
     if (typeof stored.approvals === 'object' && stored.approvals !== null) {
       const approvals = { ...DEFAULT_APPROVALS };
@@ -61,9 +66,9 @@ export class Settings {
         sideBySide: typeof sideBySide === 'boolean' ? sideBySide : current.diffView.sideBySide,
       };
     }
-    // Kept only as it can be set: a model while on.
+    // Kept only as it can be set: an agent and its model while on.
     try {
-      current.highlights = checkHighlights(stored.highlights as HighlightsSettings);
+      current.highlights = checkHighlights(stored.highlights as HighlightsSettings, options.agents);
     } catch {
       // Never set, or not as Loom takes it: off.
     }
@@ -110,6 +115,22 @@ export class Settings {
   async setApprovalModeDefault(mode: ApprovalMode): Promise<SettingsValues> {
     if (!isApprovalMode(mode)) throw new Error(`"${String(mode)}" is not an Approval mode`);
     return this.set('approvalModeDefault', mode);
+  }
+
+  async setDefaultAgent(agent: string): Promise<SettingsValues> {
+    this.options.agents.get(agent);
+    return this.set('defaultAgent', agent);
+  }
+
+  adoptDefaultAgent(agent: string): Promise<void> | undefined {
+    if (this.current.defaultAgent !== undefined || this.adopting) return this.adopting;
+    this.adopting = this.setDefaultAgent(agent)
+      .then(
+        () => {},
+        (error: unknown) => console.error('could not keep the default agent:', error),
+      )
+      .finally(() => (this.adopting = undefined));
+    return this.adopting;
   }
 
   /** Sets whether the agent asks before actions of `category`; rejects an unknown category or setting. */
@@ -209,9 +230,9 @@ export class Settings {
     return this.set('diffView', { fileList, wrap, sideBySide });
   }
 
-  /** Sets Session highlights, all of it; rejects turning it on without a model. */
+  /** Sets Session highlights, all of it; rejects a model without its agent, and turning it on without both. */
   async setHighlights(highlights: HighlightsSettings): Promise<SettingsValues> {
-    return this.set('highlights', checkHighlights(highlights));
+    return this.set('highlights', checkHighlights(highlights, this.options.agents));
   }
 
   private async set<K extends keyof SettingsValues>(key: K, value: SettingsValues[K]): Promise<SettingsValues> {
@@ -263,15 +284,19 @@ function isStuckAfterMinutes(value: unknown): value is number {
 }
 
 /** Session highlights as Loom keeps them: the model and Effort trimmed, a blank one left out. */
-function checkHighlights(highlights: HighlightsSettings): HighlightsSettings {
+function checkHighlights(highlights: HighlightsSettings, agents: Pick<Agents, 'get'>): HighlightsSettings {
   if (typeof highlights !== 'object' || highlights === null) throw new Error('Session highlights must be an object.');
-  const { on, model, effort } = highlights;
+  const { on, agent, model, effort } = highlights;
   if (typeof on !== 'boolean') throw new Error('Whether Session highlights is on must be true or false.');
-  if ((model !== undefined && typeof model !== 'string') || (effort !== undefined && typeof effort !== 'string')) throw new Error("Session highlights' model and Effort must be text.");
+  if ((agent !== undefined && typeof agent !== 'string') || (model !== undefined && typeof model !== 'string') || (effort !== undefined && typeof effort !== 'string')) {
+    throw new Error("Session highlights' agent, model and Effort must be text.");
+  }
   const picked = model?.trim();
   const level = effort?.trim();
+  if ((on || picked) && !agent) throw new Error('Pick the agent that checks Sessions for highlights before its model.');
+  if (agent) agents.get(agent);
   if (on && !picked) throw new Error('Pick the model that checks Sessions for highlights before turning it on.');
-  return { on, ...(picked ? { model: picked } : {}), ...(picked && level ? { effort: level } : {}) };
+  return { on, ...(agent ? { agent } : {}), ...(picked ? { model: picked } : {}), ...(picked && level ? { effort: level } : {}) };
 }
 
 /** Whether `value` is Allow or Ask. */

@@ -6,6 +6,7 @@ import { avatarError, isProjectColor, nextProjectColor, projectColorOf, projectN
 import { NATIVE_ENVIRONMENT_ID } from '../../shared/environment-ids';
 import { pathInEnvironment } from '../../shared/environment-paths';
 import { splitDetails, withDetails } from '../../shared/errors';
+import type { Agents } from '../agents/registry';
 import type { Clock } from '../clock';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import { describeFailure, NOT_A_REPOSITORY } from '../environments/failures';
@@ -26,18 +27,21 @@ export interface ProjectsOptions {
   environment: (id: string) => ProjectEnvironment | undefined;
   onChange: (projects: Project[]) => void;
   onRemovedChange: (removed: RemovedProject[]) => void;
+  agents: Pick<Agents, 'get'>;
+  defaultAgent: () => string | undefined;
 }
 
 const UNCHECKED: ForgeStatus = { state: 'unknown', checking: false };
 
 /** The columns a Project is read from. */
-const PROJECT_COLUMNS = ['id', 'name', 'color', 'avatar', 'default_model', 'default_effort', 'default_branch', 'branch_prefix', 'trusted'] as const;
+const PROJECT_COLUMNS = ['id', 'name', 'color', 'avatar', 'default_agent', 'default_model', 'default_effort', 'default_branch', 'branch_prefix', 'trusted'] as const;
 
 interface ProjectRow {
   id: number;
   name: string;
   color: string;
   avatar: string | null;
+  default_agent: string | null;
   default_model: string | null;
   default_effort: string | null;
   default_branch: string | null;
@@ -51,6 +55,7 @@ function projectOf(row: ProjectRow, checkout: Project['checkout'], forge: ForgeS
     name: row.name,
     color: projectColorOf(row.color),
     ...(row.avatar !== null && { avatar: row.avatar }),
+    ...(row.default_agent !== null && { defaultAgent: row.default_agent }),
     ...(defaultModel && { defaultModel }),
     branchPrefix: row.branch_prefix,
     ...(row.default_branch !== null && { defaultBranch: row.default_branch }),
@@ -121,7 +126,7 @@ export class Projects {
         );
         project = await trx
           .insertInto('projects')
-          .values({ name, color, branch_prefix: DEFAULT_BRANCH_PREFIX, created_at: this.options.clock.now() })
+          .values({ name, color, default_agent: this.options.defaultAgent() ?? null, branch_prefix: DEFAULT_BRANCH_PREFIX, created_at: this.options.clock.now() })
           .returning(PROJECT_COLUMNS)
           .executeTakeFirstOrThrow();
       } else {
@@ -206,9 +211,9 @@ export class Projects {
     return this.projects.get(id)!;
   }
 
-  /** Changes the Project's name, colour, avatar, default model or default branch: what `edit` gives, the rest as it is. */
-  async edit({ id, name, color, avatar, defaultModel, defaultBranch }: ProjectEdit): Promise<Project> {
-    if (!this.projects.has(id)) throw new Error(`unknown Project ${id}`);
+  async edit({ id, name, color, avatar, defaultAgent, defaultModel, defaultBranch }: ProjectEdit): Promise<Project> {
+    const project = this.projects.get(id);
+    if (!project) throw new Error(`unknown Project ${id}`);
     const change: Partial<ProjectRow> = {};
     if (name !== undefined) {
       const error = projectNameError(name);
@@ -226,10 +231,19 @@ export class Projects {
       // An empty avatar is the initials again.
       change.avatar = text || null;
     }
+    if (defaultAgent !== undefined) {
+      this.options.agents.get(defaultAgent);
+      change.default_agent = defaultAgent;
+      if (defaultAgent !== project.defaultAgent) {
+        change.default_model = null;
+        change.default_effort = null;
+      }
+    }
     if (defaultModel !== undefined) {
       const model = defaultModel?.model?.trim() || undefined;
       const effort = defaultModel?.effort?.trim() || undefined;
       if (effort && !model) throw new Error('An Effort level is a model\'s: pick the model too.');
+      if (model && !(change.default_agent ?? project.defaultAgent)) throw new Error("A default model is its default agent's: pick the agent first.");
       change.default_model = model ?? null;
       change.default_effort = model ? (effort ?? null) : null;
     }
@@ -249,6 +263,13 @@ export class Projects {
     this.projects.set(id, projectOf(row, current.checkout, current.forge));
     this.publish();
     return this.projects.get(id)!;
+  }
+
+  async adoptDefaultAgent(id: number, agent: string): Promise<void> {
+    const hasNone = () => this.projects.has(id) && this.projects.get(id)!.defaultAgent === undefined;
+    if (!hasNone()) return;
+    await this.options.db.updateTable('projects').set({ default_agent: agent }).where('id', '=', id).where('default_agent', 'is', null).execute();
+    if (hasNone()) this.update(id, { defaultAgent: agent });
   }
 
   /**

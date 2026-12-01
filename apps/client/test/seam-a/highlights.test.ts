@@ -5,7 +5,7 @@ import { processEnded, startMain, tempDir, tempMachine, until, waitFor, type Acp
 import { MAX_CHECKS } from '../../src/main/sessions/highlights';
 import type { EnvironmentStatus, Session, SessionHighlights } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const models = [
   { providerID: 'anthropic', id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', context: 200_000 },
@@ -85,7 +85,7 @@ describe('Session highlights', () => {
     const { machine, checkout } = machineWith([{ chunks: ['Done.'] }]);
     const { main, project } = await start(machine, checkout);
     expect((await main.api.invoke('sessions.list')).length).toBe(0);
-    await expect(main.api.invoke('settings.setHighlights', { on: true })).rejects.toThrow(/Pick the model/);
+    await expect(main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode' })).rejects.toThrow(/Pick the model/);
 
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
     const session = await waiting(main, id);
@@ -101,8 +101,8 @@ describe('Session highlights', () => {
       [answer({ add: [{ kind: 'for-you', text: 'Set REDIS_URL before deploying.' }, { kind: 'wish', text: 'Not a kind Loom has.' }], resolve: [] })],
     );
     const { main, project } = await start(machine, checkout);
-    const settings = await main.api.invoke('settings.setHighlights', { on: true, model: CHEAP, effort: 'low' });
-    expect(settings.highlights).toEqual({ on: true, model: CHEAP, effort: 'low' });
+    const settings = await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP, effort: 'low' });
+    expect(settings.highlights).toEqual({ on: true, agent: 'OpenCode', model: CHEAP, effort: 'low' });
 
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Move sessions to Redis' });
     const found = await highlightsWhere(main, id, (h) => h.highlights.length > 0);
@@ -139,7 +139,7 @@ describe('Session highlights', () => {
       ],
     );
     const { main, project } = await start(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, model: CHEAP });
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Add tests' });
     const first = await highlightsWhere(main, id, (h) => h.highlights.length === 2);
     const [skipped, kept] = first.highlights;
@@ -164,7 +164,7 @@ describe('Session highlights', () => {
     );
     const userDataDir = tempDir('loom-highlights-');
     const first = await start(machine, checkout, { userDataDir });
-    await first.main.api.invoke('settings.setHighlights', { on: true, model: CHEAP });
+    await first.main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
     const { id } = await first.main.api.invoke('sessions.create', { projectId: first.project.id, workingCopy: 'checkout', prompt: 'Add tests' });
     const noted = (await highlightsWhere(first.main, id, (h) => h.highlights.length === 1)).highlights[0]!;
     const sent = first.main.clock.now();
@@ -190,7 +190,7 @@ describe('Session highlights', () => {
     );
     const userDataDir = tempDir('loom-highlights-');
     const first = await start(machine, checkout, { userDataDir });
-    await first.main.api.invoke('settings.setHighlights', { on: true, model: CHEAP });
+    await first.main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
     const { id } = await first.main.api.invoke('sessions.create', { projectId: first.project.id, workingCopy: 'checkout', prompt: 'Add tests' });
     const before = structuredClone((await highlightsWhere(first.main, id, (h) => h.highlights.length === 1)).highlights);
     // The disk refuses the resolution, after the new Highlight was written in the same transaction.
@@ -216,7 +216,7 @@ describe('Session highlights', () => {
       [{ chunks: ['Sorry, I cannot help with that.'] }, answer({ add: [{ kind: 'risk', text: 'Both turns were read.' }], resolve: [] })],
     );
     const { main, project } = await start(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, model: CHEAP });
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'First prompt' });
     const failed = await highlightsWhere(main, id, (h) => h.error !== undefined);
     expect(failed.error).toMatch(/didn't answer as asked/);
@@ -236,7 +236,7 @@ describe('Session highlights', () => {
       [answer({ add: [], resolve: [] }, { hold: 'first-check' }), answer({ add: [{ kind: 'decision', text: 'From turn two.' }], resolve: [] })],
     );
     const { main, project } = await start(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, model: CHEAP });
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Prompt one' });
     await waitFor(main.api, 'highlights', (h) => h.checking, { sessionId: id });
     await main.api.invoke('sessions.send', { id, prompt: 'Prompt two' });
@@ -255,7 +255,7 @@ describe('Session highlights', () => {
   it(`runs at most ${MAX_CHECKS} checks at a time across Sessions, the others pending, and checks them all`, async () => {
     const { machine, checkout } = machineWith([{ chunks: ['Done.'] }], [held('check-1'), held('check-2'), held('check-3'), held('check-4')]);
     const { main, project } = await start(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, model: CHEAP });
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
     const openAtMost = watchOpenChecks(machine);
     const ids: number[] = [];
     for (const prompt of ['Prompt A', 'Prompt B', 'Prompt C', 'Prompt D']) ids.push((await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt })).id);
@@ -287,7 +287,7 @@ describe('Session highlights', () => {
   it('never checks a Session deleted while it waits for a check', async () => {
     const { machine, checkout } = machineWith([{ chunks: ['Done.'] }], [held('check-1'), held('check-2'), answer({ add: [], resolve: [] })]);
     const { main, project } = await start(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, model: CHEAP });
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
     const create = async (prompt: string) => (await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt })).id;
     const first = await create('Prompt A');
     const second = await create('Prompt B');
@@ -313,7 +313,7 @@ describe('Session highlights', () => {
   it('checks an archived Session no more, even with a turn that ended during its check', async () => {
     const { machine, checkout } = machineWith([{ chunks: ['One.'] }, { chunks: ['Two.'] }], [held('first-check')]);
     const { main, project } = await start(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, model: CHEAP });
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Prompt one' });
     await waitFor(main.api, 'highlights', (h) => h.checking, { sessionId: id });
     await main.api.invoke('sessions.send', { id, prompt: 'Prompt two' });
@@ -329,16 +329,16 @@ describe('Session highlights', () => {
   it('passes over the turns that end while it is off, even during a check', async () => {
     const { machine, checkout } = machineWith([{ chunks: ['One.'] }, { chunks: ['Two.'] }, { chunks: ['Three.'] }], [answer({ add: [], resolve: [] }, { hold: 'first-check' })]);
     const { main, project } = await start(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, model: CHEAP });
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Prompt one' });
     await waitFor(main.api, 'highlights', (h) => h.checking, { sessionId: id });
-    await main.api.invoke('settings.setHighlights', { on: false, model: CHEAP });
+    await main.api.invoke('settings.setHighlights', { on: false, agent: 'OpenCode', model: CHEAP });
     await main.api.invoke('sessions.send', { id, prompt: 'Prompt two' });
     await waiting(main, id);
     machine.release('first-check');
     await highlightsWhere(main, id, () => true);
 
-    await main.api.invoke('settings.setHighlights', { on: true, model: CHEAP });
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
     await main.api.invoke('sessions.send', { id, prompt: 'Prompt three' });
     await waiting(main, id);
     await waitFor(main.api, 'highlights', () => checkPrompts(machine).length === 2, { sessionId: id });
@@ -350,7 +350,7 @@ describe('Session highlights', () => {
   it('means something for a Session made while it is on, before its first turn is checked', async () => {
     const { machine, checkout } = machineWith([{ chunks: ['Done.'] }], [answer({ highlights: [], resolved: [] })]);
     const { main, project } = await start(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, model: CHEAP });
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
     // Looked at as soon as it is made, before its first turn has ended and been checked.
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
     const sessions = await main.api.invoke('sessions.list');
@@ -362,7 +362,7 @@ describe('Session highlights', () => {
     const { main, project } = await start(machine, checkout);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Before it was on' });
     await waiting(main, id);
-    await main.api.invoke('settings.setHighlights', { on: true, model: CHEAP });
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
     await waitFor(main.api, 'sessions', sessionWhere(id, (s) => s.highlights?.count === 0));
 
     await main.api.invoke('sessions.send', { id, prompt: 'After it was on' });
@@ -379,7 +379,7 @@ describe('Session highlights', () => {
       [answer({ add: [{ kind: 'risk', text: 'Watch the cache.' }], resolve: [] }, { tokens: { inputTokens: 300, outputTokens: 50 }, cost: 0.01 })],
     );
     const { main, project } = await start(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, model: CHEAP });
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
     await highlightsWhere(main, id, (h) => h.highlights.length === 1);
 
@@ -400,7 +400,7 @@ describe('Session highlights', () => {
     const { machine, checkout } = machineWith([{ chunks: ['Done.'] }], [answer({ add: [{ kind: 'assumption', text: 'Assumed UTC.' }], resolve: [] }, { tokens: { inputTokens: 10, outputTokens: 5 } })]);
     const userDataDir = tempDir('loom-highlights-');
     const first = await start(machine, checkout, { userDataDir });
-    await first.main.api.invoke('settings.setHighlights', { on: true, model: CHEAP });
+    await first.main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
     const { id } = await first.main.api.invoke('sessions.create', { projectId: first.project.id, workingCopy: 'checkout', prompt: 'Parse dates' });
     await highlightsWhere(first.main, id, (h) => h.highlights.length === 1);
     await first.main.close();

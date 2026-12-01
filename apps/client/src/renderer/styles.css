@@ -384,7 +384,7 @@ button.search { border: 0; width: 100%; text-align: left; }
 .error-details summary:hover { color: var(--text); }
 .error-details pre { margin: 4px 0 0; padding: 6px 8px; max-height: 14em; max-width: min(70ch, 100%); font-size: 11.5px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .warn { color: var(--wait); font-size: 12px; max-width: 46ch; margin-top: 2px; }
-.ag-ready { color: var(--ok); } .ag-checking { color: var(--work); } .ag-signed-out, .ag-unsupported { color: var(--wait); }
+.ag-ready { color: var(--ok); } .ag-checking, .ag-installing { color: var(--work); } .ag-signed-out, .ag-unsupported { color: var(--wait); }
 .ag-missing, .ag-error { color: var(--err); } .ag-unknown { color: var(--muted); }
 .fg-available { color: var(--ok); } .fg-checking { color: var(--work); } .fg-off { color: var(--wait); } .fg-unknown { color: var(--muted); } .fg-local { color: var(--muted); cursor: help; }
 .page-error, .page-note { gap: 6px; }
@@ -639,6 +639,7 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .g-chip { display: inline-flex; align-items: stretch; height: 26px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 12.5px; overflow: hidden; flex: none; max-width: 100%; }
 .g-chip > button { display: inline-flex; align-items: center; min-width: 0; border: 0; border-radius: 0; background: none; padding: 0 9px; gap: 5px; color: var(--text); white-space: nowrap; cursor: pointer; font: inherit; }
 .g-chip > button:hover, .g-chip > button[aria-expanded="true"] { background: var(--hover); }
+.g-chip > .g-static { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; color: var(--muted); white-space: nowrap; }
 .g-chip > button + button { border-left: 1px solid var(--line); }
 .g-chip > button:first-child { padding-left: 10px; } .g-chip > button:last-child { padding-right: 10px; }
 .g-chip.quiet > button { color: var(--muted); }
@@ -911,6 +912,7 @@ input.toggle:disabled { cursor: not-allowed; }
 .welcome h2 { font-size: 13px; font-weight: 650; margin: 18px 0 0; color: var(--muted); }
 .environment-check { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .environment-check .row { gap: 8px; flex-wrap: wrap; }
+.agent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 
 /* Settings' theme picker: a small window drawn in each theme, by its own
    [data-theme] block; Match system draws its light and dark themes side by side. */

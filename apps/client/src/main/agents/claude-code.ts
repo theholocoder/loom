@@ -1,0 +1,239 @@
+import { CLAUDE_CODE_NAME, type AgentStatus, type ApprovalPolicy, type BridgeInfo, type SubagentStatus } from '../../shared/api';
+import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
+import type { AcpAdapter, AcpProfile, AcpSteering, AcpSubagents, BackgroundCommandNews, SessionUpdate, SubagentNews } from './acp-adapter';
+import { askedCommands } from './asked-commands';
+import { claudeCodeUsage } from './claude-code-usage';
+import type { WrapperInstaller } from './claude-agent-acp';
+import type { Agent, DetectContext } from './registry';
+import { isOlder, parseVersion } from './version';
+
+export const CLAUDE_CODE_MIN_VERSION = '2.1.332';
+const CLAUDE_CODE = { name: CLAUDE_CODE_NAME, minVersion: CLAUDE_CODE_MIN_VERSION };
+
+const COMMAND_TIMEOUT_MS = 10_000;
+
+const CLAUDE_CODE_TOOLS = [
+  'agent',
+  'askuserquestion',
+  'bash',
+  'bashoutput',
+  'edit',
+  'enterplanmode',
+  'exitplanmode',
+  'glob',
+  'grep',
+  'killshell',
+  'ls',
+  'monitor',
+  'multiedit',
+  'notebookedit',
+  'read',
+  'skill',
+  'slashcommand',
+  'task',
+  'taskcreate',
+  'taskget',
+  'tasklist',
+  'taskoutput',
+  'taskstop',
+  'taskupdate',
+  'todowrite',
+  'webfetch',
+  'websearch',
+  'write',
+];
+
+interface ClaudeCodeMeta {
+  claudeCode?: { toolName?: unknown; toolResponse?: { backgroundTaskId?: unknown } };
+  terminal_exit?: unknown;
+}
+
+function claudeCodeMeta(update: object): ClaudeCodeMeta | undefined {
+  return (update as { _meta?: ClaudeCodeMeta })._meta;
+}
+
+export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpProfile {
+  return {
+    name: CLAUDE_CODE_NAME,
+    command: 'claude-agent-acp',
+    args: [],
+    launch: (environment) => {
+      const bridge = environment.bridge?.();
+      const claude = environment.agentStatus?.(CLAUDE_CODE_NAME);
+      if (!bridge || claude?.state !== 'ready' || !claude.path) throw new Error(`Claude Code isn't ready in ${environment.label}.`);
+      return { command: wrapperPath(bridge), env: { CLAUDE_CODE_EXECUTABLE: claude.path } };
+    },
+    sessionParams: ({ approvals, tempDir, attachmentsDir, toolsOff }) => ({
+      additionalDirectories: [tempDir, ...(attachmentsDir ? [attachmentsDir] : [])],
+      _meta: {
+        claudeCode: {
+          options: {
+            allowDangerouslySkipPermissions: false,
+            settings: { permissions: { ask: askRules(approvals) } },
+            ...(toolsOff ? { tools: [], strictMcpConfig: true } : {}),
+          },
+        },
+      },
+    }),
+    permissionMode: 'acceptEdits',
+    ownTools: new Set(CLAUDE_CODE_TOOLS),
+    toolName: (call) => text((call as { name?: unknown }).name) ?? text(claudeCodeMeta(call)?.claudeCode?.toolName),
+    configOptionIds: { model: 'model', effort: 'effort' },
+    subagents: CLAUDE_CODE_SUBAGENTS,
+    steering: CLAUDE_CODE_STEERING,
+    clientCapabilities: { _meta: { terminal_output: true } },
+    backgroundCommand,
+    usage: claudeCodeUsage,
+  };
+}
+
+const CLAUDE_CODE_STEERING: AcpSteering = {
+  async steer({ request }, sessionId, prompt) {
+    const { outcome } = ((await request('_session/steering', { sessionId, prompt, _meta: { steering: { idleBehavior: 'promptRequired' } } })) ?? {}) as { outcome?: unknown };
+    if (outcome === 'injected') return 'taken';
+    if (outcome === 'promptRequired') return 'handed-back';
+    throw new Error(`it answered ${JSON.stringify(outcome)}`);
+  },
+};
+
+function askRules(policy: ApprovalPolicy): string[] {
+  return [...askedCommands(policy).map((pattern) => `Bash(${pattern})`), ...(policy.mcp === 'ask' ? ['mcp__*'] : [])];
+}
+
+function backgroundCommand(update: SessionUpdate): BackgroundCommandNews | undefined {
+  const { toolCallId } = update as SessionUpdate & { toolCallId?: unknown };
+  const meta = claudeCodeMeta(update);
+  if (update.sessionUpdate !== 'tool_call_update' || typeof toolCallId !== 'string') return undefined;
+  if (meta?.terminal_exit !== undefined) return { toolCallId, running: false };
+  if (text(meta?.claudeCode?.toolResponse?.backgroundTaskId)) return { toolCallId, running: true };
+  return undefined;
+}
+
+interface SubagentUpdate extends SessionUpdate {
+  sessionId?: unknown;
+  title?: unknown;
+  description?: unknown;
+  state?: { state?: unknown; stopReason?: unknown; error?: unknown };
+  messageId?: unknown;
+  senderSessionId?: unknown;
+  recipientSessionId?: unknown;
+  recipientMessageId?: unknown;
+  content?: unknown;
+  configOptions?: unknown;
+}
+
+const CLAUDE_CODE_SUBAGENTS: AcpSubagents = {
+  capabilities: { subagents: {} },
+  news(method, params, rootId, parentOf): SubagentNews | undefined {
+    if (method !== 'session/update') return undefined;
+    const known = (id: string) => parentOf(id) !== undefined;
+    const { sessionId: updatedSession, update } = (params ?? {}) as { sessionId?: unknown; update?: SubagentUpdate };
+    if (typeof updatedSession !== 'string' || !update) return undefined;
+    const parent = updatedSession === rootId ? {} : { parentId: updatedSession };
+    if (update.sessionUpdate === 'subagent_update') {
+      const childId = text(update.sessionId);
+      if (!childId || (updatedSession !== rootId && !known(updatedSession))) return undefined;
+      const title = text(update.title);
+      const agent = text(update.description);
+      return { childId, ...parent, ...(title ? { title } : {}), type: 'status', ...stateOf(update.state), ...(agent ? { agent } : {}) };
+    }
+    if (update.sessionUpdate === 'session_message') {
+      const toolCallId = text(update.recipientMessageId);
+      const recipient = text(update.recipientSessionId);
+      if (toolCallId && update.senderSessionId === updatedSession && recipient && parentOf(recipient) === updatedSession) return { childId: recipient, ...parent, type: 'launched', toolCallId };
+      if (updatedSession === rootId || !known(updatedSession) || update.senderSessionId !== updatedSession) return undefined;
+      const message = messageText(update.content);
+      return message ? { childId: updatedSession, type: 'update', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: message } } as SessionUpdate } : undefined;
+    }
+    if (updatedSession === rootId || !known(updatedSession)) return undefined;
+    if (update.sessionUpdate === 'config_option_update') {
+      const model = configValue(update.configOptions, 'model');
+      const agent = configValue(update.configOptions, 'agent');
+      return { childId: updatedSession, type: 'status', ...(model ? { model } : {}), ...(agent ? { agent } : {}) };
+    }
+    return { childId: updatedSession, type: 'update', update };
+  },
+  startsSubagent: (name) => name === 'Agent' || name === 'Task',
+  startedId: ({ content }) => (Array.isArray(content) ? content.find((block: { type?: unknown; sessionId?: unknown }) => block?.type === 'session' && text(block.sessionId))?.sessionId : undefined),
+  stop: ({ notify }, subagentId) => notify('session/cancel', { sessionId: subagentId }),
+};
+
+function stateOf(state: SubagentUpdate['state']): { status?: SubagentStatus; error?: string } {
+  switch (state?.state) {
+    case 'running':
+    case 'requires_action':
+      return { status: 'running' };
+    case 'unknown':
+      return { status: 'interrupted' };
+    case 'idle':
+      if (state.stopReason === 'cancelled') return { status: 'interrupted' };
+      if (state.stopReason !== 'error') return { status: 'completed' };
+      const error = text((state.error as { message?: unknown } | undefined)?.message);
+      return { status: 'failed', ...(error ? { error } : {}) };
+  }
+  return {};
+}
+
+function configValue(options: unknown, id: string): string | undefined {
+  if (!Array.isArray(options)) return undefined;
+  const option = options.find((o: { id?: unknown; category?: unknown }) => o?.id === id || o?.category === id) as { currentValue?: unknown } | undefined;
+  return text(option?.currentValue);
+}
+
+function messageText(content: unknown): string | undefined {
+  if (!Array.isArray(content)) return undefined;
+  const message = content.flatMap((block: { type?: unknown; text?: unknown }) => (block?.type === 'text' && typeof block.text === 'string' ? [block.text] : [])).join('\n');
+  return message || undefined;
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+export function claudeCodeAgent(wrapper: WrapperInstaller, adapter: AcpAdapter): Agent {
+  return {
+    name: CLAUDE_CODE_NAME,
+    adapter,
+    detect: (call, context) => detectClaudeCode(call, context, wrapper),
+    probeCheckout: (_call, directory, environment) => adapter.probe(environment, directory),
+  };
+}
+
+async function detectClaudeCode(call: BridgeCall, { bridge, local, report }: DetectContext, wrapper: WrapperInstaller): Promise<Omit<AgentStatus, 'checking'>> {
+  let result: ExecResult;
+  try {
+    result = await exec(call, 'claude', ['--version'], COMMAND_TIMEOUT_MS);
+  } catch (error) {
+    if (isNotFound(error)) return { ...CLAUDE_CODE, state: 'missing' };
+    return { ...CLAUDE_CODE, state: 'error', error: `claude --version failed: ${(error as Error).message}` };
+  }
+  const found = { ...CLAUDE_CODE, path: result.path };
+  if (result.exitCode !== 0) {
+    return { ...found, state: 'error', error: `claude --version exited with code ${result.exitCode}: ${(result.stderr || result.stdout).trim()}` };
+  }
+  const version = parseVersion(result.stdout);
+  if (!version) return { ...found, state: 'error', error: `claude --version printed no version: ${result.stdout.trim()}` };
+  const status = { ...found, version: version.join('.') };
+  if (isOlder(version, CLAUDE_CODE_MIN_VERSION)) return { ...status, state: 'unsupported' };
+
+  let auth: ExecResult;
+  try {
+    auth = await exec(call, 'claude', ['auth', 'status', '--json'], COMMAND_TIMEOUT_MS);
+  } catch (error) {
+    return { ...status, state: 'error', error: `could not ask Claude Code whether it is signed in: ${(error as Error).message}` };
+  }
+  let loggedIn: unknown;
+  try {
+    ({ loggedIn } = JSON.parse(auth.stdout) as { loggedIn?: unknown });
+  } catch {
+    return { ...status, state: 'error', error: `claude auth status --json printed no status (exit code ${auth.exitCode}): ${(auth.stderr || auth.stdout).trim()}` };
+  }
+  if (loggedIn !== true) return { ...status, state: 'signed-out' };
+
+  try {
+    await wrapper.install(call, { bridge, local }, (install) => report({ ...status, state: 'installing', install }));
+  } catch (error) {
+    return { ...status, state: 'error', error: `could not install the Claude Code wrapper ${wrapper.version}: ${(error as Error).message}` };
+  }
+  return { ...status, state: 'ready' };
+}

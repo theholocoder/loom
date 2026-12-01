@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 /** A machine with a ready OpenCode playing `turns`, and a git checkout. */
@@ -175,17 +175,16 @@ describe('a checkout Session', () => {
     expect(failed!.error).toMatch(/^the agent (was killed|exited with code \d+)$/);
   });
 
-  it('waits on an error when OpenCode is not installed', async () => {
+  it("refuses a Session when the Project's default agent, OpenCode, is not installed", async () => {
     const machine = tempMachine();
     const checkout = machine.gitRepo('billing-api');
     const main = await startMain({ machine });
-    await waitFor(main.api, 'environments', (envs) => envs[0]?.agent?.state === 'missing');
+    await waitFor(main.api, 'environments', (envs) => envs[0]?.agents?.[0]?.state === 'missing');
     const project = await main.api.invoke('projects.link', { path: checkout });
+    await main.api.invoke('projects.edit', { id: project.id, defaultAgent: 'OpenCode' });
 
-    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
-
-    const [failed] = (await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'))).filter((s) => s.id === id);
-    expect(failed).toMatchObject({ waitingReason: 'error', error: "OpenCode isn't installed in Native, or isn't on your shell's PATH." });
+    await expect(main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' })).rejects.toThrow("OpenCode isn't ready in Native.");
+    expect(await main.api.invoke('sessions.list')).toEqual([]);
   });
 
   it('is Waiting as interrupted when main starts again after quitting during a run', async () => {

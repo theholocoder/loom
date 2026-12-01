@@ -120,7 +120,7 @@ describe('Settings: the agent in each Environment', () => {
   const withAgent = (agent: Partial<AgentStatus>, env: Partial<EnvironmentStatus> = {}): EnvironmentStatus => ({
     ...connectedNative,
     shellEnvironment: 'interactive',
-    agent: { name: 'OpenCode', state: 'ready', checking: false, ...agent },
+    agents: [{ name: 'OpenCode', state: 'ready', checking: false, minVersion: '2.1.4', ...agent }],
     ...env,
   });
 
@@ -165,6 +165,54 @@ describe('Settings: the agent in each Environment', () => {
     expect(within(row).queryByRole('alert')).toBeNull();
   });
 
+  it('shows a row per agent, each with its own state, version, path and hint', () => {
+    const { row } = openSettings({
+      ...withAgent({ state: 'ready', version: '2.1.4', path: '/usr/bin/opencode' }),
+      agents: [
+        { name: 'OpenCode', state: 'ready', checking: false, minVersion: '2.1.4', version: '2.1.4', path: '/usr/bin/opencode' },
+        { name: 'Claude Code', state: 'unsupported', checking: false, minVersion: '2.3.0', version: '2.2.9', path: '/usr/bin/claude' },
+        { name: 'Pi', state: 'signed-out', checking: false, version: '1.0.0' },
+      ],
+    });
+
+    const agents = within(within(row).getByRole('list', { name: 'Agents' })).getAllByRole('listitem');
+    expect(agents.map((a) => a.textContent)).toEqual([
+      expect.stringMatching(/^OpenCode 2\.1\.4ready$/),
+      expect.stringMatching(/^Claude Code 2\.2\.9unsupported.*Claude Code 2\.2\.9 is too old\. Run claude update to get 2\.3\.0 or later, then Reload\.$/),
+      expect.stringMatching(/^Pi 1\.0\.0signed-out.*Pi isn't signed in\. Sign in from Pi; Loom checks again whenever Settings opens\.$/),
+    ]);
+    expect(within(agents[1]!).getByText('Claude Code 2.2.9').getAttribute('title')).toBe('/usr/bin/claude');
+    expect(within(row).getAllByRole('alert')).toHaveLength(2);
+  });
+
+  it.each([
+    [{ state: 'missing' }, /^Claude Codemissing.*Install Claude Code 2\.1\.332 or later \(curl -fsSL https:\/\/claude\.ai\/install\.sh \| bash\), then Reload\.$/],
+    [{ state: 'unsupported', version: '2.1.300' }, /Claude Code 2\.1\.300 is too old\. Run claude update to get 2\.1\.332 or later, then Reload\.$/],
+    [{ state: 'signed-out', version: '2.1.332' }, /Claude Code isn't signed in\. Run claude auth login in a terminal, then Reload\.$/],
+    [{ state: 'installing', version: '2.1.332', checking: true, install: { step: 'downloading', progress: 0.42 } }, /^Claude Code 2\.1\.332downloading its wrapper 42%$/],
+    [{ state: 'installing', version: '2.1.332', checking: true, install: { step: 'copying', progress: 0.8 } }, /^Claude Code 2\.1\.332installing its wrapper 80%$/],
+    [{ state: 'installing', version: '2.1.332', checking: true, install: { step: 'downloading' } }, /^Claude Code 2\.1\.332downloading its wrapper$/],
+    [{ state: 'error', version: '2.1.332', error: 'could not install the Claude Code wrapper 0.113.0: SHA-256 mismatch' }, /could not install the Claude Code wrapper 0\.113\.0: SHA-256 mismatch\. Reload to try again\.$/],
+    [{ state: 'ready', version: '2.1.332' }, /^Claude Code 2\.1\.332ready$/],
+  ] as const)('shows Claude Code %o with its own hint', (status, text) => {
+    const { row } = openSettings({
+      ...withAgent({ state: 'ready', version: '2.1.4' }),
+      agents: [{ name: 'Claude Code', checking: false, minVersion: '2.1.332', ...status }],
+    });
+
+    const [agent] = within(within(row).getByRole('list', { name: 'Agents' })).getAllByRole('listitem');
+    expect(agent!.textContent).toMatch(text);
+  });
+
+  it('gives the PowerShell installer for Claude Code missing from a Windows Environment', () => {
+    const { row } = openSettings({
+      ...withAgent({ state: 'ready', version: '2.1.4' }, { bridge: { ...connectedNative.bridge!, os: 'windows' } }),
+      agents: [{ name: 'Claude Code', state: 'missing', checking: false, minVersion: '2.1.332' }],
+    });
+
+    expect(within(row).getByRole('alert').textContent).toMatch(/Install Claude Code 2\.1\.332 or later \(in PowerShell: irm https:\/\/claude\.ai\/install\.ps1 \| iex\), then Reload\.$/);
+  });
+
   it('shows that a check is running', () => {
     const { row } = openSettings(withAgent({ state: 'unknown', checking: true }));
 
@@ -199,7 +247,7 @@ describe('Settings: WSL distros', () => {
 
   it('lists each distro as an Environment of its own, with its bridge and agent', () => {
     openSettings(
-      distro('Ubuntu', { state: 'connected', bridge: { ...connectedNative.bridge!, os: 'linux' }, shellEnvironment: 'interactive', agent: { name: 'OpenCode', state: 'ready', version: '2.1.4', checking: false } }),
+      distro('Ubuntu', { state: 'connected', bridge: { ...connectedNative.bridge!, os: 'linux' }, shellEnvironment: 'interactive', agents: [{ name: 'OpenCode', state: 'ready', version: '2.1.4', checking: false }] }),
       distro('Debian'),
     );
 
@@ -246,6 +294,7 @@ describe('Projects', () => {
     id,
     name,
     color: 'blue',
+    defaultAgent: 'OpenCode',
     branchPrefix: 'loom',
     checkout: { environmentId: 'native', path: `/home/dev/code/${name}` },
     forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: `acme/${name}`, ...forge },
@@ -749,6 +798,7 @@ describe('the + menu', () => {
     id: 1,
     name: 'loom',
     color: 'blue',
+    defaultAgent: 'OpenCode',
     branchPrefix: 'loom',
     checkout: { environmentId: 'native', path: '/home/dev/code/loom' },
     forge: { state: 'no-remote', checking: false },

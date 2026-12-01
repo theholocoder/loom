@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, tempMachine, waitFor, type MainHarness, type OpencodeScript } from './harness';
 import { DEFAULT_NOTIFICATIONS, type EnvironmentStatus, type NotificationKind, type Session } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const MINUTE = 60_000;
 

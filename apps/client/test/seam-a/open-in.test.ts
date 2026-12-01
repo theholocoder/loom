@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { launched, startMain, tempDir, tempMachine, waitFor } from './harness';
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 /** Main with a Waiting checkout Session on a fresh git checkout, and a stub editor `my-editor`. */

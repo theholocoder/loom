@@ -388,7 +388,7 @@ describe("a Project's name, colour, avatar, default model and default branch", (
     const first = await started(machine, userDataDir);
     const { id } = await first.api.invoke('projects.link', { path: machine.gitRepo('web-frontend') });
 
-    const edited = await first.api.invoke('projects.edit', { id, name: '  Web  ', color: 'violet', avatar: '🦊', defaultModel: { model: 'anthropic/claude-haiku-5-5', effort: 'high' } });
+    const edited = await first.api.invoke('projects.edit', { id, name: '  Web  ', color: 'violet', avatar: '🦊', defaultAgent: 'OpenCode', defaultModel: { model: 'anthropic/claude-haiku-5-5', effort: 'high' } });
 
     const expected = { id, name: 'Web', color: 'violet', avatar: '🦊', defaultModel: { model: 'anthropic/claude-haiku-5-5', effort: 'high' } };
     expect(edited).toMatchObject(expected);
@@ -402,7 +402,7 @@ describe("a Project's name, colour, avatar, default model and default branch", (
     const machine = tempMachine();
     const main = await started(machine);
     const { id } = await main.api.invoke('projects.link', { path: machine.gitRepo('loom') });
-    await main.api.invoke('projects.edit', { id, avatar: 'LM', defaultModel: { model: 'anthropic/claude-haiku-5-5' } });
+    await main.api.invoke('projects.edit', { id, avatar: 'LM', defaultAgent: 'OpenCode', defaultModel: { model: 'anthropic/claude-haiku-5-5' } });
 
     const edited = await main.api.invoke('projects.edit', { id, color: 'red' });
 
@@ -413,7 +413,7 @@ describe("a Project's name, colour, avatar, default model and default branch", (
     const machine = tempMachine();
     const main = await started(machine);
     const { id } = await main.api.invoke('projects.link', { path: machine.gitRepo('loom') });
-    await main.api.invoke('projects.edit', { id, avatar: 'LM', defaultModel: { model: 'anthropic/claude-haiku-5-5', effort: 'high' } });
+    await main.api.invoke('projects.edit', { id, avatar: 'LM', defaultAgent: 'OpenCode', defaultModel: { model: 'anthropic/claude-haiku-5-5', effort: 'high' } });
 
     const cleared = await main.api.invoke('projects.edit', { id, avatar: null, defaultModel: null });
     expect(cleared.avatar).toBeUndefined();

@@ -4,12 +4,14 @@
 // here are as recorded from it). A Session is Working while any of them
 // runs, and they are kept, transcripts and all, with the Session.
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type OpencodeScript } from './harness';
+import { appVersion, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type OpencodeScript } from './harness';
 import type { EnvironmentStatus, Session, Subagent, TranscriptItem } from '../../src/shared/api';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
-import { BACKGROUND_RUN_QUIET_MS } from '../../src/main/agents/acp-adapter';
+import { AcpAdapter, BACKGROUND_RUN_QUIET_MS } from '../../src/main/agents/acp-adapter';
+import type { AgentAdapter } from '../../src/main/agents/adapter';
+import { OPENCODE_ACP } from '../../src/main/agents/opencode';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const models = [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free' }];
 
@@ -62,9 +64,9 @@ function machineWith(acp: OpencodeScript['acp']) {
 }
 
 /** Main with a Session whose agent `acp` scripts, started on its first prompt. */
-async function started(acp: OpencodeScript['acp'], { userDataDir, notify = true }: { userDataDir?: string; notify?: boolean } = {}) {
+async function started(acp: OpencodeScript['acp'], { userDataDir, notify = true, adapter }: { userDataDir?: string; notify?: boolean; adapter?: AgentAdapter } = {}) {
   const { machine, checkout } = machineWith(acp);
-  const main = await startMain({ machine, userDataDir });
+  const main = await startMain({ machine, userDataDir, adapter });
   await waitFor(main.api, 'environments', ready);
   if (notify) await main.api.invoke('settings.setNotification', { kind: 'finished', on: true });
   const project = await main.api.invoke('projects.link', { path: checkout });
@@ -95,7 +97,7 @@ describe('a Session with Subagents', () => {
     // The prompt has returned; the Subagent goes on.
     await main.elapse(IDLE_STOP_MS + 60_000);
     let [now] = (await main.api.invoke('sessions.list')).filter((s) => s.id === id);
-    expect(now).toMatchObject({ status: 'working', unread: false, runningSubagents: 1, subagentsOnly: true });
+    expect(now).toMatchObject({ status: 'working', unread: false, runningSubagents: 1, backgroundOnly: true });
     expect(main.notifications).toEqual([]);
     // Its agent is still running: no idle stop ended it.
     const pids = [...new Set(machine.acpMessages().map((m) => m.pid))];
@@ -109,7 +111,7 @@ describe('a Session with Subagents', () => {
     // The Subagent's result starts the parent's next run.
     expect(now).toMatchObject({ status: 'working' });
     expect(now!.runningSubagents).toBeUndefined();
-    expect(now!.subagentsOnly).toBeUndefined();
+    expect(now!.backgroundOnly).toBeUndefined();
 
     machine.release('result');
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'The Subagent found it in auth.ts.'), { sessionId: id });
@@ -197,7 +199,7 @@ describe('a Session with Subagents', () => {
       ],
     });
     await subagentsOf(main, id, (list) => list.length === 2 && list.every((s) => s.status === 'running'));
-    await waitFor(main.api, 'sessions', session(id, (s) => s.subagentsOnly === true && s.canStopSubagents === true));
+    await waitFor(main.api, 'sessions', session(id, (s) => s.backgroundOnly === true && s.canStopSubagents === true));
 
     // Working on its Subagents alone, the Session takes a message at once, as a reply.
     await main.api.invoke('sessions.send', { id, prompt: 'Look at the logs meanwhile' });
@@ -206,7 +208,7 @@ describe('a Session with Subagents', () => {
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)!.queue).toBeUndefined();
 
     await main.api.invoke('sessions.stop', { id });
-    await waitFor(main.api, 'sessions', session(id, (s) => s.subagentsOnly === true));
+    await waitFor(main.api, 'sessions', session(id, (s) => s.backgroundOnly === true));
     await settle();
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working', runningSubagents: 2 });
     expect(machine.acpMessages().some((m) => m.message.method === 'session/close')).toBe(false);
@@ -236,7 +238,7 @@ describe('a Session with Subagents', () => {
 
     await main.api.invoke('sessions.approve', { id, itemId: card.id, decision: 'once' });
     await transcriptOf(main, id, 'ses_child1', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Written.'));
-    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working', subagentsOnly: true });
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working', backgroundOnly: true });
     const answers = machine.acpMessages().filter((m) => m.message.result?.outcome);
     expect(answers.map((m) => m.message.result)).toEqual([{ outcome: { outcome: 'selected', optionId: 'once' } }]);
   });
@@ -287,8 +289,24 @@ describe('a Session with Subagents', () => {
 
   it('never goes stuck while only its Subagents work, however long they say nothing', async () => {
     const { main, id } = await started({ turns: [{ chunks: [...startsSubagent('call_sub', 'ses_child1', EXPLORE), 'Waiting on it.'], after: [{ hold: 'never' }] }] });
-    await waitFor(main.api, 'sessions', session(id, (s) => s.subagentsOnly === true));
+    await waitFor(main.api, 'sessions', session(id, (s) => s.backgroundOnly === true));
     await main.elapse(60 * 60_000);
-    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working', subagentsOnly: true });
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working', backgroundOnly: true });
+  });
+
+  it('has none, and no single stop, on an agent whose profile reports no Subagents', async () => {
+    const { machine, main, id } = await started(
+      { turns: [{ chunks: [...startsSubagent('call_sub', 'ses_child1', EXPLORE), childText('ses_child1', 'Half way.'), 'Done.'] }] },
+      { adapter: new AcpAdapter({ ...OPENCODE_ACP, subagents: undefined }, appVersion) },
+    );
+    await waitFor(main.api, 'sessions', session(id, waiting('finished')));
+    await settle();
+
+    expect(await subagentsOf(main, id, () => true)).toEqual([]);
+    const [now] = (await main.api.invoke('sessions.list')).filter((s) => s.id === id);
+    expect(now!.canStopSubagents).toBeUndefined();
+    expect(now!.runningSubagents).toBeUndefined();
+    const initialize = machine.acpMessages().find((m) => m.message.method === 'initialize')!;
+    expect((initialize.message.params as { clientCapabilities: Record<string, unknown> }).clientCapabilities._meta).toBeUndefined();
   });
 });

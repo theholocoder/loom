@@ -3,12 +3,16 @@
 // in (a private `opencode serve --stdio` lists a connected integration). It
 // never runs `opencode auth list` or `opencode models`, which start the
 // user's shared background service.
-import { DEFAULT_EFFORT, OPENCODE_MIN_VERSION, OPENCODE_NAME, type AgentCommand, type AgentStatus, type ModelChoice } from '../../shared/api';
+import { DEFAULT_EFFORT, OPENCODE_NAME, type AgentStatus } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
+import type { AgentAdapter } from './adapter';
 import type { AcpProfile } from './acp-adapter';
+import { OPENCODE_CONFIG_OPTION_IDS, OPENCODE_PERMISSION_OPTION_IDS, OPENCODE_SUBAGENTS, openCodeScriptCalls, openCodeToolName, openCodeToolOutput } from './opencode-acp';
 import { agentCommandsOf } from './commands';
+import type { Agent, CheckoutOffer } from './registry';
 import { NO_TOOLS, OPENCODE_TOOLS, openCodePermission } from './opencode-permission';
 import { openCodeUsage } from './opencode-usage';
+import { isOlder, parseVersion } from './version';
 
 /**
  * Sessions run on `opencode acp`, one process each, with Loom's approval
@@ -25,11 +29,23 @@ export const OPENCODE_ACP: AcpProfile = {
   ownTools: new Set(OPENCODE_TOOLS),
   // OpenCode keeps its to-do list with a tool, and tells ACP nothing else of it.
   planTool: 'todowrite',
-  // OpenCode 2.4.2 runs Subagents in the background, and reports them apart to a client that opts in.
-  subagentTool: 'subagent',
+  toolName: openCodeToolName,
+  toolOutput: openCodeToolOutput,
+  scriptCalls: openCodeScriptCalls,
+  configOptionIds: OPENCODE_CONFIG_OPTION_IDS,
+  permissionOptionIds: OPENCODE_PERMISSION_OPTION_IDS,
+  subagents: OPENCODE_SUBAGENTS,
   // OpenCode 2.4.2 keeps every session's usage, Subagents' and the user's own included, and lists it.
   usage: openCodeUsage,
 };
+export function openCodeAgent(adapter: AgentAdapter): Agent {
+  return { name: adapter.name, adapter, detect: detectOpenCode, probeCheckout: probeOpenCodeCheckout };
+}
+
+/** The oldest OpenCode Loom drives. V1 OpenCode (`opencode-ai` 1.x) is refused. */
+export const OPENCODE_MIN_VERSION = '2.1.4';
+const OPENCODE = { name: OPENCODE_NAME, minVersion: OPENCODE_MIN_VERSION };
+
 const VERSION_TIMEOUT_MS = 10_000;
 // The bridge gives the probe 15 s; this leaves it room to answer.
 const PROBE_REQUEST_TIMEOUT_MS = 20_000;
@@ -43,17 +59,17 @@ export async function detectOpenCode(call: BridgeCall): Promise<Omit<AgentStatus
   try {
     result = await exec(call, 'opencode', ['--version'], VERSION_TIMEOUT_MS);
   } catch (error) {
-    if (isNotFound(error)) return { name: OPENCODE_NAME, state: 'missing' };
-    return { name: OPENCODE_NAME, state: 'error', error: `opencode --version failed: ${(error as Error).message}` };
+    if (isNotFound(error)) return { ...OPENCODE, state: 'missing' };
+    return { ...OPENCODE, state: 'error', error: `opencode --version failed: ${(error as Error).message}` };
   }
-  const found = { name: OPENCODE_NAME, path: result.path };
+  const found = { ...OPENCODE, path: result.path };
   if (result.exitCode !== 0) {
     return { ...found, state: 'error', error: `opencode --version exited with code ${result.exitCode}: ${(result.stderr || result.stdout).trim()}` };
   }
   const version = parseVersion(result.stdout);
   if (!version) return { ...found, state: 'error', error: `opencode --version printed no version: ${result.stdout.trim()}` };
   const status = { ...found, version: version.join('.') };
-  if (compare(version, parseVersion(OPENCODE_MIN_VERSION)!) < 0) return { ...status, state: 'unsupported' };
+  if (isOlder(version, OPENCODE_MIN_VERSION)) return { ...status, state: 'unsupported' };
 
   let integrations: Integration[];
   try {
@@ -72,12 +88,6 @@ interface ApiModel {
   name?: unknown;
   enabled?: unknown;
   variants?: Array<{ id?: unknown }>;
-}
-
-/** What OpenCode offers in a checkout: its models, and its commands and skills. */
-export interface CheckoutOffer {
-  models: ModelChoice[];
-  commands: AgentCommand[];
 }
 
 /**
@@ -102,14 +112,4 @@ export async function probeOpenCodeCheckout(call: BridgeCall, directory: string)
     }),
     commands: [...agentCommandsOf('command', commands), ...agentCommandsOf('skill', skills)],
   };
-}
-
-/** `opencode v2.1.4`, `v2.1.4` or `1.19.4` → [major, minor, patch]. */
-function parseVersion(text: string): [number, number, number] | undefined {
-  const match = /(\d+)\.(\d+)\.(\d+)/.exec(text);
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
-}
-
-function compare([a1, a2, a3]: [number, number, number], [b1, b2, b3]: [number, number, number]): number {
-  return a1 - b1 || a2 - b2 || a3 - b3;
 }

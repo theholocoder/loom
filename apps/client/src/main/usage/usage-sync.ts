@@ -50,9 +50,9 @@ export interface UsageSyncOptions {
    */
   loomFolder: (environmentId: string, directory: string) => boolean;
   /** What a Session's usage is filed under: undefined for one Loom no longer has. */
-  session: (id: number) => { projectId: number; projectName: string; modelName: (model: string) => string | undefined } | undefined;
-  /** Usage was added to a Session's own. */
-  onSessionUsage: (id: number, tokens: TokenCounts, cost: number) => void;
+  session: (id: number) => { projectId: number; projectName: string; modelName: (agent: string, model: string) => string | undefined } | undefined;
+  /** Usage was added to a Session's own: its cost null when not known. */
+  onSessionUsage: (id: number, tokens: TokenCounts, cost: number | null) => void;
   onStatus: (status: UsageStatus) => void;
 }
 
@@ -62,10 +62,10 @@ interface Owner {
   sessionId: number | null;
 }
 
-type Recorded = { session?: { tokens: TokenCounts; cost: number } };
+type Recorded = { session?: { tokens: TokenCounts; cost: number | null } };
 
-/** Usage added up by day and model. */
-type Tally = Map<string, { day: string; model: string; tokens: TokenCounts; cost: number }>;
+/** Usage added up by day and model: its cost null when some of it has none known. */
+type Tally = Map<string, { day: string; model: string; tokens: TokenCounts; cost: number | null }>;
 
 const NOTHING: TokenCounts = { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 };
 
@@ -261,7 +261,7 @@ export class UsageSync {
     let outside: Tally = new Map();
     const model = last?.model ?? before?.model ?? null;
     // What it used outside its steps (OpenCode's title) is its total beyond all accounted for, filed under its latest model.
-    let accounted = { tokens: plus(before ? tokensOfRow(before) : NOTHING, sumOf(steps)), cost: (before?.cost ?? 0) + steps.reduce((sum, s) => sum + s.cost, 0) };
+    let accounted = { tokens: plus(before ? tokensOfRow(before) : NOTHING, sumOf(steps)), cost: (before?.cost ?? 0) + knownCostOf(steps) };
     if (conversation.total) {
       const extra = beyond(conversation.total, accounted);
       outside = tallyOf([{ at: conversation.updatedAt, ...(model ? { model } : {}), tokens: extra.tokens, cost: extra.cost }]);
@@ -321,12 +321,12 @@ export class UsageSync {
     // A Session Loom no longer has uses nothing more: what's left of it was used before it was deleted.
     if (!session) return undefined;
     let tokens = NOTHING;
-    let cost = 0;
+    let cost: number | null = 0;
     for (const entry of tally.values()) {
-      const turn = { sessionId: owner.sessionId!, projectId: session.projectId, projectName: session.projectName, model: entry.model, modelName: session.modelName(entry.model), endedAt: noonOf(entry.day), tokens: entry.tokens, cost: entry.cost };
+      const turn = { sessionId: owner.sessionId!, projectId: session.projectId, projectName: session.projectName, model: entry.model, modelName: session.modelName(agent, entry.model), endedAt: noonOf(entry.day), tokens: entry.tokens, cost: entry.cost };
       await recordTurn(trx, turn, owner.owner === 'highlights' ? 'highlight_usage' : 'usage_buckets');
       tokens = plus(tokens, entry.tokens);
-      cost += entry.cost;
+      cost = plusCost(cost, entry.cost);
     }
     return owner.owner === 'session' ? { session: { tokens, cost } } : {};
   }
@@ -421,7 +421,7 @@ export class UsageSync {
         pastSteps.push(...steps);
         if (row.past_total) {
           const total = JSON.parse(row.past_total) as { tokens: TokenCounts; cost: number };
-          const extra = beyond(total, { tokens: sumOf(steps), cost: steps.reduce((sum, s) => sum + s.cost, 0) });
+          const extra = beyond(total, { tokens: sumOf(steps), cost: knownCostOf(steps) });
           const first = steps[0];
           tally = merged(tally, tallyOf([{ at: first?.at ?? row.backfill_through!, ...(first?.model ? { model: first.model } : {}), tokens: extra.tokens, cost: extra.cost }]));
         }
@@ -528,9 +528,9 @@ function tallyOf(steps: Array<Pick<UsageStep, 'at' | 'model' | 'tokens' | 'cost'
     const model = step.model ?? 'default';
     const key = `${day}\0${model}`;
     const entry = tally.get(key) ?? { day, model, tokens: NOTHING, cost: 0 };
-    tally.set(key, { ...entry, tokens: plus(entry.tokens, step.tokens), cost: entry.cost + step.cost });
+    tally.set(key, { ...entry, tokens: plus(entry.tokens, step.tokens), cost: plusCost(entry.cost, step.cost) });
   }
-  for (const [key, entry] of tally) if (totalTokens(entry.tokens) === 0 && entry.cost === 0) tally.delete(key);
+  for (const [key, entry] of tally) if (totalTokens(entry.tokens) === 0 && !entry.cost) tally.delete(key);
   return tally;
 }
 
@@ -538,7 +538,7 @@ function merged(a: Tally, b: Tally): Tally {
   const out: Tally = new Map(a);
   for (const [key, entry] of b) {
     const was = out.get(key);
-    out.set(key, was ? { ...was, tokens: plus(was.tokens, entry.tokens), cost: was.cost + entry.cost } : entry);
+    out.set(key, was ? { ...was, tokens: plus(was.tokens, entry.tokens), cost: plusCost(was.cost, entry.cost) } : entry);
   }
   return out;
 }
@@ -555,8 +555,8 @@ async function beyondRecorded(trx: Transaction<Schema>, agent: string, environme
     }
     const recorded = { input: row.input_tokens, output: row.output_tokens, reasoning: row.reasoning_tokens, cacheRead: row.cache_read_tokens, cacheWrite: row.cache_write_tokens };
     const tokens = { input: Math.max(0, entry.tokens.input - recorded.input), output: Math.max(0, entry.tokens.output - recorded.output), reasoning: Math.max(0, entry.tokens.reasoning - recorded.reasoning), cacheRead: Math.max(0, entry.tokens.cacheRead - recorded.cacheRead), cacheWrite: Math.max(0, entry.tokens.cacheWrite - recorded.cacheWrite) };
-    const cost = Math.max(0, entry.cost - row.cost);
-    if (totalTokens(tokens) > 0 || cost > 0) out.set(key, { ...entry, tokens, cost });
+    const cost = entry.cost === null ? null : Math.max(0, entry.cost - (row.cost ?? 0));
+    if (totalTokens(tokens) > 0 || (cost ?? 0) > 0) out.set(key, { ...entry, tokens, cost });
   }
   return out;
 }
@@ -582,6 +582,16 @@ async function firstCounted(trx: Transaction<Schema>, agent: string, environment
     if ((numInsertedOrUpdatedRows ?? 0n) > 0n) fresh.push(step);
   }
   return fresh;
+}
+
+/** What the steps cost, an unknown cost as none: what is measured against a total, which only an agent recording costs keeps. */
+function knownCostOf(steps: UsageStep[]): number {
+  return steps.reduce((total, s) => total + (s.cost ?? 0), 0);
+}
+
+/** Two costs added up: unknown when either is. */
+function plusCost(a: number | null, b: number | null): number | null {
+  return a === null || b === null ? null : a + b;
 }
 
 function sumOf(steps: UsageStep[]): TokenCounts {
@@ -659,7 +669,7 @@ async function takeBackOutside(trx: Transaction<Schema>, where: Pick<OutsideUsag
         reasoning_tokens: eb.fn('max', [eb.lit(0), eb('reasoning_tokens', '-', t.reasoning)]),
         cache_read_tokens: eb.fn('max', [eb.lit(0), eb('cache_read_tokens', '-', t.cacheRead)]),
         cache_write_tokens: eb.fn('max', [eb.lit(0), eb('cache_write_tokens', '-', t.cacheWrite)]),
-        cost: eb.fn('max', [eb.lit(0), eb('cost', '-', entry.cost)]),
+        cost: entry.cost === null ? null : eb.fn('max', [eb.lit(0), eb('cost', '-', entry.cost)]),
       }))
       .where('agent', '=', where.agent)
       .where('environment_id', '=', where.environment_id)
@@ -670,14 +680,14 @@ async function takeBackOutside(trx: Transaction<Schema>, where: Pick<OutsideUsag
   }
 }
 
-async function recordOutside(trx: Transaction<Schema>, where: Pick<OutsideUsageTable, 'agent' | 'environment_id' | 'directory' | 'day' | 'model'>, tokens: TokenCounts, cost: number): Promise<void> {
+async function recordOutside(trx: Transaction<Schema>, where: Pick<OutsideUsageTable, 'agent' | 'environment_id' | 'directory' | 'day' | 'model'>, tokens: TokenCounts, cost: number | null): Promise<void> {
   await trx
     .insertInto('outside_usage')
     .values({ ...where, input_tokens: tokens.input, output_tokens: tokens.output, reasoning_tokens: tokens.reasoning, cache_read_tokens: tokens.cacheRead, cache_write_tokens: tokens.cacheWrite, cost })
     .onConflict((oc) =>
       oc.columns(['agent', 'environment_id', 'directory', 'day', 'model']).doUpdateSet((eb) => {
-        const column = (name: 'input_tokens' | 'output_tokens' | 'cache_read_tokens' | 'cache_write_tokens' | 'reasoning_tokens' | 'cost') => eb(`outside_usage.${name}`, '+', eb.ref(`excluded.${name}`));
-        return { input_tokens: column('input_tokens'), output_tokens: column('output_tokens'), cache_read_tokens: column('cache_read_tokens'), cache_write_tokens: column('cache_write_tokens'), reasoning_tokens: column('reasoning_tokens'), cost: column('cost') };
+        const column = (name: 'input_tokens' | 'output_tokens' | 'cache_read_tokens' | 'cache_write_tokens' | 'reasoning_tokens') => eb(`outside_usage.${name}`, '+', eb.ref(`excluded.${name}`));
+        return { input_tokens: column('input_tokens'), output_tokens: column('output_tokens'), cache_read_tokens: column('cache_read_tokens'), cache_write_tokens: column('cache_write_tokens'), reasoning_tokens: column('reasoning_tokens'), cost: eb('outside_usage.cost', '+', eb.ref('excluded.cost')) };
       }),
     )
     .execute();

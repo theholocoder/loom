@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { startMain, tempMachine, waitFor, type AcpTurn } from './harness';
 import type { EnvironmentStatus } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agent?.state === 'ready';
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 /** Main with a Project, and a Session on it per prompt, Waiting as finished, the agent having answered each with `turns`. */

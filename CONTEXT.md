@@ -5,7 +5,7 @@ A local desktop workspace for AI-assisted software development: coding agents do
 ## Language
 
 **Project**:
-A git checkout the user has added to Loom on their machine, either an existing folder or a fresh clone. It belongs to that machine only. The user can rename it, and pick its colour (the same wherever it shows), its avatar, its default model (what its new **Sessions** start on) and its default branch (over git's own, `origin`'s: what its new worktree **Sessions** branch from, and what a **Session**'s Changes compare with when where its branch started isn't known). **Forge** features (starting a **Session** from an issue, **Merge requests**, **Babysit**) are available only when its remote is on a Forge the user is signed in to with that Forge's CLI.
+A git checkout the user has added to Loom on their machine, either an existing folder or a fresh clone. It belongs to that machine only. The user can rename it, and pick its colour (the same wherever it shows), its avatar, its **Default agent** and that agent's default model and **Effort** (what its new **Sessions** start on) and its default branch (over git's own, `origin`'s: what its new worktree **Sessions** branch from, and what a **Session**'s Changes compare with when where its branch started isn't known). **Forge** features (starting a **Session** from an issue, **Merge requests**, **Babysit**) are available only when its remote is on a Forge the user is signed in to with that Forge's CLI.
 _Avoid_: Repo, workspace, delete (a Project is **Removed**, never deleted)
 
 **Removed** (Project):
@@ -23,24 +23,31 @@ Where a **Project** checkout's development work runs on a **Client** machine: th
 _Avoid_: Host, runtime, target
 
 **Agent**:
-The coding agent a **Session** runs on (OpenCode in v1), installed on the developer's machine and signed in to their own model providers. Loom drives it with the user's own setup (skills, extensions, MCP servers), but never configures its providers or holds its credentials.
+The coding agent a **Session** runs on (OpenCode, or Claude Code beside it), installed on the developer's machine and signed in to their own model providers. Loom drives it with the user's own setup (skills, extensions, MCP servers), but never configures its providers or holds its credentials.
+
+**Default agent**:
+The **Agent** a **Project**'s new **Sessions** start on. A new Project takes the one Settings picks, which is the first Agent found ready until the user picks another. A Project added before any Agent is ready has none: its new Sessions start on the first Agent ready, and its first Session's Agent becomes its Default agent.
 
 **Effort**:
-How much reasoning the agent's model puts into each prompt, at one of the levels the **Agent** offers for that model (`default` among them; some models have none). Picked with the model (shown by the name its provider gives it, `provider/model` in its tooltip) for a **Session**: both change only between runs, from the next prompt.
+How much reasoning the agent's model puts into each prompt, at one of the levels the **Agent** offers for that model (`default` among them; some models have none). Picked with the model (shown by the name the **Agent** gives it, its id in its tooltip: `provider/model` for OpenCode) for a **Session**: both change only between runs, from the next prompt.
 _Avoid_: Thought level, variant, reasoning effort
 
 **Subagent**:
 A conversation the agent of a **Session** starts on its own to do part of the work, possibly starting Subagents of its own. It belongs to that Session: no status, **Inbox** entry, archive or composer of its own, and it isn't listed as a Session. It runs, completes, fails or is stopped; it can be stopped on its own, apart from the Session's run. Its conversation is kept with the Session, and can be read but not replied to.
 _Avoid_: Child session, task, sub-session
 
+**Background command**:
+A shell command the agent of a **Session**, or one of its **Subagents**, left running on its own while it went on, such as a long build or a dev server. It runs until it ends, or until the agent's process does: **Stop**, while only Background commands run, stops that process to end them all, and the next message takes the conversation up again. Loom can't stop one of them alone.
+_Avoid_: Background task, async task, job
+
 **Working** (Session status):
-The agent is currently running, or any of the **Session**'s **Subagents** is; the Session does not need the user's attention. While only Subagents run, a message to the Session goes to its agent at once rather than being queued, and **Stop** has no run to interrupt.
+The agent is currently running, or any of the **Session**'s **Subagents** or **Background commands** is; the Session does not need the user's attention. While only Subagents or Background commands run, a message to the Session goes to its agent at once rather than being queued, and **Stop** has no run to interrupt: it ends the Background commands when no Subagent runs.
 
 **Waiting** (Session status):
 The agent has finished, was stopped or interrupted, hit an error, is stuck, has asked a question, is held on an **Approval request**, its **Merge request** has new feedback from **Babysit**, or was merged or closed while its worktree has uncommitted changes or unpushed commits; the **Session** needs the user's attention.
 
 **Queued message**:
-A message the user, or **Babysit**'s auto-prompt, sent a **Working** Session, waiting in the Session's queue to be sent to the agent once the runs before it settle. The user can edit its text, remove it, or send it now: interrupt the run and send it. **Stop** interrupts the run and keeps the queue; so does **Archive**, for when the Session reopens. "The queue" always means a Session's queued messages, never the **Inbox**.
+A message the user, or **Babysit**'s auto-prompt, sent a **Working** Session, waiting in the Session's queue to be sent to the agent once the runs before it settle. The user can edit its text, remove it, or send it now: interrupt the run and send it. On an agent that takes a message mid-run (Claude Code), the user can steer it instead: give it to the run going without interrupting it. A steered message joins the conversation only once the agent takes it; one it can't take goes back to its place in the queue, or is sent next if the run has ended. **Stop** interrupts the run and keeps the queue; so does **Archive**, for when the Session reopens. "The queue" always means a Session's queued messages, never the **Inbox**.
 
 **Attachment**:
 A file or image the user sends with a message, up to 1 GiB (32 MiB for one pasted, which has no path). Loom keeps it with the **Session**'s history on the **Client** machine. With that message, Loom puts a copy into the **Environment**'s cache folder for the agent to read, unless that copy is there already. The copy is removed when the **Session** is deleted.
@@ -115,7 +122,7 @@ _Avoid_: Bottom bar, bottom area
 Which kind of **Panel** sits in which **Panel area** and **Panel stack**, and each kind's size. One for the whole app, kept when Loom quits. Which Panels are open, which one is shown and whether each Panel area is shown belong to each **Session**.
 
 **Glance strip**:
-The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, the context used, its issue), each opening its detail. They wrap onto a second row when the header is narrow.
+The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, the context used, its issue, its **Subagents**), each opening its detail, and how many **Background commands** run. They wrap onto a second row when the header is narrow.
 _Avoid_: Status bar, Session info
 
 **Session details**:
@@ -131,7 +138,7 @@ Something the user should know about a **Session**'s work, which **Session highl
 _Avoid_: Note (a review comment on a diff line), summary, notification
 
 **Session highlights**:
-The setting that has a model of the user's picking, usually a cheap one, check each turn of every **Session** for **Highlights**, as a conversation of its own with every tool refused. Off until turned on with a model. Its usage counts on the dashboard under its model, but isn't the Session's own.
+The setting that has a model of the user's picking, usually a cheap one, check each turn of every **Session** for **Highlights**, as a conversation of its own with every tool refused. The user picks the **Agent**, then one of its models: checks run on it whichever agent a Session runs on. Off until turned on with both. Its usage counts on the dashboard under its model, but isn't the Session's own.
 
 **Use outside Loom**:
 The user's own conversations with an **Agent** that Loom didn't start, as the agent's records keep them, such as its TUI or scripts. Not **Sessions**: the dashboard counts them with Loom's, under the **Project** whose checkout or Session working copy they ran in, else under their folder, and the ones started in its range alongside Sessions started.

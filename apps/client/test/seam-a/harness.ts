@@ -11,12 +11,14 @@ import { afterAll, afterEach } from 'vitest';
 import { createLoom, type Loom } from '../../src/main/loom';
 import type { Clock, TimerHandle } from '../../src/main/clock';
 import type { AgentAdapter } from '../../src/main/agents/adapter';
+import type { Agent } from '../../src/main/agents/registry';
 import type { Updater } from '../../src/main/updates';
 import type { SqliteDriver } from '../../src/main/storage/sqlite';
 import type { Feedback, LoomApi, TopicArgs, TopicName, Topics } from '../../src/shared/api';
 import { bridgeBinaryPath } from '../../src/main/environments/bridge-path';
 import { PING_INTERVAL_MS } from '../../src/main/environments/environment';
 import clientPackage from '../../package.json';
+import { standInWrapper, type StandInWrapper } from './wrapper';
 
 export const appVersion = clientPackage.version;
 
@@ -62,6 +64,7 @@ export class ManualClock implements Clock {
 }
 
 export * from './machine';
+export * from './wrapper';
 import { Machine, removeTemplates, type EditorInvocation } from './machine';
 
 afterAll(removeTemplates);
@@ -141,6 +144,9 @@ export async function startMain(
     maxUntrackedCounted?: number;
     /** An agent standing in for OpenCode over ACP, for what no ACP agent does yet. */
     adapter?: AgentAdapter;
+    adapters?: AgentAdapter[];
+    otherAgents?: Agent[];
+    claudeWrapper?: StandInWrapper;
     /** The clock time main starts at. */
     now?: number;
     /** The system's regional format, as Electron reports it. */
@@ -170,7 +176,9 @@ export async function startMain(
     appVersion: options.appVersion ?? appVersion,
     clock,
     maxUntrackedCounted: options.maxUntrackedCounted,
-    adapter: options.adapter,
+    openCodeStandIns: options.adapters ?? (options.adapter && [options.adapter]),
+    otherAgents: options.otherAgents,
+    claudeWrapper: options.claudeWrapper ?? standInWrapper(),
     systemLocale: options.systemLocale,
     updater: options.updater,
     sqliteDriver: options.sqliteDriver,

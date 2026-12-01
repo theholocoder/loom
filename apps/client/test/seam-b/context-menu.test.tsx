@@ -8,7 +8,6 @@ import { FakeMain } from './fake-main';
 const NOW = new Date(2026, 10, 11, 10, 42).getTime();
 const HOUR = 3_600_000;
 
-/** What the app put on the clipboard, latest last; `pasted` is what it reads back, `pastedImage` an image it holds instead. */
 let clipboard: string[];
 let pasted: string;
 let pastedImage: Blob | undefined;
@@ -40,6 +39,7 @@ const loom: Project = {
   id: 1,
   name: 'loom',
   color: 'blue',
+  defaultAgent: 'OpenCode',
   branchPrefix: 'loom',
   checkout: { environmentId: 'native', path: '/home/dev/loom' },
   forge: { state: 'available', checking: false, kind: 'github', repository: 'theholocoder/loom' },
@@ -77,7 +77,6 @@ function renderApp(sessions: Session[], handlers: ConstructorParameters<typeof F
 const inbox = () => screen.getByRole('complementary', { name: 'Inbox' });
 const card = (title: string) => within(inbox()).getByRole('listitem', { name: title });
 const menu = () => screen.getByRole('menu', { name: 'Context menu' });
-/** The menu's items, `—` for each separator, a disabled item in brackets. */
 const items = () =>
   [...menu().querySelectorAll('[role="menuitem"], [role="separator"]')].map((el) =>
     el.getAttribute('role') === 'separator' ? '—' : (el as HTMLButtonElement).disabled ? `(${el.getAttribute('aria-label')})` : el.getAttribute('aria-label'),
@@ -85,7 +84,6 @@ const items = () =>
 const pick = (label: string) => fireEvent.click(within(menu()).getByRole('menuitem', { name: label }));
 const invoked = (main: FakeMain, command: string) => main.invoked.filter((i) => i.command === command).map((i) => i.params);
 
-/** Selects the whole text of `element`, as the user would by dragging over it. */
 function select(element: Element) {
   const range = document.createRange();
   range.selectNodeContents(element);
@@ -176,7 +174,7 @@ describe("a Session's right-click menu", () => {
     fireEvent.change(within(composer).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Also this' } });
     fireEvent.click(within(composer).getByRole('button', { name: 'Send' }));
     await waitFor(() =>
-      expect(invoked(main, 'sessions.create')).toEqual([{ projectId: loom.id, workingCopy: 'worktree', existing: { worktree: '/wt/fix-login' }, approvalMode: 'supervised', prompt: 'Also this' }]),
+      expect(invoked(main, 'sessions.create')).toEqual([{ projectId: loom.id, workingCopy: 'worktree', agent: 'OpenCode', existing: { worktree: '/wt/fix-login' }, approvalMode: 'supervised', prompt: 'Also this' }]),
     );
   });
 
@@ -280,7 +278,6 @@ describe('commenting on the conversation', () => {
 
     const chips = within(screen.getByRole('list', { name: 'Comments' }));
     expect(chips.getByRole('listitem').textContent).toContain('“The login form retries twice.”');
-    // Not a comment on the diff.
     expect(screen.getByRole('textbox', { name: 'Prompt' }).getAttribute('placeholder')).toBe('Reply to OpenCode… @ to mention a file');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(invoked(main, 'sessions.send')).toEqual([{ id: fix.id, prompt: '', comments: [{ quote: 'The login form retries twice.', note: 'Why twice?' }] }]));
@@ -322,7 +319,6 @@ describe("a link's and a code block's right-click menu in the conversation", () 
     await waitFor(() => expect(clipboard).toEqual(['https://example.com/login']));
   });
 
-  /** The code of the conversation's code block, highlighted. */
   const codeBlock = () =>
     waitFor(() => {
       const code = screen.getByRole('log', { name: 'Conversation' }).querySelector('pre code');
@@ -357,7 +353,6 @@ describe("a link's and a code block's right-click menu in the conversation", () 
   it('comments on the part of a code block selected, its indentation kept', async () => {
     const { main, fix } = await openConversation('```ts\nif (retry) {\n  login(retries);\n}\n```');
     const block = await codeBlock();
-    // From the indentation to the end of the call.
     const indent = [...block.childNodes].find((node) => node.textContent?.includes('\n  '))!;
     const call = [...block.querySelectorAll('span')].find((span) => span.textContent === 'login')!;
     const range = document.createRange();

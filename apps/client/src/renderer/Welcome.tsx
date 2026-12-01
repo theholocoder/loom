@@ -1,13 +1,14 @@
 // The main pane on first run, with no Project yet: what Loom is, one way
-// forward, and whether each Environment and its agent are ready.
+// forward, and whether some agent is ready in some Environment.
 import { FolderOpen } from 'lucide-react';
-import { OPENCODE_NAME } from '../shared/api';
+import { useTopic } from './api';
 import { Logo } from './Logo';
-import { EnvironmentCheck, useAgentCheck } from './Settings';
+import { anyAgentReady, EnvironmentCheck, useAgentCheck } from './Settings';
 import { SHORTCUTS } from './shortcuts';
 
 export function Welcome({ onAddProject }: { onAddProject: () => void }) {
   useAgentCheck();
+  const ready = anyAgentReady(useTopic('environments'));
   return (
     // Still the main pane's Session landmark, as it is with a Project; the welcome is a region in it.
     <main className="main" aria-label="Session">
@@ -20,7 +21,7 @@ export function Welcome({ onAddProject }: { onAddProject: () => void }) {
           <FolderOpen className="sm" />
           {SHORTCUTS.addProject.label}
         </button>
-        <h2>Ready to run {OPENCODE_NAME}?</h2>
+        <h2>{ready ? 'A coding agent is ready' : 'Ready to run a coding agent?'}</h2>
         <EnvironmentCheck />
         <p className="muted">Settings has the full check, and Reload for tools installed since Loom started.</p>
       </section>

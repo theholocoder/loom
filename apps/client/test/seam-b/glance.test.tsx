@@ -15,6 +15,7 @@ const project: Project = {
   id: 1,
   name: 'billing-api',
   color: 'blue',
+  defaultAgent: 'OpenCode',
   branchPrefix: 'loom',
   checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
   forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
@@ -237,6 +238,12 @@ describe('Session details', () => {
     expect(value(usage, 'Tokens')).toBe('125k');
     expect(value(usage, 'Reported cost')).toBe('$1.23');
     expect(value(usage, 'Working time')).toBe('6m 40s');
+  });
+
+  it('shows a Session whose cost its agent reports none of as unknown', () => {
+    renderApp({ ...full, agent: 'Claude Code', usage: { tokens: 125_000, reportedCost: 0, costUnknown: true, workingMs: 60_000 } });
+    fireEvent.keyDown(document.body, { key: 'i', ctrlKey: true });
+    expect(value(group('Usage'), 'Reported cost')).toBe('Unknown');
   });
 
   it('updates live: usage, context and branch, the Working time counting while Working', () => {

@@ -20,6 +20,7 @@ const project: Project = {
   id: 1,
   name: 'billing-api',
   color: 'blue',
+  defaultAgent: 'OpenCode',
   branchPrefix: 'loom',
   checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
   forge: { state: 'no-remote', checking: false },
@@ -68,7 +69,6 @@ function open(session: Session) {
   return screen.getByRole('form', { name: 'Composer' });
 }
 
-/** The options a picker lists, as shown. */
 function listed(name: string) {
   return within(screen.getByRole('listbox', { name })).getAllByRole('option').map((o) => o.textContent);
 }
@@ -95,10 +95,9 @@ describe('the model and Effort pickers before a Session exists', () => {
 
     fireEvent.click(model);
     await waitFor(() => expect(listed('Models')).toEqual(['Pulse Freeopencode/pulse-free', 'Claude Sonnet 5.5anthropic/claude-sonnet-5-5']));
-    expect(main.invoked.filter((i) => i.command === 'projects.models')).toEqual([{ command: 'projects.models', params: { id: 1 } }]);
+    expect(main.invoked.filter((i) => i.command === 'projects.models')).toEqual([{ command: 'projects.models', params: { id: 1, agent: 'OpenCode' } }]);
     fireEvent.click(screen.getByRole('option', { name: /claude-sonnet-5-5/ }));
     expect(model.textContent).toBe('Claude Sonnet 5.5');
-    // The id stays in its tooltip.
     expect(model.title).toBe('anthropic/claude-sonnet-5-5');
 
     const effort = within(pane).getByRole('button', { name: 'Effort' });
@@ -249,7 +248,6 @@ describe('the model and Effort pickers in a Session', () => {
     fireEvent.click(effort);
     fireEvent.click(screen.getByRole('option', { name: 'Effort: max' }));
     await waitFor(() => expect(main.invoked).toContainEqual({ command: 'sessions.setModel', params: { id: 7, effort: 'max' } }));
-    // Only what the Session's agent offers: never asked of the probe.
     expect(main.invoked.map((i) => i.command)).not.toContain('projects.models');
   });
 
