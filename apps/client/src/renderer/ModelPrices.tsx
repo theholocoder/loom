@@ -63,7 +63,11 @@ function ModelPriceRow({ model }: { model: PricedModel }) {
   const { save, clear, refuse, saved, error } = useSaving();
   const errorId = useId();
   const storedKey = JSON.stringify(stored);
-  useEffect(() => setValues(fieldsOf(stored)), [storedKey]);
+  const [shownFor, setShownFor] = useState(storedKey);
+  if (shownFor !== storedKey) {
+    setShownFor(storedKey);
+    setValues(storedValues);
+  }
 
   const unchanged = MODEL_PRICE_KINDS.every((kind) => values[kind] === storedValues[kind]);
   const submit = (event?: FormEvent) => {
