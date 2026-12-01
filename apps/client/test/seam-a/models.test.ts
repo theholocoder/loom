@@ -123,14 +123,13 @@ describe('the model and Effort a Session starts on', () => {
     expect(done.agentConfig?.effort).toBeUndefined();
   });
 
-  it('fails the first run, Waiting on an error, when the agent refuses the model picked', async () => {
+  it("refuses a Session on a model the agent doesn't offer in the Project", async () => {
     const { machine, checkout } = machineWith();
     const { main, project } = await withProject(machine, checkout);
 
-    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Hi', model: 'openai/gpt-old' });
+    await expect(main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Hi', model: 'openai/gpt-old' })).rejects.toThrow("OpenCode doesn't offer openai/gpt-old in this Project.");
 
-    const failed = (await waitFor(main.api, 'sessions', session(id, (s) => s.waitingReason === 'error'))).find((s) => s.id === id)!;
-    expect(failed.error).toContain('openai/gpt-old');
+    expect(await main.api.invoke('sessions.list')).toEqual([]);
     expect(asked(machine)).not.toContain('session/prompt');
   });
 });

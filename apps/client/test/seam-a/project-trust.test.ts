@@ -48,8 +48,9 @@ const asking = (id: number) => (sessions: Session[]) => sessions.some((s) => s.i
 const trustCard = (items: TranscriptItem[]) => items.find((i): i is Extract<TranscriptItem, { kind: 'trust' }> => i.kind === 'trust');
 
 async function started(machine: Machine, agent: AgentAdapter, userDataDir: string) {
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }] });
   const main = await startMain({ machine, userDataDir, adapter: agent });
-  await waitFor(main.api, 'environments', (envs) => envs.some((e) => e.state === 'connected'));
+  await waitFor(main.api, 'environments', (envs) => envs.some((e) => e.state === 'connected' && e.agents?.some((a) => a.name === 'OpenCode' && a.state === 'ready')));
   return main;
 }
 
