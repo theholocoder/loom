@@ -1,7 +1,7 @@
 // The usage dashboard: tokens, reported cost and outcomes across this
 // machine's Sessions and the agents' use outside Loom over 7, 30 or 90 days,
 // as main computes them.
-import { Coins, DatabaseZap, GitMerge, MessagesSquare, Receipt, Timer, type LucideIcon } from 'lucide-react';
+import { Coins, DatabaseZap, GitMerge, Info, Receipt, Timer, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { mergeRequestRef, USAGE_RANGES, type Project, type Session, type SessionOutcome, type TopSession, type UsageCost, type UsageDashboard, type UsageRange, type UsagePlace } from '../shared/api';
 import { ErrorText } from './ErrorText';
@@ -97,15 +97,9 @@ function Content({
   return (
     <>
       <div className="tiles">
-        <Tile icon={Coins} label="Tokens" value={formatTokens(data.tokens)} detail={`over the last ${data.days} days`} />
-        <Tile icon={Receipt} label="Cost" value={`${data.cost.estimated + data.cost.apiEquivalent > 0 ? '≈ ' : ''}${dollars(data.cost.reported + data.cost.estimated + data.cost.apiEquivalent)}`} detail={costDetail(data.cost)} note={apiEquivalentNote(data.cost, data.plans)} />
-        <Tile
-          icon={MessagesSquare}
-          label="Sessions started"
-          value={String(data.sessionsStarted + data.outsideConversationsStarted)}
-          detail={[data.outsideConversationsStarted > 0 && `${data.outsideConversationsStarted} outside Loom`, `${data.outcomes.stuck} stuck at least once`].filter(Boolean).join(' · ')}
-        />
-        <Tile icon={GitMerge} label="Merge requests merged" value={String(data.mergeRequestsMerged)} detail={`${data.outcomes.open} ${data.outcomes.open === 1 ? 'Session' : 'Sessions'} still open`} />
+        <Tile icon={Coins} label="Tokens" value={formatTokens(data.tokens)} detail={`Over the last ${data.days} days`} />
+        <Tile icon={Receipt} label="Cost" value={dollars(data.cost.reported + data.cost.estimated + data.cost.apiEquivalent)} detail={costSummary(data)} info={costDetail(data.cost)} />
+        <Tile icon={GitMerge} label="Sessions merged" value={String(data.mergeRequestsMerged)} detail={`${data.outcomes.open} ${data.outcomes.open === 1 ? 'Session' : 'Sessions'} still open`} />
         <Tile
           icon={DatabaseZap}
           label="Cache hit rate"
@@ -262,17 +256,25 @@ function RangePicker({ days, onChange }: { days: UsageRange; onChange: (days: Us
   );
 }
 
-function Tile({ icon: Icon, label, value, detail, note }: { icon: LucideIcon; label: string; value: string; detail: string; note?: string }) {
+function Tile({ icon: Icon, label, value, detail, info }: { icon: LucideIcon; label: string; value: string; detail: string | string[]; info?: string }) {
   const id = `tile-${label.replaceAll(' ', '-').toLowerCase()}`;
   return (
     <div className="tile" role="group" aria-labelledby={id}>
-      <div className="k" id={id}>
+      <div className="k">
         <Icon className="sm" aria-hidden />
-        {label}
+        <span id={id}>{label}</span>
+        {info && (
+          <span className="tile-info" title={info} aria-label={info} role="img">
+            <Info className="sm" aria-hidden />
+          </span>
+        )}
       </div>
       <div className="v">{value}</div>
-      {note && <div className="d included">{note}</div>}
-      <div className="d">{detail}</div>
+      <div className="d">
+        {[detail].flat().map((line) => (
+          <div key={line}>{line}</div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -415,17 +417,18 @@ function billedCost(cost: UsageCost): string | undefined {
 
 function costDetail(cost: UsageCost): string {
   return [
-    'As agents report it, $0 for subscription and local models in OpenCode.',
-    cost.estimated > 0 && 'What they report no cost for is worked out from its tokens at Model prices (≈).',
-    cost.unknownTokens > 0 && `${formatTokens(cost.unknownTokens)} tokens of unknown cost, as their model has no price.`,
+    'An estimate: what agents reported, plus what they report no cost for at Model prices.',
+    cost.unknownTokens > 0 && `${formatTokens(cost.unknownTokens)} tokens of unknown cost left out, as their model has no price.`,
   ]
     .filter(Boolean)
     .join(' ');
 }
 
-function apiEquivalentNote(cost: UsageCost, plans: string[]): string | undefined {
-  if (cost.apiEquivalent === 0) return undefined;
-  return `Of which ≈ ${dollars(cost.apiEquivalent)} at API prices, included in ${plans.join(' and ')}`;
+function costSummary(data: UsageDashboard): string[] {
+  const sessions = data.sessionsStarted + data.outsideConversationsStarted;
+  const lines = [`${sessions} ${sessions === 1 ? 'session' : 'sessions'}`];
+  if (data.cost.apiEquivalent > 0) lines.push(`${data.plans.join(' and ')} covers ${dollars(data.cost.apiEquivalent)}`);
+  return lines;
 }
 
 function dollars(usd: number): string {

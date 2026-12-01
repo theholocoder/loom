@@ -86,18 +86,17 @@ function openDashboard(main: FakeMain) {
 const tile = (view: HTMLElement, name: string) => within(view).getByRole('group', { name });
 
 describe('the dashboard', () => {
-  it('shows the headline tiles over the last 7 days, with the cost as agents report it, and no wait tile', async () => {
+  it('shows the headline tiles over the last 7 days, the cost with the Sessions started under it, and no wait tile', async () => {
     const main = new FakeMain({ projects: [project], sessions: [session] }, { 'usage.dashboard': ({ days }) => dashboard(days) });
     const view = openDashboard(main);
 
     await within(view).findByRole('group', { name: 'Tokens' });
     expect(main.invoked).toContainEqual({ command: 'usage.dashboard', params: { days: 7 } });
-    expect(tile(view, 'Tokens').textContent).toContain('1.2M');
-    expect(tile(view, 'Cost').textContent).toContain('$3.40');
-    expect(tile(view, 'Cost').textContent).not.toContain('≈');
-    expect(tile(view, 'Cost').textContent).toContain('$0 for subscription and local models');
-    expect(tile(view, 'Sessions started').textContent).toContain('5');
-    expect(tile(view, 'Merge requests merged').textContent).toContain('2 Sessions still open');
+    expect(tile(view, 'Tokens').textContent).toContain('1.2MOver the last 7 days');
+    expect(tile(view, 'Cost').textContent).toContain('$3.405 sessions');
+    expect(within(tile(view, 'Cost')).getByRole('img', { name: /^An estimate: what agents reported, plus what they report no cost for at Model prices\.$/ })).toBeTruthy();
+    expect(within(view).queryByRole('group', { name: 'Sessions started' })).toBeNull();
+    expect(tile(view, 'Sessions merged').textContent).toContain('2 Sessions still open');
     expect(tile(view, 'Cache hit rate').textContent).toContain('67%');
     expect(tile(view, 'Median agent run').textContent).toContain('6m 40s');
     expect(within(view).queryByRole('group', { name: 'Median wait for you' })).toBeNull();
@@ -110,7 +109,7 @@ describe('the dashboard', () => {
 
     await within(view).findByRole('group', { name: 'Tokens' });
     expect(tile(view, 'Cost').textContent).toContain('$0.00');
-    expect(tile(view, 'Cost').textContent).toContain('1.2M tokens of unknown cost');
+    expect(within(tile(view, 'Cost')).getByRole('img', { name: /1\.2M tokens of unknown cost left out/ })).toBeTruthy();
 
     counted = { cost: { ...reported(3.4), unknownTokens: 300_000 } };
     act(() => main.publish('usage', { counting: false, revision: 2 }));
@@ -118,19 +117,17 @@ describe('the dashboard', () => {
     expect(tile(view, 'Cost').textContent).not.toContain('+ unknown');
   });
 
-  it('counts what a subscription included at API prices in the Cost, marked as an estimate, saying how much the plan covered', async () => {
+  it('counts what a subscription included at API prices in the Cost, saying how much the plan covered', async () => {
     let counted: Pick<UsageDashboard, 'cost' | 'plans'> = { cost: { reported: 1, estimated: 2.4, apiEquivalent: 85.2, unknownTokens: 0 }, plans: ['Pro'] };
     const main = new FakeMain({ projects: [project], sessions: [session] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), ...counted }) });
     const view = openDashboard(main);
 
     await within(view).findByRole('group', { name: 'Tokens' });
-    expect(tile(view, 'Cost').textContent).toContain('≈ $88.60');
-    expect(tile(view, 'Cost').textContent).toContain('Of which ≈ $85.20 at API prices, included in Pro');
-    expect(tile(view, 'Cost').textContent).toContain('worked out from its tokens at Model prices');
+    expect(within(tile(view, 'Cost')).getAllByText(/./).map((line) => line.textContent)).toEqual(expect.arrayContaining(['$88.60', '5 sessions', 'Pro covers $85.20']));
 
     counted = { cost: { reported: 0, estimated: 0, apiEquivalent: 85.2, unknownTokens: 0 }, plans: ['Max'] };
     act(() => main.publish('usage', { counting: false, revision: 2 }));
-    await waitFor(() => expect(tile(view, 'Cost').textContent).toContain('≈ $85.20Of which ≈ $85.20 at API prices, included in Max'));
+    await waitFor(() => expect(tile(view, 'Cost').textContent).toContain('$85.205 sessionsMax covers $85.20'));
   });
 
   it('shows each model’s and each Top Session’s cost, what a subscription included dimmed apart', async () => {
@@ -281,12 +278,11 @@ describe('the dashboard', () => {
     await waitFor(() => expect(asked()).toBe(before + 1));
   });
 
-  it('counts the Sessions started outside Loom with the rest, and says how many', async () => {
+  it('counts the Sessions started outside Loom with the rest, under the cost', async () => {
     const main = new FakeMain({ projects: [project] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), sessionsStarted: 5, outsideConversationsStarted: 4 }) });
     const view = openDashboard(main);
 
-    await waitFor(() => expect(tile(view, 'Sessions started').textContent).toContain('9'));
-    expect(tile(view, 'Sessions started').textContent).toContain('4 outside Loom · 1 stuck at least once');
+    await waitFor(() => expect(tile(view, 'Cost').textContent).toContain('9 sessions'));
     expect(tile(view, 'Median agent run').textContent).toContain('from the prompt to the reply');
   });
 
@@ -294,7 +290,7 @@ describe('the dashboard', () => {
     const main = new FakeMain({ projects: [project] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), outcomes: { merged: 0, closed: 0, archived: 0, open: 1, stuck: 0 } }) });
     const view = openDashboard(main);
 
-    await waitFor(() => expect(tile(view, 'Merge requests merged').textContent).toContain('1 Session still open'));
+    await waitFor(() => expect(tile(view, 'Sessions merged').textContent).toContain('1 Session still open'));
   });
 
   it('shows runs and working time under a second as such, not as none', async () => {
