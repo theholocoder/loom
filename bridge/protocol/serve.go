@@ -247,6 +247,18 @@ func (s *server) handle(ctx context.Context, req request) response {
 			return reply(nil, err)
 		}
 		return reply(probeOpencode(ctx, s.env.get(), params))
+	case "claude.conversations":
+		var params claudeConversationsParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(claudeConversations(s.env.get(), s.home, params))
+	case "claude.steps":
+		var params claudeStepsParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(claudeSteps(s.env.get(), s.home, params))
 	case "wsl.list":
 		return reply(s.listWSL(ctx))
 	case "wsl.bridge":

@@ -2,6 +2,7 @@ import { CLAUDE_CODE_NAME, type AgentStatus, type ApprovalPolicy, type BridgeInf
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import type { AcpAdapter, AcpProfile, AcpSteering, AcpSubagents, BackgroundCommandNews, SessionUpdate, SubagentNews } from './acp-adapter';
 import { askedCommands } from './asked-commands';
+import { claudeCodeUsage } from './claude-code-usage';
 import type { WrapperInstaller } from './claude-agent-acp';
 import type { Agent, DetectContext } from './registry';
 import { isOlder, parseVersion } from './version';
@@ -82,6 +83,7 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
     steering: CLAUDE_CODE_STEERING,
     clientCapabilities: { _meta: { terminal_output: true } },
     backgroundCommand,
+    usage: claudeCodeUsage,
   };
 }
 

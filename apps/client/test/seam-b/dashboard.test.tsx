@@ -99,6 +99,21 @@ describe('the dashboard', () => {
     expect(within(view).queryByRole('group', { name: 'Median wait for you' })).toBeNull();
   });
 
+  it('shows a cost no agent reported as unknown, not $0, and what is reported beside it', async () => {
+    let counted = { reportedCost: 0, unknownCostTokens: 1_200_000 };
+    const main = new FakeMain({ projects: [project], sessions: [session] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), ...counted }) });
+    const view = openDashboard(main);
+
+    await within(view).findByRole('group', { name: 'Tokens' });
+    expect(tile(view, 'Reported cost').textContent).toContain('Unknown');
+    expect(tile(view, 'Reported cost').textContent).not.toContain('$0.00');
+    expect(tile(view, 'Reported cost').textContent).toContain('1.2M tokens of unknown cost');
+
+    counted = { reportedCost: 3.4, unknownCostTokens: 300_000 };
+    act(() => main.publish('usage', { counting: false, revision: 2 }));
+    await waitFor(() => expect(tile(view, 'Reported cost').textContent).toContain('$3.40 + unknown'));
+  });
+
   it('switches between 7, 30 and 90 days', async () => {
     const main = new FakeMain({ projects: [project] }, { 'usage.dashboard': ({ days }) => dashboard(days) });
     const view = openDashboard(main);
