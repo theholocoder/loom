@@ -52,45 +52,48 @@ interface DockerInspect {
 }
 
 export class Servers {
-  private readonly listeners = new Map<number, Set<(servers: Server[]) => void>>();
+  private readonly subscribers = new Map<number, Set<(servers: Server[]) => void>>();
   private readonly latest = new Map<number, Server[]>();
   private readonly scans = new Map<string, Promise<Scan>>();
+  private readonly generations = new Map<string, number>();
   private timer: TimerHandle | undefined;
   private stopped = false;
 
   constructor(private readonly options: ServersOptions) {}
 
-  subscribe(sessionId: number, listener: (servers: Server[]) => void): () => void {
-    let listening = this.listeners.get(sessionId);
-    if (!listening) this.listeners.set(sessionId, (listening = new Set()));
-    listening.add(listener);
-    listener(this.latest.get(sessionId) ?? []);
+  subscribe(sessionId: number, subscriber: (servers: Server[]) => void): () => void {
+    let subscribed = this.subscribers.get(sessionId);
+    if (!subscribed) this.subscribers.set(sessionId, (subscribed = new Set()));
+    subscribed.add(subscriber);
+    subscriber(this.latest.get(sessionId) ?? []);
     void this.refresh([sessionId]);
     this.schedule();
     return () => {
-      listening.delete(listener);
-      if (listening.size) return;
-      this.listeners.delete(sessionId);
+      subscribed.delete(subscriber);
+      if (subscribed.size) return;
+      this.subscribers.delete(sessionId);
       this.latest.delete(sessionId);
     };
   }
 
   async list(sessionId: number): Promise<Server[]> {
-    const session = this.session(sessionId);
-    const environmentId = this.options.environmentId(session);
-    if (environmentId === undefined) return [];
-    return this.serversOf(session, await this.scan(environmentId));
+    const { session, environmentId } = this.placeOf(sessionId);
+    return environmentId === undefined ? [] : this.serversOf(session, await this.scan(environmentId));
   }
 
   async stop(sessionId: number, keys: string[]): Promise<void> {
-    const servers = await this.list(sessionId);
-    const chosen = keys.map((key) => {
-      const server = servers.find((s) => s.key === key);
-      if (!server) throw new Error(`${key} isn't one of this Session's servers.`);
-      return server;
+    const { session, environmentId } = this.placeOf(sessionId);
+    if (environmentId === undefined) return;
+    this.scans.delete(environmentId);
+    const scan = await this.scan(environmentId);
+    const own = this.serversOf(session, scan);
+    const chosen = keys.flatMap((key) => {
+      const server = own.find((s) => s.key === key);
+      if (server) return [server];
+      if (scanned(scan).includes(key)) throw new Error(`${key} isn't one of this Session's servers.`);
+      return [];
     });
-    const environmentId = this.options.environmentId(this.session(sessionId));
-    if (environmentId !== undefined) await this.stopIn(environmentId, chosen);
+    await this.stopIn(environmentId, chosen);
   }
 
   closing(sessionId: number): Promise<Server[]> {
@@ -99,19 +102,8 @@ export class Servers {
 
   async stopClosing(sessionId: number): Promise<void> {
     const servers = await this.closing(sessionId);
-    const environmentId = this.options.environmentId(this.session(sessionId));
+    const { environmentId } = this.placeOf(sessionId);
     if (servers.length && environmentId !== undefined) await this.stopIn(environmentId, servers);
-  }
-
-  private async stopIn(environmentId: string, servers: Server[]): Promise<void> {
-    const call = this.options.call(environmentId);
-    if (!call) throw new Error('The Environment is not connected.');
-    try {
-      await stopServers(call, servers);
-    } finally {
-      this.scans.delete(environmentId);
-      await this.refresh(this.watchedIn(environmentId));
-    }
   }
 
   close(): void {
@@ -120,26 +112,38 @@ export class Servers {
     this.timer = undefined;
   }
 
-  private session(id: number): Session {
-    const session = this.options.sessions().find((s) => s.id === id);
-    if (!session) throw new Error(`unknown Session ${id}`);
-    return session;
+  private placeOf(sessionId: number): { session: Session; environmentId: string | undefined } {
+    const session = this.options.sessions().find((s) => s.id === sessionId);
+    if (!session) throw new Error(`unknown Session ${sessionId}`);
+    return { session, environmentId: this.options.environmentId(session) };
+  }
+
+  private async stopIn(environmentId: string, servers: Server[]): Promise<void> {
+    const call = this.options.call(environmentId);
+    if (!call) throw new Error('The Environment is not connected.');
+    try {
+      await stopServers(call, servers);
+    } finally {
+      this.generations.set(environmentId, (this.generations.get(environmentId) ?? 0) + 1);
+      this.scans.delete(environmentId);
+      await this.refresh(this.watchedIn(environmentId));
+    }
   }
 
   private schedule(): void {
-    if (this.stopped || this.timer !== undefined || !this.listeners.size) return;
+    if (this.stopped || this.timer !== undefined || !this.subscribers.size) return;
     this.timer = this.options.clock.setTimeout(() => {
       this.timer = undefined;
-      if (this.options.focused()) void this.refresh([...this.listeners.keys()]).finally(() => this.schedule());
+      if (this.options.focused()) void this.refresh([...this.subscribers.keys()]).finally(() => this.schedule());
       else this.schedule();
     }, SERVERS_POLL_MS);
   }
 
   private watchedIn(environmentId: string): number[] {
-    return [...this.listeners.keys()].filter((id) => {
-      const session = this.options.sessions().find((s) => s.id === id);
-      return session && this.options.environmentId(session) === environmentId;
-    });
+    return this.options
+      .sessions()
+      .filter((s) => this.subscribers.has(s.id) && this.options.environmentId(s) === environmentId)
+      .map((s) => s.id);
   }
 
   private async refresh(sessionIds: number[]): Promise<void> {
@@ -152,18 +156,20 @@ export class Servers {
     }
     await Promise.all(
       [...byEnvironment].map(async ([environmentId, inEnvironment]) => {
+        const generation = this.generations.get(environmentId);
         const scan = await this.scan(environmentId);
+        if (this.generations.get(environmentId) !== generation) return;
         for (const session of inEnvironment) this.publish(session.id, this.serversOf(session, scan));
       }),
     );
   }
 
   private publish(sessionId: number, servers: Server[]): void {
-    const listening = this.listeners.get(sessionId);
-    if (!listening) return;
+    const subscribed = this.subscribers.get(sessionId);
+    if (!subscribed) return;
     if (JSON.stringify(this.latest.get(sessionId)) === JSON.stringify(servers)) return;
     this.latest.set(sessionId, servers);
-    for (const listener of [...listening]) listener(servers);
+    for (const subscriber of [...subscribed]) subscriber(servers);
   }
 
   private scan(environmentId: string): Promise<Scan> {
@@ -178,7 +184,7 @@ export class Servers {
     return done;
   }
 
-  private serversOf(session: Session, { containers, listeners }: Scan): Server[] {
+  private serversOf(session: Session, scan: Scan): Server[] {
     const environmentId = this.options.environmentId(session);
     const others = this.options
       .sessions()
@@ -187,14 +193,34 @@ export class Servers {
     const root = slashed(session.workingCopy.path);
     const ownedBy = (path: string) => within(path, root) && !others.some((other) => other.length > root.length && within(other, root) && within(path, other));
     return [
-      ...containers
-        .filter((c) => c.places.some(ownedBy))
-        .map((c): Server => ({ kind: 'container', key: `container:${c.id}`, id: c.id, name: c.name, image: c.image, ports: c.ports, ...(c.startedAt === undefined ? {} : { startedAt: c.startedAt }) })),
-      ...listeners
-        .filter((l) => ownedBy(l.cwd))
-        .map((l): Server => ({ kind: 'local', key: `local:${l.pid}`, name: programName(l.command), pid: l.pid, command: l.command, ports: l.ports, ...(l.startedAt === undefined ? {} : { startedAt: l.startedAt }) })),
+      ...scan.containers.filter((c) => c.places.some(ownedBy)).map(containerServer),
+      ...scan.listeners.filter((l) => ownedBy(l.cwd)).map(localServer),
     ];
   }
+}
+
+function containerServer(c: FoundContainer): Server {
+  return { kind: 'container', key: containerKey(c), id: c.id, name: c.name, image: c.image, ports: c.ports, ...withStartedAt(c.startedAt) };
+}
+
+function localServer(l: FoundListener): Server {
+  return { kind: 'local', key: localKey(l), name: programName(l.command), pid: l.pid, command: l.command, ports: l.ports, ...withStartedAt(l.startedAt) };
+}
+
+function containerKey(c: FoundContainer): string {
+  return `container:${c.id}`;
+}
+
+function localKey(l: FoundListener): string {
+  return `local:${l.pid}`;
+}
+
+function scanned(scan: Scan): string[] {
+  return [...scan.containers.map(containerKey), ...scan.listeners.map(localKey)];
+}
+
+function withStartedAt(startedAt: number | undefined): { startedAt?: number } {
+  return startedAt === undefined ? {} : { startedAt };
 }
 
 function within(path: string, root: string): boolean {
@@ -229,7 +255,7 @@ function foundContainer(inspect: DockerInspect): FoundContainer {
     name: inspect.Name.replace(/^\//, ''),
     image: inspect.Config?.Image ?? '',
     ports: [...new Set(ports)].sort((a, b) => a - b),
-    ...(Number.isNaN(startedAt) ? {} : { startedAt }),
+    ...withStartedAt(Number.isNaN(startedAt) ? undefined : startedAt),
     places: [...(composeDir ? [composeDir] : []), ...binds],
   };
 }

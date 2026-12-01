@@ -3,12 +3,10 @@
 package protocol
 
 import (
-	"errors"
 	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -121,29 +119,4 @@ func processDetails(pids []string) map[int]processDetail {
 		details[pid] = detail
 	}
 	return details
-}
-
-func processTree(pid int) ([]int, *Error) {
-	out, err := exec.Command(ps, "-A", "-o", "pid=,ppid=").Output()
-	if err != nil {
-		return nil, &Error{Code: "exec_failed", Message: err.Error()}
-	}
-	parents := map[int]int{}
-	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) != 2 {
-			continue
-		}
-		child, errChild := strconv.Atoi(fields[0])
-		parent, errParent := strconv.Atoi(fields[1])
-		if errChild == nil && errParent == nil {
-			parents[child] = parent
-		}
-	}
-	return descendants(pid, parents), nil
-}
-
-func alive(pid int) bool {
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
 }

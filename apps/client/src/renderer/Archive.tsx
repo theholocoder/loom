@@ -22,12 +22,19 @@ export function useArchive(): Archiver {
   const api = useApi();
   const toast = useToast();
   const [held, setHeld] = useState<{ session: Session; unsavedWork?: UnsavedWork; servers?: Server[] }>();
+  const archiving = useRef(new Set<number>());
   const archive = async (session: Session) => {
-    const servers = await closingServers(api, session.id);
-    if (servers.length) return setHeld({ session, servers });
-    const result = await api.invoke('sessions.archive', { id: session.id });
-    if (!result.archived) return setHeld({ session, unsavedWork: result.unsavedWork });
-    archived(session);
+    if (archiving.current.has(session.id)) return;
+    archiving.current.add(session.id);
+    try {
+      const servers = await closingServers(api, session.id);
+      if (servers.length) return setHeld({ session, servers });
+      const result = await api.invoke('sessions.archive', { id: session.id });
+      if (!result.archived) return setHeld({ session, unsavedWork: result.unsavedWork });
+      archived(session);
+    } finally {
+      archiving.current.delete(session.id);
+    }
   };
   /** Says the Session was archived, in a toast whose Undo reopens it. */
   const archived = (session: Session) => {

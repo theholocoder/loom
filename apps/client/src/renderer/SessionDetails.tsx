@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import { APPROVAL_MODES, modelNameIn, type EnvironmentStatus, type Project, type Server, type Session } from '../shared/api';
 import { NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { useApi, useTopic } from './api';
+import { attempt } from './attempt';
 import { RemovedTag, useRemovedProject } from './Archive';
 import { baseName } from '../shared/paths';
 import { copyable } from './ContextMenu';
@@ -21,12 +22,6 @@ const DETAILS_MAX_HEIGHT = 640;
 
 /** Whole numbers with thousands separators: 12,345. */
 const wholeNumber = new Intl.NumberFormat('en');
-
-/** Runs an action of the header's, clearing the last error first and reporting what goes wrong to `onError`. */
-export function attempt(onError: (message: string | undefined) => void, run: () => Promise<unknown>): void {
-  onError(undefined);
-  run().catch((e: unknown) => onError((e as Error).message));
-}
 
 /** Whether the Session's working copy can be opened in the editor or a terminal: not archived, its worktree there. */
 export function openable(session: Session): boolean {

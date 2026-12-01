@@ -19,7 +19,7 @@ import type { ReviewNotes } from './ReviewNotes';
 import { useMergeRequestRead } from './forge-read';
 import { Markdown } from './Markdown';
 import { useNow } from './now';
-import { attempt } from './SessionDetails';
+import { attempt } from './attempt';
 import { SquashAndMergeDialog } from './SquashAndMerge';
 import { Avatar, canActOnForge, CHECK_STATES, checksSummary, countText, ENDED_LOOKS } from './MergeRequestLooks';
 

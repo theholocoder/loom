@@ -13,7 +13,7 @@ import { useForgeRead } from './forge-read';
 import { Markdown } from './Markdown';
 import { countText } from './MergeRequestLooks';
 import { useNow } from './now';
-import { attempt } from './SessionDetails';
+import { attempt } from './attempt';
 
 /**
  * The Issue Panel of `session`. What goes wrong running an action goes to

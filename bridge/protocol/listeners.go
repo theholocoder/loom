@@ -3,7 +3,8 @@ package protocol
 import (
 	"fmt"
 	"sort"
-	"time"
+
+	"github.com/theholocoder/loom/bridge/proc"
 )
 
 type listener struct {
@@ -52,56 +53,8 @@ func (s *server) stopListener(params stopListenerParams) (struct{}, *Error) {
 	if s.channels.pids()[params.Pid] {
 		return struct{}{}, &Error{Code: "refused", Message: fmt.Sprintf("process %d is one the bridge runs for Loom", params.Pid)}
 	}
-	return struct{}{}, stopTree(params.Pid, s.channels.grace)
-}
-
-func stopTree(pid int, grace time.Duration) *Error {
-	tree, err := processTree(pid)
-	if err != nil {
-		return err
+	if err := proc.StopTree(params.Pid, s.channels.grace); err != nil {
+		return struct{}{}, &Error{Code: "exec_failed", Message: err.Error()}
 	}
-	for _, p := range tree {
-		terminate(p)
-	}
-	if waitGone(tree, time.Now().Add(grace)) {
-		return nil
-	}
-	for _, p := range tree {
-		kill(p)
-	}
-	if !waitGone(tree, time.Now().Add(time.Second)) {
-		return &Error{Code: "exec_failed", Message: fmt.Sprintf("process %d is still running", pid)}
-	}
-	return nil
-}
-
-func waitGone(pids []int, deadline time.Time) bool {
-	for {
-		left := false
-		for _, p := range pids {
-			if alive(p) {
-				left = true
-				break
-			}
-		}
-		if !left {
-			return true
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
-func descendants(pid int, parents map[int]int) []int {
-	children := map[int][]int{}
-	for child, parent := range parents {
-		children[parent] = append(children[parent], child)
-	}
-	tree := []int{pid}
-	for next := 0; next < len(tree); next++ {
-		tree = append(tree, children[tree[next]]...)
-	}
-	return tree
+	return struct{}{}, nil
 }

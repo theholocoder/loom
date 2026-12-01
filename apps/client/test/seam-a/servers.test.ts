@@ -128,6 +128,20 @@ describe("a Session's Servers", () => {
     expect(keys(await waitFor(main.api, 'servers', (list) => list.length === 1, { sessionId: worktreeSession }))).toEqual([`container:${'bbb'.padEnd(64, '0')}`]);
   });
 
+  it('stop the others when one has ended meanwhile', async () => {
+    const machine = tempMachine();
+    const { main, worktree, worktreeSession } = await withSessions(machine);
+    machine.installDocker([container('aaa', 'app-web-1', { composeDir: worktree })]);
+    const devServer = await listenIn(worktree);
+    await waitFor(main.api, 'servers', (list) => list.length === 2, { sessionId: worktreeSession });
+    process.kill(devServer.pid, 'SIGKILL');
+    await processEnded(devServer.pid);
+
+    await main.api.invoke('sessions.stopServers', { id: worktreeSession, keys: [`local:${devServer.pid}`, `container:${'aaa'.padEnd(64, '0')}`] });
+
+    expect(machine.dockerStops()).toEqual([{ id: 'aaa'.padEnd(64, '0'), workingDirThere: true }]);
+  });
+
   it("won't stop what isn't one of the Session's Servers", async () => {
     const machine = tempMachine();
     const { main, worktreeSession } = await withSessions(machine);

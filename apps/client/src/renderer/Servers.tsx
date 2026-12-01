@@ -5,7 +5,7 @@ import { useApi, useTopic } from './api';
 import { formatDuration } from './Dashboard';
 import { useNow } from './now';
 import { Popover } from './Popover';
-import { attempt } from './SessionDetails';
+import { attempt } from './attempt';
 
 export function useServers(session: Session): Server[] | undefined {
   const servers = useTopic('servers', { sessionId: session.id });

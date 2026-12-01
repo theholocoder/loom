@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/theholocoder/loom/bridge/proc"
 )
 
 const clockTicksPerSecond = 100
@@ -50,7 +52,7 @@ func listening() ([]listener, *Error) {
 }
 
 func ancestorHoldsAny(pid int, sockets map[string]bool, held map[int]map[string]bool) bool {
-	for ancestor := parentOf(pid); ancestor > 1; ancestor = parentOf(ancestor) {
+	for ancestor := proc.Parent(pid); ancestor > 1; ancestor = proc.Parent(ancestor) {
 		for socket := range held[ancestor] {
 			if sockets[socket] {
 				return true
@@ -58,15 +60,6 @@ func ancestorHoldsAny(pid int, sockets map[string]bool, held map[int]map[string]
 		}
 	}
 	return false
-}
-
-func parentOf(pid int) int {
-	fields := statFields(pid)
-	if len(fields) < 2 {
-		return 0
-	}
-	parent, _ := strconv.Atoi(fields[1])
-	return parent
 }
 
 func portsOf(sockets map[string]bool, ports map[string]int) []int {
@@ -132,19 +125,6 @@ func commandLine(pid int) string {
 	return strings.TrimSpace(strings.ReplaceAll(string(raw), "\x00", " "))
 }
 
-func statFields(pid int) []string {
-	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
-	if err != nil {
-		return nil
-	}
-	text := string(raw)
-	end := strings.LastIndexByte(text, ')')
-	if end < 0 {
-		return nil
-	}
-	return strings.Fields(text[end+1:])
-}
-
 func bootTime() int64 {
 	raw, err := os.ReadFile("/proc/stat")
 	if err != nil {
@@ -160,7 +140,7 @@ func bootTime() int64 {
 }
 
 func startedAt(pid int, boot int64) int64 {
-	fields := statFields(pid)
+	fields := proc.StatFields(pid)
 	if boot == 0 || len(fields) < 20 {
 		return 0
 	}
@@ -169,27 +149,4 @@ func startedAt(pid int, boot int64) int64 {
 		return 0
 	}
 	return boot*1000 + ticks*1000/clockTicksPerSecond
-}
-
-func processTree(pid int) ([]int, *Error) {
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil, &Error{Code: "exec_failed", Message: err.Error()}
-	}
-	parents := map[int]int{}
-	for _, entry := range entries {
-		child, err := strconv.Atoi(entry.Name())
-		if err != nil {
-			continue
-		}
-		if parent := parentOf(child); parent > 0 {
-			parents[child] = parent
-		}
-	}
-	return descendants(pid, parents), nil
-}
-
-func alive(pid int) bool {
-	fields := statFields(pid)
-	return len(fields) > 0 && fields[0] != "Z" && fields[0] != "X"
 }
