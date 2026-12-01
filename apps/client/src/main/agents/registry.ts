@@ -29,10 +29,6 @@ export class Agents {
     if (this.byName.size !== agents.length) throw new Error('two agents have the same name');
   }
 
-  get forNewSessions(): Agent {
-    return this.all()[0]!;
-  }
-
   find(name: string): Agent | undefined {
     return this.byName.get(name);
   }

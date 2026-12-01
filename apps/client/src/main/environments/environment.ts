@@ -204,6 +204,18 @@ export class Environment {
     return this.detecting.done;
   }
 
+  async settledAgents(): Promise<AgentStatus[]> {
+    await this.ready();
+    if (this.detecting) await this.detecting.done;
+    else if (!this.agentsKnown()) await this.detectAgents();
+    return this.current.agents ?? [];
+  }
+
+  private agentsKnown(): boolean {
+    const agents = this.current.agents ?? [];
+    return agents.length > 0 && agents.every((a) => !a.checking && a.state !== 'unknown');
+  }
+
   async reload(): Promise<void> {
     const connection = this.connected();
     if (!connection) throw new Error(`${this.options.label} is not connected`);

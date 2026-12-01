@@ -280,6 +280,7 @@ describe("a Working Session's queue", () => {
     const main = await startMain({ machine, adapter: agent });
     await waitFor(main.api, 'environments', (envs) => envs.some((e) => e.state === 'connected'));
     const project = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
+    await main.api.invoke('projects.edit', { id: project.id, defaultAgent: agent.name });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'First' });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
     await main.api.invoke('sessions.send', { id, prompt: 'Also this' });

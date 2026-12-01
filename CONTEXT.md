@@ -5,7 +5,7 @@ A local desktop workspace for AI-assisted software development: coding agents do
 ## Language
 
 **Project**:
-A git checkout the user has added to Loom on their machine, either an existing folder or a fresh clone. It belongs to that machine only. The user can rename it, and pick its colour (the same wherever it shows), its avatar, its default model (what its new **Sessions** start on) and its default branch (over git's own, `origin`'s: what its new worktree **Sessions** branch from, and what a **Session**'s Changes compare with when where its branch started isn't known). **Forge** features (starting a **Session** from an issue, **Merge requests**, **Babysit**) are available only when its remote is on a Forge the user is signed in to with that Forge's CLI.
+A git checkout the user has added to Loom on their machine, either an existing folder or a fresh clone. It belongs to that machine only. The user can rename it, and pick its colour (the same wherever it shows), its avatar, its **Default agent** and that agent's default model and **Effort** (what its new **Sessions** start on) and its default branch (over git's own, `origin`'s: what its new worktree **Sessions** branch from, and what a **Session**'s Changes compare with when where its branch started isn't known). **Forge** features (starting a **Session** from an issue, **Merge requests**, **Babysit**) are available only when its remote is on a Forge the user is signed in to with that Forge's CLI.
 _Avoid_: Repo, workspace, delete (a Project is **Removed**, never deleted)
 
 **Removed** (Project):
@@ -24,6 +24,9 @@ _Avoid_: Host, runtime, target
 
 **Agent**:
 The coding agent a **Session** runs on (OpenCode, or Claude Code beside it), installed on the developer's machine and signed in to their own model providers. Loom drives it with the user's own setup (skills, extensions, MCP servers), but never configures its providers or holds its credentials.
+
+**Default agent**:
+The **Agent** a **Project**'s new **Sessions** start on. A new Project takes the one Settings picks, which is the first Agent found ready until the user picks another. A Project added before any Agent is ready has none: its new Sessions start on the first Agent ready, and its first Session's Agent becomes its Default agent.
 
 **Effort**:
 How much reasoning the agent's model puts into each prompt, at one of the levels the **Agent** offers for that model (`default` among them; some models have none). Picked with the model (shown by the name the **Agent** gives it, its id in its tooltip: `provider/model` for OpenCode) for a **Session**: both change only between runs, from the next prompt.

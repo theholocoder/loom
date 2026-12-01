@@ -15,6 +15,7 @@ const web: Project = {
   name: 'web-frontend',
   color: 'magenta',
   avatar: '🦊',
+  defaultAgent: 'OpenCode',
   branchPrefix: 'loom',
   checkout: { environmentId: 'native', path: '/home/dev/web-frontend' },
   forge: { state: 'no-remote', checking: false },

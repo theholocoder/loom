@@ -175,12 +175,13 @@ describe('a checkout Session', () => {
     expect(failed!.error).toMatch(/^the agent (was killed|exited with code \d+)$/);
   });
 
-  it('waits on an error when OpenCode is not installed', async () => {
+  it("waits on an error when the Project's default agent, OpenCode, is not installed", async () => {
     const machine = tempMachine();
     const checkout = machine.gitRepo('billing-api');
     const main = await startMain({ machine });
     await waitFor(main.api, 'environments', (envs) => envs[0]?.agents?.[0]?.state === 'missing');
     const project = await main.api.invoke('projects.link', { path: checkout });
+    await main.api.invoke('projects.edit', { id: project.id, defaultAgent: 'OpenCode' });
 
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
 

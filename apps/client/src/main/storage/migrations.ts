@@ -378,4 +378,11 @@ export const migrations: Migration[] = [
         past_total = json_object('tokens', json_object('input', input_tokens, 'output', output_tokens, 'reasoning', reasoning_tokens, 'cacheRead', cache_read_tokens, 'cacheWrite', cache_write_tokens), 'cost', cost)
       WHERE owner = 'outside'`.execute(db);
   },
+  async (db) => {
+    await db.schema.alterTable('projects').addColumn('default_agent', 'text').execute();
+    await sql`UPDATE projects SET default_agent = ${'OpenCode'}`.execute(db);
+    await sql`INSERT OR IGNORE INTO settings (key, value)
+      SELECT 'defaultAgent', ${JSON.stringify('OpenCode')}
+      WHERE EXISTS (SELECT 1 FROM projects) OR EXISTS (SELECT 1 FROM settings)`.execute(db);
+  },
 ];

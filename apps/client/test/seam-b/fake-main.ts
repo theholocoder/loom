@@ -91,17 +91,19 @@ export class FakeMain implements LoomApi {
       'projects.remove': () => ({ removed: true }),
       'projects.setBranchPrefix': ({ id }) => this.value('projects').find((p) => p.id === id)!,
       // Applies the edit, as main does once it has checked it.
-      'projects.edit': ({ id, name, color, avatar, defaultModel, defaultBranch }) => {
+      'projects.edit': ({ id, name, color, avatar, defaultAgent, defaultModel, defaultBranch }) => {
         const projects = this.value('projects').map((p) => {
           if (p.id !== id) return p;
           const { avatar: _avatar, defaultModel: _model, defaultBranch: _branch, ...rest } = p;
           const nextAvatar = avatar === undefined ? p.avatar : (avatar ?? undefined);
-          const nextModel = defaultModel === undefined ? p.defaultModel : (defaultModel ?? undefined);
+          const otherAgent = defaultAgent !== undefined && defaultAgent !== p.defaultAgent;
+          const nextModel = defaultModel === undefined ? (otherAgent ? undefined : p.defaultModel) : (defaultModel ?? undefined);
           const nextBranch = defaultBranch === undefined ? p.defaultBranch : defaultBranch?.trim() || undefined;
           return {
             ...rest,
             ...(name !== undefined && { name: name.trim() }),
             ...(color && { color }),
+            ...(defaultAgent !== undefined && { defaultAgent }),
             ...(nextAvatar && { avatar: nextAvatar }),
             ...(nextModel && { defaultModel: nextModel }),
             ...(nextBranch && { defaultBranch: nextBranch }),
@@ -150,6 +152,11 @@ export class FakeMain implements LoomApi {
       },
       'settings.setApprovalModeDefault': ({ mode }) => {
         const settings = { ...this.value('settings'), approvalModeDefault: mode };
+        this.publish('settings', settings);
+        return settings;
+      },
+      'settings.setDefaultAgent': ({ agent }) => {
+        const settings = { ...this.value('settings'), defaultAgent: agent };
         this.publish('settings', settings);
         return settings;
       },

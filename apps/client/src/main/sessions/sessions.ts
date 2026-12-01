@@ -29,6 +29,8 @@ export interface SessionsOptions {
   clock: Clock;
   agents: Agents;
   project: (id: number) => Project | undefined;
+  newSessionAgent: (projectId: number) => Promise<string>;
+  adoptDefaultAgent: (projectId: number, agent: string) => Promise<void>;
   environment: (id: string) => SessionEnvironment | undefined;
   worktreeRoot: () => string;
   onChange: (sessions: Session[]) => void;
@@ -272,7 +274,7 @@ export class Sessions {
       if (params.branch !== undefined || params.base !== undefined) throw new Error("A Session on an existing branch or worktree doesn't name or base a new one.");
     }
     if (params.base !== undefined) checkBranch(params.base, 'A base');
-    const agent = this.agentFor(projectId, params.agent);
+    const agent = await this.agentFor(projectId, params.agent);
     const newAttachments = await checkAttachments(params.attachments);
     const text = promptText(issue ? [issuePrompt(issue), params.prompt.trim()].filter(Boolean).join('\n\n') : params.prompt, { attached: newAttachments.length > 0 });
     let path = project.checkout.path;
@@ -362,6 +364,7 @@ export class Sessions {
       if (workingCopy === 'worktree' && !(existing && 'worktree' in existing)) await this.undoWorktree(projectId, path, existing ? undefined : branch);
       throw new Error(`Loom could not keep the attachments: ${(error as Error).message}`);
     }
+    await this.options.adoptDefaultAgent(projectId, agent).catch((e: unknown) => console.error(`could not make ${agent} the default agent of Project ${projectId}:`, e));
     const message = messageOf({ text, attachments });
     this.transcripts.set(id, new Topic<TranscriptItem[]>([]));
     this.addItem(id, { kind: 'user', ...message });
@@ -371,12 +374,12 @@ export class Sessions {
     return this.sessions.get(id)!;
   }
 
-  private agentFor(projectId: number, name: unknown): string {
-    if (name === undefined) return this.options.agents.forNewSessions.name;
-    if (typeof name !== 'string' || !this.options.agents.find(name)) throw new Error(`Loom can't run ${String(name)}.`);
+  private async agentFor(projectId: number, name: unknown): Promise<string> {
+    if (name === undefined) return this.options.newSessionAgent(projectId);
+    const { name: agent } = this.options.agents.get(String(name));
     const environment = this.environmentOf({ projectId });
-    if (environment.agentStatus?.(name)?.state !== 'ready') throw new Error(`${name} isn't ready in ${environment.label}.`);
-    return name;
+    if (environment.agentStatus?.(agent)?.state !== 'ready') throw new Error(`${agent} isn't ready in ${environment.label}.`);
+    return agent;
   }
 
   private unclaim(path: string): void {

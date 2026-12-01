@@ -16,7 +16,7 @@ export interface ProjectsTable {
   color: Generated<string>;
   /** What its avatar shows, set by the user; null for its initials. */
   avatar: string | null;
-  /** The model a new Session in it starts on, `provider/model`; null for the agent's own. */
+  default_agent: string | null;
   default_model: string | null;
   /** The Effort level a new Session starts on with `default_model`; null for the model's own. */
   default_effort: string | null;
