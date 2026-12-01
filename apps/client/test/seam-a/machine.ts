@@ -28,6 +28,7 @@ export interface OpencodeScript {
 export interface ClaudeScript {
   version: string;
   signedIn: boolean;
+  billing?: { subscriptionType?: string; apiProvider?: string };
   settings?: { permissions?: { allow?: string[]; ask?: string[]; defaultMode?: string } };
   acp?: {
     models?: Array<{ value: string; name: string; efforts?: string[]; id?: string }>;

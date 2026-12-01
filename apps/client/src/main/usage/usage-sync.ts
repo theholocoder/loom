@@ -193,6 +193,7 @@ export class UsageSync {
     const call = this.options.environment(environmentId);
     if (!call) return;
     const { db } = this.options;
+    await this.noteBilling(agent, environmentId, call);
     const state = await db.selectFrom('usage_syncs').select('synced_through').where('agent', '=', agent.name).where('environment_id', '=', environmentId).executeTakeFirst();
     const conversations = await agent.usage.conversations(call, state === undefined ? undefined : state.synced_through - SYNC_OVERLAP_MS);
     const owners = await this.ownersOf(agent.name, environmentId, conversations);
@@ -244,6 +245,21 @@ export class UsageSync {
     }
     await db.transaction().execute((trx) => saveSynced(trx, agent.name, environmentId, syncedThrough));
     this.covered.add(keyOf(agent.name, environmentId));
+  }
+
+  private async noteBilling(agent: Agent, environmentId: string, call: BridgeCall): Promise<void> {
+    const billing = await agent.usage.billing?.(call).catch((error: unknown) => this.failed(keyOf(agent.name, environmentId), `could not ask how ${agent.name} is billed in Environment ${environmentId}:`, error));
+    if (!billing) return;
+    const plan = billing.plan ?? null;
+    const { db } = this.options;
+    const latest = await db.selectFrom('agent_billing').select('plan').where('agent', '=', agent.name).where('environment_id', '=', environmentId).orderBy('since', 'desc').limit(1).executeTakeFirst();
+    if (latest && latest.plan === plan) return;
+    await db.insertInto('agent_billing').values({ agent: agent.name, environment_id: environmentId, since: this.options.clock.now(), plan }).execute();
+    this.counted();
+  }
+
+  repriced(): void {
+    this.counted();
   }
 
   private placeFolders(environmentId: string): void {

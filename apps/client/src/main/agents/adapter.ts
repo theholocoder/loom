@@ -1,4 +1,4 @@
-import type { AgentCommand, AgentConfig, AgentStatus, Answer, ApprovalPolicy, BridgeInfo, ModelPick, FileChange, PlanEntry, QuestionField, SubagentStatus, TokenCounts, ToolStatus } from '../../shared/api';
+import type { AgentBilling, AgentCommand, AgentConfig, AgentStatus, Answer, ApprovalPolicy, BridgeInfo, ModelPick, FileChange, PlanEntry, QuestionField, SubagentStatus, TokenCounts, ToolStatus } from '../../shared/api';
 import type { Channel, ChannelParams } from '../environments/channel';
 import type { BridgeCall } from '../environments/exec';
 
@@ -95,6 +95,7 @@ export class ResumeRefused extends Error {}
 export interface AgentUsageSource {
   conversations(call: BridgeCall, since?: number): Promise<AgentConversation[]>;
   steps(call: BridgeCall, id: string, since?: number): Promise<UsageStep[]>;
+  billing?(call: BridgeCall): Promise<AgentBilling | undefined>;
 }
 
 export interface AgentConversation {

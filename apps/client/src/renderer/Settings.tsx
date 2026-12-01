@@ -1,4 +1,4 @@
-import { Bell, CalendarClock, CircleCheckBig, CirclePause, CircleX, CodeXml, FileDiff, FolderTree, Keyboard, LoaderCircle, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Bell, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FolderTree, Keyboard, LoaderCircle, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
 import { assignedBindings, checkShortcut, DEFAULT_KEYBINDINGS, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
@@ -13,6 +13,7 @@ import { FIRST_READY, useAgentOptions } from './agents';
 import { useCheckoutModels } from './checkout';
 import { effortsOf, ModelPickers } from './ModelPicker';
 import { Select } from './Popover';
+import { ModelPrices } from './ModelPrices';
 import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
 
 /** One setting: its name and what it does on the left, its control on the right, or under them for a wide one. */
@@ -886,6 +887,16 @@ const SECTIONS: SettingsSection[] = [
       ),
       { title: 'Reset all shortcuts', description: 'Back to Loom’s own shortcuts, the single-key ones on.', keywords: 'default', Control: ResetKeybindings },
     ],
+  },
+  {
+    id: 'model-prices',
+    title: 'Model prices',
+    icon: Coins,
+    description:
+      'What the Dashboard prices the usage an agent reports no cost for with, in dollars per million tokens: Loom’s price for the models it knows, or yours over it. Reasoning is priced as output. A price prices all past usage of its model too.',
+    keywords: 'cost dollars tokens api subscription pricing',
+    settings: [],
+    Body: ModelPrices,
   },
   {
     id: 'environments',

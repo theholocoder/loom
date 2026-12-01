@@ -412,4 +412,14 @@ export const migrations: Migration[] = [
       .addPrimaryKeyConstraint('repository_origins_pk', ['environment_id', 'repository'])
       .execute();
   },
+  async (db) => {
+    await db.schema
+      .createTable('agent_billing')
+      .addColumn('agent', 'text', (c) => c.notNull())
+      .addColumn('environment_id', 'text', (c) => c.notNull())
+      .addColumn('since', 'integer', (c) => c.notNull())
+      .addColumn('plan', 'text')
+      .addPrimaryKeyConstraint('agent_billing_pk', ['agent', 'environment_id', 'since'])
+      .execute();
+  },
 ];

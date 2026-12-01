@@ -40,6 +40,10 @@ export interface AgentStatus {
   install?: AgentInstall;
 }
 
+export interface AgentBilling {
+  plan?: string;
+}
+
 export interface ModelChoice {
   id: string;
   name: string;
@@ -617,6 +621,7 @@ export interface Settings extends Appearance, DateSettings {
   highlights: HighlightsSettings;
   notifications: NotificationSettings;
   keybindings: KeybindingSettings;
+  modelPrices: Record<string, ModelPrice>;
 }
 
 export interface DiffViewSettings {
@@ -693,6 +698,7 @@ export const DEFAULT_SETTINGS: Settings = {
   highlights: DEFAULT_HIGHLIGHTS,
   notifications: DEFAULT_NOTIFICATIONS,
   keybindings: DEFAULT_KEYBINDINGS,
+  modelPrices: {},
   ...DEFAULT_APPEARANCE,
   ...DEFAULT_DATE_SETTINGS,
 };
@@ -839,6 +845,33 @@ export function totalTokens(tokens: TokenCounts): number {
   return tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite + tokens.reasoning;
 }
 
+export interface ModelPrice {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+export const MODEL_PRICE_KINDS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const satisfies ReadonlyArray<keyof ModelPrice>;
+
+export function modelKey(model: string): string {
+  return model.slice(model.lastIndexOf('/') + 1).replace(/-\d{8}$/, '');
+}
+
+export interface UsageCost {
+  reported: number;
+  estimated: number;
+  apiEquivalent: number;
+  unknownTokens: number;
+}
+
+export interface PricedModel {
+  model: string;
+  name?: string;
+  builtIn?: ModelPrice;
+  own?: ModelPrice;
+}
+
 export type SessionOutcome = 'merged' | 'closed' | 'archived' | 'open';
 
 export interface TopSession {
@@ -852,6 +885,7 @@ export interface TopSession {
   model: string;
   modelName?: string;
   tokens: number;
+  cost: UsageCost;
   workingMs: number;
   outcome: SessionOutcome;
 }
@@ -860,17 +894,15 @@ export interface UsageDashboard {
   days: UsageRange;
   perDay: Array<{ day: string; tokens: number; byPlace: Record<string, number> }>;
   tokens: number;
-  /** What the agents reported their usage cost, in USD. */
-  reportedCost: number;
-  /** The tokens whose cost no agent reported (Claude Code's): not in reportedCost. */
-  unknownCostTokens: number;
+  cost: UsageCost;
+  plans: string[];
   sessionsStarted: number;
   outsideConversationsStarted: number;
   mergeRequestsMerged: number;
   medianRunMs?: number;
   medianWaitMs?: number;
   perPlace: UsagePlace[];
-  perModel: Array<{ model: string; name?: string; tokens: number }>;
+  perModel: Array<{ model: string; name?: string; tokens: number; cost: UsageCost }>;
   mix: TokenCounts;
   cacheHitRate?: number;
   outcomes: Record<SessionOutcome, number> & { stuck: number };
@@ -970,6 +1002,7 @@ export interface Commands {
   'settings.setInbox': { params: Partial<InboxSettings>; result: Settings };
   'settings.setDiffView': { params: DiffViewSettings; result: Settings };
   'settings.setHighlights': { params: HighlightsSettings; result: Settings };
+  'settings.setModelPrice': { params: { model: string; price: ModelPrice | null }; result: Settings };
   'window.showing': { params: { sessionId: number | null }; result: void };
   'sessions.list': { params: void; result: Session[] };
   'sessions.searchConversations': { params: { words: string[] }; result: ConversationMatch[] };
@@ -1039,6 +1072,7 @@ export interface Commands {
   'sessions.snooze': { params: { id: number; until: number | null }; result: void };
   'usage.dashboard': { params: { days: UsageRange }; result: UsageDashboard };
   'usage.read': { params: void; result: void };
+  'usage.models': { params: void; result: PricedModel[] };
   'database.restoreLatestSnapshot': { params: void; result: void };
   'update.status': { params: void; result: UpdateStatus };
   'update.restart': { params: void; result: void };
