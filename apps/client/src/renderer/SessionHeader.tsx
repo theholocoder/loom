@@ -24,7 +24,7 @@ import {
   PanelRight,
   SquareTerminal,
 } from 'lucide-react';
-import { useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { mergeRequestRef, type BabysitCi, type DiffStat, type ForgeLink, type Project, type RemovedProject, type Session } from '../shared/api';
 import { useApi } from './api';
 import { useDates } from './dates';
@@ -42,7 +42,7 @@ import { canActOnForge, CHECK_STATES, checksSummary, countText, ENDED_LOOKS } fr
 import { ServersChip, useServers } from './Servers';
 import { SubagentsChip } from './Subagents';
 
-export type DetailsAnchor = 'title' | 'branch' | 'context' | 'servers' | 'menu';
+export type DetailsAnchor = 'title' | 'branch' | 'context' | 'menu';
 
 /** The header's one popover open at a time, if any. */
 export type HeaderPopover =
@@ -52,6 +52,7 @@ export type HeaderPopover =
   | { kind: 'menu' }
   /** The Subagents, from their chip. */
   | { kind: 'subagents' }
+  | { kind: 'servers' }
   /** Snooze and Rename, asked from the palette: beside the title. */
   | { kind: 'snooze' }
   | { kind: 'rename' };
@@ -113,10 +114,13 @@ export function SessionHeader({
     title: useRef<HTMLButtonElement>(null),
     branch: useRef<HTMLButtonElement>(null),
     context: useRef<HTMLButtonElement>(null),
-    servers: useRef<HTMLButtonElement>(null),
     menu: useRef<HTMLButtonElement>(null),
   };
   const servers = useServers(session);
+  const serversShown = !!servers?.length;
+  useEffect(() => {
+    if (!serversShown && popover?.kind === 'servers') onPopover(undefined);
+  }, [serversShown, popover?.kind, onPopover]);
   const close = () => onPopover(undefined);
   const details = popover?.kind === 'details' ? popover.from : undefined;
   const toggleDetails = (from: DetailsAnchor) => onPopover(details === from ? undefined : { kind: 'details', from });
@@ -227,7 +231,7 @@ export function SessionHeader({
         <ContextChip session={session} anchor={anchors.context} expanded={details === 'context'} onClick={() => toggleDetails('context')} />
         <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
         <BackgroundCommandsChip count={session.backgroundCommands} />
-        <ServersChip servers={servers} anchor={anchors.servers} expanded={details === 'servers'} onClick={() => toggleDetails('servers')} />
+        <ServersChip session={session} servers={servers} open={popover?.kind === 'servers'} onToggle={() => onPopover(popover?.kind === 'servers' ? undefined : { kind: 'servers' })} onError={onError} />
         <SubagentsChip
           session={session}
           open={popover?.kind === 'subagents'}

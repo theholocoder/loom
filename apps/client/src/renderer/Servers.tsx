@@ -1,8 +1,9 @@
 import { CircleStop, Container, Server as ServerIcon } from 'lucide-react';
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Server, Session } from '../shared/api';
 import { useApi, useTopic } from './api';
 import { formatDuration } from './Dashboard';
+import { Popover } from './Popover';
 import { attempt } from './SessionDetails';
 
 export function useServers(session: Session): Server[] | undefined {
@@ -10,15 +11,25 @@ export function useServers(session: Session): Server[] | undefined {
   return session.status === 'archived' ? undefined : servers;
 }
 
-export function ServersChip({ servers, anchor, expanded, onClick }: { servers: Server[] | undefined; anchor: RefObject<HTMLButtonElement | null>; expanded: boolean; onClick: () => void }) {
+export function ServersChip({ session, servers, open, onToggle, onError }: { session: Session; servers: Server[] | undefined; open: boolean; onToggle: () => void; onError: (message: string | undefined) => void }) {
+  const trigger = useRef<HTMLButtonElement>(null);
   if (!servers?.length) return null;
   const label = servers.length === 1 ? '1 server' : `${servers.length} servers`;
   return (
     <span className="g-chip">
-      <button ref={anchor} type="button" title={`${servers.map((s) => s.name).join(', ')} · Session details`} aria-label={`${label} running`} aria-haspopup="dialog" aria-expanded={expanded} onClick={onClick}>
+      <button ref={trigger} type="button" title={servers.map((s) => s.name).join(', ')} aria-label={`${label} running`} aria-haspopup="dialog" aria-expanded={open} onClick={onToggle}>
         <ServerIcon className="sm" />
         {label}
       </button>
+      {open && (
+        <Popover anchor={trigger} role="dialog" label="Servers" className="details" onClose={onToggle}>
+          <h4 tabIndex={-1} data-autofocus>
+            <ServerIcon className="sm" />
+            Servers
+          </h4>
+          <ServersGroup session={session} servers={servers} onError={onError} />
+        </Popover>
+      )}
     </span>
   );
 }
