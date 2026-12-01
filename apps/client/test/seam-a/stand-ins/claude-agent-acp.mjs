@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { writeClaudeStep } from './claude-transcripts.mjs';
 
 const executable = process.env.CLAUDE_CODE_EXECUTABLE;
 if (!executable) {
@@ -239,9 +240,11 @@ lines.on('line', async (line) => {
     running = undefined;
     if (!current.cancelled && turn.settling) await released(turn.settling);
     if (current.cancelled) return send({ id, result: { stopReason: 'cancelled' } });
+    if (turn.tokens) record({ tokens: turn.tokens });
     if (turn.error) return send({ id, error: { code: -32603, message: turn.error } });
     send({ id, result: { stopReason: 'end_turn' } });
     if (turn.after) await play(turn.after);
+    for (const { id: agent, tokens, model } of turn.records ?? []) record({ ...(agent === '$ROOT' ? {} : { agent }), tokens, model: model?.id });
   } else if (method === '_session/steering') {
     const steer = script.steers?.[steers++] ?? { chunks: [] };
     if (steer.holdAnswer) await released(steer.holdAnswer);
@@ -256,6 +259,14 @@ lines.on('line', async (line) => {
   }
 });
 lines.on('close', () => process.exit(0));
+
+// Like Claude Code, it keeps a transcript of each session: a turn's `tokens`
+// are a step of the session's, written before it answers, and its `records`
+// (a Subagent's, or a background run's, `"$ROOT"` standing for the session)
+// once it has played, each under the model the session runs, or its own.
+function record({ agent, tokens, model }) {
+  writeClaudeStep({ session: sessionId, ...(agent ? { agent } : {}), cwd: directories[0], model: model ?? selection.model?.id ?? selection.model?.value ?? 'claude-sonnet-5-5', tokens });
+}
 
 function inWorkingCopy(update) {
   return JSON.parse(JSON.stringify(update).replaceAll('$CWD', process.cwd()).replaceAll('"$ROOT"', JSON.stringify(sessionId)));

@@ -293,7 +293,7 @@ function ContextChip({ session, anchor, expanded, onClick }: { session: Session;
   const percent = context ? contextPercent(context) : undefined;
   const tip = [
     context ? `Context ${percent}%: ${formatTokens(context.used)} of ${formatTokens(context.size)} tokens` : 'Context not reported yet',
-    `${formatTokens(usage?.tokens ?? 0)} tokens · ${formatCost(usage?.reportedCost ?? 0)} so far · ${formatDuration(workingMs(session, Date.now()))} working`,
+    `${formatTokens(usage?.tokens ?? 0)} tokens · ${formatCost(usage?.reportedCost ?? 0, !!usage?.costUnknown)} so far · ${formatDuration(workingMs(session, Date.now()))} working`,
   ].join('\n');
   return (
     <span className="g-chip">

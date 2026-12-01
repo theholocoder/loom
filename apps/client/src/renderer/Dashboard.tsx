@@ -98,7 +98,12 @@ function Content({
     <>
       <div className="tiles">
         <Tile icon={Coins} label="Tokens" value={formatTokens(data.tokens)} detail={`over the last ${data.days} days`} />
-        <Tile icon={Receipt} label="Reported cost" value={formatCost(data.reportedCost)} detail="As agents report it. Subscription and local models report $0." />
+        <Tile
+          icon={Receipt}
+          label="Reported cost"
+          value={formatCost(data.reportedCost, data.unknownCostTokens > 0)}
+          detail={['As agents report it. Subscription and local models report $0.', data.unknownCostTokens > 0 && `${formatTokens(data.unknownCostTokens)} tokens of unknown cost, as their agent reports none.`].filter(Boolean).join(' ')}
+        />
         <Tile
           icon={MessagesSquare}
           label="Sessions started"
@@ -375,9 +380,10 @@ export function formatTokens(n: number): string {
   return String(Math.round(n));
 }
 
-/** A Reported cost, in USD to the cent: $1.23. */
-export function formatCost(usd: number): string {
-  return `$${usd.toFixed(2)}`;
+/** A cost in USD; with `unknown`, some of it isn't known: Unknown, or what is known + unknown. */
+export function formatCost(usd: number, unknown = false): string {
+  if (!unknown) return `$${usd.toFixed(2)}`;
+  return usd > 0 ? `$${usd.toFixed(2)} + unknown` : 'Unknown';
 }
 
 /** A duration, short: <1s, 30s, 6m 40s, 22m, 1h 12m; a dash for none. */

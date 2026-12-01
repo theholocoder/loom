@@ -128,7 +128,7 @@ export function SessionDetails({ session, project, anchor, onClose, onError }: {
       <Group label="Usage">
         <Fact label="Context">{session.context ? <ContextBar used={session.context.used} size={session.context.size} /> : <span className="muted">Not reported yet</span>}</Fact>
         <Fact label="Tokens">{formatTokens(session.usage?.tokens ?? 0)}</Fact>
-        <Fact label="Reported cost">{formatCost(session.usage?.reportedCost ?? 0)}</Fact>
+        <Fact label="Reported cost">{formatCost(session.usage?.reportedCost ?? 0, !!session.usage?.costUnknown)}</Fact>
         <Fact label="Working time">
           <WorkingTime session={session} />
         </Fact>
