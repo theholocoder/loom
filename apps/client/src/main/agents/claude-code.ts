@@ -69,7 +69,7 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
           options: {
             allowDangerouslySkipPermissions: false,
             settings: { permissions: { ask: askRules(approvals) } },
-            ...(toolsOff ? { tools: [] } : {}),
+            ...(toolsOff ? { tools: [], strictMcpConfig: true } : {}),
           },
         },
       },

@@ -66,9 +66,9 @@ export class Settings {
         sideBySide: typeof sideBySide === 'boolean' ? sideBySide : current.diffView.sideBySide,
       };
     }
-    // Kept only as it can be set: a model while on.
+    // Kept only as it can be set: an agent and its model while on.
     try {
-      current.highlights = checkHighlights(stored.highlights as HighlightsSettings);
+      current.highlights = checkHighlights(stored.highlights as HighlightsSettings, options.agents);
     } catch {
       // Never set, or not as Loom takes it: off.
     }
@@ -230,9 +230,9 @@ export class Settings {
     return this.set('diffView', { fileList, wrap, sideBySide });
   }
 
-  /** Sets Session highlights, all of it; rejects turning it on without a model. */
+  /** Sets Session highlights, all of it; rejects a model without its agent, and turning it on without both. */
   async setHighlights(highlights: HighlightsSettings): Promise<SettingsValues> {
-    return this.set('highlights', checkHighlights(highlights));
+    return this.set('highlights', checkHighlights(highlights, this.options.agents));
   }
 
   private async set<K extends keyof SettingsValues>(key: K, value: SettingsValues[K]): Promise<SettingsValues> {
@@ -284,15 +284,19 @@ function isStuckAfterMinutes(value: unknown): value is number {
 }
 
 /** Session highlights as Loom keeps them: the model and Effort trimmed, a blank one left out. */
-function checkHighlights(highlights: HighlightsSettings): HighlightsSettings {
+function checkHighlights(highlights: HighlightsSettings, agents: Pick<Agents, 'get'>): HighlightsSettings {
   if (typeof highlights !== 'object' || highlights === null) throw new Error('Session highlights must be an object.');
-  const { on, model, effort } = highlights;
+  const { on, agent, model, effort } = highlights;
   if (typeof on !== 'boolean') throw new Error('Whether Session highlights is on must be true or false.');
-  if ((model !== undefined && typeof model !== 'string') || (effort !== undefined && typeof effort !== 'string')) throw new Error("Session highlights' model and Effort must be text.");
+  if ((agent !== undefined && typeof agent !== 'string') || (model !== undefined && typeof model !== 'string') || (effort !== undefined && typeof effort !== 'string')) {
+    throw new Error("Session highlights' agent, model and Effort must be text.");
+  }
   const picked = model?.trim();
   const level = effort?.trim();
+  if ((on || picked) && !agent) throw new Error('Pick the agent that checks Sessions for highlights before its model.');
+  if (agent) agents.get(agent);
   if (on && !picked) throw new Error('Pick the model that checks Sessions for highlights before turning it on.');
-  return { on, ...(picked ? { model: picked } : {}), ...(picked && level ? { effort: level } : {}) };
+  return { on, ...(agent ? { agent } : {}), ...(picked ? { model: picked } : {}), ...(picked && level ? { effort: level } : {}) };
 }
 
 /** Whether `value` is Allow or Ask. */

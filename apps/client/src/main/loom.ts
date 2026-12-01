@@ -375,10 +375,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     onStatus: (status) => usage.set(status),
   });
   usage.set(usageSync.status());
-  const usageOf = (session: Session) => {
-    const environmentId = environmentIdOf(session.projectId);
-    return environmentId === undefined ? undefined : { agent: session.agent, environmentId };
-  };
   const sessionService = await Sessions.load({
     db,
     clock: options.clock,
@@ -424,18 +420,12 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     projectName,
     onCounts: (id, counts) => sessionService.setHighlightCounts(id, counts),
     usage: {
-      covers: (session) => {
-        const key = usageOf(session);
-        return !!key && usageSync.covers(key.agent, key.environmentId);
+      covers: (session, agent) => {
+        const environmentId = environmentIdOf(session.projectId);
+        return environmentId !== undefined && usageSync.covers(agent, environmentId);
       },
-      register: async (session, conversationId) => {
-        const key = usageOf(session);
-        if (key) await usageSync.registerHighlights(key.agent, key.environmentId, conversationId, session.id);
-      },
-      changed: (session) => {
-        const key = usageOf(session);
-        if (key) void usageSync.sync(key.environmentId, key.agent);
-      },
+      register: (session, agent, conversationId) => usageSync.registerHighlights(agent, environmentIdOf(session.projectId)!, conversationId, session.id),
+      changed: (session, agent) => void usageSync.sync(environmentIdOf(session.projectId)!, agent),
     },
   });
   const highlighter = highlights;

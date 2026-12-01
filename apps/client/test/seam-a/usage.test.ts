@@ -722,7 +722,7 @@ describe("usage from OpenCode's own records", () => {
       [{ chunks: ['{"add":[{"kind":"risk","text":"Watch the cache."}],"resolve":[]}'], tokens: { inputTokens: 300, outputTokens: 50 } }],
     );
     const { main, project } = await startNow(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, model: 'anthropic/claude-haiku-5-5' });
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'highlights', (h) => !h.checking && h.highlights.length === 1, { sessionId: id });
 
@@ -731,6 +731,23 @@ describe("usage from OpenCode's own records", () => {
     expect(dashboard.tokens).toBe(1550);
     expect(dashboard.topSessions.map((s) => s.tokens)).toEqual([1200]);
     expect(dashboard.perPlace.map((p) => p.key)).toEqual([`project:${project.id}`]);
+  });
+
+  it.skipIf(process.platform === 'win32')("files the OpenCode check of a Claude Code Session as Session highlights'", async () => {
+    const { machine, checkout } = recordsMachine([], [{ chunks: ['{"add":[{"kind":"risk","text":"Watch the cache."}],"resolve":[]}'], tokens: { inputTokens: 300, outputTokens: 50 } }]);
+    machine.installClaude({ version: '2.1.332', signedIn: true, acp: { models: [{ value: 'haiku', name: 'Haiku' }], turns: [{ chunks: ['Done.'] }] } });
+    const { main, project } = await startNow(machine, checkout);
+    await waitFor(main.api, 'environments', (envs) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready');
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' });
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the login bug' });
+    await waitFor(main.api, 'highlights', (h) => !h.checking && h.highlights.length === 1, { sessionId: id });
+
+    const dashboard = await settled(main);
+
+    expect(dashboard.tokens).toBe(350);
+    expect(dashboard.topSessions).toEqual([]);
+    expect(dashboard.perPlace.map((p) => p.key)).toEqual([`project:${project.id}`]);
+    expect(dashboard.perModel.map(({ model, tokens }) => ({ model, tokens }))).toEqual([{ model: 'anthropic/claude-haiku-5-5', tokens: 350 }]);
   });
 
   it('counts nothing again after a restart', async () => {

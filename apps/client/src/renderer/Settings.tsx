@@ -1,6 +1,6 @@
 import { Bell, CalendarClock, CircleCheckBig, CirclePause, CircleX, CodeXml, FileDiff, FolderTree, Keyboard, LoaderCircle, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, HIGHLIGHTS_AGENT, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
+import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
 import { assignedBindings, checkShortcut, DEFAULT_KEYBINDINGS, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
 import { ErrorText } from './ErrorText';
@@ -517,7 +517,7 @@ const SINGLE_KEYS = REMAPPABLE_SHORTCUTS.map((name) => SHORTCUTS[name].shortcut 
   .filter((shortcut) => !shortcut.ctrl)
   .map(shortcutLabel);
 
-/** Whether a model checks each turn for Session highlights; only once one is picked. */
+/** Whether a model checks each turn for Session highlights; only once its agent and model are picked. */
 function HighlightsOn({ label }: { label: string }) {
   const highlights = useTopic('settings')?.highlights;
   if (!highlights) return null;
@@ -525,27 +525,48 @@ function HighlightsOn({ label }: { label: string }) {
     <Toggle
       label={label}
       on={highlights.on}
-      disabled={!highlights.on && !highlights.model}
+      disabled={!highlights.on && !(highlights.agent && highlights.model)}
       change={(api, on) => api.invoke('settings.setHighlights', withoutUndefined({ ...highlights, on }))}
     />
   );
 }
 
-/** The model that checks for Session highlights, picked from those the agent offers in the first Project's checkout. */
+const NO_AGENT = '';
+
+function HighlightsAgent({ label }: { label: string }) {
+  const highlights = useTopic('settings')?.highlights;
+  const options = useAgentOptions(undefined, highlights?.agent).filter((option) => option.value !== FIRST_READY);
+  if (!highlights) return null;
+  return (
+    <SelectSetting
+      label={label}
+      value={highlights.agent ?? NO_AGENT}
+      options={highlights.agent ? options : [{ value: NO_AGENT, label: 'Pick an agent' }, ...options]}
+      change={(api, agent) => (agent === NO_AGENT || agent === highlights.agent ? Promise.resolve() : api.invoke('settings.setHighlights', { on: false, agent }))}
+    />
+  );
+}
+
+/** The model that checks for Session highlights, picked from those its agent offers in the first Project's checkout. */
 function HighlightsModel() {
-  const api = useApi();
   const highlights = useTopic('settings')?.highlights;
   const projectId = useTopic('projects')?.[0]?.id;
-  const models = useCheckoutModels(projectId, HIGHLIGHTS_AGENT);
-  const { save, saved, error } = useSaving();
   if (!highlights) return null;
-  if (projectId === undefined) return <span className="muted">Add a Project to pick one from {HIGHLIGHTS_AGENT}'s models.</span>;
+  if (!highlights.agent) return <span className="muted">Pick the agent first.</span>;
+  if (projectId === undefined) return <span className="muted">Add a Project to pick one from {highlights.agent}'s models.</span>;
+  return <HighlightsModelOf highlights={highlights} agent={highlights.agent} projectId={projectId} />;
+}
+
+function HighlightsModelOf({ highlights, agent, projectId }: { highlights: HighlightsSettings; agent: string; projectId: number }) {
+  const api = useApi();
+  const models = useCheckoutModels(projectId, agent);
+  const { save, saved, error } = useSaving();
   const change = (change: Partial<HighlightsSettings>) => void save(api.invoke('settings.setHighlights', withoutUndefined({ ...highlights, ...change })));
   return (
     <>
       <div className="row">
         <ModelPickers
-          agent={HIGHLIGHTS_AGENT}
+          agent={agent}
           models={models.listed}
           model={highlights.model}
           efforts={effortsOf(models.listed, highlights.model)}
@@ -722,9 +743,15 @@ const SECTIONS: SettingsSection[] = [
       {
         title: 'Note highlights after each turn',
         description:
-          "After each turn, a model reads what the turn said and did and notes, in the Session's Highlights Panel, what you should know: what's left for you, what wasn't done, risks, assumptions and decisions. It turns on once its model is picked.",
+          "After each turn, a model reads what the turn said and did and notes, in the Session's Highlights Panel, what you should know: what's left for you, what wasn't done, risks, assumptions and decisions. It turns on once its agent and model are picked.",
         keywords: 'session highlights',
         Control: HighlightsOn,
+      },
+      {
+        title: 'Highlights agent',
+        description: 'The agent that checks every Session, whichever agent the Session runs on. Picking another turns highlights off until you pick one of its models.',
+        keywords: 'session highlights opencode claude code',
+        Control: HighlightsAgent,
       },
       {
         title: 'Highlights model',

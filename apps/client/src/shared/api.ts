@@ -22,8 +22,6 @@ export const OPENCODE_NAME = 'OpenCode';
 
 export const CLAUDE_CODE_NAME = 'Claude Code';
 
-export const HIGHLIGHTS_AGENT = OPENCODE_NAME;
-
 export type AgentState = 'unknown' | 'missing' | 'unsupported' | 'signed-out' | 'installing' | 'ready' | 'error';
 
 export interface AgentInstall {
@@ -449,6 +447,7 @@ export interface SessionHighlights {
 
 export interface HighlightsSettings {
   on: boolean;
+  agent?: string;
   model?: string;
   effort?: string;
 }

@@ -185,8 +185,8 @@ describe('Settings: the default agent of new Projects', () => {
     expect(agent.textContent).toBe('The first agent found ready');
   });
 
-  it("leaves the Highlights model among OpenCode's models, whatever the Project's default agent", async () => {
-    const main = new FakeMain({ projects: [project], environments: [bothReady] });
+  it("lists the Highlights model among the Highlights agent's models, whatever the Project's default agent", async () => {
+    const main = new FakeMain({ projects: [project], environments: [bothReady], settings: { ...DEFAULT_SETTINGS, highlights: { on: false, agent: 'OpenCode' } } });
     openSessions(main);
 
     await waitFor(() => expect(main.invoked).toContainEqual({ command: 'projects.models', params: { id: 1, agent: 'OpenCode' } }));
