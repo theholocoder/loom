@@ -1,8 +1,9 @@
-import { RotateCcw, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useEffect, useId, useState, type FocusEvent, type FormEvent } from 'react';
 import { MODEL_PRICE_KINDS, type ModelPrice, type PricedModel } from '../shared/api';
 import { PRICES_CHECKED } from '../shared/model-prices';
 import { ErrorText } from './ErrorText';
+import { Select } from './Popover';
 import { useApi, useTopic } from './api';
 import { SaveFeedback, useSaving } from './SettingControls';
 
@@ -27,6 +28,8 @@ export function ModelPrices() {
     };
   }, [api, own]);
 
+  const [added, setAdded] = useState<string[]>([]);
+
   if (error) {
     return (
       <div className="err" role="alert">
@@ -36,26 +39,36 @@ export function ModelPrices() {
   }
   if (!models) return null;
   if (!models.length) return <div className="empty">No model has used any tokens yet.</div>;
+  const shown = models.filter((model) => model.own || added.includes(model.model));
+  const addable = models.filter((model) => !shown.includes(model));
+  const remove = (model: string) => setAdded(added.filter((m) => m !== model));
   return (
-    <div className="model-prices" role="table" aria-label="Model prices">
-      <div className="model-price head" role="row">
-        <span role="columnheader">Model</span>
-        {MODEL_PRICE_KINDS.map((kind) => (
-          <span key={kind} role="columnheader" className="n">
-            {KIND_LABELS[kind]}
-          </span>
-        ))}
-        <span />
-      </div>
-      {models.map((model) => (
-        <ModelPriceRow key={model.model} model={model} />
-      ))}
+    <div className="model-prices">
+      {shown.length > 0 && (
+        <div className="model-price-table" role="table" aria-label="Model prices">
+          <div className="model-price head" role="row">
+            <span role="columnheader">Model</span>
+            {MODEL_PRICE_KINDS.map((kind) => (
+              <span key={kind} role="columnheader" className="n">
+                {KIND_LABELS[kind]}
+              </span>
+            ))}
+            <span />
+          </div>
+          {shown.map((model) => (
+            <ModelPriceRow key={model.model} model={model} onRemove={() => remove(model.model)} />
+          ))}
+        </div>
+      )}
+      {addable.length > 0 && (
+        <Select label="Price a model" placeholder="Price a model…" value="" options={addable.map((model) => ({ value: model.model, label: model.name ?? model.model }))} onChange={(model) => setAdded([...added, model])} />
+      )}
       <p className="muted setting-hint">Loom’s prices are the providers’ standard ones as of {PRICES_CHECKED}.</p>
     </div>
   );
 }
 
-function ModelPriceRow({ model }: { model: PricedModel }) {
+function ModelPriceRow({ model, onRemove }: { model: PricedModel; onRemove: () => void }) {
   const api = useApi();
   const stored = model.own ?? model.builtIn;
   const storedValues = fieldsOf(stored);
@@ -94,7 +107,8 @@ function ModelPriceRow({ model }: { model: PricedModel }) {
         <span className="muted">{origin}</span>
       </span>
       {MODEL_PRICE_KINDS.map((kind) => (
-        <span key={kind} role="cell">
+        <span key={kind} role="cell" className="money">
+          <span aria-hidden>$</span>
           <input
             className="tech text-setting"
             inputMode="decimal"
@@ -115,17 +129,18 @@ function ModelPriceRow({ model }: { model: PricedModel }) {
         </span>
       ))}
       <span role="cell" className="model-price-actions">
-        {model.own && (
-          <button
-            type="button"
-            className="icon-btn sm"
-            title={model.builtIn ? 'Use Loom’s price' : 'Clear your price'}
-            aria-label={model.builtIn ? `Use Loom’s price for ${model.name ?? model.model}` : `Clear your price for ${model.name ?? model.model}`}
-            onClick={() => void save(api.invoke('settings.setModelPrice', { model: model.model, price: null }))}
-          >
-            {model.builtIn ? <RotateCcw className="sm" /> : <X className="sm" />}
-          </button>
-        )}
+        <button
+          type="button"
+          className="icon-btn sm"
+          title={model.own ? 'Remove your price' : 'Remove'}
+          aria-label={`Remove the price for ${model.name ?? model.model}`}
+          onClick={() => {
+            onRemove();
+            if (model.own) void save(api.invoke('settings.setModelPrice', { model: model.model, price: null }));
+          }}
+        >
+          <X className="sm" />
+        </button>
         <SaveFeedback saved={saved} error={error} errorId={errorId} />
       </span>
     </form>

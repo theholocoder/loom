@@ -166,12 +166,14 @@ export function Select<T extends string | number>({
   options,
   onChange,
   icon,
+  placeholder,
   className,
   variant = 'field',
   disabled = false,
 }: {
   label: string;
   value: T;
+  placeholder?: string;
   options: SelectOption<T>[];
   onChange: (value: T) => void;
   icon?: ReactNode;
@@ -188,7 +190,7 @@ export function Select<T extends string | number>({
     <>
       <button ref={trigger} type="button" className={['pick', 'select', `select-${variant}`, className].filter(Boolean).join(' ')} title={label} aria-label={label} aria-haspopup="listbox" aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>
         {icon}
-        <b>{current?.label}</b>
+        <b>{current?.label ?? placeholder}</b>
         <ChevronDown className="chev" aria-hidden />
       </button>
       {open && !disabled && (

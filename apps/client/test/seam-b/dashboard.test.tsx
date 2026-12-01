@@ -103,19 +103,19 @@ describe('the dashboard', () => {
     expect(within(view).queryByRole('group', { name: 'Median wait for you' })).toBeNull();
   });
 
-  it('shows a cost no agent reported and no Model price works out as unknown, not $0, and what is known beside it', async () => {
+  it('leaves the tokens of unknown cost out of the Cost, saying how many there are', async () => {
     let counted = { cost: { ...reported(0), unknownTokens: 1_200_000 } };
     const main = new FakeMain({ projects: [project], sessions: [session] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), ...counted }) });
     const view = openDashboard(main);
 
     await within(view).findByRole('group', { name: 'Tokens' });
-    expect(tile(view, 'Cost').textContent).toContain('Unknown');
-    expect(tile(view, 'Cost').textContent).not.toContain('$0.00');
+    expect(tile(view, 'Cost').textContent).toContain('$0.00');
     expect(tile(view, 'Cost').textContent).toContain('1.2M tokens of unknown cost');
 
     counted = { cost: { ...reported(3.4), unknownTokens: 300_000 } };
     act(() => main.publish('usage', { counting: false, revision: 2 }));
-    await waitFor(() => expect(tile(view, 'Cost').textContent).toContain('$3.40 + unknown'));
+    await waitFor(() => expect(tile(view, 'Cost').textContent).toContain('$3.40'));
+    expect(tile(view, 'Cost').textContent).not.toContain('+ unknown');
   });
 
   it('marks a cost Loom worked out as an estimate, and shows what a subscription included at API prices apart', async () => {

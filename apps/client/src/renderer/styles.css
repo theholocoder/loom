@@ -352,7 +352,11 @@ button.pick.full-access, button.pick.full-access b { color: var(--wait); }
 .hbar .val { text-align: right; font-family: var(--mono); font-size: 12px; }
 .hbar.priced { grid-template-columns: minmax(0, 150px) 1fr 56px minmax(64px, auto); }
 .included { color: var(--muted); }
-.model-prices { display: grid; gap: 6px; margin-top: 12px; }
+.model-prices { display: grid; gap: 10px; margin-top: 12px; justify-items: start; }
+.model-price-table { display: grid; gap: 6px; width: 100%; }
+.money { position: relative; display: block; }
+.money > span { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--muted); font-family: var(--mono); font-size: 12px; pointer-events: none; }
+.model-price .money .text-setting { padding-left: 18px; }
 .model-price { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 84px) 104px; gap: 8px; align-items: center; }
 .model-price.head { font-size: 12px; color: var(--muted); }
 .model-price .n { text-align: right; }

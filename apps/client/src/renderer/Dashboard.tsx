@@ -98,7 +98,7 @@ function Content({
     <>
       <div className="tiles">
         <Tile icon={Coins} label="Tokens" value={formatTokens(data.tokens)} detail={`over the last ${data.days} days`} />
-        <Tile icon={Receipt} label="Cost" value={billedCost(data.cost) ?? '$0.00'} detail={costDetail(data.cost)} note={apiEquivalentNote(data.cost, data.plans)} />
+        <Tile icon={Receipt} label="Cost" value={`${data.cost.estimated > 0 ? '≈ ' : ''}${dollars(data.cost.reported + data.cost.estimated)}`} detail={costDetail(data.cost)} note={apiEquivalentNote(data.cost, data.plans)} />
         <Tile
           icon={MessagesSquare}
           label="Sessions started"

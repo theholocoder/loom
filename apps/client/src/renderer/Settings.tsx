@@ -893,7 +893,7 @@ const SECTIONS: SettingsSection[] = [
     title: 'Model prices',
     icon: Coins,
     description:
-      'What the Dashboard prices the usage an agent reports no cost for with, in dollars per million tokens: Loom’s price for the models it knows, or yours over it. Reasoning is priced as output. A price prices all past usage of its model too.',
+      'In $ per million tokens. Yours replace Loom’s for the usage an agent reports no cost for.',
     keywords: 'cost dollars tokens api subscription pricing',
     settings: [],
     Body: ModelPrices,
