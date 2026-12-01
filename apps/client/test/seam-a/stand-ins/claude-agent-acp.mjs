@@ -20,6 +20,7 @@ let directories = [];
 const granted = [];
 let resumed = false;
 let prompts = 0;
+let steers = 0;
 let running;
 const children = new Map();
 
@@ -224,11 +225,22 @@ lines.on('line', async (line) => {
     running = current;
     await play(turn.chunks ?? [], current);
     if (!current.cancelled && turn.hold) await Promise.race([released(turn.hold), current.stopped]);
+    await current.steered;
     running = undefined;
+    if (!current.cancelled && turn.settling) await released(turn.settling);
     if (current.cancelled) return send({ id, result: { stopReason: 'cancelled' } });
     if (turn.error) return send({ id, error: { code: -32603, message: turn.error } });
     send({ id, result: { stopReason: 'end_turn' } });
     if (turn.after) await play(turn.after);
+  } else if (method === '_session/steering') {
+    const steer = script.steers?.[steers++] ?? { chunks: [] };
+    if (steer.holdAnswer) await released(steer.holdAnswer);
+    if (steer.error) return send({ id, error: { code: -32603, message: steer.error } });
+    const current = running;
+    if (!current && params._meta?.steering?.idleBehavior !== 'promptRequired') return send({ id, error: { code: -32603, message: 'claude-agent-acp stand-in: unscripted detached turn' } });
+    if (current) current.steered = Promise.all([current.steered, play(steer.chunks ?? [], current)]);
+    if (steer.holdReply) await released(steer.holdReply);
+    send({ id, result: current ? { outcome: 'injected' } : { outcome: 'promptRequired', reason: 'noRunningTurn' } });
   } else if (id !== undefined) {
     send({ id, error: { code: -32601, message: `claude-agent-acp stand-in: unscripted method ${method}` } });
   }
