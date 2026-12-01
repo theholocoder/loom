@@ -2,7 +2,7 @@
 // composer shows the name main will use.
 import type { ExistingBranch } from './api';
 
-const SLUG_LENGTH = 40;
+const SLUG_SOFT_LIMIT = 40;
 
 const FILLER_WORDS = new Set(['the', 'a', 'an', 'of', 'to', 'in', 'on', 'at', 'for', 'and', 'or', 'with', 'from', 'into', 'by', 'as', 'please']);
 
@@ -36,25 +36,26 @@ function withoutOpeners(words: string[]): string[] {
 
 /**
  * A branch-safe slug of the first line of `text`: its words but the opening
- * pleasantries and the filler ones, as lowercase ASCII letters and digits
- * joined by `-`. The word that reaches SLUG_LENGTH characters is kept whole
- * and the ones after it dropped; only a word longer than that is cut.
- * `session` when nothing is left.
+ * pleasantries and the filler ones (a hyphenated word counting as one), as
+ * lowercase ASCII letters and digits joined by `-`. The word that reaches
+ * SLUG_SOFT_LIMIT characters is kept whole and the ones after it dropped;
+ * only a word longer than that is cut. `session` when nothing is left.
  */
 export function slugOf(text: string): string {
   const all = (text.split('\n', 1)[0] ?? '')
     .normalize('NFKD')
     .toLowerCase()
-    .replace(/['’]/g, '')
-    .split(/[^a-z0-9]+/)
+    .replace(/['‘’ʼ]/g, '')
+    .split(/[^a-z0-9-]+/)
+    .map((word) => word.replace(/^-+|-+$/g, ''))
     .filter(Boolean);
   const meaningful = withoutOpeners(all).filter((word) => !FILLER_WORDS.has(word));
-  const words = meaningful.length ? meaningful : all;
+  const words = (meaningful.length ? meaningful : all).flatMap((word) => word.split(/-+/));
   let slug = '';
   for (const word of words) {
-    if (slug.length >= SLUG_LENGTH) break;
-    const kept = word.slice(0, SLUG_LENGTH);
-    slug = slug ? `${slug}-${kept}` : kept;
+    if (slug.length >= SLUG_SOFT_LIMIT) break;
+    const clipped = word.slice(0, SLUG_SOFT_LIMIT);
+    slug = slug ? `${slug}-${clipped}` : clipped;
   }
   return slug || 'session';
 }
