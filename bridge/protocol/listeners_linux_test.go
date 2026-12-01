@@ -151,3 +151,22 @@ func TestStoppingAChannelsOwnProcessIsRefused(t *testing.T) {
 	}
 	p.call(3, "channel.kill", map[string]any{"channel": channel})
 }
+
+func TestAWorkerSharingItsParentsSocketIsNotListedApart(t *testing.T) {
+	p := helperBridge(t)
+	pidFile := filepath.Join(t.TempDir(), "worker.pid")
+	started := startListener(t, "LOOM_WORKER_PID_FILE="+pidFile)
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, _ := strconv.Atoi(string(raw))
+	t.Cleanup(func() { killStray(worker) })
+
+	if listenerOf(p, 1, started.pid) == nil {
+		t.Errorf("the listener %d is not listed", started.pid)
+	}
+	if listener := listenerOf(p, 2, worker); listener != nil {
+		t.Errorf("its worker is listed apart: %v", listener)
+	}
+}

@@ -17,6 +17,7 @@ export interface ServersOptions {
   environmentId: (session: Session) => string | undefined;
   call: (environmentId: string) => BridgeCall | undefined;
   focused: () => boolean;
+  worktreeGoesOnClose: (sessionId: number) => boolean;
 }
 
 interface FoundContainer {
@@ -92,12 +93,23 @@ export class Servers {
     if (environmentId !== undefined) await this.stopIn(environmentId, chosen);
   }
 
-  async stopIn(environmentId: string, servers: Server[]): Promise<void> {
+  closing(sessionId: number): Promise<Server[]> {
+    return this.options.worktreeGoesOnClose(sessionId) ? this.list(sessionId) : Promise.resolve([]);
+  }
+
+  async stopClosing(sessionId: number): Promise<void> {
+    const servers = await this.closing(sessionId);
+    const environmentId = this.options.environmentId(this.session(sessionId));
+    if (servers.length && environmentId !== undefined) await this.stopIn(environmentId, servers);
+  }
+
+  private async stopIn(environmentId: string, servers: Server[]): Promise<void> {
     const call = this.options.call(environmentId);
     if (!call) throw new Error('The Environment is not connected.');
     try {
       await stopServers(call, servers);
     } finally {
+      this.scans.delete(environmentId);
       await this.refresh(this.watchedIn(environmentId));
     }
   }
@@ -131,7 +143,7 @@ export class Servers {
   }
 
   private async refresh(sessionIds: number[]): Promise<void> {
-    const sessions = this.options.sessions().filter((s) => sessionIds.includes(s.id));
+    const sessions = this.options.sessions().filter((s) => sessionIds.includes(s.id) && s.status !== 'archived');
     const byEnvironment = new Map<string, Session[]>();
     for (const session of sessions) {
       const environmentId = this.options.environmentId(session);
@@ -159,7 +171,9 @@ export class Servers {
     if (inFlight) return inFlight;
     const call = this.options.call(environmentId);
     const scanning = call ? Promise.all([dockerContainers(call), listening(call)]).then(([containers, listeners]) => ({ containers, listeners })) : Promise.resolve({ containers: [], listeners: [] });
-    const done = scanning.finally(() => this.scans.delete(environmentId));
+    const done: Promise<Scan> = scanning.finally(() => {
+      if (this.scans.get(environmentId) === done) this.scans.delete(environmentId);
+    });
     this.scans.set(environmentId, done);
     return done;
   }
@@ -178,7 +192,7 @@ export class Servers {
         .map((c): Server => ({ kind: 'container', key: `container:${c.id}`, id: c.id, name: c.name, image: c.image, ports: c.ports, ...(c.startedAt === undefined ? {} : { startedAt: c.startedAt }) })),
       ...listeners
         .filter((l) => ownedBy(l.cwd))
-        .map((l): Server => ({ kind: 'local', key: `local:${l.pid}`, name: programName(l.command), pid: l.pid, command: l.command, ports: l.ports, ...(l.startedAt ? { startedAt: l.startedAt } : {}) })),
+        .map((l): Server => ({ kind: 'local', key: `local:${l.pid}`, name: programName(l.command), pid: l.pid, command: l.command, ports: l.ports, ...(l.startedAt === undefined ? {} : { startedAt: l.startedAt }) })),
     ];
   }
 }

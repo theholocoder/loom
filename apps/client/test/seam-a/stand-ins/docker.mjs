@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 const [scriptPath, ...args] = process.argv.slice(2);
 appendFileSync(`${scriptPath}.log`, JSON.stringify(args) + '\n');
@@ -33,6 +33,8 @@ if (command === 'ps' && rest.includes('-q')) {
       process.exit(1);
     }
     container.State.Running = false;
+    const workingDir = container.Config.Labels['com.docker.compose.project.working_dir'];
+    appendFileSync(`${scriptPath}.stops`, JSON.stringify({ id: container.Id, workingDirThere: workingDir ? existsSync(workingDir) : null }) + '\n');
     process.stdout.write(`${id}\n`);
   }
   save();

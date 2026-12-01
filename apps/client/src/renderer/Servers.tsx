@@ -1,8 +1,9 @@
 import { CircleStop, Container, Server as ServerIcon } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import type { Server, Session } from '../shared/api';
+import { useRef, useState } from 'react';
+import type { LoomApi, Server, Session } from '../shared/api';
 import { useApi, useTopic } from './api';
 import { formatDuration } from './Dashboard';
+import { useNow } from './now';
 import { Popover } from './Popover';
 import { attempt } from './SessionDetails';
 
@@ -69,13 +70,10 @@ export function ServersGroup({ session, servers, onError }: { session: Session; 
         </div>
         {servers.map((server) => (
           <div className="fact server" key={server.key}>
-            <dt className="server-kind">
-              {server.kind === 'container' ? <Container className="sm" /> : <ServerIcon className="sm" />}
-              {server.kind === 'container' ? 'Container' : 'Process'}
-            </dt>
+            <ServerKind server={server} />
             <dd>
               <span className="value">
-                <span className="tech server-name" title={server.kind === 'local' ? server.command : server.image}>
+                <span className="tech server-name" title={lookOf(server).detail}>
                   {server.name}
                 </span>
                 {server.ports.map((port) => (
@@ -100,16 +98,27 @@ export function ServersGroup({ session, servers, onError }: { session: Session; 
 
 const UPTIME_TICK_MS = 15_000;
 
-function useNow(everyMs: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), everyMs);
-    return () => clearInterval(timer);
-  }, [everyMs]);
-  return now;
+function lookOf(server: Server) {
+  return server.kind === 'container'
+    ? { label: 'Container', Icon: Container, what: server.image, detail: server.image }
+    : { label: 'Local server', Icon: ServerIcon, what: `pid ${server.pid}`, detail: server.command };
+}
+
+function ServerKind({ server }: { server: Server }) {
+  const { label, Icon } = lookOf(server);
+  return (
+    <dt className="server-kind">
+      <Icon className="sm" />
+      {label}
+    </dt>
+  );
 }
 
 function serverFacts(server: Server, now: number): string {
-  const what = server.kind === 'container' ? server.image : `pid ${server.pid}`;
+  const { what } = lookOf(server);
   return server.startedAt === undefined ? what : `${what} · up ${formatDuration(Math.max(0, now - server.startedAt))}`;
+}
+
+export function closingServers(api: LoomApi, id: number): Promise<Server[]> {
+  return api.invoke('sessions.closingServers', { id }).catch(() => []);
 }

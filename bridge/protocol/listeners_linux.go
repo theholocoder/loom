@@ -24,24 +24,61 @@ func listening() ([]listener, *Error) {
 	if err != nil {
 		return nil, &Error{Code: "exec_failed", Message: err.Error()}
 	}
-	boot := bootTime()
-	var found []listener
+	held := map[int]map[string]bool{}
 	for _, entry := range entries {
 		pid, err := strconv.Atoi(entry.Name())
 		if err != nil {
 			continue
 		}
-		listening := socketPorts(pid, ports)
-		if len(listening) == 0 {
+		if sockets := listeningSockets(pid, ports); len(sockets) > 0 {
+			held[pid] = sockets
+		}
+	}
+	boot := bootTime()
+	var found []listener
+	for pid, sockets := range held {
+		if ancestorHoldsAny(pid, sockets, held) {
 			continue
 		}
-		cwd, err := os.Readlink(filepath.Join("/proc", entry.Name(), "cwd"))
+		cwd, err := os.Readlink(filepath.Join("/proc", strconv.Itoa(pid), "cwd"))
 		if err != nil {
 			continue
 		}
-		found = append(found, listener{Pid: pid, Ports: listening, Cwd: cwd, Command: commandLine(pid), StartedAt: startedAt(pid, boot)})
+		found = append(found, listener{Pid: pid, Ports: portsOf(sockets, ports), Cwd: cwd, Command: commandLine(pid), StartedAt: startedAt(pid, boot)})
 	}
 	return found, nil
+}
+
+func ancestorHoldsAny(pid int, sockets map[string]bool, held map[int]map[string]bool) bool {
+	for ancestor := parentOf(pid); ancestor > 1; ancestor = parentOf(ancestor) {
+		for socket := range held[ancestor] {
+			if sockets[socket] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func parentOf(pid int) int {
+	fields := statFields(pid)
+	if len(fields) < 2 {
+		return 0
+	}
+	parent, _ := strconv.Atoi(fields[1])
+	return parent
+}
+
+func portsOf(sockets map[string]bool, ports map[string]int) []int {
+	seen := map[int]bool{}
+	var listening []int
+	for socket := range sockets {
+		if port := ports[socket]; !seen[port] {
+			seen[port] = true
+			listening = append(listening, port)
+		}
+	}
+	return listening
 }
 
 func readListeningSockets(table string, ports map[string]int) {
@@ -67,26 +104,24 @@ func readListeningSockets(table string, ports map[string]int) {
 	}
 }
 
-func socketPorts(pid int, ports map[string]int) []int {
+func listeningSockets(pid int, ports map[string]int) map[string]bool {
 	dir := filepath.Join("/proc", strconv.Itoa(pid), "fd")
 	fds, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
-	seen := map[int]bool{}
-	var listening []int
+	sockets := map[string]bool{}
 	for _, fd := range fds {
 		target, err := os.Readlink(filepath.Join(dir, fd.Name()))
 		if err != nil || !strings.HasPrefix(target, "socket:[") {
 			continue
 		}
-		port, ok := ports[strings.TrimSuffix(strings.TrimPrefix(target, "socket:["), "]")]
-		if ok && !seen[port] {
-			seen[port] = true
-			listening = append(listening, port)
+		socket := strings.TrimSuffix(strings.TrimPrefix(target, "socket:["), "]")
+		if _, ok := ports[socket]; ok {
+			sockets[socket] = true
 		}
 	}
-	return listening
+	return sockets
 }
 
 func commandLine(pid int) string {
@@ -147,10 +182,8 @@ func processTree(pid int) ([]int, *Error) {
 		if err != nil {
 			continue
 		}
-		if fields := statFields(child); len(fields) > 1 {
-			if parent, err := strconv.Atoi(fields[1]); err == nil {
-				parents[child] = parent
-			}
+		if parent := parentOf(child); parent > 0 {
+			parents[child] = parent
 		}
 	}
 	return descendants(pid, parents), nil

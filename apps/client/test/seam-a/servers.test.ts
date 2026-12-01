@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { afterEach, describe, expect, it } from 'vitest';
 import { processEnded, startMain, tempMachine, until, waitFor, type DockerContainer, type Machine } from './harness';
@@ -155,7 +156,8 @@ describe("a Session's Servers", () => {
 
     expect(await main.api.invoke('sessions.archive', { id: worktreeSession, stopServers: true })).toEqual({ archived: true });
 
-    expect(machine.dockerInvocations()).toContainEqual(['stop', 'aaa'.padEnd(64, '0')]);
+    expect(machine.dockerStops()).toEqual([{ id: 'aaa'.padEnd(64, '0'), workingDirThere: true }]);
+    expect(existsSync(worktree)).toBe(false);
     await processEnded(devServer.pid);
   });
 
@@ -176,6 +178,6 @@ describe("a Session's Servers", () => {
 
     expect(await main.api.invoke('sessions.delete', { id: worktreeSession, stopServers: true })).toEqual({ deleted: true });
 
-    expect(machine.dockerInvocations()).toContainEqual(['stop', 'aaa'.padEnd(64, '0')]);
+    expect(machine.dockerStops()).toEqual([{ id: 'aaa'.padEnd(64, '0'), workingDirThere: true }]);
   });
 });

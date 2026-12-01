@@ -392,6 +392,10 @@ exec "$@"
     return this.invocations('docker');
   }
 
+  dockerStops(): Array<{ id: string; workingDirThere: boolean | null }> {
+    return readLines(join(this.binDir(), 'docker.json.stops')).map((line) => JSON.parse(line) as { id: string; workingDirThere: boolean | null });
+  }
+
   installEditor(name: string, binDir = this.binDir()): void {
     this.installStandIn(name, editorStandIn, null, binDir);
   }

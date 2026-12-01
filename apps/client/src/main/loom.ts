@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import type { AgentStatus, CloseSessionParams, Commands, DatabaseStatus, EnvironmentStatus, Feedback, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, TopicParams, Topics, UsageStatus } from '../shared/api';
+import type { AgentStatus, Commands, DatabaseStatus, EnvironmentStatus, Feedback, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { modelNameIn } from '../shared/api';
 import { slashed } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
@@ -449,17 +449,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       return environment?.status.state === 'connected' ? environment.request : undefined;
     },
     focused: () => options.windowFocused?.() ?? false,
+    worktreeGoesOnClose: (id) => sessionService.worktreeGoesOnClose(id),
   });
-  const closingServers = async (id: number) => (sessionService.worktreeGoesOnClose(id) ? servers.list(id) : []);
-  const closeWithServers = async <T extends { archived: boolean } | { deleted: boolean }>(params: CloseSessionParams, close: (params: CloseSessionParams) => Promise<T>): Promise<T> => {
-    const session = sessionOf(params.id);
-    const environmentId = session && environmentIdOf(session.projectId);
-    const toStop = params.stopServers && environmentId !== undefined ? await closingServers(params.id) : [];
-    const result = await close(params);
-    const closed = 'archived' in result ? result.archived : result.deleted;
-    if (closed && toStop.length && environmentId !== undefined) await servers.stopIn(environmentId, toStop);
-    return result;
-  };
 
   void native.start();
   for (const { checkout } of projectService.list()) environmentById(checkout.environmentId)?.ready().catch(() => {});
@@ -590,11 +581,17 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.sendNow': (params) => sessionService.sendNow(params),
     'sessions.steer': (params) => sessionService.steer(params),
     'sessions.setModel': (params) => sessionService.setModel(params),
-    'sessions.archive': (params) => closeWithServers(params, (p) => sessionService.archive(p)),
+    'sessions.archive': async (params) => {
+      if (params.stopServers) await servers.stopClosing(params.id);
+      return sessionService.archive(params);
+    },
     'sessions.unarchive': (params) => sessionService.unarchive(params),
-    'sessions.delete': (params) => closeWithServers(params, (p) => sessionService.delete(p)),
+    'sessions.delete': async (params) => {
+      if (params.stopServers) await servers.stopClosing(params.id);
+      return sessionService.delete(params);
+    },
     'sessions.stopServers': ({ id, keys }) => servers.stop(id, keys),
-    'sessions.closingServers': ({ id }) => closingServers(id),
+    'sessions.closingServers': ({ id }) => servers.closing(id),
     'sessions.unsavedWork': (params) => sessionService.unsavedWork(params),
     'sessions.requestMergeRequest': (params) => sessionService.requestMergeRequest(params),
     'sessions.linkMergeRequest': (params) => sessionService.linkMergeRequest(params),
