@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, type DiffSummary, type Highlight, type HighlightsSettings, type Project, type Session, type SessionHighlights, type TranscriptItem } from '../../src/shared/api';
+import { DEFAULT_SETTINGS, type DiffSummary, type EnvironmentStatus, type Highlight, type HighlightsSettings, type ModelChoice, type Project, type Session, type SessionHighlights, type TranscriptItem } from '../../src/shared/api';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
 
@@ -161,8 +161,20 @@ describe('the Highlights Panel', () => {
 });
 
 describe('the Session highlights setting', () => {
-  it('turns on only once a model is picked', async () => {
-    const main = new FakeMain({ projects: [project], settings: { ...DEFAULT_SETTINGS } }, { 'projects.models': () => [{ id: 'anthropic/claude-haiku-5-5', name: 'Claude Haiku 5.5', efforts: [] }] });
+  const MODELS: Record<string, ModelChoice[]> = {
+    OpenCode: [{ id: 'anthropic/claude-haiku-5-5', name: 'Claude Haiku 5.5', efforts: [] }],
+    'Claude Code': [{ id: 'haiku', name: 'Haiku', efforts: ['low', 'high'] }],
+  };
+  const bothReady: EnvironmentStatus = {
+    id: 'native',
+    label: 'Native',
+    state: 'connected',
+    agents: [
+      { name: 'OpenCode', state: 'ready', checking: false },
+      { name: 'Claude Code', state: 'ready', checking: false },
+    ],
+  };
+  const openSettings = (main: FakeMain) => {
     render(
       <ApiProvider api={main}>
         <App />
@@ -170,12 +182,54 @@ describe('the Session highlights setting', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     settingsPage('Sessions');
+  };
+
+  it('turns on only once its agent and a model are picked', async () => {
+    const main = new FakeMain({ projects: [project], settings: { ...DEFAULT_SETTINGS } }, { 'projects.models': ({ agent }) => MODELS[agent ?? ''] ?? [] });
+    openSettings(main);
     const box = screen.getByRole('checkbox', { name: 'Note highlights after each turn' }) as HTMLInputElement;
     expect(box.disabled).toBe(true);
 
-    main.publish('settings', { ...DEFAULT_SETTINGS, highlights: { on: false, model: 'anthropic/claude-haiku-5-5' } });
+    main.publish('settings', { ...DEFAULT_SETTINGS, highlights: { on: false, agent: 'OpenCode' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Model' })).toBeTruthy());
+    expect(box.disabled).toBe(true);
+
+    main.publish('settings', { ...DEFAULT_SETTINGS, highlights: { on: false, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' } });
     await waitFor(() => expect(box.disabled).toBe(false));
     fireEvent.click(box);
-    expect(calls(main, 'settings.setHighlights')).toEqual([{ on: true, model: 'anthropic/claude-haiku-5-5' }]);
+    expect(calls(main, 'settings.setHighlights')).toEqual([{ on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' }]);
+  });
+
+  it('picks the agent, then a model among that agent’s', async () => {
+    const main = new FakeMain({ projects: [project], environments: [bothReady], settings: { ...DEFAULT_SETTINGS } }, { 'projects.models': ({ agent }) => MODELS[agent ?? ''] ?? [] });
+    openSettings(main);
+    const agent = screen.getByRole('button', { name: 'Highlights agent' });
+    expect(agent.textContent).toBe('Pick an agent');
+    expect(screen.getByText('Pick the agent first.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Model' })).toBeNull();
+
+    fireEvent.click(agent);
+    expect(within(screen.getByRole('listbox', { name: 'Highlights agent' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Pick an agent', 'OpenCode', 'Claude Code']);
+    fireEvent.click(screen.getByRole('option', { name: 'Claude Code' }));
+    await waitFor(() => expect(calls(main, 'settings.setHighlights')).toEqual([{ on: false, agent: 'Claude Code' }]));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Model' }));
+    fireEvent.click(await screen.findByRole('option', { name: /Haiku/ }));
+    await waitFor(() => expect(calls(main, 'settings.setHighlights').at(-1)).toEqual({ on: false, agent: 'Claude Code', model: 'haiku' }));
+    expect(main.invoked.filter((i) => i.command === 'projects.models').map((i) => i.params)).toEqual([{ id: project.id, agent: 'Claude Code' }]);
+  });
+
+  it('turns off, its model cleared, when another agent is picked', async () => {
+    const main = new FakeMain(
+      { projects: [project], environments: [bothReady], settings: { ...DEFAULT_SETTINGS, highlights: { on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' } } },
+      { 'projects.models': ({ agent }) => MODELS[agent ?? ''] ?? [] },
+    );
+    openSettings(main);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Highlights agent' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Claude Code' }));
+
+    await waitFor(() => expect(calls(main, 'settings.setHighlights')).toEqual([{ on: false, agent: 'Claude Code' }]));
+    expect((screen.getByRole('checkbox', { name: 'Note highlights after each turn' }) as HTMLInputElement).checked).toBe(false);
   });
 });

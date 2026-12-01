@@ -385,4 +385,8 @@ export const migrations: Migration[] = [
       SELECT 'defaultAgent', ${JSON.stringify('OpenCode')}
       WHERE EXISTS (SELECT 1 FROM projects) OR EXISTS (SELECT 1 FROM settings)`.execute(db);
   },
+  async (db) => {
+    await sql`UPDATE settings SET value = json_set(value, '$.agent', ${'OpenCode'})
+      WHERE key = 'highlights' AND json_valid(value) AND json_type(value) = 'object' AND json_type(value, '$.agent') IS NULL`.execute(db);
+  },
 ];

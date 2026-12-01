@@ -50,7 +50,7 @@ export interface UsageSyncOptions {
    */
   loomFolder: (environmentId: string, directory: string) => boolean;
   /** What a Session's usage is filed under: undefined for one Loom no longer has. */
-  session: (id: number) => { projectId: number; projectName: string; modelName: (model: string) => string | undefined } | undefined;
+  session: (id: number) => { projectId: number; projectName: string; modelName: (agent: string, model: string) => string | undefined } | undefined;
   /** Usage was added to a Session's own. */
   onSessionUsage: (id: number, tokens: TokenCounts, cost: number) => void;
   onStatus: (status: UsageStatus) => void;
@@ -323,7 +323,7 @@ export class UsageSync {
     let tokens = NOTHING;
     let cost = 0;
     for (const entry of tally.values()) {
-      const turn = { sessionId: owner.sessionId!, projectId: session.projectId, projectName: session.projectName, model: entry.model, modelName: session.modelName(entry.model), endedAt: noonOf(entry.day), tokens: entry.tokens, cost: entry.cost };
+      const turn = { sessionId: owner.sessionId!, projectId: session.projectId, projectName: session.projectName, model: entry.model, modelName: session.modelName(agent, entry.model), endedAt: noonOf(entry.day), tokens: entry.tokens, cost: entry.cost };
       await recordTurn(trx, turn, owner.owner === 'highlights' ? 'highlight_usage' : 'usage_buckets');
       tokens = plus(tokens, entry.tokens);
       cost += entry.cost;

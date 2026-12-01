@@ -178,6 +178,7 @@ export class FakeMain implements LoomApi {
       // The runner's own regional format, as the renderer takes it before main says.
       'settings.systemLocale': ownLocale,
       'settings.setHighlights': (highlights) => {
+        if ((highlights.on || highlights.model) && !highlights.agent) throw new Error('Pick the agent that checks Sessions for highlights before its model.');
         if (highlights.on && !highlights.model) throw new Error('Pick the model that checks Sessions for highlights before turning it on.');
         const settings = { ...this.value('settings'), highlights };
         this.publish('settings', settings);
