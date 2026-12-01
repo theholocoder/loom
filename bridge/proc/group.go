@@ -1,6 +1,9 @@
 package proc
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 // DefaultGrace is how long a stopped Group has to exit on its own before it
 // is killed.
@@ -14,3 +17,5 @@ const waitDelay = time.Second
 func (g *Group) Pid() int {
 	return g.cmd.Process.Pid
 }
+
+var ErrUnsupported = errors.New("stopping a process tree is not supported here")

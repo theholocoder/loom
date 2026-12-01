@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 
@@ -53,7 +54,9 @@ func (s *server) stopListener(params stopListenerParams) (struct{}, *Error) {
 	if s.channels.pids()[params.Pid] {
 		return struct{}{}, &Error{Code: "refused", Message: fmt.Sprintf("process %d is one the bridge runs for Loom", params.Pid)}
 	}
-	if err := proc.StopTree(params.Pid, s.channels.grace); err != nil {
+	if err := proc.StopTree(params.Pid, s.channels.grace); errors.Is(err, proc.ErrUnsupported) {
+		return struct{}{}, &Error{Code: "unsupported", Message: err.Error()}
+	} else if err != nil {
 		return struct{}{}, &Error{Code: "exec_failed", Message: err.Error()}
 	}
 	return struct{}{}, nil
