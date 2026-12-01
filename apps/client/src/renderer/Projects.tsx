@@ -1,6 +1,6 @@
 import { ArchiveRestore, CircleCheckBig, CircleX, FolderGit2, FolderOpen, GitBranch, LoaderCircle, MessageSquarePlus, Palette, Search, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { FORGE_CLI, FORGE_NAMES, NEW_SESSIONS_AGENT, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession } from '../shared/api';
+import { FORGE_CLI, FORGE_NAMES, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession } from '../shared/api';
 import { distroOf, NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { isSlowCheckout } from '../shared/environment-paths';
 import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf } from '../shared/branches';
@@ -8,10 +8,12 @@ import { AVATAR_MAX, avatarError, avatarText, PROJECT_COLOR_NAMES, PROJECT_COLOR
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { unsavedWorkSummary } from './Archive';
+import { FIRST_READY, useAgentOptions } from './agents';
 import { useCheckoutModels } from './checkout';
 import { copyable } from './ContextMenu';
 import { effortsOf, ModelPickers } from './ModelPicker';
 import { ProjectAvatar, projectColor } from './ProjectAvatar';
+import { Select } from './Popover';
 import { filterProjects } from './ProjectPicker';
 import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
 import { SHORTCUTS } from './shortcuts';
@@ -397,7 +399,10 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
             save={(_, branch) => edit({ defaultBranch: defaultBranchOf(branch) || null }).then((p) => p.defaultBranch ?? '')}
           />
         </Setting>
-        <Setting title="Default model" description={`New Sessions in ${project.name} start on it, until another is picked.`}>
+        <Setting title="Default agent" description={`New Sessions in ${project.name} start on it, where it is ready, until another is picked.`}>
+          <DefaultAgentPicker project={project} edit={edit} />
+        </Setting>
+        <Setting title="Default model" description={`The model of its default agent new Sessions in ${project.name} start on, until another is picked.`}>
           <DefaultModelPicker project={project} edit={edit} />
         </Setting>
       </SettingsCard>
@@ -474,9 +479,29 @@ function ProjectColorPicker({ color, edit }: { color: ProjectColor; edit: EditPr
   );
 }
 
-/** The model new Sessions in the Project start on, saved as soon as it, or its Effort level, is picked. */
+function DefaultAgentPicker({ project, edit }: { project: Project; edit: EditProject }) {
+  const { save, saved, error } = useSaving();
+  const options = useAgentOptions(project.checkout.environmentId, project.defaultAgent);
+  return (
+    <>
+      <Select
+        label="Default agent"
+        value={project.defaultAgent ?? FIRST_READY}
+        options={options}
+        onChange={(defaultAgent) => void save(edit({ defaultAgent }))}
+      />
+      <SaveFeedback saved={saved} error={error} />
+    </>
+  );
+}
+
 function DefaultModelPicker({ project, edit }: { project: Project; edit: EditProject }) {
-  const models = useCheckoutModels(project.id);
+  if (project.defaultAgent === undefined) return <span className="muted">Pick the default agent first.</span>;
+  return <AgentDefaultModelPicker project={project} agent={project.defaultAgent} edit={edit} />;
+}
+
+function AgentDefaultModelPicker({ project, agent, edit }: { project: Project; agent: string; edit: EditProject }) {
+  const models = useCheckoutModels(project.id, agent);
   const { save, saved, error } = useSaving();
   const pick = project.defaultModel;
   const change = (defaultModel: ModelPick | null) => void save(edit({ defaultModel }));
@@ -484,7 +509,7 @@ function DefaultModelPicker({ project, edit }: { project: Project; edit: EditPro
     <>
       <div className="row project-model">
         <ModelPickers
-          agent={NEW_SESSIONS_AGENT}
+          agent={agent}
           models={models.listed}
           model={pick?.model}
           efforts={effortsOf(models.listed, pick?.model)}
@@ -497,7 +522,7 @@ function DefaultModelPicker({ project, edit }: { project: Project; edit: EditPro
       </div>
       {pick && (
         <button type="button" className="link project-model-reset" onClick={() => change(null)}>
-          Use {NEW_SESSIONS_AGENT}'s own
+          Use {agent}'s own
         </button>
       )}
       <SaveFeedback saved={saved} error={error} />

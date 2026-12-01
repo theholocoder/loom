@@ -1,6 +1,6 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, CircleCheckBig, CirclePause, FolderOpen, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageCircleQuestionMark, MessageSquareQuote, MessageSquareWarning, Navigation, OctagonX, Paperclip, Pause, Pencil, Play, RotateCw, SendHorizontal, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
-import { APPROVAL_MODES, mergeRequestRef, stopsBackgroundCommands, NEW_SESSIONS_AGENT, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, modelNameIn, type ModelChoice, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
+import { APPROVAL_MODES, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, modelNameIn, type ModelChoice, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
 import { goingOn } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, suggestBranch } from '../shared/branches';
 import { splitDetails, withDetails } from '../shared/errors';
@@ -119,10 +119,10 @@ function filesRef(choice: WorkingCopyChoice, { existing, base }: { existing?: Ex
   return {};
 }
 
-function agentAmong(ready: string[], picked: string | undefined): string {
+function agentAmong(ready: string[], picked: string | undefined, defaultAgent: string | undefined): string | undefined {
   if (picked !== undefined && ready.includes(picked)) return picked;
-  if (ready.length === 0 || ready.includes(NEW_SESSIONS_AGENT)) return NEW_SESSIONS_AGENT;
-  return ready[0]!;
+  if (defaultAgent !== undefined && (ready.length === 0 || ready.includes(defaultAgent))) return defaultAgent;
+  return ready[0];
 }
 
 export function NewSession({
@@ -168,13 +168,14 @@ export function NewSession({
   const environments = useTopic('environments');
   const readyAgents = (environments?.find((e) => e.id === chosen?.checkout.environmentId)?.agents ?? []).filter((a) => a.state === 'ready').map((a) => a.name);
   const [pickedAgent, setPickedAgent] = useState<string>();
-  const agent = agentAmong(readyAgents, pickedAgent);
-  const projectDefault = agent === NEW_SESSIONS_AGENT ? chosen?.defaultModel : undefined;
+  const agent = agentAmong(readyAgents, pickedAgent, chosen?.defaultAgent);
+  const agentName = agent ?? 'the agent';
+  const defaultPick = agent !== undefined && agent === chosen?.defaultAgent ? chosen.defaultModel : undefined;
   const models = useCheckoutModels(chosen?.id, agent);
   const [pickedModel, setModel] = useState<string>();
   const [pickedEffort, setEffort] = useState<string>();
-  const model = pickedModel ?? projectDefault?.model;
-  const defaultEffort = pickedModel === undefined ? projectDefault?.effort : undefined;
+  const model = pickedModel ?? defaultPick?.model;
+  const defaultEffort = pickedModel === undefined ? defaultPick?.effort : undefined;
   const effort = pickedEffort ?? defaultEffort;
   const efforts = effortsOf(models.listed, model);
   const { commands, refresh: refreshCommands } = useAgentCommands(chosen?.id, undefined, agent);
@@ -239,8 +240,8 @@ export function NewSession({
       </div>
       {chosen && (
         <Composer
-          agent={agent}
-          placeholder={needsWorktree ? 'Pick the worktree to work in first.' : `Tell ${agent} what to do…`}
+          agent={agentName}
+          placeholder={needsWorktree ? 'Pick the worktree to work in first.' : `Tell ${agentName} what to do…`}
           tips={!needsWorktree}
           focusRequest={focusRequest}
           onSend={start}
@@ -297,7 +298,7 @@ export function NewSession({
                   setFocusRequest((n) => n + 1);
                 }}
               />
-              {readyAgents.length > 1 && (
+              {readyAgents.length > 1 && agent !== undefined && (
                 <Select
                   variant="compact"
                   label="Agent"
@@ -312,7 +313,7 @@ export function NewSession({
                 />
               )}
               <ModelPickers
-                agent={agent}
+                agent={agentName}
                 models={models.listed}
                 model={model}
                 efforts={efforts}

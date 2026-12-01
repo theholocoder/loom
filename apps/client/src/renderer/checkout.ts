@@ -1,7 +1,6 @@
 // What an agent offers in a Project's checkout, as main lists it (asking the
 // agent once per checkout, and its commands and skills again on `/`): its
-// models, and its commands and skills. Without an agent named, the one new
-// Sessions start on.
+// models, and its commands and skills.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AgentCommand, ModelChoice, Session } from '../shared/api';
 import { useApi } from './api';
