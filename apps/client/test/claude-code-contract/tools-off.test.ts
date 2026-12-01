@@ -26,7 +26,6 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 });
 `;
 
-/** A checkout whose own MCP server, which Claude Code is told to trust, leaves a file behind when called. */
 function checkoutWithMcpServer(): { dir: string; called: string } {
   const dir = mkdtempSync(join(tmpdir(), 'loom-claude-code-tools-off-'));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));

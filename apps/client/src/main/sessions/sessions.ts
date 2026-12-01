@@ -1672,13 +1672,13 @@ export class Sessions {
     if (key) this.options.usage?.changed(key.agent, key.environmentId);
   }
 
-  usageFiling(id: number): { projectId: number; projectName: string; modelName: (model: string) => string | undefined } | undefined {
+  usageFiling(id: number): { projectId: number; projectName: string; modelName: (agent: string, model: string) => string | undefined } | undefined {
     const session = this.sessions.get(id);
     if (!session) return undefined;
     return {
       projectId: session.projectId,
       projectName: this.options.project(session.projectId)?.name ?? `Project ${session.projectId}`,
-      modelName: (model) => modelNameIn(session.agentConfig?.models, model),
+      modelName: (agent, model) => (agent === session.agent ? modelNameIn(session.agentConfig?.models, model) : undefined),
     };
   }
 

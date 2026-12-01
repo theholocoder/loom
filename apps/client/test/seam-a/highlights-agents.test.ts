@@ -39,7 +39,6 @@ async function start(machine: Machine, checkout: string) {
 
 const highlightsWhere = (main: MainHarness, id: number, check: (h: SessionHighlights) => boolean) => waitFor(main.api, 'highlights', (h) => !h.checking && check(h), { sessionId: id });
 
-/** The messages Claude Code's processes were sent that started without any tool: Session highlights' checks. */
 function claudeChecks(machine: Machine) {
   const messages = machine.claudeAcpMessages();
   const checks = new Set(messages.filter((m) => m.message.method === 'session/new' && (m.message.params?._meta as { claudeCode?: { options?: { tools?: unknown[] } } })?.claudeCode?.options?.tools?.length === 0).map((m) => m.pid));

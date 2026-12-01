@@ -66,7 +66,7 @@ export class Settings {
         sideBySide: typeof sideBySide === 'boolean' ? sideBySide : current.diffView.sideBySide,
       };
     }
-    // Kept only as it can be set: a model while on.
+    // Kept only as it can be set: an agent and its model while on.
     try {
       current.highlights = checkHighlights(stored.highlights as HighlightsSettings, options.agents);
     } catch {

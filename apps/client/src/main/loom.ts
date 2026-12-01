@@ -424,14 +424,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
         const environmentId = environmentIdOf(session.projectId);
         return environmentId !== undefined && usageSync.covers(agent, environmentId);
       },
-      register: async (session, agent, conversationId) => {
-        const environmentId = environmentIdOf(session.projectId);
-        if (environmentId !== undefined) await usageSync.registerHighlights(agent, environmentId, conversationId, session.id);
-      },
-      changed: (session, agent) => {
-        const environmentId = environmentIdOf(session.projectId);
-        if (environmentId !== undefined) void usageSync.sync(environmentId, agent);
-      },
+      register: (session, agent, conversationId) => usageSync.registerHighlights(agent, environmentIdOf(session.projectId)!, conversationId, session.id),
+      changed: (session, agent) => void usageSync.sync(environmentIdOf(session.projectId)!, agent),
     },
   });
   const highlighter = highlights;
