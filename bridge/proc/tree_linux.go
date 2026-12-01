@@ -5,9 +5,39 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 )
 
-func StatFields(pid int) []string {
+const clockTicksPerSecond = 100
+
+var bootTime = sync.OnceValue(func() int64 {
+	raw, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if seconds, ok := strings.CutPrefix(line, "btime "); ok {
+			boot, _ := strconv.ParseInt(strings.TrimSpace(seconds), 10, 64)
+			return boot
+		}
+	}
+	return 0
+})
+
+func StartedAt(pid int) int64 {
+	fields := statFields(pid)
+	boot := bootTime()
+	if boot == 0 || len(fields) < 20 {
+		return 0
+	}
+	ticks, err := strconv.ParseInt(fields[19], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return boot*1000 + ticks*1000/clockTicksPerSecond
+}
+
+func statFields(pid int) []string {
 	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
 	if err != nil {
 		return nil
@@ -21,7 +51,7 @@ func StatFields(pid int) []string {
 }
 
 func Parent(pid int) int {
-	fields := StatFields(pid)
+	fields := statFields(pid)
 	if len(fields) < 2 {
 		return 0
 	}
@@ -48,6 +78,6 @@ func parents() (map[int]int, error) {
 }
 
 func running(pid int) bool {
-	fields := StatFields(pid)
+	fields := statFields(pid)
 	return len(fields) > 0 && fields[0] != "Z" && fields[0] != "X"
 }

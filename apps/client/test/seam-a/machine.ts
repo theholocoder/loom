@@ -194,6 +194,7 @@ export interface DockerContainer {
   State: { Running: boolean; StartedAt: string };
   Mounts: Array<{ Type: string; Source: string; Destination: string }>;
   NetworkSettings: { Ports: Record<string, Array<{ HostIp: string; HostPort: string }> | null> };
+  GoneBeforeInspect?: boolean;
 }
 
 export class Machine {

@@ -105,6 +105,14 @@ describe("a Session's Servers", () => {
     expect(keys(await waitFor(main.api, 'servers', (list) => list.length > 0, { sessionId: worktreeSession }))).toEqual([`local:${devServer.pid}`]);
   });
 
+  it('keep the containers still there when one goes between listing and inspecting', async () => {
+    const machine = tempMachine();
+    const { main, worktree, worktreeSession } = await withSessions(machine);
+    machine.installDocker([{ ...container('aaa', 'app-job-1', { composeDir: worktree }), GoneBeforeInspect: true }, container('bbb', 'app-web-1', { composeDir: worktree })]);
+
+    expect(keys(await waitFor(main.api, 'servers', (list) => list.length > 0, { sessionId: worktreeSession }))).toEqual([`container:${'bbb'.padEnd(64, '0')}`]);
+  });
+
   it('leave containers out while Docker is missing or its daemon is down', async () => {
     const machine = tempMachine();
     const { main, worktree, worktreeSession } = await withSessions(machine);
@@ -158,8 +166,8 @@ describe("a Session's Servers", () => {
     const { main, checkout, worktree, worktreeSession, checkoutSession } = await withSessions(machine);
     machine.installDocker([container('aaa', 'app-web-1', { composeDir: worktree }), container('bbb', 'checkout-db', { composeDir: checkout })]);
 
-    expect(keys(await main.api.invoke('sessions.closingServers', { id: worktreeSession }))).toEqual([`container:${'aaa'.padEnd(64, '0')}`]);
-    expect(await main.api.invoke('sessions.closingServers', { id: checkoutSession })).toEqual([]);
+    expect(keys(await main.api.invoke('sessions.worktreeServers', { id: worktreeSession }))).toEqual([`container:${'aaa'.padEnd(64, '0')}`]);
+    expect(await main.api.invoke('sessions.worktreeServers', { id: checkoutSession })).toEqual([]);
   });
 
   it('are stopped with the Session archived, when asked', async () => {

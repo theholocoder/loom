@@ -100,7 +100,7 @@ describe('the Keybindings section of Settings', () => {
     press('e', {}, document.body);
     press('X', { ctrlKey: true, shiftKey: true }, document.body);
     await waitFor(() => expect(calls(main, 'sessions.archive')).toEqual([{ id: 1 }]));
-    expect(calls(main, 'sessions.closingServers')).toEqual([{ id: 1 }]);
+    expect(calls(main, 'sessions.worktreeServers')).toEqual([{ id: 1 }]);
   });
 
   it('says which action a shortcut was taken from, which is left with none', async () => {

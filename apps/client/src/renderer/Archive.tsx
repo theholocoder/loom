@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CloseSessionParams, RemovedProject, Server, Session, UnsavedWork } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
-import { closingServers } from './Servers';
+import { worktreeServers } from './Servers';
 import { useToast } from './Toast';
 
 export interface Archiver {
@@ -27,7 +27,7 @@ export function useArchive(): Archiver {
     if (archiving.current.has(session.id)) return;
     archiving.current.add(session.id);
     try {
-      const servers = await closingServers(api, session.id);
+      const servers = await worktreeServers(api, session.id);
       if (servers.length) return setHeld({ session, servers });
       const result = await api.invoke('sessions.archive', { id: session.id });
       if (!result.archived) return setHeld({ session, unsavedWork: result.unsavedWork });
@@ -56,7 +56,7 @@ export function useArchive(): Archiver {
       onClose={async (choice) => {
         const result = await api.invoke('sessions.archive', { id: held.session.id, ...choice });
         // More came meanwhile, to ask about again.
-        if (!result.archived) return setHeld({ ...held, unsavedWork: result.unsavedWork, servers: await closingServers(api, held.session.id) });
+        if (!result.archived) return setHeld({ ...held, unsavedWork: result.unsavedWork, servers: await worktreeServers(api, held.session.id) });
         setHeld(undefined);
         // Kept, the work comes back with Undo; discarded, it wouldn't.
         if (!choice.discard) archived(held.session);

@@ -263,7 +263,7 @@ export class FakeMain implements LoomApi {
       'sessions.delete': () => ({ deleted: true }),
       'sessions.unsavedWork': () => null,
       'sessions.stopServers': () => {},
-      'sessions.closingServers': () => [],
+      'sessions.worktreeServers': () => [],
       'sessions.requestMergeRequest': () => {},
       'sessions.linkMergeRequest': () => {},
       'sessions.mergeRequest': () => {

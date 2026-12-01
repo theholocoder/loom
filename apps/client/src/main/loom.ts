@@ -582,16 +582,16 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.steer': (params) => sessionService.steer(params),
     'sessions.setModel': (params) => sessionService.setModel(params),
     'sessions.archive': async (params) => {
-      if (params.stopServers) await servers.stopClosing(params.id);
+      if (params.stopServers) await servers.stopWorktreeServers(params.id);
       return sessionService.archive(params);
     },
     'sessions.unarchive': (params) => sessionService.unarchive(params),
     'sessions.delete': async (params) => {
-      if (params.stopServers) await servers.stopClosing(params.id);
+      if (params.stopServers) await servers.stopWorktreeServers(params.id);
       return sessionService.delete(params);
     },
     'sessions.stopServers': ({ id, keys }) => servers.stop(id, keys),
-    'sessions.closingServers': ({ id }) => servers.closing(id),
+    'sessions.worktreeServers': ({ id }) => servers.worktreeServers(id),
     'sessions.unsavedWork': (params) => sessionService.unsavedWork(params),
     'sessions.requestMergeRequest': (params) => sessionService.requestMergeRequest(params),
     'sessions.linkMergeRequest': (params) => sessionService.linkMergeRequest(params),

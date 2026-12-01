@@ -96,12 +96,12 @@ export class Servers {
     await this.stopIn(environmentId, chosen);
   }
 
-  closing(sessionId: number): Promise<Server[]> {
+  worktreeServers(sessionId: number): Promise<Server[]> {
     return this.options.worktreeGoesOnClose(sessionId) ? this.list(sessionId) : Promise.resolve([]);
   }
 
-  async stopClosing(sessionId: number): Promise<void> {
-    const servers = await this.closing(sessionId);
+  async stopWorktreeServers(sessionId: number): Promise<void> {
+    const servers = await this.worktreeServers(sessionId);
     const { environmentId } = this.placeOf(sessionId);
     if (servers.length && environmentId !== undefined) await this.stopIn(environmentId, servers);
   }
@@ -238,7 +238,7 @@ async function dockerContainers(call: BridgeCall): Promise<FoundContainer[]> {
     const ids = ps.exitCode === 0 ? ps.stdout.split('\n').map((id) => id.trim()).filter(Boolean) : [];
     if (!ids.length) return [];
     const inspect = await exec(call, 'docker', ['inspect', ...ids], DOCKER_TIMEOUT_MS);
-    if (inspect.exitCode !== 0) return [];
+    if (!inspect.stdout.trimStart().startsWith('[')) return [];
     return (JSON.parse(inspect.stdout) as DockerInspect[]).filter((c) => c.State?.Running !== false).map(foundContainer);
   } catch {
     return [];

@@ -69,27 +69,7 @@ export function ServersGroup({ session, servers, onError }: { session: Session; 
           </dd>
         </div>
         {servers.map((server) => (
-          <div className="fact server" key={server.key}>
-            <ServerKind server={server} />
-            <dd>
-              <span className="value">
-                <span className="tech server-name" title={lookOf(server).detail}>
-                  {server.name}
-                </span>
-                {server.ports.map((port) => (
-                  <button key={port} type="button" className="port tech" title={`Open localhost:${port}`} onClick={() => openPort(port)}>
-                    :{port}
-                  </button>
-                ))}
-                <span className="muted">{serverFacts(server, now)}</span>
-              </span>
-              <span className="fact-actions">
-                <button className="icon-btn sm" type="button" title={`Stop ${server.name}`} aria-label={`Stop ${server.name}`} disabled={stopping.has(server.key)} onClick={() => stop([server.key])}>
-                  <CircleStop />
-                </button>
-              </span>
-            </dd>
-          </div>
+          <ServerRow key={server.key} server={server} now={now} stopping={stopping.has(server.key)} onStop={() => stop([server.key])} onOpenPort={openPort} />
         ))}
       </dl>
     </section>
@@ -104,21 +84,37 @@ function lookOf(server: Server) {
     : { label: 'Local server', Icon: ServerIcon, what: `pid ${server.pid}`, detail: server.command };
 }
 
-function ServerKind({ server }: { server: Server }) {
-  const { label, Icon } = lookOf(server);
+function ServerRow({ server, now, stopping, onStop, onOpenPort }: { server: Server; now: number; stopping: boolean; onStop: () => void; onOpenPort: (port: number) => void }) {
+  const { label, Icon, what, detail } = lookOf(server);
+  const facts = server.startedAt === undefined ? what : `${what} · up ${formatDuration(Math.max(0, now - server.startedAt))}`;
   return (
-    <dt className="server-kind">
-      <Icon className="sm" />
-      {label}
-    </dt>
+    <div className="fact server">
+      <dt className="server-kind">
+        <Icon className="sm" />
+        {label}
+      </dt>
+      <dd>
+        <span className="value">
+          <span className="tech server-name" title={detail}>
+            {server.name}
+          </span>
+          {server.ports.map((port) => (
+            <button key={port} type="button" className="port tech" title={`Open localhost:${port}`} onClick={() => onOpenPort(port)}>
+              :{port}
+            </button>
+          ))}
+          <span className="muted">{facts}</span>
+        </span>
+        <span className="fact-actions">
+          <button className="icon-btn sm" type="button" title={`Stop ${server.name}`} aria-label={`Stop ${server.name}`} disabled={stopping} onClick={onStop}>
+            <CircleStop />
+          </button>
+        </span>
+      </dd>
+    </div>
   );
 }
 
-function serverFacts(server: Server, now: number): string {
-  const { what } = lookOf(server);
-  return server.startedAt === undefined ? what : `${what} · up ${formatDuration(Math.max(0, now - server.startedAt))}`;
-}
-
-export function closingServers(api: LoomApi, id: number): Promise<Server[]> {
-  return api.invoke('sessions.closingServers', { id }).catch(() => []);
+export function worktreeServers(api: LoomApi, id: number): Promise<Server[]> {
+  return api.invoke('sessions.worktreeServers', { id }).catch(() => []);
 }

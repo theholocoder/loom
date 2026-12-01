@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Server, Session, UnsavedWork } from '../shared/api';
 import { useApi } from './api';
 import { CloseSessionDialog } from './Archive';
-import { closingServers } from './Servers';
+import { worktreeServers } from './Servers';
 
 export interface Deleter {
   /** Opens the dialog asking whether to delete the Session. */
@@ -32,7 +32,7 @@ export function useDelete(): Deleter {
       .then((work) => {
         if (current && work) setAsked((was) => (was?.session.id === session.id ? { ...was, unsavedWork: was.unsavedWork ?? work } : was));
       });
-    serversAsked.current = closingServers(api, session.id).then((servers) => {
+    serversAsked.current = worktreeServers(api, session.id).then((servers) => {
       if (current && servers.length) setAsked((was) => (was?.session.id === session.id ? { ...was, servers } : was));
       return servers;
     });
@@ -53,11 +53,12 @@ export function useDelete(): Deleter {
       unsavedWork={asked.unsavedWork}
       servers={asked.servers}
       onClose={async (choice) => {
-        const servers = await serversAsked.current;
-        if (servers?.length && !asked.servers?.length) return;
+        const found = await serversAsked.current;
+        serversAsked.current = undefined;
+        if (found?.length && !asked.servers?.length) return;
         const result = await api.invoke('sessions.delete', { id: asked.session.id, ...choice });
         if (result.deleted) close();
-        else setAsked({ ...asked, unsavedWork: result.unsavedWork, servers: await closingServers(api, asked.session.id) });
+        else setAsked({ ...asked, unsavedWork: result.unsavedWork, servers: await worktreeServers(api, asked.session.id) });
       }}
       onCancel={close}
     />

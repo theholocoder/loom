@@ -10,8 +10,6 @@ import (
 	"github.com/theholocoder/loom/bridge/proc"
 )
 
-const clockTicksPerSecond = 100
-
 const tcpListenState = "0A"
 
 func listening() ([]listener, *Error) {
@@ -36,7 +34,6 @@ func listening() ([]listener, *Error) {
 			held[pid] = sockets
 		}
 	}
-	boot := bootTime()
 	var found []listener
 	for pid, sockets := range held {
 		if ancestorHoldsAny(pid, sockets, held) {
@@ -46,7 +43,7 @@ func listening() ([]listener, *Error) {
 		if err != nil {
 			continue
 		}
-		found = append(found, listener{Pid: pid, Ports: portsOf(sockets, ports), Cwd: cwd, Command: commandLine(pid), StartedAt: startedAt(pid, boot)})
+		found = append(found, listener{Pid: pid, Ports: portsOf(sockets, ports), Cwd: cwd, Command: commandLine(pid), StartedAt: proc.StartedAt(pid)})
 	}
 	return found, nil
 }
@@ -123,30 +120,4 @@ func commandLine(pid int) string {
 		return ""
 	}
 	return strings.TrimSpace(strings.ReplaceAll(string(raw), "\x00", " "))
-}
-
-func bootTime() int64 {
-	raw, err := os.ReadFile("/proc/stat")
-	if err != nil {
-		return 0
-	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if seconds, ok := strings.CutPrefix(line, "btime "); ok {
-			boot, _ := strconv.ParseInt(strings.TrimSpace(seconds), 10, 64)
-			return boot
-		}
-	}
-	return 0
-}
-
-func startedAt(pid int, boot int64) int64 {
-	fields := proc.StatFields(pid)
-	if boot == 0 || len(fields) < 20 {
-		return 0
-	}
-	ticks, err := strconv.ParseInt(fields[19], 10, 64)
-	if err != nil {
-		return 0
-	}
-	return boot*1000 + ticks*1000/clockTicksPerSecond
 }
