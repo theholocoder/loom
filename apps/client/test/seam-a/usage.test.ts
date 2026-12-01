@@ -722,7 +722,7 @@ describe("usage from OpenCode's own records", () => {
       [{ chunks: ['{"add":[{"kind":"risk","text":"Watch the cache."}],"resolve":[]}'], tokens: { inputTokens: 300, outputTokens: 50 } }],
     );
     const { main, project } = await startNow(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, model: 'anthropic/claude-haiku-5-5' });
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'highlights', (h) => !h.checking && h.highlights.length === 1, { sessionId: id });
 

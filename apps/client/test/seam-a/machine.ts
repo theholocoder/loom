@@ -34,6 +34,7 @@ export interface ClaudeScript {
     turns?: AcpTurn[];
     resumedTurns?: AcpTurn[];
     steers?: Array<Pick<AcpTurn, 'chunks' | 'error'> & { holdAnswer?: string; holdReply?: string }>;
+    highlightTurns?: AcpTurn[];
     refuse?: boolean;
     holdConfig?: string;
   };

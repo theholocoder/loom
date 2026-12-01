@@ -52,15 +52,15 @@ export interface HighlightsOptions {
   /** The Session's Highlights, counted; undefined while its Panel means nothing. */
   onCounts: (id: number, counts: HighlightCounts | undefined) => void;
   /**
-   * Usage read from the agent's own records (ADR 0012): once they `cover` a
-   * Session's Environment, a check's conversation is filed as Session
-   * highlights' before it runs, and Loom is told once it has, rather than
-   * counting what the check reports.
+   * Usage read from the check agent's own records (ADR 0012): once they
+   * `cover` the Session's Environment, a check's conversation is filed as
+   * Session highlights' before it runs, and Loom is told once it has, rather
+   * than counting what the check reports.
    */
   usage?: {
-    covers(session: Session): boolean;
-    register(session: Session, conversationId: string): Promise<void>;
-    changed(session: Session): void;
+    covers(session: Session, agent: string): boolean;
+    register(session: Session, agent: string, conversationId: string): Promise<void>;
+    changed(session: Session, agent: string): void;
   };
 }
 
@@ -282,8 +282,9 @@ export class Highlights {
     const turns = turnsOf(items, after);
     if (!turns.length) return;
     const open = state.highlights.filter((h) => !h.resolved);
-    const { model, effort } = this.options.settings();
-    const reply = await this.ask(session, checkPrompt(open, turns), { model, effort });
+    const { agent, model, effort } = this.options.settings();
+    if (!agent) throw new Error('Pick the agent that checks Sessions for highlights.');
+    const reply = await this.ask(session, agent, checkPrompt(open, turns), { model, effort });
     let answer;
     try {
       answer = readAnswer(reply, { open: new Set(open.map((h) => h.id)), turns: turns.map((t) => t.itemId) });
@@ -325,14 +326,14 @@ export class Highlights {
   }
 
   /**
-   * Asks the model `prompt` in a new conversation of its own in the
-   * Session's Environment, every tool refused, and resolves with its answer.
+   * Asks `agentName`'s model `prompt` in a new conversation of its own in
+   * the Session's Environment, every tool refused, and resolves with its answer.
    * What it uses is recorded as Session highlights' usage, however the check ends.
    */
-  private async ask(session: Session, prompt: string, pick: { model?: string; effort?: string }): Promise<string> {
+  private async ask(session: Session, agentName: string, prompt: string, pick: { model?: string; effort?: string }): Promise<string> {
     const environment = this.options.environment(session);
     if (!environment) throw new Error(`Loom has no Environment for Session ${session.id}.`);
-    const { adapter } = this.options.agents.get(session.agent);
+    const { adapter } = this.options.agents.get(agentName);
     await environment.ready();
     let reply = '';
     let settle: (outcome: { error?: string }) => void = () => {};
@@ -374,10 +375,10 @@ export class Highlights {
     await environment.request('files.write', WRITE_TIMEOUT_MS, { path: `${folder}/README.md`, data: Buffer.from(readme, 'utf8').toString('base64') });
     // `toolsOff` stands in for any approval policy; the adapter still takes one.
     agent = await adapter.open({ environment, workingCopy: folder, tempDir, approvals: DEFAULT_APPROVALS, toolsOff: true, onEvent });
-    const usage = this.options.usage?.covers(session) ? this.options.usage : undefined;
+    const usage = this.options.usage?.covers(session, agentName) ? this.options.usage : undefined;
     let timer: TimerHandle | undefined;
     try {
-      await usage?.register(session, agent.id);
+      await usage?.register(session, agentName, agent.id);
       await agent.configure(pick);
       timer = this.options.clock.setTimeout(() => {
         agent!.cancel();
@@ -390,19 +391,18 @@ export class Highlights {
     } finally {
       if (timer !== undefined) this.options.clock.clearTimeout(timer);
       await agent.close().catch(() => {});
-      if (usage) usage.changed(session);
-      else if (tokens || cost > 0) await this.recordUsage(session, pick.model ?? 'default', tokens, cost);
+      if (usage) usage.changed(session, agentName);
+      else if (tokens || cost > 0) await this.recordUsage(session, agentName, pick.model ?? 'default', tokens, cost);
     }
   }
 
-  private async recordUsage(session: Session, model: string, tokens: TokenCounts | undefined, cost: number): Promise<void> {
+  private async recordUsage(session: Session, agent: string, model: string, tokens: TokenCounts | undefined, cost: number): Promise<void> {
     const turn = {
       sessionId: session.id,
       projectId: session.projectId,
       projectName: this.options.projectName(session.projectId),
       model,
-      // The check's agent offers what the Session's does.
-      modelName: modelNameIn(session.agentConfig?.models, model),
+      modelName: session.agent === agent ? modelNameIn(session.agentConfig?.models, model) : undefined,
       endedAt: this.options.clock.now(),
       tokens: tokens ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 },
       cost,

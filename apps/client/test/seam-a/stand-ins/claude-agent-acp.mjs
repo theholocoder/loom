@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -55,7 +55,16 @@ async function play(chunks, current) {
   }
 }
 
+let checking = false;
+let checkTurn;
 const turns = () => (resumed && script.resumedTurns) || script.turns || [];
+
+function nextHighlightTurn() {
+  const counter = `${scriptPath}.highlights`;
+  const played = existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0;
+  writeFileSync(counter, String(played + 1));
+  return script.highlightTurns?.[played] ?? { chunks: ['{"add":[],"resolve":[]}'] };
+}
 
 const MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions'];
 
@@ -101,6 +110,7 @@ function start(params) {
   bypassAllowed = options.allowDangerouslySkipPermissions !== false;
   rules = { allow: [...(user.allow ?? []), ...(loom.allow ?? [])], ask: [...(user.ask ?? []), ...(loom.ask ?? [])] };
   directories = [params.cwd, ...(params.additionalDirectories ?? [])];
+  checking = Array.isArray(options.tools) && options.tools.length === 0;
   const wanted = user.defaultMode ?? 'default';
   mode = wanted === 'bypassPermissions' && !bypassAllowed ? 'default' : wanted;
 }
@@ -219,7 +229,7 @@ lines.on('line', async (line) => {
       running.stop();
     }
   } else if (method === 'session/prompt') {
-    const turn = turns()[prompts++] ?? { chunks: [] };
+    const turn = checking ? (checkTurn ??= nextHighlightTurn()) : (turns()[prompts++] ?? { chunks: [] });
     const current = { cancelled: false };
     current.stopped = new Promise((resolve) => (current.stop = resolve));
     running = current;
