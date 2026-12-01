@@ -380,10 +380,7 @@ export const migrations: Migration[] = [
   },
   async (db) => {
     await db.schema.alterTable('projects').addColumn('default_agent', 'text').execute();
-    await sql`UPDATE projects SET default_agent = ${'OpenCode'}`.execute(db);
-    await sql`INSERT OR IGNORE INTO settings (key, value)
-      SELECT 'defaultAgent', ${JSON.stringify('OpenCode')}
-      WHERE EXISTS (SELECT 1 FROM projects) OR EXISTS (SELECT 1 FROM settings)`.execute(db);
+    await sql`UPDATE projects SET default_model = NULL, default_effort = NULL`.execute(db);
     await sql`UPDATE settings SET value = json_set(value, '$.agent', ${'OpenCode'})
       WHERE key = 'highlights' AND json_valid(value) AND json_type(value) = 'object' AND json_type(value, '$.agent') IS NULL`.execute(db);
     for (const table of ['usage_buckets', 'highlight_usage', 'usage_baseline', 'outside_usage']) {

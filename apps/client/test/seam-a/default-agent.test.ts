@@ -133,34 +133,27 @@ describe('the default agent of new Projects, in Settings', () => {
 });
 
 describe('an install from before agents could be picked', () => {
-  it('keeps its Projects on OpenCode with their default model, and new Projects on OpenCode, with another agent ready first', async () => {
+  it('leaves its Projects and Settings without a default agent, until the first agent found ready and the first Session pick one', async () => {
     const machine = withClaudeCodeOnly();
     const userDataDir = tempDir('loom-default-agent-');
     await (await openDatabase(userDataDir, { migrations: migrations.slice(0, DEFAULT_AGENT_MIGRATION - 1) })).destroy();
     const db = new Database(join(userDataDir, 'loom.db'));
     db.prepare("insert into projects (id, name, color, branch_prefix, default_model, default_effort, created_at) values (1, 'billing-api', 'blue', 'loom', 'anthropic/claude-haiku-5-5', 'high', 0)").run();
     db.prepare("insert into checkouts (project_id, environment_id, path) values (1, 'native', ?)").run(machine.gitRepo('billing-api'));
-    db.close();
-
-    const main = await startMain({ machine, userDataDir });
-    await waitFor(main.api, 'environments', ready('Claude Code'));
-
-    expect((await main.api.invoke('projects.list'))[0]).toMatchObject({ defaultAgent: 'OpenCode', defaultModel: { model: 'anthropic/claude-haiku-5-5', effort: 'high' } });
-    expect((await settingsOf(main)).defaultAgent).toBe('OpenCode');
-  });
-
-  it('with settings but no Project, keeps new Projects on OpenCode', async () => {
-    const machine = withClaudeCodeOnly();
-    const userDataDir = tempDir('loom-default-agent-');
-    await (await openDatabase(userDataDir, { migrations: migrations.slice(0, DEFAULT_AGENT_MIGRATION - 1) })).destroy();
-    const db = new Database(join(userDataDir, 'loom.db'));
     db.prepare("insert into settings (key, value) values ('stuckAfterMinutes', '5')").run();
     db.close();
 
     const main = await startMain({ machine, userDataDir });
-    await waitFor(main.api, 'environments', ready('Claude Code'));
+    const [project] = await main.api.invoke('projects.list');
+    expect(project!.defaultAgent).toBeUndefined();
+    expect(project!.defaultModel).toBeUndefined();
 
-    expect((await settingsOf(main)).defaultAgent).toBe('OpenCode');
+    await waitFor(main.api, 'environments', ready('Claude Code'));
+    await waitFor(main.api, 'settings', (s) => s.defaultAgent === 'Claude Code');
+    const created = await main.api.invoke('sessions.create', { projectId: project!.id, workingCopy: 'checkout', prompt: 'Hi' });
+
+    expect(created.agent).toBe('Claude Code');
+    await waitFor(main.api, 'projects', (list) => list[0]?.defaultAgent === 'Claude Code');
   });
 });
 
