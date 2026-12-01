@@ -128,7 +128,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
 
   const mix: TokenCounts = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 };
   let reportedCost = 0;
-  let unpricedTokens = 0;
+  let unknownCostTokens = 0;
   const perDay = new Map(dayList.map((day) => [day, { day, tokens: 0, byPlace: {} as Record<string, number> }]));
   const perPlace = new Map<string, number>();
   /** Each Project's name, as of the latest day its usage was recorded. */
@@ -144,7 +144,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
     mix.cacheRead += b.cache_read_tokens;
     mix.cacheWrite += b.cache_write_tokens;
     mix.reasoning += b.reasoning_tokens;
-    if (b.cost === null) unpricedTokens += tokens;
+    if (b.cost === null) unknownCostTokens += tokens;
     else reportedCost += b.cost;
     const day = perDay.get(b.day)!;
     day.tokens += tokens;
@@ -243,7 +243,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
     perDay: [...perDay.values()],
     tokens: totalTokens(mix),
     reportedCost,
-    unpricedTokens,
+    unknownCostTokens,
     sessionsStarted: started.length,
     outsideConversationsStarted: Number(outsideStarted.count),
     mergeRequestsMerged: sessions.filter((s) => s.merge_request_state === 'merged' && s.archived_at !== null && s.archived_at >= since && s.archived_at <= now).length,
@@ -319,10 +319,9 @@ function byTokens<K extends string | number>(map: Map<K, number>): Array<{ key: 
 }
 
 /**
- * Token counts per model, the same model under several agents' ids
- * (OpenCode's `anthropic/claude-x`, Claude Code's `claude-x` or its dated
- * `claude-x-20261101`) together, most
- * first: each with its ids, the most used first.
+ * Token counts per model, most first, the same model under several agents'
+ * ids together (OpenCode's `anthropic/claude-x`, Claude Code's `claude-x`
+ * or its dated `claude-x-20261101`): each with its ids, the most used first.
  */
 function sameModels(perModel: Map<string, number>): Array<{ models: string[]; tokens: number }> {
   const groups = new Map<string, { models: string[]; tokens: number }>();

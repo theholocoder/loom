@@ -57,7 +57,7 @@ describe.skipIf(!enabled)("real Claude Code: its transcripts' usage", () => {
     for (const step of steps) {
       expect(step.id).toMatch(/^msg_/);
       expect(step.model).toMatch(/^claude-/);
-      expect(step.cost).toBeUndefined();
+      expect(step.cost).toBeNull();
     }
     expect(steps.at(-1)!.endsRun).toBe(true);
     expect(reported).toHaveLength(1);

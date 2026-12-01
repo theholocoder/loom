@@ -100,7 +100,7 @@ describe('the dashboard', () => {
   });
 
   it('shows a cost no agent reported as unknown, not $0, and what is reported beside it', async () => {
-    let counted = { reportedCost: 0, unpricedTokens: 1_200_000 };
+    let counted = { reportedCost: 0, unknownCostTokens: 1_200_000 };
     const main = new FakeMain({ projects: [project], sessions: [session] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), ...counted }) });
     const view = openDashboard(main);
 
@@ -109,7 +109,7 @@ describe('the dashboard', () => {
     expect(tile(view, 'Reported cost').textContent).not.toContain('$0.00');
     expect(tile(view, 'Reported cost').textContent).toContain('1.2M tokens of unknown cost');
 
-    counted = { reportedCost: 3.4, unpricedTokens: 300_000 };
+    counted = { reportedCost: 3.4, unknownCostTokens: 300_000 };
     act(() => main.publish('usage', { counting: false, revision: 2 }));
     await waitFor(() => expect(tile(view, 'Reported cost').textContent).toContain('$3.40 + unknown'));
   });

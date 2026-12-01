@@ -528,7 +528,7 @@ function tallyOf(steps: Array<Pick<UsageStep, 'at' | 'model' | 'tokens' | 'cost'
     const model = step.model ?? 'default';
     const key = `${day}\0${model}`;
     const entry = tally.get(key) ?? { day, model, tokens: NOTHING, cost: 0 };
-    tally.set(key, { ...entry, tokens: plus(entry.tokens, step.tokens), cost: plusCost(entry.cost, step.cost ?? null) });
+    tally.set(key, { ...entry, tokens: plus(entry.tokens, step.tokens), cost: plusCost(entry.cost, step.cost) });
   }
   for (const [key, entry] of tally) if (totalTokens(entry.tokens) === 0 && !entry.cost) tally.delete(key);
   return tally;

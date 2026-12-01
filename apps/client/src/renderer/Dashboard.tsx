@@ -101,8 +101,8 @@ function Content({
         <Tile
           icon={Receipt}
           label="Reported cost"
-          value={formatCost(data.reportedCost, data.unpricedTokens > 0)}
-          detail={['As agents report it. Subscription and local models report $0.', data.unpricedTokens > 0 && `${formatTokens(data.unpricedTokens)} tokens of unknown cost, as their agent reports none.`].filter(Boolean).join(' ')}
+          value={formatCost(data.reportedCost, data.unknownCostTokens > 0)}
+          detail={['As agents report it. Subscription and local models report $0.', data.unknownCostTokens > 0 && `${formatTokens(data.unknownCostTokens)} tokens of unknown cost, as their agent reports none.`].filter(Boolean).join(' ')}
         />
         <Tile
           icon={MessagesSquare}

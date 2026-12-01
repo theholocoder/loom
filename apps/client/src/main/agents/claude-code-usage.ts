@@ -1,7 +1,8 @@
 // Claude Code's own record of its conversations' usage, Loom's and the user's
 // own alike (ADR 0012): its JSONL transcripts in the Environment, Subagents'
 // included, which the bridge reads and pages (`claude.conversations`,
-// `claude.steps`) as they outgrow what `exec` passes on. They carry no cost.
+// `claude.steps`) as they outgrow what `exec` passes on. They carry no cost:
+// a step's is unknown.
 import type { TokenCounts } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import type { AgentConversation, AgentUsageSource, UsageStep } from './adapter';
@@ -29,7 +30,7 @@ export const claudeCodeUsage: AgentUsageSource = {
 
   async steps(call: BridgeCall, id: string, since?: number): Promise<UsageStep[]> {
     const found: UsageStep[] = [];
-    await pages<StepsPage>(call, 'claude.steps', { id, ...(since === undefined ? {} : { since }) }, (page) => found.push(...page.steps));
+    await pages<StepsPage>(call, 'claude.steps', { id, ...(since === undefined ? {} : { since }) }, (page) => found.push(...page.steps.map((step) => ({ ...step, cost: null }))));
     return found;
   },
 };

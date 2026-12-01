@@ -72,7 +72,7 @@ describe.skipIf(windows)("usage from Claude Code's transcripts", () => {
     expect(dashboard.tokens).toBe(3660 + 550 + 330);
     expect(dashboard.mix).toEqual({ input: 810, output: 280, reasoning: 50, cacheRead: 3000, cacheWrite: 400 });
     expect(dashboard.reportedCost).toBe(0);
-    expect(dashboard.unpricedTokens).toBe(4540);
+    expect(dashboard.unknownCostTokens).toBe(4540);
     expect(dashboard.perModel).toEqual([
       { model: 'claude-sonnet-5-5', tokens: 3990 },
       { model: 'claude-haiku-5-5', tokens: 550 },
@@ -98,7 +98,7 @@ describe.skipIf(windows)("usage from Claude Code's transcripts", () => {
     const quarter = await settled(main, 90);
 
     expect(week.tokens).toBe(3300 + 44 + 77);
-    expect(week.unpricedTokens).toBe(3421);
+    expect(week.unknownCostTokens).toBe(3421);
     expect(week.perPlace).toEqual([
       { key: `project:${project.id}`, projectId: project.id, label: 'billing-api', color: project.color, tokens: 3344 },
       { key: 'folder:native:' + machine.home, label: 'home', folder: machine.home, color: expect.any(String) as string, tokens: 77 },
@@ -156,7 +156,7 @@ describe.skipIf(windows)('the same model through both agents', () => {
     const dashboard = await settled(main);
 
     expect(dashboard.perModel).toMatchObject([{ model: 'anthropic/claude-sonnet-5-5', tokens: 1485 }]);
-    expect(dashboard.unpricedTokens).toBe(385);
+    expect(dashboard.unknownCostTokens).toBe(385);
   });
 });
 
@@ -179,6 +179,6 @@ describe('usage kept from before cost could be unknown', () => {
 
     expect(dashboard.tokens).toBe(1100 + 55 + 330);
     expect(dashboard.reportedCost).toBeCloseTo(0.3);
-    expect(dashboard.unpricedTokens).toBe(330);
+    expect(dashboard.unknownCostTokens).toBe(330);
   });
 });

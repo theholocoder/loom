@@ -196,7 +196,7 @@ export class Sessions {
           'session_id',
           eb.fn.sum<number>(eb(eb(eb(eb('input_tokens', '+', eb.ref('output_tokens')), '+', eb.ref('cache_read_tokens')), '+', eb.ref('cache_write_tokens')), '+', eb.ref('reasoning_tokens'))).as('tokens'),
           eb.fn.sum<number>('cost').as('cost'),
-          eb.fn.max<number>(eb('cost', 'is', null)).as('unpriced'),
+          eb.fn.max<number>(eb('cost', 'is', null)).as('costUnknown'),
         ])
         .groupBy('session_id')
         .execute(),
@@ -209,7 +209,7 @@ export class Sessions {
     ]);
     const usage = new Map<number, SessionUsage>();
     const usageFor = (id: number) => usage.get(id) ?? usage.set(id, { ...NO_USAGE }).get(id)!;
-    for (const b of buckets) Object.assign(usageFor(b.session_id), { tokens: Number(b.tokens), reportedCost: Number(b.cost), ...(Number(b.unpriced) ? { costUnknown: true } : {}) });
+    for (const b of buckets) Object.assign(usageFor(b.session_id), { tokens: Number(b.tokens), reportedCost: Number(b.cost), ...(Number(b.costUnknown) ? { costUnknown: true } : {}) });
     for (const r of runs) usageFor(r.session_id).workingMs = Number(r.ms);
     for (const [id, session] of this.sessions) this.sessions.set(id, { ...session, usage: usage.get(id) ?? { ...NO_USAGE } });
   }

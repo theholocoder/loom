@@ -319,3 +319,26 @@ func TestClaudeStepsHoldBackAMessageClaudeCodeIsStillWriting(t *testing.T) {
 		t.Fatalf("claude.steps = %v, want only msg_done, which a line follows", got)
 	}
 }
+
+func TestClaudeStepsTakeOnlyMessagesAsALineAfterAStepOrItsStart(t *testing.T) {
+	p, projects := claudeBridge(t)
+	at := time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)
+	cwd := "/home/dev/loom"
+	queued := func(when time.Time) []transcriptLine {
+		return one(transcriptLine{"type": "queue-operation", "operation": "enqueue", "sessionId": "s1", "timestamp": when.UTC().Format(time.RFC3339Nano)})
+	}
+	writeTranscript(t, filepath.Join(projects, "-home-dev-loom", "s1.jsonl"), at,
+		one(userLine("s1", cwd, at)),
+		queued(at.Add(500*time.Millisecond)),
+		assistantLines("s1", cwd, "msg_done", "claude-sonnet-5-5", "end_turn", at.Add(time.Second), usageOf(1, 1, 0, 0, 0), "text"),
+		one(userLine("s1", cwd, at.Add(2*time.Second))),
+		assistantLines("s1", cwd, "msg_writing", "claude-sonnet-5-5", "", at.Add(3*time.Second), usageOf(5, 1, 0, 0, 0), "thinking"),
+		queued(at.Add(4*time.Second)),
+	)
+
+	got, _ := steps(t, p, 1, map[string]any{"id": "s1"})
+
+	if len(got) != 1 || got[0]["id"] != "msg_done" || got[0]["startedAt"] != millis(at) {
+		t.Fatalf("claude.steps = %v, want only msg_done, started at the prompt", got)
+	}
+}

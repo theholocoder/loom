@@ -324,9 +324,9 @@ const syntheticModel = "<synthetic>"
 // claudeSteps lists a conversation's steps from since on, in the order it
 // took them, a page at a time. Claude Code writes a line per content block,
 // each with the message's usage: a step is one message, by its id, at the
-// time of its first line, started when the line before it (the prompt, a
-// tool's result) was written. It ends its run unless it stopped to use tools.
-// One Claude Code may still be writing (no stop reason, and no line after it)
+// time of its first line, started when the message before it (the prompt, a
+// tool's result) was written: lines that are no message are passed over. It ends its run unless it stopped to use tools.
+// One Claude Code may still be writing (no stop reason, and no message after it)
 // is left for the next reading, so it is counted once, whole.
 func claudeSteps(env shellenv.Env, home string, params claudeStepsParams) (*claudeStepsResult, *Error) {
 	if params.ID == "" || strings.ContainsAny(params.ID, `/\*?[`) || params.ID == "." || params.ID == ".." {
@@ -351,6 +351,9 @@ func claudeSteps(env shellenv.Env, home string, params claudeStepsParams) (*clau
 			return true
 		}
 		at, timed := millisOf(line.Timestamp)
+		if line.Type != "user" && line.Type != "assistant" {
+			return true
+		}
 		m := line.Message
 		isStep := line.Type == "assistant" && m != nil && m.ID != "" && m.Usage != nil && m.Model != syntheticModel && timed
 		if latest >= 0 && (!isStep || read[latest].ID != m.ID) {

@@ -853,7 +853,7 @@ export interface UsageDashboard {
   /** What the agents reported their usage cost, in USD. */
   reportedCost: number;
   /** The tokens whose cost no agent reported (Claude Code's): not in reportedCost. */
-  unpricedTokens: number;
+  unknownCostTokens: number;
   sessionsStarted: number;
   outsideConversationsStarted: number;
   mergeRequestsMerged: number;
