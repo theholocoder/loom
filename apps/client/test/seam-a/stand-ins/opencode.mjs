@@ -113,7 +113,19 @@ function recordUsage(id, { parentID, model, tokens, cost, at }) {
   const file = `${scriptPath}.sessions.json`;
   const written = `${file}.${process.pid}`;
   writeFileSync(written, JSON.stringify(sessions));
-  renameSync(written, file);
+  replace(written, file);
+}
+
+/** Moves `from` over `to`, retrying while another process has `to` open, as Windows refuses then. */
+function replace(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return renameSync(from, to);
+    } catch (error) {
+      if (attempt >= 50 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
 }
 
 /** The `--param key=value`s of an `opencode api` command. */
