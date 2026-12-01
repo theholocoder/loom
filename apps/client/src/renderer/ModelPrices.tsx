@@ -105,6 +105,7 @@ function ModelPriceRow({ model }: { model: PricedModel }) {
             value={values[kind]}
             onChange={(e) => setValues({ ...values, [kind]: e.target.value })}
             onKeyDown={(e) => {
+              if (e.key === 'Enter') return submit(e);
               if (e.key !== 'Escape' || (unchanged && !error)) return;
               e.stopPropagation();
               setValues(storedValues);
@@ -127,7 +128,6 @@ function ModelPriceRow({ model }: { model: PricedModel }) {
         )}
         <SaveFeedback saved={saved} error={error} errorId={errorId} />
       </span>
-      <button type="submit" hidden />
     </form>
   );
 }

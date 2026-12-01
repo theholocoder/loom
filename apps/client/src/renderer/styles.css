@@ -352,8 +352,8 @@ button.pick.full-access, button.pick.full-access b { color: var(--wait); }
 .hbar .val { text-align: right; font-family: var(--mono); font-size: 12px; }
 .hbar.priced { grid-template-columns: minmax(0, 150px) 1fr 56px minmax(64px, auto); }
 .included { color: var(--muted); }
-.model-prices { display: grid; gap: 4px; }
-.model-price { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 84px) minmax(64px, auto); gap: 8px; align-items: center; }
+.model-prices { display: grid; gap: 6px; margin-top: 12px; }
+.model-price { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 84px) 104px; gap: 8px; align-items: center; }
 .model-price.head { font-size: 12px; color: var(--muted); }
 .model-price .n { text-align: right; }
 .model-price .text-setting { width: 100%; text-align: right; }
