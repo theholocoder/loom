@@ -1,4 +1,4 @@
-import type { AgentBilling, AgentCommand, AgentConfig, AgentStatus, Answer, ApprovalPolicy, BridgeInfo, ModelPick, FileChange, PlanEntry, QuestionField, SubagentStatus, TokenCounts, ToolStatus } from '../../shared/api';
+import type { AgentBilling, AgentCommand, AgentConfig, AgentStatus, Answer, CompactionStatus, ApprovalPolicy, BridgeInfo, ModelPick, FileChange, PlanEntry, QuestionField, SubagentStatus, TokenCounts, ToolStatus } from '../../shared/api';
 import type { Channel, ChannelParams } from '../environments/channel';
 import type { BridgeCall } from '../environments/exec';
 
@@ -14,6 +14,8 @@ export type AgentEvent =
   | { type: 'text-delta'; text: string }
   | { type: 'thinking-delta'; text: string }
   | { type: 'plan'; entries: PlanEntry[] }
+  | { type: 'compaction'; compactionId: string; status: CompactionStatus; summary?: string; error?: string }
+  | { type: 'compaction-summary'; compactionId: string; text: string }
   | ({ type: 'tool-started'; title: string } & ToolCall)
   | ({ type: 'tool-updated'; title?: string } & ToolCall)
   | { type: 'question-asked'; requestId: string; message: string; fields: QuestionField[]; subagentId?: string }
