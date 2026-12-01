@@ -98,13 +98,13 @@ describe("a Session's right-click menu", () => {
     expect(items()).toEqual(['New Session in this worktree', 'Snooze…', '—', 'Rename…', 'Mark unread', '—', 'Archive', 'Delete…']);
   });
 
-  it('offers the same on the Session header', () => {
+  it('offers the same on the Session header', async () => {
     const main = renderApp([session({ title: 'Fix login' })]);
     fireEvent.click(within(card('Fix login')).getByRole('button', { name: 'Fix login' }));
     fireEvent.contextMenu(screen.getByRole('heading', { name: 'Fix login' }));
     expect(items()).toEqual(['New Session in this worktree', 'Snooze…', '—', 'Rename…', 'Mark unread', '—', 'Archive', 'Delete…']);
     pick('Archive');
-    expect(invoked(main, 'sessions.archive')).toEqual([{ id: main.value('sessions')[0]!.id }]);
+    await waitFor(() => expect(invoked(main, 'sessions.archive')).toEqual([{ id: main.value('sessions')[0]!.id }]));
   });
 
   it("can't snooze a Working Session nor mark an unread one unread, and offers an archived one Reopen instead of Snooze and Archive", async () => {

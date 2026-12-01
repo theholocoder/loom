@@ -4,9 +4,10 @@
 // rather than kept on screen. An archived Session's are read-only.
 import { Check, CodeXml, Copy, Info, SquareTerminal, TriangleAlert } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, modelNameIn, type EnvironmentStatus, type Project, type Session } from '../shared/api';
+import { APPROVAL_MODES, modelNameIn, type EnvironmentStatus, type Project, type Server, type Session } from '../shared/api';
 import { NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { useApi, useTopic } from './api';
+import { attempt } from './attempt';
 import { RemovedTag, useRemovedProject } from './Archive';
 import { baseName } from '../shared/paths';
 import { copyable } from './ContextMenu';
@@ -14,18 +15,13 @@ import { formatCost, formatDuration, formatTokens } from './Dashboard';
 import { contextPercent, defaultModelOf, listedModels, ModelName } from './ModelPicker';
 import { useSessionModels } from './checkout';
 import { Popover } from './Popover';
+import { ServersGroup } from './Servers';
 
 /** Session details show whole, room allowing, rather than scroll like a menu. */
 const DETAILS_MAX_HEIGHT = 640;
 
 /** Whole numbers with thousands separators: 12,345. */
 const wholeNumber = new Intl.NumberFormat('en');
-
-/** Runs an action of the header's, clearing the last error first and reporting what goes wrong to `onError`. */
-export function attempt(onError: (message: string | undefined) => void, run: () => Promise<unknown>): void {
-  onError(undefined);
-  run().catch((e: unknown) => onError((e as Error).message));
-}
 
 /** Whether the Session's working copy can be opened in the editor or a terminal: not archived, its worktree there. */
 export function openable(session: Session): boolean {
@@ -43,7 +39,7 @@ export function breakable(text: string): ReactNode {
  * for an archived Session or one whose worktree is missing. What goes wrong
  * running an action goes to `onError`.
  */
-export function SessionDetails({ session, project, anchor, onClose, onError }: { session: Session; project: Project | undefined; anchor: RefObject<HTMLElement | null>; onClose: () => void; onError: (message: string | undefined) => void }) {
+export function SessionDetails({ session, project, servers, anchor, onClose, onError }: { session: Session; project: Project | undefined; servers: Server[] | undefined; anchor: RefObject<HTMLElement | null>; onClose: () => void; onError: (message: string | undefined) => void }) {
   const api = useApi();
   const environment = useTopic('environments')?.find((e) => e.id === project?.checkout.environmentId);
   const removedProject = useRemovedProject(session.projectId);
@@ -105,6 +101,7 @@ export function SessionDetails({ session, project, anchor, onClose, onError }: {
           )}
         </Fact>
       </Group>
+      {servers?.length ? <ServersGroup session={session} servers={servers} onError={onError} /> : null}
       <Group label="Agent">
         <Fact label="Agent">{session.agent}</Fact>
         <Fact label="Model">

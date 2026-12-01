@@ -226,6 +226,11 @@ export class Sessions {
     return branches;
   }
 
+  worktreeGoesOnClose(id: number): boolean {
+    const session = this.get(id);
+    return session.workingCopy.kind === 'worktree' && !this.worktreeShared(id) && !!this.options.project(session.projectId);
+  }
+
   private worktreeShared(id: number): boolean {
     const { workingCopy } = this.get(id);
     if (workingCopy.kind !== 'worktree') return false;

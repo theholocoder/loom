@@ -58,6 +58,7 @@ const EMPTY: { [T in TopicName]: Topics[T] } = {
   reviewThreads: [],
   terminals: [],
   terminalOutput: { data: new Uint8Array() },
+  servers: [],
   database: { state: 'ok' },
   openSession: null,
   update: { state: 'none' },
@@ -261,6 +262,8 @@ export class FakeMain implements LoomApi {
       'sessions.unarchive': () => {},
       'sessions.delete': () => ({ deleted: true }),
       'sessions.unsavedWork': () => null,
+      'sessions.stopServers': () => {},
+      'sessions.worktreeServers': () => [],
       'sessions.requestMergeRequest': () => {},
       'sessions.linkMergeRequest': () => {},
       'sessions.mergeRequest': () => {

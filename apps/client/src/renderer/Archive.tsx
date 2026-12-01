@@ -5,9 +5,10 @@
 // Delete shares, and the flags of archived and removed Sessions.
 import { FolderX, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { CloseSessionParams, RemovedProject, Session, UnsavedWork } from '../shared/api';
+import type { CloseSessionParams, RemovedProject, Server, Session, UnsavedWork } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
+import { worktreeServers } from './Servers';
 import { useToast } from './Toast';
 
 export interface Archiver {
@@ -20,11 +21,20 @@ export interface Archiver {
 export function useArchive(): Archiver {
   const api = useApi();
   const toast = useToast();
-  const [held, setHeld] = useState<{ session: Session; unsavedWork: UnsavedWork }>();
+  const [held, setHeld] = useState<{ session: Session; unsavedWork?: UnsavedWork; servers?: Server[] }>();
+  const archiving = useRef(new Set<number>());
   const archive = async (session: Session) => {
-    const result = await api.invoke('sessions.archive', { id: session.id });
-    if (!result.archived) return setHeld({ session, unsavedWork: result.unsavedWork });
-    archived(session);
+    if (archiving.current.has(session.id)) return;
+    archiving.current.add(session.id);
+    try {
+      const servers = await worktreeServers(api, session.id);
+      if (servers.length) return setHeld({ session, servers });
+      const result = await api.invoke('sessions.archive', { id: session.id });
+      if (!result.archived) return setHeld({ session, unsavedWork: result.unsavedWork });
+      archived(session);
+    } finally {
+      archiving.current.delete(session.id);
+    }
   };
   /** Says the Session was archived, in a toast whose Undo reopens it. */
   const archived = (session: Session) => {
@@ -36,18 +46,20 @@ export function useArchive(): Archiver {
     <CloseSessionDialog
       key={held.session.id}
       id="archive-warning"
-      title="Archive with unsaved work?"
+      title={held.unsavedWork ? 'Archive with unsaved work?' : 'Archive with servers running?'}
       icon={<TriangleAlert className="sm warn-icon" />}
       verb="archive"
+      plain="Archive"
       branch={held.session.branch}
       unsavedWork={held.unsavedWork}
+      servers={held.servers}
       onClose={async (choice) => {
         const result = await api.invoke('sessions.archive', { id: held.session.id, ...choice });
         // More came meanwhile, to ask about again.
-        if (!result.archived) return setHeld({ session: held.session, unsavedWork: result.unsavedWork });
+        if (!result.archived) return setHeld({ ...held, unsavedWork: result.unsavedWork, servers: await worktreeServers(api, held.session.id) });
         setHeld(undefined);
         // Kept, the work comes back with Undo; discarded, it wouldn't.
-        if (choice.commitWork) archived(held.session);
+        if (!choice.discard) archived(held.session);
       }}
       onCancel={() => setHeld(undefined)}
     />
@@ -97,7 +109,7 @@ export function unsavedWorkSummary({ uncommitted, unpushedCommits }: UnsavedWork
 }
 
 /** How the user closes a Session whose worktree has unsaved work: keeping it as a commit on its branch, or discarding it. */
-export type CloseChoice = Pick<CloseSessionParams, 'discard' | 'commitWork'>;
+export type CloseChoice = Pick<CloseSessionParams, 'discard' | 'commitWork' | 'stopServers'>;
 
 /** Which way the dialog closes the Session: for now, or for good. */
 type CloseVerb = 'archive' | 'delete';
@@ -124,6 +136,12 @@ function unsavedChoices(work: UnsavedWork, verb: CloseVerb): Array<{ label: stri
   ];
 }
 
+function serversText(servers: Server[]): string {
+  const named = servers.map((s) => (s.ports.length ? `${s.name} (${s.ports.map((p) => `:${p}`).join(', ')})` : s.name)).join(', ');
+  const count = servers.length === 1 ? 'A server runs' : `${servers.length} servers run`;
+  return `${count} from its worktree, which goes with it: ${named}.`;
+}
+
 /**
  * A dialog closing a Session for good or for now: `text` says what happens,
  * and with `unsavedWork`, what the worktree has and the ways to deal with it;
@@ -138,6 +156,7 @@ export function CloseSessionDialog({
   plain,
   branch,
   unsavedWork,
+  servers,
   onClose,
   onCancel,
 }: {
@@ -149,21 +168,23 @@ export function CloseSessionDialog({
   plain?: string;
   branch: string | undefined;
   unsavedWork?: UnsavedWork;
+  servers?: Server[];
   onClose: (choice: CloseChoice) => Promise<void>;
   onCancel: () => void;
 }) {
   const [error, setError] = useState<string>();
+  const [stopServers, setStopServers] = useState(true);
   const [busy, setBusy] = useState(false);
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
   const close = (choice: CloseChoice) => {
     setError(undefined);
     setBusy(true);
-    onClose(choice)
+    onClose(servers?.length ? { ...choice, stopServers } : choice)
       .catch((e: unknown) => setError((e as Error).message))
       .finally(() => setBusy(false));
   };
-  const choices = unsavedWork ? unsavedChoices(unsavedWork, verb) : plain ? [{ label: plain, className: 'danger', choice: {} }] : [];
+  const choices = unsavedWork ? unsavedChoices(unsavedWork, verb) : plain ? [{ label: plain, className: verb === 'delete' ? 'danger' : 'primary', choice: {} }] : [];
   return (
     <div className="scrim" onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
       <div className="card modal" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-text`}>
@@ -174,7 +195,14 @@ export function CloseSessionDialog({
         <div id={`${id}-text`}>
           {text && <p>{text}</p>}
           {unsavedWork && <p>{unsavedWorkText(unsavedWork, branch, verb === 'archive')}</p>}
+          {servers?.length ? <p>{serversText(servers)}</p> : null}
         </div>
+        {servers?.length ? (
+          <label className="row stop-servers">
+            <input type="checkbox" checked={stopServers} onChange={(e) => setStopServers(e.target.checked)} />
+            Stop them too
+          </label>
+        ) : null}
         {error && (
           <div className="err" role="alert">
             <ErrorText text={error} />

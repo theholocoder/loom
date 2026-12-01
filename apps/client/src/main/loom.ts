@@ -24,6 +24,7 @@ import { Notifications, type DesktopNotification } from './notifications';
 import { openIn, type Opener } from './sessions/open-in';
 import { Panels } from './sessions/panels';
 import { SessionForge } from './sessions/session-forge';
+import { Servers } from './sessions/servers';
 import { Sessions, type SessionEnvironment } from './sessions/sessions';
 import { Terminals } from './sessions/terminals';
 import { checkWorktreeRootFolder, expandRoot } from './sessions/working-copies';
@@ -439,6 +440,18 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   });
   const babysitter = babysit;
 
+  const servers = new Servers({
+    clock: options.clock,
+    sessions: () => sessionService.list(),
+    environmentId: (session) => environmentIdOf(session.projectId),
+    call: (id) => {
+      const environment = environmentById(id);
+      return environment?.status.state === 'connected' ? environment.request : undefined;
+    },
+    focused: () => options.windowFocused?.() ?? false,
+    worktreeGoesOnClose: (id) => sessionService.worktreeGoesOnClose(id),
+  });
+
   void native.start();
   for (const { checkout } of projectService.list()) environmentById(checkout.environmentId)?.ready().catch(() => {});
 
@@ -473,6 +486,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     reviewThreads: ({ sessionId }, listener) => babysitter.subscribeThreads(sessionId, listener),
     terminals: ({ sessionId }, listener) => terminals.subscribeList(sessionId, listener),
     terminalOutput: ({ id }, listener) => terminals.subscribeOutput(id, listener),
+    servers: ({ sessionId }, listener) => servers.subscribe(sessionId, listener),
     subagents: ({ sessionId }, listener) => sessionService.subscribeSubagents(sessionId, listener),
     subagentTranscript: ({ sessionId, subagentId }, listener) => sessionService.subscribeSubagentTranscript(sessionId, subagentId, listener),
   };
@@ -567,9 +581,17 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.sendNow': (params) => sessionService.sendNow(params),
     'sessions.steer': (params) => sessionService.steer(params),
     'sessions.setModel': (params) => sessionService.setModel(params),
-    'sessions.archive': (params) => sessionService.archive(params),
+    'sessions.archive': async (params) => {
+      if (params.stopServers) await servers.stopWorktreeServers(params.id);
+      return sessionService.archive(params);
+    },
     'sessions.unarchive': (params) => sessionService.unarchive(params),
-    'sessions.delete': (params) => sessionService.delete(params),
+    'sessions.delete': async (params) => {
+      if (params.stopServers) await servers.stopWorktreeServers(params.id);
+      return sessionService.delete(params);
+    },
+    'sessions.stopServers': ({ id, keys }) => servers.stop(id, keys),
+    'sessions.worktreeServers': ({ id }) => servers.worktreeServers(id),
     'sessions.unsavedWork': (params) => sessionService.unsavedWork(params),
     'sessions.requestMergeRequest': (params) => sessionService.requestMergeRequest(params),
     'sessions.linkMergeRequest': (params) => sessionService.linkMergeRequest(params),
@@ -670,6 +692,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       await highlighter.stop();
       await terminals.closeAll();
       sessionForge.stop();
+      servers.close();
       await sessionService.shutdown();
       await usageSync.stop();
       await Promise.all([...environmentsById.values()].map((e) => e.stop()));

@@ -689,6 +689,11 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .fact .value { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .fact .path { overflow-wrap: break-word; min-width: 0; }
 .fact-actions { display: flex; gap: 0; flex: none; }
+.fact .server-kind { display: flex; align-items: center; gap: 4px; }
+.fact .server-name { overflow-wrap: anywhere; min-width: 0; }
+.fact .port { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
+.fact .port:hover { text-decoration: underline; }
+.stop-servers { gap: 6px; align-items: center; font-size: 13px; }
 /* The Highlights Panel: how checking goes, then open Highlights by kind, and the resolved ones folded. */
 .highlights { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .hl-status { flex: none; display: flex; gap: 6px; align-items: flex-start; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 12.5px; }

@@ -235,6 +235,16 @@ func (cs *channels) start(env shellenv.Env, params openParams) (*openResult, *Er
 	return &openResult{Channel: c.id, Path: path}, nil
 }
 
+func (cs *channels) pids() map[int]bool {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	pids := make(map[int]bool, len(cs.open))
+	for _, c := range cs.open {
+		pids[c.group.Pid()] = true
+	}
+	return pids
+}
+
 // wait returns once every channel's process group has gone and its exit been
 // reported.
 func (cs *channels) wait() {

@@ -2,10 +2,11 @@
 // Session for good, asking first in one dialog, which also says what unsaved
 // work its worktree has and offers to keep it as a commit, or discard it.
 import { Trash2 } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
-import type { Session, UnsavedWork } from '../shared/api';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Server, Session, UnsavedWork } from '../shared/api';
 import { useApi } from './api';
 import { CloseSessionDialog } from './Archive';
+import { worktreeServers } from './Servers';
 
 export interface Deleter {
   /** Opens the dialog asking whether to delete the Session. */
@@ -16,8 +17,9 @@ export interface Deleter {
 
 export function useDelete(): Deleter {
   const api = useApi();
-  const [asked, setAsked] = useState<{ session: Session; unsavedWork?: UnsavedWork }>();
+  const [asked, setAsked] = useState<{ session: Session; unsavedWork?: UnsavedWork; servers?: Server[] }>();
   const close = () => setAsked(undefined);
+  const serversAsked = useRef<Promise<Server[]>>(undefined);
   const session = asked?.session;
   // Asked once, up front; Delete pressed before the answer is safe, as the deletion looks again and says what it found.
   useEffect(() => {
@@ -30,6 +32,10 @@ export function useDelete(): Deleter {
       .then((work) => {
         if (current && work) setAsked((was) => (was?.session.id === session.id ? { ...was, unsavedWork: was.unsavedWork ?? work } : was));
       });
+    serversAsked.current = worktreeServers(api, session.id).then((servers) => {
+      if (current && servers.length) setAsked((was) => (was?.session.id === session.id ? { ...was, servers } : was));
+      return servers;
+    });
     return () => {
       current = false;
     };
@@ -45,10 +51,14 @@ export function useDelete(): Deleter {
       plain="Delete"
       branch={asked.session.branch}
       unsavedWork={asked.unsavedWork}
+      servers={asked.servers}
       onClose={async (choice) => {
+        const found = await serversAsked.current;
+        serversAsked.current = undefined;
+        if (found?.length && !asked.servers?.length) return;
         const result = await api.invoke('sessions.delete', { id: asked.session.id, ...choice });
         if (result.deleted) close();
-        else setAsked({ session: asked.session, unsavedWork: result.unsavedWork });
+        else setAsked({ ...asked, unsavedWork: result.unsavedWork, servers: await worktreeServers(api, asked.session.id) });
       }}
       onCancel={close}
     />
