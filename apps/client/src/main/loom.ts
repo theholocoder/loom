@@ -33,7 +33,7 @@ import { listSnapshots, restoreLatestSnapshot } from './storage/snapshots';
 import type { SqliteDriver } from './storage/sqlite';
 import { Topic } from './topic';
 import { Updates, type Updater } from './updates';
-import { dashboard } from './usage/usage';
+import { dashboard, pricedModels } from './usage/usage';
 import { UsageSync } from './usage/usage-sync';
 import { isWebLink } from '../shared/links';
 import { ownLocale } from '../shared/dates';
@@ -538,6 +538,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'settings.setInbox': (inbox) => settingsService.setInbox(inbox),
     'settings.setDiffView': (diffView) => settingsService.setDiffView(diffView),
     'settings.setHighlights': (value) => settingsService.setHighlights(value),
+    'settings.setModelPrice': async ({ model, price }) => {
+      const changed = await settingsService.setModelPrice(model, price);
+      usageSync.repriced();
+      return changed;
+    },
     'settings.setApproval': ({ category, setting }) => settingsService.setApproval(category, setting),
     'settings.setNotification': ({ kind, on }) => settingsService.setNotification(kind, on),
     'settings.setKeybinding': ({ name, shortcut }) => settingsService.setKeybinding(name, shortcut),
@@ -622,7 +627,12 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'usage.dashboard': async ({ days }) => {
       await sessionService.flush();
       const models = sessionService.list().flatMap((s) => s.agentConfig?.models ?? []);
-      return dashboard(db, days, options.clock.now(), (model) => modelNameIn(models, model));
+      return dashboard(db, days, options.clock.now(), (model) => modelNameIn(models, model), settingsService.value.modelPrices);
+    },
+    'usage.models': async () => {
+      await sessionService.flush();
+      const models = sessionService.list().flatMap((s) => s.agentConfig?.models ?? []);
+      return pricedModels(db, (model) => modelNameIn(models, model), settingsService.value.modelPrices);
     },
     'usage.read': () => {
       for (const id of environmentsById.keys()) void usageSync.sync(id);

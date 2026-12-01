@@ -1,9 +1,9 @@
 // The usage dashboard: tokens, reported cost and outcomes across this
 // machine's Sessions and the agents' use outside Loom over 7, 30 or 90 days,
 // as main computes them.
-import { Coins, DatabaseZap, GitMerge, MessagesSquare, Receipt, Timer, type LucideIcon } from 'lucide-react';
+import { Coins, DatabaseZap, GitMerge, Info, Receipt, Timer, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { mergeRequestRef, USAGE_RANGES, type Project, type Session, type SessionOutcome, type TopSession, type UsageDashboard, type UsageRange, type UsagePlace } from '../shared/api';
+import { mergeRequestRef, USAGE_RANGES, type Project, type Session, type SessionOutcome, type TopSession, type UsageCost, type UsageDashboard, type UsageRange, type UsagePlace } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { useDates } from './dates';
@@ -97,20 +97,9 @@ function Content({
   return (
     <>
       <div className="tiles">
-        <Tile icon={Coins} label="Tokens" value={formatTokens(data.tokens)} detail={`over the last ${data.days} days`} />
-        <Tile
-          icon={Receipt}
-          label="Reported cost"
-          value={formatCost(data.reportedCost, data.unknownCostTokens > 0)}
-          detail={['As agents report it. Subscription and local models report $0.', data.unknownCostTokens > 0 && `${formatTokens(data.unknownCostTokens)} tokens of unknown cost, as their agent reports none.`].filter(Boolean).join(' ')}
-        />
-        <Tile
-          icon={MessagesSquare}
-          label="Sessions started"
-          value={String(data.sessionsStarted + data.outsideConversationsStarted)}
-          detail={[data.outsideConversationsStarted > 0 && `${data.outsideConversationsStarted} outside Loom`, `${data.outcomes.stuck} stuck at least once`].filter(Boolean).join(' · ')}
-        />
-        <Tile icon={GitMerge} label="Merge requests merged" value={String(data.mergeRequestsMerged)} detail={`${data.outcomes.open} ${data.outcomes.open === 1 ? 'Session' : 'Sessions'} still open`} />
+        <Tile icon={Coins} label="Tokens" value={formatTokens(data.tokens)} detail={`Over the last ${data.days} days`} />
+        <Tile icon={Receipt} label="Cost" value={dollars(data.cost.reported + data.cost.estimated + data.cost.apiEquivalent)} detail={costSummary(data)} info={costDetail(data.cost)} />
+        <Tile icon={GitMerge} label="Sessions merged" value={String(data.mergeRequestsMerged)} detail={`${data.outcomes.open} ${data.outcomes.open === 1 ? 'Session' : 'Sessions'} still open`} />
         <Tile
           icon={DatabaseZap}
           label="Cache hit rate"
@@ -145,7 +134,7 @@ function Content({
           <div className="card-head">
             <h3 id="dash-per-model">Tokens per model</h3>
           </div>
-          <Bars label="Tokens per model" rows={data.perModel.map((m) => ({ key: m.model, label: m.name ?? m.model, title: m.model, value: m.tokens, color: 'var(--accent)', tech: !m.name }))} format={formatTokens} />
+          <Bars label="Tokens per model" rows={data.perModel.map((m) => ({ key: m.model, label: m.name ?? m.model, title: m.model, value: m.tokens, color: 'var(--accent)', tech: !m.name, cost: m.cost }))} format={formatTokens} />
         </section>
         <section className="card" aria-labelledby="dash-mix">
           <div className="card-head">
@@ -194,6 +183,7 @@ function Content({
                   <th>Issue / Merge request</th>
                   <th>Model</th>
                   <th className="n">Tokens</th>
+                  <th className="n">Cost</th>
                   <th className="n">Working time</th>
                   <th>Outcome</th>
                 </tr>
@@ -220,6 +210,9 @@ function Content({
                         <ModelName id={top.model} name={top.modelName} />
                       </td>
                       <td className="n">{formatTokens(top.tokens)}</td>
+                      <td className="n">
+                        <CostCell cost={top.cost} />
+                      </td>
                       <td className="n">{formatDuration(top.workingMs)}</td>
                       <td>{OUTCOME_LABEL[top.outcome]}</td>
                     </tr>
@@ -263,27 +256,37 @@ function RangePicker({ days, onChange }: { days: UsageRange; onChange: (days: Us
   );
 }
 
-function Tile({ icon: Icon, label, value, detail }: { icon: LucideIcon; label: string; value: string; detail: string }) {
+function Tile({ icon: Icon, label, value, detail, info }: { icon: LucideIcon; label: string; value: string; detail: string | string[]; info?: string }) {
   const id = `tile-${label.replaceAll(' ', '-').toLowerCase()}`;
   return (
     <div className="tile" role="group" aria-labelledby={id}>
-      <div className="k" id={id}>
+      <div className="k">
         <Icon className="sm" aria-hidden />
-        {label}
+        <span id={id}>{label}</span>
+        {info && (
+          <span className="tile-info" title={info} aria-label={info} role="img">
+            <Info className="sm" aria-hidden />
+          </span>
+        )}
       </div>
       <div className="v">{value}</div>
-      <div className="d">{detail}</div>
+      <div className="d">
+        {[detail].flat().map((line) => (
+          <div key={line}>{line}</div>
+        ))}
+      </div>
     </div>
   );
 }
 
-function Bars({ label, rows, format }: { label: string; rows: Array<{ key?: string; label: string; title?: string; removed?: boolean; value: number; color: string; tech?: boolean }>; format: (value: number) => string }) {
+function Bars({ label, rows, format }: { label: string; rows: Array<{ key?: string; label: string; title?: string; removed?: boolean; value: number; color: string; tech?: boolean; cost?: UsageCost }>; format: (value: number) => string }) {
   if (!rows.length) return <div className="empty">Nothing yet.</div>;
   const max = Math.max(...rows.map((r) => r.value), 1);
+  const priced = rows.some((row) => row.cost);
   return (
     <ul className="hbars" aria-label={label}>
       {rows.map((row) => (
-        <li key={row.key ?? row.label} className="hbar">
+        <li key={row.key ?? row.label} className={priced ? 'hbar priced' : 'hbar'}>
           <span className={row.tech ? 'ellipsis tech' : 'ellipsis'} title={row.title ?? row.label}>
             {row.label}
             {row.removed && <RemovedTag />}
@@ -292,6 +295,11 @@ function Bars({ label, rows, format }: { label: string; rows: Array<{ key?: stri
             <span className="fill" style={{ width: `${(row.value / max) * 100}%`, background: row.color }} />
           </span>
           <span className="val">{format(row.value)}</span>
+          {row.cost && (
+            <span className="val">
+              <CostCell cost={row.cost} />
+            </span>
+          )}
         </li>
       ))}
     </ul>
@@ -384,6 +392,47 @@ export function formatTokens(n: number): string {
 export function formatCost(usd: number, unknown = false): string {
   if (!unknown) return `$${usd.toFixed(2)}`;
   return usd > 0 ? `$${usd.toFixed(2)} + unknown` : 'Unknown';
+}
+
+function CostCell({ cost }: { cost: UsageCost }) {
+  const billed = billedCost(cost);
+  return (
+    <>
+      {billed}
+      {cost.apiEquivalent > 0 && (
+        <span className="included" title="At API prices, included in your subscription">
+          {billed && ' '}≈ {dollars(cost.apiEquivalent)} included
+        </span>
+      )}
+    </>
+  );
+}
+
+function billedCost(cost: UsageCost): string | undefined {
+  const billed = cost.reported + cost.estimated;
+  if (billed === 0 && cost.unknownTokens === 0) return cost.apiEquivalent > 0 ? undefined : dollars(0);
+  if (billed === 0) return 'Unknown';
+  return `${cost.estimated > 0 ? '≈ ' : ''}${dollars(billed)}${cost.unknownTokens > 0 ? ' + unknown' : ''}`;
+}
+
+function costDetail(cost: UsageCost): string {
+  return [
+    'An estimate: what agents reported, plus what they report no cost for at Model prices.',
+    cost.unknownTokens > 0 && `${formatTokens(cost.unknownTokens)} tokens of unknown cost left out, as their model has no price.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function costSummary(data: UsageDashboard): string[] {
+  const sessions = data.sessionsStarted + data.outsideConversationsStarted;
+  const lines = [`${sessions} ${sessions === 1 ? 'session' : 'sessions'}`];
+  if (data.cost.apiEquivalent > 0) lines.push(`${data.plans.join(' and ')} covers ${dollars(data.cost.apiEquivalent)}`);
+  return lines;
+}
+
+function dollars(usd: number): string {
+  return `$${usd.toFixed(2)}`;
 }
 
 /** A duration, short: <1s, 30s, 6m 40s, 22m, 1h 12m; a dash for none. */

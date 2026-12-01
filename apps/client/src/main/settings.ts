@@ -1,5 +1,5 @@
 // Loom's own settings, kept as JSON values in the database's settings table.
-import { DEFAULT_APPROVALS, DEFAULT_NOTIFICATIONS, DEFAULT_SETTINGS, isApprovalCategory, isApprovalMode, isNotificationKind, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type DiffViewSettings, type HighlightsSettings, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
+import { DEFAULT_APPROVALS, DEFAULT_NOTIFICATIONS, DEFAULT_SETTINGS, isApprovalCategory, isApprovalMode, isNotificationKind, MODEL_PRICE_KINDS, modelKey, type ApprovalCategory, type ModelPrice, type ApprovalMode, type ApprovalSetting, type DiffViewSettings, type HighlightsSettings, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
 import { clampPanelSize, isPanelArea, isPanelDimension, isPanelKind, isPanelStack, readLayout, withPanelPlace, type LayoutSettings, type PanelArea, type PanelDimension, type PanelKind, type PanelStack } from '../shared/panels';
 import { DEFAULT_KEYBINDINGS, readKeybindings, remap, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { clampInboxWidth, readInbox, type InboxSettings } from '../shared/window';
@@ -71,6 +71,9 @@ export class Settings {
       current.highlights = checkHighlights(stored.highlights as HighlightsSettings, options.agents);
     } catch {
       // Never set, or not as Loom takes it: off.
+    }
+    if (typeof stored.modelPrices === 'object' && stored.modelPrices !== null) {
+      current.modelPrices = Object.fromEntries(Object.entries(stored.modelPrices).filter(([, price]) => isModelPrice(price)));
     }
     // A value Loom no longer offers falls back to the default.
     for (const [key, { valid }] of [...APPEARANCE_FIELDS, ...DATE_FIELDS]) if (valid(stored[key])) Object.assign(current, { [key]: stored[key] });
@@ -180,6 +183,14 @@ export class Settings {
     const given = fields.filter(([key]) => values[key] !== undefined);
     for (const [key, { valid, what }] of given) if (!valid(values[key])) throw new Error(`"${String(values[key])}" is not ${what}`);
     return this.setAll(Object.fromEntries(given.map(([key]) => [key, values[key]])));
+  }
+
+  async setModelPrice(model: string, price: ModelPrice | null): Promise<SettingsValues> {
+    if (typeof model !== 'string' || model.trim() === '') throw new Error('A Model price needs the model it prices.');
+    if (price !== null && !isModelPrice(price)) throw new Error('A Model price is a number of dollars, zero or more, per million tokens of each kind.');
+    const key = modelKey(model.trim());
+    const others = Object.fromEntries(Object.entries(this.current.modelPrices).filter(([priced]) => priced !== key));
+    return this.set('modelPrices', price === null ? others : { ...others, [key]: pick(price) });
   }
 
   /** Sets a Panel kind's width or height in the Layout, kept within its minimum and maximum. */
@@ -321,4 +332,15 @@ export function checkWorktreeRoot(root: string): string {
 
 function isAbsolute(path: string): boolean {
   return path.startsWith('/') || /^[A-Za-z]:[/\\]/.test(path);
+}
+
+function isModelPrice(value: unknown): value is ModelPrice {
+  return typeof value === 'object' && value !== null && MODEL_PRICE_KINDS.every((kind) => {
+    const rate = (value as Record<string, unknown>)[kind];
+    return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0;
+  });
+}
+
+function pick(price: ModelPrice): ModelPrice {
+  return { input: price.input, output: price.output, cacheRead: price.cacheRead, cacheWrite: price.cacheWrite };
 }

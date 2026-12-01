@@ -60,10 +60,10 @@ describe('usage per turn', () => {
     const dashboard = await main.api.invoke('usage.dashboard', { days: 7 });
 
     expect(dashboard.tokens).toBe(5250);
-    expect(dashboard.reportedCost).toBeCloseTo(0.2);
+    expect(dashboard.cost.reported).toBeCloseTo(0.2);
     expect(dashboard.mix).toEqual({ input: 1500, output: 300, reasoning: 50, cacheRead: 3000, cacheWrite: 400 });
     expect(dashboard.cacheHitRate).toBeCloseTo(3000 / 4900);
-    expect(dashboard.perModel).toEqual([{ model: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', tokens: 5250 }]);
+    expect(dashboard.perModel).toMatchObject([{ model: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', tokens: 5250 }]);
     expect(dashboard.perPlace).toEqual([{ key: `project:${project.id}`, projectId: project.id, label: 'loom', color: project.color, tokens: 5250 }]);
     expect(dashboard.perDay).toHaveLength(7);
     expect(dashboard.perDay.at(-1)).toMatchObject({ tokens: 5250, byPlace: { [`project:${project.id}`]: 5250 } });
@@ -83,7 +83,7 @@ describe('usage of cancelled turns', () => {
     const dashboard = await main.api.invoke('usage.dashboard', { days: 7 });
 
     expect(dashboard.tokens).toBe(840);
-    expect(dashboard.reportedCost).toBeCloseTo(0.05);
+    expect(dashboard.cost.reported).toBeCloseTo(0.05);
   });
 });
 
@@ -107,7 +107,7 @@ describe('where a turn is filed', () => {
       { day: '2026-11-04', tokens: 1100, byPlace: { [`project:${project.id}`]: 1100 } },
       { day: '2026-11-05', tokens: 550, byPlace: { [`project:${project.id}`]: 550 } },
     ]);
-    expect(dashboard.perModel).toEqual([
+    expect(dashboard.perModel).toMatchObject([
       { model: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', tokens: 1100 },
       { model: 'anthropic/claude-haiku-5-5', name: 'Claude Haiku 5.5', tokens: 550 },
     ]);
@@ -233,7 +233,7 @@ describe('Session outcomes', () => {
       ['Fix the login bug', 'merged'],
       ['Look at the logs', 'open'],
     ]);
-    expect(dashboard.topSessions[1]).toEqual({
+    expect(dashboard.topSessions[1]).toMatchObject({
       sessionId: merged.id,
       title: 'Fix the login bug',
       projectId: project.id,
@@ -309,7 +309,7 @@ describe('reported cost', () => {
 
     const dashboard = await main.api.invoke('usage.dashboard', { days: 7 });
 
-    expect(dashboard.reportedCost).toBeCloseTo(0.3);
+    expect(dashboard.cost.reported).toBeCloseTo(0.3);
     expect(dashboard.tokens).toBe(0);
   });
 });
@@ -371,7 +371,7 @@ describe('reported cost after upgrading', () => {
     await waiting(main, 1);
 
     const dashboard = await main.api.invoke('usage.dashboard', { days: 7 });
-    expect(dashboard.reportedCost).toBeCloseTo(0.2);
+    expect(dashboard.cost.reported).toBeCloseTo(0.2);
   });
 });
 
@@ -468,8 +468,8 @@ describe("usage from OpenCode's own records", () => {
     const again = await settled(main);
 
     expect(dashboard.tokens).toBe(1200 + 550 + 22 + 330);
-    expect(dashboard.reportedCost).toBeCloseTo(0.2);
-    expect(dashboard.perModel).toEqual([
+    expect(dashboard.cost.reported).toBeCloseTo(0.2);
+    expect(dashboard.perModel).toMatchObject([
       { model: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', tokens: 1552 },
       { model: 'anthropic/claude-haiku-5-5', name: 'Claude Haiku 5.5', tokens: 550 },
     ]);
@@ -490,8 +490,8 @@ describe("usage from OpenCode's own records", () => {
 
     const week = await settled(main, 7);
     expect(week.tokens).toBe(3300);
-    expect(week.reportedCost).toBeCloseTo(0.5);
-    expect(week.perModel).toEqual([{ model: 'anthropic/claude-sonnet-5-5', tokens: 3300 }]);
+    expect(week.cost.reported).toBeCloseTo(0.5);
+    expect(week.perModel).toMatchObject([{ model: 'anthropic/claude-sonnet-5-5', tokens: 3300 }]);
     expect(week.mix).toEqual({ input: 3000, output: 300, reasoning: 0, cacheRead: 0, cacheWrite: 0 });
     expect(week.perPlace).toEqual([{ key: 'folder:native:/home/dev', label: 'dev', folder: '/home/dev', color: 'blue', tokens: 3300 }]);
     expect(week.perDay.at(-4)).toMatchObject({ tokens: 3300, byPlace: { 'folder:native:/home/dev': 3300 } });
@@ -503,8 +503,8 @@ describe("usage from OpenCode's own records", () => {
     const later = await settled(main, 7);
 
     expect(later.tokens).toBe(3300 + 110 + 51);
-    expect(later.reportedCost).toBeCloseTo(0.52);
-    expect(later.perModel).toEqual([
+    expect(later.cost.reported).toBeCloseTo(0.52);
+    expect(later.perModel).toMatchObject([
       { model: 'anthropic/claude-sonnet-5-5', tokens: 3410 },
       { model: 'anthropic/claude-haiku-5-5', tokens: 51 },
     ]);
@@ -520,7 +520,7 @@ describe("usage from OpenCode's own records", () => {
 
     const dashboard = await settled(main);
 
-    expect(dashboard.perModel).toEqual([
+    expect(dashboard.perModel).toMatchObject([
       { model: 'anthropic/claude-haiku-5-5', name: 'Claude Haiku 5.5', tokens: 7500 },
       { model: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', tokens: 1200 },
     ]);
@@ -714,7 +714,8 @@ describe("usage from OpenCode's own records", () => {
     const db = new Database(join(userDataDir, 'loom.db'));
     db.prepare('drop table folder_repositories').run();
     db.prepare('drop table repository_origins').run();
-    db.pragma(`user_version = ${migrations.length - 1}`);
+    db.prepare('drop table agent_billing').run();
+    db.pragma(`user_version = ${REPOSITORIES_MIGRATION - 1}`);
     db.close();
 
     const later = await startMain({ machine, userDataDir, now: Date.now() });
@@ -947,3 +948,4 @@ describe("usage from OpenCode's own records", () => {
 });
 
 const OUTSIDE_BY_FOLDER_MIGRATION = 22;
+const REPOSITORIES_MIGRATION = 24;

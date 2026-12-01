@@ -144,6 +144,21 @@ The setting that has a model of the user's picking, usually a cheap one, check e
 The user's own conversations with an **Agent** that Loom didn't start, as the agent's records keep them, such as its TUI or scripts. Not **Sessions**: the dashboard counts them with Loom's, under the **Project** whose checkout or Session working copy they ran in, or whose repository they ran in a worktree or clone of, else under their git repository or folder, and the ones started in its range alongside Sessions started.
 _Avoid_: Session (for one Loom didn't start), external usage
 
+**Model price**:
+What a model costs per million tokens of each kind (input, output, cache read, cache write; reasoning as output), in USD: Loom's own for the most used models, or the user's, set in Settings over Loom's. The Dashboard prices the usage an agent reported no cost for with it, the past included. A cost an agent reported, $0 included, is never priced.
+_Avoid_: Rate, tariff
+
+**Billing period**:
+How an **Agent** was billed in an **Environment** from a time on: on a subscription's plan (Claude Code signed in to claude.ai with Pro or Max), or by the API. Loom notes each change when it reads the agent's records; usage from before the first is billed as the first.
+_Avoid_: Plan (the subscription itself), account
+
+**Estimated cost**:
+The cost Loom worked out at **Model prices** for usage billed by the API that its agent reported no cost for. It counts in the Dashboard's Cost, marked ≈.
+
+**API-equivalent**:
+What usage a subscription's plan included would cost at **Model prices**. It counts in the Dashboard's Cost, marked ≈, which says how much of it the plan covered: most users run on a subscription, and want what their use is worth.
+_Avoid_: Savings, value
+
 **Terminal**:
 A shell in a **Panel**, run by the **Session**'s **Environment** in its working copy. A Session can have several. They keep running when another Session is shown, and end when closed, when their shell exits, when the Session is archived or when Loom quits. None outlives Loom. "Open in terminal" is different: it opens the working copy in the user's own terminal app.
 _Avoid_: Console, shell (for the Panel's tab)

@@ -385,8 +385,8 @@ describe('Session highlights', () => {
 
     const dashboard = await main.api.invoke('usage.dashboard', { days: 7 });
     expect(dashboard.tokens).toBe(1550);
-    expect(dashboard.reportedCost).toBeCloseTo(0.11);
-    expect(dashboard.perModel).toEqual([
+    expect(dashboard.cost.reported).toBeCloseTo(0.11);
+    expect(dashboard.perModel).toMatchObject([
       { model: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', tokens: 1200 },
       { model: CHEAP, name: 'Claude Haiku 5.5', tokens: 350 },
     ]);
@@ -413,6 +413,6 @@ describe('Session highlights', () => {
 
     await main.api.invoke('sessions.delete', { id });
     expect(() => main.api.subscribe('highlights', () => {}, { sessionId: id })).toThrow(/unknown Session/);
-    expect((await main.api.invoke('usage.dashboard', { days: 7 })).perModel).toContainEqual({ model: CHEAP, name: 'Claude Haiku 5.5', tokens: 15 });
+    expect((await main.api.invoke('usage.dashboard', { days: 7 })).perModel).toContainEqual(expect.objectContaining({ model: CHEAP, name: 'Claude Haiku 5.5', tokens: 15 }));
   });
 });

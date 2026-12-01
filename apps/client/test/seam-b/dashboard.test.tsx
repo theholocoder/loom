@@ -2,10 +2,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Project, Session, UsageDashboard } from '../../src/shared/api';
+import type { Project, Session, UsageCost, UsageDashboard } from '../../src/shared/api';
 import { emptyDashboard, FakeMain } from './fake-main';
 
 afterEach(cleanup);
+
+const reported = (usd: number): UsageCost => ({ reported: usd, estimated: 0, apiEquivalent: 0, unknownTokens: 0 });
 
 const project: Project = {
   id: 1,
@@ -35,7 +37,7 @@ function dashboard(days: UsageDashboard['days'] = 7): UsageDashboard {
     ...empty,
     perDay: empty.perDay.map((d, i) => (i === days - 1 ? { ...d, tokens: 1_200_000, byPlace: { 'project:1': 900_000, 'project:2': 300_000 } } : d)),
     tokens: 1_200_000,
-    reportedCost: 3.4,
+    cost: reported(3.4),
     sessionsStarted: 5,
     mergeRequestsMerged: 2,
     medianRunMs: 400_000,
@@ -45,8 +47,8 @@ function dashboard(days: UsageDashboard['days'] = 7): UsageDashboard {
       { key: 'project:2', projectId: 2, label: 'docs', color: 'orange', tokens: 300_000 },
     ],
     perModel: [
-      { model: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', tokens: 1_000_000 },
-      { model: 'openai/gpt-5.1', tokens: 200_000 },
+      { model: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', tokens: 1_000_000, cost: reported(3) },
+      { model: 'openai/gpt-5.1', tokens: 200_000, cost: reported(0.4) },
     ],
     mix: { input: 300_000, output: 100_000, cacheRead: 700_000, cacheWrite: 50_000, reasoning: 50_000 },
     cacheHitRate: 700_000 / 1_050_000,
@@ -62,10 +64,11 @@ function dashboard(days: UsageDashboard['days'] = 7): UsageDashboard {
         model: 'anthropic/claude-sonnet-5-5',
         modelName: 'Claude Sonnet 5.5',
         tokens: 900_000,
+        cost: reported(2.5),
         workingMs: 72 * 60_000,
         outcome: 'merged',
       },
-      { sessionId: 99, title: 'Old Session', projectId: 3, project: 'gone', model: 'openai/gpt-5.1', tokens: 300_000, workingMs: 30_000, outcome: 'archived' },
+      { sessionId: 99, title: 'Old Session', projectId: 3, project: 'gone', model: 'openai/gpt-5.1', tokens: 300_000, cost: reported(0.4), workingMs: 30_000, outcome: 'archived' },
     ],
   };
 }
@@ -83,35 +86,67 @@ function openDashboard(main: FakeMain) {
 const tile = (view: HTMLElement, name: string) => within(view).getByRole('group', { name });
 
 describe('the dashboard', () => {
-  it('shows the headline tiles over the last 7 days, with cost labelled as reported, and no wait tile', async () => {
+  it('shows the headline tiles over the last 7 days, the cost with the Sessions started under it, and no wait tile', async () => {
     const main = new FakeMain({ projects: [project], sessions: [session] }, { 'usage.dashboard': ({ days }) => dashboard(days) });
     const view = openDashboard(main);
 
     await within(view).findByRole('group', { name: 'Tokens' });
     expect(main.invoked).toContainEqual({ command: 'usage.dashboard', params: { days: 7 } });
-    expect(tile(view, 'Tokens').textContent).toContain('1.2M');
-    expect(tile(view, 'Reported cost').textContent).toContain('$3.40');
-    expect(tile(view, 'Reported cost').textContent).toContain('Subscription and local models report $0');
-    expect(tile(view, 'Sessions started').textContent).toContain('5');
-    expect(tile(view, 'Merge requests merged').textContent).toContain('2 Sessions still open');
+    expect(tile(view, 'Tokens').textContent).toContain('1.2MOver the last 7 days');
+    expect(tile(view, 'Cost').textContent).toContain('$3.405 sessions');
+    expect(within(tile(view, 'Cost')).getByRole('img', { name: /^An estimate: what agents reported, plus what they report no cost for at Model prices\.$/ })).toBeTruthy();
+    expect(within(view).queryByRole('group', { name: 'Sessions started' })).toBeNull();
+    expect(tile(view, 'Sessions merged').textContent).toContain('2 Sessions still open');
     expect(tile(view, 'Cache hit rate').textContent).toContain('67%');
     expect(tile(view, 'Median agent run').textContent).toContain('6m 40s');
     expect(within(view).queryByRole('group', { name: 'Median wait for you' })).toBeNull();
   });
 
-  it('shows a cost no agent reported as unknown, not $0, and what is reported beside it', async () => {
-    let counted = { reportedCost: 0, unknownCostTokens: 1_200_000 };
+  it('leaves the tokens of unknown cost out of the Cost, saying how many there are', async () => {
+    let counted = { cost: { ...reported(0), unknownTokens: 1_200_000 } };
     const main = new FakeMain({ projects: [project], sessions: [session] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), ...counted }) });
     const view = openDashboard(main);
 
     await within(view).findByRole('group', { name: 'Tokens' });
-    expect(tile(view, 'Reported cost').textContent).toContain('Unknown');
-    expect(tile(view, 'Reported cost').textContent).not.toContain('$0.00');
-    expect(tile(view, 'Reported cost').textContent).toContain('1.2M tokens of unknown cost');
+    expect(tile(view, 'Cost').textContent).toContain('$0.00');
+    expect(within(tile(view, 'Cost')).getByRole('img', { name: /1\.2M tokens of unknown cost left out/ })).toBeTruthy();
 
-    counted = { reportedCost: 3.4, unknownCostTokens: 300_000 };
+    counted = { cost: { ...reported(3.4), unknownTokens: 300_000 } };
     act(() => main.publish('usage', { counting: false, revision: 2 }));
-    await waitFor(() => expect(tile(view, 'Reported cost').textContent).toContain('$3.40 + unknown'));
+    await waitFor(() => expect(tile(view, 'Cost').textContent).toContain('$3.40'));
+    expect(tile(view, 'Cost').textContent).not.toContain('+ unknown');
+  });
+
+  it('counts what a subscription included at API prices in the Cost, saying how much the plan covered', async () => {
+    let counted: Pick<UsageDashboard, 'cost' | 'plans'> = { cost: { reported: 1, estimated: 2.4, apiEquivalent: 85.2, unknownTokens: 0 }, plans: ['Pro'] };
+    const main = new FakeMain({ projects: [project], sessions: [session] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), ...counted }) });
+    const view = openDashboard(main);
+
+    await within(view).findByRole('group', { name: 'Tokens' });
+    expect(within(tile(view, 'Cost')).getAllByText(/./).map((line) => line.textContent)).toEqual(expect.arrayContaining(['$88.60', '5 sessions', 'Pro covers $85.20']));
+
+    counted = { cost: { reported: 0, estimated: 0, apiEquivalent: 85.2, unknownTokens: 0 }, plans: ['Max'] };
+    act(() => main.publish('usage', { counting: false, revision: 2 }));
+    await waitFor(() => expect(tile(view, 'Cost').textContent).toContain('$85.205 sessionsMax covers $85.20'));
+  });
+
+  it('shows each model’s and each Top Session’s cost, what a subscription included dimmed apart', async () => {
+    const base = dashboard();
+    const included: UsageCost = { reported: 0, estimated: 0, apiEquivalent: 12.5, unknownTokens: 0 };
+    const withPlan: UsageDashboard = {
+      ...base,
+      perModel: [{ ...base.perModel[0]!, cost: included }, { ...base.perModel[1]!, cost: { ...reported(0), estimated: 0.4 } }],
+      topSessions: [{ ...base.topSessions[0]!, cost: included }, base.topSessions[1]!],
+    };
+    const main = new FakeMain({ projects: [project], sessions: [session] }, { 'usage.dashboard': () => withPlan });
+    const view = openDashboard(main);
+    await within(view).findByRole('group', { name: 'Tokens' });
+
+    const perModel = within(view).getByRole('list', { name: 'Tokens per model' });
+    expect(within(perModel).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Claude Sonnet 5.5' + '1.0M' + '≈ $12.50 included', 'openai/gpt-5.1' + '200k' + '≈ $0.40']);
+    expect(within(perModel).getByText('≈ $12.50 included').className).toBe('included');
+    const table = within(view).getByRole('table', { name: 'Top Sessions by tokens' });
+    expect(within(within(table).getAllByRole('row')[1]!).getAllByRole('cell')[5]!.textContent).toBe('≈ $12.50 included');
   });
 
   it('switches between 7, 30 and 90 days', async () => {
@@ -135,7 +170,7 @@ describe('the dashboard', () => {
     const perPlace = within(view).getByRole('list', { name: 'Tokens per Project' });
     expect(within(perPlace).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['loom900k', 'docs300k']);
     const perModel = within(view).getByRole('list', { name: 'Tokens per model' });
-    expect(within(perModel).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Claude Sonnet 5.5' + '1.0M', 'openai/gpt-5.1' + '200k']);
+    expect(within(perModel).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Claude Sonnet 5.5' + '1.0M' + '$3.00', 'openai/gpt-5.1' + '200k' + '$0.40']);
     expect(within(perModel).getByText('Claude Sonnet 5.5').title).toBe('anthropic/claude-sonnet-5-5');
     const mix = within(view).getByRole('region', { name: 'Token mix' });
     expect(mix.textContent).toContain('cache read 58%');
@@ -198,8 +233,8 @@ describe('the dashboard', () => {
     const table = within(view).getByRole('table', { name: 'Top Sessions by tokens' });
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))).toEqual([
-      ['Fix the login bug', 'loom', '#42 · #12', 'Claude Sonnet 5.5', '900k', '1h 12m', 'Merged'],
-      ['Old Session', 'gone', '—', 'openai/gpt-5.1', '300k', '30s', 'Archived'],
+      ['Fix the login bug', 'loom', '#42 · #12', 'Claude Sonnet 5.5', '900k', '$2.50', '1h 12m', 'Merged'],
+      ['Old Session', 'gone', '—', 'openai/gpt-5.1', '300k', '$0.40', '30s', 'Archived'],
     ]);
 
     expect(within(rows[0]!).getByText('Claude Sonnet 5.5').title).toBe('anthropic/claude-sonnet-5-5');
@@ -243,12 +278,11 @@ describe('the dashboard', () => {
     await waitFor(() => expect(asked()).toBe(before + 1));
   });
 
-  it('counts the Sessions started outside Loom with the rest, and says how many', async () => {
+  it('counts the Sessions started outside Loom with the rest, under the cost', async () => {
     const main = new FakeMain({ projects: [project] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), sessionsStarted: 5, outsideConversationsStarted: 4 }) });
     const view = openDashboard(main);
 
-    await waitFor(() => expect(tile(view, 'Sessions started').textContent).toContain('9'));
-    expect(tile(view, 'Sessions started').textContent).toContain('4 outside Loom · 1 stuck at least once');
+    await waitFor(() => expect(tile(view, 'Cost').textContent).toContain('9 sessions'));
     expect(tile(view, 'Median agent run').textContent).toContain('from the prompt to the reply');
   });
 
@@ -256,7 +290,7 @@ describe('the dashboard', () => {
     const main = new FakeMain({ projects: [project] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), outcomes: { merged: 0, closed: 0, archived: 0, open: 1, stuck: 0 } }) });
     const view = openDashboard(main);
 
-    await waitFor(() => expect(tile(view, 'Merge requests merged').textContent).toContain('1 Session still open'));
+    await waitFor(() => expect(tile(view, 'Sessions merged').textContent).toContain('1 Session still open'));
   });
 
   it('shows runs and working time under a second as such, not as none', async () => {
@@ -273,7 +307,7 @@ describe('the dashboard', () => {
 
     await waitFor(() => expect(tile(view, 'Median agent run').textContent).toContain('<1s'));
     const row = within(within(view).getByRole('table', { name: 'Top Sessions by tokens' })).getAllByRole('row')[1]!;
-    expect(within(row).getAllByRole('cell')[5]!.textContent).toBe('<1s');
+    expect(within(row).getAllByRole('cell')[6]!.textContent).toBe('<1s');
   });
 
   it('rounds token counts up into the next unit', async () => {

@@ -322,6 +322,13 @@ export interface OutsideUsageTable {
   cost: number | null;
 }
 
+export interface AgentBillingTable {
+  agent: string;
+  environment_id: string;
+  since: number;
+  plan: string | null;
+}
+
 export interface FolderRepositoriesTable {
   environment_id: string;
   directory: string;
@@ -359,4 +366,5 @@ export interface Schema {
   repository_origins: RepositoryOriginsTable;
   usage_baseline: UsageBaselineTable;
   usage_steps: UsageStepsTable;
+  agent_billing: AgentBillingTable;
 }

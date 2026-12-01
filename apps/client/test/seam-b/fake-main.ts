@@ -16,8 +16,8 @@ export function emptyDashboard(days: UsageRange): UsageDashboard {
     days,
     perDay,
     tokens: 0,
-    reportedCost: 0,
-    unknownCostTokens: 0,
+    cost: { reported: 0, estimated: 0, apiEquivalent: 0, unknownTokens: 0 },
+    plans: [],
     sessionsStarted: 0,
     outsideConversationsStarted: 0,
     mergeRequestsMerged: 0,
@@ -125,6 +125,12 @@ export class FakeMain implements LoomApi {
       'sessions.unlinkIssue': () => {},
       'sessions.issue': () => {
         throw new Error('sessions.issue is not scripted');
+      },
+      'settings.setModelPrice': ({ model, price }) => {
+        const { [model]: _was, ...others } = this.value('settings').modelPrices;
+        const settings = { ...this.value('settings'), modelPrices: price ? { ...others, [model]: price } : others };
+        this.publish('settings', settings);
+        return settings;
       },
       'settings.setWorktreeRoot': ({ worktreeRoot }) => {
         const settings = { ...this.value('settings'), worktreeRoot };
@@ -299,6 +305,7 @@ export class FakeMain implements LoomApi {
       'sessions.approve': () => {},
       'usage.dashboard': ({ days }) => emptyDashboard(days),
       'usage.read': () => {},
+      'usage.models': () => [],
       'database.restoreLatestSnapshot': () => {},
       'update.status': () => this.value('update'),
       'update.restart': () => {},

@@ -64,4 +64,13 @@ describe.skipIf(!enabled)("real Claude Code: its transcripts' usage", () => {
     const used = steps.reduce<TokenCounts>((sum, s) => ({ input: sum.input + s.tokens.input, output: sum.output + s.tokens.output, reasoning: sum.reasoning + s.tokens.reasoning, cacheRead: sum.cacheRead + s.tokens.cacheRead, cacheWrite: sum.cacheWrite + s.tokens.cacheWrite }), { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 });
     expect(totalTokens(used)).toBe(totalTokens(reported[0]!));
   });
+
+  it('says how it is billed: on a subscription’s plan when signed in to claude.ai with one, else by the API', async () => {
+    const status = JSON.parse(execFileSync('claude', ['auth', 'status', '--json'], { encoding: 'utf8' })) as Record<string, unknown>;
+    const billing = await claudeCodeUsage.billing!(bridge());
+
+    expect(status).toEqual(expect.objectContaining({ loggedIn: true, authMethod: expect.any(String) as string, apiProvider: expect.any(String) as string }));
+    if (status.authMethod === 'claude.ai' && typeof status.subscriptionType === 'string') expect(billing).toEqual({ plan: expect.stringMatching(/^[A-Z]/) as string });
+    else expect(billing).toEqual({});
+  });
 });

@@ -3,11 +3,12 @@
 // included, which the bridge reads and pages (`claude.conversations`,
 // `claude.steps`) as they outgrow what `exec` passes on. They carry no cost:
 // a step's is unknown.
-import type { TokenCounts } from '../../shared/api';
-import type { BridgeCall } from '../environments/exec';
+import type { AgentBilling, TokenCounts } from '../../shared/api';
+import { exec, type BridgeCall } from '../environments/exec';
 import type { AgentConversation, AgentUsageSource, UsageStep } from './adapter';
 
 const PAGE_TIMEOUT_MS = 60_000;
+const AUTH_STATUS_TIMEOUT_MS = 10_000;
 /** How many pages one listing reads at most. */
 const MAX_PAGES = 500;
 
@@ -33,7 +34,26 @@ export const claudeCodeUsage: AgentUsageSource = {
     await pages<StepsPage>(call, 'claude.steps', { id, ...(since === undefined ? {} : { since }) }, (page) => found.push(...page.steps.map((step) => ({ ...step, cost: null }))));
     return found;
   },
+
+  async billing(call: BridgeCall): Promise<AgentBilling | undefined> {
+    const { stdout } = await exec(call, 'claude', ['auth', 'status', '--json'], AUTH_STATUS_TIMEOUT_MS);
+    return billingOf(JSON.parse(stdout) as AuthStatus);
+  },
 };
+
+interface AuthStatus {
+  loggedIn?: unknown;
+  authMethod?: unknown;
+  apiProvider?: unknown;
+  subscriptionType?: unknown;
+}
+
+function billingOf({ loggedIn, authMethod, apiProvider, subscriptionType }: AuthStatus): AgentBilling | undefined {
+  if (loggedIn !== true) return undefined;
+  const firstParty = apiProvider === undefined || apiProvider === 'firstParty';
+  if (!firstParty || authMethod !== 'claude.ai' || typeof subscriptionType !== 'string' || subscriptionType === '') return {};
+  return { plan: subscriptionType[0]!.toUpperCase() + subscriptionType.slice(1) };
+}
 
 async function pages<T extends { next?: unknown }>(call: BridgeCall, method: string, params: Record<string, unknown>, each: (page: T) => void): Promise<void> {
   let after: unknown;

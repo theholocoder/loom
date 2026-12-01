@@ -54,7 +54,7 @@ describe('detecting Claude Code', () => {
 
     expect(agent).toMatchObject({ state: 'signed-out', version: '2.1.332' });
     expect(wrapper.downloads).toEqual([]);
-    expect(machine.claudeInvocations()).toEqual([['--version'], ['auth', 'status', '--json']]);
+    expect(new Set(machine.claudeInvocations().map((args) => args.join(' ')))).toEqual(new Set(['--version', 'auth status --json']));
   });
 
   it('is ready only once the wrapper is installed, showing it download and copy on the way', async () => {

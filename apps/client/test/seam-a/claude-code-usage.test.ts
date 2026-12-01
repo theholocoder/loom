@@ -1,7 +1,7 @@
 // Claude Code's usage, counted from its own transcripts (ADR 0012): the
 // stand-in wrapper writes its sessions' steps as claude 2.1.332 does, and the
 // harness writes the user's own use of `claude` outside Loom. Claude Code's
-// transcripts carry no cost: it is unknown until Loom can price it.
+// transcripts carry no cost: Loom prices it from its tokens (ADR 0017).
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
@@ -9,6 +9,7 @@ import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
 import type { EnvironmentStatus, UsageDashboard } from '../../src/shared/api';
 import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
+import type { ClaudeScript } from './machine';
 
 const windows = process.platform === 'win32';
 const DAY_MS = 24 * 60 * 60_000;
@@ -19,9 +20,9 @@ const MODELS = [
   { value: 'haiku', name: 'Haiku', id: 'claude-haiku-5-5' },
 ];
 
-function claudeMachine(turns: AcpTurn[] = [], highlightTurns: AcpTurn[] = []): { machine: Machine; checkout: string } {
+function claudeMachine(turns: AcpTurn[] = [], highlightTurns: AcpTurn[] = [], billing?: ClaudeScript['billing']): { machine: Machine; checkout: string } {
   const machine = tempMachine();
-  machine.installClaude({ version: '2.1.332', signedIn: true, acp: { models: MODELS, turns, highlightTurns } });
+  machine.installClaude({ version: '2.1.332', signedIn: true, ...(billing ? { billing } : {}), acp: { models: MODELS, turns, highlightTurns } });
   return { machine, checkout: machine.gitRepo('billing-api') };
 }
 
@@ -51,7 +52,7 @@ async function settledAt(main: MainHarness, tokens: number): Promise<UsageDashbo
 const waiting = (main: MainHarness, id: number) => waitFor(main.api, 'sessions', (sessions) => sessions.find((s) => s.id === id)?.status === 'waiting');
 
 describe.skipIf(windows)("usage from Claude Code's transcripts", () => {
-  it('counts a Session’s steps and its Subagents’, once, with every token kind and its cost unknown', async () => {
+  it('counts a Session’s steps and its Subagents’, once, with every token kind, pricing them as Claude Code reports no cost', async () => {
     const { machine, checkout } = claudeMachine([
       {
         chunks: ['Done.'],
@@ -71,13 +72,15 @@ describe.skipIf(windows)("usage from Claude Code's transcripts", () => {
 
     expect(dashboard.tokens).toBe(3660 + 550 + 330);
     expect(dashboard.mix).toEqual({ input: 810, output: 280, reasoning: 50, cacheRead: 3000, cacheWrite: 400 });
-    expect(dashboard.reportedCost).toBe(0);
-    expect(dashboard.unknownCostTokens).toBe(4540);
+    const sonnet = (310 * 2 + 280 * 10 + 3000 * 0.1 + 400 * 2.5) / 1e6;
+    const haiku = (500 * 0.1 + 50 * 0.5) / 1e6;
+    expect(dashboard.cost).toEqual({ reported: 0, estimated: sonnet + haiku, apiEquivalent: 0, unknownTokens: 0 });
+    expect(dashboard.plans).toEqual([]);
     expect(dashboard.perModel).toEqual([
-      { model: 'claude-sonnet-5-5', tokens: 3990 },
-      { model: 'claude-haiku-5-5', tokens: 550 },
+      { model: 'claude-sonnet-5-5', tokens: 3990, cost: { reported: 0, estimated: sonnet, apiEquivalent: 0, unknownTokens: 0 } },
+      { model: 'claude-haiku-5-5', tokens: 550, cost: { reported: 0, estimated: haiku, apiEquivalent: 0, unknownTokens: 0 } },
     ]);
-    expect(dashboard.topSessions).toMatchObject([{ sessionId: id, tokens: 4540 }]);
+    expect(dashboard.topSessions).toMatchObject([{ sessionId: id, tokens: 4540, cost: { estimated: sonnet + haiku } }]);
     expect(dashboard.perPlace.map((p) => p.key)).toEqual([`project:${project.id}`]);
     expect(again).toEqual(dashboard);
     const session = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
@@ -98,7 +101,7 @@ describe.skipIf(windows)("usage from Claude Code's transcripts", () => {
     const quarter = await settled(main, 90);
 
     expect(week.tokens).toBe(3300 + 44 + 77);
-    expect(week.unknownCostTokens).toBe(3421);
+    expect(week.cost.unknownTokens).toBe(0);
     expect(week.perPlace).toEqual([
       { key: `project:${project.id}`, projectId: project.id, label: 'billing-api', color: project.color, tokens: 3344 },
       { key: 'folder:native:' + machine.home, label: 'home', folder: machine.home, color: expect.any(String) as string, tokens: 77 },
@@ -156,12 +159,13 @@ describe.skipIf(windows)('the same model through both agents', () => {
     const dashboard = await settled(main);
 
     expect(dashboard.perModel).toMatchObject([{ model: 'anthropic/claude-sonnet-5-5', tokens: 1485 }]);
-    expect(dashboard.unknownCostTokens).toBe(385);
+    expect(dashboard.cost.reported).toBe(0);
+    expect(dashboard.cost.estimated).toBeCloseTo((350 * 2 + 35 * 10) / 1e6, 12);
   });
 });
 
 describe('usage kept from before cost could be unknown', () => {
-  it('keeps every cost it had, and counts unknown ones apart', async () => {
+  it('keeps every cost it had, and prices unknown ones', async () => {
     const { machine, checkout } = claudeMachine();
     const userDataDir = tempDir('loom-claude-usage-');
     await (await openDatabase(userDataDir, { migrations: migrations.slice(0, CLAUDE_CODE_MIGRATION - 1) })).destroy();
@@ -177,8 +181,84 @@ describe('usage kept from before cost could be unknown', () => {
     const dashboard = await settled(main);
 
     expect(dashboard.tokens).toBe(1100 + 55 + 330);
-    expect(dashboard.reportedCost).toBeCloseTo(0.3);
-    expect(dashboard.unknownCostTokens).toBe(330);
+    expect(dashboard.cost.reported).toBeCloseTo(0.3);
+    expect(dashboard.cost.estimated).toBeCloseTo((300 * 2 + 30 * 10) / 1e6, 12);
+    expect(dashboard.cost.unknownTokens).toBe(0);
+  });
+});
+
+describe.skipIf(windows)('pricing what Claude Code reports no cost for', () => {
+  it('prices usage on a subscription as API-equivalent, out of the cost, Session highlights’ checks too', async () => {
+    const { machine, checkout } = claudeMachine(
+      [{ chunks: ['I left the migration for you to run.'], tokens: { inputTokens: 100, outputTokens: 10 } }],
+      [{ chunks: ['{"add":[],"resolve":[]}'], tokens: { inputTokens: 20, outputTokens: 2 } }],
+      { subscriptionType: 'max' },
+    );
+    machine.useClaudeCodeOutsideLoom('mine', { inputTokens: 1000, outputTokens: 100 }, 'claude-sonnet-5-5', { at: Date.now() - 60_000, directory: checkout });
+    const { main, project } = await start(machine, checkout);
+    await settled(main);
+    await main.api.invoke('settings.setHighlights', { on: true, agent: 'Claude Code', model: 'haiku' });
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Add the column' });
+
+    const dashboard = await settledAt(main, 1100 + 132);
+
+    const session = (100 * 2 + 10 * 10) / 1e6;
+    const check = (20 * 0.1 + 2 * 0.5) / 1e6;
+    const outside = (1000 * 2 + 100 * 10) / 1e6;
+    expect(dashboard.cost.reported).toBe(0);
+    expect(dashboard.cost.estimated).toBe(0);
+    expect(dashboard.cost.apiEquivalent).toBeCloseTo(session + check + outside, 12);
+    expect(dashboard.plans).toEqual(['Max']);
+    expect(dashboard.topSessions).toMatchObject([{ sessionId: id, cost: { estimated: 0 } }]);
+    expect(dashboard.topSessions[0]!.cost.apiEquivalent).toBeCloseTo(session, 12);
+  });
+
+  it('prices each day by how Claude Code was billed then, the days before Loom first asked by the first answer', async () => {
+    const { machine, checkout } = claudeMachine();
+    const now = Date.now();
+    machine.useClaudeCodeOutsideLoom('early', { inputTokens: 1000, outputTokens: 0 }, 'claude-sonnet-5-5', { at: now - 5 * DAY_MS, directory: checkout });
+    machine.useClaudeCodeOutsideLoom('before', { inputTokens: 2000, outputTokens: 0 }, 'claude-sonnet-5-5', { at: now - 2 * DAY_MS, directory: checkout });
+    const userDataDir = tempDir('loom-claude-billing-');
+    const first = await startMain({ machine, userDataDir, now: now - 3 * DAY_MS });
+    await waitFor(first.api, 'environments', ready('Claude Code'));
+    await settled(first);
+    await first.close();
+
+    machine.installClaude({ version: '2.1.332', signedIn: true, billing: { subscriptionType: 'pro' }, acp: { models: MODELS } });
+    machine.useClaudeCodeOutsideLoom('after', { inputTokens: 4000, outputTokens: 0 }, 'claude-sonnet-5-5', { at: now, directory: checkout });
+    const later = await startMain({ machine, userDataDir, now });
+    await waitFor(later.api, 'environments', ready('Claude Code'));
+
+    const dashboard = await settled(later);
+
+    expect(dashboard.cost.estimated).toBeCloseTo((1000 + 2000) * 2 / 1e6, 12);
+    expect(dashboard.cost.apiEquivalent).toBeCloseTo(4000 * 2 / 1e6, 12);
+    expect(dashboard.plans).toEqual(['Pro']);
+  });
+
+  it('prices with the user’s own Model prices over Loom’s, and leaves a model priced by neither unknown', async () => {
+    const { machine, checkout } = claudeMachine();
+    machine.useClaudeCodeOutsideLoom('mine', { inputTokens: 1000, outputTokens: 100 }, 'claude-sonnet-5-5', { at: Date.now() - 60_000, directory: checkout });
+    machine.useClaudeCodeOutsideLoom('new', { inputTokens: 300, outputTokens: 30, thoughtTokens: 70 }, 'claude-unreleased-9-20270101', { at: Date.now() - 60_000, directory: checkout });
+    const { main } = await start(machine, checkout);
+
+    const before = await settled(main);
+    expect(before.cost).toEqual({ reported: 0, estimated: (1000 * 2 + 100 * 10) / 1e6, apiEquivalent: 0, unknownTokens: 400 });
+    expect(await main.api.invoke('usage.models')).toEqual([
+      { model: 'claude-sonnet-5-5', builtIn: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 } },
+      { model: 'claude-unreleased-9' },
+    ]);
+
+    const { revision } = await waitFor(main.api, 'usage', (u) => !u.counting);
+    await main.api.invoke('settings.setModelPrice', { model: 'anthropic/claude-unreleased-9', price: { input: 1, output: 3, cacheRead: 0, cacheWrite: 0 } });
+    await main.api.invoke('settings.setModelPrice', { model: 'claude-sonnet-5-5', price: { input: 10, output: 0, cacheRead: 0, cacheWrite: 0 } });
+    await waitFor(main.api, 'usage', (u) => u.revision > revision);
+    const priced = await main.api.invoke('usage.dashboard', { days: 7 });
+    expect(priced.cost).toEqual({ reported: 0, estimated: 1000 * 10 / 1e6 + (300 * 1 + 100 * 3) / 1e6, apiEquivalent: 0, unknownTokens: 0 });
+
+    const settings = await main.api.invoke('settings.setModelPrice', { model: 'claude-sonnet-5-5', price: null });
+    expect(settings.modelPrices).toEqual({ 'claude-unreleased-9': { input: 1, output: 3, cacheRead: 0, cacheWrite: 0 } });
+    expect((await main.api.invoke('usage.dashboard', { days: 7 })).cost.estimated).toBeCloseTo((1000 * 2 + 100 * 10) / 1e6 + (300 * 1 + 100 * 3) / 1e6, 12);
   });
 });
 
