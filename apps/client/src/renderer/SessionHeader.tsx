@@ -39,10 +39,11 @@ import { attempt, openable, SessionDetails, workingMs } from './SessionDetails';
 import { RenameSession, type SessionMenu } from './SessionMenu';
 import { SnoozeMenu } from './Snooze';
 import { canActOnForge, CHECK_STATES, checksSummary, countText, ENDED_LOOKS } from './MergeRequestLooks';
+import { ServersChip, useServers } from './Servers';
 import { SubagentsChip } from './Subagents';
 
-/** Where Session details opens from: the title, the branch chip, the context meter or the ⋯ menu. */
-export type DetailsAnchor = 'title' | 'branch' | 'context' | 'menu';
+/** Where Session details opens from: the title, the branch chip, the context meter, the servers chip or the ⋯ menu. */
+export type DetailsAnchor = 'title' | 'branch' | 'context' | 'servers' | 'menu';
 
 /** The header's one popover open at a time, if any. */
 export type HeaderPopover =
@@ -113,8 +114,10 @@ export function SessionHeader({
     title: useRef<HTMLButtonElement>(null),
     branch: useRef<HTMLButtonElement>(null),
     context: useRef<HTMLButtonElement>(null),
+    servers: useRef<HTMLButtonElement>(null),
     menu: useRef<HTMLButtonElement>(null),
   };
+  const servers = useServers(session);
   const close = () => onPopover(undefined);
   const details = popover?.kind === 'details' ? popover.from : undefined;
   const toggleDetails = (from: DetailsAnchor) => onPopover(details === from ? undefined : { kind: 'details', from });
@@ -200,7 +203,7 @@ export function SessionHeader({
           <Ellipsis />
         </button>
         {popover?.kind === 'menu' && <MenuButtonMenu anchor={anchors.menu} label="Session actions" sections={menuSections()} onClose={close} />}
-        {details && <SessionDetails session={session} project={project} anchor={anchors[details]} onClose={close} onError={onError} />}
+        {details && <SessionDetails session={session} project={project} servers={servers} anchor={anchors[details]} onClose={close} onError={onError} />}
         {popover?.kind === 'snooze' && <SnoozeMenu anchor={anchors.title} session={session} onClose={close} onError={onError} />}
         {popover?.kind === 'rename' && <RenameSession anchor={anchors.title} session={session} onClose={close} onError={onError} />}
         {children}
@@ -225,6 +228,7 @@ export function SessionHeader({
         <ContextChip session={session} anchor={anchors.context} expanded={details === 'context'} onClick={() => toggleDetails('context')} />
         <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
         <BackgroundCommandsChip count={session.backgroundCommands} />
+        <ServersChip servers={servers} anchor={anchors.servers} expanded={details === 'servers'} onClick={() => toggleDetails('servers')} />
         <SubagentsChip
           session={session}
           open={popover?.kind === 'subagents'}

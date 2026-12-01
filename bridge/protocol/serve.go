@@ -303,6 +303,14 @@ func (s *server) handle(ctx context.Context, req request) response {
 			return reply(nil, err)
 		}
 		return reply(s.channels.resize(params))
+	case "listeners.list":
+		return reply(s.listListeners())
+	case "listeners.stop":
+		var params stopListenerParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(s.stopListener(params))
 	case "channel.kill":
 		var params channelParams
 		if err := decodeParams(req.Params, &params); err != nil {

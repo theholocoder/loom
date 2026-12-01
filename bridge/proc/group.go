@@ -10,3 +10,7 @@ const DefaultGrace = 5 * time.Second
 // pipes once the command has exited: what it started may still hold them,
 // and is only stopped after the wait.
 const waitDelay = time.Second
+
+func (g *Group) Pid() int {
+	return g.cmd.Process.Pid
+}

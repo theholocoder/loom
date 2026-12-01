@@ -179,11 +179,21 @@ export type ForgeCli = 'gh' | 'glab';
 const opencodeStandIn = fileURLToPath(new URL('./stand-ins/opencode.mjs', import.meta.url));
 const forgeCliStandIn = fileURLToPath(new URL('./stand-ins/forge-cli.mjs', import.meta.url));
 const claudeStandIn = fileURLToPath(new URL('./stand-ins/claude.mjs', import.meta.url));
+const dockerStandIn = fileURLToPath(new URL('./stand-ins/docker.mjs', import.meta.url));
 const editorStandIn = fileURLToPath(new URL('./stand-ins/editor.mjs', import.meta.url));
 
 export interface EditorInvocation {
   args: string[];
   cwd: string;
+}
+
+export interface DockerContainer {
+  Id: string;
+  Name: string;
+  Config: { Image: string; Labels: Record<string, string> };
+  State: { Running: boolean; StartedAt: string };
+  Mounts: Array<{ Type: string; Source: string; Destination: string }>;
+  NetworkSettings: { Ports: Record<string, Array<{ HostIp: string; HostPort: string }> | null> };
 }
 
 export class Machine {
@@ -372,6 +382,14 @@ exec "$@"
   forgeCliCwds(cli: ForgeCli): string[] {
     const cwds = readLines(join(this.binDir(), `${cli}.json.cwd`));
     return process.platform === 'win32' ? cwds.map((cwd) => cwd.replaceAll('\\', '/')) : cwds;
+  }
+
+  installDocker(containers: DockerContainer[], options: { daemonDown?: boolean } = {}): void {
+    this.installStandIn('docker', dockerStandIn, { containers, ...options }, this.binDir());
+  }
+
+  dockerInvocations(): string[][] {
+    return this.invocations('docker');
   }
 
   installEditor(name: string, binDir = this.binDir()): void {

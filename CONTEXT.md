@@ -41,8 +41,15 @@ The agent of a **Session** replacing the conversation so far with a summary of i
 _Avoid_: Summarize, clear, condense
 
 **Background command**:
-A shell command the agent of a **Session**, or one of its **Subagents**, left running on its own while it went on, such as a long build or a dev server. It runs until it ends, or until the agent's process does: **Stop**, while only Background commands run, stops that process to end them all, and the next message takes the conversation up again. Loom can't stop one of them alone.
+A shell command the agent of a **Session**, or one of its **Subagents**, left running on its own while it went on, such as a long build or a dev server. It runs until it ends, or until the agent's process does: **Stop**, while only Background commands run, stops that process to end them all, and the next message takes the conversation up again. Loom can stop one of them alone only when it is also a **Server**.
 _Avoid_: Background task, async task, job
+
+**Server**:
+Something running for a **Session**'s working copy and serving: a **Container**, or a local process listening on a TCP port with its working directory there (not on native Windows). Loom lists them in **Session details** and the **Glance strip**, and stops them on demand, or with the Session on **Archive** or **Delete** when its worktree goes with it and the user leaves "Stop them too" ticked. It never starts, restarts or configures them. A Server in a worktree belongs to that worktree's Sessions, not to a checkout Session whose checkout holds the worktree.
+_Avoid_: Service, process, Background command (a Background command is the agent's own; one may also be a Server)
+
+**Container**:
+A running Docker container that is one of a **Session**'s **Servers**: its compose project's folder is in the working copy, or it bind-mounts a folder of it. Stopping one is `docker stop`, never `down`: the container, its volumes and networks stay.
 
 **Working** (Session status):
 The agent is currently running, or any of the **Session**'s **Subagents** or **Background commands** is; the Session does not need the user's attention. While only Subagents or Background commands run, a message to the Session goes to its agent at once rather than being queued, and **Stop** has no run to interrupt: it ends the Background commands when no Subagent runs.

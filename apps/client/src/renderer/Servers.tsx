@@ -1,0 +1,92 @@
+import { CircleStop, Container, Server as ServerIcon } from 'lucide-react';
+import { useState, type RefObject } from 'react';
+import type { Server, Session } from '../shared/api';
+import { useApi, useTopic } from './api';
+import { formatDuration } from './Dashboard';
+import { attempt } from './SessionDetails';
+
+export function useServers(session: Session): Server[] | undefined {
+  const servers = useTopic('servers', { sessionId: session.id });
+  return session.status === 'archived' ? undefined : servers;
+}
+
+export function ServersChip({ servers, anchor, expanded, onClick }: { servers: Server[] | undefined; anchor: RefObject<HTMLButtonElement | null>; expanded: boolean; onClick: () => void }) {
+  if (!servers?.length) return null;
+  const label = servers.length === 1 ? '1 server' : `${servers.length} servers`;
+  return (
+    <span className="g-chip">
+      <button ref={anchor} type="button" title={`${servers.map((s) => s.name).join(', ')} · Session details`} aria-label={`${label} running`} aria-haspopup="dialog" aria-expanded={expanded} onClick={onClick}>
+        <ServerIcon className="sm" />
+        {label}
+      </button>
+    </span>
+  );
+}
+
+export function ServersGroup({ session, servers, onError }: { session: Session; servers: Server[]; onError: (message: string | undefined) => void }) {
+  const api = useApi();
+  const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
+  const stop = (keys: string[]) => {
+    setStopping((was) => new Set([...was, ...keys]));
+    attempt(onError, () =>
+      api.invoke('sessions.stopServers', { id: session.id, keys }).finally(() =>
+        setStopping((was) => {
+          const left = new Set(was);
+          for (const key of keys) left.delete(key);
+          return left;
+        }),
+      ),
+    );
+  };
+  const openPort = (port: number) => attempt(onError, () => api.invoke('links.open', { url: `http://localhost:${port}` }));
+  return (
+    <section className="details-group" aria-label="Servers">
+      <dl>
+        <div className="fact">
+          <dt>Servers</dt>
+          <dd>
+            <span className="value">{servers.length} running</span>
+            {servers.length > 1 && (
+              <span className="fact-actions">
+                <button className="sm" type="button" disabled={servers.every((s) => stopping.has(s.key))} onClick={() => stop(servers.map((s) => s.key))}>
+                  Stop all
+                </button>
+              </span>
+            )}
+          </dd>
+        </div>
+        {servers.map((server) => (
+          <div className="fact server" key={server.key}>
+            <dt className="server-kind">
+              {server.kind === 'container' ? <Container className="sm" /> : <ServerIcon className="sm" />}
+              {server.kind === 'container' ? 'Container' : 'Process'}
+            </dt>
+            <dd>
+              <span className="value">
+                <span className="tech server-name" title={server.kind === 'local' ? server.command : server.image}>
+                  {server.name}
+                </span>
+                {server.ports.map((port) => (
+                  <button key={port} type="button" className="port tech" title={`Open localhost:${port}`} onClick={() => openPort(port)}>
+                    :{port}
+                  </button>
+                ))}
+                <span className="muted">{serverFacts(server)}</span>
+              </span>
+              <span className="fact-actions">
+                <button className="icon-btn sm" type="button" title={`Stop ${server.name}`} aria-label={`Stop ${server.name}`} disabled={stopping.has(server.key)} onClick={() => stop([server.key])}>
+                  <CircleStop />
+                </button>
+              </span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function serverFacts(server: Server): string {
+  const what = server.kind === 'container' ? server.image : `pid ${server.pid}`;
+  return server.startedAt === undefined ? what : `${what} · up ${formatDuration(Math.max(0, Date.now() - server.startedAt))}`;
+}

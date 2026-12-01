@@ -355,7 +355,12 @@ export interface CloseSessionParams {
   id: number;
   discard?: boolean;
   commitWork?: boolean;
+  stopServers?: boolean;
 }
+
+export type Server =
+  | { kind: 'container'; key: string; name: string; image: string; ports: number[]; startedAt?: number }
+  | { kind: 'local'; key: string; name: string; pid: number; command: string; ports: number[]; startedAt?: number };
 
 export type ArchiveResult = { archived: true } | { archived: false; unsavedWork: UnsavedWork };
 
@@ -1037,6 +1042,8 @@ export interface Commands {
   'sessions.unarchive': { params: { id: number }; result: void };
   'sessions.delete': { params: CloseSessionParams; result: DeleteResult };
   'sessions.unsavedWork': { params: { id: number }; result: UnsavedWork | null };
+  'sessions.stopServers': { params: { id: number; keys: string[] }; result: void };
+  'sessions.closingServers': { params: { id: number }; result: Server[] };
   'sessions.requestMergeRequest': { params: { id: number }; result: void };
   'sessions.linkMergeRequest': { params: { id: number; mergeRequest: string }; result: void };
   'sessions.mergeRequest': { params: { id: number }; result: MergeRequestDetails };
@@ -1096,6 +1103,7 @@ export interface Topics {
   reviewThreads: ReviewThread[];
   terminals: TerminalInfo[];
   terminalOutput: TerminalOutput;
+  servers: Server[];
   database: DatabaseStatus;
   openSession: OpenSessionRequest | null;
   update: UpdateStatus;
@@ -1114,6 +1122,7 @@ export interface TopicParams {
   reviewThreads: { sessionId: number };
   terminals: { sessionId: number };
   terminalOutput: { id: number };
+  servers: { sessionId: number };
   subagents: { sessionId: number };
   subagentTranscript: { sessionId: number; subagentId: string };
 }

@@ -98,9 +98,9 @@ describe('the Keybindings section of Settings', () => {
     closeSettings();
 
     press('e', {}, document.body);
-    expect(calls(main, 'sessions.archive')).toEqual([]);
     press('X', { ctrlKey: true, shiftKey: true }, document.body);
-    expect(calls(main, 'sessions.archive')).toEqual([{ id: 1 }]);
+    await waitFor(() => expect(calls(main, 'sessions.archive')).toEqual([{ id: 1 }]));
+    expect(calls(main, 'sessions.closingServers')).toEqual([{ id: 1 }]);
   });
 
   it('says which action a shortcut was taken from, which is left with none', async () => {
@@ -116,7 +116,7 @@ describe('the Keybindings section of Settings', () => {
     expect(shownKeys('Archive this Session')).toBe('Ctrl N');
     closeSettings();
     press('n', { ctrlKey: true }, document.body);
-    expect(calls(main, 'sessions.archive')).toEqual([{ id: 1 }]);
+    await waitFor(() => expect(calls(main, 'sessions.archive')).toEqual([{ id: 1 }]));
   });
 
   it('leaves the shortcut as it was on Escape, keeping Settings open, and says why it refuses keys', async () => {

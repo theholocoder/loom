@@ -68,6 +68,8 @@ func TestMain(m *testing.M) {
 		fmt.Print("ready")
 		<-term
 		_ = os.WriteFile(os.Getenv("LOOM_MARK_FILE"), []byte("terminated"), 0o644)
+	case "listen":
+		serveListener()
 	case "stubborn":
 		signal.Ignore(syscall.SIGTERM)
 		fmt.Print("ready")

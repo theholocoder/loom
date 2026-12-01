@@ -3,7 +3,7 @@
 // work its worktree has and offers to keep it as a commit, or discard it.
 import { Trash2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import type { Session, UnsavedWork } from '../shared/api';
+import type { Server, Session, UnsavedWork } from '../shared/api';
 import { useApi } from './api';
 import { CloseSessionDialog } from './Archive';
 
@@ -16,7 +16,7 @@ export interface Deleter {
 
 export function useDelete(): Deleter {
   const api = useApi();
-  const [asked, setAsked] = useState<{ session: Session; unsavedWork?: UnsavedWork }>();
+  const [asked, setAsked] = useState<{ session: Session; unsavedWork?: UnsavedWork; servers?: Server[] }>();
   const close = () => setAsked(undefined);
   const session = asked?.session;
   // Asked once, up front; Delete pressed before the answer is safe, as the deletion looks again and says what it found.
@@ -29,6 +29,12 @@ export function useDelete(): Deleter {
       .catch(() => null)
       .then((work) => {
         if (current && work) setAsked((was) => (was?.session.id === session.id ? { ...was, unsavedWork: was.unsavedWork ?? work } : was));
+      });
+    api
+      .invoke('sessions.closingServers', { id: session.id })
+      .catch(() => [])
+      .then((servers) => {
+        if (current && servers.length) setAsked((was) => (was?.session.id === session.id ? { ...was, servers } : was));
       });
     return () => {
       current = false;
@@ -45,10 +51,11 @@ export function useDelete(): Deleter {
       plain="Delete"
       branch={asked.session.branch}
       unsavedWork={asked.unsavedWork}
+      servers={asked.servers}
       onClose={async (choice) => {
         const result = await api.invoke('sessions.delete', { id: asked.session.id, ...choice });
         if (result.deleted) close();
-        else setAsked({ session: asked.session, unsavedWork: result.unsavedWork });
+        else setAsked({ ...asked, unsavedWork: result.unsavedWork });
       }}
       onCancel={close}
     />

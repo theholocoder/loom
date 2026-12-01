@@ -1,0 +1,42 @@
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+
+const [scriptPath, ...args] = process.argv.slice(2);
+appendFileSync(`${scriptPath}.log`, JSON.stringify(args) + '\n');
+const script = JSON.parse(readFileSync(scriptPath, 'utf8'));
+const save = () => {
+  writeFileSync(`${scriptPath}.tmp`, JSON.stringify(script));
+  renameSync(`${scriptPath}.tmp`, scriptPath);
+};
+const running = () => script.containers.filter((c) => c.State.Running);
+const byId = (id) => script.containers.find((c) => c.Id === id || c.Id.startsWith(id) || c.Name === `/${id}`);
+
+if (script.daemonDown) {
+  process.stderr.write('Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n');
+  process.exit(1);
+}
+const [command, ...rest] = args;
+if (command === 'ps' && rest.includes('-q')) {
+  process.stdout.write(running().map((c) => `${c.Id}\n`).join(''));
+} else if (command === 'inspect') {
+  const ids = rest.filter((a) => !a.startsWith('-'));
+  const found = ids.map(byId);
+  if (found.some((c) => !c)) {
+    process.stderr.write('Error: No such object\n');
+    process.exit(1);
+  }
+  process.stdout.write(JSON.stringify(found));
+} else if (command === 'stop') {
+  for (const id of rest.filter((a) => !a.startsWith('-'))) {
+    const container = byId(id);
+    if (!container) {
+      process.stderr.write(`Error response from daemon: No such container: ${id}\n`);
+      process.exit(1);
+    }
+    container.State.Running = false;
+    process.stdout.write(`${id}\n`);
+  }
+  save();
+} else {
+  process.stderr.write(`docker stand-in: unexpected ${args.join(' ')}\n`);
+  process.exit(2);
+}

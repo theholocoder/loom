@@ -389,13 +389,13 @@ describe('the Inbox', () => {
     expect(within(within(inbox()).getByRole('listitem', { name: 'News' })).getByRole('img', { name: 'Unread' })).toBeTruthy();
   });
 
-  it('archives a Session from its row', () => {
+  it('archives a Session from its row', async () => {
     const waiting = session({ title: 'Done with this' });
     const main = renderApp(new FakeMain({ projects: [loom], sessions: [waiting] }));
 
     fireEvent.click(within(within(inbox()).getByRole('listitem', { name: 'Done with this' })).getByRole('button', { name: 'Archive' }));
 
-    expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toEqual([{ command: 'sessions.archive', params: { id: waiting.id } }]);
+    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toEqual([{ command: 'sessions.archive', params: { id: waiting.id } }]));
   });
 
   it('warns before archiving a row with unsaved work: Cancel keeps it, Discard and archive archives it', async () => {
