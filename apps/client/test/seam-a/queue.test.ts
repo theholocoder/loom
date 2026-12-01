@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
-import type { AgentAdapter, AgentEvent, AgentSession, OpenOptions } from '../../src/main/agents/adapter';
+import type { AgentAdapter, AgentEvent, AgentSession, OpenOptions, Steered } from '../../src/main/agents/adapter';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -300,7 +300,6 @@ describe("a Working Session's queue", () => {
   });
 });
 
-/** An agent that takes messages mid-run, which no ACP agent Loom drives does yet; its runs never end. */
 class SteerableAgent implements AgentAdapter {
   readonly name = 'Steerable';
   readonly canSteer = true;
@@ -315,7 +314,10 @@ class SteerableAgent implements AgentAdapter {
         emit({ type: 'run-started' });
         emit({ type: 'text-delta', text: 'On it.' });
       },
-      steer: ({ text }) => this.steered.push(text),
+      steer: async ({ text }): Promise<Steered> => {
+        this.steered.push(text);
+        return 'taken';
+      },
       answer: () => {},
       cancel: () => {},
       close: async () => {},

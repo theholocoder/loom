@@ -1,5 +1,5 @@
 import { attachmentReference, DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type Answer, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
-import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
+import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
 import { systemClock, type Clock, type TimerHandle } from '../clock';
 import { isNotFound } from '../environments/exec';
 import { tempDirOf } from '../environments/folders';
@@ -23,6 +23,7 @@ export interface AcpProfile {
   permissionMode?: string;
   permissionOptionIds?: PermissionOptionIds;
   subagents?: AcpSubagents;
+  steering?: AcpSteering;
   clientCapabilities?: Record<string, unknown>;
   backgroundCommand?: (update: SessionUpdate) => BackgroundCommandNews | undefined;
   usage?: AgentUsageSource;
@@ -63,6 +64,12 @@ export interface AgentLink {
   notify(method: string, params: unknown): Promise<void>;
 }
 
+export interface AcpSteering {
+  steer: (agent: AgentLink, sessionId: string, prompt: PromptBlock[]) => Promise<Exclude<Steered, 'stopped'>>;
+}
+
+export type PromptBlock = Record<string, unknown>;
+
 export interface AcpSubagents {
   capabilities: Record<string, unknown>;
   news: (method: string, params: unknown, sessionId: string, parentOf: (id: string) => string | undefined) => SubagentNews | undefined;
@@ -102,6 +109,10 @@ export class AcpAdapter implements AgentAdapter {
 
   get name(): string {
     return this.profile.name;
+  }
+
+  get canSteer(): boolean {
+    return this.profile.steering !== undefined;
   }
 
   get usage(): AgentUsageSource | undefined {
@@ -436,47 +447,67 @@ export class AcpAdapter implements AgentAdapter {
         throw new Error(`${name} could not switch to ${what} ${value}: ${(error as Error).message}`);
       }
     };
+    const steering = this.profile.steering;
+    const agentLink: AgentLink = { request: (method, params) => connection.request(method, params), notify: (method, params) => connection.notify(method, params) };
+    let cancels = 0;
+    const prompt = (message: AgentPrompt) => {
+      endBackground({ settle: false });
+      prompting = true;
+      running.clear();
+      onEvent({ type: 'run-started' });
+      const ended = () => {
+        prompting = false;
+        running.clear();
+      };
+      connection.request<{ stopReason: string; usage?: unknown }>('session/prompt', { sessionId: id, prompt: promptBlocks(message, images) }).then(
+        (response) => {
+          ended();
+          const tokens = tokensOf(response?.usage);
+          if (tokens) onEvent({ type: 'turn-usage', tokens });
+          onEvent({ type: 'run-settled' });
+        },
+        (error: Error) => {
+          ended();
+          onEvent({ type: 'run-failed', error: error.message });
+        },
+      );
+    };
     return {
       id,
       configure: async ({ model, effort }: ModelPick) => {
         if (model !== undefined && model !== config.model) await set(MODEL, ids.model, model, 'the model');
         if (effort !== undefined && effort !== config.effort) await set(EFFORT, ids.effort, effort, 'Effort');
       },
-      prompt: (prompt) => {
-        endBackground({ settle: false });
-        prompting = true;
-        running.clear();
-        onEvent({ type: 'run-started' });
-        const ended = () => {
-          prompting = false;
-          running.clear();
-        };
-        connection.request<{ stopReason: string; usage?: unknown }>('session/prompt', { sessionId: id, prompt: promptBlocks(prompt, images) }).then(
-          (response) => {
-            ended();
-            const tokens = tokensOf(response?.usage);
-            if (tokens) onEvent({ type: 'turn-usage', tokens });
-            onEvent({ type: 'run-settled' });
-          },
-          (error: Error) => {
-            ended();
-            onEvent({ type: 'run-failed', error: error.message });
-          },
-        );
-      },
+      prompt,
       answer: (requestId, response) => asked.get(requestId)?.answer(response),
       cancel: () => {
+        cancels += 1;
         for (const request of [...asked.values()]) request.cancel();
         void connection.notify('session/cancel', { sessionId: id }).catch(() => {});
         endBackground();
       },
+      ...(steering
+        ? {
+            steer: async (message: AgentPrompt): Promise<Steered> => {
+              const before = cancels;
+              let steered: Steered;
+              try {
+                steered = await steering.steer(agentLink, id, promptBlocks(message, images));
+              } catch (error) {
+                if (cancels !== before) return 'stopped';
+                throw new Error(`${name} could not take the message mid-run: ${(error as Error).message}`);
+              }
+              return cancels === before ? steered : 'stopped';
+            },
+          }
+        : {}),
       ...(stopSubagent
         ? {
             stopSubagent: async (subagentId: string) => {
               const child = children.get(subagentId);
               if (child?.status !== 'running') throw new Error('That Subagent is not running.');
               try {
-                await stopSubagent({ request: (method, params) => connection.request(method, params), notify: (method, params) => connection.notify(method, params) }, subagentId, workingCopy);
+                await stopSubagent(agentLink, subagentId, workingCopy);
               } catch (error) {
                 throw new Error(`${name} could not stop the Subagent: ${(error as Error).message}`);
               }
@@ -500,7 +531,7 @@ function mergedCapabilities(...parts: Array<Record<string, unknown> | undefined>
   return metas.length ? { ...merged, _meta: Object.assign({}, ...metas) as Record<string, unknown> } : merged;
 }
 
-function promptBlocks({ text, files }: AgentPrompt, images: boolean): Array<Record<string, unknown>> {
+function promptBlocks({ text, files }: AgentPrompt, images: boolean): PromptBlock[] {
   const fileBlock = ({ path, name, mimeType, size, data }: PromptFile) => {
     const uri = fileUri(path);
     if (images && isImage(mimeType) && data) return { type: 'image', mimeType, data: Buffer.from(data).toString('base64'), uri };
@@ -519,7 +550,7 @@ function promptBlocks({ text, files }: AgentPrompt, images: boolean): Array<Reco
     }
   }
   referenced.sort((a, b) => a.end - b.end);
-  const blocks: Array<Record<string, unknown>> = [];
+  const blocks: PromptBlock[] = [];
   let from = 0;
   for (const { end, file } of referenced) {
     if (end > from) blocks.push({ type: 'text', text: text.slice(from, end) });

@@ -1,7 +1,7 @@
 import type { Transaction } from 'kysely';
 import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, stopsBackgroundCommands, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type HighlightCounts, type Issue, type ModelChoice, type ModelPick, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
-import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall } from '../agents/adapter';
+import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
 import type { Clock, TimerHandle } from '../clock';
 import { exec, type ExecResult } from '../environments/exec';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
@@ -638,6 +638,7 @@ export class Sessions {
   async steer({ id, queuedId }: { id: number; queuedId: number }): Promise<void> {
     this.get(id);
     await this.loadTranscript(id);
+    await this.switched(id);
     const message = this.queued(id, queuedId);
     const agent = this.live.get(id);
     const steerable = () => {
@@ -651,9 +652,29 @@ export class Sessions {
     const steer = steerable();
     const current = this.queued(id, queuedId);
     this.dequeue(id, current.id);
-    this.endStreaming(id);
-    this.addItem(id, { kind: 'user', ...messageOf(current) });
-    steer({ text: current.text, files });
+    let steered: Steered;
+    try {
+      steered = await steer({ text: current.text, files });
+    } catch (error) {
+      if (this.deleted.has(id)) return;
+      this.putInQueue(id, current);
+      if (this.get(id).status !== 'archived') throw error;
+      return;
+    }
+    if (this.deleted.has(id)) return;
+    if (steered === 'taken' && this.get(id).status !== 'archived') {
+      this.endStreaming(id);
+      return this.addItem(id, { kind: 'user', ...messageOf(current) });
+    }
+    this.putInQueue(id, current);
+    if (steered !== 'handed-back' || !this.betweenRunsOrFinished(id)) return;
+    this.reply(id, messageOf(current));
+    this.dequeue(id, current.id);
+  }
+
+  private betweenRunsOrFinished(id: number): boolean {
+    const { status, waitingReason } = this.get(id);
+    return (status === 'working' && this.betweenRuns.has(id) && !this.interrupting.has(id)) || (status === 'waiting' && waitingReason === 'finished');
   }
 
   async setModel({ id, model, effort }: { id: number } & ModelPick): Promise<void> {
@@ -718,10 +739,15 @@ export class Sessions {
 
   private enqueue(id: number, { text, attachments }: Message): QueuedMessage {
     const message: QueuedMessage = withoutUndefined({ id: this.nextQueuedId++, text, attachments });
-    this.update(id, { queue: [...(this.get(id).queue ?? []), message] });
+    this.putInQueue(id, message);
+    return message;
+  }
+
+  private putInQueue(id: number, message: QueuedMessage): void {
+    this.update(id, { queue: [...(this.get(id).queue ?? []), message].sort((a, b) => a.id - b.id) });
+    const { text, attachments } = message;
     const row = { id: message.id, session_id: id, text, attachments: attachments ? JSON.stringify(attachments) : null, created_at: this.options.clock.now() };
     this.write((trx) => trx.insertInto('queued_messages').values(row).execute());
-    return message;
   }
 
   private dequeue(id: number, queuedId?: number): QueuedMessage | undefined {

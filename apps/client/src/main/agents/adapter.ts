@@ -130,9 +130,11 @@ export interface AgentSession {
   answer(requestId: string, response: AgentResponse): void;
   cancel(): void;
   stopSubagent?(subagentId: string): Promise<void>;
-  steer?(prompt: AgentPrompt): void;
+  steer?(prompt: AgentPrompt): Promise<Steered>;
   close(): Promise<void>;
 }
+
+export type Steered = 'taken' | 'handed-back' | 'stopped';
 
 export interface AgentPrompt {
   text: string;
