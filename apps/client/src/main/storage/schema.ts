@@ -322,6 +322,18 @@ export interface OutsideUsageTable {
   cost: number | null;
 }
 
+export interface FolderRepositoriesTable {
+  environment_id: string;
+  directory: string;
+  repository: string;
+}
+
+export interface RepositoryOriginsTable {
+  environment_id: string;
+  repository: string;
+  origin: string | null;
+}
+
 export interface Schema {
   settings: SettingsTable;
   projects: ProjectsTable;
@@ -343,6 +355,8 @@ export interface Schema {
   usage_syncs: UsageSyncsTable;
   outside_usage: OutsideUsageTable;
   outside_runs: OutsideRunsTable;
+  folder_repositories: FolderRepositoriesTable;
+  repository_origins: RepositoryOriginsTable;
   usage_baseline: UsageBaselineTable;
   usage_steps: UsageStepsTable;
 }

@@ -13,7 +13,8 @@ import type { Transaction } from 'kysely';
 import { totalTokens, type TokenCounts, type UsageStatus } from '../../shared/api';
 import type { AgentConversation, AgentUsageSource, UsageStep } from '../agents/adapter';
 import type { Clock } from '../clock';
-import type { BridgeCall } from '../environments/exec';
+import { isNotFound, type BridgeCall } from '../environments/exec';
+import { mainWorktreeOf, originOf } from '../projects/git-repositories';
 import type { LoomDatabase } from '../storage/database';
 import type { AgentConversationsTable, ConversationOwner, OutsideUsageTable, Schema } from '../storage/schema';
 import { dayOf, recordTurn } from './usage';
@@ -32,6 +33,7 @@ const ID_BATCH = 500;
 const PAST_READERS = 6;
 /** Sorts after any step id: at a conversation's first reading, every step completed by then is the past's. */
 const ALL_STEPS = '￿';
+const REPOSITORY_LOOKUP = '\0repositories';
 
 type Agent = { name: string; usage: AgentUsageSource };
 
@@ -79,6 +81,9 @@ export class UsageSync {
   private readonly backfills = new Map<string, Promise<void>>();
   /** Those with past steps still to count, as far as Loom knows. */
   private readonly pastPending = new Set<string>();
+  private readonly repositoryLookups = new Map<string, Promise<void>>();
+  private readonly foldersAsked = new Map<string, Set<string>>();
+  private readonly originsAsked = new Map<string, Set<string>>();
   /** The last failure reported for each, so a lasting one is reported once. */
   private readonly failures = new Map<string, string>();
   private stopped = false;
@@ -105,7 +110,7 @@ export class UsageSync {
   }
 
   status(): UsageStatus {
-    return { counting: this.running.size > 0 || this.again.size > 0 || this.backfills.size > 0 || this.pastPending.size > 0, revision: this.revision };
+    return { counting: this.running.size > 0 || this.again.size > 0 || this.backfills.size > 0 || this.pastPending.size > 0 || this.repositoryLookups.size > 0, revision: this.revision };
   }
 
   private counted(): void {
@@ -143,7 +148,7 @@ export class UsageSync {
   /** Starts no more readings, and resolves once those going on have ended: what they leave is counted at the next start. */
   async stop(): Promise<void> {
     this.stopped = true;
-    await Promise.all([...this.running.values(), ...this.again.values(), ...this.backfills.values()]);
+    await Promise.all([...this.running.values(), ...this.again.values(), ...this.backfills.values(), ...this.repositoryLookups.values()]);
   }
 
   private syncOne(agent: Agent, environmentId: string): Promise<void> {
@@ -166,6 +171,7 @@ export class UsageSync {
       .then(() => {
         this.failures.delete(key);
         this.backfill(agent, environmentId);
+        this.placeFolders(environmentId);
       })
       .catch((error: unknown) => this.failed(key, `could not read ${agent.name}'s usage in Environment ${environmentId}:`, error))
       .finally(() => {
@@ -238,6 +244,77 @@ export class UsageSync {
     }
     await db.transaction().execute((trx) => saveSynced(trx, agent.name, environmentId, syncedThrough));
     this.covered.add(keyOf(agent.name, environmentId));
+  }
+
+  private placeFolders(environmentId: string): void {
+    if (this.stopped) return;
+    const failureKey = keyOf(REPOSITORY_LOOKUP, environmentId);
+    const before = this.repositoryLookups.get(environmentId) ?? Promise.resolve();
+    const lookup: Promise<void> = before
+      .then(() => this.lookUpRepositories(environmentId))
+      .then(() => void this.failures.delete(failureKey))
+      .catch((error: unknown) => this.failed(failureKey, `could not look up the git repositories of folders in Environment ${environmentId}:`, error))
+      .finally(() => {
+        if (this.repositoryLookups.get(environmentId) === lookup) this.repositoryLookups.delete(environmentId);
+        this.publish();
+      });
+    this.repositoryLookups.set(environmentId, lookup);
+    this.publish();
+  }
+
+  private async lookUpRepositories(environmentId: string): Promise<void> {
+    const call = this.options.environment(environmentId);
+    if (!call || this.stopped) return;
+    const foldersPlaced = await this.lookUpFolders(call, environmentId);
+    const originsChanged = await this.lookUpOrigins(call, environmentId);
+    if (foldersPlaced || originsChanged) this.counted();
+  }
+
+  private async lookUpFolders(call: BridgeCall, environmentId: string): Promise<boolean> {
+    const { db } = this.options;
+    const folders = await db
+      .selectFrom('outside_usage')
+      .select('directory')
+      .where('environment_id', '=', environmentId)
+      .where('directory', '!=', '')
+      .union(db.selectFrom('checkouts').select('path as directory').where('environment_id', '=', environmentId))
+      .execute();
+    const alreadyPlaced = new Set((await db.selectFrom('folder_repositories').select('directory').where('environment_id', '=', environmentId).execute()).map((r) => r.directory));
+    const asked = askedIn(this.foldersAsked, environmentId);
+    let placedAny = false;
+    for (const { directory } of folders) {
+      if (alreadyPlaced.has(directory) || asked.has(directory) || this.stopped) continue;
+      const answer = await askGit(() => mainWorktreeOf(call, directory));
+      if (answer === undefined) continue;
+      asked.add(directory);
+      if (answer.value === null) continue;
+      await db.insertInto('folder_repositories').values({ environment_id: environmentId, directory, repository: answer.value }).onConflict((oc) => oc.doNothing()).execute();
+      placedAny = true;
+    }
+    return placedAny;
+  }
+
+  private async lookUpOrigins(call: BridgeCall, environmentId: string): Promise<boolean> {
+    const { db } = this.options;
+    const repositories = await db.selectFrom('folder_repositories').select('repository').where('environment_id', '=', environmentId).distinct().execute();
+    const stored = new Map((await db.selectFrom('repository_origins').selectAll().where('environment_id', '=', environmentId).execute()).map((r) => [r.repository, r.origin]));
+    const asked = askedIn(this.originsAsked, environmentId);
+    let changed = false;
+    for (const { repository } of repositories) {
+      if (asked.has(repository) || this.stopped) continue;
+      const answer = await askGit(() => originOf(call, repository));
+      if (answer === undefined) continue;
+      asked.add(repository);
+      const origin = answer.value?.origin;
+      if (origin === undefined || stored.get(repository) === origin) continue;
+      await db
+        .insertInto('repository_origins')
+        .values({ environment_id: environmentId, repository, origin })
+        .onConflict((oc) => oc.columns(['environment_id', 'repository']).doUpdateSet({ origin }))
+        .execute();
+      changed = true;
+    }
+    return changed;
   }
 
   /** Counts the conversation's steps completed since it was last counted, each on its day and under its model. */
@@ -336,6 +413,7 @@ export class UsageSync {
     const key = keyOf(agent.name, environmentId);
     if (this.stopped || this.backfills.has(key) || !this.pastPending.has(key)) return;
     const run = this.countPast(agent, environmentId)
+      .then(() => this.placeFolders(environmentId))
       .catch((error: unknown) => this.failed(key, `could not count ${agent.name}'s past usage in Environment ${environmentId}:`, error))
       .finally(() => {
         this.backfills.delete(key);
@@ -499,6 +577,20 @@ export class UsageSync {
 
 function keyOf(agent: string, environmentId: string): string {
   return `${agent}\0${environmentId}`;
+}
+
+function askedIn(asked: Map<string, Set<string>>, environmentId: string): Set<string> {
+  let paths = asked.get(environmentId);
+  if (!paths) asked.set(environmentId, (paths = new Set()));
+  return paths;
+}
+
+async function askGit<T>(question: () => Promise<T>): Promise<{ value: T | null } | undefined> {
+  try {
+    return { value: await question() };
+  } catch (error) {
+    return isNotFound(error) ? { value: null } : undefined;
+  }
 }
 
 function batches<T>(items: T[]): T[][] {
