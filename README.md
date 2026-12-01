@@ -22,13 +22,15 @@ Loom is a desktop app that runs AI coding agents on your own machine. Each piece
 
 A Session is either **Working** (the agent is busy) or **Waiting** (it needs you: it finished, asked a question, wants an approval, hit an error or got stuck). The **Inbox** lists only the Waiting ones, grouped by Project, so you go from one thing that needs you to the next instead of watching terminals.
 
-Loom has no server and no account of its own. It drives the agent you already have installed, and reaches GitHub and GitLab through your own `gh` and `glab` logins.
+Loom has no server and no account of its own. It drives the agents you already have installed, with your own logins, settings and MCP servers, and reaches GitHub and GitLab through your own `gh` and `glab` logins.
 
 ## Features
 
+- **Claude Code and OpenCode**: each Session runs on the agent you pick when you start it, the Project's default unless you choose another. Subagents and background runs show in the Session, and on Claude Code a message queued while the agent works can steer its current turn.
 - **Inbox of Waiting Sessions**, with unread markers, Snooze, Archive and Undo. Move through it with `j` and `k`.
 - **One worktree per Session**, on a new or an existing branch, or in the checkout itself.
-- **Approvals and questions**: the agent pauses before it acts outside its working copy, and you approve once, for the Session, or deny with a reason.
+- **Approvals and questions**: in Supervised mode the agent pauses before it acts outside its working copy, and you approve once, for the Session, or deny with a reason. Full access approves everything it asks.
+- **Attachments**: paste or drop images and files of up to 1 GiB into the prompt.
 - **Changes Panel**: the Session's diff against its base, with comments on the lines you pick that go out with your next message, and a full-size Review mode.
 - **Merge requests** on GitHub and GitLab: create or link one, read its checks and reviews, reply to and resolve review threads, squash and merge.
 - **Babysit**: Loom watches a Session's open Merge request and brings it back to the Inbox on new reviews, failed checks, conflicts, or a branch the Forge won't merge until it is brought up to date with its target. It can prompt the agent for you.
@@ -36,7 +38,8 @@ Loom has no server and no account of its own. It drives the agent you already ha
 - **Terminal** in the Session's working copy, plus "Open in editor" with your own editor.
 - **Panels** (Changes, Merge request, Issue, Highlights, Terminal) that you arrange in a Side area and a Dock.
 - **Command palette** and search across every conversation.
-- **Usage dashboard**, desktop notifications, five themes, and remappable keyboard shortcuts.
+- **Usage dashboard** per Project, counted from the agents' own records, so it includes Subagents, background runs and use outside Loom.
+- **Updates itself**, desktop notifications, five themes, and remappable keyboard shortcuts.
 
 <table>
   <tr>
@@ -61,16 +64,20 @@ Loom has no server and no account of its own. It drives the agent you already ha
 
 ## Requirements
 
-- **Linux** (x64, glibc 2.28 or newer: RHEL 8, Ubuntu 20.04, Debian 10 and later) or **Windows** (x64). On Windows, a Project can live on Windows itself or in a WSL distro. macOS is not supported yet.
+- **Linux** (x64, glibc 2.28 or newer: RHEL 8, Ubuntu 20.04, Debian 10 and later) or **Windows** (x64). On Windows, a Project can live on Windows itself or in a WSL distro, where Loom installs and updates its own bridge. macOS is not supported yet.
 - **git**.
-- **[OpenCode](https://opencode.ai)** 2.1.4 or newer, installed and signed in. It is the only agent Loom drives today; Claude Code and Codex are arriving soon.
+- At least one agent, installed and signed in:
+  - **[Claude Code](https://claude.com/claude-code)** 2.1.332 or newer (`claude auth login`). Loom downloads the ACP wrapper it drives Claude Code through (about 107 MB, once per version), so there is nothing else to install.
+  - **[OpenCode](https://opencode.ai)** 2.1.4 or newer.
 - **`gh`** and/or **`glab`**, signed in, for the Merge request and issue features on GitHub and GitLab. Loom works without them, with those features off.
 
 ## Installation
 
-There is no release yet. Once there is, this section will point at an AppImage for Linux and an installer for Windows on the [releases page](https://github.com/theholocoder/loom/releases).
+Download the latest release from the [releases page](https://github.com/theholocoder/loom/releases): the AppImage for Linux (`chmod +x` it, then run it) or the installer for Windows. Loom updates itself from there.
 
-Until then, run Loom from source. Tool versions (Node 24, pnpm 10, Go 1.27, just) are pinned in `mise.toml`, so with [mise](https://mise.jdx.dev) installed:
+### From source
+
+Tool versions (Node 24, pnpm 10, Go 1.27, just) are pinned in `mise.toml`, so with [mise](https://mise.jdx.dev) installed:
 
 ```bash
 git clone https://github.com/theholocoder/loom.git
@@ -82,7 +89,7 @@ just dev            # build the bridge and start Loom
 
 ## Getting started
 
-1. Start Loom. The welcome screen says whether OpenCode is found and ready.
+1. Start Loom. The welcome screen says which agents it found and whether each is ready.
 2. Add a Project (`Ctrl O`): pick a git checkout on your machine.
 3. Start a Session (`Ctrl N`): choose the Project, type what you want done, and send.
 4. Carry on with something else. The Session shows up in the Inbox when it needs you.
@@ -95,6 +102,7 @@ just dev            # build the bridge and start Loom
 | `Ctrl ?` | List every shortcut |
 | `Ctrl N` | New Session |
 | `Ctrl Shift N` | New Session from an issue |
+| `Ctrl O` | Add a Project |
 | `j` / `k` | Next / previous Waiting Session |
 | `Ctrl 1…9` | Open the nth Session of the Inbox |
 | `r` | Reply |
@@ -105,6 +113,10 @@ just dev            # build the bridge and start Loom
 | `Ctrl ,` | Settings |
 
 Most of them can be remapped in Settings.
+
+## Privacy
+
+Release builds report Loom's own errors and crashes to Sentry, scrubbed of anything you work on: no conversations, Projects, repositories, files, paths or people. Feedback you send from Loom goes there too. Set `LOOM_SENTRY=0` to turn reporting off.
 
 ## Development
 
