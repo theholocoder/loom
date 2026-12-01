@@ -195,7 +195,7 @@ unix('a Project checked out in a WSL distro', () => {
     const sessions = await waitFor(main.api, 'sessions', (list: Session[]) => list.some((s) => s.id === id && s.status === 'waiting'));
 
     const home = machine.distroHome('Ubuntu');
-    const worktree = `${home}/loom/worktrees/billing-api/fix-the-login-bug`;
+    const worktree = `${home}/loom/worktrees/billing-api/fix-login-bug`;
     expect(sessions.find((s) => s.id === id)?.workingCopy).toEqual({ kind: 'worktree', path: worktree });
     const config = machine.acpMessages().find((m) => m.config)?.config;
     expect((JSON.parse(config!) as { permission: { external_directory: unknown } }).permission.external_directory).toEqual({ '*': 'ask', [`${worktree}/*`]: 'allow', '/tmp/*': 'allow', [`${home}/.cache/loom/attachments/*`]: 'allow' });

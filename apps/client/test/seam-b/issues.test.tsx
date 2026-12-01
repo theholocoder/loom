@@ -32,9 +32,9 @@ const fromIssue: Session = {
   id: 9,
   projectId: 1,
   title: '#31 Fix the login bug',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/31-fix-the-login-bug' },
+  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/31-fix-login-bug' },
   agent: 'OpenCode',
-  branch: 'loom/31-fix-the-login-bug',
+  branch: 'loom/31-fix-login-bug',
   issue: { number: 31, url: loginBug.url },
   status: 'waiting',
   waitingReason: 'finished',
@@ -71,7 +71,7 @@ describe('starting a Session from an issue', () => {
     fireEvent.click(within(pane).getByRole('option', { name: '#31 Fix the login bug' }));
 
     expect(within(pane).getByTitle(loginBug.url).textContent).toContain('#31 Fix the login bug');
-    expect((within(pane).getByRole('textbox', { name: 'Branch' }) as HTMLInputElement).value).toBe('loom/31-fix-the-login-bug');
+    expect((within(pane).getByRole('textbox', { name: 'Branch' }) as HTMLInputElement).value).toBe('loom/31-fix-login-bug');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy());

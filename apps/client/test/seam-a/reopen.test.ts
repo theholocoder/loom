@@ -70,8 +70,8 @@ describe('a new message to an archived Session', () => {
     // Checked out again, it may have Windows line endings.
     expect(readFileSync(join(path, 'fix.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('fixed\n');
     expect(git(path, 'rev-parse', 'HEAD')).toBe(commit);
-    expect(git(path, 'branch', '--show-current')).toBe('loom/fix-the-login-bug');
-    expect((await main.api.invoke('sessions.list')).find((s) => s.id === created.id)).toMatchObject({ workingCopy: { kind: 'worktree', path }, branch: 'loom/fix-the-login-bug' });
+    expect(git(path, 'branch', '--show-current')).toBe('loom/fix-login-bug');
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === created.id)).toMatchObject({ workingCopy: { kind: 'worktree', path }, branch: 'loom/fix-login-bug' });
     expect(machine.acpMessages().filter((m) => m.message.method === 'session/resume').at(-1)?.cwd).toBe(path);
   });
 
@@ -81,9 +81,9 @@ describe('a new message to an archived Session', () => {
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'));
     await main.api.invoke('sessions.archive', { id: created.id });
-    git(checkout, 'branch', '-D', 'loom/fix-the-login-bug');
+    git(checkout, 'branch', '-D', 'loom/fix-login-bug');
 
-    await expect(main.api.invoke('sessions.send', { id: created.id, prompt: 'One more thing' })).rejects.toThrow(/There's no local branch "loom\/fix-the-login-bug"/);
+    await expect(main.api.invoke('sessions.send', { id: created.id, prompt: 'One more thing' })).rejects.toThrow(/There's no local branch "loom\/fix-login-bug"/);
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === created.id)).toMatchObject({ status: 'archived' });
   });
 
@@ -179,7 +179,7 @@ describe('undoing an archive', () => {
 
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === created.id)).toMatchObject({ status: 'waiting', waitingReason: 'finished' });
     expect(existsSync(path)).toBe(true);
-    expect(git(path, 'branch', '--show-current')).toBe('loom/fix-the-login-bug');
+    expect(git(path, 'branch', '--show-current')).toBe('loom/fix-login-bug');
     expect(texts(await waitFor(main.api, 'transcript', () => true, { sessionId: created.id })).filter(([kind]) => kind === 'user')).toEqual([['user', 'Fix the login bug']]);
 
     // A reply goes on with the conversation, as to any Waiting Session.

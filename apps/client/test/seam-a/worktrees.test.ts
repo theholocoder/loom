@@ -48,10 +48,10 @@ describe('a worktree Session', () => {
 
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug!\nIt 500s.' });
 
-    const path = `${machine.home}/loom/worktrees/billing-api/fix-the-login-bug`;
-    expect(created).toMatchObject({ workingCopy: { kind: 'worktree', path }, branch: 'loom/fix-the-login-bug', status: 'working' });
+    const path = `${machine.home}/loom/worktrees/billing-api/fix-login-bug`;
+    expect(created).toMatchObject({ workingCopy: { kind: 'worktree', path }, branch: 'loom/fix-login-bug', status: 'working' });
     expect(git(path, 'rev-parse', 'HEAD')).toBe(newest);
-    expect(git(path, 'symbolic-ref', '--short', 'HEAD')).toBe('loom/fix-the-login-bug');
+    expect(git(path, 'symbolic-ref', '--short', 'HEAD')).toBe('loom/fix-login-bug');
     expect(git(path, 'status', '--porcelain')).toBe('');
     // Not tracking origin/trunk, so a plain push never goes to the default branch.
     expect(() => git(path, 'rev-parse', '--abbrev-ref', '@{upstream}')).toThrow();
@@ -490,7 +490,7 @@ describe('a worktree Session branching from another base', () => {
 
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', base: { name: 'release/1.2', remote: true }, prompt: 'Backport the fix' });
 
-    expect(created.branch).toBe('loom/backport-the-fix');
+    expect(created.branch).toBe('loom/backport-fix');
     expect(git(created.workingCopy.path, 'rev-parse', 'HEAD')).toBe(tip);
     expect(() => git(created.workingCopy.path, 'rev-parse', '--abbrev-ref', '@{upstream}')).toThrow();
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'));
@@ -672,7 +672,7 @@ describe('archiving a worktree Session', () => {
 
     expect(existsSync(path)).toBe(false);
     expect(git(checkout, 'worktree', 'list', '--porcelain')).not.toContain(path);
-    expect(branches(checkout)).toContain('loom/fix-the-login-bug');
+    expect(branches(checkout)).toContain('loom/fix-login-bug');
     expect(remoteRefs(origin)).toBe(before);
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'archived' });
     await processEnded(machine.acpMessages()[0]!.pid);
@@ -691,7 +691,7 @@ describe('archiving a worktree Session', () => {
 
     expect(await main.api.invoke('sessions.archive', { id, discard: true })).toEqual({ archived: true });
     expect(existsSync(path)).toBe(false);
-    expect(branches(checkout)).toContain('loom/fix-the-login-bug');
+    expect(branches(checkout)).toContain('loom/fix-login-bug');
     await processEnded(machine.acpMessages()[0]!.pid);
   });
 
@@ -704,7 +704,7 @@ describe('archiving a worktree Session', () => {
     expect(await main.api.invoke('sessions.archive', { id, discard: true })).toEqual({ archived: true });
 
     expect(existsSync(path)).toBe(false);
-    expect(git(checkout, 'rev-parse', 'loom/fix-the-login-bug')).toBe(commit);
+    expect(git(checkout, 'rev-parse', 'loom/fix-login-bug')).toBe(commit);
     expect(remoteRefs(origin)).toBe(before);
   });
 
@@ -718,8 +718,8 @@ describe('archiving a worktree Session', () => {
     expect(await main.api.invoke('sessions.archive', { id, commitWork: true })).toEqual({ archived: true });
 
     expect(existsSync(path)).toBe(false);
-    expect(git(checkout, 'log', '-1', '--format=%s', 'loom/fix-the-login-bug')).toBe('WIP: Fix the login bug');
-    expect(git(checkout, 'show', 'loom/fix-the-login-bug:notes.txt')).toBe('untracked');
+    expect(git(checkout, 'log', '-1', '--format=%s', 'loom/fix-login-bug')).toBe('WIP: Fix the login bug');
+    expect(git(checkout, 'show', 'loom/fix-login-bug:notes.txt')).toBe('untracked');
     expect(remoteRefs(origin)).toBe(before);
 
     await main.api.invoke('sessions.unarchive', { id });
@@ -770,7 +770,7 @@ describe('archiving a worktree Session', () => {
     expect(archived.status).toBe('archived');
     expect(archived.worktreeMissing).toBeUndefined();
     expect(git(checkout, 'worktree', 'list', '--porcelain')).not.toContain(path);
-    expect(branches(checkout)).toContain('loom/fix-the-login-bug');
+    expect(branches(checkout)).toContain('loom/fix-login-bug');
   });
 
   it('flags a worktree deleted outside Loom as missing when asked to check', async () => {
@@ -833,7 +833,7 @@ describe('archiving a worktree Session whose agent is working', () => {
 
     expect(existsSync(path)).toBe(false);
     expect(await statusOf(main, id)).toBe('archived');
-    expect(git(checkout, 'for-each-ref', '--format=%(refname:short)', 'refs/heads')).toContain('loom/fix-the-login-bug');
+    expect(git(checkout, 'for-each-ref', '--format=%(refname:short)', 'refs/heads')).toContain('loom/fix-login-bug');
     await processEnded(machine.acpMessages()[0]!.pid);
   });
 

@@ -62,6 +62,13 @@ function open(main: FakeMain, session: Session) {
   return main;
 }
 
+function branchSuggestedFor(pane: HTMLElement) {
+  return (prompt: string) => {
+    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: prompt } });
+    return (within(pane).getByRole('textbox', { name: 'Branch' }) as HTMLInputElement).value;
+  };
+}
+
 describe('starting a Session', () => {
   const branches = {
     defaultBase: { name: 'trunk', remote: true },
@@ -318,7 +325,7 @@ describe('starting a Session', () => {
 
     expect(branch().placeholder).toBe('loom/…');
     fireEvent.change(prompt, { target: { value: 'Fix the login bug!' } });
-    expect(branch().value).toBe('loom/fix-the-login-bug');
+    expect(branch().value).toBe('loom/fix-login-bug');
 
     fireEvent.change(branch(), { target: { value: 'loom/login' } });
     fireEvent.change(prompt, { target: { value: 'Fix the login bug, please' } });
@@ -329,6 +336,29 @@ describe('starting a Session', () => {
     expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
       { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', branch: 'loom/login', approvalMode: 'supervised', prompt: 'Fix the login bug, please' } },
     ]);
+  });
+
+  it('leaves filler words out of the branch it suggests', () => {
+    renderApp(new FakeMain({ projects: [project] }));
+    const suggestFor = branchSuggestedFor(startNewSession());
+
+    expect(suggestFor('The login bug in the settings page')).toBe('loom/login-bug-settings-page');
+    expect(suggestFor('Can you please fix the export?')).toBe('loom/fix-export');
+    expect(suggestFor("Hey, I'd like you to add a theme")).toBe('loom/add-theme');
+    expect(suggestFor("Let's rename the projects")).toBe('loom/rename-projects');
+    expect(suggestFor("Don't retry the request on a timeout")).toBe('loom/dont-retry-request-timeout');
+    expect(suggestFor('Please could you fix the export')).toBe('loom/fix-export');
+    expect(suggestFor('Add a built-in sign-in button')).toBe('loom/add-built-in-sign-in-button');
+    expect(suggestFor('Don‘t ship it, itʼs broken')).toBe('loom/dont-ship-it-its-broken');
+    expect(suggestFor('The')).toBe('loom/the');
+  });
+
+  it("keeps whole the word that crosses the suggested branch's length limit, and drops the rest", () => {
+    renderApp(new FakeMain({ projects: [project] }));
+    const suggestFor = branchSuggestedFor(startNewSession());
+
+    expect(suggestFor('Refactor the authentication middleware into separate modules')).toBe('loom/refactor-authentication-middleware-separate');
+    expect(suggestFor('Pneumonoultramicroscopicsilicovolcanoconiosis test')).toBe('loom/pneumonoultramicroscopicsilicovolcanocon');
   });
 
   it("says as it is typed that git wouldn't take the branch name, holding Send back until it would", () => {
