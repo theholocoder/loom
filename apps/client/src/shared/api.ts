@@ -647,7 +647,7 @@ export type ApprovalPolicy = Record<ApprovalCategory, ApprovalSetting>;
 export const APPROVAL_CATEGORIES: Record<ApprovalCategory, { label: string; description: string; default: ApprovalSetting }> = {
   ownPush: { label: "Push the Session's own branch", description: 'A plain push of the branch the working copy has checked out.', default: 'allow' },
   ownMergeRequest: { label: "Open or update the Session's own Merge request", description: 'gh pr create or edit, glab mr create or update.', default: 'allow' },
-  mcp: { label: 'MCP and extension tools', description: "Tools from your MCP servers and OpenCode plugins.", default: 'allow' },
+  mcp: { label: 'MCP and extension tools', description: "Tools from your MCP servers and your agent's plugins.", default: 'allow' },
   writeElsewhere: { label: 'Files outside the working copy', description: 'Writing or deleting files outside the working copy and the temp directory.', default: 'ask' },
   otherPush: {
     label: 'Force push, push another branch',

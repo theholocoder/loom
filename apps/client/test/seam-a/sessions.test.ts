@@ -175,7 +175,7 @@ describe('a checkout Session', () => {
     expect(failed!.error).toMatch(/^the agent (was killed|exited with code \d+)$/);
   });
 
-  it("waits on an error when the Project's default agent, OpenCode, is not installed", async () => {
+  it("refuses a Session when the Project's default agent, OpenCode, is not installed", async () => {
     const machine = tempMachine();
     const checkout = machine.gitRepo('billing-api');
     const main = await startMain({ machine });
@@ -183,10 +183,8 @@ describe('a checkout Session', () => {
     const project = await main.api.invoke('projects.link', { path: checkout });
     await main.api.invoke('projects.edit', { id: project.id, defaultAgent: 'OpenCode' });
 
-    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
-
-    const [failed] = (await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'))).filter((s) => s.id === id);
-    expect(failed).toMatchObject({ waitingReason: 'error', error: "OpenCode isn't installed in Native, or isn't on your shell's PATH." });
+    await expect(main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' })).rejects.toThrow("OpenCode isn't ready in Native.");
+    expect(await main.api.invoke('sessions.list')).toEqual([]);
   });
 
   it('is Waiting as interrupted when main starts again after quitting during a run', async () => {

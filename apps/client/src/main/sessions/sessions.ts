@@ -276,6 +276,7 @@ export class Sessions {
     }
     if (params.base !== undefined) checkBranch(params.base, 'A base');
     const agent = await this.agentFor(projectId, params.agent);
+    await this.checkOffered(projectId, agent, { model: params.model, effort: params.effort } as ModelPick);
     const newAttachments = await checkAttachments(params.attachments);
     const text = promptText(issue ? [issuePrompt(issue), params.prompt.trim()].filter(Boolean).join('\n\n') : params.prompt, { attached: newAttachments.length > 0 });
     let path = project.checkout.path;
@@ -376,10 +377,10 @@ export class Sessions {
   }
 
   private async agentFor(projectId: number, name: unknown): Promise<string> {
-    if (name === undefined) return this.options.newSessionAgent(projectId);
-    const { name: agent } = this.options.agents.get(String(name));
+    const agent = name === undefined ? await this.options.newSessionAgent(projectId) : this.options.agents.get(String(name)).name;
     const environment = this.environmentOf({ projectId });
-    if (environment.agentStatus?.(agent)?.state !== 'ready') throw new Error(`${agent} isn't ready in ${environment.label}.`);
+    const state = environment.agentStatus?.(agent)?.state ?? 'unknown';
+    if (state !== 'ready' && state !== 'unknown') throw new Error(`${agent} isn't ready in ${environment.label}.`);
     return agent;
   }
 

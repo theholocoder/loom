@@ -83,13 +83,14 @@ describe.skipIf(windows)("Claude Code's models and Effort", () => {
     void checkout;
   });
 
-  it("fails the first run, Waiting on an error, on a model Claude Code doesn't offer, as one of OpenCode's", async () => {
+  it("refuses a Session on a model Claude Code doesn't offer, such as one of OpenCode's, or an Effort it doesn't offer for the model it runs", async () => {
     const { main, machine, project } = await withClaudeCode();
+    const create = (pick: { model: string; effort?: string }) => main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi', ...pick });
 
-    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', model: 'anthropic/claude-sonnet-5-5', prompt: 'Hi' });
+    await expect(create({ model: 'anthropic/claude-sonnet-5-5' })).rejects.toThrow("Claude Code doesn't offer anthropic/claude-sonnet-5-5 in this Project.");
+    await expect(create({ model: 'default', effort: 'max' })).rejects.toThrow('Claude Code offers no Effort max for Default (recommended).');
 
-    const [failed] = await waitFor(main.api, 'sessions', session(created.id, (s) => s.waitingReason === 'error'));
-    expect(failed!.error).toContain('anthropic/claude-sonnet-5-5');
+    expect(await main.api.invoke('sessions.list')).toEqual([]);
     expect(machine.claudeAcpMessages().map((m) => m.message.method)).not.toContain('session/prompt');
   });
 
@@ -114,8 +115,9 @@ describe.skipIf(windows)("Claude Code's models and Effort", () => {
     await main.api.invoke('sessions.send', { id: created.id, prompt: 'Two' });
     await waitFor(main.api, 'sessions', session(created.id, (s) => finished(s) && s.agentConfig?.model === 'haiku'));
 
-    const asked = machine
-      .claudeAcpMessages()
+    const messages = machine.claudeAcpMessages();
+    const asked = messages
+      .slice(messages.findLastIndex((m) => m.message.method === 'session/new'))
       .filter((m) => m.message.method === 'session/set_config_option' || m.message.method === 'session/prompt')
       .map(({ message: { method, params } }) => (method === 'session/prompt' ? 'prompt' : `${String(params!.configId)}=${String(params!.value)}`));
     expect(asked).toEqual(['mode=acceptEdits', 'model=claude-fable-5-2', 'effort=max', 'prompt', 'model=haiku', 'prompt']);
