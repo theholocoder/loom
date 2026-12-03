@@ -13,11 +13,15 @@ import { projectColor } from './ProjectAvatar';
 
 const OUTCOME_LABEL: Record<SessionOutcome, string> = { merged: 'Merged', closed: 'Closed', archived: 'Archived', open: 'Open' };
 
+const MEASURES = ['Tokens', 'Cost'] as const;
+type Measure = (typeof MEASURES)[number];
+
 export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session) => void }) {
   const api = useApi();
   const projects = useTopic('projects') ?? [];
   const sessions = useTopic('sessions') ?? [];
   const [days, setDays] = useState<UsageRange>(7);
+  const [measure, setMeasure] = useState<Measure>('Tokens');
   const [data, setData] = useState<UsageDashboard>();
   const [error, setError] = useState<string>();
   const usage = useTopic('usage');
@@ -54,14 +58,14 @@ export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session)
         </span>
       </div>
       <div className="dash-filters">
-        <RangePicker days={days} onChange={setDays} />
+        <Choices label="Range" options={USAGE_RANGES} value={days} labelOf={(range) => `${range} days`} onChange={setDays} />
       </div>
       {error && (
         <div className="err" role="alert">
           <ErrorText text={error} />
         </div>
       )}
-      {shown && <Content data={shown} projects={projects} sessions={sessions} colorOf={colorOf} onOpenSession={onOpenSession} />}
+      {shown && <Content data={shown} projects={projects} sessions={sessions} colorOf={colorOf} measure={measure} onMeasure={setMeasure} onOpenSession={onOpenSession} />}
     </div>
   );
 }
@@ -71,12 +75,16 @@ function Content({
   projects,
   sessions,
   colorOf,
+  measure,
+  onMeasure,
   onOpenSession,
 }: {
   data: UsageDashboard;
   projects: Project[];
   sessions: Session[];
   colorOf: (place: UsagePlace) => string;
+  measure: Measure;
+  onMeasure: (measure: Measure) => void;
   onOpenSession: (session: Session) => void;
 }) {
   const { mix } = data;
@@ -98,7 +106,7 @@ function Content({
     <>
       <div className="tiles">
         <Tile icon={Coins} label="Tokens" value={formatTokens(data.tokens)} detail={`Over the last ${data.days} days`} />
-        <Tile icon={Receipt} label="Cost" value={dollars(data.cost.reported + data.cost.estimated + data.cost.apiEquivalent)} detail={costSummary(data)} info={costDetail(data.cost)} />
+        <Tile icon={Receipt} label="Cost" value={dollars(totalCost(data.cost))} detail={costSummary(data)} info={costDetail(data.cost)} />
         <Tile icon={GitMerge} label="Sessions merged" value={String(data.mergeRequestsMerged)} detail={`${data.outcomes.open} ${data.outcomes.open === 1 ? 'Session' : 'Sessions'} still open`} />
         <Tile
           icon={DatabaseZap}
@@ -132,9 +140,15 @@ function Content({
         </section>
         <section className="card" aria-labelledby="dash-per-model">
           <div className="card-head">
-            <h3 id="dash-per-model">Tokens per model</h3>
+            <h3 id="dash-per-model">{measure} per model</h3>
+            <span className="grow" />
+            <Choices label="Show" options={MEASURES} value={measure} labelOf={String} onChange={onMeasure} />
           </div>
-          <Bars label="Tokens per model" rows={data.perModel.map((m) => ({ key: m.model, label: m.name ?? m.model, title: m.model, value: m.tokens, color: 'var(--accent)', tech: !m.name, cost: m.cost }))} format={formatTokens} />
+          {measure === 'Tokens' ? (
+            <Bars label="Tokens per model" rows={data.perModel.map((m) => ({ ...modelRow(m), value: m.tokens }))} format={formatTokens} />
+          ) : (
+            <Bars label="Cost per model" rows={data.perModel.map((m) => ({ ...modelRow(m), value: totalCost(m.cost), text: formatCost(totalCost(m.cost), m.cost.unknownTokens > 0) })).sort((a, b) => b.value - a.value)} format={dollars} />
+          )}
         </section>
         <section className="card" aria-labelledby="dash-mix">
           <div className="card-head">
@@ -227,29 +241,29 @@ function Content({
   );
 }
 
-/** 7, 30 or 90 days, as a radio group: one tab stop, arrows to move. */
-function RangePicker({ days, onChange }: { days: UsageRange; onChange: (days: UsageRange) => void }) {
+/** One of a few options, as a radio group: one tab stop, arrows to move. */
+function Choices<T>({ label, options, value, labelOf, onChange }: { label: string; options: readonly T[]; value: T; labelOf: (option: T) => string; onChange: (option: T) => void }) {
   const group = useRef<HTMLSpanElement>(null);
   const step = (by: number) => {
-    const next = USAGE_RANGES[(USAGE_RANGES.indexOf(days) + by + USAGE_RANGES.length) % USAGE_RANGES.length]!;
+    const next = options[(options.indexOf(value) + by + options.length) % options.length]!;
     onChange(next);
-    group.current?.querySelectorAll('button')[USAGE_RANGES.indexOf(next)]?.focus();
+    group.current?.querySelectorAll('button')[options.indexOf(next)]?.focus();
   };
   return (
     <span
       ref={group}
       className="seg"
       role="radiogroup"
-      aria-label="Range"
+      aria-label={label}
       onKeyDown={(e) => {
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
         e.preventDefault();
         step(e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1);
       }}
     >
-      {USAGE_RANGES.map((range) => (
-        <button key={range} type="button" role="radio" aria-checked={range === days} tabIndex={range === days ? 0 : -1} className={range === days ? 'on' : ''} onClick={() => onChange(range)}>
-          {range} days
+      {options.map((option) => (
+        <button key={labelOf(option)} type="button" role="radio" aria-checked={option === value} tabIndex={option === value ? 0 : -1} className={option === value ? 'on' : ''} onClick={() => onChange(option)}>
+          {labelOf(option)}
         </button>
       ))}
     </span>
@@ -279,27 +293,21 @@ function Tile({ icon: Icon, label, value, detail, info }: { icon: LucideIcon; la
   );
 }
 
-function Bars({ label, rows, format }: { label: string; rows: Array<{ key?: string; label: string; title?: string; removed?: boolean; value: number; color: string; tech?: boolean; cost?: UsageCost }>; format: (value: number) => string }) {
+function Bars({ label, rows, format }: { label: string; rows: Array<{ key?: string; label: string; title?: string; removed?: boolean; value: number; text?: string; color: string; tech?: boolean }>; format: (value: number) => string }) {
   if (!rows.length) return <div className="empty">Nothing yet.</div>;
-  const max = Math.max(...rows.map((r) => r.value), 1);
-  const priced = rows.some((row) => row.cost);
+  const max = Math.max(...rows.map((r) => r.value), Number.MIN_VALUE);
   return (
     <ul className="hbars" aria-label={label}>
       {rows.map((row) => (
-        <li key={row.key ?? row.label} className={priced ? 'hbar priced' : 'hbar'}>
+        <li key={row.key ?? row.label} className="hbar">
           <span className={row.tech ? 'ellipsis tech' : 'ellipsis'} title={row.title ?? row.label}>
             {row.label}
             {row.removed && <RemovedTag />}
           </span>
           <span className="track" aria-hidden>
-            <span className="fill" style={{ width: `${(row.value / max) * 100}%`, background: row.color }} />
+            {row.value > 0 && <span className="fill" style={{ width: `${(row.value / max) * 100}%`, background: row.color }} />}
           </span>
-          <span className="val">{format(row.value)}</span>
-          {row.cost && (
-            <span className="val">
-              <CostCell cost={row.cost} />
-            </span>
-          )}
+          <span className="val">{row.text ?? format(row.value)}</span>
         </li>
       ))}
     </ul>
@@ -406,6 +414,14 @@ function CostCell({ cost }: { cost: UsageCost }) {
       )}
     </>
   );
+}
+
+function modelRow(model: UsageDashboard['perModel'][number]) {
+  return { key: model.model, label: model.name ?? model.model, title: model.model, color: 'var(--accent)', tech: !model.name };
+}
+
+function totalCost(cost: UsageCost): number {
+  return cost.reported + cost.estimated + cost.apiEquivalent;
 }
 
 function billedCost(cost: UsageCost): string | undefined {

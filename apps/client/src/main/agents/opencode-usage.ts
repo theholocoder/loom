@@ -149,8 +149,8 @@ function tokensOf(t: ApiTokens): TokenCounts {
   return { input: count(t.input), output: count(t.output), reasoning: count(t.reasoning), cacheRead: count(t.cache?.read), cacheWrite: count(t.cache?.write) };
 }
 
-function costOf(cost: unknown): number {
-  return typeof cost === 'number' && Number.isFinite(cost) && cost > 0 ? cost : 0;
+function costOf(cost: unknown): number | null {
+  return typeof cost === 'number' && Number.isFinite(cost) && cost > 0 ? cost : null;
 }
 
 function count(value: unknown): number {

@@ -362,7 +362,6 @@ button.pick.full-access, button.pick.full-access b { color: var(--wait); }
 .hbar .track { height: 12px; display: block; }
 .hbar .fill { display: block; height: 100%; border-radius: 0 4px 4px 0; min-width: 2px; }
 .hbar .val { text-align: right; font-family: var(--mono); font-size: 12px; }
-.hbar.priced { grid-template-columns: minmax(0, 150px) 1fr 56px minmax(64px, auto); }
 .included { color: var(--muted); }
 .model-prices { display: grid; gap: 10px; margin-top: 12px; justify-items: start; }
 .model-price-table { display: grid; gap: 6px; width: 100%; }

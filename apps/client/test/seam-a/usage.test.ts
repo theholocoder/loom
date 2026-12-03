@@ -69,6 +69,16 @@ describe('usage per turn', () => {
     expect(dashboard.perDay.at(-1)).toMatchObject({ tokens: 5250, byPlace: { [`project:${project.id}`]: 5250 } });
     expect(dashboard.perDay.slice(0, -1).every((d) => d.tokens === 0)).toBe(true);
   });
+
+  it('takes a turn OpenCode reports no cost for as of unknown cost, priced at the Model price', async () => {
+    const { machine, checkout } = machineWith([{ chunks: ['Done.'], tokens: { inputTokens: 1_000_000, outputTokens: 100_000 } }]);
+    const { main, project } = await start(machine, checkout);
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
+    await waiting(main, id);
+
+    expect((await main.api.invoke('usage.dashboard', { days: 7 })).cost).toEqual({ reported: 0, estimated: 3, apiEquivalent: 0, unknownTokens: 0 });
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)!.usage).toMatchObject({ reportedCost: 0, costUnknown: true });
+  });
 });
 
 describe('usage of cancelled turns', () => {
@@ -312,6 +322,20 @@ describe('reported cost', () => {
     expect(dashboard.cost.reported).toBeCloseTo(0.3);
     expect(dashboard.tokens).toBe(0);
   });
+
+  it('takes the turn after a failed one, with no cost reported, as of unknown cost', async () => {
+    const { machine, checkout } = machineWith([
+      { chunks: ['Trying…'], error: 'Quota exceeded', cost: 0.3 },
+      { chunks: ['Done.'], tokens: { inputTokens: 1000, outputTokens: 100 } },
+    ]);
+    const { main, project } = await start(machine, checkout);
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.waitingReason === 'error'));
+    await main.api.invoke('sessions.send', { id, prompt: 'Try again' });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason !== 'error'));
+
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)!.usage).toMatchObject({ tokens: 1100, reportedCost: expect.closeTo(0.3) as number, costUnknown: true });
+  });
 });
 
 describe('a wait on a question when Loom quits', () => {
@@ -455,7 +479,7 @@ describe("usage from OpenCode's own records", () => {
         // What ACP never reports: a Subagent's usage, and the run on its result.
         records: [
           { id: 'ses_child', parentId: '$ROOT', tokens: { inputTokens: 500, outputTokens: 50 }, cost: 0.05, model: HAIKU },
-          { id: 'ses_grandchild', parentId: 'ses_child', tokens: { inputTokens: 20, outputTokens: 2 } },
+          { id: 'ses_grandchild', parentId: 'ses_child', tokens: { inputTokens: 20, outputTokens: 2 }, cost: 0.01 },
           { id: '$ROOT', tokens: { inputTokens: 300, outputTokens: 30 }, cost: 0.15 },
         ],
       },
@@ -468,7 +492,7 @@ describe("usage from OpenCode's own records", () => {
     const again = await settled(main);
 
     expect(dashboard.tokens).toBe(1200 + 550 + 22 + 330);
-    expect(dashboard.cost.reported).toBeCloseTo(0.2);
+    expect(dashboard.cost.reported).toBeCloseTo(0.21);
     expect(dashboard.perModel).toMatchObject([
       { model: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', tokens: 1552 },
       { model: 'anthropic/claude-haiku-5-5', name: 'Claude Haiku 5.5', tokens: 550 },
@@ -478,7 +502,42 @@ describe("usage from OpenCode's own records", () => {
     expect(dashboard.perPlace.map((p) => p.key)).toEqual([`project:${project.id}`]);
     expect(again).toEqual(dashboard);
     const session = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
-    expect(session.usage).toMatchObject({ tokens: 2102, reportedCost: expect.closeTo(0.2) as number });
+    expect(session.usage).toMatchObject({ tokens: 2102, reportedCost: expect.closeTo(0.21) as number });
+  });
+
+  it('takes the $0 OpenCode records for a model it has no price for as no cost: priced at the Model price, or unknown', async () => {
+    const { machine, checkout } = recordsMachine([]);
+    const now = Date.now();
+    machine.useOpencodeOutsideLoom('ses_priced', { inputTokens: 1_000_000, outputTokens: 100_000 }, SONNET, { at: now - DAY_MS });
+    machine.useOpencodeOutsideLoom('ses_gateway', { inputTokens: 5000, outputTokens: 500 }, { providerID: 'gateway', id: 'generic-large' }, { at: now - DAY_MS });
+    const { main } = await startNow(machine, checkout);
+
+    const week = await settled(main, 7);
+    expect(week.cost).toEqual({ reported: 0, estimated: 3, apiEquivalent: 0, unknownTokens: 5500 });
+
+    machine.useOpencodeOutsideLoom('ses_priced', { inputTokens: 1_000_000, outputTokens: 0 }, SONNET);
+    expect((await settled(main, 7)).cost).toEqual({ reported: 0, estimated: 5, apiEquivalent: 0, unknownTokens: 5500 });
+  });
+
+  it('takes the $0 a release before recorded for OpenCode as no cost, after an upgrade', async () => {
+    const { machine, checkout } = recordsMachine([]);
+    const userDataDir = tempDir('loom-usage-');
+    await (await openDatabase(userDataDir, { migrations: migrations.slice(0, NO_ZERO_COST_MIGRATION - 1) })).destroy();
+    const db = new Database(join(userDataDir, 'loom.db'));
+    const today = new Date().toLocaleDateString('sv');
+    db.prepare("insert into projects (id, name, branch_prefix, created_at) values (1, 'loom', 'loom', 0)").run();
+    db.prepare("insert into checkouts (project_id, environment_id, path) values (1, 'native', ?)").run(checkout);
+    db.prepare(
+      "insert into sessions (id, project_id, title, working_copy_kind, working_copy_path, agent, agent_session_id, status, waiting_reason, created_at, updated_at) values (1, 1, 'Old work', 'checkout', ?, 'OpenCode', 'ses_old', 'waiting', 'finished', 0, 0)",
+    ).run(checkout);
+    db.prepare("insert into usage_buckets (session_id, day, model, project_id, project_name, input_tokens, output_tokens, cost) values (1, ?, 'anthropic/claude-sonnet-5-5', 1, 'loom', 1000000, 100000, 0)").run(today);
+    db.prepare("insert into outside_usage (agent, environment_id, directory, day, model, input_tokens, output_tokens, cost) values ('OpenCode', 'native', '/home/dev', ?, 'gateway/generic-large', 5000, 500, 0)").run(today);
+    db.close();
+
+    const main = await startMain({ machine, userDataDir, now: Date.now() });
+    await waitFor(main.api, 'environments', ready);
+
+    expect((await settled(main)).cost).toEqual({ reported: 0, estimated: 3, apiEquivalent: 0, unknownTokens: 5500 });
   });
 
   it('counts use outside Loom with the rest, from before Loom first read the records too, each step on the day it completed', async () => {
@@ -949,3 +1008,4 @@ describe("usage from OpenCode's own records", () => {
 
 const OUTSIDE_BY_FOLDER_MIGRATION = 22;
 const REPOSITORIES_MIGRATION = 24;
+const NO_ZERO_COST_MIGRATION = 26;

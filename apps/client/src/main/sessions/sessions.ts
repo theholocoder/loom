@@ -131,6 +131,7 @@ export class Sessions {
   private readonly compactionsAwaitingAfter = this.perSession<number>();
   private readonly compactAsked = this.perSession<true>();
   private readonly reportedCosts = this.perSession<number>();
+  private readonly costReportedThisTurn = this.perSession<true>();
   private readonly autoPromptsInARow = this.perSession<number>();
   private readonly runModels = this.perSession<string>();
   private readonly spans = this.perSession<OpenSpan>();
@@ -1565,9 +1566,10 @@ export class Sessions {
 
   private onAgentEvent(id: number, event: AgentEvent): void {
     const fromRecords = this.usageFromRecords(id);
+    if (event.type === 'run-started') this.costReportedThisTurn.delete(id);
     if (event.type === 'usage' && event.cost !== undefined) this.recordCost(id, event.cost, fromRecords);
-    if (event.type === 'turn-usage') return fromRecords ? undefined : this.recordUsage(id, event.tokens, 0);
-    if (event.type === 'subagent-usage') return fromRecords ? undefined : this.recordUsage(id, event.tokens, 0);
+    if (event.type === 'turn-usage') return fromRecords ? undefined : this.recordUsage(id, event.tokens, this.turnCost(id, event.tokens));
+    if (event.type === 'subagent-usage') return fromRecords ? undefined : this.recordUsage(id, event.tokens, this.subagentCost(id));
     if (event.type === 'run-settled' || event.type === 'run-failed' || event.type === 'closed' || (event.type === 'subagent-status' && event.subagent.status !== 'running')) this.usageChanged(id);
     if (event.type === 'closed' && this.archiving.has(id)) {
       this.live.delete(id);
@@ -1672,7 +1674,17 @@ export class Sessions {
     if (reported === before) return;
     this.reportedCosts.set(id, reported);
     this.save(id, { reported_cost: reported });
-    if (!fromRecords && before !== undefined && reported > before) this.recordUsage(id, NO_TOKENS, reported - before);
+    if (fromRecords) return;
+    this.costReportedThisTurn.set(id, true);
+    if (before !== undefined && reported > before) this.recordUsage(id, NO_TOKENS, reported - before);
+  }
+
+  private turnCost(id: number, tokens: TokenCounts): number | null {
+    return this.costReportedThisTurn.has(id) || totalTokens(tokens) === 0 ? 0 : null;
+  }
+
+  private subagentCost(id: number): number | null {
+    return (this.reportedCosts.get(id) ?? 0) > 0 ? 0 : null;
   }
 
   private usageKey(id: number): { agent: string; environmentId: string } | undefined {
@@ -1707,7 +1719,7 @@ export class Sessions {
     this.update(id, { usage: { ...usage, tokens: usage.tokens + totalTokens(tokens), reportedCost: usage.reportedCost + (cost ?? 0), ...(cost === null ? { costUnknown: true } : {}) } });
   }
 
-  private recordUsage(id: number, tokens: TokenCounts, cost: number): void {
+  private recordUsage(id: number, tokens: TokenCounts, cost: number | null): void {
     const session = this.get(id);
     const model = this.runModels.get(id) ?? this.modelOf(id);
     const turn = {
@@ -1721,8 +1733,7 @@ export class Sessions {
       cost,
     };
     this.write((trx) => recordTurn(trx, turn));
-    const usage = this.usageOf(id);
-    this.update(id, { usage: { ...usage, tokens: usage.tokens + totalTokens(tokens), reportedCost: usage.reportedCost + cost } });
+    this.addUsage(id, tokens, cost);
   }
 
   private usageOf(id: number): SessionUsage {

@@ -422,4 +422,8 @@ export const migrations: Migration[] = [
       .addPrimaryKeyConstraint('agent_billing_pk', ['agent', 'environment_id', 'since'])
       .execute();
   },
+  async (db) => {
+    for (const table of ['usage_buckets', 'highlight_usage', 'usage_baseline', 'outside_usage']) await sql.raw(`UPDATE "${table}" SET cost = NULL WHERE cost = 0`).execute(db);
+    await sql`UPDATE agent_conversations SET past_total = json_set(past_total, '$.cost', json('null')) WHERE json_valid(past_total) AND json_extract(past_total, '$.cost') = 0`.execute(db);
+  },
 ];
