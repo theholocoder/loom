@@ -160,7 +160,7 @@ describe.skipIf(windows)('the same model through both agents', () => {
 
     expect(dashboard.perModel).toMatchObject([{ model: 'anthropic/claude-sonnet-5-5', tokens: 1485 }]);
     expect(dashboard.cost.reported).toBe(0);
-    expect(dashboard.cost.estimated).toBeCloseTo((350 * 2 + 35 * 10) / 1e6, 12);
+    expect(dashboard.cost.estimated).toBeCloseTo((1350 * 2 + 135 * 10) / 1e6, 12);
   });
 });
 

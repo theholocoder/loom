@@ -106,7 +106,7 @@ export interface AgentConversation {
   directory?: string;
   updatedAt: number;
   createdAt?: number;
-  total?: { tokens: TokenCounts; cost: number };
+  total?: { tokens: TokenCounts; cost: number | null };
 }
 
 export interface UsageStep {

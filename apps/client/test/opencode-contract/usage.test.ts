@@ -60,7 +60,7 @@ describe.skipIf(!enabled)("real OpenCode: its sessions' usage", () => {
       expect(step.at).toBeGreaterThan(0);
       expect(step.model).toMatch(/^[^/]+\/.+/);
       expect(Object.values(step.tokens).every((n) => Number.isInteger(n) && n >= 0)).toBe(true);
-      expect(step.cost).toBeGreaterThanOrEqual(0);
+      expect(step.cost === null || step.cost > 0).toBe(true);
     }
     const since = Math.max(...steps.map((s) => s.at));
     expect((await openCodeUsage.steps(call, id, since)).map((s) => s.id)).toEqual(steps.filter((s) => s.at >= since).map((s) => s.id));

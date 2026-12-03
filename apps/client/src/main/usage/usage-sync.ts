@@ -358,7 +358,7 @@ export class UsageSync {
     if (conversation.total) {
       const extra = beyond(conversation.total, accounted);
       outside = tallyOf([{ at: conversation.updatedAt, ...(model ? { model } : {}), tokens: extra.tokens, cost: extra.cost }]);
-      accounted = { tokens: plus(accounted.tokens, extra.tokens), cost: accounted.cost + extra.cost };
+      accounted = { tokens: plus(accounted.tokens, extra.tokens), cost: accounted.cost + (extra.cost ?? 0) };
     }
     const counts = { model, ...columnsOf(accounted.tokens, accounted.cost) };
     const startedAt = this.startedAt(environmentId, conversation, owner);
@@ -514,7 +514,7 @@ export class UsageSync {
         }
         pastSteps.push(...steps);
         if (row.past_total) {
-          const total = JSON.parse(row.past_total) as { tokens: TokenCounts; cost: number };
+          const total = JSON.parse(row.past_total) as { tokens: TokenCounts; cost: number | null };
           const extra = beyond(total, { tokens: sumOf(steps), cost: knownCostOf(steps) });
           const first = steps[0];
           tally = merged(tally, tallyOf([{ at: first?.at ?? row.backfill_through!, ...(first?.model ? { model: first.model } : {}), tokens: extra.tokens, cost: extra.cost }]));
@@ -707,12 +707,12 @@ function sumOf(steps: UsageStep[]): TokenCounts {
 }
 
 /** What `total` has beyond `accounted`, kind by kind. */
-function beyond(total: { tokens: TokenCounts; cost: number }, accounted: { tokens: TokenCounts; cost: number }): { tokens: TokenCounts; cost: number } {
+function beyond(total: { tokens: TokenCounts; cost: number | null }, accounted: { tokens: TokenCounts; cost: number }): { tokens: TokenCounts; cost: number | null } {
   const t = total.tokens;
   const a = accounted.tokens;
   return {
     tokens: { input: Math.max(0, t.input - a.input), output: Math.max(0, t.output - a.output), reasoning: Math.max(0, t.reasoning - a.reasoning), cacheRead: Math.max(0, t.cacheRead - a.cacheRead), cacheWrite: Math.max(0, t.cacheWrite - a.cacheWrite) },
-    cost: Math.max(0, total.cost - accounted.cost),
+    cost: total.cost === null ? null : Math.max(0, total.cost - accounted.cost),
   };
 }
 
