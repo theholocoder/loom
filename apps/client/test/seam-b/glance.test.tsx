@@ -147,12 +147,14 @@ describe('the Glance strip', () => {
     expect(within(glance()).getByRole('button', { name: 'Context not reported yet' }).textContent).toBe('–');
   });
 
-  it('puts the tokens, Reported cost and Working time in the context meter’s tooltip, opening Session details', () => {
+  it('puts the tokens, Reported cost and Working time in the context meter’s tooltip, opening Usage', () => {
     renderApp();
     const meter = within(glance()).getByRole('button', { name: 'Context 25% used' });
     expect(meter.title).toBe('Context 25%: 50k of 200k tokens\n125k tokens · $1.23 so far · 6m 40s working');
     fireEvent.click(meter);
-    expect(value(group('Usage'), 'Context')).toBe('50k / 200k (25%)');
+    const usage = screen.getByRole('dialog', { name: 'Usage' });
+    expect(within(usage).getByRole('meter', { name: 'Context used' }).getAttribute('aria-valuenow')).toBe('25');
+    expect(usage.textContent).toContain('125k tokens · $1.23 so far · 6m 40s working');
   });
 
   it('offers to link an issue while none is linked', () => {

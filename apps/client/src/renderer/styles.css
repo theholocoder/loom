@@ -1066,3 +1066,19 @@ input.toggle:disabled { cursor: not-allowed; }
 .tool.tool-row > .tool-body { border-top: 0; padding: 4px 10px 6px 32px; }
 .tool.tool-row.failed .tool-name { color: var(--err); }
 .tool.tool-row.thought .tool-title { color: var(--muted); font-style: italic; }
+
+.g-limit { display: inline-flex; align-items: center; gap: 5px; margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--line); align-self: stretch; }
+.limit-meter { position: relative; display: block; width: 44px; height: 6px; border-radius: 3px; background: var(--panel2); flex: none; }
+.limit-meter > .fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--accent); }
+.limit-meter > .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); opacity: .8; }
+.limit-meter.limit-hot > .fill { background: var(--wait); }
+.limit-meter.limit-out > .fill { background: var(--err); }
+.tech.limit-hot, span.limit-hot { color: var(--wait); }
+.tech.limit-out, span.limit-out { color: var(--err); }
+.popover.usage { width: 360px; }
+.popover.usage .usage-line { font-size: 12px; margin-top: 4px; }
+.limits { display: flex; flex-direction: column; gap: 12px; padding-top: 10px; }
+.limit { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.limit .limit-meter { width: 100%; }
+.limit-top, .limit-sub { display: flex; justify-content: space-between; gap: 8px; }
+.limit-sub { font-size: 11.5px; }

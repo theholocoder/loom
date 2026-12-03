@@ -63,9 +63,9 @@ export function dateSettingsOf({ dateFormat, hourCycle }: DateSettings): DateSet
 export const isDateFormat = isIn(DATE_FORMATS);
 export const isHourCycle = isIn(HOUR_CYCLES);
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
+export const MINUTE = 60_000;
+export const HOUR = 60 * MINUTE;
+export const DAY = 24 * HOUR;
 
 /**
  * How a regional format is written in the UI's language: the English of its

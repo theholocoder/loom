@@ -1,4 +1,4 @@
-import { attachmentReference, DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type Answer, type CompactionStatus, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
+import { attachmentReference, DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type Answer, type CompactionStatus, type SubscriptionLimitReport, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
 import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
 import { systemClock, type Clock, type TimerHandle } from '../clock';
 import { isNotFound } from '../environments/exec';
@@ -27,6 +27,7 @@ export interface AcpProfile {
   clientCapabilities?: Record<string, unknown>;
   backgroundCommand?: (update: SessionUpdate) => BackgroundCommandNews | undefined;
   usage?: AgentUsageSource;
+  limits?: (update: SessionUpdate) => SubscriptionLimitReport | undefined;
 }
 
 export interface BackgroundCommandNews {
@@ -606,7 +607,8 @@ function translate(update: SessionUpdate, { calls, workingCopy, profile }: Updat
       if (!isCount(used) || !isCount(size) || size === 0) return undefined;
       const amount = cost?.amount;
       const reported = typeof amount === 'number' && Number.isFinite(amount) && amount >= 0 && (cost?.currency ?? 'USD') === 'USD' ? amount : undefined;
-      return { type: 'usage', used, size, ...(reported === undefined ? {} : { cost: reported }) };
+      const limits = profile.limits?.(update);
+      return { type: 'usage', used, size, ...(reported === undefined ? {} : { cost: reported }), ...(limits ? { limits } : {}) };
     }
     case 'agent_message_chunk':
     case 'agent_thought_chunk': {

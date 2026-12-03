@@ -84,6 +84,22 @@ export interface ContextUsage {
   size: number;
 }
 
+export interface SubscriptionLimit {
+  used: number;
+  resetsAt: number;
+}
+
+export interface SubscriptionLimitReport {
+  fiveHour?: SubscriptionLimit;
+  weekly?: SubscriptionLimit;
+  fableWeekly?: SubscriptionLimit;
+}
+
+export interface SubscriptionLimits extends SubscriptionLimitReport {
+  agent: string;
+  environmentId: string;
+}
+
 export interface EnvironmentStatus {
   id: string;
   label: string;
@@ -1108,6 +1124,7 @@ export interface Topics {
   openSession: OpenSessionRequest | null;
   update: UpdateStatus;
   usage: UsageStatus;
+  subscriptionLimits: SubscriptionLimits[];
 }
 
 export interface OpenSessionRequest {
