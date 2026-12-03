@@ -130,23 +130,41 @@ describe('the dashboard', () => {
     await waitFor(() => expect(tile(view, 'Cost').textContent).toContain('$85.205 sessionsMax covers $85.20'));
   });
 
-  it('shows each model’s and each Top Session’s cost, what a subscription included dimmed apart', async () => {
+  it('shows each Top Session’s cost, what a subscription included dimmed apart', async () => {
     const base = dashboard();
     const included: UsageCost = { reported: 0, estimated: 0, apiEquivalent: 12.5, unknownTokens: 0 };
-    const withPlan: UsageDashboard = {
-      ...base,
-      perModel: [{ ...base.perModel[0]!, cost: included }, { ...base.perModel[1]!, cost: { ...reported(0), estimated: 0.4 } }],
-      topSessions: [{ ...base.topSessions[0]!, cost: included }, base.topSessions[1]!],
-    };
+    const withPlan: UsageDashboard = { ...base, topSessions: [{ ...base.topSessions[0]!, cost: included }, base.topSessions[1]!] };
     const main = new FakeMain({ projects: [project], sessions: [session] }, { 'usage.dashboard': () => withPlan });
     const view = openDashboard(main);
     await within(view).findByRole('group', { name: 'Tokens' });
 
-    const perModel = within(view).getByRole('list', { name: 'Tokens per model' });
-    expect(within(perModel).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Claude Sonnet 5.5' + '1.0M' + '≈ $12.50 included', 'openai/gpt-5.1' + '200k' + '≈ $0.40']);
-    expect(within(perModel).getByText('≈ $12.50 included').className).toBe('included');
     const table = within(view).getByRole('table', { name: 'Top Sessions by tokens' });
     expect(within(within(table).getAllByRole('row')[1]!).getAllByRole('cell')[5]!.textContent).toBe('≈ $12.50 included');
+  });
+
+  it('switches the per-model card from tokens to cost, the dearest model first, and keeps it across ranges', async () => {
+    const perModel: UsageDashboard['perModel'] = [
+      { model: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', tokens: 1_000_000, cost: reported(0.5) },
+      { model: 'openai/gpt-5.1', tokens: 200_000, cost: { reported: 0, estimated: 0.4, apiEquivalent: 12.1, unknownTokens: 0 } },
+      { model: 'local/mystery', tokens: 100_000, cost: { reported: 0, estimated: 0, apiEquivalent: 0, unknownTokens: 100_000 } },
+    ];
+    const main = new FakeMain({ projects: [project] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), perModel }) });
+    const view = openDashboard(main);
+    await within(view).findByRole('group', { name: 'Tokens' });
+
+    const tokens = within(view).getByRole('list', { name: 'Tokens per model' });
+    expect(within(tokens).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Claude Sonnet 5.5' + '1.0M', 'openai/gpt-5.1' + '200k', 'local/mystery' + '100k']);
+    expect(within(view).getByRole('radio', { name: 'Tokens' }).getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(within(view).getByRole('radio', { name: 'Cost' }));
+
+    expect(within(view).getByRole('heading', { name: 'Cost per model' })).toBeTruthy();
+    const costs = within(view).getByRole('list', { name: 'Cost per model' });
+    expect(within(costs).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['openai/gpt-5.1' + '$12.50', 'Claude Sonnet 5.5' + '$0.50', 'local/mystery' + 'Unknown']);
+
+    fireEvent.click(within(view).getByRole('radio', { name: '30 days' }));
+    await waitFor(() => expect(main.invoked).toContainEqual({ command: 'usage.dashboard', params: { days: 30 } }));
+    await waitFor(() => expect(within(view).getByRole('list', { name: 'Cost per model' })).toBeTruthy());
   });
 
   it('switches between 7, 30 and 90 days', async () => {
@@ -170,7 +188,7 @@ describe('the dashboard', () => {
     const perPlace = within(view).getByRole('list', { name: 'Tokens per Project' });
     expect(within(perPlace).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['loom900k', 'docs300k']);
     const perModel = within(view).getByRole('list', { name: 'Tokens per model' });
-    expect(within(perModel).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Claude Sonnet 5.5' + '1.0M' + '$3.00', 'openai/gpt-5.1' + '200k' + '$0.40']);
+    expect(within(perModel).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Claude Sonnet 5.5' + '1.0M', 'openai/gpt-5.1' + '200k']);
     expect(within(perModel).getByText('Claude Sonnet 5.5').title).toBe('anthropic/claude-sonnet-5-5');
     const mix = within(view).getByRole('region', { name: 'Token mix' });
     expect(mix.textContent).toContain('cache read 58%');
