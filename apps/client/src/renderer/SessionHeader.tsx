@@ -3,7 +3,7 @@
 // Project, its status, then the Side area and Dock icons and the ⋯ menu. The
 // Glance strip under it shows what is changing right now, each chip opening
 // its detail: the branch, the Merge request and its checks, the changes, the
-// context used and the issue.
+// usage (the context used and any subscription limits) and the issue.
 import {
   CircleCheck,
   CircleDot,
@@ -14,7 +14,6 @@ import {
   Copy,
   Ellipsis,
   FileDiff,
-  Gauge,
   GitBranch,
   GitPullRequest,
   GitPullRequestCreate,
@@ -30,20 +29,19 @@ import { useApi } from './api';
 import { useDates } from './dates';
 import { ProjectRemoved, WorktreeMissing } from './Archive';
 import { copyable, copyText, MenuButtonMenu, type ContextMenuSection } from './ContextMenu';
-import { formatCost, formatDuration, formatTokens } from './Dashboard';
 import { IssueSearch } from './IssuePicker';
-import { contextPercent } from './ModelPicker';
 import { Popover } from './Popover';
 import { projectColor } from './ProjectAvatar';
 import { attempt } from './attempt';
-import { openable, SessionDetails, workingMs } from './SessionDetails';
+import { openable, SessionDetails } from './SessionDetails';
 import { RenameSession, type SessionMenu } from './SessionMenu';
 import { SnoozeMenu } from './Snooze';
 import { canActOnForge, CHECK_STATES, checksSummary, countText, ENDED_LOOKS } from './MergeRequestLooks';
 import { ServersChip, useServers } from './Servers';
 import { SubagentsChip } from './Subagents';
+import { UsageChip } from './UsageChip';
 
-export type DetailsAnchor = 'title' | 'branch' | 'context' | 'menu';
+export type DetailsAnchor = 'title' | 'branch' | 'menu';
 
 /** The header's one popover open at a time, if any. */
 export type HeaderPopover =
@@ -54,6 +52,7 @@ export type HeaderPopover =
   /** The Subagents, from their chip. */
   | { kind: 'subagents' }
   | { kind: 'servers' }
+  | { kind: 'usage' }
   /** Snooze and Rename, asked from the palette: beside the title. */
   | { kind: 'snooze' }
   | { kind: 'rename' };
@@ -114,7 +113,6 @@ export function SessionHeader({
   const anchors: Record<DetailsAnchor, RefObject<HTMLButtonElement | null>> = {
     title: useRef<HTMLButtonElement>(null),
     branch: useRef<HTMLButtonElement>(null),
-    context: useRef<HTMLButtonElement>(null),
     menu: useRef<HTMLButtonElement>(null),
   };
   const servers = useServers(session);
@@ -229,7 +227,7 @@ export function SessionHeader({
         </span>
         <MergeRequestChip session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />
         <ChangesChip stat={session.diffStat} onClick={onShowChanges} />
-        <ContextChip session={session} anchor={anchors.context} expanded={details === 'context'} onClick={() => toggleDetails('context')} />
+        <UsageChip session={session} project={project} open={popover?.kind === 'usage'} onToggle={() => onPopover(popover?.kind === 'usage' ? undefined : { kind: 'usage' })} />
         <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
         <BackgroundCommandsChip count={session.backgroundCommands} />
         <ServersChip session={session} servers={servers} open={popover?.kind === 'servers'} onToggle={() => onPopover(popover?.kind === 'servers' ? undefined : { kind: 'servers' })} onError={onError} />
@@ -293,27 +291,6 @@ function filesText(stat: DiffStat): string {
 /** The spoken form of a diff stat, e.g. "4 files, 1210 added, 3 removed". */
 function diffStatLabel(stat: DiffStat): string {
   return `${filesText(stat)}, ${stat.added} added, ${stat.removed} removed`;
-}
-
-/** The context meter, its tokens, Reported cost and Working time in its tooltip; it opens Session details. */
-function ContextChip({ session, anchor, expanded, onClick }: { session: Session; anchor: RefObject<HTMLButtonElement | null>; expanded: boolean; onClick: () => void }) {
-  const { context, usage } = session;
-  const percent = context ? contextPercent(context) : undefined;
-  const tip = [
-    context ? `Context ${percent}%: ${formatTokens(context.used)} of ${formatTokens(context.size)} tokens` : 'Context not reported yet',
-    `${formatTokens(usage?.tokens ?? 0)} tokens · ${formatCost(usage?.reportedCost ?? 0, !!usage?.costUnknown)} so far · ${formatDuration(workingMs(session, Date.now()))} working`,
-  ].join('\n');
-  return (
-    <span className="g-chip">
-      <button ref={anchor} type="button" title={tip} aria-label={context ? `Context ${percent}% used` : 'Context not reported yet'} aria-description={tip} aria-haspopup="dialog" aria-expanded={expanded} onClick={onClick}>
-        <Gauge className="sm" />
-        <span className="meter" aria-hidden="true">
-          <span style={{ width: `${percent ?? 0}%` }} />
-        </span>
-        <span className="tech">{percent === undefined ? '–' : `${percent}%`}</span>
-      </button>
-    </span>
-  );
 }
 
 /** The linked issue, showing its Panel; or, while one can be linked, Link issue. */

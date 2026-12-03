@@ -133,8 +133,12 @@ _Avoid_: Bottom bar, bottom area
 Which kind of **Panel** sits in which **Panel area** and **Panel stack**, and each kind's size. One for the whole app, kept when Loom quits. Which Panels are open, which one is shown and whether each Panel area is shown belong to each **Session**.
 
 **Glance strip**:
-The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, the context used, its issue, its **Subagents**), each opening its detail, and how many **Background commands** run. They wrap onto a second row when the header is narrow.
+The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, its usage, its issue, its **Subagents**), each opening its detail, and how many **Background commands** run. The usage chip shows the context used and, on a Claude Code Session, the **Subscription limit** closest to running out. They wrap onto a second row when the header is narrow.
 _Avoid_: Status bar, Session info
+
+**Subscription limit**:
+A share of an **Agent**'s subscription that refills when its window resets: Claude Code's 5-hour, weekly and Fable weekly limits, as Claude Code last reported them for its account in an **Environment** (on a usage update during a run, so they can be out of date between runs). Loom shows what is left of each against the time left in its window, and when, at the pace so far, it runs out before it resets.
+_Avoid_: Quota, rate limit, plan usage
 
 **Session details**:
 What rarely changes about a **Session** (its **Project**, **Environment**, working copy, branch, agent and model), shown on demand rather than kept on screen.

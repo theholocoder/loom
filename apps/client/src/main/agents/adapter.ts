@@ -1,4 +1,4 @@
-import type { AgentBilling, AgentCommand, AgentConfig, AgentStatus, Answer, CompactionStatus, ApprovalPolicy, BridgeInfo, ModelPick, FileChange, PlanEntry, QuestionField, SubagentStatus, TokenCounts, ToolStatus } from '../../shared/api';
+import type { AgentBilling, AgentCommand, AgentConfig, AgentStatus, Answer, SubscriptionLimitReport, CompactionStatus, ApprovalPolicy, BridgeInfo, ModelPick, FileChange, PlanEntry, QuestionField, SubagentStatus, TokenCounts, ToolStatus } from '../../shared/api';
 import type { Channel, ChannelParams } from '../environments/channel';
 import type { BridgeCall } from '../environments/exec';
 
@@ -25,7 +25,7 @@ export type AgentEvent =
   | { type: 'subagent-event'; subagentId: string; event: SubagentEvent }
   | { type: 'config'; config: AgentConfig }
   | { type: 'commands'; commands: AgentCommand[] }
-  | { type: 'usage'; used: number; size: number; cost?: number }
+  | { type: 'usage'; used: number; size: number; cost?: number; limits?: SubscriptionLimitReport }
   | { type: 'turn-usage'; tokens: TokenCounts }
   | { type: 'subagent-usage'; subagentId: string; tokens: TokenCounts }
   | { type: 'background-commands'; running: number }

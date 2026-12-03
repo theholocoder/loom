@@ -1,6 +1,6 @@
 // Session details: what rarely changes about the open Session (its Project,
 // Environment, working copy, branch, agent and model) and its usage, in a
-// popover opened from its title, its branch, its context meter or the ⋯ menu,
+// popover opened from its title, its branch or the ⋯ menu,
 // rather than kept on screen. An archived Session's are read-only.
 import { Check, CodeXml, Copy, Info, SquareTerminal, TriangleAlert } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
@@ -193,7 +193,7 @@ function CopyAction({ text, label }: { text: string; label: string }) {
 }
 
 /** Context used against its size, as words and a bar. */
-function ContextBar({ used, size }: { used: number; size: number }) {
+export function ContextBar({ used, size }: { used: number; size: number }) {
   const percent = contextPercent({ used, size });
   return (
     <span className="context">

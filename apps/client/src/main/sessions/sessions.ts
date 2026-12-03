@@ -21,7 +21,7 @@ import { classifyApproval, mayPush, type ApprovalContext, type ApprovalVerdict }
 import { checkAttachments, type Attachments } from './attachments';
 import { recordSpan, recordTurn } from '../usage/usage';
 import { Subagents } from './subagents';
-import type { AskingSubagent, NewAttachment, Subagent } from '../../shared/api';
+import type { AskingSubagent, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
 import type { Agents } from '../agents/registry';
 
 export interface SessionsOptions {
@@ -52,6 +52,7 @@ export interface SessionsOptions {
     covers(agent: string, environmentId: string): boolean;
     changed(agent: string, environmentId: string): void;
   };
+  onLimits?: (agent: string, environmentId: string, limits: SubscriptionLimitReport) => void;
 }
 
 export interface SessionEnvironment extends AgentEnvironment, GitEnvironment {
@@ -1601,6 +1602,7 @@ export class Sessions {
       case 'commands':
         return this.update(id, { agentCommands: event.commands });
       case 'usage': {
+        if (event.limits) this.reportLimits(id, event.limits);
         const context = { used: event.used, size: event.size };
         this.noteContextAfterCompaction(id, event.used);
         this.update(id, { context });
@@ -1685,6 +1687,11 @@ export class Sessions {
 
   private subagentCost(id: number): number | null {
     return (this.reportedCosts.get(id) ?? 0) > 0 ? 0 : null;
+  }
+
+  private reportLimits(id: number, limits: SubscriptionLimitReport): void {
+    const key = this.usageKey(id);
+    if (key) this.options.onLimits?.(key.agent, key.environmentId, limits);
   }
 
   private usageKey(id: number): { agent: string; environmentId: string } | undefined {
