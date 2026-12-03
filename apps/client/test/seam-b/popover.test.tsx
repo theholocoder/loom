@@ -51,7 +51,7 @@ function startNewSession() {
 const px = (value: string) => Number(value.replace('px', ''));
 
 describe.each([
-  ['the working-copy choice', 'Working copy', 'listbox', 'Working copy'],
+  ['the approvals choice', 'Approvals', 'listbox', 'Approvals'],
   ['the issue picker', 'Issue', 'dialog', 'Pick an issue'],
 ])('%s', (_, trigger, role, name) => {
   it('opens upward with its height capped when the trigger is near the bottom of the window', () => {
@@ -96,23 +96,22 @@ describe.each([
 });
 
 describe('keyboard', () => {
-  it('moves through the working-copy choices with the arrows and picks with Enter', () => {
+  it('moves through the approval modes with the arrows and picks with Enter', () => {
     const pane = startNewSession();
-    const button = within(pane).getByRole('button', { name: 'Working copy' });
+    const button = within(pane).getByRole('button', { name: 'Approvals' });
     expect(button.getAttribute('aria-haspopup')).toBe('listbox');
     fireEvent.click(button);
-    const [worktree, existing, checkout] = screen.getAllByRole('option');
-    expect(document.activeElement).toBe(worktree);
-    fireEvent.keyDown(worktree!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(existing);
-    fireEvent.keyDown(existing!, { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(worktree);
-    fireEvent.keyDown(worktree!, { key: 'End' });
-    expect(document.activeElement).toBe(checkout);
-    fireEvent.keyDown(checkout!, { key: 'Enter' });
+    const [supervised, full] = screen.getAllByRole('option');
+    expect(document.activeElement).toBe(supervised);
+    fireEvent.keyDown(supervised!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(full);
+    fireEvent.keyDown(full!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(supervised);
+    fireEvent.keyDown(supervised!, { key: 'End' });
+    expect(document.activeElement).toBe(full);
+    fireEvent.keyDown(full!, { key: 'Enter' });
     expect(screen.queryByRole('listbox')).toBeNull();
-    expect(button.textContent).toBe('Stay on current branch');
-    expect(within(pane).queryByRole('textbox', { name: 'Branch' })).toBeNull();
+    expect(button.textContent).toBe('Full access');
   });
 
   it('goes from the issue search into the list with ArrowDown and picks with Enter', async () => {

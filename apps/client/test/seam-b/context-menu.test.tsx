@@ -185,7 +185,7 @@ describe("a Session's right-click menu", () => {
     ]);
     fireEvent.contextMenu(card('Here'));
     pick('New Session in the checkout');
-    expect(screen.getByRole('button', { name: 'Working copy' }).textContent).toContain('Stay on current branch');
+    expect(screen.getByRole('radio', { name: 'Stay on current branch' }).getAttribute('aria-checked')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Old' }));
     pick('New Session on this branch');

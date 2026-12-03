@@ -254,17 +254,13 @@ export function NewSession({
             </div>
             <span className="setup-key">Working copy</span>
             <div className="setup-value">
-              <Select<WorkingCopyChoice>
-                variant="compact"
-                label="Working copy"
-                value={workingCopy}
-                options={[
-                  { value: 'worktree', label: 'New worktree' },
-                  ...(offersExisting ? [{ value: 'existing' as const, label: 'Existing worktree' }] : []),
-                  { value: 'checkout', label: branches?.checkoutBranch ? `Stay on ${branches.checkoutBranch}` : 'Stay on current branch' },
-                ]}
-                onChange={setPickedWorkingCopy}
-              />
+              <span className="seg" role="radiogroup" aria-label="Working copy">
+                {workingCopyChoices(offersExisting, branches?.checkoutBranch).map((choice) => (
+                  <button key={choice.value} type="button" role="radio" className={choice.value === workingCopy ? 'on' : undefined} aria-checked={choice.value === workingCopy} onClick={() => setPickedWorkingCopy(choice.value)}>
+                    {choice.label}
+                  </button>
+                ))}
+              </span>
               {workingCopy === 'existing' && (
                 <SearchPicker
                   label="Worktree"
@@ -417,6 +413,14 @@ export function NewSession({
       )}
     </main>
   );
+}
+
+function workingCopyChoices(offersExisting: boolean, checkoutBranch: string | undefined): { value: WorkingCopyChoice; label: string }[] {
+  return [
+    { value: 'worktree', label: 'New worktree' },
+    ...(offersExisting ? [{ value: 'existing' as const, label: 'Existing worktree' }] : []),
+    { value: 'checkout', label: checkoutBranch ? `Stay on ${checkoutBranch}` : 'Stay on current branch' },
+  ];
 }
 
 function useBranches(projectId: number | undefined): { listed: Loaded<Branches>; refresh: () => void; refreshing: boolean } {
