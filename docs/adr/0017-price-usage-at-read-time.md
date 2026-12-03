@@ -28,7 +28,7 @@ A priced bucket is classed by the Billing period in force at the end of its day,
 - **Buckets are per day**: a day with a switch is classed whole by the period in force at its end.
 - **A bucket mixing reported and unknown costs** has a null cost already (a null makes the sum null), so it is priced whole from its tokens.
 - **The $0 counted before** this was decided became null in a migration.
-- **Counted from ACP** (an OpenCode older than its `api` command, ADR 0012), a turn's tokens and the cost reported during it arrive apart: a turn no cost was reported during is of unknown cost.
+- **Counted from ACP** (an OpenCode older than its `api` command, ADR 0012), a turn's tokens and the cost reported during it arrive apart: a turn no cost was reported during is of unknown cost. A Subagent's tokens, reported when it ends, are of unknown cost only while its Session has reported none: the cost Claude Code reports covers its Subagents.
 - **What a conversation's total has beyond its steps** (OpenCode's title) takes what is left of its cost, $0 included when its steps' cost was known: it goes with its first step, and a null would price that step's reported cost from its tokens.
 - **The Session header and Session details** still show the reported cost only.
 - **Loom's prices go stale** between releases; the date they were checked shows in Settings.

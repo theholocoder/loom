@@ -131,7 +131,7 @@ export class Sessions {
   private readonly compactionsAwaitingAfter = this.perSession<number>();
   private readonly compactAsked = this.perSession<true>();
   private readonly reportedCosts = this.perSession<number>();
-  private readonly costedTurns = this.perSession<true>();
+  private readonly costReportedThisTurn = this.perSession<true>();
   private readonly autoPromptsInARow = this.perSession<number>();
   private readonly runModels = this.perSession<string>();
   private readonly spans = this.perSession<OpenSpan>();
@@ -1566,9 +1566,10 @@ export class Sessions {
 
   private onAgentEvent(id: number, event: AgentEvent): void {
     const fromRecords = this.usageFromRecords(id);
+    if (event.type === 'run-started') this.costReportedThisTurn.delete(id);
     if (event.type === 'usage' && event.cost !== undefined) this.recordCost(id, event.cost, fromRecords);
-    if (event.type === 'turn-usage') return fromRecords ? undefined : this.recordTurnUsage(id, event.tokens);
-    if (event.type === 'subagent-usage') return fromRecords ? undefined : this.recordUsage(id, event.tokens, this.turnCost(id, event.tokens));
+    if (event.type === 'turn-usage') return fromRecords ? undefined : this.recordUsage(id, event.tokens, this.costReportedThisTurn.has(id) || totalTokens(event.tokens) === 0 ? 0 : null);
+    if (event.type === 'subagent-usage') return fromRecords ? undefined : this.recordUsage(id, event.tokens, (this.reportedCosts.get(id) ?? 0) > 0 ? 0 : null);
     if (event.type === 'run-settled' || event.type === 'run-failed' || event.type === 'closed' || (event.type === 'subagent-status' && event.subagent.status !== 'running')) this.usageChanged(id);
     if (event.type === 'closed' && this.archiving.has(id)) {
       this.live.delete(id);
@@ -1673,18 +1674,9 @@ export class Sessions {
     if (reported === before) return;
     this.reportedCosts.set(id, reported);
     this.save(id, { reported_cost: reported });
-    this.costedTurns.set(id, true);
-    if (fromRecords || before === undefined || reported <= before) return;
-    this.recordUsage(id, NO_TOKENS, reported - before);
-  }
-
-  private recordTurnUsage(id: number, tokens: TokenCounts): void {
-    this.recordUsage(id, tokens, this.turnCost(id, tokens));
-    this.costedTurns.delete(id);
-  }
-
-  private turnCost(id: number, tokens: TokenCounts): number | null {
-    return this.costedTurns.has(id) || totalTokens(tokens) === 0 ? 0 : null;
+    if (fromRecords) return;
+    this.costReportedThisTurn.set(id, true);
+    if (before !== undefined && reported > before) this.recordUsage(id, NO_TOKENS, reported - before);
   }
 
   private usageKey(id: number): { agent: string; environmentId: string } | undefined {

@@ -64,7 +64,7 @@ interface Owner {
   sessionId: number | null;
 }
 
-type Recorded = { session?: { tokens: TokenCounts; cost: number | null } };
+type Recorded = { session?: UsageTotal };
 
 /** Usage added up by day and model: its cost null when some of it has none known. */
 type Tally = Map<string, { day: string; model: string; tokens: TokenCounts; cost: number | null }>;
