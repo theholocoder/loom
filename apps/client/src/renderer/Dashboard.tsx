@@ -58,7 +58,7 @@ export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session)
         </span>
       </div>
       <div className="dash-filters">
-        <Choices label="Range" options={USAGE_RANGES} value={days} name={(range) => `${range} days`} onChange={setDays} />
+        <Choices label="Range" options={USAGE_RANGES} value={days} labelOf={(range) => `${range} days`} onChange={setDays} />
       </div>
       {error && (
         <div className="err" role="alert">
@@ -142,12 +142,12 @@ function Content({
           <div className="card-head">
             <h3 id="dash-per-model">{measure} per model</h3>
             <span className="grow" />
-            <Choices label="Show" options={MEASURES} value={measure} name={String} onChange={onMeasure} />
+            <Choices label="Show" options={MEASURES} value={measure} labelOf={String} onChange={onMeasure} />
           </div>
           {measure === 'Tokens' ? (
             <Bars label="Tokens per model" rows={data.perModel.map((m) => ({ ...modelRow(m), value: m.tokens }))} format={formatTokens} />
           ) : (
-            <Bars label="Cost per model" rows={data.perModel.map((m) => ({ ...modelRow(m), value: totalCost(m.cost), text: modelCost(m.cost) })).sort((a, b) => b.value - a.value)} format={dollars} />
+            <Bars label="Cost per model" rows={data.perModel.map((m) => ({ ...modelRow(m), value: totalCost(m.cost), text: formatCost(totalCost(m.cost), m.cost.unknownTokens > 0) })).sort((a, b) => b.value - a.value)} format={dollars} />
           )}
         </section>
         <section className="card" aria-labelledby="dash-mix">
@@ -242,7 +242,7 @@ function Content({
 }
 
 /** One of a few options, as a radio group: one tab stop, arrows to move. */
-function Choices<T>({ label, options, value, name, onChange }: { label: string; options: readonly T[]; value: T; name: (option: T) => string; onChange: (option: T) => void }) {
+function Choices<T>({ label, options, value, labelOf, onChange }: { label: string; options: readonly T[]; value: T; labelOf: (option: T) => string; onChange: (option: T) => void }) {
   const group = useRef<HTMLSpanElement>(null);
   const step = (by: number) => {
     const next = options[(options.indexOf(value) + by + options.length) % options.length]!;
@@ -262,8 +262,8 @@ function Choices<T>({ label, options, value, name, onChange }: { label: string; 
       }}
     >
       {options.map((option) => (
-        <button key={name(option)} type="button" role="radio" aria-checked={option === value} tabIndex={option === value ? 0 : -1} className={option === value ? 'on' : ''} onClick={() => onChange(option)}>
-          {name(option)}
+        <button key={labelOf(option)} type="button" role="radio" aria-checked={option === value} tabIndex={option === value ? 0 : -1} className={option === value ? 'on' : ''} onClick={() => onChange(option)}>
+          {labelOf(option)}
         </button>
       ))}
     </span>
@@ -422,10 +422,6 @@ function modelRow(model: UsageDashboard['perModel'][number]) {
 
 function totalCost(cost: UsageCost): number {
   return cost.reported + cost.estimated + cost.apiEquivalent;
-}
-
-function modelCost(cost: UsageCost): string {
-  return totalCost(cost) === 0 && cost.unknownTokens > 0 ? 'Unknown' : dollars(totalCost(cost));
 }
 
 function billedCost(cost: UsageCost): string | undefined {

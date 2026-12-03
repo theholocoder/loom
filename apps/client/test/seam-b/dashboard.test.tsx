@@ -142,9 +142,9 @@ describe('the dashboard', () => {
     expect(within(within(table).getAllByRole('row')[1]!).getAllByRole('cell')[5]!.textContent).toBe('≈ $12.50 included');
   });
 
-  it('switches the per-model card from tokens to cost, the dearest model first, and keeps it across ranges', async () => {
+  it('switches the per-model card from tokens to cost, the dearest model first, saying what has no price, and keeps it across ranges', async () => {
     const perModel: UsageDashboard['perModel'] = [
-      { model: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', tokens: 1_000_000, cost: reported(0.5) },
+      { model: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', tokens: 1_000_000, cost: { ...reported(0.5), unknownTokens: 20_000 } },
       { model: 'openai/gpt-5.1', tokens: 200_000, cost: { reported: 0, estimated: 0.4, apiEquivalent: 12.1, unknownTokens: 0 } },
       { model: 'local/mystery', tokens: 100_000, cost: { reported: 0, estimated: 0, apiEquivalent: 0, unknownTokens: 100_000 } },
     ];
@@ -160,7 +160,7 @@ describe('the dashboard', () => {
 
     expect(within(view).getByRole('heading', { name: 'Cost per model' })).toBeTruthy();
     const costs = within(view).getByRole('list', { name: 'Cost per model' });
-    expect(within(costs).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['openai/gpt-5.1' + '$12.50', 'Claude Sonnet 5.5' + '$0.50', 'local/mystery' + 'Unknown']);
+    expect(within(costs).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['openai/gpt-5.1' + '$12.50', 'Claude Sonnet 5.5' + '$0.50 + unknown', 'local/mystery' + 'Unknown']);
 
     fireEvent.click(within(view).getByRole('radio', { name: '30 days' }));
     await waitFor(() => expect(main.invoked).toContainEqual({ command: 'usage.dashboard', params: { days: 30 } }));
