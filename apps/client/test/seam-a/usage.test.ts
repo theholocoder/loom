@@ -69,6 +69,16 @@ describe('usage per turn', () => {
     expect(dashboard.perDay.at(-1)).toMatchObject({ tokens: 5250, byPlace: { [`project:${project.id}`]: 5250 } });
     expect(dashboard.perDay.slice(0, -1).every((d) => d.tokens === 0)).toBe(true);
   });
+
+  it('takes a turn OpenCode reports no cost for as of unknown cost, priced at the Model price', async () => {
+    const { machine, checkout } = machineWith([{ chunks: ['Done.'], tokens: { inputTokens: 1_000_000, outputTokens: 100_000 } }]);
+    const { main, project } = await start(machine, checkout);
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
+    await waiting(main, id);
+
+    expect((await main.api.invoke('usage.dashboard', { days: 7 })).cost).toEqual({ reported: 0, estimated: 3, apiEquivalent: 0, unknownTokens: 0 });
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)!.usage).toMatchObject({ reportedCost: 0, costUnknown: true });
+  });
 });
 
 describe('usage of cancelled turns', () => {

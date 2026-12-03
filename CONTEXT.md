@@ -156,7 +156,7 @@ The user's own conversations with an **Agent** that Loom didn't start, as the ag
 _Avoid_: Session (for one Loom didn't start), external usage
 
 **Model price**:
-What a model costs per million tokens of each kind (input, output, cache read, cache write; reasoning as output), in USD: Loom's own for the most used models, or the user's, set in Settings over Loom's. The Dashboard prices the usage an agent reported no cost for with it, the past included. A cost an agent reported is never priced; OpenCode's $0, which it records for a model it has no price for, isn't one.
+What a model costs per million tokens of each kind (input, output, cache read, cache write; reasoning as output), in USD: Loom's own for the most used models, or the user's, set in Settings over Loom's. The Dashboard prices the usage an agent reported no cost for with it, the past included. A cost an agent reported is never priced; OpenCode's $0, which it records for a model it has no price for as for a free one, isn't one: such usage is of unknown cost.
 _Avoid_: Rate, tariff
 
 **Billing period**:

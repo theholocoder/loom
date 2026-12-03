@@ -11,7 +11,7 @@
 // (AgentUsageSource).
 import type { Transaction } from 'kysely';
 import { totalTokens, type TokenCounts, type UsageStatus } from '../../shared/api';
-import type { AgentConversation, AgentUsageSource, UsageStep } from '../agents/adapter';
+import type { AgentConversation, AgentUsageSource, UsageStep, UsageTotal } from '../agents/adapter';
 import type { Clock } from '../clock';
 import { isNotFound, type BridgeCall } from '../environments/exec';
 import { mainWorktreeOf, originOf } from '../projects/git-repositories';
@@ -514,7 +514,7 @@ export class UsageSync {
         }
         pastSteps.push(...steps);
         if (row.past_total) {
-          const total = JSON.parse(row.past_total) as { tokens: TokenCounts; cost: number | null };
+          const total = JSON.parse(row.past_total) as UsageTotal;
           const extra = beyond(total, { tokens: sumOf(steps), cost: knownCostOf(steps) });
           const first = steps[0];
           tally = merged(tally, tallyOf([{ at: first?.at ?? row.backfill_through!, ...(first?.model ? { model: first.model } : {}), tokens: extra.tokens, cost: extra.cost }]));
@@ -707,7 +707,7 @@ function sumOf(steps: UsageStep[]): TokenCounts {
 }
 
 /** What `total` has beyond `accounted`, kind by kind. */
-function beyond(total: { tokens: TokenCounts; cost: number | null }, accounted: { tokens: TokenCounts; cost: number }): { tokens: TokenCounts; cost: number | null } {
+function beyond(total: UsageTotal, accounted: { tokens: TokenCounts; cost: number }): UsageTotal {
   const t = total.tokens;
   const a = accounted.tokens;
   return {
