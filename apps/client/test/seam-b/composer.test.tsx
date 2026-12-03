@@ -229,7 +229,7 @@ describe('@-mentions', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter Projects' }), { key: 'Enter' });
     const composer = within(screen.getByRole('form', { name: 'Composer' }));
-    await waitFor(() => expect(composer.getByRole('button', { name: 'Branch from' }).textContent).toBe('origin/trunk'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Branch from' }).textContent).toBe('origin/trunk'));
 
     type(composer.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement, 'See @READ');
 

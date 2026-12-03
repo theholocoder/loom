@@ -170,7 +170,7 @@ describe("a Session's right-click menu", () => {
     fireEvent.contextMenu(card('Fix login'));
     pick('New Session in this worktree');
     const composer = screen.getByRole('form', { name: 'Composer' });
-    expect(within(composer).getByRole('button', { name: 'Worktree' }).textContent).toContain('loom/fix-login');
+    expect(screen.getByRole('button', { name: 'Worktree' }).textContent).toContain('loom/fix-login');
     fireEvent.change(within(composer).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Also this' } });
     fireEvent.click(within(composer).getByRole('button', { name: 'Send' }));
     await waitFor(() =>

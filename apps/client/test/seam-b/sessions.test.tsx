@@ -230,9 +230,9 @@ describe('starting a Session', () => {
       }),
     );
     const pane = startNewSession();
-    const composer = within(within(pane).getByRole('form', { name: 'Composer' }));
+    const setup = within(within(pane).getByRole('region', { name: 'Session setup' }));
 
-    const note = await composer.findByRole('status');
+    const note = await setup.findByRole('status');
     expect(note.textContent).toBe("Couldn't refresh origin, using what's here.Retry");
     expect(note.getAttribute('title')).toBe(fetchError);
     expect(within(pane).getByRole('button', { name: 'Branch from' }).textContent).toBe('main');
@@ -241,7 +241,7 @@ describe('starting a Session', () => {
     fetchError = undefined;
     fireEvent.click(within(note).getByRole('button', { name: 'Retry' }));
 
-    await waitFor(() => expect(composer.queryByRole('status')).toBeNull());
+    await waitFor(() => expect(setup.queryByRole('status')).toBeNull());
     expect(main.invoked.filter((i) => i.command === 'projects.branches')).toHaveLength(2);
   });
 
