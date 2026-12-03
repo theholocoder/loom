@@ -135,8 +135,8 @@ test('the composer pickers open inside the window, themed', async () => {
   const pane = window.getByRole('main', { name: 'New Session' });
   await expect(pane.getByRole('button', { name: 'Project' })).toHaveText('picker-repo');
 
-  await pane.getByRole('button', { name: 'Working copy' }).click();
-  const listbox = window.getByRole('listbox', { name: 'Working copy' });
+  await pane.getByRole('button', { name: 'Approvals' }).click();
+  const listbox = window.getByRole('listbox', { name: 'Approvals' });
   await expect(listbox).toBeVisible();
   await expect(listbox).toHaveClass(/popover/);
   const box = (await listbox.boundingBox())!;
