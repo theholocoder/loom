@@ -20,6 +20,7 @@ const MAX_SUGGESTED = 50;
  */
 export function Composer({
   agent,
+  agentPicker,
   placeholder,
   tips = false,
   disabled = false,
@@ -48,8 +49,10 @@ export function Composer({
   onDisabledWithFocus,
   draftKey,
 }: {
-  /** The agent Sessions run on; a label, not a picker, in v1. */
+  /** The agent the Session runs on, shown as a label unless `agentPicker` is given. */
   agent: string;
+  /** Shown in place of the agent's label: a picker of the agent to start with. */
+  agentPicker?: ReactNode;
   placeholder: string;
   /** Whether the placeholder goes on to say what @ and / do: for a new message, not an answer. */
   tips?: boolean;
@@ -395,10 +398,6 @@ export function Composer({
         />
         {/* An answer to the panel's question goes on with the panel's buttons, or Enter: no Send, nor a reply's tools. */}
         {!dock && <div className="ctoolbar">
-          <span className="pick" title="Agent" style={{ cursor: 'default' }}>
-            <SquareTerminal className="sm" />
-            <b>{agent}</b>
-          </span>
           {canAttach && (
             <>
               <button className="icon-btn" type="button" title="Attach files or images" aria-label="Attach" disabled={disabled} onClick={() => picker.current?.click()}>
@@ -416,7 +415,14 @@ export function Composer({
                   event.target.value = '';
                 }}
               />
+              <span className="sep" aria-hidden />
             </>
+          )}
+          {agentPicker ?? (
+            <span className="pick" title="Agent" style={{ cursor: 'default' }}>
+              <SquareTerminal className="sm" />
+              <b>{agent}</b>
+            </span>
           )}
           {tools}
           <span className="grow" />

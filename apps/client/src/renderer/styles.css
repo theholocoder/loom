@@ -247,6 +247,16 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .att { display: inline-flex; align-items: center; gap: 6px; background: var(--panel2); border-radius: 8px; padding: 4px 6px 4px 8px; font-size: 12px; }
 .composer textarea { width: 100%; border: 0; outline: none; background: none; resize: none; padding: 12px 14px 4px; min-height: 52px; max-height: 200px; }
 .ctoolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; }
+.ctoolbar .sep { margin: 0 2px; }
+.setup-chat { display: flex; flex-direction: column; }
+.setup { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 16px; width: 100%; max-width: 640px; margin: auto auto 0; padding: 14px 16px; border: 1px dashed var(--line); border-radius: 12px; }
+.setup-key { color: var(--muted); font-size: 12.5px; }
+.setup-value { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.setup-note { grid-column: 2; font-size: 12.5px; }
+.setup .pick { border: 1px solid var(--line); background: var(--panel2); color: var(--text); max-width: 100%; }
+.setup .pick b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setup button.pick:not(:disabled):hover { border-color: var(--muted); background: var(--hover); }
+.setup label.pick:focus-within { border-color: var(--accent); }
 .ctoolbar .pick { white-space: nowrap; }
 /* Wrapped onto a line of their own, Stop and Send stay at the right. */
 .ctoolbar .grow ~ .send { margin-left: auto; }

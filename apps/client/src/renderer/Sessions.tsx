@@ -228,59 +228,11 @@ export function NewSession({
           Cancel
         </button>
       </div>
-      <div className="chat">
-        {projects.length === 0 && (
-          <div className="empty">
-            Add a Project before starting a Session.
-            <button className="primary" type="button" onClick={onAddProject}>
-              <FolderOpen className="sm" />
-              {SHORTCUTS.addProject.label}
-            </button>
-          </div>
-        )}
-      </div>
-      {chosen && (
-        <Composer
-          agent={agentName}
-          placeholder={needsWorktree ? 'Pick the worktree to work in first.' : `Tell ${agentName} what to do…`}
-          tips={!needsWorktree}
-          focusRequest={focusRequest}
-          onSend={start}
-          onDraftChange={setDraft}
-          draftKey={NEW_SESSION_DRAFT}
-          loadFiles={() => api.invoke('projects.files', { id: chosen.id, ...filesRef(workingCopy, { existing, base }) })}
-          commands={commands}
-          refreshCommands={refreshCommands}
-          canSendEmpty={!!issue}
-          disabled={needsWorktree}
-          held={!!branchError}
-          remarks={
-            (error || stale || branchError) && (
-              <>
-                {branchError && (
-                  <div className="err" role="alert" id={branchErrorId}>
-                    <ErrorText text={branchError} />
-                  </div>
-                )}
-                {stale && (
-                  <div className="muted" role="status" title={splitDetails(stale).message}>
-                    <ErrorText text={withDetails("Couldn't refresh origin, using what's here.", splitDetails(stale).details)}>
-                      <button type="button" className="link" disabled={refreshing} onClick={refresh}>
-                        Retry
-                      </button>
-                    </ErrorText>
-                  </div>
-                )}
-                {error && (
-                  <div className="err" role="alert">
-                    <ErrorText text={error} />
-                  </div>
-                )}
-              </>
-            )
-          }
-          tools={
-            <>
+      <div className="chat setup-chat">
+        {chosen && (
+          <section className="setup" aria-label="Session setup">
+            <span className="setup-key">Project</span>
+            <div className="setup-value">
               <Select
                 variant="compact"
                 label="Project"
@@ -299,63 +251,16 @@ export function NewSession({
                   setFocusRequest((n) => n + 1);
                 }}
               />
-              {readyAgents.length > 1 && agent !== undefined && (
-                <Select
-                  variant="compact"
-                  label="Agent"
-                  icon={<Bot className="sm" />}
-                  value={agent}
-                  options={readyAgents.map((name) => ({ value: name, label: name }))}
-                  onChange={(picked) => {
-                    setPickedAgent(picked);
-                    setModel(undefined);
-                    setEffort(undefined);
-                  }}
-                />
-              )}
-              <ModelPickers
-                agent={agentName}
-                models={models.listed}
-                model={model}
-                efforts={efforts}
-                effort={effort}
-                onOpen={models.refresh}
-                onModel={(picked) => {
-                  setModel(picked);
-                  setEffort(undefined);
-                }}
-                onEffort={setEffort}
-              />
-              <Select<ApprovalMode>
-                variant="compact"
-                label="Approvals"
-                icon={approvalMode === 'full' ? <ShieldOff className="sm" /> : <ShieldCheck className="sm" />}
-                className={approvalMode === 'full' ? 'full-access' : undefined}
-                value={approvalMode}
-                options={(Object.keys(APPROVAL_MODES) as ApprovalMode[]).map((mode) => ({ value: mode, label: APPROVAL_MODES[mode].label }))}
-                onChange={setApprovalMode}
-              />
-              <Select<WorkingCopyChoice>
-                variant="compact"
-                label="Working copy"
-                value={workingCopy}
-                options={[
-                  { value: 'worktree', label: 'New worktree' },
-                  ...(offersExisting ? [{ value: 'existing' as const, label: 'Existing worktree' }] : []),
-                  { value: 'checkout', label: branches?.checkoutBranch ? `Stay on ${branches.checkoutBranch}` : 'Stay on current branch' },
-                ]}
-                onChange={setPickedWorkingCopy}
-              />
-              <IssuePicker
-                project={chosen}
-                defaultOpen={pickIssue}
-                issue={issue}
-                onChange={(picked) => {
-                  setIssue(picked);
-                  setEditedBranch(undefined);
-                  if (picked) setFocusRequest((n) => n + 1);
-                }}
-              />
+            </div>
+            <span className="setup-key">Working copy</span>
+            <div className="setup-value">
+              <span className="seg" role="radiogroup" aria-label="Working copy">
+                {workingCopyChoices(offersExisting, branches?.checkoutBranch).map((choice) => (
+                  <button key={choice.value} type="button" role="radio" className={choice.value === workingCopy ? 'on' : undefined} aria-checked={choice.value === workingCopy} onClick={() => setPickedWorkingCopy(choice.value)}>
+                    {choice.label}
+                  </button>
+                ))}
+              </span>
               {workingCopy === 'existing' && (
                 <SearchPicker
                   label="Worktree"
@@ -396,12 +301,126 @@ export function NewSession({
                   />
                 </label>
               )}
+            </div>
+            {branchError && (
+              <div className="setup-note err" role="alert" id={branchErrorId}>
+                <ErrorText text={branchError} />
+              </div>
+            )}
+            {stale && (
+              <div className="setup-note muted" role="status" title={splitDetails(stale).message}>
+                <ErrorText text={withDetails("Couldn't refresh origin, using what's here.", splitDetails(stale).details)}>
+                  <button type="button" className="link" disabled={refreshing} onClick={refresh}>
+                    Retry
+                  </button>
+                </ErrorText>
+              </div>
+            )}
+            {chosen.forge.state !== 'unknown' && (
+              <>
+                <span className="setup-key">Issue</span>
+                <div className="setup-value">
+                  <IssuePicker
+                    project={chosen}
+                    defaultOpen={pickIssue}
+                    issue={issue}
+                    onChange={(picked) => {
+                      setIssue(picked);
+                      setEditedBranch(undefined);
+                      if (picked) setFocusRequest((n) => n + 1);
+                    }}
+                  />
+                </div>
+              </>
+            )}
+          </section>
+        )}
+        {projects.length === 0 && (
+          <div className="empty">
+            Add a Project before starting a Session.
+            <button className="primary" type="button" onClick={onAddProject}>
+              <FolderOpen className="sm" />
+              {SHORTCUTS.addProject.label}
+            </button>
+          </div>
+        )}
+      </div>
+      {chosen && (
+        <Composer
+          agent={agentName}
+          placeholder={needsWorktree ? 'Pick the worktree to work in first.' : `Tell ${agentName} what to do…`}
+          tips={!needsWorktree}
+          focusRequest={focusRequest}
+          onSend={start}
+          onDraftChange={setDraft}
+          draftKey={NEW_SESSION_DRAFT}
+          loadFiles={() => api.invoke('projects.files', { id: chosen.id, ...filesRef(workingCopy, { existing, base }) })}
+          commands={commands}
+          refreshCommands={refreshCommands}
+          canSendEmpty={!!issue}
+          disabled={needsWorktree}
+          held={!!branchError}
+          remarks={
+            error && (
+              <div className="err" role="alert">
+                <ErrorText text={error} />
+              </div>
+            )
+          }
+          agentPicker={
+            readyAgents.length > 1 && agent !== undefined ? (
+              <Select
+                variant="compact"
+                label="Agent"
+                icon={<Bot className="sm" />}
+                value={agent}
+                options={readyAgents.map((name) => ({ value: name, label: name }))}
+                onChange={(picked) => {
+                  setPickedAgent(picked);
+                  setModel(undefined);
+                  setEffort(undefined);
+                }}
+              />
+            ) : undefined
+          }
+          tools={
+            <>
+              <ModelPickers
+                agent={agentName}
+                models={models.listed}
+                model={model}
+                efforts={efforts}
+                effort={effort}
+                onOpen={models.refresh}
+                onModel={(picked) => {
+                  setModel(picked);
+                  setEffort(undefined);
+                }}
+                onEffort={setEffort}
+              />
+              <Select<ApprovalMode>
+                variant="compact"
+                label="Approvals"
+                icon={approvalMode === 'full' ? <ShieldOff className="sm" /> : <ShieldCheck className="sm" />}
+                className={approvalMode === 'full' ? 'full-access' : undefined}
+                value={approvalMode}
+                options={(Object.keys(APPROVAL_MODES) as ApprovalMode[]).map((mode) => ({ value: mode, label: APPROVAL_MODES[mode].label }))}
+                onChange={setApprovalMode}
+              />
             </>
           }
         />
       )}
     </main>
   );
+}
+
+function workingCopyChoices(offersExisting: boolean, checkoutBranch: string | undefined): { value: WorkingCopyChoice; label: string }[] {
+  return [
+    { value: 'worktree', label: 'New worktree' },
+    ...(offersExisting ? [{ value: 'existing' as const, label: 'Existing worktree' }] : []),
+    { value: 'checkout', label: checkoutBranch ? `Stay on ${checkoutBranch}` : 'Stay on current branch' },
+  ];
 }
 
 function useBranches(projectId: number | undefined): { listed: Loaded<Branches>; refresh: () => void; refreshing: boolean } {

@@ -132,8 +132,7 @@ describe('starting a Session', () => {
   it('works in an existing worktree, or a branch no worktree has in a new one, searchable, naming no new branch', async () => {
     const main = renderApp(new FakeMain({ projects: [project] }, { 'projects.branches': () => branches, 'sessions.create': () => inWorktree }));
     const pane = startNewSession();
-    fireEvent.click(within(pane).getByRole('button', { name: 'Working copy' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Existing worktree' }));
+    fireEvent.click(within(pane).getByRole('radio', { name: 'Existing worktree' }));
 
     expect(within(pane).queryByRole('textbox', { name: 'Branch' })).toBeNull();
     expect(within(pane).queryByRole('button', { name: 'Branch from' })).toBeNull();
@@ -169,8 +168,7 @@ describe('starting a Session', () => {
     const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
     if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
     const again = screen.getByRole('main', { name: 'New Session' });
-    fireEvent.click(within(again).getByRole('button', { name: 'Working copy' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Existing worktree' }));
+    fireEvent.click(within(again).getByRole('radio', { name: 'Existing worktree' }));
     fireEvent.click(within(again).getByRole('button', { name: 'Worktree' }));
     fireEvent.change(await screen.findByRole('textbox', { name: 'Search worktrees' }), { target: { value: 'login' } });
     fireEvent.click(await screen.findByRole('option'));
@@ -230,9 +228,9 @@ describe('starting a Session', () => {
       }),
     );
     const pane = startNewSession();
-    const composer = within(within(pane).getByRole('form', { name: 'Composer' }));
+    const setup = within(within(pane).getByRole('region', { name: 'Session setup' }));
 
-    const note = await composer.findByRole('status');
+    const note = await setup.findByRole('status');
     expect(note.textContent).toBe("Couldn't refresh origin, using what's here.Retry");
     expect(note.getAttribute('title')).toBe(fetchError);
     expect(within(pane).getByRole('button', { name: 'Branch from' }).textContent).toBe('main');
@@ -241,7 +239,7 @@ describe('starting a Session', () => {
     fetchError = undefined;
     fireEvent.click(within(note).getByRole('button', { name: 'Retry' }));
 
-    await waitFor(() => expect(composer.queryByRole('status')).toBeNull());
+    await waitFor(() => expect(setup.queryByRole('status')).toBeNull());
     expect(main.invoked.filter((i) => i.command === 'projects.branches')).toHaveLength(2);
   });
 
@@ -250,12 +248,9 @@ describe('starting a Session', () => {
 
     const pane = startNewSession();
 
-    const workingCopy = within(pane).getByRole('button', { name: 'Working copy' });
-    expect(workingCopy.textContent).toBe('New worktree');
     await waitFor(() => expect(within(pane).getByRole('button', { name: 'Branch from' }).textContent).toBe('origin/trunk'));
-    fireEvent.click(workingCopy);
-    const choices = within(screen.getByRole('listbox', { name: 'Working copy' })).getAllByRole('option');
-    expect(choices.map((o) => [o.textContent, o.getAttribute('aria-selected')])).toEqual([
+    const choices = within(within(pane).getByRole('radiogroup', { name: 'Working copy' })).getAllByRole('radio');
+    expect(choices.map((o) => [o.textContent, o.getAttribute('aria-checked')])).toEqual([
       ['New worktree', 'true'],
       ['Existing worktree', 'false'],
       ['Stay on trunk', 'false'],
@@ -269,17 +264,14 @@ describe('starting a Session', () => {
     const pane = startNewSession();
     await waitFor(() => expect(within(pane).getByRole('button', { name: 'Branch from' }).textContent).toBe('origin/main'));
 
-    fireEvent.click(within(pane).getByRole('button', { name: 'Working copy' }));
-
-    expect(within(screen.getByRole('listbox', { name: 'Working copy' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['New worktree', 'Stay on current branch']);
+    expect(within(within(pane).getByRole('radiogroup', { name: 'Working copy' })).getAllByRole('radio').map((o) => o.textContent)).toEqual(['New worktree', 'Stay on current branch']);
   });
 
   it('says to pick a worktree while the prompt waits for one', () => {
     renderApp(new FakeMain({ projects: [project] }, { 'projects.branches': () => branches }));
     const pane = startNewSession();
 
-    fireEvent.click(within(pane).getByRole('button', { name: 'Working copy' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Existing worktree' }));
+    fireEvent.click(within(pane).getByRole('radio', { name: 'Existing worktree' }));
 
     const prompt = within(pane).getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
     expect(prompt.disabled).toBe(true);
@@ -297,8 +289,7 @@ describe('starting a Session', () => {
     );
     const pane = startNewSession();
 
-    fireEvent.click(within(pane).getByRole('button', { name: 'Working copy' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Stay on current branch' }));
+    fireEvent.click(within(pane).getByRole('radio', { name: 'Stay on current branch' }));
     expect(within(pane).queryByRole('textbox', { name: 'Branch' })).toBeNull();
     fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Say hello' } });
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
@@ -470,9 +461,9 @@ describe('starting a Session', () => {
     expect(screen.getByRole('heading', { name: 'Say hello' })).toBeTruthy();
 
     const pane = startNewSession();
-    fireEvent.click(within(pane).getByRole('button', { name: 'Working copy' }));
-    fireEvent.keyDown(screen.getByRole('listbox', { name: 'Working copy' }), { key: 'Escape' });
-    expect(screen.queryByRole('listbox', { name: 'Working copy' })).toBeNull();
+    fireEvent.click(within(pane).getByRole('button', { name: 'Approvals' }));
+    fireEvent.keyDown(screen.getByRole('listbox', { name: 'Approvals' }), { key: 'Escape' });
+    expect(screen.queryByRole('listbox', { name: 'Approvals' })).toBeNull();
     expect(screen.getByRole('main', { name: 'New Session' })).toBe(pane);
 
     const prompt = within(pane).getByRole('textbox', { name: 'Prompt' });
