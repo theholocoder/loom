@@ -1568,8 +1568,8 @@ export class Sessions {
     const fromRecords = this.usageFromRecords(id);
     if (event.type === 'run-started') this.costReportedThisTurn.delete(id);
     if (event.type === 'usage' && event.cost !== undefined) this.recordCost(id, event.cost, fromRecords);
-    if (event.type === 'turn-usage') return fromRecords ? undefined : this.recordUsage(id, event.tokens, this.costReportedThisTurn.has(id) || totalTokens(event.tokens) === 0 ? 0 : null);
-    if (event.type === 'subagent-usage') return fromRecords ? undefined : this.recordUsage(id, event.tokens, (this.reportedCosts.get(id) ?? 0) > 0 ? 0 : null);
+    if (event.type === 'turn-usage') return fromRecords ? undefined : this.recordUsage(id, event.tokens, this.turnCost(id, event.tokens));
+    if (event.type === 'subagent-usage') return fromRecords ? undefined : this.recordUsage(id, event.tokens, this.subagentCost(id));
     if (event.type === 'run-settled' || event.type === 'run-failed' || event.type === 'closed' || (event.type === 'subagent-status' && event.subagent.status !== 'running')) this.usageChanged(id);
     if (event.type === 'closed' && this.archiving.has(id)) {
       this.live.delete(id);
@@ -1677,6 +1677,14 @@ export class Sessions {
     if (fromRecords) return;
     this.costReportedThisTurn.set(id, true);
     if (before !== undefined && reported > before) this.recordUsage(id, NO_TOKENS, reported - before);
+  }
+
+  private turnCost(id: number, tokens: TokenCounts): number | null {
+    return this.costReportedThisTurn.has(id) || totalTokens(tokens) === 0 ? 0 : null;
+  }
+
+  private subagentCost(id: number): number | null {
+    return (this.reportedCosts.get(id) ?? 0) > 0 ? 0 : null;
   }
 
   private usageKey(id: number): { agent: string; environmentId: string } | undefined {
