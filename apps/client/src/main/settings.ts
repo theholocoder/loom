@@ -1,5 +1,5 @@
 // Loom's own settings, kept as JSON values in the database's settings table.
-import { DEFAULT_APPROVALS, DEFAULT_NOTIFICATIONS, DEFAULT_SETTINGS, isApprovalCategory, isApprovalMode, isNotificationKind, MODEL_PRICE_KINDS, modelKey, type ApprovalCategory, type ModelPrice, type ApprovalMode, type ApprovalSetting, type DiffViewSettings, type HighlightsSettings, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
+import { DEFAULT_APPROVALS, DEFAULT_NOTIFICATIONS, DEFAULT_SETTINGS, isApprovalCategory, isApprovalMode, isUsageChipLimit, isNotificationKind, MODEL_PRICE_KINDS, modelKey, type ApprovalCategory, type ModelPrice, type ApprovalMode, type ApprovalSetting, type DiffViewSettings, type HighlightsSettings, type NotificationKind, type Settings as SettingsValues, type UsageChipLimit } from '../shared/api';
 import { clampPanelSize, isPanelArea, isPanelDimension, isPanelKind, isPanelStack, readLayout, withPanelPlace, type LayoutSettings, type PanelArea, type PanelDimension, type PanelKind, type PanelStack } from '../shared/panels';
 import { DEFAULT_KEYBINDINGS, readKeybindings, remap, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { clampInboxWidth, readInbox, type InboxSettings } from '../shared/window';
@@ -39,6 +39,7 @@ export class Settings {
     if (isStuckAfterMinutes(stored.stuckAfterMinutes)) current.stuckAfterMinutes = stored.stuckAfterMinutes;
     if (typeof stored.autoPromptDefault === 'boolean') current.autoPromptDefault = stored.autoPromptDefault;
     if (isApprovalMode(stored.approvalModeDefault)) current.approvalModeDefault = stored.approvalModeDefault;
+    if (isUsageChipLimit(stored.usageChipLimit)) current.usageChipLimit = stored.usageChipLimit;
     if (typeof stored.defaultAgent === 'string' && options.agents.find(stored.defaultAgent)) current.defaultAgent = stored.defaultAgent;
     // Categories stored are kept; one Loom no longer has is dropped, and a new one gets its default.
     if (typeof stored.approvals === 'object' && stored.approvals !== null) {
@@ -232,6 +233,11 @@ export class Settings {
     if (open !== undefined && typeof open !== 'boolean') throw new Error('Whether the Inbox is shown must be true or false.');
     const current = this.current.inbox;
     return this.set('inbox', { width: width === undefined ? current.width : clampInboxWidth(width), open: open ?? current.open });
+  }
+
+  async setUsageChipLimit(limit: UsageChipLimit): Promise<SettingsValues> {
+    if (!isUsageChipLimit(limit)) throw new Error(`"${String(limit)}" is not a subscription limit the usage chip can show`);
+    return this.set('usageChipLimit', limit);
   }
 
   /** Sets the Changes view's layout, all of it, so that quick changes can't undo each other. */

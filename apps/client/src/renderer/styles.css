@@ -1068,6 +1068,7 @@ input.toggle:disabled { cursor: not-allowed; }
 .tool.tool-row.thought .tool-title { color: var(--muted); font-style: italic; }
 
 .g-limit { display: inline-flex; align-items: center; gap: 5px; margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--line); align-self: stretch; }
+.g-limit > .limit-tag { font-size: 10px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
 .limit-meter { position: relative; display: block; width: 44px; height: 6px; border-radius: 3px; background: var(--panel2); flex: none; }
 .limit-meter > .fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--accent); }
 .limit-meter > .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); opacity: .8; }

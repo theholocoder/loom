@@ -79,9 +79,9 @@ describe("a Claude Code Session's usage chip", () => {
     renderApp();
     const chip = usageChip();
     expect(chip.getAttribute('aria-label')).toBe('Context 25% used · 5-hour limit 29% left');
-    expect(chip.textContent).toBe('25%29%');
+    expect(chip.textContent).toBe('25%5h29%');
     expect(chip.title).toBe(
-      'Context 25%: 50k of 200k tokens\n125k tokens · Unknown so far · 6m working\n5-hour limit: 71% used, resets 16:25\nWeekly limit: 34% used, resets Mon 09:00\nFable weekly limit: 68% used, resets Mon 09:00',
+      'Context 25%: 50k of 200k tokens\n125k tokens · Unknown so far · 6m working\n5-hour limit: 29% left, resets 16:25\nWeekly limit: 66% left, resets Mon 09:00\nFable weekly limit: 32% left, resets Mon 09:00',
     );
   });
 
@@ -95,7 +95,7 @@ describe("a Claude Code Session's usage chip", () => {
     expect(usageChip().getAttribute('aria-label')).toBe('Context 25% used · 5-hour limit 0% left');
   });
 
-  it('opens the context and every limit: what is left of it as a bar marked with the time left, its use, and when it resets', () => {
+  it('opens the context and every limit: what is left of it as a bar marked with the time left, what is left of it, and when it resets', () => {
     renderApp();
     const usage = openUsage();
     expect(within(usage).getByRole('meter', { name: 'Context used' }).getAttribute('aria-valuenow')).toBe('25');
@@ -103,13 +103,13 @@ describe("a Claude Code Session's usage chip", () => {
     const fiveHour = limitRow(usage, '5-hour limit');
     expect(left(fiveHour)).toBe('29');
     expect(within(fiveHour).getByRole('meter').getAttribute('aria-valuetext')).toBe('29% left, 45% of the time left');
-    expect(fiveHour.textContent).toContain('71% used');
+    expect(fiveHour.textContent).toContain('29% left');
     expect(fiveHour.textContent).toContain('Resets 16:25 · in 2h 15m');
     expect(fiveHour.textContent).toContain('Runs out ~15:17');
 
     const weekly = limitRow(usage, 'Weekly limit');
     expect(left(weekly)).toBe('66');
-    expect(weekly.textContent).toContain('34% used');
+    expect(weekly.textContent).toContain('66% left');
     expect(weekly.textContent).toContain('Resets Mon 09:00 · in 2d 19h');
     expect(weekly.textContent).toContain('On pace');
 
@@ -127,6 +127,38 @@ describe("a Claude Code Session's usage chip", () => {
     const main = renderApp();
     act(() => main.publish('subscriptionLimits', [{ ...limits, fiveHour: { used: 0.95, resetsAt: NOW + 2 * HOUR + 15 * MINUTE } }]));
     expect(usageChip().getAttribute('aria-label')).toBe('Context 25% used · 5-hour limit 5% left');
+  });
+});
+
+const menuItems = (menu: HTMLElement) => within(menu).getAllByRole('menuitem').map((item) => [item.getAttribute('aria-label'), (item as HTMLButtonElement).disabled]);
+const rightClickChip = () => {
+  fireEvent.contextMenu(usageChip());
+  return screen.getByRole('menu', { name: 'Context menu' });
+};
+
+describe('picking the limit the usage chip shows', () => {
+  it('offers, first on a right-click, the limits reported besides the one closest to running out', () => {
+    renderApp(session, [{ ...limits, fableWeekly: undefined }]);
+    expect(menuItems(rightClickChip()).slice(0, 4)).toEqual([
+      ['Closest to running out', false],
+      ['5-hour limit', false],
+      ['Weekly limit', false],
+      ['Fable weekly limit', true],
+    ]);
+  });
+
+  it('shows the limit picked, kept in the settings', () => {
+    const main = renderApp();
+    fireEvent.click(within(rightClickChip()).getByRole('menuitem', { name: 'Weekly limit' }));
+    expect(main.invoked.filter((call) => call.command === 'settings.setUsageChipLimit').map((call) => call.params)).toEqual([{ limit: 'weekly' }]);
+    expect(usageChip().getAttribute('aria-label')).toBe('Context 25% used · Weekly limit 66% left');
+    expect(usageChip().textContent).toBe('25%wk66%');
+  });
+
+  it('falls back to the one closest to running out while the limit picked is not reported', () => {
+    const main = renderApp(session, [{ ...limits, fableWeekly: undefined }]);
+    act(() => main.publish('settings', { ...main.value('settings'), usageChipLimit: 'fableWeekly' }));
+    expect(usageChip().getAttribute('aria-label')).toBe('Context 25% used · 5-hour limit 29% left');
   });
 });
 

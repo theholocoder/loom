@@ -1,8 +1,9 @@
-import { Gauge, Hourglass } from 'lucide-react';
-import { useRef } from 'react';
-import type { Project, Session, SubscriptionLimit, SubscriptionLimits } from '../shared/api';
+import { Check, Gauge } from 'lucide-react';
+import { useRef, type MouseEvent } from 'react';
+import { SUBSCRIPTION_LIMIT_KEYS, type Project, type Session, type SubscriptionLimit, type SubscriptionLimitKey, type SubscriptionLimits, type UsageChipLimit } from '../shared/api';
 import { DAY, HOUR, MINUTE } from '../shared/dates';
-import { useTopic } from './api';
+import { useApi, useTopic } from './api';
+import { addToContextMenu, type ContextMenuItem } from './ContextMenu';
 import { formatCost, formatDuration, formatTokens } from './Dashboard';
 import { useDates } from './dates';
 import { contextPercent } from './ModelPicker';
@@ -12,20 +13,22 @@ import { ContextBar, workingMs } from './SessionDetails';
 
 const USAGE_MAX_HEIGHT = 520;
 
-type LimitKey = 'fiveHour' | 'weekly' | 'fableWeekly';
 interface LimitKind {
   label: string;
+  tag: string;
   span: number;
 }
 
-const LIMIT_KINDS: Record<LimitKey, LimitKind> = {
-  fiveHour: { label: '5-hour limit', span: 5 * HOUR },
-  weekly: { label: 'Weekly limit', span: 7 * DAY },
-  fableWeekly: { label: 'Fable weekly limit', span: 7 * DAY },
+const LIMIT_KINDS: Record<SubscriptionLimitKey, LimitKind> = {
+  fiveHour: { label: '5-hour limit', tag: '5h', span: 5 * HOUR },
+  weekly: { label: 'Weekly limit', tag: 'wk', span: 7 * DAY },
+  fableWeekly: { label: 'Fable weekly limit', tag: 'fable', span: 7 * DAY },
 };
 
 interface LimitStanding {
+  key: SubscriptionLimitKey;
   label: string;
+  tag: string;
   used: number;
   left: number;
   timeLeft: number;
@@ -34,18 +37,21 @@ interface LimitStanding {
 }
 
 function standingsAt(reported: SubscriptionLimits, now: number): LimitStanding[] {
-  return (Object.keys(LIMIT_KINDS) as LimitKey[]).flatMap((key) => {
+  return SUBSCRIPTION_LIMIT_KEYS.flatMap((key) => {
     const limit = reported[key];
-    return limit && limit.resetsAt > now ? [standingOf(LIMIT_KINDS[key], limit, now)] : [];
+    return limit && limit.resetsAt > now ? [standingOf(key, limit, now)] : [];
   });
 }
 
-function standingOf({ label, span }: LimitKind, { used, resetsAt }: SubscriptionLimit, now: number): LimitStanding {
+function standingOf(key: SubscriptionLimitKey, { used, resetsAt }: SubscriptionLimit, now: number): LimitStanding {
+  const { label, tag, span } = LIMIT_KINDS[key];
   const remaining = resetsAt - now;
   const elapsed = span - remaining;
   const runsOutAt = used >= 1 ? now : used > 0 && elapsed > 0 ? now + ((1 - used) * elapsed) / used : undefined;
   return {
+    key,
     label,
+    tag,
     used,
     left: Math.max(0, 1 - used),
     timeLeft: Math.min(1, Math.max(0, remaining / span)),
@@ -62,6 +68,15 @@ function tightestOf(standings: LimitStanding[]): LimitStanding | undefined {
 
 const wholePercent = (fraction: number) => Math.round(fraction * 100);
 
+function shownOf(standings: LimitStanding[], pick: UsageChipLimit): LimitStanding | undefined {
+  return (pick === 'auto' ? undefined : standings.find((standing) => standing.key === pick)) ?? tightestOf(standings);
+}
+
+const PICKS: { pick: UsageChipLimit; label: string }[] = [
+  { pick: 'auto', label: 'Closest to running out' },
+  ...SUBSCRIPTION_LIMIT_KEYS.map((key) => ({ pick: key, label: LIMIT_KINDS[key].label })),
+];
+
 function useStandings(session: Session, project: Project | undefined, now: number): LimitStanding[] {
   const reported = useTopic('subscriptionLimits');
   const environmentId = project?.checkout.environmentId;
@@ -76,27 +91,42 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
   const standings = useStandings(session, project, now);
   const { context } = session;
   const percent = context ? contextPercent(context) : undefined;
-  const tightest = tightestOf(standings);
+  const api = useApi();
+  const pick = useTopic('settings')?.usageChipLimit ?? 'auto';
+  const shown = shownOf(standings, pick);
   const contextLabel = context ? `Context ${percent}% used` : 'Context not reported yet';
-  const label = tightest ? `${contextLabel} · ${tightest.label} ${wholePercent(tightest.left)}% left` : contextLabel;
+  const label = shown ? `${contextLabel} · ${shown.label} ${wholePercent(shown.left)}% left` : contextLabel;
   const tip = [
     context ? `Context ${percent}%: ${formatTokens(context.used)} of ${formatTokens(context.size)} tokens` : 'Context not reported yet',
     sessionUsageText(session, now),
-    ...standings.map((standing) => `${standing.label}: ${wholePercent(standing.used)}% used, resets ${dates.upcoming(standing.resetsAt, now)}`),
+    ...standings.map((standing) => `${standing.label}: ${wholePercent(standing.left)}% left, resets ${dates.upcoming(standing.resetsAt, now)}`),
   ].join('\n');
+  const choose = (limit: UsageChipLimit) => {
+    api.invoke('settings.setUsageChipLimit', { limit }).catch((error: unknown) => console.error('could not pick the limit the usage chip shows:', error));
+  };
+  const onContextMenu = (event: MouseEvent) => {
+    if (standings.length === 0) return;
+    const items: ContextMenuItem[] = PICKS.map(({ pick: each, label: name }) => ({
+      label: name,
+      ...(each === pick ? { icon: Check } : {}),
+      disabled: each !== 'auto' && !standings.some((standing) => standing.key === each),
+      run: () => choose(each),
+    }));
+    addToContextMenu(event, items);
+  };
   return (
-    <span className="g-chip">
+    <span className="g-chip" onContextMenu={onContextMenu}>
       <button ref={trigger} type="button" title={tip} aria-label={label} aria-description={tip} aria-haspopup="dialog" aria-expanded={open} onClick={onToggle}>
         <Gauge className="sm" />
         <span className="meter" aria-hidden="true">
           <span style={{ width: `${percent ?? 0}%` }} />
         </span>
         <span className="tech">{percent === undefined ? '–' : `${percent}%`}</span>
-        {tightest && (
+        {shown && (
           <span className="g-limit">
-            <Hourglass className="sm" />
-            <LimitMeter standing={tightest} decorative />
-            <span className={`tech ${paceClass(tightest)}`}>{wholePercent(tightest.left)}%</span>
+            <span className="limit-tag">{shown.tag}</span>
+            <LimitMeter standing={shown} decorative />
+            <span className={`tech ${paceClass(shown)}`}>{wholePercent(shown.left)}%</span>
           </span>
         )}
       </button>
@@ -134,7 +164,7 @@ function LimitRow({ standing, now }: { standing: LimitStanding; now: number }) {
     <section className="limit" aria-label={standing.label}>
       <div className="limit-top">
         <span>{standing.label}</span>
-        <span className={`tech ${paceClass(standing)}`}>{wholePercent(standing.used)}% used</span>
+        <span className={`tech ${paceClass(standing)}`}>{wholePercent(standing.left)}% left</span>
       </div>
       <LimitMeter standing={standing} />
       <div className="limit-sub">

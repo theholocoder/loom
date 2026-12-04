@@ -554,6 +554,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'settings.setPanelPlace': ({ kind, area, stack }) => settingsService.setPanelPlace(kind, area, stack),
     'settings.setInbox': (inbox) => settingsService.setInbox(inbox),
     'settings.setDiffView': (diffView) => settingsService.setDiffView(diffView),
+    'settings.setUsageChipLimit': ({ limit }) => settingsService.setUsageChipLimit(limit),
     'settings.setHighlights': (value) => settingsService.setHighlights(value),
     'settings.setModelPrice': async ({ model, price }) => {
       const changed = await settingsService.setModelPrice(model, price);
