@@ -143,6 +143,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   ]);
   const environments = new Topic<EnvironmentStatus[]>([]);
   let babysit: Babysit | undefined;
+  let limitsPoll: LimitsPoll | undefined;
   const environmentsById = new Map<string, Environment>();
   const environmentById = (id: string | undefined) => (id === undefined ? undefined : environmentsById.get(id));
   const usageReads = new Map<string, Promise<void>>();
@@ -156,7 +157,9 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       if (isConnected && !wasConnected) {
         void projectService.checkForges(status.id).catch(() => {}).then(() => babysit?.pollAll());
         void sessionService.lookUpBranches(status.id);
-        usageReads.set(status.id, usageSync.sync(status.id));
+        const reading = usageSync.sync(status.id);
+        usageReads.set(status.id, reading);
+        void reading.catch(() => {}).then(() => limitsPoll?.poll());
         if (status.id === NATIVE_ENVIRONMENT_ID) void listDistros();
       }
       wasConnected = isConnected;
@@ -355,15 +358,16 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const subscriptionLimits = new Topic<SubscriptionLimits[]>([]);
   const reportLimits = (agent: string, environmentId: string, limits: SubscriptionLimitReport) =>
     subscriptionLimits.set([...subscriptionLimits.value.filter((l) => l.agent !== agent || l.environmentId !== environmentId), { agent, environmentId, ...limits }]);
+  const connectedCall = (id: string) => {
+    const environment = environmentById(id);
+    return environment?.status.state === 'connected' ? environment.request : undefined;
+  };
   const usageAgents = agents.all().flatMap(({ name, adapter }) => (adapter.usage ? [{ name, usage: adapter.usage }] : []));
   const usageSync = await UsageSync.load({
     db,
     clock: options.clock,
     agents: usageAgents,
-    environment: (id) => {
-      const environment = environmentById(id);
-      return environment?.status.state === 'connected' ? environment.request : undefined;
-    },
+    environment: connectedCall,
     loomFolder: (environmentId, directory) => {
       const environment = environmentById(environmentId);
       if (!environment) return false;
@@ -415,7 +419,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
   });
   sessions.set(sessionService.list());
-  const limitsPoll = new LimitsPoll({
+  limitsPoll = new LimitsPoll({
     clock: options.clock,
     agents: usageAgents,
     watched: () =>
@@ -423,10 +427,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
         const environmentId = session.status === 'archived' ? undefined : environmentIdOf(session.projectId);
         return environmentId ? [{ agent: session.agent, environmentId }] : [];
       }),
-    environment: (id) => {
-      const environment = environmentById(id);
-      return environment?.status.state === 'connected' ? environment.request : undefined;
-    },
+    environment: connectedCall,
     subscribed: (agent, environmentId) => usageSync.subscribed(agent, environmentId),
     onLimits: reportLimits,
   });
@@ -717,7 +718,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       sessionForge.stop();
       servers.close();
       await sessionService.shutdown();
-      await limitsPoll.stop();
+      await limitsPoll?.stop();
       await usageSync.stop();
       await Promise.all([...environmentsById.values()].map((e) => e.stop()));
       await db.destroy();

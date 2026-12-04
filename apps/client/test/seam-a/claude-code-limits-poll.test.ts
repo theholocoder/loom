@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 import { LIMITS_POLL_MS } from '../../src/main/usage/limits-poll';
-import { startMain, tempMachine, until, waitFor } from './harness';
+import { startMain, tempDir, tempMachine, until, waitFor } from './harness';
 
 const windows = process.platform === 'win32';
 const NOW = Date.UTC(2026, 11, 4, 14, 10);
@@ -40,19 +40,23 @@ async function withClaudeCode(billing: { subscriptionType?: string }) {
   const { endpoint, url } = await usageEndpoint('sk-ant-oat-team');
   machine.signInClaudeAi('sk-ant-oat-team', url);
   const checkout = machine.gitRepo('billing-api');
-  const main = await startMain({ machine, now: NOW });
+  const userDataDir = tempDir('loom-limits-poll-');
+  const first = await startMain({ machine, userDataDir, now: NOW });
+  await waitFor(first.api, 'environments', ready);
+  const project = await first.api.invoke('projects.link', { path: checkout });
+  const { id } = await first.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the total' });
+  await waitFor(first.api, 'sessions', finished(id));
+  await first.close();
+  endpoint.asked = 0;
+  const main = await startMain({ machine, userDataDir, now: NOW });
   await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the total' });
-  await waitFor(main.api, 'sessions', finished(id));
   return { main, id, endpoint };
 }
 
 describe.skipIf(windows)("Claude Code's subscription limits, asked every two minutes", () => {
-  it("are what Claude Code's /usage shows, for an Environment with a Claude Code Session in the Inbox and a subscription", async () => {
+  it("are what Claude Code's /usage shows, as soon as Loom connects to an Environment with a Claude Code Session not archived and a subscription", async () => {
     const { main, endpoint } = await withClaudeCode({ subscriptionType: 'team' });
 
-    await main.elapse(LIMITS_POLL_MS);
     expect(await waitFor(main.api, 'subscriptionLimits', (all) => all.length > 0)).toEqual([
       { agent: 'Claude Code', environmentId: 'native', fiveHour: { used: 0.19, resetsAt: Date.parse(FIVE_HOUR_RESET) }, weekly: { used: 0.14, resetsAt: Date.parse(WEEKLY_RESET) } },
     ]);
@@ -62,9 +66,8 @@ describe.skipIf(windows)("Claude Code's subscription limits, asked every two min
     await waitFor(main.api, 'subscriptionLimits', (all) => all[0]?.fiveHour?.used === 0.42);
   });
 
-  it('are no longer asked once no Claude Code Session is left in the Inbox', async () => {
+  it('are no longer asked once every Claude Code Session is archived', async () => {
     const { main, id, endpoint } = await withClaudeCode({ subscriptionType: 'team' });
-    await main.elapse(LIMITS_POLL_MS);
     await until(() => endpoint.asked > 0);
 
     await main.api.invoke('sessions.archive', { id });

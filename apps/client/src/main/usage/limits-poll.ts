@@ -39,7 +39,8 @@ export class LimitsPoll {
     });
   }
 
-  private async poll(): Promise<void> {
+  async poll(): Promise<void> {
+    if (this.stopped) return;
     const pairs = new Map(this.options.watched().map((pair) => [keyOf(pair.agent, pair.environmentId), pair]));
     await Promise.all(
       [...pairs.entries()].map(async ([key, { agent, environmentId }]) => {

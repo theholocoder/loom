@@ -35,14 +35,13 @@ const PAST_READERS = 6;
 const ALL_STEPS = '￿';
 const REPOSITORY_LOOKUP = '\0repositories';
 
-type Agent = { name: string; usage: AgentUsageSource };
-export type { Agent as UsageAgent };
+export type UsageAgent = { name: string; usage: AgentUsageSource };
 
 export interface UsageSyncOptions {
   db: LoomDatabase;
   clock: Clock;
   /** The agents whose own records Loom reads, by name, as their Sessions name them. */
-  agents: ReadonlyArray<Agent>;
+  agents: ReadonlyArray<UsageAgent>;
   /** How to ask the Environment with this id, if Loom has it and it is connected. */
   environment: (id: string) => BridgeCall | undefined;
   /**
@@ -157,7 +156,7 @@ export class UsageSync {
     await Promise.all([...this.running.values(), ...this.again.values(), ...this.backfills.values(), ...this.repositoryLookups.values()]);
   }
 
-  private syncOne(agent: Agent, environmentId: string): Promise<void> {
+  private syncOne(agent: UsageAgent, environmentId: string): Promise<void> {
     if (this.stopped) return Promise.resolve();
     const key = keyOf(agent.name, environmentId);
     const current = this.running.get(key);
@@ -195,7 +194,7 @@ export class UsageSync {
     this.failures.set(key, message);
   }
 
-  private async read(agent: Agent, environmentId: string): Promise<void> {
+  private async read(agent: UsageAgent, environmentId: string): Promise<void> {
     const call = this.options.environment(environmentId);
     if (!call) return;
     const { db } = this.options;
@@ -253,7 +252,7 @@ export class UsageSync {
     this.covered.add(keyOf(agent.name, environmentId));
   }
 
-  private async noteBilling(agent: Agent, environmentId: string, call: BridgeCall): Promise<void> {
+  private async noteBilling(agent: UsageAgent, environmentId: string, call: BridgeCall): Promise<void> {
     const billing = await agent.usage.billing?.(call).catch((error: unknown) => this.failed(keyOf(agent.name, environmentId), `could not ask how ${agent.name} is billed in Environment ${environmentId}:`, error));
     if (!billing) return;
     const plan = billing.plan ?? null;
@@ -340,7 +339,7 @@ export class UsageSync {
   }
 
   /** Counts the conversation's steps completed since it was last counted, each on its day and under its model. */
-  private async countSteps(agent: Agent, environmentId: string, call: BridgeCall, conversation: AgentConversation, owner: Owner, before: AgentConversationsTable | undefined): Promise<void> {
+  private async countSteps(agent: UsageAgent, environmentId: string, call: BridgeCall, conversation: AgentConversation, owner: Owner, before: AgentConversationsTable | undefined): Promise<void> {
     let through = before ? { at: before.counted_through, id: before.counted_step } : { at: 0, id: '' };
     const refiled = before?.owner === 'outside' && owner.owner !== 'outside';
     let steps: UsageStep[];
@@ -431,7 +430,7 @@ export class UsageSync {
   }
 
   /** Counts, in the background, the steps from before Loom first read the agent's records in the Environment. */
-  private backfill(agent: Agent, environmentId: string): void {
+  private backfill(agent: UsageAgent, environmentId: string): void {
     const key = keyOf(agent.name, environmentId);
     if (this.stopped || this.backfills.has(key) || !this.pastPending.has(key)) return;
     const run = this.countPast(agent, environmentId)
@@ -452,7 +451,7 @@ export class UsageSync {
    * on its own), as what it used by day and model beyond what Loom recorded
    * then; Session highlights' checks' not at all, as their runs reported it all.
    */
-  private async countPast(agent: Agent, environmentId: string): Promise<void> {
+  private async countPast(agent: UsageAgent, environmentId: string): Promise<void> {
     const key = keyOf(agent.name, environmentId);
     const { db } = this.options;
     const rows = await db.selectFrom('agent_conversations').selectAll().where('agent', '=', agent.name).where('environment_id', '=', environmentId).where('backfill_through', 'is not', null).execute();
@@ -496,7 +495,7 @@ export class UsageSync {
     return conversation.createdAt;
   }
 
-  private async countGroup(agent: Agent, environmentId: string, group: AgentConversationsTable[], listed: Map<string, AgentConversation>): Promise<boolean> {
+  private async countGroup(agent: UsageAgent, environmentId: string, group: AgentConversationsTable[], listed: Map<string, AgentConversation>): Promise<boolean> {
     const key = keyOf(agent.name, environmentId);
     const { db } = this.options;
     if (this.stopped) return false;
