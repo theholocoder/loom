@@ -203,6 +203,7 @@ export class Machine {
   private pristineOrigins = new Map<string, { key: string; refs: string }>();
   private scripts: string[] = [];
   private wsl: string | undefined;
+  private claudeUsageUrl: string | undefined;
 
   constructor() {
     this.addToShellPath(this.binDir());
@@ -219,7 +220,7 @@ export class Machine {
     const home = { HOME: this.home, USERPROFILE: this.home };
     if (process.platform === 'win32') {
       const systemRoot = process.env.SystemRoot ?? 'C:\\Windows';
-      return { ...process.env, ...home, PATH: [...this.shellPath, dirname(onHostPath('git')), join(systemRoot, 'System32'), systemRoot].join(delimiter) };
+      return { ...process.env, ...home, ...this.testUrls(), PATH: [...this.shellPath, dirname(onHostPath('git')), join(systemRoot, 'System32'), systemRoot].join(delimiter) };
     }
     const shell = join(this.dir, 'login-shell');
     writeFileSync(
@@ -233,7 +234,18 @@ PATH="$(cat '${join(this.dir, 'shell-path')}')" exec /bin/sh -c "$2"
       { mode: 0o755 },
     );
     this.writeShellPath();
-    return { ...process.env, ...home, SHELL: shell, ...(this.wsl && { LOOM_TEST_WSL: this.wsl }) };
+    return { ...process.env, ...home, SHELL: shell, ...(this.wsl && { LOOM_TEST_WSL: this.wsl }), ...this.testUrls() };
+  }
+
+  private testUrls(): NodeJS.ProcessEnv {
+    return this.claudeUsageUrl ? { LOOM_TEST_CLAUDE_USAGE_URL: this.claudeUsageUrl } : {};
+  }
+
+  signInClaudeAi(token: string, url: string): void {
+    const dir = join(this.home, '.claude');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: token } }));
+    this.claudeUsageUrl = url;
   }
 
   installWsl(distros: string[]): void {

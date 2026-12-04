@@ -3,12 +3,13 @@
 // included, which the bridge reads and pages (`claude.conversations`,
 // `claude.steps`) as they outgrow what `exec` passes on. They carry no cost:
 // a step's is unknown.
-import type { AgentBilling, TokenCounts } from '../../shared/api';
+import type { AgentBilling, SubscriptionLimit, SubscriptionLimitReport, TokenCounts } from '../../shared/api';
 import { exec, type BridgeCall } from '../environments/exec';
 import type { AgentConversation, AgentUsageSource, UsageStep } from './adapter';
 
 const PAGE_TIMEOUT_MS = 60_000;
 const AUTH_STATUS_TIMEOUT_MS = 10_000;
+const LIMITS_TIMEOUT_MS = 30_000;
 /** How many pages one listing reads at most. */
 const MAX_PAGES = 500;
 
@@ -39,7 +40,28 @@ export const claudeCodeUsage: AgentUsageSource = {
     const { stdout } = await exec(call, 'claude', ['auth', 'status', '--json'], AUTH_STATUS_TIMEOUT_MS);
     return billingOf(JSON.parse(stdout) as AuthStatus);
   },
+
+  async limits(call: BridgeCall): Promise<SubscriptionLimitReport | undefined> {
+    const { windows } = await call<{ windows: Record<string, unknown> }>('claude.limits', LIMITS_TIMEOUT_MS);
+    return reportOf(windows, polledLimit);
+  },
 };
+
+function polledLimit(window: unknown): SubscriptionLimit | undefined {
+  const { used, resetsAt } = window as { used?: unknown; resetsAt?: unknown };
+  if (typeof used !== 'number' || !Number.isFinite(used) || used < 0 || typeof resetsAt !== 'number' || !Number.isFinite(resetsAt)) return undefined;
+  return { used, resetsAt };
+}
+
+export const UNIFIED_WINDOWS = { fiveHour: 'five_hour', weekly: 'seven_day', fableWeekly: 'seven_day_overage_included' } as const;
+
+export function reportOf(windows: Record<string, unknown>, read: (window: unknown) => SubscriptionLimit | undefined): SubscriptionLimitReport | undefined {
+  const found = Object.entries(UNIFIED_WINDOWS).flatMap(([key, name]) => {
+    const limit = windows[name] === undefined || windows[name] === null ? undefined : read(windows[name]);
+    return limit ? [[key, limit] as const] : [];
+  });
+  return found.length ? Object.fromEntries(found) : undefined;
+}
 
 interface AuthStatus {
   loggedIn?: unknown;

@@ -105,6 +105,11 @@ export class UsageSync {
    * records: once they have been read. Until then, what Loom's runs report
    * is counted instead.
    */
+  async subscribed(agent: string, environmentId: string): Promise<boolean> {
+    const latest = await this.options.db.selectFrom('agent_billing').select('plan').where('agent', '=', agent).where('environment_id', '=', environmentId).orderBy('since', 'desc').limit(1).executeTakeFirst();
+    return !!latest?.plan;
+  }
+
   covers(agent: string, environmentId: string): boolean {
     return this.covered.has(keyOf(agent, environmentId));
   }

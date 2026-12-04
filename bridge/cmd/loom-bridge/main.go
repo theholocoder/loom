@@ -46,6 +46,11 @@ func main() {
 		os.Unsetenv("LOOM_TEST_WSL")
 		machine.Environ = os.Environ()
 	}
+	if url := os.Getenv("LOOM_TEST_CLAUDE_USAGE_URL"); url != "" {
+		machine.ClaudeUsageURL = url
+		os.Unsetenv("LOOM_TEST_CLAUDE_USAGE_URL")
+		machine.Environ = os.Environ()
+	}
 	// Without its own path, agents get no Loom tools.
 	executable, _ := os.Executable()
 	if err := protocol.Serve(os.Stdin, os.Stdout, protocol.Info{Version: version, Executable: executable}, machine); err != nil {

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import type { AgentStatus, Commands, DatabaseStatus, EnvironmentStatus, Feedback, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
+import type { AgentStatus, Commands, DatabaseStatus, EnvironmentStatus, Feedback, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { modelNameIn } from '../shared/api';
 import { slashed } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
@@ -35,6 +35,7 @@ import type { SqliteDriver } from './storage/sqlite';
 import { Topic } from './topic';
 import { Updates, type Updater } from './updates';
 import { dashboard, pricedModels } from './usage/usage';
+import { LimitsPoll } from './usage/limits-poll';
 import { UsageSync } from './usage/usage-sync';
 import { isWebLink } from '../shared/links';
 import { ownLocale } from '../shared/dates';
@@ -352,6 +353,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   });
   const usage = new Topic<UsageStatus>({ counting: false, revision: 0 });
   const subscriptionLimits = new Topic<SubscriptionLimits[]>([]);
+  const reportLimits = (agent: string, environmentId: string, limits: SubscriptionLimitReport) =>
+    subscriptionLimits.set([...subscriptionLimits.value.filter((l) => l.agent !== agent || l.environmentId !== environmentId), { agent, environmentId, ...limits }]);
   const usageSync = await UsageSync.load({
     db,
     clock: options.clock,
@@ -396,8 +399,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     linkNamedIssue: (id, issue) => sessionForge.linkNamedIssue(id, issue),
     onNews: (id, reason) => notifications.news(id, reason),
     usage: { covers: (agent, environmentId) => usageSync.covers(agent, environmentId), changed: (agent, environmentId) => void usageSync.sync(environmentId, agent) },
-    onLimits: (agent, environmentId, limits) =>
-      subscriptionLimits.set([...subscriptionLimits.value.filter((l) => l.agent !== agent || l.environmentId !== environmentId), { agent, environmentId, ...limits }]),
+    onLimits: reportLimits,
     maxUntrackedCounted: options.maxUntrackedCounted,
     projectTrust: { get: (id) => projectService.trusted(id), set: (id, trusted) => projectService.setTrusted(id, trusted) },
     approvals: () => settingsService.value.approvals,
@@ -412,6 +414,25 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
   });
   sessions.set(sessionService.list());
+  const limitsPoll = new LimitsPoll({
+    clock: options.clock,
+    agents: agents.all().flatMap(({ name, adapter }) => {
+      const limits = adapter.usage?.limits?.bind(adapter.usage);
+      return limits ? [{ name, limits }] : [];
+    }),
+    watched: () =>
+      sessionService.list().flatMap((session) => {
+        const environmentId = session.status === 'archived' ? undefined : environmentIdOf(session.projectId);
+        return environmentId ? [{ agent: session.agent, environmentId }] : [];
+      }),
+    environment: (id) => {
+      const environment = environmentById(id);
+      return environment?.status.state === 'connected' ? environment.request : undefined;
+    },
+    subscribed: (agent, environmentId) => usageSync.subscribed(agent, environmentId),
+    onLimits: reportLimits,
+  });
+  limitsPoll.start();
   highlights = await Highlights.load({
     db,
     clock: options.clock,
@@ -698,6 +719,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       sessionForge.stop();
       servers.close();
       await sessionService.shutdown();
+      await limitsPoll.stop();
       await usageSync.stop();
       await Promise.all([...environmentsById.values()].map((e) => e.stop()));
       await db.destroy();
