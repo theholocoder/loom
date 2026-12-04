@@ -98,6 +98,7 @@ export interface AgentUsageSource {
   conversations(call: BridgeCall, since?: number): Promise<AgentConversation[]>;
   steps(call: BridgeCall, id: string, since?: number): Promise<UsageStep[]>;
   billing?(call: BridgeCall): Promise<AgentBilling | undefined>;
+  limits?(call: BridgeCall): Promise<SubscriptionLimitReport | undefined>;
 }
 
 export interface AgentConversation {

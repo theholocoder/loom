@@ -133,11 +133,11 @@ _Avoid_: Bottom bar, bottom area
 Which kind of **Panel** sits in which **Panel area** and **Panel stack**, and each kind's size. One for the whole app, kept when Loom quits. Which Panels are open, which one is shown and whether each Panel area is shown belong to each **Session**.
 
 **Glance strip**:
-The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, its usage, its issue, its **Subagents**), each opening its detail, and how many **Background commands** run. The usage chip shows the context used and, on a Claude Code Session, the **Subscription limit** closest to running out. They wrap onto a second row when the header is narrow.
+The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, its usage, its issue, its **Subagents**), each opening its detail, and how many **Background commands** run. The usage chip shows the context used and, on a Claude Code Session, what is left of a **Subscription limit**: the one closest to running out, or the one the user picks from its right-click menu. They wrap onto a second row when the header is narrow.
 _Avoid_: Status bar, Session info
 
 **Subscription limit**:
-A share of an **Agent**'s subscription that refills when its window resets: Claude Code's 5-hour, weekly and Fable weekly limits, as Claude Code last reported them for its account in an **Environment** (on a usage update during a run, so they can be out of date between runs). Loom shows what is left of each against the time left in its window, and when, at the pace so far, it runs out before it resets.
+A share of an **Agent**'s subscription that refills when its window resets: Claude Code's 5-hour, weekly and Fable weekly limits, as last reported for its account in an **Environment**: by a run's usage update, or by Loom asking once it connects to the Environment and then every two minutes, while a Claude Code Session there is not archived and Claude Code is billed through a subscription. Loom shows what is left of each against the time left in its window, and when, at the pace so far, it runs out before it resets.
 _Avoid_: Quota, rate limit, plan usage
 
 **Session details**:

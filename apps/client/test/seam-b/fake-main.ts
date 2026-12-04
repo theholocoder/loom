@@ -198,6 +198,11 @@ export class FakeMain implements LoomApi {
         this.publish('settings', settings);
         return settings;
       },
+      'settings.setUsageChipLimit': ({ limit }) => {
+        const settings = { ...this.value('settings'), usageChipLimit: limit };
+        this.publish('settings', settings);
+        return settings;
+      },
       'settings.setPanelSize': ({ kind, dimension, size }) => {
         const current = this.value('settings');
         const { layout } = current;

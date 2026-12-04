@@ -95,6 +95,11 @@ export interface SubscriptionLimitReport {
   fableWeekly?: SubscriptionLimit;
 }
 
+export const SUBSCRIPTION_LIMIT_KEYS = ['fiveHour', 'weekly', 'fableWeekly'] as const;
+export type SubscriptionLimitKey = (typeof SUBSCRIPTION_LIMIT_KEYS)[number];
+export type UsageChipLimit = 'auto' | SubscriptionLimitKey;
+export const isUsageChipLimit = (value: unknown): value is UsageChipLimit => value === 'auto' || SUBSCRIPTION_LIMIT_KEYS.includes(value as SubscriptionLimitKey);
+
 export interface SubscriptionLimits extends SubscriptionLimitReport {
   agent: string;
   environmentId: string;
@@ -643,6 +648,7 @@ export interface Settings extends Appearance, DateSettings {
   notifications: NotificationSettings;
   keybindings: KeybindingSettings;
   modelPrices: Record<string, ModelPrice>;
+  usageChipLimit: UsageChipLimit;
 }
 
 export interface DiffViewSettings {
@@ -720,6 +726,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notifications: DEFAULT_NOTIFICATIONS,
   keybindings: DEFAULT_KEYBINDINGS,
   modelPrices: {},
+  usageChipLimit: 'auto',
   ...DEFAULT_APPEARANCE,
   ...DEFAULT_DATE_SETTINGS,
 };
@@ -1025,6 +1032,7 @@ export interface Commands {
   'settings.setPanelPlace': { params: { kind: PanelKind; area: PanelArea; stack?: PanelStack }; result: Settings };
   'settings.setInbox': { params: Partial<InboxSettings>; result: Settings };
   'settings.setDiffView': { params: DiffViewSettings; result: Settings };
+  'settings.setUsageChipLimit': { params: { limit: UsageChipLimit }; result: Settings };
   'settings.setHighlights': { params: HighlightsSettings; result: Settings };
   'settings.setModelPrice': { params: { model: string; price: ModelPrice | null }; result: Settings };
   'window.showing': { params: { sessionId: number | null }; result: void };
