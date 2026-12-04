@@ -17,30 +17,40 @@ export interface LimitsPollOptions {
 export class LimitsPoll {
   private timer: TimerHandle | undefined;
   private stopped = false;
-  private polling: Promise<void> | undefined;
+  private readonly polls = new Set<Promise<void>>();
   private readonly failures = new Map<string, string>();
 
   constructor(private readonly options: LimitsPollOptions) {}
 
   start(): void {
-    this.tick();
+    this.arm();
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.timer !== undefined) this.options.clock.clearTimeout(this.timer);
-    await this.polling;
+    await Promise.all(this.polls);
   }
 
-  private tick(): void {
-    if (this.stopped) return;
-    this.polling = this.poll().finally(() => {
-      if (!this.stopped) this.timer = this.options.clock.setTimeout(() => this.tick(), LIMITS_POLL_MS);
-    });
+  poll(): Promise<void> {
+    if (this.stopped) return Promise.resolve();
+    const polling = this.pollAll().finally(() => this.polls.delete(polling));
+    this.polls.add(polling);
+    return polling;
   }
 
-  async poll(): Promise<void> {
-    if (this.stopped) return;
+  private arm(): void {
+    this.timer = this.options.clock.setTimeout(
+      () => {
+        void this.poll().finally(() => {
+          if (!this.stopped) this.arm();
+        });
+      },
+      LIMITS_POLL_MS,
+    );
+  }
+
+  private async pollAll(): Promise<void> {
     const pairs = new Map(this.options.watched().map((pair) => [keyOf(pair.agent, pair.environmentId), pair]));
     await Promise.all(
       [...pairs.entries()].map(async ([key, { agent, environmentId }]) => {
