@@ -43,24 +43,25 @@ export const claudeCodeUsage: AgentUsageSource = {
 
   async limits(call: BridgeCall): Promise<SubscriptionLimitReport | undefined> {
     const { windows } = await call<{ windows: Record<string, unknown> }>('claude.limits', LIMITS_TIMEOUT_MS);
-    return reportOf(windows, polledLimit);
+    return unifiedWindowsReport(windows);
   },
 };
 
-function polledLimit(window: unknown): SubscriptionLimit | undefined {
-  const { used, resetsAt } = window as { used?: unknown; resetsAt?: unknown };
-  if (typeof used !== 'number' || !Number.isFinite(used) || used < 0 || typeof resetsAt !== 'number' || !Number.isFinite(resetsAt)) return undefined;
-  return { used, resetsAt };
-}
+const UNIFIED_WINDOWS = { fiveHour: 'five_hour', weekly: 'seven_day', fableWeekly: 'seven_day_overage_included' } as const;
 
-export const UNIFIED_WINDOWS = { fiveHour: 'five_hour', weekly: 'seven_day', fableWeekly: 'seven_day_overage_included' } as const;
-
-export function reportOf(windows: Record<string, unknown>, read: (window: unknown) => SubscriptionLimit | undefined): SubscriptionLimitReport | undefined {
+export function unifiedWindowsReport(windows: Record<string, unknown>): SubscriptionLimitReport | undefined {
   const found = Object.entries(UNIFIED_WINDOWS).flatMap(([key, name]) => {
-    const limit = windows[name] === undefined || windows[name] === null ? undefined : read(windows[name]);
+    const limit = unifiedWindow(windows[name]);
     return limit ? [[key, limit] as const] : [];
   });
   return found.length ? Object.fromEntries(found) : undefined;
+}
+
+function unifiedWindow(reported: unknown): SubscriptionLimit | undefined {
+  const { utilization, resetsAt } = (reported ?? {}) as { utilization?: unknown; resetsAt?: unknown };
+  if (typeof utilization !== 'number' || !Number.isFinite(utilization) || utilization < 0) return undefined;
+  if (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt)) return undefined;
+  return { used: utilization, resetsAt: resetsAt * 1000 };
 }
 
 interface AuthStatus {

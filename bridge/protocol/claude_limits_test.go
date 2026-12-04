@@ -40,8 +40,8 @@ func TestClaudeLimitsAreTheWindowsTheUsageEndpointReportsForTheLogin(t *testing.
 	got := p.call(1, "claude.limits", nil)
 
 	want := map[string]any{"windows": map[string]any{
-		"five_hour": map[string]any{"used": 0.255, "resetsAt": float64(1796390400371)},
-		"seven_day": map[string]any{"used": 0.5, "resetsAt": float64(1796814000000)},
+		"five_hour": map[string]any{"utilization": 0.255, "resetsAt": float64(1796390400)},
+		"seven_day": map[string]any{"utilization": 0.5, "resetsAt": float64(1796814000)},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("claude.limits = %v, want %v", got, want)

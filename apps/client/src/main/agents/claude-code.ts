@@ -1,8 +1,8 @@
-import { CLAUDE_CODE_NAME, type AgentStatus, type ApprovalPolicy, type BridgeInfo, type SubscriptionLimit, type SubscriptionLimitReport, type SubagentStatus } from '../../shared/api';
+import { CLAUDE_CODE_NAME, type AgentStatus, type ApprovalPolicy, type BridgeInfo, type SubscriptionLimitReport, type SubagentStatus } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import type { AcpAdapter, AcpProfile, AcpSteering, AcpSubagents, BackgroundCommandNews, SessionUpdate, SubagentNews } from './acp-adapter';
 import { askedCommands } from './asked-commands';
-import { claudeCodeUsage, reportOf } from './claude-code-usage';
+import { claudeCodeUsage, unifiedWindowsReport } from './claude-code-usage';
 import type { WrapperInstaller } from './claude-agent-acp';
 import type { Agent, DetectContext } from './registry';
 import { isOlder, parseVersion } from './version';
@@ -92,14 +92,7 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
 function limits(update: SessionUpdate): SubscriptionLimitReport | undefined {
   const windows = claudeCodeMeta(update)?.['_claude/rateLimit']?.unifiedWindows;
   if (!windows || typeof windows !== 'object') return undefined;
-  return reportOf(windows, subscriptionLimit);
-}
-
-function subscriptionLimit(reported: unknown): SubscriptionLimit | undefined {
-  const { utilization, resetsAt } = (reported ?? {}) as { utilization?: unknown; resetsAt?: unknown };
-  if (typeof utilization !== 'number' || !Number.isFinite(utilization) || utilization < 0) return undefined;
-  if (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt)) return undefined;
-  return { used: utilization, resetsAt: resetsAt * 1000 };
+  return unifiedWindowsReport(windows);
 }
 
 const CLAUDE_CODE_STEERING: AcpSteering = {

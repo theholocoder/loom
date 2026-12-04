@@ -68,13 +68,13 @@ function tightestOf(standings: LimitStanding[]): LimitStanding | undefined {
 
 const wholePercent = (fraction: number) => Math.round(fraction * 100);
 
-function shownOf(standings: LimitStanding[], pick: UsageChipLimit): LimitStanding | undefined {
-  return (pick === 'auto' ? undefined : standings.find((standing) => standing.key === pick)) ?? tightestOf(standings);
+function shownLimit(standings: LimitStanding[], chosen: UsageChipLimit): LimitStanding | undefined {
+  return (chosen === 'auto' ? undefined : standings.find((standing) => standing.key === chosen)) ?? tightestOf(standings);
 }
 
-const PICKS: { pick: UsageChipLimit; label: string }[] = [
-  { pick: 'auto', label: 'Closest to running out' },
-  ...SUBSCRIPTION_LIMIT_KEYS.map((key) => ({ pick: key, label: LIMIT_KINDS[key].label })),
+const LIMIT_CHOICES: { choice: UsageChipLimit; label: string }[] = [
+  { choice: 'auto', label: 'Closest to running out' },
+  ...SUBSCRIPTION_LIMIT_KEYS.map((key) => ({ choice: key, label: LIMIT_KINDS[key].label })),
 ];
 
 function useStandings(session: Session, project: Project | undefined, now: number): LimitStanding[] {
@@ -92,8 +92,8 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
   const { context } = session;
   const percent = context ? contextPercent(context) : undefined;
   const api = useApi();
-  const pick = useTopic('settings')?.usageChipLimit ?? 'auto';
-  const shown = shownOf(standings, pick);
+  const chosen = useTopic('settings')?.usageChipLimit ?? 'auto';
+  const shown = shownLimit(standings, chosen);
   const contextLabel = context ? `Context ${percent}% used` : 'Context not reported yet';
   const label = shown ? `${contextLabel} · ${shown.label} ${wholePercent(shown.left)}% left` : contextLabel;
   const tip = [
@@ -106,11 +106,11 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
   };
   const onContextMenu = (event: MouseEvent) => {
     if (standings.length === 0) return;
-    const items: ContextMenuItem[] = PICKS.map(({ pick: each, label: name }) => ({
+    const items: ContextMenuItem[] = LIMIT_CHOICES.map(({ choice, label: name }) => ({
       label: name,
-      ...(each === pick ? { icon: Check } : {}),
-      disabled: each !== 'auto' && !standings.some((standing) => standing.key === each),
-      run: () => choose(each),
+      ...(choice === chosen ? { icon: Check } : {}),
+      disabled: choice !== 'auto' && !standings.some((standing) => standing.key === choice),
+      run: () => choose(choice),
     }));
     addToContextMenu(event, items);
   };

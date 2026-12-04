@@ -1,12 +1,13 @@
 import type { SubscriptionLimitReport } from '../../shared/api';
 import type { Clock, TimerHandle } from '../clock';
 import type { BridgeCall } from '../environments/exec';
+import { keyOf, type UsageAgent } from './usage-sync';
 
 export const LIMITS_POLL_MS = 2 * 60_000;
 
 export interface LimitsPollOptions {
   clock: Clock;
-  agents: Array<{ name: string; limits: (call: BridgeCall) => Promise<SubscriptionLimitReport | undefined> }>;
+  agents: ReadonlyArray<UsageAgent>;
   watched: () => Array<{ agent: string; environmentId: string }>;
   environment: (id: string) => BridgeCall | undefined;
   subscribed: (agent: string, environmentId: string) => Promise<boolean>;
@@ -39,15 +40,15 @@ export class LimitsPoll {
   }
 
   private async poll(): Promise<void> {
-    const pairs = new Map(this.options.watched().map((pair) => [`${pair.agent}\n${pair.environmentId}`, pair]));
+    const pairs = new Map(this.options.watched().map((pair) => [keyOf(pair.agent, pair.environmentId), pair]));
     await Promise.all(
       [...pairs.entries()].map(async ([key, { agent, environmentId }]) => {
-        const limits = this.options.agents.find((each) => each.name === agent)?.limits;
+        const usage = this.options.agents.find((each) => each.name === agent)?.usage;
         const call = this.options.environment(environmentId);
-        if (!limits || !call) return;
+        if (!usage?.limits || !call) return;
         try {
           if (!(await this.options.subscribed(agent, environmentId))) return;
-          const report = await limits(call);
+          const report = await usage.limits(call);
           this.failures.delete(key);
           if (report && !this.stopped) this.options.onLimits(agent, environmentId, report);
         } catch (error) {

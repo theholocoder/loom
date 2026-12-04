@@ -93,6 +93,9 @@ type handshakeResult struct {
 func Serve(r io.Reader, w io.Writer, info Info, machine Machine) error {
 	out := &writer{w: w}
 	ctx, cancel := context.WithCancel(context.Background())
+	if machine.ClaudeUsageURL == "" {
+		machine.ClaudeUsageURL = claudeUsageURL
+	}
 	s := &server{info: info, home: machine.Home, wsl: machine.WSL, claudeUsageURL: machine.ClaudeUsageURL, environ: machine.Environ, env: newEnvironment(ctx, machine), channels: newChannels(ctx, out, machine.StopGrace, machine.Shell), uploads: newUploads()}
 	var inFlight sync.WaitGroup
 	defer s.channels.wait()
@@ -262,11 +265,7 @@ func (s *server) handle(ctx context.Context, req request) response {
 		}
 		return reply(claudeSteps(s.env.get(), s.home, params))
 	case "claude.limits":
-		url := s.claudeUsageURL
-		if url == "" {
-			url = claudeUsageURL
-		}
-		return reply(claudeLimits(ctx, s.env.get(), s.home, url))
+		return reply(claudeLimits(ctx, s.env.get(), s.home, s.claudeUsageURL))
 	case "wsl.list":
 		return reply(s.listWSL(ctx))
 	case "wsl.bridge":

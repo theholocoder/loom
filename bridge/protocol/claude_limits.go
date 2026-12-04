@@ -25,8 +25,8 @@ const claudeLimitsTimeout = 15 * time.Second
 const claudeKeychainService = "Claude Code-credentials"
 
 type claudeLimitWindow struct {
-	Used     float64 `json:"used"`
-	ResetsAt int64   `json:"resetsAt"`
+	Utilization float64 `json:"utilization"`
+	ResetsAt    int64   `json:"resetsAt"`
 }
 
 type claudeLimitsResult struct {
@@ -86,7 +86,7 @@ func claudeLimits(ctx context.Context, env shellenv.Env, home, url string) (*cla
 		if percent == nil || *percent < 0 || err != nil {
 			continue
 		}
-		result.Windows[name] = claudeLimitWindow{Used: *percent / 100, ResetsAt: resetsAt.UnixMilli()}
+		result.Windows[name] = claudeLimitWindow{Utilization: *percent / 100, ResetsAt: resetsAt.Unix()}
 	}
 	return result, nil
 }

@@ -355,10 +355,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const subscriptionLimits = new Topic<SubscriptionLimits[]>([]);
   const reportLimits = (agent: string, environmentId: string, limits: SubscriptionLimitReport) =>
     subscriptionLimits.set([...subscriptionLimits.value.filter((l) => l.agent !== agent || l.environmentId !== environmentId), { agent, environmentId, ...limits }]);
+  const usageAgents = agents.all().flatMap(({ name, adapter }) => (adapter.usage ? [{ name, usage: adapter.usage }] : []));
   const usageSync = await UsageSync.load({
     db,
     clock: options.clock,
-    agents: agents.all().flatMap(({ name, adapter }) => (adapter.usage ? [{ name, usage: adapter.usage }] : [])),
+    agents: usageAgents,
     environment: (id) => {
       const environment = environmentById(id);
       return environment?.status.state === 'connected' ? environment.request : undefined;
@@ -416,10 +417,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   sessions.set(sessionService.list());
   const limitsPoll = new LimitsPoll({
     clock: options.clock,
-    agents: agents.all().flatMap(({ name, adapter }) => {
-      const limits = adapter.usage?.limits?.bind(adapter.usage);
-      return limits ? [{ name, limits }] : [];
-    }),
+    agents: usageAgents,
     watched: () =>
       sessionService.list().flatMap((session) => {
         const environmentId = session.status === 'archived' ? undefined : environmentIdOf(session.projectId);

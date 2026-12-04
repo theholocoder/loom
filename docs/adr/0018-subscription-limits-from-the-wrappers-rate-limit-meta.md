@@ -1,3 +1,7 @@
+---
+status: superseded in part by ADR-0019
+---
+
 # Claude Code's Subscription limits come from the wrapper's `_claude/rateLimit` meta
 
 Claude Code reads its account's **Subscription limits** from the `anthropic-ratelimit-unified-*` headers of each response and emits a `rate_limit_event` whenever one moves. `claude-agent-acp` forwards that event's `rate_limit_info` unchanged as `_meta["_claude/rateLimit"]` on a `usage_update`. Loom reads its `unifiedWindows` (`five_hour`, `seven_day`, and `seven_day_overage_included`, which Claude Code calls the Fable limit), each a fraction used and a reset time in epoch seconds, and keeps the latest report per **Agent** and **Environment**, since that is where the account's login lives. The report replaces the one before it whole: a window it leaves out is one the account no longer has.

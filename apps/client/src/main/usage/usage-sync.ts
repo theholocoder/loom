@@ -36,6 +36,7 @@ const ALL_STEPS = '￿';
 const REPOSITORY_LOOKUP = '\0repositories';
 
 type Agent = { name: string; usage: AgentUsageSource };
+export type { Agent as UsageAgent };
 
 export interface UsageSyncOptions {
   db: LoomDatabase;
@@ -105,13 +106,13 @@ export class UsageSync {
    * records: once they have been read. Until then, what Loom's runs report
    * is counted instead.
    */
+  covers(agent: string, environmentId: string): boolean {
+    return this.covered.has(keyOf(agent, environmentId));
+  }
+
   async subscribed(agent: string, environmentId: string): Promise<boolean> {
     const latest = await this.options.db.selectFrom('agent_billing').select('plan').where('agent', '=', agent).where('environment_id', '=', environmentId).orderBy('since', 'desc').limit(1).executeTakeFirst();
     return !!latest?.plan;
-  }
-
-  covers(agent: string, environmentId: string): boolean {
-    return this.covered.has(keyOf(agent, environmentId));
   }
 
   status(): UsageStatus {
@@ -596,7 +597,7 @@ export class UsageSync {
   }
 }
 
-function keyOf(agent: string, environmentId: string): string {
+export function keyOf(agent: string, environmentId: string): string {
   return `${agent}\0${environmentId}`;
 }
 
