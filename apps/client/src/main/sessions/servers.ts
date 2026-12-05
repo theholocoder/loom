@@ -1,5 +1,5 @@
 import type { Server, Session } from '../../shared/api';
-import { baseName, slashed } from '../../shared/paths';
+import { baseName, slashed, within } from '../../shared/paths';
 import type { Clock, TimerHandle } from '../clock';
 import { exec, type BridgeCall } from '../environments/exec';
 
@@ -221,11 +221,6 @@ function scanned(scan: Scan): string[] {
 
 function withStartedAt(startedAt: number | undefined): { startedAt?: number } {
   return startedAt === undefined ? {} : { startedAt };
-}
-
-function within(path: string, root: string): boolean {
-  const normal = slashed(path);
-  return normal === root || normal.startsWith(`${root}/`);
 }
 
 function programName(command: string): string {

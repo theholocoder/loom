@@ -1,4 +1,4 @@
-import { baseName, slashed } from '../../shared/paths';
+import { baseName, slashed, within } from '../../shared/paths';
 
 export interface ProjectFolder {
   projectId: number;
@@ -129,6 +129,6 @@ function projectFinder(places: ProjectFolder[]): (environmentId: string, directo
   const all = places.map((p) => ({ ...p, path: comparable(p.path) })).filter((p) => p.path).sort((a, b) => b.path.length - a.path.length);
   return (environmentId, directory) => {
     const path = comparable(directory);
-    return path ? all.find((p) => p.environmentId === environmentId && (path === p.path || path.startsWith(`${p.path}/`)))?.projectId : undefined;
+    return path ? all.find((p) => p.environmentId === environmentId && within(path, p.path))?.projectId : undefined;
   };
 }
