@@ -189,51 +189,53 @@ function Content({
           {data.topSessions.length === 0 ? (
             <div className="empty">No Sessions used tokens in the last {data.days} days.</div>
           ) : (
-            <table className="data" aria-labelledby="dash-top">
-              <thead>
-                <tr>
-                  <th>Session</th>
-                  <th>Project</th>
-                  <th>Issue / Merge request</th>
-                  <th>Model</th>
-                  <th className="n">Tokens</th>
-                  <th className="n">Cost</th>
-                  <th className="n">Working time</th>
-                  <th>Outcome</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.topSessions.map((top) => {
-                  const found = sessions.find((s) => s.id === top.sessionId);
-                  return (
-                    <tr
-                      key={top.sessionId}
-                      className={found ? 'click' : undefined}
-                      tabIndex={found ? 0 : undefined}
-                      title={found ? 'Open this Session' : undefined}
-                      onClick={found ? () => onOpenSession(found) : undefined}
-                      onKeyDown={found ? (e) => e.key === 'Enter' && onOpenSession(found) : undefined}
-                    >
-                      <td>{top.title}</td>
-                      <td>
-                        {top.project}
-                        {top.projectRemoved && <RemovedTag />}
-                      </td>
-                      <td>{references(top, projects)}</td>
-                      <td>
-                        <ModelName id={top.model} name={top.modelName} />
-                      </td>
-                      <td className="n">{formatTokens(top.tokens)}</td>
-                      <td className="n">
-                        <CostCell cost={top.cost} />
-                      </td>
-                      <td className="n">{formatDuration(top.workingMs)}</td>
-                      <td>{OUTCOME_LABEL[top.outcome]}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="table-scroll">
+              <table className="data" aria-labelledby="dash-top">
+                <thead>
+                  <tr>
+                    <th>Session</th>
+                    <th>Project</th>
+                    <th>Issue / Merge request</th>
+                    <th>Model</th>
+                    <th className="n">Tokens</th>
+                    <th className="n">Cost</th>
+                    <th className="n">Working time</th>
+                    <th>Outcome</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.topSessions.map((top) => {
+                    const found = sessions.find((s) => s.id === top.sessionId);
+                    return (
+                      <tr
+                        key={top.sessionId}
+                        className={found ? 'click' : undefined}
+                        tabIndex={found ? 0 : undefined}
+                        title={found ? 'Open this Session' : undefined}
+                        onClick={found ? () => onOpenSession(found) : undefined}
+                        onKeyDown={found ? (e) => e.key === 'Enter' && onOpenSession(found) : undefined}
+                      >
+                        <td>{top.title}</td>
+                        <td>
+                          {top.project}
+                          {top.projectRemoved && <RemovedTag />}
+                        </td>
+                        <td>{references(top, projects)}</td>
+                        <td>
+                          <ModelName id={top.model} name={top.modelName} />
+                        </td>
+                        <td className="n">{formatTokens(top.tokens)}</td>
+                        <td className="n">
+                          <CostCell cost={top.cost} />
+                        </td>
+                        <td className="n">{formatDuration(top.workingMs)}</td>
+                        <td>{OUTCOME_LABEL[top.outcome]}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       </div>
