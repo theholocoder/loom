@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import type { AgentStatus, Commands, DatabaseStatus, EnvironmentStatus, Feedback, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { modelNameIn } from '../shared/api';
-import { slashed } from '../shared/paths';
+import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
 import { AcpAdapter } from './agents/acp-adapter';
 import { OPENCODE_ACP, openCodeAgent } from './agents/opencode';
@@ -374,8 +374,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       const path = slashed(directory);
       if (path.endsWith('/loom-highlights')) return true;
       try {
-        const root = expandRoot(forSessions(environment), settingsService.value.worktreeRoot).replaceAll('\\', '/');
-        return path.startsWith(`${root}/`);
+        const root = slashed(expandRoot(forSessions(environment), settingsService.value.worktreeRoot));
+        return within(path, root) && path.length > root.length;
       } catch {
         return false;
       }

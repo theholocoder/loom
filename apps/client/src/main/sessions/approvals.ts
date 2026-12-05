@@ -5,6 +5,7 @@
 // apart what Loom allows of them. A guardrail on a best-effort basis, not a
 // security boundary: commands are read as words, not run or fully parsed.
 import type { ApprovalCategory } from '../../shared/api';
+import { within } from '../../shared/paths';
 import type { ApprovalAction } from '../agents/adapter';
 
 /** What the classification needs to know of the Session. */
@@ -113,14 +114,6 @@ function isOutside(path: string, { workingCopy, tempDir, attachmentsDir = '' }: 
   const normal = normalize(path);
   if (!normal.startsWith('/') && !/^[a-z]:\//i.test(normal)) return false;
   return ![workingCopy, tempDir, attachmentsDir].some((root) => within(normal, normalize(root)));
-}
-
-/** Whether `path` is `root` or under it, both normalized; case-insensitive for a Windows drive path. */
-function within(path: string, root: string): boolean {
-  if (!root) return false;
-  const windows = /^[a-z]:\//i.test(root);
-  const [p, r] = windows ? [path.toLowerCase(), root.toLowerCase()] : [path, root];
-  return p === r || p.startsWith(r.endsWith('/') ? r : `${r}/`);
 }
 
 /** `\` as `/`, `.` and `..` resolved, no trailing `/`. */

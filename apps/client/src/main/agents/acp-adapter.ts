@@ -1,4 +1,5 @@
 import { attachmentReference, DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type Answer, type CompactionStatus, type SubscriptionLimitReport, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
+import { slashed, within } from '../../shared/paths';
 import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
 import { systemClock, type Clock, type TimerHandle } from '../clock';
 import { isNotFound } from '../environments/exec';
@@ -817,10 +818,9 @@ function diffsOf({ content }: AcpToolCall, workingCopy: string): ToolCall['diffs
 }
 
 function inWorkingCopy(path: string, workingCopy: string): string {
-  const slashed = (p: string) => p.replaceAll('\\', '/');
-  const root = slashed(workingCopy).replace(/\/+$/, '');
+  const root = slashed(workingCopy);
   const file = slashed(path);
-  return file.startsWith(`${root}/`) ? file.slice(root.length + 1) : path;
+  return within(file, root) && file.length > root.length ? file.slice(root.length + 1) : path;
 }
 
 function stringOf(value: unknown): string {
