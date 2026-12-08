@@ -91,7 +91,7 @@ const details: MergeRequestDetails = {
   files: 1,
   added: 1,
   removed: 1,
-  checks: [],
+  ci: { checks: [] },
   reviews: [],
   comments: [],
 };

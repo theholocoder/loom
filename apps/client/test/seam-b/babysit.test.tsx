@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { DiffSummary, Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { BabysitCheck, DiffSummary, Project, Session, TranscriptItem } from '../../src/shared/api';
 import { Dates, ownLocale } from '../../src/shared/dates';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
@@ -162,7 +162,7 @@ describe("the Glance strip's Merge request", () => {
 
   it('shows how CI is going beside the number, its checks saying when they were last polled', () => {
     const at = new Date(2026, 10, 10, 14, 32).getTime();
-    open(new FakeMain({ projects: [project], sessions: [session({ babysit: { ci: 'pending', lastPollAt: at, stale: false } })] }));
+    open(new FakeMain({ projects: [project], sessions: [session({ babysit: { ci: { status: 'pending', checks: [] }, lastPollAt: at, stale: false } })] }));
 
     expect(ciButton('CI running').textContent).toBe('CI running');
     // In the runner's regional format, which the fake main reports.
@@ -174,13 +174,13 @@ describe("the Glance strip's Merge request", () => {
   });
 
   it('says when it may be out of date, after a failed poll', () => {
-    open(new FakeMain({ projects: [project], sessions: [session({ babysit: { ci: 'passed', lastPollAt: 1, stale: true } })] }));
+    open(new FakeMain({ projects: [project], sessions: [session({ babysit: { ci: { status: 'passed', checks: [] }, lastPollAt: 1, stale: true } })] }));
 
     expect(ciButton('CI passed').title).toBe('CI passed (may be out of date)');
     expect(within(panel()).getByText('Stale').getAttribute('title')).toBe("Loom couldn't reach the Forge on its last check: this may be out of date.");
   });
 
-  const checks: NonNullable<NonNullable<Session['babysit']>['checks']> = [
+  const checks: BabysitCheck[] = [
     { name: 'unit', state: 'failed', url: 'https://ci/1' },
     { name: 'lint', state: 'passed', url: 'https://ci/2' },
     { name: 'e2e', state: 'pending' },
@@ -193,14 +193,14 @@ describe("the Glance strip's Merge request", () => {
     ['failed', 'CI failed', 'lucide-circle-x', 'tone-failed'],
     ['pending', 'CI running', 'lucide-clock', 'tone-pending'],
   ] as const)('labels CI %s, in its colour', (ci, name, icon, tone) => {
-    open(new FakeMain({ projects: [project], sessions: [session({ babysit: { ci, stale: false } })] }));
+    open(new FakeMain({ projects: [project], sessions: [session({ babysit: { ci: { status: ci, checks: [] }, stale: false } })] }));
 
     expect(iconOf(ciButton(name))).toBe(icon);
     expect(ciButton(name).querySelector(`.${tone}`)).not.toBeNull();
   });
 
   it("shows a merged or closed one's state in place of its CI", () => {
-    const main = new FakeMain({ projects: [project], sessions: [session({ mergeRequestState: 'merged', babysit: { ci: 'passed', stale: false } })] });
+    const main = new FakeMain({ projects: [project], sessions: [session({ mergeRequestState: 'merged', babysit: { ci: { status: 'passed', checks: [] }, stale: false } })] });
     open(main);
     const number = within(glance()).getByRole('button', { name: 'Merge request #12' });
     expect(number.textContent).toBe('#12Merged');
@@ -212,7 +212,7 @@ describe("the Glance strip's Merge request", () => {
   });
 
   it('lists the checks in a popover, each opening its details', async () => {
-    const main = new FakeMain({ projects: [project], sessions: [session({ babysit: { ci: 'failed', checks, stale: false } })] });
+    const main = new FakeMain({ projects: [project], sessions: [session({ babysit: { ci: { status: 'failed', checks }, stale: false } })] });
     open(main);
     expect(screen.queryByRole('dialog', { name: 'CI checks' })).toBeNull();
 
@@ -230,9 +230,9 @@ describe("the Glance strip's Merge request", () => {
   });
 
   it.each([
-    [{ ci: 'passed', checks: [{ name: 'lint', state: 'passed' }], stale: false }, 'CI passed', 'All checks have passed'],
-    [{ ci: 'pending', checks: [{ name: 'lint', state: 'pending' }], stale: false }, 'CI running', 'Checks are running'],
-    [{ checks: [{ name: 'old', state: 'not-run' }], stale: false }, 'Checks', 'No CI checks'],
+    [{ ci: { status: 'passed', checks: [{ name: 'lint', state: 'passed' }] }, stale: false }, 'CI passed', 'All checks have passed'],
+    [{ ci: { status: 'pending', checks: [{ name: 'lint', state: 'pending' }] }, stale: false }, 'CI running', 'Checks are running'],
+    [{ ci: { checks: [{ name: 'old', state: 'not-run' }] }, stale: false }, 'Checks', 'No CI checks'],
   ] as const)('heads the checks for what CI is doing', (babysit, name, heading) => {
     open(new FakeMain({ projects: [project], sessions: [session({ babysit: babysit as never })] }));
     fireEvent.click(ciButton(name));
