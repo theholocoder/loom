@@ -112,6 +112,28 @@ describe('an agent turned off', () => {
     expect(pane.getByRole('textbox', { name: 'Prompt' }).getAttribute('placeholder')).toMatch(/^Tell OpenCode what to do…/);
   });
 
+  it('leaves main to pick the agent while no other is ready yet', async () => {
+    const main = renderApp(new FakeMain({ projects: [project], environments: [environment([{ ...openCode, state: 'unknown', checking: true }, claudeCode])], settings }));
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
+    const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
+    if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
+    const pane = within(screen.getByRole('main', { name: 'New Session' }));
+    fireEvent.change(pane.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Hi' } });
+    fireEvent.click(pane.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => expect(sent(main, 'sessions.create')).toHaveLength(1));
+    expect((sent(main, 'sessions.create')[0] as { agent?: string }).agent).toBeUndefined();
+  });
+
+  it('is marked off where it is still the one picked', () => {
+    renderApp(new FakeMain({ environments: [ready], settings: { ...settings, defaultAgent: 'Claude Code' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    settingsPage('Sessions');
+
+    expect(screen.getByRole('button', { name: 'Default agent' }).textContent).toBe('Claude Code (off)');
+  });
+
   it('is not offered as the default agent of new Projects', () => {
     renderApp(new FakeMain({ environments: [ready], settings }));
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));

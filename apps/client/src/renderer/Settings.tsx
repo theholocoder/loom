@@ -1134,7 +1134,7 @@ function AgentEnvironmentSetting({ name, env, path }: { name: string; env: Envir
       description={
         agent ? (
           <>
-            <AgentAuthentication agent={agent} />
+            <AgentStatusLine agent={agent} />
             <AgentWarning agent={agent} os={env.bridge?.os} />
           </>
         ) : (
@@ -1153,7 +1153,7 @@ function AgentEnvironmentSetting({ name, env, path }: { name: string; env: Envir
   );
 }
 
-function AgentAuthentication({ agent }: { agent: AgentStatus }) {
+function AgentStatusLine({ agent }: { agent: AgentStatus }) {
   return (
     <span className={`row ag-${agent.checking ? 'checking' : agent.state}`}>
       {agent.version && <span className="tech">{agent.version}</span>}
