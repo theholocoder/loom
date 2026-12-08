@@ -6,6 +6,7 @@ import type { BridgeCall } from './exec';
 import type { Clock, TimerHandle } from '../clock';
 import { BridgeConnection } from './bridge-connection';
 import type { Channel, ChannelParams } from './channel';
+import { expandHome } from './folders';
 
 export type SpawnBridge = (command: string, args: string[], env?: Record<string, string>) => ChildProcess;
 
@@ -26,6 +27,8 @@ export const RESTART_BACKOFF_MS = [1_000, 5_000, 30_000];
 export const SHELL_ENVIRONMENT_TIMEOUT_MS = 15_000;
 export const PROTOCOL_VERSION = 6;
 
+const AGENT_METHODS = new Set(['exec', 'opencode.probe']);
+
 export interface EnvironmentOptions {
   id: string;
   label: string;
@@ -33,7 +36,8 @@ export interface EnvironmentOptions {
   launch: () => Promise<BridgeLaunch>;
   install?: () => Promise<void>;
   waitsForUse?: boolean;
-  agents: ReadonlyArray<Pick<Agent, 'name' | 'detect' | 'probeCheckout'>>;
+  agents: ReadonlyArray<Pick<Agent, 'name' | 'command' | 'detect' | 'probeCheckout'>>;
+  agentPath: (agent: string) => string | undefined;
   appVersion: string;
   clock: Clock;
   spawnBridge: SpawnBridge;
@@ -183,7 +187,7 @@ export class Environment {
     this.asking.clear();
     if (this.detecting?.connection !== connection) {
       const done = (async () => {
-        const call: BridgeCall = (method, timeoutMs, params) => connection.request(method, timeoutMs, params);
+        const call: BridgeCall = (method, timeoutMs, params) => connection.request(method, timeoutMs, this.atAgentPath(method, params));
         const previous = this.options.agents.map(({ name }) => this.current.agents?.find((a) => a.name === name) ?? { name, state: 'unknown' as const });
         this.update({ agents: previous.map((agent) => ({ ...agent, checking: true })) });
         const show = (name: string, status: AgentStatus) => {
@@ -192,8 +196,10 @@ export class Environment {
         const bridge = this.current.bridge!;
         await Promise.all(
           this.options.agents.map(async (agent) => {
-            const status = await detectOrFail(agent, call, { bridge, local: !this.options.distro, report: (passing) => show(agent.name, { ...passing, checking: true }) });
-            show(agent.name, { ...status, checking: false });
+            const binaryPath = this.options.agentPath(agent.name);
+            const custom = binaryPath ? { binaryPath } : {};
+            const status = await detectOrFail(agent, call, { bridge, local: !this.options.distro, report: (passing) => show(agent.name, { ...passing, ...custom, checking: true }) });
+            show(agent.name, { ...status, ...custom, checking: false });
           }),
         );
       })().finally(() => {
@@ -220,6 +226,10 @@ export class Environment {
     const connection = this.connected();
     if (!connection) throw new Error(`${this.options.label} is not connected`);
     await this.readShellEnvironment(connection, 'environment.reload');
+    await this.redetectAgents();
+  }
+
+  async redetectAgents(): Promise<void> {
     await this.detecting?.done;
     await this.detectAgents();
   }
@@ -265,13 +275,23 @@ export class Environment {
   readonly request = <T>(method: string, timeoutMs: number, params?: unknown): Promise<T> => {
     const connection = this.connected();
     if (!connection) return Promise.reject(new Error(`${this.options.label} is not connected`));
-    return connection.request<T>(method, timeoutMs, params);
+    return connection.request<T>(method, timeoutMs, this.atAgentPath(method, params));
   };
+
+  private atAgentPath(method: string, params: unknown): unknown {
+    return AGENT_METHODS.has(method) ? this.withAgentPath(params as { command: string }) : params;
+  }
+
+  private withAgentPath<P extends { command?: string }>(params: P): P {
+    const agent = this.options.agents.find(({ command }) => command !== undefined && command === params.command);
+    const path = agent && this.options.agentPath(agent.name);
+    return path ? { ...params, command: expandHome(path, this.current.bridge?.home ?? '') } : params;
+  }
 
   openChannel(params: ChannelParams): Promise<Channel> {
     const connection = this.connected();
     if (!connection) return Promise.reject(new Error(`${this.options.label} is not connected`));
-    return connection.openChannel(params);
+    return connection.openChannel(params.pty ? params : this.withAgentPath(params));
   }
 
   private connected(): BridgeConnection | undefined {

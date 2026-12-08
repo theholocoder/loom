@@ -1,6 +1,6 @@
-import { Bell, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FolderTree, Keyboard, LoaderCircle, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FolderTree, Keyboard, LoaderCircle, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
+import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
 import { assignedBindings, checkShortcut, DEFAULT_KEYBINDINGS, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
 import { ErrorText } from './ErrorText';
@@ -763,6 +763,15 @@ const SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    id: 'agents',
+    title: 'Agents',
+    icon: Bot,
+    description: 'The coding agents Loom runs, and the program it runs for each in each Environment.',
+    keywords: 'opencode claude code provider enable disable version authentication signed in binary path',
+    settings: [],
+    Body: AgentSettings,
+  },
+  {
     id: 'notifications',
     title: 'Notifications',
     icon: Bell,
@@ -1088,6 +1097,73 @@ function AgentIcon({ agent }: { agent: AgentStatus }) {
   }
 }
 
+const AGENT_STATE_LABELS: Record<AgentState, string> = {
+  unknown: 'not checked',
+  missing: 'not found',
+  unsupported: 'too old',
+  'signed-out': 'signed out',
+  installing: 'signed in',
+  ready: 'signed in',
+  error: 'check failed',
+};
+
+function AgentSettings() {
+  const environments = useTopic('environments') ?? [];
+  const settings = useTopic('settings');
+  const names = [...new Set(environments.flatMap((env) => (env.agents ?? []).map((agent) => agent.name)))];
+  if (!settings) return null;
+  if (names.length === 0) return <div className="empty">Agents show here once an Environment is started.</div>;
+  return names.map((name) => (
+    <section key={name} className="agent-settings" aria-label={name}>
+      <Setting title={<h3>{name}</h3>} description="When off, no new Session starts on it. The Sessions already on it carry on.">
+        <Toggle label={`Enable ${name}`} on={!settings.agentsOff.includes(name)} change={(api, on) => api.invoke('settings.setAgentOn', { agent: name, on })} />
+      </Setting>
+      {environments.map((env) => (
+        <AgentEnvironmentSetting key={env.id} name={name} env={env} path={settings.agentPaths[env.id]?.[name] ?? ''} />
+      ))}
+    </section>
+  ));
+}
+
+function AgentEnvironmentSetting({ name, env, path }: { name: string; env: EnvironmentStatus; path: string }) {
+  const agent = env.agents?.find((a) => a.name === name);
+  return (
+    <Setting
+      wide
+      title={env.label}
+      description={
+        agent ? (
+          <>
+            <AgentAuthentication agent={agent} />
+            <AgentWarning agent={agent} os={env.bridge?.os} />
+          </>
+        ) : (
+          stateLabel(env)
+        )
+      }
+    >
+      <TextSetting
+        label={`${name} binary path in ${env.label}`}
+        stored={path}
+        placeholder={agent?.binaryPath ? undefined : agent?.path}
+        hint={() => 'Binary path. Leave it empty to use the one on your PATH.'}
+        save={(api, value) => api.invoke('settings.setAgentPath', { agent: name, environmentId: env.id, path: value }).then((s) => s.agentPaths[env.id]?.[name] ?? '')}
+      />
+    </Setting>
+  );
+}
+
+function AgentAuthentication({ agent }: { agent: AgentStatus }) {
+  return (
+    <span className={`row ag-${agent.checking ? 'checking' : agent.state}`}>
+      {agent.version && <span className="tech">{agent.version}</span>}
+      <AgentIcon agent={agent} />
+      <span>{agent.checking && agent.state === 'unknown' ? 'checking' : AGENT_STATE_LABELS[agent.state]}</span>
+      {agent.state === 'installing' && <span>· {installLabel(agent)}</span>}
+    </span>
+  );
+}
+
 function claudeCodeInstaller(os?: string): string {
   return os === 'windows' ? 'in PowerShell: irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash';
 }
@@ -1099,6 +1175,7 @@ function agentWarning(agent: AgentStatus, os?: string): string | undefined {
   const install = `Install ${agent.name}${agent.minVersion ? ` ${agent.minVersion} or later` : ''}${claudeCode ? ` (${claudeCodeInstaller(os)})` : ''}, then Reload.`;
   switch (agent.state) {
     case 'missing':
+      if (agent.binaryPath) return `Loom found no program to run at ${agent.binaryPath}. Fix the binary path in Settings, or empty it to use your shell's PATH.`;
       return `${agent.name} isn't installed in this Environment, or isn't on your shell's PATH. ${install}`;
     case 'unsupported':
       return openCode && agent.version?.startsWith('1.')

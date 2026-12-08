@@ -15,6 +15,7 @@ export interface DetectContext {
 
 export interface Agent {
   readonly name: string;
+  readonly command?: string;
   readonly adapter: AgentAdapter;
   detect(call: BridgeCall, context: DetectContext): Promise<Omit<AgentStatus, 'checking'>>;
   probeCheckout(call: BridgeCall, directory: string, environment: AgentEnvironment): Promise<CheckoutOffer>;

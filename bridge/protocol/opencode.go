@@ -45,6 +45,7 @@ const maxModelsOutput = 8 << 20
 const maxSkillsOutput = 32 << 20
 
 type probeParams struct {
+	Command string `json:"command,omitempty"`
 	// Directory, when given, is a checkout to list the models of.
 	Directory string `json:"directory,omitempty"`
 }
@@ -145,9 +146,13 @@ func resolved(path string) string {
 // The server prints {"url": ...} on stdout, guards its API with HTTP Basic
 // auth using OPENCODE_SERVER_PASSWORD, and exits when its stdin closes.
 func probeOpencode(ctx context.Context, env shellenv.Env, params probeParams) (*probeResult, *Error) {
-	path, err := env.LookPath("opencode")
+	command := params.Command
+	if command == "" {
+		command = "opencode"
+	}
+	path, err := env.LookPath(command)
 	if err != nil {
-		return nil, &Error{Code: "not_found", Message: "opencode is not on the PATH"}
+		return nil, &Error{Code: "not_found", Message: fmt.Sprintf("%s is not on the PATH", command)}
 	}
 	secret := make([]byte, 24)
 	if _, err := rand.Read(secret); err != nil {

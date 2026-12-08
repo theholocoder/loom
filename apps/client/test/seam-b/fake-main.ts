@@ -169,6 +169,18 @@ export class FakeMain implements LoomApi {
         this.publish('settings', settings);
         return settings;
       },
+      'settings.setAgentOn': ({ agent, on }) => {
+        const others = this.value('settings').agentsOff.filter((name) => name !== agent);
+        const settings = { ...this.value('settings'), agentsOff: on ? others : [...others, agent] };
+        this.publish('settings', settings);
+        return settings;
+      },
+      'settings.setAgentPath': ({ agent, environmentId, path }) => {
+        const { agentPaths } = this.value('settings');
+        const settings = { ...this.value('settings'), agentPaths: { ...agentPaths, [environmentId]: { ...agentPaths[environmentId], [agent]: path } } };
+        this.publish('settings', settings);
+        return settings;
+      },
       'settings.setDiffCollapsedPatterns': ({ patterns }) => {
         const settings = { ...this.value('settings'), diffCollapsedPatterns: patterns };
         this.publish('settings', settings);

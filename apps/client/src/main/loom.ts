@@ -167,9 +167,12 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       lastState = status.state;
     };
   };
+  const agentPathIn = (environmentId: string) => (agent: string) => settingsService.value.agentPaths[environmentId]?.[agent];
+  const agentOn = (agent: string) => !settingsService.value.agentsOff.includes(agent);
   const native = new Environment({
     id: NATIVE_ENVIRONMENT_ID,
     label: 'Native',
+    agentPath: agentPathIn(NATIVE_ENVIRONMENT_ID),
     launch: async () => ({ command: options.bridgePath, args: [] }),
     appVersion: options.appVersion,
     clock: options.clock,
@@ -193,6 +196,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       label: distro,
       distro,
       waitsForUse: true,
+      agentPath: agentPathIn(id),
       launch: async () => {
         const { wsl, path, current } = await distroBridge('wsl.bridge');
         if (!current) throw new BridgeNotInstalled(`loom-bridge ${options.appVersion} is not installed in ${distro}`);
@@ -232,7 +236,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     onChange: (list) => projects.set(list),
     onRemovedChange: (list) => removedProjects.set(list),
     agents,
-    defaultAgent: () => settingsService.value.defaultAgent,
+    defaultAgent: () => {
+      const { defaultAgent } = settingsService.value;
+      return defaultAgent !== undefined && agentOn(defaultAgent) ? defaultAgent : undefined;
+    },
   });
   projects.set(projectService.list());
   removedProjects.set(projectService.listRemoved());
@@ -256,12 +263,13 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
   );
   const settings = new Topic<SettingsValues>(settingsService.value);
-  const firstReady = (statuses: AgentStatus[]) => agents.all().find(({ name }) => statuses.some((status) => status.name === name && status.state === 'ready'))?.name;
+  const firstReady = (statuses: AgentStatus[]) => agents.all().find(({ name }) => agentOn(name) && statuses.some((status) => status.name === name && status.state === 'ready'))?.name;
   let adoptingDefaultAgent: Promise<void> | undefined;
-  const unwatchFirstReady = environments.subscribe((list) => {
-    const first = firstReady(list.flatMap((environment) => environment.agents ?? []));
+  const adoptFirstReady = () => {
+    const first = firstReady(environments.value.flatMap((environment) => environment.agents ?? []));
     if (first) adoptingDefaultAgent = settingsService.adoptDefaultAgent(first);
-  });
+  };
+  const unwatchFirstReady = environments.subscribe(adoptFirstReady);
 
   const sessionEnvironments = new Map<Environment, SessionEnvironment>();
   const forSessions = (environment: Environment): SessionEnvironment => {
@@ -310,7 +318,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   };
   const newSessionAgent = async (projectId: number) => {
     const project = knownProject(projectId);
-    if (project.defaultAgent !== undefined) return project.defaultAgent;
+    if (project.defaultAgent !== undefined && agentOn(project.defaultAgent)) return project.defaultAgent;
     const environment = knownEnvironment(project.checkout.environmentId);
     const agent = firstReady(await environment.settledAgents());
     if (!agent) throw new Error(`No agent is ready in ${environment.status.label}.`);
@@ -436,7 +444,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     db,
     clock: options.clock,
     agents,
-    settings: () => settingsService.value.highlights,
+    settings: () => {
+      const { highlights } = settingsService.value;
+      return highlights.agent !== undefined && !agentOn(highlights.agent) ? { ...highlights, on: false } : highlights;
+    },
     session: sessionOf,
     sessions: () => sessionService.list(),
     environment: environmentForSession,
@@ -568,6 +579,17 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'settings.setAutoPromptDefault': ({ on }) => settingsService.setAutoPromptDefault(on),
     'settings.setApprovalModeDefault': ({ mode }) => settingsService.setApprovalModeDefault(mode),
     'settings.setDefaultAgent': ({ agent }) => settingsService.setDefaultAgent(agent),
+    'settings.setAgentOn': async ({ agent, on }) => {
+      const changed = await settingsService.setAgentOn(agent, on);
+      adoptFirstReady();
+      return changed;
+    },
+    'settings.setAgentPath': async ({ agent, environmentId, path }) => {
+      const environment = knownEnvironment(environmentId);
+      const changed = await settingsService.setAgentPath(agent, environmentId, path);
+      void environment.redetectAgents();
+      return changed;
+    },
     'settings.setDiffCollapsedPatterns': ({ patterns }) => settingsService.setDiffCollapsedPatterns(patterns),
     'settings.setAppearance': (appearance) => settingsService.setAppearance(appearance),
     'settings.setPanelSize': ({ kind, dimension, size }) => settingsService.setPanelSize(kind, dimension, size),
@@ -593,7 +615,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       showing = sessionId;
     },
     'sessions.list': () => sessions.value,
-    'sessions.create': (params) => sessionService.create(params),
+    'sessions.create': (params) => {
+      if (params.agent !== undefined && !agentOn(params.agent)) throw new Error(`${params.agent} is turned off in Settings.`);
+      return sessionService.create(params);
+    },
     'sessions.diffBases': ({ id }) => sessionService.diffBases(id),
     'sessions.setDiffBase': ({ id, base }) => sessionService.setDiffBase(id, base),
     'sessions.send': (params) => sessionService.send(params),

@@ -23,7 +23,7 @@ Where a **Project** checkout's development work runs on a **Client** machine: th
 _Avoid_: Host, runtime, target
 
 **Agent**:
-The coding agent a **Session** runs on (OpenCode, or Claude Code beside it), installed on the developer's machine and signed in to their own model providers. Loom drives it with the user's own setup (skills, extensions, MCP servers), but never configures its providers or holds its credentials.
+The coding agent a **Session** runs on (OpenCode, or Claude Code beside it), installed on the developer's machine and signed in to their own model providers. Loom drives it with the user's own setup (skills, extensions, MCP servers), but never configures its providers or holds its credentials. Settings can turn one off (no new **Session** or Session highlights check starts on it; the Sessions already on it carry on) and, per **Environment**, say which binary to run in place of the one on the PATH.
 
 **Default agent**:
 The **Agent** a **Project**'s new **Sessions** start on. A new Project takes the one Settings picks, which is the first Agent found ready until the user picks another. A Project added before any Agent is ready has none: its new Sessions start on the first Agent ready, and its first Session's Agent becomes its Default agent.

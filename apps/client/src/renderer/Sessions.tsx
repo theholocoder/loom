@@ -167,7 +167,8 @@ export function NewSession({
   const branchErrorId = useId();
   const suggested = !chosen ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const environments = useTopic('environments');
-  const readyAgents = (environments?.find((e) => e.id === chosen?.checkout.environmentId)?.agents ?? []).filter((a) => a.state === 'ready').map((a) => a.name);
+  const agentsOff = useTopic('settings')?.agentsOff ?? [];
+  const readyAgents = (environments?.find((e) => e.id === chosen?.checkout.environmentId)?.agents ?? []).filter((a) => a.state === 'ready' && !agentsOff.includes(a.name)).map((a) => a.name);
   const [pickedAgent, setPickedAgent] = useState<string>();
   const agent = agentAmong(readyAgents, pickedAgent, chosen?.defaultAgent);
   const agentName = agent ?? 'the agent';

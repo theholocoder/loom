@@ -39,7 +39,7 @@ export const OPENCODE_ACP: AcpProfile = {
   usage: openCodeUsage,
 };
 export function openCodeAgent(adapter: AgentAdapter): Agent {
-  return { name: adapter.name, adapter, detect: detectOpenCode, probeCheckout: probeOpenCodeCheckout };
+  return { name: adapter.name, command: OPENCODE_ACP.command, adapter, detect: detectOpenCode, probeCheckout: probeOpenCodeCheckout };
 }
 
 /** The oldest OpenCode Loom drives. V1 OpenCode (`opencode-ai` 1.x) is refused. */
@@ -73,7 +73,7 @@ export async function detectOpenCode(call: BridgeCall): Promise<Omit<AgentStatus
 
   let integrations: Integration[];
   try {
-    ({ integrations } = await call<{ integrations: Integration[] }>('opencode.probe', PROBE_REQUEST_TIMEOUT_MS));
+    ({ integrations } = await call<{ integrations: Integration[] }>('opencode.probe', PROBE_REQUEST_TIMEOUT_MS, { command: OPENCODE_ACP.command }));
   } catch (error) {
     return { ...status, state: 'error', error: `could not ask OpenCode whether it is signed in: ${(error as Error).message}` };
   }
@@ -100,7 +100,7 @@ interface ApiModel {
  * bridge tells.
  */
 export async function probeOpenCodeCheckout(call: BridgeCall, directory: string): Promise<CheckoutOffer> {
-  const { models, defaultModel, commands, skills } = await call<{ models?: ApiModel[]; defaultModel?: { providerID?: unknown; id?: unknown }; commands?: unknown; skills?: unknown }>('opencode.probe', PROBE_REQUEST_TIMEOUT_MS, { directory });
+  const { models, defaultModel, commands, skills } = await call<{ models?: ApiModel[]; defaultModel?: { providerID?: unknown; id?: unknown }; commands?: unknown; skills?: unknown }>('opencode.probe', PROBE_REQUEST_TIMEOUT_MS, { command: OPENCODE_ACP.command, directory });
   if (!Array.isArray(models)) throw new Error('OpenCode listed no models');
   const defaultId = typeof defaultModel?.providerID === 'string' && typeof defaultModel.id === 'string' ? `${defaultModel.providerID}/${defaultModel.id}` : undefined;
   return {

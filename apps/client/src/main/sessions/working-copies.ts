@@ -3,6 +3,7 @@
 // Everything runs in the Project's Environment, through its bridge (ADR 0008).
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import { describeFailure } from '../environments/failures';
+import { expandHome } from '../environments/folders';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
 import type { Branches, ExistingBranch, ExistingWorktree, UnsavedWork } from '../../shared/api';
 import { checkWorktreeRoot } from '../settings';
@@ -287,7 +288,7 @@ export function expandRoot(environment: GitEnvironment, root: string): string {
   if (!checked.startsWith('~')) return checked;
   const home = environment.home();
   if (!home) throw new Error(`Loom doesn't know your home folder in ${environment.label}, so can't place worktrees under ~`);
-  return `${home.replace(/[/\\]+$/, '')}${checked.slice(1).replaceAll('\\', '/')}`;
+  return expandHome(checked, home);
 }
 
 async function checkBranchName(environment: GitEnvironment, branch: string): Promise<void> {
