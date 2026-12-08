@@ -535,7 +535,7 @@ button.search { border: 0; width: 100%; text-align: left; }
 .hljs-emphasis { font-style: italic; } .hljs-strong { font-weight: 600; }
 
 /* The composer's attachments, and the files and images a sent message has. */
-.attachments { list-style: none; margin: 0; padding: 8px 12px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.attachments { list-style: none; margin: 0; padding: 8px 12px 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; }
 .bubble .attachments { padding: 6px 0 0; }
 .attachments .chip { max-width: 260px; gap: 5px; }
 .attachments .previewed { flex-direction: column; align-items: stretch; width: 160px; padding: 4px; }
