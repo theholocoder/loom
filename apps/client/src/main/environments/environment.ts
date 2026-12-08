@@ -231,12 +231,13 @@ export class Environment {
   }
 
   private settleDetectionWaiters(): void {
-    const pending = this.current.state === 'connected' && !this.stopped;
+    const detectable = this.current.state === 'connected' && !this.stopped;
     const waiters = this.detectionWaiters;
     this.detectionWaiters = [];
     for (const waiter of waiters) {
       const status = this.agentStatus(waiter.agent);
-      if (pending && (status?.state ?? 'unknown') === 'unknown') this.detectionWaiters.push(waiter);
+      const settled = status && !status.checking && status.state !== 'unknown';
+      if (detectable && !settled) this.detectionWaiters.push(waiter);
       else waiter.resolve(status);
     }
   }

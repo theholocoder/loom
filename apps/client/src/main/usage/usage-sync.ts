@@ -175,8 +175,8 @@ export class UsageSync {
     }
     const run = this.options
       .readable(agent, environmentId)
-      .then(async (readable) => {
-        if (!readable) return;
+      .then(async (canRead) => {
+        if (!canRead || this.stopped) return;
         await this.read(agent, environmentId);
         this.failures.delete(key);
         this.backfill(agent, environmentId);
