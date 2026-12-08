@@ -52,7 +52,7 @@ export function Composer({
 }: {
   /** The agent the Session runs on, shown as a label unless `agentPicker` is given. */
   agent: string;
-  /** Shown in place of the agent's label: a picker of the agent to start with. */
+  /** Shown in place of the agent's label: a picker of the agent to start with, or null for nothing. */
   agentPicker?: ReactNode;
   placeholder: string;
   /** Whether the placeholder goes on to say what @ and / do: for a new message, not an answer. */
@@ -422,7 +422,7 @@ export function Composer({
               <span className="sep" aria-hidden />
             </>
           )}
-          {agentPicker ?? (
+          {agentPicker !== undefined ? agentPicker : (
             <span className="pick" title="Agent" style={{ cursor: 'default' }}>
               <SquareTerminal className="sm" />
               <b>{agent}</b>

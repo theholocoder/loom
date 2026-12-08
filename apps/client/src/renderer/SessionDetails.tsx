@@ -13,7 +13,8 @@ import { baseName } from '../shared/paths';
 import { copyable } from './ContextMenu';
 import { formatCost, formatDuration, formatTokens } from './Dashboard';
 import { contextPercent, defaultModelOf, listedModels, ModelName } from './ModelPicker';
-import { useSessionModels } from './checkout';
+import { primaryAgentName } from './AgentOptions';
+import { primaryAgentOf, useSessionModels, useSessionPrimaryAgents } from './checkout';
 import { Popover } from './Popover';
 import { ServersGroup } from './Servers';
 
@@ -49,6 +50,8 @@ export function SessionDetails({ session, project, servers, anchor, onClose, onE
   // Not picked, the model is the agent's default: the one it runs with, once it has said, or else the one the checkout's models mark.
   const agentDefault = session.model === undefined ? (session.agentConfig?.model ?? defaultModelOf(models)?.id) : undefined;
   const effort = session.effort ?? session.agentConfig?.effort;
+  const primaryAgent = primaryAgentOf(session);
+  const primaryAgents = useSessionPrimaryAgents(session, project?.id).offered;
   const { workingCopy } = session;
   // Archiving leaves a worktree to the Sessions still working in it.
   const sessions = useTopic('sessions');
@@ -117,6 +120,7 @@ export function SessionDetails({ session, project, servers, anchor, onClose, onE
           )}
         </Fact>
         <Fact label="Effort">{effort ? <span className="tech">{effort}</span> : <span className="muted">Default</span>}</Fact>
+        {primaryAgent !== undefined && <Fact label="Primary agent">{primaryAgentName(primaryAgents, primaryAgent)}</Fact>}
         <Fact label="Approvals">{APPROVAL_MODES[session.fullAccess ? 'full' : 'supervised'].label}</Fact>
         <Fact label="Agent session" actions={session.agentSessionId && <CopyAction text={session.agentSessionId} label="Copy agent session id" />}>
           {session.agentSessionId ? <span className="tech path">{breakable(session.agentSessionId)}</span> : <span className="muted">Not started yet</span>}

@@ -78,6 +78,7 @@ function configOptions() {
     ...(efforts.length
       ? [{ id: 'effort', name: 'Effort', category: 'thought_level', type: 'select', currentValue: selection.effort, options: [{ value: 'default', name: 'Default' }, ...efforts.map((value) => ({ value, name: value }))] }]
       : []),
+    ...(script.agents?.length ? [{ id: 'agent', name: 'Agent', description: 'Main-thread agent persona', type: 'select', currentValue: agent, options: [{ value: 'default', name: 'Default' }, ...script.agents.map(({ name, description }) => ({ value: name, name, description }))] }] : []),
   ];
 }
 
@@ -94,6 +95,7 @@ function released(name) {
   });
 }
 
+let agent = 'default';
 let bypassAllowed = true;
 let nextRequestId = 1000;
 const responses = new Map();
@@ -108,6 +110,7 @@ function start(params) {
   const options = params._meta?.claudeCode?.options ?? {};
   const user = userSettings.permissions ?? {};
   const loom = options.settings?.permissions ?? {};
+  agent = script.agents?.some((a) => a.name === options.agent) ? options.agent : 'default';
   bypassAllowed = options.allowDangerouslySkipPermissions !== false;
   rules = { allow: [...(user.allow ?? []), ...(loom.allow ?? [])], ask: [...(user.ask ?? []), ...(loom.ask ?? [])] };
   directories = [params.cwd, ...(params.additionalDirectories ?? [])];
@@ -217,6 +220,8 @@ lines.on('line', async (line) => {
     } else if (configId === 'mode') {
       if (!MODES.includes(value) || (value === 'bypassPermissions' && !bypassAllowed)) return send({ id, error: { code: -32602, message: `Invalid value for config option mode: ${value}` } });
       mode = value;
+    } else if (configId === 'agent') {
+      agent = value;
     } else {
       return send({ id, error: { code: -32602, message: `Unknown config option: ${configId}` } });
     }

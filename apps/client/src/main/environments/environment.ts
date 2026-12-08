@@ -1,6 +1,6 @@
 import { UserError } from '../../shared/errors';
 import type { ChildProcess } from 'node:child_process';
-import type { AgentCommand, AgentStatus, BridgeInfo, EnvironmentStatus, ModelChoice, ShellEnvironmentSource, SubagentType } from '../../shared/api';
+import type { AgentCommand, AgentStatus, BridgeInfo, EnvironmentStatus, ModelChoice, PrimaryAgent, ShellEnvironmentSource, SubagentType } from '../../shared/api';
 import type { AgentEnvironment } from '../agents/adapter';
 import type { Agent, CheckoutOffer, DetectContext } from '../agents/registry';
 import { KeptAnswers } from './kept-answers';
@@ -263,6 +263,10 @@ export class Environment {
 
   async listModels(agent: string, path: string): Promise<ModelChoice[]> {
     return (await this.offer(agent, path)).models;
+  }
+
+  async listPrimaryAgents(agent: string, path: string): Promise<PrimaryAgent[]> {
+    return (await this.offer(agent, path)).primaryAgents;
   }
 
   async listCommands(agent: string, path: string, fresh = false): Promise<AgentCommand[]> {

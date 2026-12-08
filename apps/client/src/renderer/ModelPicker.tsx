@@ -145,6 +145,7 @@ export function ModelMarker({ item, models }: { item: Extract<TranscriptItem, { 
         Effort <span className="tech">{item.effort}</span>
       </span>
     ),
+    item.primaryAgent !== undefined && <span key="primary-agent">Primary agent {item.primaryAgent}</span>,
   ].filter(Boolean);
   return (
     <div className="interruption" role="note">

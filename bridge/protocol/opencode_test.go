@@ -166,6 +166,7 @@ func TestProbeListsTheCheckoutsModelsCommandsAndSkillsWithoutTheirContent(t *tes
 		"/api/model/default": data(`{"id":"pulse-free","modelID":"pulse-free","providerID":"opencode","name":"Pulse Free","settings":{"apiKey":"public"}}`),
 		"/api/command":       data(`[{"name":"review","description":"review changes"}]`),
 		"/api/skill":         data(skills),
+		"/api/agent":         data(`[{"id":"build","name":"Build","mode":"primary","description":"Builds.","system":"You build, at length"},{"id":"explore","mode":"subagent"},{"id":"reviewer","mode":"all"},{"id":"title","mode":"primary","hidden":true}]`),
 	})
 
 	result := p.call(1, "opencode.probe", map[string]any{"directory": checkout})
@@ -184,8 +185,11 @@ func TestProbeListsTheCheckoutsModelsCommandsAndSkillsWithoutTheirContent(t *tes
 	if got := asJSON(t, result["skills"]); got != wantSkills {
 		t.Errorf("skills = %s, want %s", got, wantSkills)
 	}
+	if got, want := asJSON(t, result["primaryAgents"]), `[{"description":"Builds.","id":"build","name":"Build"},{"id":"reviewer"}]`; got != want {
+		t.Errorf("primaryAgents = %s, want %s", got, want)
+	}
 	// All in the checkout, the skills after the models.
-	want := []string{"/api/plugin " + checkout, "/api/integration " + checkout, "/api/model " + checkout, "/api/model/default " + checkout, "/api/command " + checkout, "/api/skill " + checkout}
+	want := []string{"/api/plugin " + checkout, "/api/integration " + checkout, "/api/model " + checkout, "/api/model/default " + checkout, "/api/command " + checkout, "/api/skill " + checkout, "/api/agent " + checkout}
 	if got := requests(t, log); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("asked %q, want %q", got, want)
 	}

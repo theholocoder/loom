@@ -64,6 +64,7 @@ import { createInterface } from 'node:readline';
 
 const [scriptPath, ...args] = process.argv.slice(2);
 const script = JSON.parse(readFileSync(scriptPath, 'utf8'));
+const primaryAgents = (script.subagents ?? []).filter((a) => !a.hidden && a.mode !== 'subagent').map(({ id, name, description }) => ({ value: id, name: name ?? id, description }));
 appendFileSync(`${scriptPath}.log`, JSON.stringify(args) + '\n');
 
 if (args[0] === '--version') {
@@ -379,10 +380,13 @@ function acp() {
       if (configId === 'model') {
         const model = models.find((m) => `${m.providerID}/${m.id}` === value);
         if (!model) return send({ id, error: { code: -32602, message: `Invalid model: ${value}` } });
-        selection = { model, variant: model === selection.model ? selection.variant : undefined };
+        selection = { ...selection, model, variant: model === selection.model ? selection.variant : undefined };
       } else if (configId === 'effort') {
         if (value !== 'default' && !(selection.model?.variants ?? []).includes(value)) return send({ id, error: { code: -32602, message: `Invalid effort: ${value}` } });
         selection = { ...selection, variant: value };
+      } else if (configId === 'mode') {
+        if (!primaryAgents.some((a) => a.value === value)) return send({ id, error: { code: -32602, message: `Invalid mode: ${value}` } });
+        selection = { ...selection, mode: value };
       } else {
         return send({ id, error: { code: -32602, message: `Invalid config option: ${configId}` } });
       }
@@ -411,6 +415,10 @@ function acp() {
           if (text.permission && !(await askPermission(text.permission, text.from, text.options))) rejected = true;
           if (text.update) send({ method: 'session/update', params: { sessionId, update: text.update } });
           if (text.notify) notifyOf(text.notify);
+          if (text.switchMode) {
+            selection = { ...selection, mode: text.switchMode };
+            send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'config_option_update', configOptions: configOptions(models, selection) } } });
+          }
           // A tool output of `bytes` bytes, made here so the script stays small: HEAD>, x's, <TAIL.
           if (text.bigOutput) {
             const { toolCallId, bytes } = text.bigOutput;
@@ -451,7 +459,7 @@ function acp() {
 }
 
 /** The config options OpenCode 2.1.4's ACP bridge reports, for the models it offers and the selection. */
-function configOptions(models, { model, variant }) {
+function configOptions(models, { model, variant, mode }) {
   const variants = model?.variants ?? [];
   const title = (id) => id.split(/[_-]/).map((part) => (part ? part[0].toUpperCase() + part.slice(1) : part)).join(' ');
   return [
@@ -476,7 +484,7 @@ function configOptions(models, { model, variant }) {
           },
         ]
       : []),
-    { id: 'mode', name: 'Session Mode', category: 'mode', type: 'select', currentValue: 'build', options: [{ value: 'build', name: 'build' }, { value: 'plan', name: 'plan' }] },
+    ...(primaryAgents.length ? [{ id: 'mode', name: 'Session Mode', category: 'mode', type: 'select', currentValue: mode ?? primaryAgents[0].value, options: primaryAgents }] : []),
   ];
 }
 

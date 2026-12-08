@@ -2,44 +2,59 @@
 // agent once per checkout, and its commands and skills again on `/`): its
 // models, and its commands and skills.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { AgentCommand, ModelChoice, Session } from '../shared/api';
+import type { AgentCommand, LoomApi, ModelChoice, PrimaryAgent, Session } from '../shared/api';
 import { useApi } from './api';
 import type { Loaded } from './SearchPicker';
 
+type AskCheckout<T> = (api: LoomApi, params: { id: number; agent?: string }) => Promise<T[]>;
+
+const askModels: AskCheckout<ModelChoice> = (api, params) => api.invoke('projects.models', params);
+const askPrimaryAgents: AskCheckout<PrimaryAgent> = (api, params) => api.invoke('projects.primaryAgents', params);
+
 /**
- * The models main lists of `agent` in the Project's checkout, asked again
- * when `projectId`, `agent` or `generation` changes; nothing while
- * `projectId` is undefined, or while they are being asked.
+ * What `agent` offers in the Project's checkout, asked again on `refresh`
+ * after a failure or when it listed none; nothing while `projectId` is
+ * undefined.
  */
-function useCheckoutModelListing(projectId: number | undefined, agent: string | undefined, generation: number): Loaded<ModelChoice[]> {
+function useCheckoutListing<T>(ask: AskCheckout<T>, projectId: number | undefined, agent: string | undefined): { listed: Loaded<T[]>; refresh: () => void } {
   const api = useApi();
-  const [listed, setListed] = useState<{ projectId: number; agent?: string; result: NonNullable<Loaded<ModelChoice[]>> }>();
+  const [generation, setGeneration] = useState(0);
+  const [answer, setAnswer] = useState<{ projectId: number; agent?: string; result: NonNullable<Loaded<T[]>> }>();
   useEffect(() => {
     if (projectId === undefined) return;
     let current = true;
-    api
-      .invoke('projects.models', { id: projectId, ...(agent !== undefined && { agent }) })
-      .then((value) => current && setListed({ projectId, agent, result: { value } }))
-      .catch((e: unknown) => current && setListed({ projectId, agent, result: { error: (e as Error).message } }));
+    ask(api, { id: projectId, ...(agent !== undefined && { agent }) })
+      .then((value) => current && setAnswer({ projectId, agent, result: { value } }))
+      .catch((e: unknown) => current && setAnswer({ projectId, agent, result: { error: (e as Error).message } }));
     return () => {
       current = false;
     };
-  }, [api, projectId, agent, generation]);
-  return listed && listed.projectId === projectId && listed.agent === agent ? listed.result : undefined;
-}
-
-/**
- * The models `agent` offers in the Project's checkout, asked again on
- * `refresh` after a failure or when it listed none; nothing while `projectId`
- * is undefined.
- */
-export function useCheckoutModels(projectId: number | undefined, agent?: string): { listed: Loaded<ModelChoice[]>; refresh: () => void } {
-  const [generation, setGeneration] = useState(0);
-  const listed = useCheckoutModelListing(projectId, agent, generation);
+  }, [api, ask, projectId, agent, generation]);
+  const listed = answer && answer.projectId === projectId && answer.agent === agent ? answer.result : undefined;
   // Listed, they stay so until the agent is checked again; only a failure, or none listed (the agent may not have loaded them yet), is worth asking again.
   const askAgain = !!listed && ('error' in listed || listed.value.length === 0);
   const refresh = useCallback(() => askAgain && setGeneration((n) => n + 1), [askAgain]);
   return { listed, refresh };
+}
+
+export function useCheckoutModels(projectId: number | undefined, agent?: string): { listed: Loaded<ModelChoice[]>; refresh: () => void } {
+  return useCheckoutListing(askModels, projectId, agent);
+}
+
+const NO_PRIMARY_AGENTS: PrimaryAgent[] = [];
+
+export function useCheckoutPrimaryAgents(projectId: number | undefined, agent?: string): { offered: PrimaryAgent[]; refresh: () => void } {
+  const { listed, refresh } = useCheckoutListing(askPrimaryAgents, projectId, agent);
+  return { offered: listed && 'value' in listed ? listed.value : NO_PRIMARY_AGENTS, refresh };
+}
+
+export function useSessionPrimaryAgents({ agent, agentConfig }: Pick<Session, 'agent' | 'agentConfig'>, projectId: number | undefined): { offered: PrimaryAgent[]; refresh: () => void } {
+  const checkout = useCheckoutPrimaryAgents(agentConfig ? undefined : projectId, agent);
+  return agentConfig ? { offered: agentConfig.primaryAgents ?? NO_PRIMARY_AGENTS, refresh: checkout.refresh } : checkout;
+}
+
+export function primaryAgentOf({ agentConfig, primaryAgent, primaryAgentFixed }: Pick<Session, 'agentConfig' | 'primaryAgent' | 'primaryAgentFixed'>): string | undefined {
+  return primaryAgentFixed && agentConfig ? agentConfig.primaryAgent : (primaryAgent ?? agentConfig?.primaryAgent);
 }
 
 /**

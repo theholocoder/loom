@@ -28,11 +28,12 @@ import { ENDED, FeedbackCard, FeedbackInfoCard, MergeRequestEndedCard } from './
 import { CompactionDivider } from './Compaction';
 import { PlanCard, ThinkingBlock, ToolCard, ToolRunCard, withRuns } from './WorkCards';
 import { useConversationTail } from './conversation-tail';
-import { useAgentCommands, useCheckoutModels, useSessionModels } from './checkout';
+import { AgentOptions } from './AgentOptions';
+import { primaryAgentOf, useAgentCommands, useCheckoutModels, useCheckoutPrimaryAgents, useSessionModels, useSessionPrimaryAgents } from './checkout';
 import { isSnoozed } from './Snooze';
 import { MessageTime, withDays } from './MessageTimes';
 import { useNow } from './now';
-import { ContextGauge, effortsOf, effortTaken, listedModels, ModelMarker, ModelName, ModelPickers } from './ModelPicker';
+import { ContextGauge, effortsOf, effortTaken, listedModels, ModelMarker, ModelName } from './ModelPicker';
 import { AttachmentList, CommentNoteForm, Composer } from './Composer';
 import { startsSubagent, SubagentCard, subagentOfCall, SubagentView } from './Subagents';
 import { withNote, type PendingComment } from './diff-comments';
@@ -176,6 +177,8 @@ export function NewSession({
   const models = useCheckoutModels(chosen?.id, agent);
   const [pickedModel, setModel] = useState<string>();
   const [pickedEffort, setEffort] = useState<string>();
+  const primaryAgents = useCheckoutPrimaryAgents(chosen?.id, agent);
+  const [primaryAgent, setPrimaryAgent] = useState<string>();
   const model = pickedModel ?? defaultPick?.model;
   const defaultEffort = pickedModel === undefined ? defaultPick?.effort : undefined;
   const effort = pickedEffort ?? defaultEffort;
@@ -204,7 +207,7 @@ export function NewSession({
     const params = workingCopyParams(workingCopy, { existing, branch: editedBranch, base: pickedBase });
     try {
       const taken = effortTaken(models.listed, model, effort);
-      const pick = { ...(model !== undefined && { model }), ...(taken !== undefined && { effort: taken }) };
+      const pick = { ...(model !== undefined && { model }), ...(taken !== undefined && { effort: taken }), ...(primaryAgent !== undefined && { primaryAgent }) };
       onStarted(await api.invoke('sessions.create', { projectId: chosen.id, ...params, ...(issue ? { issue } : {}), agent, ...pick, approvalMode, prompt, ...(attachments.length ? { attachments } : {}) }));
       return true;
     } catch (e) {
@@ -248,6 +251,7 @@ export function NewSession({
                   setExisting(undefined);
                   setModel(undefined);
                   setEffort(undefined);
+                  setPrimaryAgent(undefined);
                   setError(undefined);
                   setFocusRequest((n) => n + 1);
                 }}
@@ -381,19 +385,24 @@ export function NewSession({
                   setPickedAgent(picked);
                   setModel(undefined);
                   setEffort(undefined);
+                  setPrimaryAgent(undefined);
                 }}
               />
             ) : undefined
           }
           tools={
             <>
-              <ModelPickers
+              <AgentOptions
                 agent={agentName}
                 models={models.listed}
                 model={model}
                 efforts={efforts}
                 effort={effort}
-                onOpen={models.refresh}
+                primaryAgent={{ offered: primaryAgents.offered, current: primaryAgent, onPick: setPrimaryAgent, onDefault: () => setPrimaryAgent(undefined) }}
+                onOpen={() => {
+                  models.refresh();
+                  primaryAgents.refresh();
+                }}
                 onModel={(picked) => {
                   setModel(picked);
                   setEffort(undefined);
@@ -528,6 +537,8 @@ export function SessionView({
   const { agentConfig } = session;
   const sessionModels = useSessionModels(session, project?.id);
   const offeredModels = listedModels(sessionModels.listed);
+  const primaryAgents = useSessionPrimaryAgents(session, project?.id);
+  const primaryAgent = primaryAgentOf(session);
   const shownModel = session.model ?? agentConfig?.model;
   const shownEfforts = agentConfig && agentConfig.model === shownModel ? agentConfig.efforts : effortsOf(sessionModels.listed, shownModel);
   const [hasTyped, setHasTyped] = useState(false);
@@ -761,7 +772,7 @@ export function SessionView({
               'run' in item ? (
                 <ToolRunCard key={item.run[0]!.id} run={item.run} live={working && at === parts.length - 1} />
               ) : 'said' in item ? (
-                <AgentWords key={item.said[0]!.id} agent={session.agent} said={item.said} at={saidAt(item)} model={item.said.find((i) => i.model)?.model} models={offeredModels} />
+                <AgentWords key={item.said[0]!.id} agent={item.said.find((i) => i.primaryAgent)?.primaryAgent ?? session.agent} said={item.said} at={saidAt(item)} model={item.said.find((i) => i.model)?.model} models={offeredModels} />
               ) : item.kind === 'user' ? (
                 <div key={item.id} className="msg user" data-item-id={item.id}>
                   <div className="body">
@@ -855,6 +866,7 @@ export function SessionView({
           </div>
           <Composer
             agent={session.agent}
+            agentPicker={primaryAgent === undefined ? undefined : null}
             placeholder={situation ?? (session.status === 'archived' ? 'Reply to reopen this Session…' : `Reply to ${session.agent}…`)}
             tips={situation === undefined}
             disabled={composerDisabled}
@@ -876,14 +888,23 @@ export function SessionView({
             draftKey={sessionDraft(session.id)}
             queueing={agentWorking}
             tools={
-              <ModelPickers
+              <AgentOptions
                 agent={session.agent}
                 models={sessionModels.listed}
                 model={shownModel}
                 efforts={shownEfforts}
                 effort={session.effort ?? agentConfig?.effort}
+                primaryAgent={{
+                  offered: primaryAgents.offered,
+                  current: primaryAgent,
+                  fixed: session.primaryAgentFixed,
+                  onPick: (picked) => void runCommand(() => api.invoke('sessions.setModel', { id: session.id, primaryAgent: picked })),
+                }}
                 disabled={pickersDisabled}
-                onOpen={sessionModels.refresh}
+                onOpen={() => {
+                  sessionModels.refresh();
+                  primaryAgents.refresh();
+                }}
                 onModel={(model) => void runCommand(() => api.invoke('sessions.setModel', { id: session.id, model }))}
                 onEffort={(effort) => void runCommand(() => api.invoke('sessions.setModel', { id: session.id, effort }))}
               />

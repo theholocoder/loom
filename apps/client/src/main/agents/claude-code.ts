@@ -67,7 +67,7 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
       if (!bridge || claude?.state !== 'ready' || !claude.path) throw new UserError(`Claude Code isn't ready in ${environment.label}.`);
       return { command: wrapperPath(bridge), env: { CLAUDE_CODE_EXECUTABLE: claude.path } };
     },
-    sessionParams: ({ approvals, tempDir, attachmentsDir, toolsOff }) => ({
+    sessionParams: ({ approvals, tempDir, attachmentsDir, toolsOff, primaryAgent }) => ({
       additionalDirectories: [tempDir, ...(attachmentsDir ? [attachmentsDir] : [])],
       _meta: {
         claudeCode: {
@@ -75,6 +75,7 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
             allowDangerouslySkipPermissions: false,
             settings: { permissions: { ask: askRules(approvals) } },
             ...(toolsOff ? { tools: [], strictMcpConfig: true } : {}),
+            ...(primaryAgent ? { agent: primaryAgent } : {}),
           },
         },
       },
@@ -83,6 +84,7 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
     ownTools: new Set(CLAUDE_CODE_TOOLS),
     toolName: (call) => text((call as { name?: unknown }).name) ?? text(claudeCodeMeta(call)?.claudeCode?.toolName),
     configOptionIds: { model: 'model', effort: 'effort' },
+    primaryAgents: { optionId: 'agent', none: 'default', fixed: true },
     subagents: CLAUDE_CODE_SUBAGENTS,
     steering: CLAUDE_CODE_STEERING,
     clientCapabilities: { _meta: { terminal_output: true } },

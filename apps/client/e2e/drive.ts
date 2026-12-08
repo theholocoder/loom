@@ -120,6 +120,12 @@ const machine = new Machine();
 machine.installOpencode({
   version: 'opencode v2.1.4',
   integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }],
+  subagents: [
+    { id: 'build', name: 'Build', description: 'The default agent.', mode: 'primary' },
+    { id: 'plan', name: 'Plan', description: 'Plans before it builds.', mode: 'primary' },
+    { id: 'code-review', description: 'Reviews code.', mode: 'primary' },
+    { id: 'explore', description: 'Explores the code.', mode: 'subagent' },
+  ],
   models: [
     { providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free', context: 128_000 },
     { providerID: 'anthropic', id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', variants: ['low', 'high', 'max'], context: 200_000 },

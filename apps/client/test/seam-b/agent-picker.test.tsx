@@ -79,7 +79,7 @@ describe('the agent of a new Session', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Claude Code' }));
 
     expect(within(pane).getByRole('textbox', { name: 'Prompt' }).getAttribute('placeholder')).toMatch(/^Tell Claude Code what to do…/);
-    fireEvent.click(within(pane).getByRole('button', { name: 'Model' }));
+    fireEvent.click(within(pane).getByRole('button', { name: /^Agent options/ }));
     await waitFor(() => screen.getByRole('option', { name: /claude-fable-5-2/ }));
     expect(main.invoked).toContainEqual({ command: 'projects.models', params: { id: 1, agent: 'Claude Code' } });
     fireEvent.click(screen.getByRole('option', { name: /claude-fable-5-2/ }));

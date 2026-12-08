@@ -34,6 +34,7 @@ export const OPENCODE_ACP: AcpProfile = {
   toolOutput: openCodeToolOutput,
   scriptCalls: openCodeScriptCalls,
   configOptionIds: OPENCODE_CONFIG_OPTION_IDS,
+  primaryAgents: { optionId: 'mode' },
   permissionOptionIds: OPENCODE_PERMISSION_OPTION_IDS,
   subagents: OPENCODE_SUBAGENTS,
   // OpenCode 2.4.2 keeps every session's usage, Subagents' and the user's own included, and lists it.
@@ -102,7 +103,7 @@ interface ApiModel {
  */
 export async function probeOpenCodeCheckout(call: BridgeCall, directory: string, environment: AgentEnvironment): Promise<CheckoutOffer> {
   await refuseUnsupported(environment);
-  const { models, defaultModel, commands, skills } = await call<{ models?: ApiModel[]; defaultModel?: { providerID?: unknown; id?: unknown }; commands?: unknown; skills?: unknown }>('opencode.probe', PROBE_REQUEST_TIMEOUT_MS, { command: OPENCODE_ACP.command, directory });
+  const { models, defaultModel, commands, skills, primaryAgents = [] } = await call<{ models?: ApiModel[]; defaultModel?: { providerID?: unknown; id?: unknown }; commands?: unknown; skills?: unknown; primaryAgents?: Array<{ id: string; name?: string; description?: string }> }>('opencode.probe', PROBE_REQUEST_TIMEOUT_MS, { command: OPENCODE_ACP.command, directory });
   if (!Array.isArray(models)) throw new Error('OpenCode listed no models');
   const defaultId = typeof defaultModel?.providerID === 'string' && typeof defaultModel.id === 'string' ? `${defaultModel.providerID}/${defaultModel.id}` : undefined;
   return {
@@ -112,6 +113,7 @@ export async function probeOpenCodeCheckout(call: BridgeCall, directory: string,
       const id = `${model.providerID}/${model.id}`;
       return [{ id, name: typeof model.name === 'string' && model.name ? model.name : id, efforts: variants.length ? [...new Set([...variants, DEFAULT_EFFORT])] : [], ...(id === defaultId && { default: true as const }) }];
     }),
+    primaryAgents: primaryAgents.map(({ id, name, description }) => ({ id, name: name || id, ...(description ? { description } : {}) })),
     commands: [...agentCommandsOf('command', commands), ...agentCommandsOf('skill', skills)],
   };
 }
