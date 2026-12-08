@@ -36,6 +36,8 @@ const BIG_FILE = ['-c', 'core.bigFileThreshold=1m'];
 /** How many untracked files are counted at once. */
 const UNTRACKED_CONCURRENCY = 8;
 
+type BaseCandidate = { ref: string; source: DiffBaseSource; where?: 'origin-or-local' | 'local' };
+
 /** The Diff service for one working copy (or one archived branch) in an Environment. */
 export class WorkingCopyDiff {
   constructor(
@@ -153,6 +155,11 @@ export class WorkingCopyDiff {
     await this.gitOrThrow(['config', '--local', `branch.${branch}.loomBase`, base]);
   }
 
+  async possibleBaseBranches(): Promise<string[]> {
+    const candidates = await this.baseCandidates(await this.originHead());
+    return candidates.map(({ ref }) => ref.replace(/^origin\//, ''));
+  }
+
   /**
    * The start base, and where it came from: the one recorded for the branch
    * (by `createWorktree` or setBase), else the `origin` branch its reflog
@@ -163,24 +170,27 @@ export class WorkingCopyDiff {
    * branch.
    */
   private async base(): Promise<{ ref: string; source: DiffBaseSource }> {
+    const head = await this.originHead();
+    for (const { ref, source, where } of await this.baseCandidates(head)) {
+      if ((where !== 'local' && (await this.hasRemoteRef(ref))) || (where && (await this.hasLocalBranch(ref)))) return { ref, source };
+    }
+    const local = await this.localDefault(head);
+    if (local) return { ref: local, source: 'local' };
+    throw new UserError("There's no origin/main or origin/master here, nor a local main or master, to compare with: fetch origin to see this diff. Uncommitted shows what changed since the last commit.");
+  }
+
+  private async baseCandidates(head: string | undefined): Promise<BaseCandidate[]> {
     const branch = await this.branch();
     const recorded = branch ? await this.git(['config', '--get', `branch.${branch}.loomBase`]) : undefined;
-    const head = await this.originHead();
     // Where each candidate's branch may be: on `origin` unless it says otherwise.
     const own = this.target.defaultBranch;
-    const candidates: Array<{ ref: string; source: DiffBaseSource; where?: 'origin-or-local' | 'local' }> = [
+    return [
       // A recorded base may be a local branch: one Loom made the branch from.
       ...(recorded?.exitCode === 0 && recorded.stdout.trim() ? [{ ref: recorded.stdout.trim(), source: 'recorded' as const, where: 'origin-or-local' as const }] : []),
       ...(branch ? (await this.createdFrom(branch, head)).map((ref) => ({ ref, source: 'created-from' as const })) : []),
       ...(own ? [{ ref: `origin/${own}`, source: 'project' as const }, { ref: own, source: 'project' as const, where: 'local' as const }] : []),
       ...[head, 'origin/main', 'origin/master'].flatMap((ref) => (ref ? [{ ref, source: 'default' as const }] : [])),
     ];
-    for (const { ref, source, where } of candidates) {
-      if ((where !== 'local' && (await this.hasRemoteRef(ref))) || (where && (await this.hasLocalBranch(ref)))) return { ref, source };
-    }
-    const local = await this.localDefault(head);
-    if (local) return { ref: local, source: 'local' };
-    throw new UserError("There's no origin/main or origin/master here, nor a local main or master, to compare with: fetch origin to see this diff. Uncommitted shows what changed since the last commit.");
   }
 
   /**
@@ -219,7 +229,7 @@ export class WorkingCopyDiff {
     const reflog = await this.git(['reflog', 'show', '--format=%gs', `refs/heads/${branch}`, '--']);
     if (reflog.exitCode !== 0) return [];
     const first = reflog.stdout.trim().split('\n').at(-1) ?? '';
-    const from = /^branch: Created from (.+)$/.exec(first)?.[1]?.replace(/^refs\/(remotes\/|heads\/)?/, '');
+    const from = /^branch: Created from (.+)$/.exec(first)?.[1]?.replace(/^(refs\/)?(remotes\/|heads\/)?/, '');
     if (!from || from === 'HEAD') return [];
     const base = from === 'origin/HEAD' ? originHead : from.startsWith('origin/') ? from : `origin/${from}`;
     return base && base !== `origin/${branch}` ? [base] : [];

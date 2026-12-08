@@ -1,6 +1,6 @@
 import { UserError } from '../../shared/errors';
 import type { Transaction } from 'kysely';
-import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
+import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
 import type { Clock, TimerHandle } from '../clock';
@@ -1886,12 +1886,16 @@ export class Sessions {
     const session = this.get(id);
     if (session.status === 'archived' && !this.options.project(session.projectId)) return undefined;
     const environment = this.environmentOf(session);
-    if (session.status !== 'archived') return session.worktreeMissing ? undefined : new WorkingCopyDiff(environment, { repo: session.workingCopy.path, ...this.projectDefaultBranch(session) }, this.options.maxUntrackedCounted);
+    if (session.status !== 'archived') return session.worktreeMissing ? undefined : this.workingCopyDiff(session);
     if (session.workingCopy.kind !== 'worktree' || !session.branch) return undefined;
     const checkout = this.options.project(session.projectId)?.checkout.path;
     if (!checkout) return undefined;
     const found = await exec(environment.request, 'git', ['-C', checkout, 'rev-parse', '--verify', '--quiet', `refs/heads/${session.branch}`], GIT_TIMEOUT_MS);
     return found.exitCode === 0 ? new WorkingCopyDiff(environment, { repo: checkout, branch: session.branch, ...this.projectDefaultBranch(session) }, this.options.maxUntrackedCounted) : undefined;
+  }
+
+  private workingCopyDiff(session: Session): WorkingCopyDiff {
+    return new WorkingCopyDiff(this.environmentOf(session), { repo: session.workingCopy.path, ...this.projectDefaultBranch(session) }, this.options.maxUntrackedCounted);
   }
 
   private projectDefaultBranch({ projectId }: { projectId: number }): { defaultBranch?: string } {
@@ -1903,7 +1907,7 @@ export class Sessions {
     try {
       const session = this.get(id);
       if (session.status === 'archived' || session.worktreeMissing) return;
-      const diff = new WorkingCopyDiff(this.environmentOf(session), { repo: session.workingCopy.path, ...this.projectDefaultBranch(session) }, this.options.maxUntrackedCounted);
+      const diff = this.workingCopyDiff(session);
       const summary = await diff.summary();
       this.diffSummaries.set(summaryKey(id, 'all'), summary);
       this.recordDiffStat(id, WorkingCopyDiff.stat(filesOf(summary)));
@@ -1925,7 +1929,7 @@ export class Sessions {
       branch = await this.currentBranch(id);
       if (!branch) return;
       onDefault = branch === (await this.defaultBranch(id));
-      if (!onDefault) found = await findMergeRequest(this.environmentOf(session).request, forge, session.workingCopy.path, branch);
+      if (!onDefault) found = await this.findBranchMergeRequest(session, forge, branch);
     } catch {
       return;
     }
@@ -1935,6 +1939,23 @@ export class Sessions {
     if (onDefault) return this.setMergeRequest(id, undefined);
     if (linked?.branch === branch && (linked.byHand || !found)) return;
     this.setMergeRequest(id, found, found && { branch, byHand: false });
+  }
+
+  private async findBranchMergeRequest(session: Session, forge: ForgeStatus, branch: string): Promise<FoundMergeRequest | undefined> {
+    const findFrom = (source: string) => findMergeRequest(this.environmentOf(session).request, forge, session.workingCopy.path, source);
+    const found = await findFrom(branch);
+    if (found) return found;
+    const otherName = await this.pushedUnderOtherName(session, branch);
+    return otherName ? findFrom(otherName) : undefined;
+  }
+
+  private async pushedUnderOtherName(session: Session, branch: string): Promise<string | undefined> {
+    const result = await this.git(session.id, 'for-each-ref', '--format=%(upstream:remotename) %(upstream:remoteref)', `refs/heads/${branch}`);
+    if (result.exitCode !== 0) throw new Error(`git for-each-ref failed: ${result.stderr}`);
+    const upstream = /^origin refs\/heads\/(.+)$/.exec(result.stdout.trim())?.[1];
+    if (!upstream || upstream === branch) return undefined;
+    const bases = await this.workingCopyDiff(session).possibleBaseBranches();
+    return bases.includes(upstream) ? undefined : upstream;
   }
 
   private setMergeRequest(id: number, mergeRequest: ForgeLink | undefined, linkage?: MergeRequestLinkage): void {
