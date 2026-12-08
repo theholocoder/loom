@@ -929,14 +929,14 @@ describe("usage from OpenCode's own records", () => {
   it('counts a conversation too big to list at once step by step, from smaller pages', async () => {
     const { machine, checkout } = recordsMachine([]);
     const now = Date.now();
-    const content = '"'.repeat(512 * 1024);
-    for (let i = 0; i < 10; i++) machine.useOpencodeOutsideLoom('ses_long', { inputTokens: 100, outputTokens: 10 }, SONNET, { at: now - (i < 5 ? 2 * DAY_MS : 0) + i, content });
+    const content = '"'.repeat(300_000);
+    for (let i = 0; i < 11; i++) machine.useOpencodeOutsideLoom('ses_long', { inputTokens: 100, outputTokens: 10 }, SONNET, { at: now - (i < 5 ? 2 * DAY_MS : 0) + i, content });
     const { main } = await startNow(machine, checkout);
 
     const dashboard = await settled(main);
 
-    expect(dashboard.tokens).toBe(1100);
-    expect(dashboard.perDay.slice(-3).map((d) => d.tokens)).toEqual([550, 0, 550]);
+    expect(dashboard.tokens).toBe(1210);
+    expect(dashboard.perDay.slice(-3).map((d) => d.tokens)).toEqual([550, 0, 660]);
   });
 
   it('counts the steps a forked session copied from its parent once', async () => {
