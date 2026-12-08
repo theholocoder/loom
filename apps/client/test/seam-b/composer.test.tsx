@@ -1,9 +1,17 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { AgentCommand, Attachment, Project, Session, SubagentType } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+
+vi.mock('@pierre/diffs/react', () => ({
+  File: ({ file, options }: { file: { name: string; contents: string }; options: { theme: string } }) => (
+    <pre data-testid="highlighted" data-name={file.name} data-theme-name={options.theme}>
+      {file.contents}
+    </pre>
+  ),
+}));
 
 afterEach(cleanup);
 
@@ -291,6 +299,26 @@ describe('attachment previews', () => {
     fireEvent.click(open);
     fireEvent.click(screen.getByRole('dialog', { name: 'crash.log' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('highlights the code of a text file opened, in the colours of the theme', async () => {
+    const { chips } = openSent([{ ...sent, name: 'timeout.ts', mimeType: 'video/mp2t' }], () => new TextEncoder().encode('const timeout = 30;'));
+
+    fireEvent.click(await chips.findByRole('button', { name: 'Open timeout.ts' }));
+
+    const code = screen.getByTestId('highlighted');
+    expect(code.dataset).toMatchObject({ name: 'timeout.ts', themeName: 'github-dark' });
+    expect(code.textContent).toBe('const timeout = 30;');
+  });
+
+  it('shows a text file too long to highlight as plain text', async () => {
+    const text = 'x'.repeat(200_001);
+    const { chips } = openSent([{ ...sent, name: 'bundle.js', mimeType: 'text/javascript', size: text.length }], () => new TextEncoder().encode(text));
+
+    fireEvent.click(await chips.findByRole('button', { name: 'Open bundle.js' }));
+
+    expect(screen.queryByTestId('highlighted')).toBeNull();
+    expect(within(screen.getByRole('dialog', { name: 'bundle.js' })).getByText(text)).toBeTruthy();
   });
 
   it('opens a file about to be sent', async () => {

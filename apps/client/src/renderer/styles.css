@@ -546,8 +546,9 @@ button.preview { cursor: zoom-in; }
 .attachment-viewer { display: flex; flex-direction: column; min-width: min(360px, calc(100vw - 32px)); max-width: calc(100vw - 64px); max-height: calc(100vh - 64px); box-shadow: 0 12px 40px var(--shadow); }
 .attachment-viewer .card-head h3 { flex: 1; min-width: 0; }
 .attachment-viewer img { align-self: center; min-height: 0; max-width: 100%; object-fit: contain; }
-.attachment-viewer:has(> pre) { max-width: min(932px, calc(100vw - 64px)); }
-.attachment-viewer pre { margin: 0; min-width: 0; min-height: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.attachment-viewer:has(> .attached-text) { max-width: min(932px, calc(100vw - 64px)); }
+.attached-text { min-width: 0; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.attached-text pre { margin: 0; border: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .previewed .details { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 0 3px; }
 .previewed .details .ellipsis { flex: 1; }
 .attachments .icon-btn.sm { padding: 0; width: 16px; height: 16px; }

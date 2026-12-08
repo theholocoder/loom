@@ -1,7 +1,11 @@
 import { X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useTheme } from './appearance';
 import type { PreviewContent } from './Attachments';
+import { FileView } from './FileDiffView';
+
+const MAX_HIGHLIGHTED_CHARACTERS = 200_000;
 
 export function AttachmentViewer({ name, content, onClose }: { name: string; content: PreviewContent; onClose: () => void }) {
   const close = useRef<HTMLButtonElement>(null);
@@ -27,9 +31,18 @@ export function AttachmentViewer({ name, content, onClose }: { name: string; con
             <X className="sm" />
           </button>
         </div>
-        {'image' in content ? <img src={content.image} alt={name} /> : <pre tabIndex={0}>{content.text}</pre>}
+        {'image' in content ? <img src={content.image} alt={name} /> : <AttachedText name={name} text={content.text} />}
       </div>
     </div>,
     document.body,
+  );
+}
+
+function AttachedText({ name, text }: { name: string; text: string }) {
+  const theme = useTheme();
+  return (
+    <div className="attached-text" tabIndex={0}>
+      {text.length > MAX_HIGHLIGHTED_CHARACTERS ? <pre>{text}</pre> : <FileView name={name} text={text} theme={theme} />}
+    </div>
   );
 }
