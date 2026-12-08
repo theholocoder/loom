@@ -62,6 +62,20 @@ export interface ModelPick {
   effort?: string;
 }
 
+export interface PrimaryAgent {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+export function primaryAgentName(offered: readonly PrimaryAgent[] | undefined, id: string): string {
+  return offered?.find((a) => a.id === id)?.name ?? id;
+}
+
+export interface AgentPick extends ModelPick {
+  primaryAgent?: string;
+}
+
 export const DEFAULT_EFFORT = 'default';
 
 export interface AgentCommand {
@@ -84,6 +98,8 @@ export interface AgentConfig {
   models: ModelChoice[];
   effort?: string;
   efforts: string[];
+  primaryAgent?: string;
+  primaryAgents?: PrimaryAgent[];
 }
 
 export interface ContextUsage {
@@ -437,6 +453,8 @@ export interface Session {
   backgroundOnly?: true;
   model?: string;
   effort?: string;
+  primaryAgent?: string;
+  primaryAgentFixed?: true;
   agentConfig?: AgentConfig;
   agentCommands?: AgentCommand[];
   context?: ContextUsage;
@@ -832,10 +850,10 @@ export interface AskingSubagent {
 
 export type TranscriptItem =
   | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; at?: number }
-  | { kind: 'agent'; id: number; text: string; streaming: boolean; model?: string; at?: number }
+  | { kind: 'agent'; id: number; text: string; streaming: boolean; model?: string; primaryAgent?: string; at?: number }
   | { kind: 'plan'; id: number; entries: PlanEntry[] }
   | { kind: 'compaction'; id: number; compactionId: string; status: CompactionStatus; manual?: true; before?: number; after?: number; summary?: string; error?: string }
-  | { kind: 'thinking'; id: number; text: string; streaming: boolean; model?: string; at?: number }
+  | { kind: 'thinking'; id: number; text: string; streaming: boolean; model?: string; primaryAgent?: string; at?: number }
   | {
       kind: 'tool';
       id: number;
@@ -870,7 +888,7 @@ export type TranscriptItem =
     }
   | { kind: 'error'; id: number; message: string; betweenRuns?: true }
   | { kind: 'interruption'; id: number; by: 'stop' | 'send-now' | 'quit' }
-  | { kind: 'model'; id: number; model?: string; effort?: string }
+  | { kind: 'model'; id: number; model?: string; effort?: string; primaryAgent?: string }
   | { kind: 'merge-request'; id: number; number: number; url: string }
   | { kind: 'merge-request-refused'; id: number; mergeRequest: string; reason: string }
   | { kind: 'issue-refused'; id: number; issue: string; reason: string }
@@ -1030,6 +1048,7 @@ export interface Commands {
   'projects.branches': { params: { id: number }; result: Branches };
   'projects.check': { params: void; result: void };
   'projects.models': { params: { id: number; agent?: string }; result: ModelChoice[] };
+  'projects.primaryAgents': { params: { id: number; agent?: string }; result: PrimaryAgent[] };
   'projects.commands': { params: { id: number; agent?: string; fresh?: boolean }; result: AgentCommand[] };
   'projects.subagentTypes': { params: { id: number; agent?: string; fresh?: boolean }; result: SubagentType[] };
   'projects.files': { params: { id: number; ref?: string }; result: string[] };
@@ -1074,7 +1093,7 @@ export interface Commands {
       attachments?: NewAttachment[];
       approvalMode?: ApprovalMode;
       agent?: string;
-    } & ModelPick;
+    } & AgentPick;
     result: Session;
   };
   'sessions.send': { params: { id: number; prompt: string; attachments?: NewAttachment[]; comments?: MessageComment[] }; result: void };
@@ -1085,7 +1104,7 @@ export interface Commands {
   'sessions.removeQueued': { params: { id: number; queuedId: number }; result: void };
   'sessions.editQueued': { params: { id: number; queuedId: number; text: string }; result: void };
   'sessions.sendNow': { params: { id: number; queuedId: number }; result: void };
-  'sessions.setModel': { params: { id: number } & ModelPick; result: void };
+  'sessions.setModel': { params: { id: number } & AgentPick; result: void };
   'sessions.steer': { params: { id: number; queuedId: number }; result: void };
   'sessions.archive': { params: CloseSessionParams; result: ArchiveResult };
   'sessions.unarchive': { params: { id: number }; result: void };

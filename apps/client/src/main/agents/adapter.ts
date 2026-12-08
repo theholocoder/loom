@@ -1,4 +1,4 @@
-import type { AgentBilling, AgentCommand, AgentConfig, AgentStatus, Answer, SubscriptionLimitReport, CompactionStatus, ApprovalPolicy, BridgeInfo, ModelPick, FileChange, PlanEntry, QuestionField, SubagentStatus, TokenCounts, ToolStatus } from '../../shared/api';
+import type { AgentBilling, AgentCommand, AgentConfig, AgentPick, AgentStatus, Answer, SubscriptionLimitReport, CompactionStatus, ApprovalPolicy, BridgeInfo, FileChange, PlanEntry, QuestionField, SubagentStatus, TokenCounts, ToolStatus } from '../../shared/api';
 import type { Channel, ChannelParams } from '../environments/channel';
 import type { BridgeCall } from '../environments/exec';
 
@@ -88,6 +88,7 @@ export interface OpenOptions {
   attachmentsDir?: string;
   approvals: ApprovalPolicy;
   toolsOff?: boolean;
+  primaryAgent?: string;
   loomTools?: { command: string; args: string[] };
   resume?: string;
   onEvent: (event: AgentEvent) => void;
@@ -131,13 +132,14 @@ export interface UsageStep {
 export interface AgentAdapter {
   readonly name: string;
   readonly canSteer?: boolean;
+  readonly primaryAgentFixed?: boolean;
   readonly usage?: AgentUsageSource;
   open(options: OpenOptions): Promise<AgentSession>;
 }
 
 export interface AgentSession {
   readonly id: string;
-  configure(choice: ModelPick): Promise<void>;
+  configure(choice: AgentPick): Promise<void>;
   prompt(prompt: AgentPrompt): void;
   answer(requestId: string, response: AgentResponse): void;
   cancel(): void;

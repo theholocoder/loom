@@ -198,7 +198,7 @@ describe('several agents', () => {
     },
     probeCheckout: async (_call, directory) => {
       probed.push(directory);
-      return { models: [{ id: 'beta/one', name: 'Beta One' }], commands: [{ kind: 'command', name: 'beta-review' }] };
+      return { models: [{ id: 'beta/one', name: 'Beta One' }], primaryAgents: [], commands: [{ kind: 'command', name: 'beta-review' }] };
     },
   });
   const allChecked = (envs: EnvironmentStatus[]) => {

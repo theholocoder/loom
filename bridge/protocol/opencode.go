@@ -69,7 +69,8 @@ type probeResult struct {
 	// Skills is OpenCode's `GET /api/skill` list for params.Directory, each
 	// with only its id, name, description and where it comes from; absent when there are none, or as
 	// Commands is.
-	Skills []probeSkill `json:"skills,omitempty"`
+	Skills        []probeSkill        `json:"skills,omitempty"`
+	PrimaryAgents []probePrimaryAgent `json:"primaryAgents,omitempty"`
 }
 
 type subagentsParams struct {
@@ -86,14 +87,23 @@ type probeSubagent struct {
 	Description string `json:"description,omitempty"`
 }
 
-type apiAgent struct {
+type probePrimaryAgent struct {
 	probeSubagent
+	Name string `json:"name,omitempty"`
+}
+
+type apiAgent struct {
+	probePrimaryAgent
 	Mode   string `json:"mode"`
 	Hidden bool   `json:"hidden"`
 }
 
 func (a apiAgent) mentionable() bool {
 	return a.ID != "" && !a.Hidden && (a.Mode == "subagent" || a.Mode == "all")
+}
+
+func (a apiAgent) primary() bool {
+	return a.ID != "" && !a.Hidden && (a.Mode == "primary" || a.Mode == "all")
 }
 
 // modelRef is which model a model is: not its settings, which may hold a key.
@@ -201,6 +211,16 @@ func probeOpencode(ctx context.Context, env shellenv.Env, params probeParams) (*
 				if json.Unmarshal(skills, &listed) == nil {
 					for _, skill := range listed {
 						result.Skills = append(result.Skills, probeSkill{ID: skill.ID, Name: skill.Name, Description: skill.Description, Source: skillSource(skill.Path, params.Directory)})
+					}
+				}
+			}
+			if agents, failure := get("/api/agent", maxAgentsOutput); failure == nil {
+				var listed []apiAgent
+				if json.Unmarshal(agents, &listed) == nil {
+					for _, agent := range listed {
+						if agent.primary() {
+							result.PrimaryAgents = append(result.PrimaryAgents, agent.probePrimaryAgent)
+						}
 					}
 				}
 			}

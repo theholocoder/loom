@@ -1,5 +1,5 @@
 import { UserError } from '../../shared/errors';
-import { attachmentReference, DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type Answer, type CompactionStatus, type SubscriptionLimitReport, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
+import { attachmentReference, DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type AgentPick, type Answer, type CompactionStatus, type SubscriptionLimitReport, type ModelChoice, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
 import { slashed, within } from '../../shared/paths';
 import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
 import { systemClock, type Clock, type TimerHandle } from '../clock';
@@ -22,6 +22,7 @@ export interface AcpProfile {
   toolOutput?: (rawOutput: unknown) => string | undefined;
   scriptCalls?: (call: AcpToolCall) => ScriptCall[] | undefined;
   configOptionIds?: { model?: string; effort?: string };
+  primaryAgents?: AcpPrimaryAgents;
   permissionMode?: string;
   permissionOptionIds?: PermissionOptionIds;
   subagents?: AcpSubagents;
@@ -32,12 +33,18 @@ export interface AcpProfile {
   limits?: (update: SessionUpdate) => SubscriptionLimitReport | undefined;
 }
 
+export interface AcpPrimaryAgents {
+  optionId: string;
+  none?: string;
+  fixed?: true;
+}
+
 export interface BackgroundCommandNews {
   toolCallId: string;
   running: boolean;
 }
 
-export type SessionSettings = Pick<OpenOptions, 'approvals' | 'workingCopy' | 'tempDir' | 'attachmentsDir' | 'toolsOff'>;
+export type SessionSettings = Pick<OpenOptions, 'approvals' | 'workingCopy' | 'tempDir' | 'attachmentsDir' | 'toolsOff' | 'primaryAgent'>;
 
 export interface PermissionOptionIds {
   allowOnce: string;
@@ -118,6 +125,10 @@ export class AcpAdapter implements AgentAdapter {
     return this.profile.steering !== undefined;
   }
 
+  get primaryAgentFixed(): boolean {
+    return this.profile.primaryAgents?.fixed === true;
+  }
+
   get usage(): AgentUsageSource | undefined {
     return this.profile.usage;
   }
@@ -147,11 +158,11 @@ export class AcpAdapter implements AgentAdapter {
       await session.close();
     }
     const models = (config?.models ?? []).map((model) => (model.id === config?.model ? { ...model, efforts: config.efforts, default: true as const } : model));
-    return { models, commands: commands ?? [] };
+    return { models, primaryAgents: config?.primaryAgents ?? [], commands: commands ?? [] };
   }
 
-  async open({ environment, workingCopy, tempDir, attachmentsDir, approvals, toolsOff, loomTools, resume, onEvent }: OpenOptions): Promise<AgentSession> {
-    const settings: SessionSettings = { approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}) };
+  async open({ environment, workingCopy, tempDir, attachmentsDir, approvals, toolsOff, primaryAgent, loomTools, resume, onEvent }: OpenOptions): Promise<AgentSession> {
+    const settings: SessionSettings = { approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}), ...(primaryAgent ? { primaryAgent } : {}) };
     const launch = this.profile.launch?.(environment);
     const env = { ...this.profile.env?.(settings), ...launch?.env };
     const channel = await environment.openChannel({ command: launch?.command ?? this.profile.command, args: this.profile.args, cwd: workingCopy, ...(Object.keys(env).length ? { env } : {}) }).catch((error: unknown) => {
@@ -164,11 +175,12 @@ export class AcpAdapter implements AgentAdapter {
     let abandoned = false;
     let options: ConfigOption[] = [];
     const ids = this.profile.configOptionIds ?? {};
-    let config: AgentConfig = configOf(options, ids);
+    const { primaryAgents } = this.profile;
+    let config: AgentConfig = configOf(options, ids, primaryAgents);
     const configured = (reported: unknown) => {
       if (!Array.isArray(reported)) return;
       options = reported as ConfigOption[];
-      config = configOf(options, ids);
+      config = configOf(options, ids, primaryAgents);
       onEvent({ type: 'config', config });
     };
     const asked = new Map<string, { answer: (response: AgentResponse) => void; cancel: () => void }>();
@@ -440,7 +452,7 @@ export class AcpAdapter implements AgentAdapter {
     }
     const id = sessionId;
     const name = this.profile.name;
-    const set = async (category: string, fallbackId: string | undefined, value: string, what: string) => {
+    const set = async (category: string | undefined, fallbackId: string | undefined, value: string, what: string) => {
       const option = optionOf(options, category, fallbackId);
       if (!option) throw new UserError(`${name} offers no ${what} to pick here.`);
       try {
@@ -477,7 +489,8 @@ export class AcpAdapter implements AgentAdapter {
     };
     return {
       id,
-      configure: async ({ model, effort }: ModelPick) => {
+      configure: async ({ model, effort, primaryAgent: picked }: AgentPick) => {
+        if (primaryAgents && !primaryAgents.fixed && picked !== undefined && picked !== config.primaryAgent) await set(undefined, primaryAgents.optionId, picked, 'the primary agent');
         if (model !== undefined && model !== config.model) await set(MODEL, ids.model, model, 'the model');
         if (effort !== undefined && effort !== config.effort) await set(EFFORT, ids.effort, effort, 'Effort');
       },
@@ -688,22 +701,28 @@ const MODEL = 'model';
 const EFFORT = 'thought_level';
 const MODE = 'mode';
 
-function optionOf(options: ConfigOption[], category: string, fallbackId: string | undefined): (ConfigOption & { id: string }) | undefined {
+function optionOf(options: ConfigOption[], category: string | undefined, fallbackId: string | undefined): (ConfigOption & { id: string }) | undefined {
   const selects = options.filter((o): o is ConfigOption & { id: string } => typeof o?.id === 'string' && o.type === 'select');
-  return selects.find((o) => o.category === category) ?? (fallbackId === undefined ? undefined : selects.find((o) => o.id === fallbackId));
+  return (category === undefined ? undefined : selects.find((o) => o.category === category)) ?? (fallbackId === undefined ? undefined : selects.find((o) => o.id === fallbackId));
 }
 
-function choicesOf(option: ConfigOption | undefined): Array<{ value: string; name?: string }> {
-  const flat = (list: unknown): Array<{ value: string; name?: string }> =>
+interface Choice {
+  value: string;
+  name?: string;
+  description?: string;
+}
+
+function choicesOf(option: ConfigOption | undefined): Choice[] {
+  const flat = (list: unknown): Choice[] =>
     Array.isArray(list)
-      ? list.flatMap((o: { value?: unknown; name?: unknown; options?: unknown }) =>
-          typeof o?.value === 'string' ? [{ value: o.value, ...(typeof o.name === 'string' ? { name: o.name } : {}) }] : flat(o?.options),
+      ? list.flatMap((o: { value?: unknown; name?: unknown; description?: unknown; options?: unknown }) =>
+          typeof o?.value === 'string' ? [{ value: o.value, ...(typeof o.name === 'string' ? { name: o.name } : {}), ...(typeof o.description === 'string' && o.description ? { description: o.description } : {}) }] : flat(o?.options),
         )
       : [];
   return flat(option?.options);
 }
 
-function configOf(options: ConfigOption[], ids: NonNullable<AcpProfile['configOptionIds']>): AgentConfig {
+function configOf(options: ConfigOption[], ids: NonNullable<AcpProfile['configOptionIds']>, primaryAgents: AcpPrimaryAgents | undefined): AgentConfig {
   const model = optionOf(options, MODEL, ids.model);
   const effort = optionOf(options, EFFORT, ids.effort);
   const models: ModelChoice[] = choicesOf(model).map(({ value, name }) => {
@@ -717,6 +736,18 @@ function configOf(options: ConfigOption[], ids: NonNullable<AcpProfile['configOp
     models,
     ...(typeof effort?.currentValue === 'string' && efforts.length ? { effort: effort.currentValue } : {}),
     efforts,
+    ...(primaryAgents ? primaryAgentsOf(options, primaryAgents) : {}),
+  };
+}
+
+function primaryAgentsOf(options: ConfigOption[], { optionId, none }: AcpPrimaryAgents): Pick<AgentConfig, 'primaryAgent' | 'primaryAgents'> {
+  const option = optionOf(options, undefined, optionId);
+  const offered = choicesOf(option).filter(({ value }) => value !== none);
+  if (offered.length === 0) return {};
+  const current = option?.currentValue;
+  return {
+    ...(typeof current === 'string' && current && current !== none ? { primaryAgent: current } : {}),
+    primaryAgents: offered.map(({ value, name, description }) => ({ id: value, name: name || value, ...(description ? { description } : {}) })),
   };
 }
 

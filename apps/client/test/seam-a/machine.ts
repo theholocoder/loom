@@ -11,7 +11,7 @@ export interface OpencodeScript {
   models?: StandInModel[];
   commands?: Array<{ name: string; description?: string }>;
   skills?: Array<{ id: string; name: string; description?: string; path?: string }>;
-  subagents?: Array<{ id: string; description?: string; mode: 'primary' | 'subagent' | 'all'; hidden?: boolean }>;
+  subagents?: Array<{ id: string; name?: string; description?: string; mode: 'primary' | 'subagent' | 'all'; hidden?: boolean }>;
   noCatalog?: boolean;
   sessionList?: boolean;
   acp?: {
@@ -35,6 +35,7 @@ export interface ClaudeScript {
   acp?: {
     models?: Array<{ value: string; name: string; efforts?: string[]; id?: string }>;
     commands?: Array<{ name: string; description?: string }>;
+    agents?: Array<{ name: string; description?: string }>;
     turns?: AcpTurn[];
     resumedTurns?: AcpTurn[];
     steers?: Array<Pick<AcpTurn, 'chunks' | 'error'> & { holdAnswer?: string; holdReply?: string }>;
@@ -85,6 +86,7 @@ export interface AcpTurn {
     | string
     | { hold: string }
     | { update: Record<string, unknown>; session?: string }
+    | { switchMode: string }
     | { bigOutput: { toolCallId: string; bytes: number } }
     | { elicit: { message: string; requestedSchema: Record<string, unknown>; toolCallId?: string }; from?: string }
     | { permission: PermissionToolCall; from?: string; options?: Array<{ optionId: string; kind: string; name: string }> }

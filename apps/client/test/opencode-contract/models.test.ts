@@ -57,4 +57,23 @@ describe.skipIf(!enabled)('real OpenCode: model and Effort config options', () =
     await agent.configure({ effort: level });
     expect(configs.at(-1)).toMatchObject({ model: switched.model, effort: level });
   });
+
+  it('offers its primary agents, switches to one, and keeps it in a resumed session', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'loom-opencode-primary-agents-'));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    execFileSync('git', ['init', '--quiet', dir]);
+    const configs: AgentConfig[] = [];
+    const options = { environment: local, workingCopy: dir, tempDir: tmpdir(), approvals: DEFAULT_APPROVALS, onEvent: (event: AgentEvent) => void (event.type === 'config' && configs.push(event.config)) };
+    const adapter = new AcpAdapter(OPENCODE_ACP, '0.0.0-contract');
+    const agent = await adapter.open(options);
+    const first = configs.at(-1)!;
+    const other = first.primaryAgents!.find((a) => a.id !== first.primaryAgent)!;
+    await agent.configure({ primaryAgent: other.id });
+    expect(configs.at(-1)!.primaryAgent).toBe(other.id);
+    await agent.close();
+
+    const resumed = await adapter.open({ ...options, resume: agent.id });
+    cleanups.push(() => void resumed.close());
+    expect(configs.at(-1)!.primaryAgent).toBe(other.id);
+  });
 });

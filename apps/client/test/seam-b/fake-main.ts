@@ -119,6 +119,7 @@ export class FakeMain implements LoomApi {
       'projects.branches': () => ({ defaultBase: { name: 'main', remote: true }, bases: [{ name: 'main', remote: true }], existing: [], worktrees: [] }),
       'projects.check': () => {},
       'projects.models': () => [],
+      'projects.primaryAgents': () => [],
       'projects.commands': () => [],
       'projects.subagentTypes': () => [],
       'sessions.subagentTypes': () => [],

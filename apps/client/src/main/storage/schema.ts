@@ -83,6 +83,7 @@ export interface SessionsTable {
   /** The model the user picked, `provider/model`, and its Effort level; null for the agent's own. */
   model: string | null;
   effort: string | null;
+  primary_agent: string | null;
   /** How full the agent's context was after its last run that said: both set, or both null. */
   context_used: number | null;
   context_size: number | null;

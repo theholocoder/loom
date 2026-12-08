@@ -1,6 +1,6 @@
 import { UserError } from '../../shared/errors';
 import type { Transaction } from 'kysely';
-import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, stopsBackgroundCommands, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type HighlightCounts, type Issue, type ModelChoice, type ModelPick, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
+import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
 import type { Clock, TimerHandle } from '../clock';
@@ -44,7 +44,7 @@ export interface SessionsOptions {
   approvalModeDefault: () => ApprovalMode;
   approvals: () => ApprovalPolicy;
   stuckAfterMs: () => number;
-  models: (projectId: number, agent: string) => Promise<ModelChoice[]>;
+  offered: (projectId: number, agent: string) => Promise<{ models: ModelChoice[]; primaryAgents: PrimaryAgent[] }>;
   attachments: Attachments;
   onTurnEnded?: (id: number, throughItem: number) => void;
   linkNamedIssue: (id: number, issue: string) => Promise<void>;
@@ -295,7 +295,7 @@ export class Sessions {
     }
     if (params.base !== undefined) checkBranch(params.base, 'A base');
     const agent = await this.agentFor(projectId, params.agent);
-    await this.checkOffered(projectId, agent, { model: params.model, effort: params.effort } as ModelPick);
+    await this.checkOffered(projectId, agent, params);
     const newAttachments = await checkAttachments(params.attachments);
     const text = promptText(issue ? [issuePrompt(issue), params.prompt.trim()].filter(Boolean).join('\n\n') : params.prompt, { attached: newAttachments.length > 0 });
     let path = project.checkout.path;
@@ -348,6 +348,7 @@ export class Sessions {
       merge_request_by_hand: 0,
       model: params.model ?? null,
       effort: params.effort ?? null,
+      primary_agent: params.primaryAgent ?? null,
       context_used: null,
       context_size: null,
       created_at: now,
@@ -701,14 +702,14 @@ export class Sessions {
     return (status === 'working' && this.betweenRuns.has(id) && !this.interrupting.has(id)) || (status === 'waiting' && waitingReason === 'finished');
   }
 
-  async setModel({ id, model, effort }: { id: number } & ModelPick): Promise<void> {
+  async setModel({ id, ...pick }: { id: number } & AgentPick): Promise<void> {
     this.get(id);
-    checkPick({ model, effort });
+    checkPick(pick);
     const before = this.switching.get(id);
     const change = (async () => {
       await before?.catch(() => {});
       await this.loadTranscript(id);
-      await this.switchModel(id, { model, effort });
+      await this.switchModel(id, pick);
     })();
     this.switching.set(id, change);
     try {
@@ -725,16 +726,19 @@ export class Sessions {
     while (this.switching.has(id)) await this.switching.get(id)!.catch(() => {});
   }
 
-  private async switchModel(id: number, { model, effort }: ModelPick): Promise<void> {
-    if (this.inRun(id)) throw new UserError('The model and Effort change only between runs: wait for the agent to finish, or stop it.');
+  private async switchModel(id: number, { model, effort, primaryAgent }: AgentPick): Promise<void> {
+    if (this.inRun(id)) throw new UserError('The model, Effort and primary agent change only between runs: wait for the agent to finish, or stop it.');
     if (!this.reopenable(id)) this.assertCanPrompt(id);
     const session = this.get(id);
-    const was = { model: session.agentConfig?.model, effort: session.agentConfig?.effort };
-    const running = { model: session.model ?? was.model, effort: session.effort ?? was.effort };
+    if (primaryAgent !== undefined && session.primaryAgentFixed) throw new UserError(`${session.agent}'s primary agent can't change once the Session has started.`);
+    const { agentConfig } = session;
+    const was = { model: agentConfig?.model, effort: agentConfig?.effort, primaryAgent: agentConfig?.primaryAgent };
+    const running = { model: session.model ?? was.model, effort: session.effort ?? was.effort, primaryAgent: session.primaryAgent ?? was.primaryAgent };
     const newModel = model !== undefined && model !== running.model;
     const newEffort = effort !== undefined && (newModel || effort !== running.effort);
-    if (!newModel && !newEffort) return;
-    const next: ModelPick = { model: newModel ? model : session.model, effort: newEffort ? effort : newModel ? undefined : session.effort };
+    const newPrimaryAgent = primaryAgent !== undefined && primaryAgent !== running.primaryAgent;
+    if (!newModel && !newEffort && !newPrimaryAgent) return;
+    const next: AgentPick = { model: newModel ? model : session.model, effort: newEffort ? effort : newModel ? undefined : session.effort, ...(newPrimaryAgent && { primaryAgent }) };
     const agent = this.live.get(id);
     if (agent) {
       try {
@@ -744,18 +748,21 @@ export class Sessions {
         throw error;
       }
     } else {
-      await this.checkOffered(session.projectId, session.agent, { model: next.model ?? running.model, effort: next.effort });
+      await this.checkOffered(session.projectId, session.agent, { model: next.model ?? running.model, effort: next.effort, primaryAgent: agentConfig?.primaryAgents?.some((a) => a.id === primaryAgent) ? undefined : next.primaryAgent });
     }
     if (this.get(id).status === 'archived' && !this.reopenable(id)) return;
-    this.update(id, { model: next.model, effort: next.effort });
-    this.save(id, { model: next.model ?? null, effort: next.effort ?? null });
-    this.addItem(id, withoutUndefined({ kind: 'model' as const, model: newModel ? model : undefined, effort: newEffort ? effort : undefined }));
+    this.update(id, next);
+    this.save(id, { model: next.model ?? null, effort: next.effort ?? null, ...(newPrimaryAgent && { primary_agent: primaryAgent }) });
+    this.addItem(id, withoutUndefined({ kind: 'model' as const, model: newModel ? model : undefined, effort: newEffort ? effort : undefined, primaryAgent: newPrimaryAgent ? primaryAgentName(agentConfig?.primaryAgents, primaryAgent) : undefined }));
   }
 
-  private async checkOffered(projectId: number, agent: string, { model, effort }: ModelPick): Promise<void> {
+  private async checkOffered(projectId: number, agent: string, { model, effort, primaryAgent }: AgentPick): Promise<void> {
+    if (model === undefined && primaryAgent === undefined) return;
+    const listed = await this.options.offered(projectId, agent).catch(() => undefined);
+    if (!listed) return;
+    const { models: offered, primaryAgents } = listed;
+    if (primaryAgent !== undefined && primaryAgents.length > 0 && !primaryAgents.some((a) => a.id === primaryAgent)) throw new UserError(`${agent} offers no primary agent ${primaryAgent} in this Project.`);
     if (model === undefined) return;
-    const offered = await this.options.models(projectId, agent).catch(() => undefined);
-    if (!offered) return;
     const found = offered.find((m) => m.id === model);
     if (!found) throw new UserError(`${agent} doesn't offer ${model} in this Project.`);
     if (effort !== undefined && found.efforts !== undefined && !found.efforts.includes(effort)) throw new UserError(`${agent} offers no Effort ${effort} for ${modelNameIn(offered, model) ?? model}.`);
@@ -785,7 +792,8 @@ export class Sessions {
   }
 
   private withCapabilities(session: Session): Session {
-    return this.options.agents.find(session.agent)?.adapter.canSteer ? { ...session, canSteer: true } : session;
+    const adapter = this.options.agents.find(session.agent)?.adapter;
+    return { ...session, ...(adapter?.canSteer ? { canSteer: true } : {}), ...(adapter?.primaryAgentFixed ? { primaryAgentFixed: true as const } : {}) };
   }
 
   private adapterOf(session: Session) {
@@ -1496,13 +1504,14 @@ export class Sessions {
       }
     }
     await this.switched(id);
-    const { model, effort } = this.get(id);
+    const { model, effort, primaryAgent } = this.get(id);
     try {
-      await agent.configure({ model, effort });
+      await agent.configure({ model, effort, primaryAgent });
     } catch (error) {
       this.fail(id, (error as Error).message);
       return;
     }
+    this.keepPrimaryAgent(id);
     this.runModels.set(id, this.modelOf(id));
     let files: PromptFile[];
     try {
@@ -1552,6 +1561,7 @@ export class Sessions {
       attachmentsDir: environment.attachmentsDir(),
       approvals: this.options.approvals(),
       ...(executable ? { loomTools: { command: executable, args: ['mcp'] } } : {}),
+      ...(session.primaryAgent ? { primaryAgent: session.primaryAgent } : {}),
       ...(session.agentSessionId ? { resume: session.agentSessionId } : {}),
       onEvent: (event) => {
         if (opened && this.live.get(id) !== opened) return;
@@ -1607,7 +1617,7 @@ export class Sessions {
       case 'subagent-event':
         return this.subagents.event(id, event.subagentId, event.event);
       case 'config':
-        return this.update(id, { agentConfig: event.config });
+        return this.configured(id, event.config);
       case 'commands':
         return this.update(id, { agentCommands: event.commands });
       case 'usage': {
@@ -1754,6 +1764,20 @@ export class Sessions {
 
   private usageOf(id: number): SessionUsage {
     return this.get(id).usage ?? NO_USAGE;
+  }
+
+  private configured(id: number, agentConfig: AgentConfig): void {
+    const before = this.get(id).agentConfig?.primaryAgent;
+    this.update(id, { agentConfig });
+    if (this.live.has(id) && before !== agentConfig.primaryAgent) this.keepPrimaryAgent(id);
+  }
+
+  private keepPrimaryAgent(id: number): void {
+    const { agentConfig, primaryAgent, primaryAgentFixed } = this.get(id);
+    const running = agentConfig?.primaryAgent;
+    if (primaryAgentFixed || running === undefined || running === primaryAgent) return;
+    this.update(id, { primaryAgent: running });
+    this.save(id, { primary_agent: running });
   }
 
   private modelOf(id: number): string {
@@ -2041,7 +2065,9 @@ export class Sessions {
     } else {
       this.endStreaming(id);
       const model = this.runModels.get(id);
-      this.addItem(id, { kind, text, streaming: true, ...(model && model !== DEFAULT_MODEL ? { model } : {}) });
+      const { agentConfig } = this.get(id);
+      const running = agentConfig?.primaryAgent;
+      this.addItem(id, { kind, text, streaming: true, ...(running ? { primaryAgent: primaryAgentName(agentConfig?.primaryAgents, running) } : {}), ...(model && model !== DEFAULT_MODEL ? { model } : {}) });
     }
   }
 
@@ -2357,7 +2383,8 @@ function checkIssue(issue: ForgeLink): void {
   }
 }
 
-function checkPick({ model, effort }: { [K in keyof ModelPick]?: unknown }): void {
+function checkPick({ model, effort, primaryAgent }: { [K in keyof AgentPick]?: unknown }): void {
+  if (primaryAgent !== undefined && (typeof primaryAgent !== 'string' || !primaryAgent)) throw new Error('A primary agent needs a name.');
   if (model !== undefined && (typeof model !== 'string' || !model)) throw new Error('A model needs a name.');
   if (effort !== undefined && (typeof effort !== 'string' || !effort)) throw new Error('An Effort level needs a name.');
 }
@@ -2431,6 +2458,7 @@ function fromRow(row: Omit<SessionsTable, 'id'> & { id: number }): Session {
     mergeRequestState: row.merge_request_number === null ? undefined : (row.merge_request_state ?? undefined),
     model: row.model ?? undefined,
     effort: row.effort ?? undefined,
+    primaryAgent: row.primary_agent ?? undefined,
     context: row.context_used === null || row.context_size === null ? undefined : { used: row.context_used, size: row.context_size },
     status: row.status,
     waitingReason: row.waiting_reason ?? undefined,

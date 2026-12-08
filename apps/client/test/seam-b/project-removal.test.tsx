@@ -240,7 +240,7 @@ describe('a removed Project', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
     fireEvent.click(screen.getByRole('button', { name: /Old work/ }));
 
-    expect((screen.getByRole('button', { name: 'Model' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: /^Agent options/ }) as HTMLButtonElement).disabled).toBe(false);
     const composer = screen.getByRole('textbox') as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'Look at @log', selectionStart: 12 } });
     await screen.findByRole('listbox', { name: 'Files and Subagents' });

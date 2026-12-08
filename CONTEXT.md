@@ -28,6 +28,10 @@ The coding agent a **Session** runs on (OpenCode, or Claude Code beside it), ins
 **Default agent**:
 The **Agent** a **Project**'s new **Sessions** start on. A new Project takes the one Settings picks, which is the first Agent found ready until the user picks another. A Project added before any Agent is ready has none: its new Sessions start on the first Agent ready, and its first Session's Agent becomes its Default agent. While it is turned off, new Sessions start on the first Agent ready, and a new Project has none.
 
+**Primary agent**:
+The named instructions and tools a **Session**'s main conversation runs with, one the **Agent** comes with (OpenCode's Build and Plan) or one the user or the **Project** defines. Picked with the model and **Effort** when the Session starts, or left to the Agent. On OpenCode it changes between runs, as they do, and OpenCode may change it itself; on Claude Code it is kept for good.
+_Avoid_: Agent (on its own), mode, persona
+
 **Effort**:
 How much reasoning the agent's model puts into each prompt, at one of the levels the **Agent** offers for that model (`default` among them; some models have none). Picked with the model (shown by the name the **Agent** gives it, its id in its tooltip: `provider/model` for OpenCode) for a **Session**: both change only between runs, from the next prompt.
 _Avoid_: Thought level, variant, reasoning effort

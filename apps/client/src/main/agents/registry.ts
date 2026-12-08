@@ -1,9 +1,10 @@
-import type { AgentCommand, AgentStatus, BridgeInfo, ModelChoice, SubagentType } from '../../shared/api';
+import type { AgentCommand, AgentStatus, BridgeInfo, ModelChoice, PrimaryAgent, SubagentType } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import type { AgentAdapter, AgentEnvironment } from './adapter';
 
 export interface CheckoutOffer {
   models: ModelChoice[];
+  primaryAgents: PrimaryAgent[];
   commands: AgentCommand[];
 }
 

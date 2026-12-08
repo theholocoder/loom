@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { AgentState, Commands, EnvironmentStatus, ModelChoice, Project, Session } from '../../src/shared/api';
+import type { AgentState, Commands, EnvironmentStatus, ModelChoice, PrimaryAgent, Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -43,12 +43,13 @@ const MODELS: Record<string, ModelChoice[]> = {
   'Claude Code': [{ id: 'claude-fable-5-2', name: 'Fable 5.2' }],
 };
 
-function renderNewSession(environment: EnvironmentStatus) {
+function renderNewSession(environment: EnvironmentStatus, primaryAgents: Record<string, PrimaryAgent[]> = {}) {
   const created: Array<Commands['sessions.create']['params']> = [];
   const main = new FakeMain(
     { projects: [project], environments: [environment] },
     {
       'projects.models': ({ agent }) => MODELS[agent ?? 'OpenCode'] ?? [],
+      'projects.primaryAgents': ({ agent }) => primaryAgents[agent ?? 'OpenCode'] ?? [],
       'sessions.create': (params) => {
         created.push(params);
         return started;
@@ -68,6 +69,20 @@ function renderNewSession(environment: EnvironmentStatus) {
 }
 
 describe('the agent of a new Session', () => {
+  it("drops the primary agent picked when its agent is no longer ready and another takes over", async () => {
+    const { pane, created, main } = renderNewSession(native({ OpenCode: 'ready', 'Claude Code': 'ready' }), { OpenCode: [{ id: 'plan', name: 'Plan' }] });
+    fireEvent.click(within(pane).getByRole('button', { name: /^Agent options/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Plan' }));
+
+    main.publish('environments', [native({ OpenCode: 'signed-out', 'Claude Code': 'ready' })]);
+    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Hi' } });
+    fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(created[0]).toMatchObject({ agent: 'Claude Code' });
+    expect(created[0]).not.toHaveProperty('primaryAgent');
+  });
+
   it("lists only the agents ready in the Project's Environment, and starts the Session on the one picked, asking it what it offers", async () => {
     const { pane, created, main } = renderNewSession(native({ OpenCode: 'ready', 'Claude Code': 'ready', Codex: 'signed-out' }));
     const agent = within(pane).getByRole('button', { name: 'Agent' });
@@ -79,7 +94,7 @@ describe('the agent of a new Session', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Claude Code' }));
 
     expect(within(pane).getByRole('textbox', { name: 'Prompt' }).getAttribute('placeholder')).toMatch(/^Tell Claude Code what to do…/);
-    fireEvent.click(within(pane).getByRole('button', { name: 'Model' }));
+    fireEvent.click(within(pane).getByRole('button', { name: /^Agent options/ }));
     await waitFor(() => screen.getByRole('option', { name: /claude-fable-5-2/ }));
     expect(main.invoked).toContainEqual({ command: 'projects.models', params: { id: 1, agent: 'Claude Code' } });
     fireEvent.click(screen.getByRole('option', { name: /claude-fable-5-2/ }));

@@ -329,6 +329,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     const { environment, path } = await readyCheckout(projectId);
     return environment.listModels(agent ?? (await newSessionAgent(projectId)), path);
   };
+  const listPrimaryAgents = async (projectId: number, agent?: string) => {
+    const { environment, path } = await readyCheckout(projectId);
+    return environment.listPrimaryAgents(agent ?? (await newSessionAgent(projectId)), path);
+  };
   const listCommands = async (projectId: number, agent?: string, fresh?: boolean) => {
     const { environment, path } = await readyCheckout(projectId);
     return environment.listCommands(agent ?? (await newSessionAgent(projectId)), path, fresh);
@@ -436,10 +440,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     autoPromptDefault: () => settingsService.value.autoPromptDefault,
     approvalModeDefault: () => settingsService.value.approvalModeDefault,
     attachments: new Attachments(options.userDataDir),
-    models: (projectId, agent) => {
+    offered: async (projectId, agent) => {
       const environment = environmentById(environmentIdOf(projectId));
-      if (!environment) return Promise.reject(new Error(`unknown Environment for Project ${projectId}`));
-      return environment.status.state === 'connected' ? listModels(projectId, agent) : Promise.reject(new UserError(`${environment.status.label} is not connected`));
+      if (!environment) throw new Error(`unknown Environment for Project ${projectId}`);
+      if (environment.status.state !== 'connected') throw new UserError(`${environment.status.label} is not connected`);
+      return { models: await listModels(projectId, agent), primaryAgents: await listPrimaryAgents(projectId, agent) };
     },
   });
   sessions.set(sessionService.list());
@@ -582,6 +587,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'projects.branches': ({ id }) => sessionService.branches(id),
     'projects.check': () => projectService.checkForges(),
     'projects.models': ({ id, agent }) => listModels(id, agent),
+    'projects.primaryAgents': ({ id, agent }) => listPrimaryAgents(id, agent),
     'projects.commands': ({ id, agent, fresh }) => listCommands(id, agent, fresh),
     'projects.subagentTypes': ({ id, agent, fresh }) => listSubagentTypes(id, agent, fresh),
     'projects.files': ({ id, ref }) => sessionService.projectFiles(id, ref),

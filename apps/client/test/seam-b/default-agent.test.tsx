@@ -90,8 +90,7 @@ describe('the new-Session form', () => {
     const { pane, created } = newSession(bothReady);
 
     expect(within(pane).getByRole('button', { name: 'Agent' }).textContent).toBe('Claude Code');
-    await waitFor(() => expect(within(pane).getByRole('button', { name: 'Model' }).textContent).toBe('Fable 5.2'));
-    expect(within(pane).getByRole('button', { name: 'Effort' }).textContent).toBe('Effort: high');
+    await waitFor(() => expect(within(pane).getByRole('button', { name: /^Agent options/ }).textContent).toBe('Fable 5.2 · Effort: high'));
     send(pane);
 
     await waitFor(() => expect(created).toHaveLength(1));
