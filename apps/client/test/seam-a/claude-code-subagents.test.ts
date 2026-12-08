@@ -96,14 +96,15 @@ describe.skipIf(windows)("a Claude Code Session's Subagents", () => {
           ends('a_inner', 'end_turn', 'a_outer'),
           ...answers('a_outer', 'toolu_outer_reply', 'Sessions are checked in auth.ts.'),
           ends('a_outer'),
+          { session: 'a_outer', update: { sessionUpdate: 'session_message', messageId: 'toolu_more', senderSessionId: ROOT, recipientSessionId: 'a_outer', content: [{ type: 'text', text: 'Once more.' }], senderMessageId: 'toolu_more' } },
         ],
       },
     ]);
 
     const subagents = await subagentsOf(main, id, (list) => list.length === 2 && list.every((s) => s.status === 'completed'));
     expect(subagents.map(({ startedAt: _s, endedAt: _e, ...rest }) => rest)).toEqual([
-      { id: 'a_outer', depth: 1, toolCallId: 'toolu_outer', agent: 'Explore', description: 'Explore auth', model: 'haiku', status: 'completed' },
-      { id: 'a_inner', parentId: 'a_outer', depth: 2, toolCallId: 'toolu_inner', agent: 'general-purpose', description: 'Read the tests', status: 'completed' },
+      { id: 'a_outer', depth: 1, toolCallId: 'toolu_outer', agent: 'Explore', description: 'Explore auth', prompt: 'Do: Explore auth', model: 'haiku', status: 'completed' },
+      { id: 'a_inner', parentId: 'a_outer', depth: 2, toolCallId: 'toolu_inner', agent: 'general-purpose', description: 'Read the tests', prompt: 'Do: Read the tests', status: 'completed' },
     ]);
 
     const outer = await transcriptOf(main, id, 'a_outer', (items) => items.some((i) => i.kind === 'agent'));
@@ -340,7 +341,7 @@ describe.skipIf(windows)("a Claude Code Session's Subagents", () => {
     await main.api.invoke('sessions.approve', { id, itemId: approval.id, decision: 'once' });
 
     const [subagent] = await subagentsOf(main, id, (list) => list[0]?.status === 'completed');
-    expect(subagent).toMatchObject({ id: 'a_x', toolCallId: 'toolu_ag', agent: 'Explore', description: 'Explore auth' });
+    expect(subagent).toMatchObject({ id: 'a_x', toolCallId: 'toolu_ag', agent: 'Explore', description: 'Explore auth', prompt: 'Find where sessions are checked.' });
     const own = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Done.'), { sessionId: id });
     expect(own.filter((i) => i.kind === 'tool')).toEqual([expect.objectContaining({ toolCallId: 'toolu_ag', name: 'Agent', status: 'completed', subagentId: 'a_x' })]);
     expect(own.find((i) => i.kind === 'tool')).not.toHaveProperty('output');

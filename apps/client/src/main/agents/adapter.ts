@@ -42,6 +42,7 @@ export interface SubagentReport {
   depth: number;
   status: SubagentStatus;
   description?: string;
+  prompt?: string;
   toolCallId?: string;
   agent?: string;
   model?: string;
@@ -100,6 +101,7 @@ export interface AgentUsageSource {
   needsSupportedAgent?: boolean;
   conversations(call: BridgeCall, since?: number): Promise<AgentConversation[]>;
   steps(call: BridgeCall, id: string, since?: number): Promise<UsageStep[]>;
+  subagentId?(conversationId: string): string;
   billing?(call: BridgeCall): Promise<AgentBilling | undefined>;
   limits?(call: BridgeCall): Promise<SubscriptionLimitReport | undefined>;
 }

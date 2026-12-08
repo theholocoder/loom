@@ -410,6 +410,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     session: (id) => sessionService.usageFiling(id),
     onSessionUsage: (id, tokens, cost) => sessionService.addUsage(id, tokens, cost),
+    onConversationUsage: (id, conversationId, tokens) => sessionService.addSubagentUsage(id, conversationId, tokens),
     onStatus: (status) => usage.set(status),
   });
   usage.set(usageSync.status());
@@ -769,6 +770,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       await sessionService.shutdown();
       await limitsPoll?.stop();
       await usageSync.stop();
+      await sessionService.flush();
       await Promise.all([...environmentsById.values()].map((e) => e.stop()));
       await db.destroy();
     },

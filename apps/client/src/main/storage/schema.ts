@@ -155,7 +155,9 @@ export interface SubagentsTable {
   tool_call_id: string | null;
   agent: string | null;
   description: string;
+  prompt: string | null;
   model: string | null;
+  tokens: number | null;
   status: SubagentStatus;
   error: string | null;
   /** Clock times. */

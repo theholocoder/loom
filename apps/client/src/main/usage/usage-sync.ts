@@ -58,6 +58,7 @@ export interface UsageSyncOptions {
   session: (id: number) => { projectId: number; projectName: string; modelName: (agent: string, model: string) => string | undefined } | undefined;
   /** Usage was added to a Session's own: its cost null when not known. */
   onSessionUsage: (id: number, tokens: TokenCounts, cost: number | null) => void;
+  onConversationUsage: (id: number, conversationId: string, tokens: TokenCounts) => void;
   onStatus: (status: UsageStatus) => void;
 }
 
@@ -407,6 +408,7 @@ export class UsageSync {
       return this.record(trx, agent.name, environmentId, owner, tally, conversation.directory);
     });
     this.recorded(owner, added);
+    if (added?.session && owner.sessionId !== null) this.options.onConversationUsage(owner.sessionId, agent.usage.subagentId?.(conversation.id) ?? conversation.id, added.session.tokens);
   }
 
   private recorded(owner: Owner, recorded: Recorded | undefined): void {

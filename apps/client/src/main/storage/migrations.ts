@@ -430,4 +430,12 @@ export const migrations: Migration[] = [
   async (db) => {
     await db.schema.alterTable('sessions').addColumn('primary_agent', 'text').execute();
   },
+  async (db) => {
+    await db.schema.alterTable('subagents').addColumn('prompt', 'text').execute();
+    await db.schema.alterTable('subagents').addColumn('tokens', 'integer').execute();
+    await sql`UPDATE subagents SET tokens = (
+        SELECT NULLIF(SUM(c.input_tokens + c.output_tokens + c.cache_read_tokens + c.cache_write_tokens + c.reasoning_tokens), 0)
+        FROM agent_conversations c
+        WHERE c.owner = 'session' AND c.session_id = subagents.session_id AND c.id IN (subagents.id, 'agent-' || subagents.id))`.execute(db);
+  },
 ];

@@ -9,7 +9,7 @@ import { useDates } from './dates';
 import { contextPercent } from './ModelPicker';
 import { useNow } from './now';
 import { Popover } from './Popover';
-import { ContextBar, workingMs } from './SessionDetails';
+import { ContextBar, wholeNumber, workingMs } from './SessionDetails';
 
 const USAGE_MAX_HEIGHT = 520;
 
@@ -139,6 +139,7 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
           <section className="details-group" aria-label="Context">
             {context ? <ContextBar used={context.used} size={context.size} /> : <span className="muted">Context not reported yet</span>}
             <div className="muted usage-line">{sessionUsageText(session, now)}</div>
+            <SubagentsUsage session={session} />
           </section>
           {standings.length > 0 && (
             <section className="details-group limits" aria-label="Subscription limits">
@@ -149,6 +150,22 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
           )}
         </Popover>
       )}
+    </span>
+  );
+}
+
+function SubagentsUsage({ session }: { session: Session }) {
+  const subagents = useTopic('subagents', { sessionId: session.id }) ?? [];
+  const tokens = subagents.reduce((sum, subagent) => sum + (subagent.tokens ?? 0), 0);
+  if (tokens === 0) return null;
+  const total = Math.max(tokens, session.usage?.tokens ?? 0);
+  const percent = Math.round((tokens / total) * 100);
+  return (
+    <span className="context subagents-usage">
+      <span>{formatTokens(tokens)} tokens by Subagents</span>
+      <span className="bar" role="meter" aria-label="Subagents’ share of the Session’s tokens" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} title={`${wholeNumber.format(tokens)} of the Session’s ${wholeNumber.format(total)} tokens`}>
+        <span style={{ width: `${percent}%` }} />
+      </span>
     </span>
   );
 }

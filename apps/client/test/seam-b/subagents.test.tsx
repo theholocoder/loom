@@ -125,6 +125,38 @@ describe('Subagents', () => {
     expect(screen.getByRole('textbox', { name: 'Prompt' })).toBeTruthy();
   });
 
+  it('show what their parent asked of them, first in their view', () => {
+    const { subagentTranscript } = openSession({}, { subagents: [{ ...explore, prompt: 'Find where **sessions** are checked.' }] });
+
+    fireEvent.click(subagentCard(/Open Subagent Explore auth/));
+    subagentTranscript('ses_child1', [{ kind: 'agent', id: 0, text: 'Looking in src/.', streaming: false }]);
+
+    const view = screen.getByRole('log', { name: 'Subagent Explore auth' });
+    expect(view.textContent).toMatch(/^Find where sessions are checked\..*Looking in src\/\./);
+    expect(within(view).getByText('sessions').tagName).toBe('STRONG');
+  });
+
+  it('show the tokens they used once they ended', () => {
+    const running = openSession({}, { subagents: [{ ...explore, tokens: 41_000 }] });
+    expect(within(running.chat()).queryByText(/tokens/)).toBeNull();
+
+    act(() => running.main.publish('subagents', [{ ...explore, status: 'completed', endedAt: Date.now(), tokens: 42_000 }], { sessionId: 7 }));
+    expect(within(within(running.chat()).getByRole('group', { name: 'Subagent: Explore auth' })).getByText('42k tokens')).toBeTruthy();
+  });
+
+  it('add up their tokens in Usage, apart from the context', () => {
+    const { main } = openSession({ context: { used: 50_000, size: 200_000 }, usage: { tokens: 240_000, reportedCost: 1, workingMs: 1000 } }, { subagents: [{ ...explore, tokens: 42_000 }, { ...inner, tokens: 18_000 }] });
+
+    fireEvent.click(within(screen.getByRole('group', { name: 'Session at a glance' })).getByRole('button', { name: 'Context 25% used' }));
+    const usage = screen.getByRole('dialog', { name: 'Usage' });
+    expect(within(usage).getByRole('meter', { name: 'Context used' }).getAttribute('aria-valuenow')).toBe('25');
+    expect(within(usage).getByText('60k tokens by Subagents')).toBeTruthy();
+    expect(within(usage).getByRole('meter', { name: 'Subagents’ share of the Session’s tokens' }).getAttribute('aria-valuenow')).toBe('25');
+
+    act(() => main.publish('subagents', [explore], { sessionId: 7 }));
+    expect(within(usage).queryByText(/by Subagents/)).toBeNull();
+  });
+
   it('fold the tool calls in a row in their view into one line, as the Session does, the one going on now ending it', () => {
     const { subagentTranscript } = openSession();
 

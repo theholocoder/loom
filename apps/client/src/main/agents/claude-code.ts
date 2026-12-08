@@ -154,8 +154,10 @@ const CLAUDE_CODE_SUBAGENTS: AcpSubagents = {
       const toolCallId = text(update.recipientMessageId);
       const recipient = text(update.recipientSessionId);
       if (toolCallId && update.senderSessionId === updatedSession && recipient && parentOf(recipient) === updatedSession) return { childId: recipient, ...parent, type: 'launched', toolCallId };
-      if (updatedSession === rootId || !known(updatedSession) || update.senderSessionId !== updatedSession) return undefined;
+      if (updatedSession === rootId || !known(updatedSession)) return undefined;
       const message = messageText(update.content);
+      if (recipient === updatedSession && update.senderSessionId === parentOf(updatedSession)) return message ? { childId: updatedSession, type: 'status', prompt: message } : undefined;
+      if (update.senderSessionId !== updatedSession) return undefined;
       return message ? { childId: updatedSession, type: 'update', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: message } } as SessionUpdate } : undefined;
     }
     if (updatedSession === rootId || !known(updatedSession)) return undefined;

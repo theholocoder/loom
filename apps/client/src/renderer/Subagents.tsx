@@ -6,8 +6,8 @@ import { ArrowLeft, CircleCheckBig, CircleSlash, LoaderCircle, OctagonX, Square,
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { keepsWhenSaid, modelNameIn, type ModelChoice, type Session, type Subagent, type SubagentStatus, type TranscriptItem } from '../shared/api';
 import { useTopic } from './api';
-import { formatDuration } from './Dashboard';
-import { AgentMessage } from './Messages';
+import { formatDuration, formatTokens } from './Dashboard';
+import { AgentMessage, UserMessage } from './Messages';
 import { withDays } from './MessageTimes';
 import { ModelName } from './ModelPicker';
 import { Popover } from './Popover';
@@ -94,6 +94,7 @@ export function SubagentCard({
               <ModelName id={subagent.model} name={modelNameIn(models, subagent.model)} />
             </span>
           )}
+          {!running && subagent.tokens !== undefined && <span className="muted">{formatTokens(subagent.tokens)} tokens</span>}
           <span className="muted">{elapsed(subagent, now)}</span>
           <StatusLine subagent={subagent} />
         </button>
@@ -156,6 +157,7 @@ export function SubagentView({
   return (
     <>
       <div className="chat subagent-chat" role="log" aria-label={`Subagent ${subagent.description}`} tabIndex={-1}>
+        {subagent.prompt && <UserMessage item={{ kind: 'user', id: -1, text: subagent.prompt }} />}
         {withDays(conversationParts, (item) => ('run' in item || !keepsWhenSaid(item) ? undefined : item.at), (item, at, parts) =>
           'run' in item ? (
             <ToolRunCard key={item.run[0]!.id} run={item.run} live={subagent.status === 'running' && at === parts.length - 1} />

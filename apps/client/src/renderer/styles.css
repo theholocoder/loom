@@ -1078,6 +1078,8 @@ input.toggle:disabled { cursor: not-allowed; }
 .tech.limit-out, span.limit-out { color: var(--err); }
 .popover.usage { width: 360px; }
 .popover.usage .usage-line { font-size: 12px; margin-top: 4px; }
+.popover.usage .subagents-usage { margin-top: 10px; }
+.popover.usage .subagents-usage .bar > span { background: var(--work); }
 .limits { display: flex; flex-direction: column; gap: 12px; padding-top: 10px; }
 .limit { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
 .limit .limit-meter { width: 100%; }

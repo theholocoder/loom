@@ -775,6 +775,8 @@ describe("usage from OpenCode's own records", () => {
     db.prepare('drop table repository_origins').run();
     db.prepare('drop table agent_billing').run();
     db.prepare('alter table sessions drop column primary_agent').run();
+    db.prepare('alter table subagents drop column prompt').run();
+    db.prepare('alter table subagents drop column tokens').run();
     db.pragma(`user_version = ${REPOSITORIES_MIGRATION - 1}`);
     db.close();
 

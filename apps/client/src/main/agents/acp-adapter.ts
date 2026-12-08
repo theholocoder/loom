@@ -54,6 +54,7 @@ export interface PermissionOptionIds {
 
 export interface SubagentInput {
   description: string;
+  prompt?: string;
   agent?: string;
   model?: string;
 }
@@ -64,7 +65,7 @@ export type SubagentNews = {
   depth?: number;
   title?: string;
 } & (
-  | { type: 'status'; status?: SubagentStatus; error?: string; usage?: unknown; agent?: string; model?: string }
+  | { type: 'status'; status?: SubagentStatus; error?: string; usage?: unknown; agent?: string; model?: string; prompt?: string }
   | { type: 'update'; update?: SessionUpdate }
   | { type: 'launched'; toolCallId: string }
 );
@@ -297,10 +298,11 @@ export class AcpAdapter implements AgentAdapter {
       }
       if (news.type === 'launched') return launched(child, news.toolCallId);
       if (news.type === 'status') {
-        const { status, agent, model } = news;
-        const relabelled = (agent !== undefined && agent !== child.agent) || (model !== undefined && model !== child.model);
+        const { status, agent, model, prompt } = news;
+        const relabelled = (agent !== undefined && agent !== child.agent) || (model !== undefined && model !== child.model) || (prompt !== undefined && child.prompt === undefined);
         if (agent !== undefined) child.agent = agent;
         if (model !== undefined) child.model = model;
+        child.prompt ??= prompt;
         if (!status) {
           if (relabelled) reportChild(child);
           return;
@@ -605,8 +607,8 @@ const BACKGROUND_WORK = new Set(['agent_message_chunk', 'agent_thought_chunk', '
 
 const SUBAGENT_EVENTS = new Set<AgentEvent['type']>(['text-delta', 'thinking-delta', 'plan', 'tool-started', 'tool-updated']);
 
-function childReport({ id, parentId, depth, status, title, toolCallId, description, agent, model }: Child, error?: string): SubagentReport {
-  return defined({ subagentId: id, parentId, depth, status, description: description ?? title, toolCallId, agent, model, error: status === 'failed' ? error : undefined });
+function childReport({ id, parentId, depth, status, title, toolCallId, description, prompt, agent, model }: Child, error?: string): SubagentReport {
+  return defined({ subagentId: id, parentId, depth, status, description: description ?? title, prompt, toolCallId, agent, model, error: status === 'failed' ? error : undefined });
 }
 
 function translate(update: SessionUpdate, { calls, workingCopy, profile }: UpdateContext): AgentEvent | undefined {
