@@ -755,11 +755,11 @@ describe('commenting on the diff', () => {
   it('says in the placeholder how many comments go with the next message', async () => {
     await open();
     const prompt = () => composer().getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
-    expect(prompt().placeholder).toBe('Reply to OpenCode… @ to mention a file');
+    expect(prompt().placeholder).toBe('Reply to OpenCode… @ to mention a file or Subagent');
     await comment({ start: 1, side: 'additions', end: 1, endSide: 'additions' }, 'Typo?');
-    expect(prompt().placeholder).toBe('Reply to OpenCode… @ to mention a file. Your 1 diff comment goes with it.');
+    expect(prompt().placeholder).toBe('Reply to OpenCode… @ to mention a file or Subagent. Your 1 diff comment goes with it.');
     await comment({ start: 2, side: 'deletions', end: 2, endSide: 'deletions' }, 'Why drop this?');
-    expect(prompt().placeholder).toBe('Reply to OpenCode… @ to mention a file. Your 2 diff comments go with it.');
+    expect(prompt().placeholder).toBe('Reply to OpenCode… @ to mention a file or Subagent. Your 2 diff comments go with it.');
   });
 
   it('says so while the agent works too, the message queued', async () => {

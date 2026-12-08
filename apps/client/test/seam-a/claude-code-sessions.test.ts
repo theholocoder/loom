@@ -143,6 +143,51 @@ describe.skipIf(windows)("Claude Code's commands and skills", () => {
   });
 });
 
+describe.skipIf(windows)('the Subagents a message to Claude Code can mention', () => {
+  it("are those the user's claude lists, its own included, under the mention it understands", async () => {
+    const machine = tempMachine();
+    const { main, project } = await withClaudeCode({}, machine);
+    machine.installClaude({
+      version: '2.1.332',
+      signedIn: true,
+      acp: { models: MODELS },
+      agents: [{ name: 'Explore', description: 'Explores the code.' }, { name: 'toolbox:reviewer' }, { name: 'not mentionable' }],
+    });
+
+    expect(await main.api.invoke('projects.subagentTypes', { id: project.id, agent: 'Claude Code' })).toEqual([
+      { name: 'Explore', mention: '@"Explore (agent)"', description: 'Explores the code.' },
+      { name: 'toolbox:reviewer', mention: '@"toolbox:reviewer (agent)"' },
+    ]);
+    expect(machine.claudeAcpMessages()).toEqual([]);
+  });
+
+  it('are asked again when asked for fresh, those listed before kept if claude then fails', async () => {
+    const { main, project, machine } = await withClaudeCode();
+    const claude = { version: '2.1.332', signedIn: true, acp: { models: MODELS } };
+    const list = (fresh: boolean) => main.api.invoke('projects.subagentTypes', { id: project.id, agent: 'Claude Code', fresh });
+
+    machine.installClaude({ ...claude, agents: 'broken' as never });
+    await expect(list(false)).rejects.toThrow('Claude Code listed no Subagents');
+    machine.installClaude({ ...claude, agents: [{ name: 'Plan' }] });
+    expect((await list(false)).map((t) => t.name)).toEqual(['Plan']);
+    machine.installClaude({ ...claude, agents: [{ name: 'Plan' }, { name: 'Explore' }] });
+    expect((await list(false)).map((t) => t.name)).toEqual(['Plan']);
+    expect((await list(true)).map((t) => t.name)).toEqual(['Plan', 'Explore']);
+    machine.installClaude({ ...claude, agents: 'broken' as never });
+    expect((await list(true)).map((t) => t.name)).toEqual(['Plan', 'Explore']);
+  });
+
+  it("are those of a Session's own worktree", async () => {
+    const { main, machine, project, checkout } = await withClaudeCode();
+    machine.commit(checkout, 'README.md', 'Billing\n');
+    machine.installClaude({ version: '2.1.332', signedIn: true, acp: { models: MODELS }, agents: [{ name: 'Plan', description: 'In {cwd}' }] });
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', agent: 'Claude Code', prompt: 'Hi' });
+    const [started] = await waitFor(main.api, 'sessions', session(created.id, finished));
+
+    expect(await main.api.invoke('sessions.subagentTypes', { id: created.id })).toEqual([{ name: 'Plan', mention: '@"Plan (agent)"', description: `In ${started!.workingCopy.path}` }]);
+  });
+});
+
 describe.skipIf(windows)("a Claude Code Session's runs", () => {
   it('streams its thinking, its plan, and its tool calls with their diffs and output', async () => {
     const { main, project } = await withClaudeCode({

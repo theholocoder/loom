@@ -127,10 +127,48 @@ describe("the agent's commands and skills before a Session exists", () => {
   });
 });
 
+describe('the Subagents a message can mention', () => {
+  it("lists those OpenCode offers in the Project's checkout, not the agents it keeps for itself", async () => {
+    const { machine, checkout } = machineWith({
+      subagents: [
+        { id: 'build', description: 'The default agent.', mode: 'primary' },
+        { id: 'explore', description: 'Explores the code.', mode: 'subagent' },
+        { id: 'reviewer', mode: 'all' },
+        { id: 'secret', mode: 'subagent', hidden: true },
+      ],
+    });
+    const { main, project } = await withProject(machine, checkout);
+
+    expect(await main.api.invoke('projects.subagentTypes', { id: project.id })).toEqual([
+      { name: 'explore', mention: '@explore', description: 'Explores the code.' },
+      { name: 'reviewer', mention: '@reviewer' },
+    ]);
+    expect(machine.opencodeRequests()).toContainEqual({ method: 'GET', path: '/api/agent', directory: checkout });
+  });
+
+  it('fails when OpenCode cannot list them, its models still listed', async () => {
+    const { machine, checkout } = machineWith({ noCatalog: true });
+    const { main, project } = await withProject(machine, checkout);
+
+    await expect(main.api.invoke('projects.subagentTypes', { id: project.id })).rejects.toThrow('/api/agent');
+    expect(await main.api.invoke('projects.models', { id: project.id })).toHaveLength(1);
+  });
+});
+
 const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
   const found = sessions.find((s) => s.id === id);
   return !!found && check(found);
 };
+
+describe("without Claude Code installed", () => {
+  it("lists OpenCode's Subagents, and only fails to list Claude Code's", async () => {
+    const { machine, checkout } = machineWith({ subagents: [{ id: 'explore', mode: 'subagent' }] });
+    const { main, project } = await withProject(machine, checkout);
+
+    expect((await main.api.invoke('projects.subagentTypes', { id: project.id })).map((t) => t.name)).toEqual(['explore']);
+    await expect(main.api.invoke('projects.subagentTypes', { id: project.id, agent: 'Claude Code' })).rejects.toThrow();
+  });
+});
 
 describe("a Session's commands", () => {
   it('are the commands its agent announces over ACP', async () => {

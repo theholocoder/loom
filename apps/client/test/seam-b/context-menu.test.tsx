@@ -278,7 +278,7 @@ describe('commenting on the conversation', () => {
 
     const chips = within(screen.getByRole('list', { name: 'Comments' }));
     expect(chips.getByRole('listitem').textContent).toContain('“The login form retries twice.”');
-    expect(screen.getByRole('textbox', { name: 'Prompt' }).getAttribute('placeholder')).toBe('Reply to OpenCode… @ to mention a file');
+    expect(screen.getByRole('textbox', { name: 'Prompt' }).getAttribute('placeholder')).toBe('Reply to OpenCode… @ to mention a file or Subagent');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(invoked(main, 'sessions.send')).toEqual([{ id: fix.id, prompt: '', comments: [{ quote: 'The login form retries twice.', note: 'Why twice?' }] }]));
   });

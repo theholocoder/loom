@@ -45,11 +45,11 @@ describe('turning an agent off', () => {
 });
 
 describe("an agent's binary path", () => {
-  it('replaces the one on the PATH for checking OpenCode, listing its models and running Sessions, and is kept', async () => {
+  it('replaces the one on the PATH for checking OpenCode, listing its models and Subagent types, and running Sessions, and is kept', async () => {
     const machine = tempMachine();
     const userDataDir = tempDir('loom-agent-settings-');
     const elsewhere = machine.binDir('elsewhere');
-    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models: [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free', context: 128_000 }] }, elsewhere);
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models: [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free', context: 128_000 }], subagents: [{ id: 'explore', mode: 'subagent' }] }, elsewhere);
     const path = program(elsewhere, 'opencode');
     const first = await startMain({ machine, userDataDir });
     await waitFor(first.api, 'environments', settled('OpenCode', 'missing'));
@@ -60,6 +60,7 @@ describe("an agent's binary path", () => {
     expect(agentOf(envs, 'OpenCode')).toMatchObject({ version: '2.1.4', path, binaryPath: path });
     const { id } = await first.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
     expect((await first.api.invoke('projects.models', { id, agent: 'OpenCode' })).map((m) => m.id)).toEqual(['opencode/pulse-free']);
+    expect((await first.api.invoke('projects.subagentTypes', { id, agent: 'OpenCode' })).map((t) => t.name)).toEqual(['explore']);
     await first.api.invoke('sessions.create', { projectId: id, workingCopy: 'checkout', agent: 'OpenCode', prompt: 'Hi' });
     await waitFor(first.api, 'sessions', (list) => list[0]?.status === 'waiting');
     expect(machine.opencodeInvocations().some(([command]) => command === 'acp')).toBe(true);
@@ -76,7 +77,7 @@ describe("an agent's binary path", () => {
   it('replaces the one on the PATH for Claude Code, from the home folder with ~', async () => {
     const machine = tempMachine();
     const elsewhere = join(machine.home, 'tools');
-    machine.installClaude({ version: '2.1.332', signedIn: true }, machine.binDir(join('home', 'tools')));
+    machine.installClaude({ version: '2.1.332', signedIn: true, agents: [{ name: 'Plan' }] }, machine.binDir(join('home', 'tools')));
     const main = await startMain({ machine });
     await waitFor(main.api, 'environments', settled('Claude Code', 'missing'));
 
@@ -84,6 +85,8 @@ describe("an agent's binary path", () => {
 
     const envs = await waitFor(main.api, 'environments', settled('Claude Code', 'ready'));
     expect(agentOf(envs, 'Claude Code')?.path?.replaceAll('\\', '/')).toBe(program(elsewhere, 'claude').replaceAll('\\', '/'));
+    const { id } = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
+    expect((await main.api.invoke('projects.subagentTypes', { id, agent: 'Claude Code' })).map((t) => t.name)).toEqual(['Plan']);
   });
 
   it('reports the agent missing when nothing is there, even with one on the PATH', async () => {

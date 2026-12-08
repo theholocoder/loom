@@ -1,10 +1,10 @@
 // The prompt box under a Session's conversation, and the New Session one:
 // files and images attached to the message, comments on the diff going with
-// it, @-mentions of the working copy's files, and `/` for the agent's skills
+// it, @-mentions of the working copy's files and of Subagents, and `/` for the agent's skills
 // and commands.
-import { ArrowUp, Box, ClipboardPaste, Copy, FileText, FolderGit2, Image, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
+import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, FolderGit2, Image, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { attachmentFileName, attachmentReference, bytesLabel, diffCommentRange, isConversationComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type Attachment, type LoomApi, type MessageComment, type NewAttachment, type SkillSource } from '../shared/api';
+import { attachmentFileName, attachmentReference, bytesLabel, diffCommentRange, isConversationComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type Attachment, type LoomApi, type MessageComment, type NewAttachment, type SkillSource, type SubagentType } from '../shared/api';
 import { useApi } from './api';
 import { splitDetails } from '../shared/errors';
 import { addToContextMenu, copyText } from './ContextMenu';
@@ -40,6 +40,7 @@ export function Composer({
   remarks,
   gauge,
   loadFiles,
+  loadSubagentTypes,
   commands = [],
   refreshCommands,
   comments = [],
@@ -86,6 +87,7 @@ export function Composer({
   gauge?: ReactNode;
   /** Lists the working copy's files, for @-mentions; asked again each time one starts. */
   loadFiles?: () => Promise<string[]>;
+  loadSubagentTypes?: LoadSubagentTypes;
   /** What `/` offers: the agent's skills and commands (see `useAgentCommands`). */
   commands?: AgentCommand[];
   /** Given, it is called each time a `/` starts the prompt, to ask for `commands` again: the user may have added a skill. */
@@ -191,7 +193,7 @@ export function Composer({
     requestAnimationFrame(() => prompt.current?.setSelectionRange(at, at));
   };
 
-  const menu = useMenu({ draft, caret, commands, loadFiles });
+  const menu = useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes });
   // A new `/` lists the skills and commands again, as a new @-mention lists the files.
   const typingCommand = /^\/\S*$/.test(draft);
   useEffect(() => {
@@ -232,7 +234,7 @@ export function Composer({
       }
     }
   };
-  /** Puts the menu's highlighted option in the prompt: a skill or command, or the file it mentions. */
+  /** Puts the menu's highlighted option in the prompt: a skill or command, or the file or Subagent it mentions. */
   const pick = (index: number) => {
     const open = menu.open;
     if (!open) return;
@@ -242,11 +244,13 @@ export function Composer({
       setDraft(`/${command.name} `);
       return;
     }
-    const file = open.options[index];
-    if (file === undefined) return;
-    const mention = `@${file} `;
+    const option = open.options[index];
+    if (!option) return;
+    const mention = `${option.mention} `;
     const before = draft.slice(0, open.start) + mention;
-    setDraft(before + draft.slice(caret).replace(/^\S*\s?/, ''), before.length);
+    const quoted = QUOTED_MENTION.exec(draft.slice(open.start))?.[0] ?? '';
+    const end = Math.max(caret, open.start + quoted.length);
+    setDraft(before + draft.slice(end).replace(/^\S*\s?/, ''), before.length);
     // The caret goes after the mention, once React has put the new text in.
     requestAnimationFrame(() => prompt.current?.setSelectionRange(before.length, before.length));
   };
@@ -446,26 +450,38 @@ export function Composer({
 /**
  * The placeholder, then what @ and / do, if they're to say, then how many
  * comments on the diff go with the message: "Reply to OpenCode… @ to mention
- * a file, / for commands. Your 1 diff comment goes with it."
+ * a file or Subagent, / for commands. Your 1 diff comment goes with it."
  */
 function withTips(placeholder: string, { mentions, commands, diffComments }: { mentions: boolean; commands: boolean; diffComments: number }): string {
-  const keys = [mentions && '@ to mention a file', commands && '/ for commands'].filter(Boolean).join(', ');
+  const keys = [mentions && '@ to mention a file or Subagent', commands && '/ for commands'].filter(Boolean).join(', ');
   const comments = diffComments && `Your ${diffComments} diff ${diffComments === 1 ? 'comment goes' : 'comments go'} with it.`;
   return [placeholder, keys && (comments ? `${keys}.` : keys), comments].filter(Boolean).join(' ');
 }
 
-/** What the menu over the prompt offers, while open: the skills and commands `/` finds, or the files an @-mention finds. */
+type LoadSubagentTypes = (fresh: boolean) => Promise<SubagentType[]>;
+
+const QUOTED_MENTION = /^@"\S+ \(\S+\)"/;
+
+type MentionOption = { kind: 'subagent'; mention: string; type: SubagentType } | { kind: 'file'; mention: string; path: string };
+
+type MenuOption = AgentCommand | MentionOption;
+
+function keyOf(option: MenuOption): string {
+  return 'mention' in option ? `${option.kind} ${option.mention}` : option.name;
+}
+
+/** What the menu over the prompt offers, while open: the skills and commands `/` finds, or the Subagents and files an @-mention finds. */
 type OpenMenu =
   | { kind: 'command'; options: AgentCommand[]; active: number }
-  | { kind: 'mention'; options: string[]; active: number; start: number; loading: boolean; error?: string };
+  | { kind: 'mention'; options: MentionOption[]; active: number; start: number; loading: boolean; error?: string };
 
 /**
  * The menu over the prompt: `/` at the start of the prompt lists the skills
  * and commands matching what follows it, up to a space; `@` after a space, or at the start, lists
- * the files matching what follows it up to the caret. Escape closes it until
+ * the Subagents and files matching what follows it up to the caret. Escape closes it until
  * what it was opened for changes.
  */
-function useMenu({ draft, caret, commands, loadFiles }: { draft: string; caret: number; commands: AgentCommand[]; loadFiles?: () => Promise<string[]> }): {
+function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { draft: string; caret: number; commands: AgentCommand[]; loadFiles?: () => Promise<string[]>; loadSubagentTypes?: LoadSubagentTypes }): {
   open: OpenMenu | undefined;
   setActive: (index: number) => void;
   dismiss: () => void;
@@ -477,8 +493,9 @@ function useMenu({ draft, caret, commands, loadFiles }: { draft: string; caret: 
   /** What the menu is about: closing it closes it for that only. */
   const trigger = command ? 'command' : mention ? `mention:${mentionStart}` : undefined;
   const [dismissed, setDismissed] = useState<string>();
-  const [active, setActive] = useState(0);
+  const [activeKey, setActiveKey] = useState<string>();
   const [files, setFiles] = useState<{ list?: string[]; loading: boolean; error?: string }>({ loading: false });
+  const [subagentTypes, setSubagentTypes] = useState<{ list?: SubagentType[]; loading: boolean }>({ loading: false });
   // A new mention lists the files again: the agent may have added some.
   const mentionAt = mention ? trigger : undefined;
   useEffect(() => {
@@ -489,26 +506,40 @@ function useMenu({ draft, caret, commands, loadFiles }: { draft: string; caret: 
       (list) => current && setFiles({ list, loading: false }),
       (error: unknown) => current && setFiles((was) => ({ ...was, loading: false, error: (error as Error).message })),
     );
+    if (loadSubagentTypes) {
+      setSubagentTypes({ loading: true });
+      const show = (list: SubagentType[]) => current && setSubagentTypes({ list, loading: false });
+      loadSubagentTypes(false).then(show, () => undefined);
+      loadSubagentTypes(true).then(show, () => current && setSubagentTypes((was) => ({ ...was, loading: false })));
+    }
     return () => {
       current = false;
     };
   }, [mentionAt]);
   const query = (command?.[1] ?? mention?.[2] ?? '').toLowerCase();
-  useEffect(() => setActive(0), [trigger, query]);
+  useEffect(() => setActiveKey(undefined), [trigger, query]);
   useEffect(() => {
     if (dismissed !== undefined && dismissed !== trigger) setDismissed(undefined);
   }, [trigger]);
 
+  const activeAmong = (options: MenuOption[]) => Math.max(0, options.findIndex((option) => keyOf(option) === activeKey));
   let open: OpenMenu | undefined;
   if (trigger !== undefined && dismissed !== trigger) {
     if (command) {
       const options = matchCommands(commands, query);
-      open = { kind: 'command', options, active: stepIndex(active, options.length) };
+      open = { kind: 'command', options, active: activeAmong(options) };
     } else if (mention) {
-      const options = matchFiles(files.list ?? [], query);
-      open = { kind: 'mention', options, active: stepIndex(active, options.length), start: mentionStart, loading: files.loading && !files.list, ...(files.error ? { error: files.error } : {}) };
+      const options: MentionOption[] = [
+        ...matchSubagentTypes(subagentTypes.list ?? [], query).map((type) => ({ kind: 'subagent' as const, mention: type.mention, type })),
+        ...matchFiles(files.list ?? [], query).map((path) => ({ kind: 'file' as const, mention: `@${path}`, path })),
+      ];
+      open = { kind: 'mention', options, active: activeAmong(options), start: mentionStart, loading: (files.loading && !files.list) || (subagentTypes.loading && !subagentTypes.list), ...(files.error ? { error: files.error } : {}) };
     }
   }
+  const setActive = (index: number) => {
+    const option = open?.options[index];
+    if (option) setActiveKey(keyOf(option));
+  };
   return { open, setActive, dismiss: () => setDismissed(trigger) };
 }
 
@@ -531,6 +562,13 @@ function matchCommands(commands: AgentCommand[], query: string): AgentCommand[] 
     .filter((c) => c.rank < 4)
     .sort((a, b) => a.rank - b.rank)
     .map((c) => c.command);
+}
+
+function matchSubagentTypes(types: SubagentType[], query: string): SubagentType[] {
+  return types.filter(({ name, mention }) => {
+    const lower = name.toLowerCase();
+    return mention.toLowerCase().startsWith(`@${query}`) || lower.startsWith(query) || lower.split(/[-_:.]/).some((word) => word.startsWith(query));
+  });
 }
 
 /**
@@ -574,9 +612,9 @@ function MenuList({ id, open, optionId, onHover, onPick }: { id: string; open: O
       {children}
     </div>
   );
-  const empty = open.kind === 'mention' ? (open.error ? splitDetails(open.error).message : (open.loading ? 'Listing files…' : 'No file matches.')) : 'Nothing matches.';
+  const empty = open.kind === 'mention' ? (open.loading ? 'Listing…' : open.error ? splitDetails(open.error).message : 'No file or Subagent matches.') : 'Nothing matches.';
   return (
-    <div id={id} className="composer-menu" role="listbox" aria-label={open.kind === 'command' ? 'Skills and commands' : 'Files'}>
+    <div id={id} className="composer-menu" role="listbox" aria-label={open.kind === 'command' ? 'Skills and commands' : 'Files and Subagents'}>
       {open.kind === 'command'
         ? open.options.map((command, index) =>
             option(
@@ -593,15 +631,28 @@ function MenuList({ id, open, optionId, onHover, onPick }: { id: string; open: O
               </>,
             ),
           )
-        : open.options.map((path, index) =>
-            option(
-              index,
-              path,
-              <>
-                <FileText className="sm" />
-                <span className="tech ellipsis">{path}</span>
-              </>,
-            ),
+        : open.options.map((entry, index) =>
+            entry.kind === 'file'
+              ? option(
+                  index,
+                  entry.path,
+                  <>
+                    <FileText className="sm" />
+                    <span className="tech ellipsis">{entry.path}</span>
+                  </>,
+                )
+              : option(
+                  index,
+                  entry.mention,
+                  <>
+                    <Bot className="sm" aria-label="Subagent" />
+                    <span className="cmd-name">
+                      <span className="muted">@</span>
+                      {entry.type.name}
+                    </span>
+                    <span className="cmd-desc">{entry.type.description}</span>
+                  </>,
+                ),
           )}
       {open.options.length === 0 && <div className="muted composer-menu-empty">{empty}</div>}
     </div>

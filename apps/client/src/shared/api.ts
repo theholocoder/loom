@@ -71,6 +71,12 @@ export interface AgentCommand {
   source?: SkillSource;
 }
 
+export interface SubagentType {
+  name: string;
+  mention: string;
+  description?: string;
+}
+
 export type SkillSource = 'project' | 'personal' | 'built-in';
 
 export interface AgentConfig {
@@ -1015,6 +1021,7 @@ export interface Commands {
   'projects.check': { params: void; result: void };
   'projects.models': { params: { id: number; agent?: string }; result: ModelChoice[] };
   'projects.commands': { params: { id: number; agent?: string; fresh?: boolean }; result: AgentCommand[] };
+  'projects.subagentTypes': { params: { id: number; agent?: string; fresh?: boolean }; result: SubagentType[] };
   'projects.files': { params: { id: number; ref?: string }; result: string[] };
   'sessions.check': { params: void; result: void };
   'settings.setWorktreeRoot': { params: { worktreeRoot: string }; result: Settings };
@@ -1061,6 +1068,7 @@ export interface Commands {
     result: Session;
   };
   'sessions.send': { params: { id: number; prompt: string; attachments?: NewAttachment[]; comments?: MessageComment[] }; result: void };
+  'sessions.subagentTypes': { params: { id: number; fresh?: boolean }; result: SubagentType[] };
   'sessions.files': { params: { id: number }; result: string[] };
   'sessions.stop': { params: { id: number }; result: void };
   'sessions.stopSubagent': { params: { id: number; subagentId: string }; result: void };

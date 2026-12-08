@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { AgentCommand, Project, Session } from '../../src/shared/api';
+import type { AgentCommand, Project, Session, SubagentType } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -245,14 +245,14 @@ describe('@-mentions', () => {
 
     type(prompt, 'Look at @invo');
 
-    const suggestions = within(await composer.findByRole('listbox', { name: 'Files' }));
+    const suggestions = within(await composer.findByRole('listbox', { name: 'Files and Subagents' }));
     await waitFor(() => expect(suggestions.getAllByRole('option').map((o) => o.textContent)).toEqual(['src/billing/invoice.ts', 'test/invoice.test.ts']));
     expect(main.invoked.find((i) => i.command === 'sessions.files')?.params).toEqual({ id: finished.id });
     fireEvent.keyDown(prompt, { key: 'ArrowDown' });
     fireEvent.keyDown(prompt, { key: 'Enter' });
 
     expect(prompt.value).toBe('Look at @test/invoice.test.ts ');
-    expect(composer.queryByRole('listbox', { name: 'Files' })).toBeNull();
+    expect(composer.queryByRole('listbox', { name: 'Files and Subagents' })).toBeNull();
     // Enter picked the file: nothing was sent.
     expect(main.invoked.some((i) => i.command === 'sessions.send')).toBe(false);
   });
@@ -265,21 +265,101 @@ describe('@-mentions', () => {
     await composer.findByRole('option', { name: 'README.md' });
     fireEvent.keyDown(prompt, { key: 'Escape' });
 
-    expect(composer.queryByRole('listbox', { name: 'Files' })).toBeNull();
+    expect(composer.queryByRole('listbox', { name: 'Files and Subagents' })).toBeNull();
     expect(prompt.value).toBe('@READ');
+  });
+});
+
+describe('@ Subagents', () => {
+  const types: SubagentType[] = [
+    { name: 'Explore', mention: '@"Explore (agent)"', description: 'Explores the code.' },
+    { name: 'code-reviewer', mention: '@"code-reviewer (agent)"' },
+  ];
+  const options = (composer: ReturnType<typeof openSession>['composer']) => composer.queryAllByRole('option').map((o) => o.getAttribute('aria-label'));
+  const withSubagents = () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.files': () => ['src/explorer.ts', 'README.md'], 'sessions.subagentTypes': () => types });
+    return { main, ...openSession(main) };
+  };
+
+  it("lists the agent's Subagents before the files, and puts the mention of the one picked in the prompt", async () => {
+    const { main, composer, prompt } = withSubagents();
+
+    type(prompt, 'Ask @');
+    await waitFor(() => expect(options(composer)).toEqual(['@"Explore (agent)"', '@"code-reviewer (agent)"', 'src/explorer.ts', 'README.md']));
+    expect(main.invoked.filter((i) => i.command === 'sessions.subagentTypes').map((i) => i.params)).toEqual([{ id: finished.id, fresh: false }, { id: finished.id, fresh: true }]);
+
+    type(prompt, 'Ask @expl');
+    await waitFor(() => expect(options(composer)).toEqual(['@"Explore (agent)"', 'src/explorer.ts']));
+    fireEvent.keyDown(prompt, { key: 'Enter' });
+
+    expect(prompt.value).toBe('Ask @"Explore (agent)" ');
+  });
+
+  it('finds a Subagent by a word of its name, or by its mention', async () => {
+    const { composer, prompt } = withSubagents();
+
+    type(prompt, '@rev');
+    await waitFor(() => expect(options(composer)).toEqual(['@"code-reviewer (agent)"']));
+    type(prompt, '@"c');
+    await waitFor(() => expect(options(composer)).toEqual(['@"code-reviewer (agent)"']));
+  });
+
+  it('replaces the whole of a mention the caret is in', async () => {
+    const { composer, prompt } = withSubagents();
+
+    const text = 'Ask @"Explore (agent)" now';
+    fireEvent.change(prompt, { target: { value: text, selectionStart: 8, selectionEnd: 8 } });
+    await waitFor(() => expect(options(composer)).toContain('@"Explore (agent)"'));
+    fireEvent.keyDown(prompt, { key: 'Enter' });
+
+    expect(prompt.value).toBe('Ask @"Explore (agent)" now');
+  });
+
+  it('keeps the option the user moved to when the Subagents arrive after the files, saying it is listing until then', async () => {
+    let arrive!: (list: SubagentType[]) => void;
+    const arriving = new Promise<SubagentType[]>((resolve) => (arrive = resolve));
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.files': () => ['a.ts', 'b.ts'], 'sessions.subagentTypes': () => arriving });
+    const { composer, prompt } = openSession(main);
+
+    type(prompt, '@expl');
+    expect(await composer.findByText('Listing…')).toBeTruthy();
+    type(prompt, '@');
+    await waitFor(() => expect(options(composer)).toEqual(['a.ts', 'b.ts']));
+    fireEvent.keyDown(prompt, { key: 'ArrowDown' });
+    arrive(types);
+    await waitFor(() => expect(options(composer)).toHaveLength(4));
+    fireEvent.keyDown(prompt, { key: 'Enter' });
+
+    expect(prompt.value).toBe('@b.ts ');
+  });
+
+  it('still lists the files when the Subagents cannot be listed', async () => {
+    const main = new FakeMain(
+      { projects: [project], sessions: [finished] },
+      {
+        'sessions.files': () => ['README.md'],
+        'sessions.subagentTypes': () => {
+          throw new Error('not ready');
+        },
+      },
+    );
+    const { composer, prompt } = openSession(main);
+
+    type(prompt, '@');
+    await waitFor(() => expect(options(composer)).toEqual(['README.md']));
   });
 });
 
 describe("the composer's placeholder", () => {
   it('tips @ for a file, and / once there are skills or commands, with no help line under the prompt', async () => {
     const { composer, prompt } = openSession(new FakeMain({ projects: [project], sessions: [finished] }));
-    expect(prompt.placeholder).toBe('Reply to OpenCode… @ to mention a file');
+    expect(prompt.placeholder).toBe('Reply to OpenCode… @ to mention a file or Subagent');
     expect(composer.queryByText(/Shift Enter|newline/)).toBeNull();
     cleanup();
 
     const commands: AgentCommand[] = [{ kind: 'skill', name: 'tdd' }];
     const withCommands = openSession(new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => commands }));
-    await waitFor(() => expect(withCommands.prompt.placeholder).toBe('Reply to OpenCode… @ to mention a file, / for commands'));
+    await waitFor(() => expect(withCommands.prompt.placeholder).toBe('Reply to OpenCode… @ to mention a file or Subagent, / for commands'));
   });
 
   it('tips them when starting a Session too', async () => {
@@ -288,7 +368,7 @@ describe("the composer's placeholder", () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter Projects' }), { key: 'Enter' });
     const prompt = within(screen.getByRole('main', { name: 'New Session' })).getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
-    await waitFor(() => expect(prompt.placeholder).toBe('Tell OpenCode what to do… @ to mention a file, / for commands'));
+    await waitFor(() => expect(prompt.placeholder).toBe('Tell OpenCode what to do… @ to mention a file or Subagent, / for commands'));
   });
 });
 

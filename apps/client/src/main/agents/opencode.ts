@@ -3,7 +3,7 @@
 // in (a private `opencode serve --stdio` lists a connected integration). It
 // never runs `opencode auth list` or `opencode models`, which start the
 // user's shared background service.
-import { DEFAULT_EFFORT, OPENCODE_NAME, type AgentStatus } from '../../shared/api';
+import { DEFAULT_EFFORT, OPENCODE_NAME, type AgentStatus, type SubagentType } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import type { AgentAdapter } from './adapter';
 import type { AcpProfile } from './acp-adapter';
@@ -39,7 +39,7 @@ export const OPENCODE_ACP: AcpProfile = {
   usage: openCodeUsage,
 };
 export function openCodeAgent(adapter: AgentAdapter): Agent {
-  return { name: adapter.name, command: OPENCODE_ACP.command, adapter, detect: detectOpenCode, probeCheckout: probeOpenCodeCheckout };
+  return { name: adapter.name, command: OPENCODE_ACP.command, adapter, detect: detectOpenCode, probeCheckout: probeOpenCodeCheckout, listSubagentTypes: listOpenCodeSubagentTypes };
 }
 
 /** The oldest OpenCode Loom drives. V1 OpenCode (`opencode-ai` 1.x) is refused. */
@@ -112,4 +112,9 @@ export async function probeOpenCodeCheckout(call: BridgeCall, directory: string)
     }),
     commands: [...agentCommandsOf('command', commands), ...agentCommandsOf('skill', skills)],
   };
+}
+
+async function listOpenCodeSubagentTypes(call: BridgeCall, directory: string): Promise<SubagentType[]> {
+  const { subagents } = await call<{ subagents: Array<{ id: string; description?: string }> }>('opencode.subagents', PROBE_REQUEST_TIMEOUT_MS, { command: OPENCODE_ACP.command, directory });
+  return subagents.map(({ id, description }) => ({ name: id, mention: `@${id}`, ...(description ? { description } : {}) }));
 }

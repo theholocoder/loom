@@ -538,7 +538,7 @@ describe('a Session', () => {
     expect(within(sessionMenu()).queryByRole('menuitem', { name: 'Snooze…' })).toBeNull();
     fireEvent.click(within(sessionMenu()).getByRole('menuitem', { name: 'Reopen' }));
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.unarchive').map((i) => i.params)).toEqual([{ id: inWorktree.id }]));
-    expect(screen.getByRole('textbox').getAttribute('placeholder')).toBe('Reply to reopen this Session… @ to mention a file');
+    expect(screen.getByRole('textbox').getAttribute('placeholder')).toBe('Reply to reopen this Session… @ to mention a file or Subagent');
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false);
   });
 

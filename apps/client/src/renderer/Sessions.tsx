@@ -356,6 +356,7 @@ export function NewSession({
           onDraftChange={setDraft}
           draftKey={NEW_SESSION_DRAFT}
           loadFiles={() => api.invoke('projects.files', { id: chosen.id, ...filesRef(workingCopy, { existing, base }) })}
+          loadSubagentTypes={(fresh) => api.invoke('projects.subagentTypes', { id: chosen.id, ...(agent !== undefined && { agent }), fresh })}
           commands={commands}
           refreshCommands={refreshCommands}
           canSendEmpty={!!issue}
@@ -864,6 +865,7 @@ export function SessionView({
             onSend={send}
             canAttach={!freeAnswer}
             loadFiles={readOnly || session.worktreeMissing ? undefined : () => api.invoke('sessions.files', { id: session.id })}
+            loadSubagentTypes={(fresh) => api.invoke('sessions.subagentTypes', { id: session.id, fresh })}
             commands={commands}
             refreshCommands={refreshCommands}
             comments={freeAnswer ? undefined : comments}

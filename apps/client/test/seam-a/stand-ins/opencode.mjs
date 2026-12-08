@@ -189,6 +189,11 @@ function serve() {
       res.end(JSON.stringify({ data, location }));
       return;
     }
+    if (req.method === 'GET' && req.url === '/api/agent' && !script.noCatalog) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ data: (script.subagents ?? []).map((agent) => ({ hidden: false, ...agent, system: 'You are an agent.' })), location }));
+      return;
+    }
     if (req.method === 'GET' && req.url === '/api/model/default') {
       const first = script.models?.[0];
       if (!first) {
