@@ -1,6 +1,6 @@
 import { FileText, Image } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isImage, previewKind, type Attachment } from '../shared/api';
+import { isImage, previewKind, type Attachment, type PreviewKind } from '../shared/api';
 import { useApi } from './api';
 import { AttachmentViewer } from './AttachmentViewer';
 
@@ -71,7 +71,7 @@ export function AttachmentChip({ name, mimeType, size, content, children }: Pick
   );
 }
 
-function Preview({ name, kind, content, onBroken }: { name: string; kind: 'image' | 'text'; content: Blob; onBroken: () => void }) {
+function Preview({ name, kind, content, onBroken }: { name: string; kind: PreviewKind; content: Blob; onBroken: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const shown = usePreviewContent(kind, content, onBroken);
@@ -95,7 +95,7 @@ function Preview({ name, kind, content, onBroken }: { name: string; kind: 'image
   );
 }
 
-function usePreviewContent(kind: 'image' | 'text', content: Blob, onBroken: () => void): PreviewContent | undefined {
+function usePreviewContent(kind: PreviewKind, content: Blob, onBroken: () => void): PreviewContent | undefined {
   const [shown, setShown] = useState<PreviewContent>();
   const broken = useRef(onBroken);
   broken.current = onBroken;

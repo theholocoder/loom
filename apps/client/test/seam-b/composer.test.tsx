@@ -263,6 +263,12 @@ describe('attachment previews', () => {
     expect((await chips.findByRole('button', { name: 'Open timeout.ts' })).textContent).toBe('const timeout = 30;');
   });
 
+  it.each(['Dockerfile', 'gitignore', 'docs.rst'])('shows the start of %s, text with no media type', async (name) => {
+    const { chips } = openSent([{ ...sent, name, mimeType: 'application/octet-stream' }], () => new TextEncoder().encode('some text'));
+
+    expect((await chips.findByRole('button', { name: `Open ${name}` })).textContent).toBe('some text');
+  });
+
   it.each([
     ['not text', new Uint8Array([0xff, 0xfe, 0x00])],
     ['binary', new Uint8Array([65, 0, 66])],
@@ -286,7 +292,7 @@ describe('attachment previews', () => {
     expect(document.activeElement).toBe(open);
   });
 
-  it('opens the whole of a text file, and closes it by its button or a click beside it', async () => {
+  it('opens the whole of a text file, and closes it by its button or a press beside it, not a selection ending there', async () => {
     const text = `${'line\n'.repeat(1000)}the end`;
     const { chips } = openSent([{ ...sent, name: 'crash.log', mimeType: 'text/plain', size: text.length }], () => new TextEncoder().encode(text));
     const open = await chips.findByRole('button', { name: 'Open crash.log' });
@@ -297,7 +303,12 @@ describe('attachment previews', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
 
     fireEvent.click(open);
-    fireEvent.click(screen.getByRole('dialog', { name: 'crash.log' }));
+    const beside = document.querySelector('.scrim')!;
+    fireEvent.mouseDown(screen.getByText(/the end$/));
+    fireEvent.mouseUp(beside);
+    fireEvent.click(beside);
+    expect(screen.getByRole('dialog', { name: 'crash.log' })).toBeTruthy();
+    expect(fireEvent.mouseDown(beside)).toBe(false);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -327,7 +338,10 @@ describe('attachment previews', () => {
 
     fireEvent.click(await composer.findByRole('button', { name: 'Open crash.log' }));
 
-    expect(within(screen.getByRole('dialog', { name: 'crash.log' })).getByText('panic')).toBeTruthy();
+    const dialog = screen.getByRole('dialog', { name: 'crash.log' });
+    expect(within(dialog).getByText('panic')).toBeTruthy();
+    fireEvent.drop(dialog, { dataTransfer: { files: [new File(['b'], 'behind.txt', { type: 'text/plain' })] } });
+    expect(composer.queryByText('behind.txt')).toBeNull();
   });
 
   it('shows an image about to be sent, until it is removed', async () => {

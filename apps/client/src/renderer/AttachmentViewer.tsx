@@ -23,15 +23,24 @@ export function AttachmentViewer({ name, content, onClose }: { name: string; con
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, []);
   return createPortal(
-    <div className="scrim" role="dialog" aria-modal="true" aria-label={name} onClick={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="card attachment-viewer" tabIndex={-1}>
+    <div
+      className="scrim"
+      onMouseDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        onClose();
+      }}
+      onDragOver={(event) => event.stopPropagation()}
+      onDrop={(event) => event.stopPropagation()}
+    >
+      <div className="card attachment-viewer" role="dialog" aria-modal="true" aria-label={name} tabIndex={-1}>
         <div className="card-head">
           <h3 className="ellipsis">{name}</h3>
           <button ref={close} className="icon-btn" type="button" aria-label="Close" title="Close" onClick={onClose}>
             <X className="sm" />
           </button>
         </div>
-        {'image' in content ? <img src={content.image} alt={name} /> : <AttachedText name={name} text={content.text} />}
+        {'image' in content ? <img src={content.image} alt={name} draggable={false} /> : <AttachedText name={name} text={content.text} />}
       </div>
     </div>,
     document.body,

@@ -1,4 +1,4 @@
-// One file's diff, drawn by @pierre/diffs. The only module that imports the
+// One file, or its diff, drawn by @pierre/diffs. The only module that imports the
 // library: everything else hands it a patch (or a file's texts before and
 // after), the Loom theme and, to comment on it, what to do with a range the
 // "+" was pressed for. Colours other than the code's own come from the Loom
