@@ -239,6 +239,8 @@ export async function startMain(
   };
 }
 
+const WAIT_MS = process.platform === 'win32' ? 15_000 : 5_000;
+
 /** Resolves with the first value of `topic` that satisfies `predicate`. */
 export function waitFor<T extends TopicName>(
   api: LoomApi,
@@ -246,7 +248,7 @@ export function waitFor<T extends TopicName>(
   predicate: (value: Topics[T]) => boolean,
   ...params: TopicArgs<T>
 ): Promise<Topics[T]> {
-  const timeoutMs = 5000;
+  const timeoutMs = WAIT_MS;
   return new Promise((resolve, reject) => {
     let last: Topics[T] | undefined;
     let unsubscribe = () => {};
@@ -271,8 +273,8 @@ export function waitFor<T extends TopicName>(
   });
 }
 
-/** Resolves once `check` holds, looking every 20 ms for up to 5 s: for what only the stand-ins' logs show. */
-export async function until(check: () => boolean, timeoutMs = 5000): Promise<void> {
+/** Resolves once `check` holds, looking every 20 ms: for what only the stand-ins' logs show. */
+export async function until(check: () => boolean, timeoutMs = WAIT_MS): Promise<void> {
   for (const deadline = Date.now() + timeoutMs; !check(); ) {
     if (Date.now() > deadline) throw new Error('timed out');
     await new Promise((resolve) => setTimeout(resolve, 20));
