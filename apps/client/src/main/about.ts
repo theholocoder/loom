@@ -30,8 +30,10 @@ export class About {
 async function updatedSinceLastRun(db: LoomDatabase, version: string): Promise<boolean> {
   const last = await db.selectFrom('settings').select('value').where('key', '=', LAST_VERSION_KEY).executeTakeFirst();
   if (!last) return usedBeforeVersionsWereKept(db);
-  return version.localeCompare(JSON.parse(last.value) as string, 'en', { numeric: true }) > 0;
+  return isNewer(version, JSON.parse(last.value) as string);
 }
+
+const isNewer = (version: string, than: string) => version.localeCompare(than, 'en', { numeric: true }) > 0;
 
 async function usedBeforeVersionsWereKept(db: LoomDatabase): Promise<boolean> {
   return (await db.selectFrom('projects').select('id').limit(1).executeTakeFirst()) !== undefined;

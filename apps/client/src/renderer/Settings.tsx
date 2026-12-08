@@ -4,12 +4,11 @@ import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME
 import { assignedBindings, checkShortcut, DEFAULT_KEYBINDINGS, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
 import { ErrorText } from './ErrorText';
-import { releaseNotesUrl } from '../shared/links';
 import { useApi, useTopic } from './api';
 import { useSystemLocale } from './dates';
 import { NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { DATE_FORMATS, dateSettingsOf, Dates, HOUR_CYCLES, type DateSettings } from '../shared/dates';
-import { useToast } from './Toast';
+import { useReleaseNotes } from './release-notes';
 import { useTheme } from './appearance';
 import { FIRST_READY, useAgentOptions } from './agents';
 import { useCheckoutModels } from './checkout';
@@ -122,14 +121,12 @@ export function Settings() {
 }
 
 function Version() {
-  const api = useApi();
   const about = useTopic('about');
-  const toast = useToast();
+  const openReleaseNotes = useReleaseNotes();
   if (!about) return null;
-  const openReleaseNotes = () => api.invoke('links.open', { url: releaseNotesUrl(about.version) }).catch((error: Error) => toast.show({ message: error.message, failed: true }));
   return (
     <div className="settings-version">
-      <button type="button" className="link" title="See what’s new in this version" onClick={() => void openReleaseNotes()}>
+      <button type="button" className="link" title="See what’s new in this version" onClick={() => openReleaseNotes(about.version)}>
         Loom {about.version}
       </button>
     </div>

@@ -46,8 +46,8 @@ import {
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { forgeName, mergeRequestRef, type Project, type Session } from '../shared/api';
 import { MATCH_SYSTEM_LABEL, THEMES, type Theme, type ThemeChoice } from '../shared/appearance';
-import { releaseNotesUrl } from '../shared/links';
 import { useApi, useTopic } from './api';
+import { useReleaseNotes } from './release-notes';
 import { useAppearance } from './appearance';
 import { DatesProvider } from './dates';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
@@ -648,25 +648,24 @@ function UpdateNotice({ labelled }: { labelled: boolean }) {
   const update = useTopic('update');
   const about = useTopic('about');
   if (update?.state === 'ready') return <RestartToUpdate version={update.version} labelled={labelled} />;
-  if (about?.updated) return <Updated version={about.version} labelled={labelled} />;
+  if (about?.updated) return <UpdatedNotice version={about.version} labelled={labelled} />;
   return null;
 }
 
-function Updated({ version, labelled }: { version: string; labelled: boolean }) {
+function UpdatedNotice({ version, labelled }: { version: string; labelled: boolean }) {
   const api = useApi();
   const toast = useToast();
-  const attempt = (action: Promise<unknown>) => action.catch((error: Error) => toast.show({ message: error.message, failed: true }));
-  const dismiss = () => attempt(api.invoke('about.dismissUpdated'));
-  const openReleaseNotes = () => attempt(api.invoke('links.open', { url: releaseNotesUrl(version) }).then(dismiss));
+  const dismiss = () => void api.invoke('about.dismissUpdated').catch((error: Error) => toast.show({ message: error.message, failed: true }));
+  const openReleaseNotes = useReleaseNotes(dismiss);
   const label = `Updated to ${version}`;
   return (
     <>
-      <button className={labelled ? 'update-btn updated' : 'icon-btn update-btn'} type="button" title={`Loom was updated to ${version}: see what’s new`} aria-label={labelled ? undefined : label} onClick={() => void openReleaseNotes()}>
+      <button className={labelled ? 'update-btn updated' : 'icon-btn update-btn'} type="button" title={`Loom was updated to ${version}: see what’s new`} aria-label={labelled ? undefined : label} onClick={() => openReleaseNotes(version)}>
         <CircleCheckBig />
         {labelled && <span className="ellipsis">{label}</span>}
       </button>
       {labelled && (
-        <button className="icon-btn sm" type="button" title="Dismiss" aria-label="Dismiss the update notice" onClick={() => void dismiss()}>
+        <button className="icon-btn sm" type="button" title="Dismiss" aria-label="Dismiss the update notice" onClick={dismiss}>
           <X className="sm" />
         </button>
       )}

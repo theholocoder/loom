@@ -66,6 +66,18 @@ describe('an update installed', () => {
     expect(restart()).not.toBeNull();
   });
 
+  it('stays when its release notes cannot be opened, saying why', async () => {
+    const main = new FakeMain({ about }, { 'links.open': () => Promise.reject(new Error('no browser')) });
+    render(
+      <ApiProvider api={main}>
+        <App />
+      </ApiProvider>,
+    );
+    await act(async () => fireEvent.click(updated()!));
+    expect(screen.getByRole('alert').textContent).toContain('no browser');
+    expect(updated()).not.toBeNull();
+  });
+
   it('is said by nothing when the version has not changed', () => {
     renderApp({ about: { version: '1.2.0', updated: false } });
     expect(updated()).toBeNull();
