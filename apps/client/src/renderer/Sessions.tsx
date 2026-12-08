@@ -178,7 +178,8 @@ export function NewSession({
   const [pickedModel, setModel] = useState<string>();
   const [pickedEffort, setEffort] = useState<string>();
   const primaryAgents = useCheckoutPrimaryAgents(chosen?.id, agent);
-  const [primaryAgent, setPrimaryAgent] = useState<string>();
+  const [pickedPrimaryAgent, setPickedPrimaryAgent] = useState<{ agent: string | undefined; id: string }>();
+  const primaryAgent = pickedPrimaryAgent && pickedPrimaryAgent.agent === agent ? pickedPrimaryAgent.id : undefined;
   const model = pickedModel ?? defaultPick?.model;
   const defaultEffort = pickedModel === undefined ? defaultPick?.effort : undefined;
   const effort = pickedEffort ?? defaultEffort;
@@ -251,7 +252,7 @@ export function NewSession({
                   setExisting(undefined);
                   setModel(undefined);
                   setEffort(undefined);
-                  setPrimaryAgent(undefined);
+                  setPickedPrimaryAgent(undefined);
                   setError(undefined);
                   setFocusRequest((n) => n + 1);
                 }}
@@ -385,7 +386,7 @@ export function NewSession({
                   setPickedAgent(picked);
                   setModel(undefined);
                   setEffort(undefined);
-                  setPrimaryAgent(undefined);
+                  setPickedPrimaryAgent(undefined);
                 }}
               />
             ) : undefined
@@ -398,7 +399,7 @@ export function NewSession({
                 model={model}
                 efforts={efforts}
                 effort={effort}
-                primaryAgent={{ offered: primaryAgents.offered, current: primaryAgent, onPick: setPrimaryAgent, onDefault: () => setPrimaryAgent(undefined) }}
+                primaryAgent={{ offered: primaryAgents.offered, current: primaryAgent, onPick: (id) => setPickedPrimaryAgent({ agent, id }), onDefault: () => setPickedPrimaryAgent(undefined) }}
                 onOpen={() => {
                   models.refresh();
                   primaryAgents.refresh();

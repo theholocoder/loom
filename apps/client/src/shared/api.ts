@@ -68,6 +68,10 @@ export interface PrimaryAgent {
   description?: string;
 }
 
+export function primaryAgentName(offered: readonly PrimaryAgent[] | undefined, id: string): string {
+  return offered?.find((a) => a.id === id)?.name ?? id;
+}
+
 export interface AgentPick extends ModelPick {
   primaryAgent?: string;
 }

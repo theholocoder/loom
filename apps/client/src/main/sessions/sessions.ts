@@ -1,6 +1,6 @@
 import { UserError } from '../../shared/errors';
 import type { Transaction } from 'kysely';
-import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
+import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
 import type { Clock, TimerHandle } from '../clock';
@@ -738,7 +738,7 @@ export class Sessions {
     const newEffort = effort !== undefined && (newModel || effort !== running.effort);
     const newPrimaryAgent = primaryAgent !== undefined && primaryAgent !== running.primaryAgent;
     if (!newModel && !newEffort && !newPrimaryAgent) return;
-    const next: AgentPick = { model: newModel ? model : session.model, effort: newEffort ? effort : newModel ? undefined : session.effort, primaryAgent: newPrimaryAgent ? primaryAgent : session.primaryAgent };
+    const next: AgentPick = { model: newModel ? model : session.model, effort: newEffort ? effort : newModel ? undefined : session.effort, ...(newPrimaryAgent && { primaryAgent }) };
     const agent = this.live.get(id);
     if (agent) {
       try {
@@ -748,12 +748,12 @@ export class Sessions {
         throw error;
       }
     } else {
-      await this.checkOffered(session.projectId, session.agent, { model: next.model ?? running.model, effort: next.effort, primaryAgent: newPrimaryAgent ? primaryAgent : undefined });
+      await this.checkOffered(session.projectId, session.agent, { model: next.model ?? running.model, effort: next.effort, primaryAgent: agentConfig?.primaryAgents?.some((a) => a.id === primaryAgent) ? undefined : next.primaryAgent });
     }
     if (this.get(id).status === 'archived' && !this.reopenable(id)) return;
     this.update(id, next);
-    this.save(id, { model: next.model ?? null, effort: next.effort ?? null, primary_agent: next.primaryAgent ?? null });
-    this.addItem(id, withoutUndefined({ kind: 'model' as const, model: newModel ? model : undefined, effort: newEffort ? effort : undefined, primaryAgent: newPrimaryAgent ? primaryAgentNamed(this.get(id), primaryAgent) : undefined }));
+    this.save(id, { model: next.model ?? null, effort: next.effort ?? null, ...(newPrimaryAgent && { primary_agent: primaryAgent }) });
+    this.addItem(id, withoutUndefined({ kind: 'model' as const, model: newModel ? model : undefined, effort: newEffort ? effort : undefined, primaryAgent: newPrimaryAgent ? primaryAgentName(agentConfig?.primaryAgents, primaryAgent) : undefined }));
   }
 
   private async checkOffered(projectId: number, agent: string, { model, effort, primaryAgent }: AgentPick): Promise<void> {
@@ -2065,9 +2065,9 @@ export class Sessions {
     } else {
       this.endStreaming(id);
       const model = this.runModels.get(id);
-      const session = this.get(id);
-      const running = session.agentConfig?.primaryAgent;
-      this.addItem(id, { kind, text, streaming: true, ...(running ? { primaryAgent: primaryAgentNamed(session, running) } : {}), ...(model && model !== DEFAULT_MODEL ? { model } : {}) });
+      const { agentConfig } = this.get(id);
+      const running = agentConfig?.primaryAgent;
+      this.addItem(id, { kind, text, streaming: true, ...(running ? { primaryAgent: primaryAgentName(agentConfig?.primaryAgents, running) } : {}), ...(model && model !== DEFAULT_MODEL ? { model } : {}) });
     }
   }
 
@@ -2381,10 +2381,6 @@ function checkIssue(issue: ForgeLink): void {
   if (typeof issue !== 'object' || issue === null || !Number.isInteger(issue.number) || issue.number <= 0 || !/^https?:\/\//i.test(issue.url ?? '')) {
     throw new Error('An issue needs a number and an http(s) link.');
   }
-}
-
-function primaryAgentNamed({ agentConfig }: Session, id: string): string {
-  return agentConfig?.primaryAgents?.find((a) => a.id === id)?.name ?? id;
 }
 
 function checkPick({ model, effort, primaryAgent }: { [K in keyof AgentPick]?: unknown }): void {

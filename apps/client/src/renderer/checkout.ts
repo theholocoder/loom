@@ -1,6 +1,6 @@
 // What an agent offers in a Project's checkout, as main lists it (asking the
 // agent once per checkout, and its commands and skills again on `/`): its
-// models, and its commands and skills.
+// models, its primary agents, and its commands and skills.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AgentCommand, LoomApi, ModelChoice, PrimaryAgent, Session } from '../shared/api';
 import { useApi } from './api';

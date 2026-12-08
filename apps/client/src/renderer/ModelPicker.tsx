@@ -1,4 +1,4 @@
-// The composer's model and Effort pickers and its context gauge, and the
+// Settings' model and Effort pickers, the composer's context gauge, and the
 // timeline marker of a change. Models show by the names their providers give
 // them, with `provider/model`, as the agent names them, in a tooltip.
 import { Brain, Cpu, Gauge } from 'lucide-react';

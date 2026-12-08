@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ClaudeScript, type Machine } from './harness';
+import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
+import { processEnded, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ClaudeScript, type Machine, type OpencodeScript } from './harness';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 
 const windows = process.platform === 'win32';
@@ -24,20 +25,26 @@ async function started(machine: Machine, checkout: string, userDataDir = tempDir
   return { main, project, run, sessionOf, transcript, userDataDir };
 }
 
-function openCode(turns: AcpTurn[] = []) {
-  const machine = tempMachine();
+const PRIMARY_AGENTS: OpencodeScript['subagents'] = [
+  { id: 'build', name: 'Build', mode: 'primary' },
+  { id: 'plan', name: 'Plan', description: 'Plans first.', mode: 'primary' },
+  { id: 'explore', mode: 'subagent' },
+  { id: 'title', mode: 'primary', hidden: true },
+];
+
+function installOpenCode(machine: Machine, subagents: OpencodeScript['subagents'], turns: AcpTurn[] = []) {
   machine.installOpencode({
     version: 'opencode v2.1.4',
     integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }],
     models: [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free', context: 128_000 }],
-    subagents: [
-      { id: 'build', name: 'Build', mode: 'primary' },
-      { id: 'plan', name: 'Plan', description: 'Plans first.', mode: 'primary' },
-      { id: 'explore', mode: 'subagent' },
-      { id: 'title', mode: 'primary', hidden: true },
-    ],
+    subagents,
     acp: { turns },
   });
+}
+
+function openCode(turns: AcpTurn[] = []) {
+  const machine = tempMachine();
+  installOpenCode(machine, PRIMARY_AGENTS, turns);
   return { machine, checkout: machine.gitRepo('billing-api') };
 }
 
@@ -104,6 +111,20 @@ describe("OpenCode's primary agents", () => {
 
     expect(openCodeAsked(machine).filter((m) => m?.startsWith('mode='))).toEqual(['mode=plan']);
     expect((await transcript(id)).flatMap((i) => (i.kind === 'agent' || i.kind === 'thinking' ? [i.primaryAgent] : []))).toEqual(['Plan', 'Build', 'Build']);
+  });
+
+  it("lets a stopped Session pick one its own working copy offers, though the checkout doesn't", async () => {
+    const { machine, checkout } = openCode();
+    const { main, run, sessionOf } = await started(machine, checkout);
+    const id = await run('Hi');
+    await main.elapse(IDLE_STOP_MS);
+    await processEnded(machine.acpMessages()[0]!.pid);
+    installOpenCode(machine, [{ id: 'build', name: 'Build', mode: 'primary' }]);
+    await main.api.invoke('environments.detect');
+
+    await main.api.invoke('sessions.setModel', { id, primaryAgent: 'plan' });
+
+    expect((await sessionOf(id)).primaryAgent).toBe('plan');
   });
 
   it('keeps it across a restart', async () => {

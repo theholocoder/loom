@@ -4,7 +4,7 @@
 // rather than kept on screen. An archived Session's are read-only.
 import { Check, CodeXml, Copy, Info, SquareTerminal, TriangleAlert } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, modelNameIn, type EnvironmentStatus, type Project, type Server, type Session } from '../shared/api';
+import { APPROVAL_MODES, modelNameIn, primaryAgentName, type EnvironmentStatus, type Project, type Server, type Session } from '../shared/api';
 import { NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { useApi, useTopic } from './api';
 import { attempt } from './attempt';
@@ -13,7 +13,6 @@ import { baseName } from '../shared/paths';
 import { copyable } from './ContextMenu';
 import { formatCost, formatDuration, formatTokens } from './Dashboard';
 import { contextPercent, defaultModelOf, listedModels, ModelName } from './ModelPicker';
-import { primaryAgentName } from './AgentOptions';
 import { primaryAgentOf, useSessionModels, useSessionPrimaryAgents } from './checkout';
 import { Popover } from './Popover';
 import { ServersGroup } from './Servers';

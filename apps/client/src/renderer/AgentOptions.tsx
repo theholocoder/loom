@@ -1,6 +1,6 @@
 import { ChevronDown, Cpu } from 'lucide-react';
 import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { DEFAULT_EFFORT, type ModelChoice, type PrimaryAgent } from '../shared/api';
+import { DEFAULT_EFFORT, primaryAgentName, type ModelChoice, type PrimaryAgent } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { defaultModelOf, listedModels, modelName } from './ModelPicker';
 import { Popover, stepIndex } from './Popover';
@@ -14,10 +14,6 @@ export interface PrimaryAgentPick {
   fixed?: boolean;
   onPick: (id: string) => void;
   onDefault?: () => void;
-}
-
-export function primaryAgentName(offered: readonly PrimaryAgent[] | undefined, id: string): string {
-  return offered?.find((a) => a.id === id)?.name ?? id;
 }
 
 export function AgentOptions({
