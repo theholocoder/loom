@@ -616,8 +616,14 @@ export function isImage(mimeType: string): boolean {
   return mimeType.startsWith('image/');
 }
 
-export function isPreviewable({ mimeType, size }: Pick<Attachment, 'mimeType' | 'size'>): boolean {
-  return isImage(mimeType) && size <= MAX_PREVIEW_BYTES;
+const TEXT_MEDIA_TYPE = /^text\/|^application\/(?:json|yaml|x-yaml|xml|sql|toml|javascript|x-javascript|typescript|x-sh|x-shellscript|x-php|graphql)$|\+(?:json|xml|yaml)$/;
+const TEXT_EXTENSION =
+  /\.(?:txt|log|md|mdx|csv|tsv|json|jsonc|jsonl|ya?ml|toml|ini|cfg|conf|env|properties|xml|html?|css|s[ac]ss|less|[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kts?|swift|c|h|cc|cpp|hpp|cs|php|lua|pl|r|scala|dart|ex|exs|erl|hs|clj|sql|graphql|proto|sh|bash|zsh|fish|ps1|bat|tf|gradle|lock|diff|patch)$/i;
+
+export function previewKind({ name, mimeType, size }: Pick<Attachment, 'name' | 'mimeType' | 'size'>): 'image' | 'text' | undefined {
+  if (isImage(mimeType)) return size <= MAX_PREVIEW_BYTES ? 'image' : undefined;
+  if (TEXT_MEDIA_TYPE.test(mimeType) || TEXT_EXTENSION.test(name)) return size <= MAX_TEXT_PREVIEW_BYTES ? 'text' : undefined;
+  return undefined;
 }
 
 export const MAX_LISTED_FILES = 20_000;
@@ -627,6 +633,7 @@ export const MAX_ATTACHMENT_BYTES = 1024 * 1024 * 1024;
 export const MAX_PASTED_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 export const MAX_MESSAGE_ATTACHMENT_BYTES = 2 * 1024 * 1024 * 1024;
 export const MAX_PREVIEW_BYTES = 10 * 1024 * 1024;
+export const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024;
 export const MAX_INLINE_IMAGE_BYTES = 3.75 * 1024 * 1024;
 
 export function bytesLabel(bytes: number): string {

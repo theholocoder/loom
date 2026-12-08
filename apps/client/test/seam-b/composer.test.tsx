@@ -215,12 +215,12 @@ describe('attachment previews', () => {
   const reads = (main: FakeMain) => main.invoked.filter((i) => i.command === 'sessions.attachment').map((i) => i.params);
 
   it('shows an image sent with a message, and no preview of any other file', async () => {
-    const { main, chips } = openSent([sent, { ...sent, name: 'crash.log', mimeType: 'text/plain' }], () => new Uint8Array([1, 2, 3]));
+    const { main, chips } = openSent([sent, { ...sent, name: 'logs.zip', mimeType: 'application/zip' }], () => new Uint8Array([1, 2, 3]));
 
     const image = (await chips.findByRole('img', { name: 'Preview of screenshot.png' })) as HTMLImageElement;
     expect(image.src).toMatch(/^blob:/);
     expect(chips.getAllByRole('img')).toHaveLength(1);
-    expect(chips.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['screenshot.png3 B', 'crash.log3 B']);
+    expect(chips.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['screenshot.png3 B', 'logs.zip3 B']);
     expect(reads(main)).toEqual([{ id: finished.id, name: 'screenshot.png', hash: sent.hash }]);
   });
 
@@ -247,6 +247,59 @@ describe('attachment previews', () => {
 
     expect(chips.queryByRole('img')).toBeNull();
     expect(chips.getByRole('listitem').textContent).toBe('screenshot.png3 B');
+  });
+
+  it('shows the start of a text file, whatever media type it came with', async () => {
+    const { chips } = openSent([{ ...sent, name: 'timeout.ts', mimeType: 'video/mp2t' }], () => new TextEncoder().encode('const timeout = 30;'));
+
+    expect((await chips.findByRole('button', { name: 'Open timeout.ts' })).textContent).toBe('const timeout = 30;');
+  });
+
+  it.each([
+    ['not text', new Uint8Array([0xff, 0xfe, 0x00])],
+    ['binary', new Uint8Array([65, 0, 66])],
+  ])('goes back to a plain chip when a text file is %s', async (_, data) => {
+    const { chips } = openSent([{ ...sent, name: 'crash.log', mimeType: 'text/plain' }], () => data);
+
+    await waitFor(() => expect(chips.getByRole('listitem').className).toBe('chip'));
+    expect(chips.queryByRole('button')).toBeNull();
+  });
+
+  it('opens an image over the app, and closes it on Escape, back on its preview', async () => {
+    const { chips } = openSent([sent], () => new Uint8Array([1]));
+    const open = await chips.findByRole('button', { name: 'Open screenshot.png' });
+
+    fireEvent.click(open);
+
+    const dialog = screen.getByRole('dialog', { name: 'screenshot.png' });
+    expect((within(dialog).getByRole('img', { name: 'screenshot.png' }) as HTMLImageElement).src).toMatch(/^blob:/);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(open);
+  });
+
+  it('opens the whole of a text file, and closes it by its button or a click beside it', async () => {
+    const text = `${'line\n'.repeat(1000)}the end`;
+    const { chips } = openSent([{ ...sent, name: 'crash.log', mimeType: 'text/plain', size: text.length }], () => new TextEncoder().encode(text));
+    const open = await chips.findByRole('button', { name: 'Open crash.log' });
+
+    fireEvent.click(open);
+    expect(within(screen.getByRole('dialog', { name: 'crash.log' })).getByText(/the end$/).textContent).toBe(text);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(open);
+    fireEvent.click(screen.getByRole('dialog', { name: 'crash.log' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens a file about to be sent', async () => {
+    const { composer } = openSession(new FakeMain({ projects: [project], sessions: [finished] }));
+    fireEvent.change(composer.getByLabelText('Attach files or images'), { target: { files: [new File(['panic'], 'crash.log', { type: 'text/plain' })] } });
+
+    fireEvent.click(await composer.findByRole('button', { name: 'Open crash.log' }));
+
+    expect(within(screen.getByRole('dialog', { name: 'crash.log' })).getByText('panic')).toBeTruthy();
   });
 
   it('shows an image about to be sent, until it is removed', async () => {
