@@ -10,6 +10,7 @@ import { isOlder, parseVersion } from './version';
 export const CLAUDE_CODE_MIN_VERSION = '2.1.332';
 const CLAUDE_CODE = { name: CLAUDE_CODE_NAME, minVersion: CLAUDE_CODE_MIN_VERSION };
 
+const CLAUDE_COMMAND = 'claude';
 const COMMAND_TIMEOUT_MS = 10_000;
 
 const CLAUDE_CODE_TOOLS = [
@@ -201,6 +202,7 @@ function text(value: unknown): string | undefined {
 export function claudeCodeAgent(wrapper: WrapperInstaller, adapter: AcpAdapter): Agent {
   return {
     name: CLAUDE_CODE_NAME,
+    command: CLAUDE_COMMAND,
     adapter,
     detect: (call, context) => detectClaudeCode(call, context, wrapper),
     probeCheckout: (_call, directory, environment) => adapter.probe(environment, directory),
@@ -210,7 +212,7 @@ export function claudeCodeAgent(wrapper: WrapperInstaller, adapter: AcpAdapter):
 async function detectClaudeCode(call: BridgeCall, { bridge, local, report }: DetectContext, wrapper: WrapperInstaller): Promise<Omit<AgentStatus, 'checking'>> {
   let result: ExecResult;
   try {
-    result = await exec(call, 'claude', ['--version'], COMMAND_TIMEOUT_MS);
+    result = await exec(call, CLAUDE_COMMAND, ['--version'], COMMAND_TIMEOUT_MS);
   } catch (error) {
     if (isNotFound(error)) return { ...CLAUDE_CODE, state: 'missing' };
     return { ...CLAUDE_CODE, state: 'error', error: `claude --version failed: ${(error as Error).message}` };
@@ -226,7 +228,7 @@ async function detectClaudeCode(call: BridgeCall, { bridge, local, report }: Det
 
   let auth: ExecResult;
   try {
-    auth = await exec(call, 'claude', ['auth', 'status', '--json'], COMMAND_TIMEOUT_MS);
+    auth = await exec(call, CLAUDE_COMMAND, ['auth', 'status', '--json'], COMMAND_TIMEOUT_MS);
   } catch (error) {
     return { ...status, state: 'error', error: `could not ask Claude Code whether it is signed in: ${(error as Error).message}` };
   }

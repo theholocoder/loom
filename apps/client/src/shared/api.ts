@@ -36,6 +36,7 @@ export interface AgentStatus {
   minVersion?: string;
   version?: string;
   path?: string;
+  binaryPath?: string;
   error?: string;
   install?: AgentInstall;
 }
@@ -641,6 +642,8 @@ export interface Settings extends Appearance, DateSettings {
   autoPromptDefault: boolean;
   approvalModeDefault: ApprovalMode;
   defaultAgent?: string;
+  agentsOff: string[];
+  agentPaths: Record<string, Record<string, string>>;
   layout: LayoutSettings;
   inbox: InboxSettings;
   diffView: DiffViewSettings;
@@ -719,6 +722,8 @@ export const DEFAULT_SETTINGS: Settings = {
   stuckAfterMinutes: 15,
   autoPromptDefault: false,
   approvalModeDefault: 'supervised',
+  agentsOff: [],
+  agentPaths: {},
   layout: DEFAULT_LAYOUT,
   inbox: DEFAULT_INBOX,
   diffView: DEFAULT_DIFF_VIEW,
@@ -1019,6 +1024,8 @@ export interface Commands {
   'settings.setAutoPromptDefault': { params: { on: boolean }; result: Settings };
   'settings.setApprovalModeDefault': { params: { mode: ApprovalMode }; result: Settings };
   'settings.setDefaultAgent': { params: { agent: string }; result: Settings };
+  'settings.setAgentOn': { params: { agent: string; on: boolean }; result: Settings };
+  'settings.setAgentPath': { params: { agent: string; environmentId: string; path: string }; result: Settings };
   'settings.setDiffCollapsedPatterns': { params: { patterns: string[] }; result: Settings };
   'settings.setApproval': { params: { category: ApprovalCategory; setting: ApprovalSetting }; result: Settings };
   'settings.setNotification': { params: { kind: NotificationKind; on: boolean }; result: Settings };

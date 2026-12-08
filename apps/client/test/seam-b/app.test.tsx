@@ -951,7 +951,7 @@ describe('Settings: sections, search and feedback', () => {
   it('gives each section a page of its own, listed beside it, the first one shown', () => {
     openSettings();
 
-    expect(sectionNames()).toEqual(['Appearance', 'Dates and times', 'Sessions', 'Notifications', 'Approvals', 'Worktrees', 'Editor and terminal', 'Changes', 'Keybindings', 'Model prices', 'Environments']);
+    expect(sectionNames()).toEqual(['Appearance', 'Dates and times', 'Sessions', 'Agents', 'Notifications', 'Approvals', 'Worktrees', 'Editor and terminal', 'Changes', 'Keybindings', 'Model prices', 'Environments']);
     expect(pageHeadings()).toEqual(['Appearance']);
     expect(currentPage()).toEqual(['Appearance']);
     expect(screen.queryByRole('textbox', { name: 'Worktree root' })).toBeNull();
@@ -1008,7 +1008,7 @@ describe('Settings: sections, search and feedback', () => {
     expect(screen.getByText(/No setting matches “nothing like this”/)).toBeTruthy();
 
     fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search settings' }), { key: 'Escape' });
-    expect(sections()).toHaveLength(11);
+    expect(sections()).toHaveLength(12);
   });
 
   it('says Saved once main kept a change', async () => {

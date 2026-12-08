@@ -41,6 +41,8 @@ export class Settings {
     if (isApprovalMode(stored.approvalModeDefault)) current.approvalModeDefault = stored.approvalModeDefault;
     if (isUsageChipLimit(stored.usageChipLimit)) current.usageChipLimit = stored.usageChipLimit;
     if (typeof stored.defaultAgent === 'string' && options.agents.find(stored.defaultAgent)) current.defaultAgent = stored.defaultAgent;
+    if (Array.isArray(stored.agentsOff)) current.agentsOff = stored.agentsOff.filter((name): name is string => typeof name === 'string' && !!options.agents.find(name));
+    current.agentPaths = readAgentPaths(stored.agentPaths);
     // Categories stored are kept; one Loom no longer has is dropped, and a new one gets its default.
     if (typeof stored.approvals === 'object' && stored.approvals !== null) {
       const approvals = { ...DEFAULT_APPROVALS };
@@ -124,6 +126,22 @@ export class Settings {
   async setDefaultAgent(agent: string): Promise<SettingsValues> {
     this.options.agents.get(agent);
     return this.set('defaultAgent', agent);
+  }
+
+  async setAgentOn(agent: string, on: boolean): Promise<SettingsValues> {
+    this.options.agents.get(agent);
+    if (typeof on !== 'boolean') throw new Error('Whether an agent is on must be true or false.');
+    const others = this.current.agentsOff.filter((name) => name !== agent);
+    return this.set('agentsOff', on ? others : [...others, agent]);
+  }
+
+  async setAgentPath(agent: string, environmentId: string, path: string): Promise<SettingsValues> {
+    this.options.agents.get(agent);
+    if (typeof path !== 'string') throw new Error('The binary path must be text.');
+    const { [agent]: _previous, ...others } = this.current.agentPaths[environmentId] ?? {};
+    const trimmed = path.trim();
+    const paths = trimmed ? { ...others, [agent]: checkRootedPath(trimmed, `the path of ${agent}`) } : others;
+    return this.set('agentPaths', { ...this.current.agentPaths, [environmentId]: paths });
   }
 
   adoptDefaultAgent(agent: string): Promise<void> | undefined {
@@ -329,11 +347,24 @@ function checkCommand(command: string): string {
 
 /** Rejects unless a worktree root is absolute or starts with `~`. */
 export function checkWorktreeRoot(root: string): string {
-  const trimmed = root.trim();
+  return checkRootedPath(root, 'the worktree root');
+}
+
+function checkRootedPath(path: string, what: string): string {
+  const trimmed = path.trim();
   if (!isAbsolute(trimmed) && trimmed !== '~' && !/^~[/\\]/.test(trimmed)) {
-    throw new Error(`"${root}" can't be the worktree root: it must be an absolute path or start with ~`);
+    throw new Error(`"${path}" can't be ${what}: it must be an absolute path or start with ~`);
   }
   return trimmed;
+}
+
+function readAgentPaths(stored: unknown): Record<string, Record<string, string>> {
+  if (typeof stored !== 'object' || stored === null) return {};
+  return Object.fromEntries(
+    Object.entries(stored).flatMap(([environmentId, paths]) =>
+      typeof paths === 'object' && paths !== null ? [[environmentId, Object.fromEntries(Object.entries(paths as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))]] : [],
+    ),
+  );
 }
 
 function isAbsolute(path: string): boolean {
