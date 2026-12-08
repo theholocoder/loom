@@ -1,5 +1,5 @@
-// Updates: Loom looks for a newer stable release at startup and every 4
-// hours, and downloads it in the background. It installs on the next quit,
+// Updates: Loom looks for a newer stable release at startup and every
+// hour, and downloads it in the background. It installs on the next quit,
 // or when the user clicks "Restart to update": never on its own, so running
 // agents are never stopped by an update.
 import { UserError } from '../shared/errors';
@@ -7,7 +7,7 @@ import type { UpdateStatus } from '../shared/api';
 import type { Clock, TimerHandle } from './clock';
 import { Topic } from './topic';
 
-export const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
+export const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 /** What looks for, downloads and installs releases: electron-updater, or a test's stand-in. */
 export interface Updater {
@@ -62,7 +62,7 @@ export class Updates {
     this.updater.checkAndDownload().then(
       (version) => {
         this.checking = false;
-        if (version && !this.stopped) this.status.set({ state: 'ready', version });
+        if (version && !this.stopped) this.offer(version);
       },
       (error: unknown) => {
         this.checking = false;
@@ -70,5 +70,11 @@ export class Updates {
         console.warn('Loom could not check for updates:', error instanceof Error ? error.message : error);
       },
     );
+  }
+
+  private offer(version: string): void {
+    const { value } = this.status;
+    if (value.state === 'ready' && value.version === version) return;
+    this.status.set({ state: 'ready', version });
   }
 }

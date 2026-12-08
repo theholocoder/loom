@@ -8,6 +8,7 @@ import { useApi, useTopic } from './api';
 import { useSystemLocale } from './dates';
 import { NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { DATE_FORMATS, dateSettingsOf, Dates, HOUR_CYCLES, type DateSettings } from '../shared/dates';
+import { useReleaseNotes } from './release-notes';
 import { useTheme } from './appearance';
 import { FIRST_READY, useAgentOptions } from './agents';
 import { useCheckoutModels } from './checkout';
@@ -102,6 +103,7 @@ export function Settings() {
               </a>
             ))}
           </nav>
+          <Version />
         </aside>
         <div className="settings-sections" ref={page}>
           {onPage.length === 0 ? (
@@ -114,6 +116,19 @@ export function Settings() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function Version() {
+  const about = useTopic('about');
+  const openReleaseNotes = useReleaseNotes();
+  if (!about) return null;
+  return (
+    <div className="settings-version">
+      <button type="button" className="link" title="See what’s new in this version" onClick={() => openReleaseNotes(about.version)}>
+        Loom {about.version}
+      </button>
     </div>
   );
 }

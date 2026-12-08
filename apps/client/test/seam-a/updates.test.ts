@@ -37,7 +37,7 @@ describe('updates', () => {
     await waitFor(main.api, 'update', (u) => u.state === 'ready' && u.version === '1.2.0');
   });
 
-  it('are looked for again every 4 hours, never twice at once, and a failed check is tried again later', async () => {
+  it('are looked for again every hour, never twice at once, and a failed check is tried again later', async () => {
     const updater = new StandInUpdater();
     const main = await startMain({ updater });
 
@@ -52,6 +52,22 @@ describe('updates', () => {
     expect(updater.checks).toHaveLength(1);
     updater.answer(null);
     expect((await main.api.invoke('update.status')).state).toBe('none');
+  });
+
+  it('are offered once per version downloaded, however often they are found again', async () => {
+    const updater = new StandInUpdater();
+    const main = await startMain({ updater });
+    const offered: string[] = [];
+    main.api.subscribe('update', (u) => {
+      if (u.state === 'ready') offered.push(u.version);
+    });
+
+    for (const version of ['1.2.0', '1.2.0', '1.3.0']) {
+      updater.answer(version);
+      await Promise.resolve();
+      main.clock.advance(UPDATE_CHECK_INTERVAL_MS);
+    }
+    expect(offered).toEqual(['1.2.0', '1.3.0']);
   });
 
   it('install only when the user asks to restart, never on their own', async () => {

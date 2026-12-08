@@ -42,7 +42,7 @@ export const HIDDEN_PANELS: SessionPanels = { side: { panels: ['changes'], shown
 type Handlers = { [C in CommandName]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> };
 
 /** Topics that need no parameters, which the constructor can seed. */
-type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'usage' | 'subscriptionLimits'>;
+type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits'>;
 
 const EMPTY: { [T in TopicName]: Topics[T] } = {
   environments: [],
@@ -62,6 +62,7 @@ const EMPTY: { [T in TopicName]: Topics[T] } = {
   database: { state: 'ok' },
   openSession: null,
   update: { state: 'none' },
+  about: { version: '1.1.0', updated: false },
   usage: { counting: false, revision: 0 },
   subscriptionLimits: [],
 };
@@ -336,6 +337,7 @@ export class FakeMain implements LoomApi {
       'database.restoreLatestSnapshot': () => {},
       'update.status': () => this.value('update'),
       'update.restart': () => {},
+      'about.dismissUpdated': () => this.publish('about', { ...this.value('about'), updated: false }),
       'feedback.send': () => {},
       ...handlers,
     };

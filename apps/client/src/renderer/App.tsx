@@ -10,6 +10,7 @@ import {
   ArrowLeftToLine,
   ArrowRightToLine,
   ChartColumn,
+  CircleCheckBig,
   CircleDot,
   CircleFadingArrowUp,
   CodeXml,
@@ -39,12 +40,14 @@ import {
   Settings as SettingsIcon,
   SquareTerminal,
   Trash2,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { forgeName, mergeRequestRef, type Project, type Session } from '../shared/api';
 import { MATCH_SYSTEM_LABEL, THEMES, type Theme, type ThemeChoice } from '../shared/appearance';
 import { useApi, useTopic } from './api';
+import { useReleaseNotes } from './release-notes';
 import { useAppearance } from './appearance';
 import { DatesProvider } from './dates';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
@@ -634,10 +637,39 @@ function PageNav({ rail, page, onPage, onFeedback }: { rail: boolean; page: Page
       <FootButton label="Projects" icon={FolderGit2} current={page === 'projects'} onClick={() => onPage('projects')} />
       <FootButton label="Dashboard" icon={ChartColumn} current={page === 'dashboard'} onClick={() => onPage('dashboard')} />
       <span className="grow" />
-      <RestartToUpdate labelled={!rail} />
+      <UpdateNotice labelled={!rail} />
       <FootButton label="Send feedback" icon={MessageSquareText} current={false} onClick={(event) => onFeedback(event.currentTarget)} />
       <FootButton label="Settings" icon={SettingsIcon} current={page === 'settings'} onClick={() => onPage('settings')} />
     </nav>
+  );
+}
+
+function UpdateNotice({ labelled }: { labelled: boolean }) {
+  const update = useTopic('update');
+  const about = useTopic('about');
+  if (update?.state === 'ready') return <RestartToUpdate version={update.version} labelled={labelled} />;
+  if (about?.updated) return <UpdatedNotice version={about.version} labelled={labelled} />;
+  return null;
+}
+
+function UpdatedNotice({ version, labelled }: { version: string; labelled: boolean }) {
+  const api = useApi();
+  const toast = useToast();
+  const dismiss = () => void api.invoke('about.dismissUpdated').catch((error: Error) => toast.show({ message: error.message, failed: true }));
+  const openReleaseNotes = useReleaseNotes(dismiss);
+  const label = `Updated to ${version}`;
+  return (
+    <>
+      <button className={labelled ? 'update-btn updated' : 'icon-btn update-btn'} type="button" title={`Loom was updated to ${version}: see what’s new`} aria-label={labelled ? undefined : label} onClick={() => openReleaseNotes(version)}>
+        <CircleCheckBig />
+        {labelled && <span className="ellipsis">{label}</span>}
+      </button>
+      {labelled && (
+        <button className="icon-btn sm" type="button" title="Dismiss" aria-label="Dismiss the update notice" onClick={dismiss}>
+          <X className="sm" />
+        </button>
+      )}
+    </>
   );
 }
 
@@ -646,17 +678,15 @@ function PageNav({ rail, page, onPage, onFeedback }: { rail: boolean; page: Page
  * or now with this, which asks first if Sessions are Working. Loom never
  * restarts on its own.
  */
-function RestartToUpdate({ labelled }: { labelled: boolean }) {
+function RestartToUpdate({ version, labelled }: { version: string; labelled: boolean }) {
   const api = useApi();
   const toast = useToast();
-  const update = useTopic('update');
-  if (update?.state !== 'ready') return null;
   const restart = () => api.invoke('update.restart').catch((error: Error) => toast.show({ message: error.message, failed: true }));
   return (
     <button
       className={labelled ? 'update-btn' : 'icon-btn update-btn'}
       type="button"
-      title={`Loom ${update.version} is downloaded: restart to install it now, or it installs on the next quit`}
+      title={`Loom ${version} is downloaded: restart to install it now, or it installs on the next quit`}
       aria-label={labelled ? undefined : 'Restart to update'}
       onClick={() => void restart()}
     >

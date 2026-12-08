@@ -78,7 +78,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--line); 
    and scroll, leaving the Inbox the rest. */
 .side-bottom { flex: none; max-height: 48%; overflow: auto; border-top: 1px solid var(--line); }
 .side-bottom .section-head:first-child { border-top: 0; }
-.side-foot { border-top: 1px solid var(--line); padding: 6px 8px; display: flex; gap: 2px; }
+.side-foot { border-top: 1px solid var(--line); padding: 6px 8px; display: flex; align-items: center; gap: 2px; }
 
 /* inbox rows (shared) */
 .item { position: relative; cursor: pointer; border-bottom: 1px solid var(--line); }
@@ -402,7 +402,10 @@ button.search { border: 0; width: 100%; text-align: left; }
 .side-foot .icon-btn[aria-current="page"] { color: var(--accent); }
 /* "Restart to update", once a release is downloaded: there to be seen, not urgent. */
 .update-btn { color: var(--ok); font-size: 12px; white-space: nowrap; }
-.update-btn svg { width: 15px; height: 15px; }
+.update-btn svg { width: 15px; height: 15px; flex: none; }
+.update-btn.updated { min-width: 0; border-color: transparent; background: none; color: var(--muted); }
+.update-btn.updated svg { color: var(--ok); }
+.update-btn.updated:hover { color: var(--text); }
 /* Empty states, styled like the prototype's diff loading line. */
 .empty { padding: 30px; color: var(--muted); text-align: center; display: flex; gap: 8px; justify-content: center; align-items: center; }
 .empty:has(> .error-details) { flex-direction: column; }
@@ -873,6 +876,9 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .settings-search { display: flex; align-items: center; gap: 6px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; color: var(--muted); }
 .settings-search:focus-within { border-color: var(--accent); }
 .settings-search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--text); }
+.settings-version { margin-top: auto; padding: 0 10px; font-size: 12px; }
+.settings-version .link { background: none; border: 0; padding: 0; color: var(--muted); cursor: pointer; font: inherit; }
+.settings-version .link:hover { color: var(--text); text-decoration: underline; }
 .settings-nav { display: flex; flex-direction: column; gap: 2px; }
 .settings-nav a { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: 13px; }
 .settings-nav a:hover { background: var(--hover); color: var(--text); }

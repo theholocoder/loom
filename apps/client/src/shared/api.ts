@@ -1015,6 +1015,11 @@ export const TOP_SESSIONS = 10;
 
 export type UpdateStatus = { state: 'none' } | { state: 'ready'; version: string };
 
+export interface About {
+  version: string;
+  updated: boolean;
+}
+
 export type FeedbackKind = 'bug' | 'idea';
 
 export interface Feedback {
@@ -1172,6 +1177,7 @@ export interface Commands {
   'database.restoreLatestSnapshot': { params: void; result: void };
   'update.status': { params: void; result: UpdateStatus };
   'update.restart': { params: void; result: void };
+  'about.dismissUpdated': { params: void; result: void };
   'feedback.send': { params: Feedback; result: void };
 }
 
@@ -1193,6 +1199,7 @@ export interface Topics {
   database: DatabaseStatus;
   openSession: OpenSessionRequest | null;
   update: UpdateStatus;
+  about: About;
   usage: UsageStatus;
   subscriptionLimits: SubscriptionLimits[];
 }
