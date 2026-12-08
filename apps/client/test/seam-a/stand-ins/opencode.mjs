@@ -61,6 +61,7 @@ import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } f
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { nextHighlightTurn } from './highlight-turns.mjs';
 
 const [scriptPath, ...args] = process.argv.slice(2);
 const script = JSON.parse(readFileSync(scriptPath, 'utf8'));
@@ -248,13 +249,6 @@ function acp() {
       return false;
     }
   })();
-  /** The next of `highlightTurns`, counted in a file beside the script so that each check's process takes its own. */
-  const nextHighlightTurn = () => {
-    const counter = `${scriptPath}.highlights`;
-    const played = existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0;
-    writeFileSync(counter, String(played + 1));
-    return script.acp?.highlightTurns?.[played] ?? { chunks: ['{"add":[],"resolve":[]}'] };
-  };
   let sessionId;
   // The model and variant the session runs with, as OpenCode's ACP bridge keeps them.
   const models = (script.models ?? []).filter((m) => m.enabled !== false);
@@ -398,7 +392,7 @@ function acp() {
       }
     } else if (method === 'session/prompt') {
       if (running) return send({ id, error: { code: -32603, message: 'session is busy' } });
-      const turn = checksHighlights ? nextHighlightTurn() : (turns()[prompts++] ?? { chunks: [] });
+      const turn = checksHighlights ? nextHighlightTurn(scriptPath, script.acp?.highlightTurns) : (turns()[prompts++] ?? { chunks: [] });
       const current = { cancelled: false };
       current.stopped = new Promise((resolve) => (current.stop = resolve));
       running = current;

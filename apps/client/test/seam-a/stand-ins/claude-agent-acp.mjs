@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { nextHighlightTurn } from './highlight-turns.mjs';
 import { writeClaudeStep } from './claude-transcripts.mjs';
 
 const executable = process.env.CLAUDE_CODE_EXECUTABLE;
@@ -59,13 +60,6 @@ async function play(chunks, current) {
 let checking = false;
 let checkTurn;
 const turns = () => (resumed && script.resumedTurns) || script.turns || [];
-
-function nextHighlightTurn() {
-  const counter = `${scriptPath}.highlights`;
-  const played = existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0;
-  writeFileSync(counter, String(played + 1));
-  return script.highlightTurns?.[played] ?? { chunks: ['{"add":[],"resolve":[]}'] };
-}
 
 const MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions'];
 
@@ -235,7 +229,7 @@ lines.on('line', async (line) => {
       running.stop();
     }
   } else if (method === 'session/prompt') {
-    const turn = checking ? (checkTurn ??= nextHighlightTurn()) : (turns()[prompts++] ?? { chunks: [] });
+    const turn = checking ? (checkTurn ??= nextHighlightTurn(scriptPath, script.highlightTurns)) : (turns()[prompts++] ?? { chunks: [] });
     const current = { cancelled: false };
     current.stopped = new Promise((resolve) => (current.stop = resolve));
     running = current;
