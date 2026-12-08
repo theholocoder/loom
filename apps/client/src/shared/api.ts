@@ -1098,7 +1098,7 @@ export interface Commands {
   'sessions.diffFingerprint': { params: { id: number }; result: string };
   'sessions.diffBases': { params: { id: number }; result: string[] };
   'sessions.setDiffBase': { params: { id: number; base: string }; result: void };
-  'sessions.diffFile': { params: { id: number; path: string; scope?: DiffScope }; result: FileDiff };
+  'sessions.diffFile': { params: { id: number; path: string; scope?: DiffScope }; result: FileDiff | null };
   'sessions.openInTerminal': { params: { id: number }; result: void };
   'sessions.retry': { params: { id: number }; result: void };
   'sessions.continue': { params: { id: number }; result: void };

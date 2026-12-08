@@ -174,6 +174,51 @@ describe('the Changes view', () => {
     await waitFor(() => expect(diffCalls(main, 'sessions.diff').length).toBe(before + 1));
   });
 
+  it("never reads the files of the scope it's leaving under the one it's switching to", async () => {
+    let uncommitted = (_: DiffSummary) => {};
+    const main = renderOpen(
+      new FakeMain(
+        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
+        {
+          'sessions.diff': ({ scope }) => (scope === 'uncommitted' ? new Promise<DiffSummary>((resolve) => (uncommitted = resolve)) : { ...summary, files: files.slice(0, 2) }),
+          'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
+        },
+      ),
+    );
+    showChanges();
+    await waitFor(() => expect(within(panel()).getAllByTestId('patch-diff')).toHaveLength(2));
+
+    fireEvent.click(scopeButton('Uncommitted'));
+    await act(async () => {});
+    expect(diffCalls(main, 'sessions.diffFile')).toHaveLength(2);
+
+    await act(async () => uncommitted({ ...summary, files: [files[1]!] }));
+    expect(diffCalls(main, 'sessions.diffFile').slice(2).map((c) => c.params)).toEqual([{ id: 7, path: 'src/auth/session.ts', scope: 'uncommitted' }]);
+  });
+
+  it('works the diff out again, once and without an error, when files it lists have left it', async () => {
+    let listed = files.slice(0, 2);
+    const main = renderOpen(
+      new FakeMain(
+        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
+        {
+          'sessions.diff': () => {
+            const now = listed;
+            listed = [{ ...files[0]!, path: 'src/still-here.ts' }];
+            return { ...summary, files: now };
+          },
+          'sessions.diffFile': ({ path }) => (path === 'src/still-here.ts' ? { text: text(path), truncated: false } : null),
+        },
+      ),
+    );
+    showChanges();
+    const here = await within(panel()).findByRole('region', { name: 'src/still-here.ts' });
+    expect((await within(here).findByTestId('patch-diff')).textContent).toBe(text('src/still-here.ts'));
+    expect(within(panel()).queryByRole('region', { name: 'src/auth/login.ts' })).toBeNull();
+    expect(within(panel()).queryByRole('alert')).toBeNull();
+    expect(diffCalls(main, 'sessions.diff')).toHaveLength(2);
+  });
+
   it('refreshes at the end of a turn and on reopening', async () => {
     const main = renderOpen(fakeMain());
     showChanges();

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, startMain, tempMachine, waitFor } from './harness';
@@ -86,15 +86,15 @@ describe("a Session's diff", () => {
 
     const byPath = (s: DiffSummary, p: string) => (s.available ? s.files.find((f) => f.path === p)! : undefined!);
     const app = await main.api.invoke('sessions.diffFile', { id, path: 'app.js' });
-    expect(app.text).toContain('-two\n+2\n');
-    expect(app.text).toContain('+four\n');
+    expect(app?.text).toContain('-two\n+2\n');
+    expect(app?.text).toContain('+four\n');
     const appUncommitted = await main.api.invoke('sessions.diffFile', { id, path: 'app.js', scope: 'uncommitted' });
-    expect(appUncommitted.text).not.toContain('-two');
-    expect(appUncommitted.text).toContain('+four\n');
+    expect(appUncommitted?.text).not.toContain('-two');
+    expect(appUncommitted?.text).toContain('+four\n');
     const added = await main.api.invoke('sessions.diffFile', { id, path: 'new file.txt' });
-    expect(added.text).toContain('+x\n+y\n+z\n');
+    expect(added?.text).toContain('+x\n+y\n+z\n');
     const renamed = await main.api.invoke('sessions.diffFile', { id, path: 'READ ME.md' });
-    expect(renamed.text).toContain('rename to READ ME.md');
+    expect(renamed?.text).toContain('rename to READ ME.md');
     expect(await main.api.invoke('sessions.diffFile', { id, path: 'logo.png' })).toEqual({ text: '', truncated: false });
 
     // Working out the diff updates the Session header changes control: 6 files, untracked ones' lines as additions.
@@ -118,10 +118,25 @@ describe("a Session's diff", () => {
     writeFileSync(join(path, 'inside.txt'), 'ok\n');
     await main.api.invoke('sessions.diff', { id });
 
-    await expect(main.api.invoke('sessions.diffFile', { id, path: '../outside.txt' })).rejects.toThrow(/isn't in this diff/);
-    await expect(main.api.invoke('sessions.diffFile', { id, path: join(path, '..', 'outside.txt') })).rejects.toThrow(/isn't in this diff/);
-    await expect(main.api.invoke('sessions.diffFile', { id, path: '*.txt' })).rejects.toThrow(/isn't in this diff/);
-    expect((await main.api.invoke('sessions.diffFile', { id, path: 'inside.txt' })).text).toContain('+ok');
+    expect(await main.api.invoke('sessions.diffFile', { id, path: '../outside.txt' })).toBeNull();
+    expect(await main.api.invoke('sessions.diffFile', { id, path: join(path, '..', 'outside.txt') })).toBeNull();
+    expect(await main.api.invoke('sessions.diffFile', { id, path: '*.txt' })).toBeNull();
+    expect((await main.api.invoke('sessions.diffFile', { id, path: 'inside.txt' }))?.text).toContain('+ok');
+  });
+
+  it('has no diff for a file that left it since it was listed', async () => {
+    const { machine, main, id, path } = await started();
+    writeFileSync(join(path, 'reverted.txt'), 'x\n');
+    writeFileSync(join(path, 'committed.txt'), 'x\n');
+    const uncommitted = async () => files(await main.api.invoke('sessions.diff', { id, scope: 'uncommitted' })).map((f) => f.path);
+    const read = (file: string) => main.api.invoke('sessions.diffFile', { id, path: file, scope: 'uncommitted' });
+    expect(await uncommitted()).toEqual(['committed.txt', 'reverted.txt']);
+
+    rmSync(join(path, 'reverted.txt'));
+    machine.commit(path, 'committed.txt', 'x\n');
+
+    expect(await read('reverted.txt')).toBeNull();
+    expect(await read('committed.txt')).toBeNull();
   });
 
   it("doesn't read big untracked files, and says so for those past the counting limit", async () => {
@@ -194,8 +209,8 @@ describe("a Session's diff", () => {
       { path: 'committed.txt', status: 'committed', added: 1, removed: 0, binary: false },
     ]);
     const app = await main.api.invoke('sessions.diffFile', { id, path: 'app.js', scope: 'committed' });
-    expect(app.text).toContain('-two\n+2\n');
-    expect(app.text).not.toContain('+four');
+    expect(app?.text).toContain('-two\n+2\n');
+    expect(app?.text).not.toContain('+four');
     await expect(main.api.invoke('sessions.diff', { id, scope: 'nope' as never })).rejects.toThrow(/isn't a diff scope/);
   });
 
@@ -214,7 +229,7 @@ describe("a Session's diff", () => {
       { path: 'READ ME.md', oldPath: 'README.md', change: 'renamed', status: 'modified' },
       { path: 'gone.txt', oldPath: undefined, change: 'deleted', status: 'modified' },
     ]);
-    expect((await main.api.invoke('sessions.diffFile', { id, path: 'gone.txt' })).text).toContain('-g\n');
+    expect((await main.api.invoke('sessions.diffFile', { id, path: 'gone.txt' }))?.text).toContain('-g\n');
   });
 
   it("reads diffs whatever the user's git config says of their prefixes", async () => {
@@ -225,8 +240,8 @@ describe("a Session's diff", () => {
     for (const config of [['diff.mnemonicPrefix', 'true'], ['diff.noprefix', 'true']]) {
       git(path, 'config', config[0]!, config[1]!);
       await main.api.invoke('sessions.diff', { id });
-      expect((await main.api.invoke('sessions.diffFile', { id, path: 'app.js' })).text).toMatch(/^diff --git a\/app\.js b\/app\.js\n/);
-      expect((await main.api.invoke('sessions.diffFile', { id, path: 'new.txt' })).text).toContain('+++ b/new.txt');
+      expect((await main.api.invoke('sessions.diffFile', { id, path: 'app.js' }))?.text).toMatch(/^diff --git a\/app\.js b\/app\.js\n/);
+      expect((await main.api.invoke('sessions.diffFile', { id, path: 'new.txt' }))?.text).toContain('+++ b/new.txt');
       git(path, 'config', '--unset', config[0]!);
     }
   });
@@ -263,7 +278,7 @@ describe("a Session's diff", () => {
     expect(summary).toMatchObject({ available: true, readOnly: true });
     expect(files(summary)).toEqual([{ path: 'feature.txt', status: 'committed', added: 1, removed: 0, binary: false }]);
     const file = await main.api.invoke('sessions.diffFile', { id, path: 'feature.txt' });
-    expect(file.text).toContain('+f\n');
+    expect(file?.text).toContain('+f\n');
 
     git(checkout, 'branch', '-D', branch);
     expect(await main.api.invoke('sessions.diff', { id })).toEqual({ available: false, reason: 'No diff available' });
