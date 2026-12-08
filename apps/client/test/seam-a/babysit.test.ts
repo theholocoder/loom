@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { git, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ForgeCli, type ForgeCliScript, type Machine, type MainHarness } from './harness';
-import type { EnvironmentStatus, ReviewThread, Session, TranscriptItem } from '../../src/shared/api';
+import { readCiOf, type EnvironmentStatus, type ReviewThread, type Session, type TranscriptItem } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
@@ -280,14 +281,14 @@ describe('the polling rhythm and CI', () => {
 
     forge({ checks: [failed, running] });
     await pollAfter(main, id, 2 * MINUTE);
-    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toBe('pending');
+    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toMatchObject({ status: 'pending' });
     await main.elapse(QUIET_WINDOW);
     expect(await cardsOf(main, id)).toEqual([]);
 
     forge({ checks: [failed, { ...running, status: 'COMPLETED', conclusion: 'SUCCESS' }] });
     await new Promise((resolve) => setTimeout(resolve, 100));
     await main.api.invoke('sessions.check');
-    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).babysit!.ci === 'failed');
+    await waitFor(main.api, 'sessions', (list) => readCiOf(sessionOf(list, id).babysit!.ci)?.status === 'failed');
     await main.elapse(QUIET_WINDOW);
     const card = await nextCard(main, id);
     expect(card.items).toEqual([{ kind: 'ci-failed', checks: [{ name: 'unit', url: 'https://ci/1' }] }]);
@@ -297,12 +298,12 @@ describe('the polling rhythm and CI', () => {
   it('polls a minute after a poll that saw CI pending', async () => {
     const { main, id } = await babysat('gh', { checks: [{ id: 2, name: 'e2e', status: 'QUEUED' }] });
     await pollAfter(main, id, MINUTE);
-    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toBe('pending');
+    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toMatchObject({ status: 'pending' });
   });
 
   it('counts CI as pending while GitHub does, even with every check it lists finished', async () => {
     const { main, id } = await babysat('gh', { rollupState: 'PENDING', checks: [{ id: 1, name: 'unit', conclusion: 'FAILURE' }] });
-    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toBe('pending');
+    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toMatchObject({ status: 'pending' });
     await main.elapse(QUIET_WINDOW);
     expect(await cardsOf(main, id)).toEqual([]);
   });
@@ -404,6 +405,21 @@ describe('Babysit state', () => {
 
     expect((await nextCard(again, id)).items).toEqual([{ kind: 'comment', author: 'bob', excerpt: 'New', url: `${URLS.gh}#c2` }]);
     expect(await cardsOf(again, id)).toHaveLength(1);
+  });
+
+  it('keeps showing the CI a Loom from before it could be unreadable saved', async () => {
+    const { machine, main, id, forge } = await babysat('gh', {}, { userDataDir: tempDir('loom-babysit-') });
+    await main.close();
+    const file = new Database(join(main.userDataDir, 'loom.db'));
+    const { state } = file.prepare('SELECT state FROM babysit WHERE session_id = ?').get(id) as { state: string };
+    const { lastCi: _lastCi, ...saved } = JSON.parse(state) as Record<string, unknown>;
+    file.prepare('UPDATE babysit SET state = ? WHERE session_id = ?').run(JSON.stringify({ ...saved, ci: 'failed', checks: [{ name: 'unit', state: 'failed' }] }), id);
+    file.close();
+    forge({}, { offline: true });
+
+    const again = await startMain({ machine, userDataDir: main.userDataDir, now: main.clock.now() });
+    const list = await waitFor(again.api, 'sessions', (all) => all.some((s) => s.id === id));
+    expect(sessionOf(list, id).babysit!.ci).toEqual({ status: 'failed', checks: [{ name: 'unit', state: 'failed' }] });
   });
 });
 
@@ -626,7 +642,7 @@ describe('Babysit on GitLab', () => {
   it('reads notes, approvals, the pipeline and conflicts through glab, in the checkout', async () => {
     const pipeline = { id: 77, status: 'running' };
     const { machine, main, id, forge, checkout } = await babysat('glab', { pipeline, comments: [{ id: 1, author: 'carol', body: 'Seen', url: '' }] });
-    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toBe('pending');
+    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toMatchObject({ status: 'pending' });
 
     forge({
       pipeline: { id: 77, status: 'failed', failedJobs: [{ id: 501, name: 'rspec', url: 'https://ci/job' }] },
@@ -657,13 +673,12 @@ describe('Babysit on GitLab', () => {
 
   it("takes in the rest while the pipeline's jobs can't be read, its CI neither passed nor gone", async () => {
     const { main, id, forge } = await babysat('glab', { pipeline: { id: 77, status: 'success' } });
-    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toBe('passed');
+    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toMatchObject({ status: 'passed' });
 
     forge({ pipeline: { id: 78, status: 'success', jobsUnreadable: true }, comments: [{ id: 2, author: 'carol', body: 'Please add a test' }] });
     await pollAfter(main, id, 3 * MINUTE);
     const unread = sessionOf(await main.api.invoke('sessions.list'), id).babysit!;
-    expect(unread).toMatchObject({ stale: false, checks: [], checksError: expect.stringContaining("it wasn't found, or you don't have access to it") });
-    expect(unread.ci).toBeUndefined();
+    expect(unread).toMatchObject({ stale: false, ci: { error: expect.stringContaining("it wasn't found, or you don't have access to it") } });
     await main.elapse(QUIET_WINDOW);
     const card = await nextCard(main, id);
     expect(card.items).toMatchObject([{ kind: 'comment', author: 'carol' }]);
@@ -673,8 +688,7 @@ describe('Babysit on GitLab', () => {
     forge({ pipeline: { id: 78, status: 'success' } });
     await pollNow(main, id);
     const read = sessionOf(await main.api.invoke('sessions.list'), id).babysit!;
-    expect(read.ci).toBe('passed');
-    expect(read.checksError).toBeUndefined();
+    expect(read.ci).toMatchObject({ status: 'passed' });
   });
 
   it("still tells of a failed pipeline whose jobs can't be read any more", async () => {
@@ -1019,15 +1033,17 @@ describe('the CI checks of a Merge request', () => {
     });
 
     expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit).toMatchObject({
-      ci: 'pending',
-      checks: [
-        { name: 'unit', state: 'failed', url: 'https://ci/1' },
-        { name: 'lint', state: 'passed', url: 'https://ci/2' },
-        { name: 'docs', state: 'passed' },
-        { name: 'e2e', state: 'pending', url: 'https://ci/4' },
-        { name: 'old', state: 'not-run' },
-        { name: 'codecov', state: 'passed', url: 'https://ci/6' },
-      ],
+      ci: {
+        status: 'pending',
+        checks: [
+          { name: 'unit', state: 'failed', url: 'https://ci/1' },
+          { name: 'lint', state: 'passed', url: 'https://ci/2' },
+          { name: 'docs', state: 'passed' },
+          { name: 'e2e', state: 'pending', url: 'https://ci/4' },
+          { name: 'old', state: 'not-run' },
+          { name: 'codecov', state: 'passed', url: 'https://ci/6' },
+        ],
+      },
     });
   });
 
@@ -1040,22 +1056,24 @@ describe('the CI checks of a Merge request', () => {
     const { main, id } = await babysat('glab', { pipeline: { id: 77, status: 'running', jobs } });
 
     expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit).toMatchObject({
-      ci: 'pending',
-      checks: [
-        { name: 'lint', state: 'passed', url: 'https://ci/1' },
-        { name: 'rspec', state: 'pending', url: 'https://ci/2' },
-        { name: 'deploy', state: 'not-run', url: 'https://ci/3' },
-      ],
+      ci: {
+        status: 'pending',
+        checks: [
+          { name: 'lint', state: 'passed', url: 'https://ci/1' },
+          { name: 'rspec', state: 'pending', url: 'https://ci/2' },
+          { name: 'deploy', state: 'not-run', url: 'https://ci/3' },
+        ],
+      },
     });
   });
 
   it('follows the checks from poll to poll', async () => {
     const { main, id, forge } = await babysat('gh', { checks: [{ id: 1, name: 'unit', status: 'QUEUED' }] });
-    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.checks).toEqual([{ name: 'unit', state: 'pending' }]);
+    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toMatchObject({ checks: [{ name: 'unit', state: 'pending' }] });
 
     forge({ checks: [{ id: 1, name: 'unit', conclusion: 'SUCCESS' }] });
     await pollAfter(main, id, MINUTE);
-    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.checks).toEqual([{ name: 'unit', state: 'passed' }]);
+    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toMatchObject({ checks: [{ name: 'unit', state: 'passed' }] });
   });
 });
 

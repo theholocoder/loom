@@ -5,7 +5,7 @@
 import { UserError } from '../../shared/errors';
 import type { ForgeStatus, MergeRequestComment, MergeRequestDetails, MergeRequestReview, ReviewVerdict } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
-import { authorOf, gitHubCi, gitHubState, gitLabCi, gitLabState, lineOf, runJson, runJsonList, timeOf, type GitHubAuthored, type GitHubContext, type GitLabMergeRequest } from './merge-request-activity';
+import { authorOf, ciOf, gitHubCi, gitHubState, gitLabCi, gitLabState, lineOf, runJson, runJsonList, timeOf, type GitHubAuthored, type GitHubContext, type GitLabMergeRequest } from './merge-request-activity';
 import { mergeRequestForge } from './merge-requests';
 
 /** How many commits, files and notes one call lists, on GitLab: past that many commits or files, Loom says there are more. */
@@ -111,8 +111,7 @@ async function readGitHub(call: BridgeCall, host: string, repository: string, nu
     files: pull.changedFiles,
     added: pull.additions,
     removed: pull.deletions,
-    ...(ci.status ? { ci: ci.status } : {}),
-    checks: ci.checks,
+    ci: ciOf(ci),
     reviews,
     comments: pull.comments.nodes.map(comment),
   };
@@ -192,9 +191,7 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
     ...(moreFiles ? { moreFiles: true } : {}),
     added,
     removed,
-    ...(ci.status ? { ci: ci.status } : {}),
-    checks: ci.checks,
-    ...(ci.error === undefined ? {} : { checksError: ci.error }),
+    ci: ciOf(ci),
     // GitLab's reviews are its approvals, and its reviewers asking for changes.
     reviews: [
       ...approvers.map((approver): MergeRequestReview => ({ author: approver, verdict: 'approved', body: '', url, comments: [] })),

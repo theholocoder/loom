@@ -2,7 +2,7 @@
 // user's login (ADR 0002), in terms Babysit needs: who said what, its CI, and
 // whether it conflicts or must be rebased. The user's own comments are
 // already left out.
-import { FORGE_CLI, type BabysitCheck, type BabysitCheckState, type BabysitCi, type FeedbackCheck, type FeedbackItem, type ForgeStatus, type MergeRequestState, type ReviewCount, type ReviewThread } from '../../shared/api';
+import { FORGE_CLI, type BabysitCheck, type BabysitCheckState, type FeedbackCheck, type FeedbackItem, type ForgeStatus, type MergeRequestCi, type MergeRequestState, type ReadCi, type ReviewCount, type ReviewThread, type UnreadableCi } from '../../shared/api';
 import { exec, type BridgeCall } from '../environments/exec';
 import { commandFailure } from '../environments/failures';
 import { isExpected, UserError, withDetails } from '../../shared/errors';
@@ -23,20 +23,18 @@ export interface MergeRequestApproval {
   url: string;
 }
 
+export interface CiRun extends ReadCi {
+  /** Tells this run of the CI from others: a finished run is reported once. */
+  key?: string;
+  /** What failed, once it has finished. */
+  failing: FeedbackCheck[];
+}
+
 export interface MergeRequestActivity {
   state: MergeRequestState;
   feedback: KeyedFeedback[];
   approvals: MergeRequestApproval[];
-  ci: {
-    status?: BabysitCi;
-    /** Tells this run of the CI from others: a finished run is reported once. */
-    key?: string;
-    /** What failed, once it has finished. */
-    failing: FeedbackCheck[];
-    /** Every check, however far along. */
-    checks: BabysitCheck[];
-    error?: string;
-  };
+  ci: CiRun | UnreadableCi;
   /** Absent while the Forge hasn't worked it out. */
   conflicts?: boolean;
   /**
@@ -199,7 +197,7 @@ const GITHUB_PASSED = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
  * the first 100. A failure's key has each failed run in it, so a re-run that
  * fails again is reported again.
  */
-export function gitHubCi(oid: string, rollup: { state: string; contexts: { nodes: GitHubContext[] } } | undefined): MergeRequestActivity['ci'] {
+export function gitHubCi(oid: string, rollup: { state: string; contexts: { nodes: GitHubContext[] } } | undefined): CiRun {
   if (!rollup) return { failing: [], checks: [] };
   const results = rollup.contexts.nodes.map((c) =>
     c.__typename === 'CheckRun'
@@ -311,11 +309,11 @@ export async function gitLabCi(run: (args: string[]) => Promise<unknown>, projec
     return await readGitLabCi(run, project, pipeline);
   } catch (error) {
     if (!isExpected(error)) console.error("could not read a Merge request's CI jobs:", error);
-    return { failing: [], checks: [], error: (error as Error).message };
+    return { error: (error as Error).message };
   }
 }
 
-async function readGitLabCi(run: (args: string[]) => Promise<unknown>, project: string, pipeline: GitLabMergeRequest['head_pipeline']): Promise<MergeRequestActivity['ci']> {
+async function readGitLabCi(run: (args: string[]) => Promise<unknown>, project: string, pipeline: GitLabMergeRequest['head_pipeline']): Promise<CiRun> {
   if (!pipeline) return { failing: [], checks: [] };
   const pipelineProject = pipeline.project_id === undefined ? project : `projects/${pipeline.project_id}`;
   const all = (await run(['api', `${pipelineProject}/pipelines/${pipeline.id}/jobs?per_page=100`])) as { id: number; name: string; status: string; web_url: string }[];
@@ -331,6 +329,11 @@ async function readGitLabCi(run: (args: string[]) => Promise<unknown>, project: 
 function gitLabCheckState(status: string): BabysitCheckState {
   if (GITLAB_PENDING.has(status)) return 'pending';
   return status === 'failed' ? 'failed' : status === 'success' || status === 'skipped' ? 'passed' : 'not-run';
+}
+
+export function ciOf(run: CiRun | UnreadableCi): MergeRequestCi {
+  if ('error' in run) return run;
+  return { ...(run.status ? { status: run.status } : {}), checks: run.checks };
 }
 
 /** Who wrote something on GitHub: `ghost` for a deleted account. */

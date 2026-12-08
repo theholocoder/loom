@@ -70,7 +70,7 @@ const details: MergeRequestDetails = {
   files: 2,
   added: 2,
   removed: 1,
-  checks: [{ name: 'test', state: 'passed' }],
+  ci: { checks: [{ name: 'test', state: 'passed' }] },
   reviews: [],
   comments: [],
 };

@@ -221,10 +221,20 @@ export interface BabysitCheck {
   url?: string;
 }
 
+export type UnreadableCi = { error: string };
+export type ReadCi = { status?: BabysitCi; checks: BabysitCheck[] };
+export type MergeRequestCi = ReadCi | UnreadableCi;
+
+export function readCiOf(ci: MergeRequestCi | undefined): ReadCi | undefined {
+  return ci && !('error' in ci) ? ci : undefined;
+}
+
+export function ciErrorOf(ci: MergeRequestCi | undefined): string | undefined {
+  return ci && 'error' in ci ? ci.error : undefined;
+}
+
 export interface BabysitStatus {
-  ci?: BabysitCi;
-  checks?: BabysitCheck[];
-  checksError?: string;
+  ci?: MergeRequestCi;
   lastPollAt?: number;
   stale: boolean;
   reviews?: ReviewCount;
@@ -290,9 +300,7 @@ export interface MergeRequestDetails extends ForgeLink {
   moreFiles?: boolean;
   added: number;
   removed: number;
-  ci?: BabysitCi;
-  checks: BabysitCheck[];
-  checksError?: string;
+  ci: MergeRequestCi;
   reviews: MergeRequestReview[];
   comments: MergeRequestComment[];
 }

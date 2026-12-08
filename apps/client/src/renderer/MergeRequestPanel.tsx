@@ -8,7 +8,7 @@
 // another. With none linked, it offers to create or link one.
 import { Bot, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { codePlace, forgeName as forgeNameOf, mergeRequestRef, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
+import { ciErrorOf, readCiOf, codePlace, forgeName as forgeNameOf, mergeRequestRef, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi } from './api';
 import { useDates } from './dates';
@@ -136,10 +136,10 @@ export function MergeRequestPanel({
   const details = read.value;
   const state = details?.state ?? session.mergeRequestState;
   // Babysit's checks are the latest; with Babysit off, the Panel's own read.
-  const live = session.babysit?.checks;
-  const checks = live ?? details?.checks;
-  const ci = live ? session.babysit?.ci : details?.ci;
-  const checksError = live ? session.babysit?.checksError : details?.checksError;
+  const live = session.babysit?.ci;
+  const ci = live ?? details?.ci;
+  const ciError = ciErrorOf(ci);
+  const { status: ciStatus, checks } = readCiOf(ci) ?? {};
   const checkedAt = live ? session.babysit?.lastPollAt : read.at;
   const dates = useDates();
   // Babysit looks after an open one only.
@@ -318,9 +318,9 @@ export function MergeRequestPanel({
             Checks
             {checks && checks.length > 0 && <span className="summary">{checksSummary(checks)}</span>}
           </h3>
-          {checksError !== undefined && (
+          {ciError !== undefined && (
             <div className="err" role="alert">
-              <ErrorText text={`Couldn't read the checks from ${forgeName}: ${checksError}`} />
+              <ErrorText text={`Couldn't read the checks from ${forgeName}: ${ciError}`} />
             </div>
           )}
           {checks?.length ? (
@@ -341,9 +341,9 @@ export function MergeRequestPanel({
               ))}
             </ul>
           ) : (
-            checks && checksError === undefined && <p className="muted">{ci ? 'No checks listed.' : 'No CI checks.'}</p>
+            checks && <p className="muted">{ciStatus ? 'No checks listed.' : 'No CI checks.'}</p>
           )}
-          {checks && checkedAt !== undefined && <p className="muted checked">{`Checked ${dates.time(checkedAt)}`}</p>}
+          {ci && checkedAt !== undefined && <p className="muted checked">{`Checked ${dates.time(checkedAt)}`}</p>}
         </section>
         <section className="mr-sec" aria-labelledby={`${ids}-reviews`}>
           <h3 id={`${ids}-reviews`} ref={reviews} tabIndex={-1}>
@@ -388,8 +388,7 @@ export function MergeRequestPanel({
           session={session}
           kind={project?.forge.kind}
           details={details}
-          checks={checks ?? []}
-          checksUnreadable={checksError !== undefined}
+          ci={ci}
           onCancel={() => setMerging(false)}
           onMerged={(after) => {
             setMerging(false);

@@ -4,9 +4,9 @@
 // failing or reviews ask for changes. Confirming it is the user's own say:
 // no Approval request follows.
 import { GitMerge, TriangleAlert } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { mergeRequestRef, type BabysitCheck, type ForgeKind, type MergeRequestDetails, type MergeRequestReview, type MergeRequestState, type Session } from '../shared/api';
+import { ciErrorOf, mergeRequestRef, readCiOf, type ForgeKind, type MergeRequestCi, type MergeRequestDetails, type MergeRequestReview, type MergeRequestState, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi } from './api';
 import { countText } from './MergeRequestLooks';
@@ -25,23 +25,21 @@ function changesRequestedBy(reviews: MergeRequestReview[]): string[] {
 
 /**
  * The dialog asking to squash and merge `details`, `session`'s Merge request
- * on a `kind` Forge, with `checks` as last seen. `onMerged` gets its state
+ * on a `kind` Forge, with its `ci` as last seen. `onMerged` gets its state
  * once the Forge took it; what the Forge refused shows in the dialog.
  */
 export function SquashAndMergeDialog({
   session,
   kind,
   details,
-  checks,
-  checksUnreadable,
+  ci,
   onMerged,
   onCancel,
 }: {
   session: Session;
   kind: ForgeKind | undefined;
   details: MergeRequestDetails;
-  checks: BabysitCheck[];
-  checksUnreadable: boolean;
+  ci: MergeRequestCi | undefined;
   onMerged: (state: MergeRequestState | undefined) => void;
   onCancel: () => void;
 }) {
@@ -53,8 +51,12 @@ export function SquashAndMergeDialog({
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
   const ref = mergeRequestRef(kind, details.number);
-  const failing = checks.filter((check) => check.state === 'failed').map((check) => check.name);
+  const failing = readCiOf(ci)?.checks.filter((check) => check.state === 'failed').map((check) => check.name) ?? [];
   const askingForChanges = changesRequestedBy(details.reviews);
+  const warnings: { about: string; text: ReactNode }[] = [];
+  if (ciErrorOf(ci) !== undefined) warnings.push({ about: 'unreadable', text: "Loom couldn't read the CI checks." });
+  if (failing.length) warnings.push({ about: 'failing', text: <FailedChecks names={failing} /> });
+  if (askingForChanges.length) warnings.push({ about: 'changes', text: `${listed(askingForChanges)} asked for changes.` });
   const confirm = () => {
     setError(undefined);
     setBusy(true);
@@ -86,35 +88,14 @@ export function SquashAndMergeDialog({
           {countText(details.commits, 'commit', details.moreCommits)} will be squashed into one commit on <span className="tech">{details.targetBranch}</span>:
         </p>
         <input aria-label="Squash commit title" className="tech" value={title} disabled={busy} onChange={(event) => setTitle(event.target.value)} />
-        {(checksUnreadable || failing.length > 0 || askingForChanges.length > 0) && (
+        {warnings.length > 0 && (
           <div className="warnings">
-            {checksUnreadable && (
-              <p className="warnline">
+            {warnings.map(({ about, text }) => (
+              <p key={about} className="warnline">
                 <TriangleAlert className="sm" />
-                <span>Loom couldn't read the CI checks.</span>
+                <span>{text}</span>
               </p>
-            )}
-            {failing.length > 0 && (
-              <p className="warnline">
-                <TriangleAlert className="sm" />
-                <span>
-                  {'CI failed on '}
-                  {failing.map((name, i) => (
-                    <span key={`${name}:${i}`}>
-                      {i > 0 && ', '}
-                      <span className="tech">{name}</span>
-                    </span>
-                  ))}
-                  .
-                </span>
-              </p>
-            )}
-            {askingForChanges.length > 0 && (
-              <p className="warnline">
-                <TriangleAlert className="sm" />
-                <span>{`${listed(askingForChanges)} asked for changes.`}</span>
-              </p>
-            )}
+            ))}
             <p className="warnline">Merge anyway?</p>
           </div>
         )}
@@ -135,6 +116,21 @@ export function SquashAndMergeDialog({
       </div>
     </div>,
     document.body,
+  );
+}
+
+function FailedChecks({ names }: { names: string[] }) {
+  return (
+    <>
+      {'CI failed on '}
+      {names.map((name, i) => (
+        <span key={`${name}:${i}`}>
+          {i > 0 && ', '}
+          <span className="tech">{name}</span>
+        </span>
+      ))}
+      .
+    </>
   );
 }
 

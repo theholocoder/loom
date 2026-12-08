@@ -77,11 +77,13 @@ function details(fields: Partial<MergeRequestDetails> = {}): MergeRequestDetails
     files: 3,
     added: 67,
     removed: 1,
-    ci: 'failed',
-    checks: [
-      { name: 'test', state: 'failed', url: 'https://ci/1' },
-      { name: 'lint', state: 'passed' },
-    ],
+    ci: {
+      status: 'failed',
+      checks: [
+        { name: 'test', state: 'failed', url: 'https://ci/1' },
+        { name: 'lint', state: 'passed' },
+      ],
+    },
     reviews: [
       { author: 'frank', verdict: 'approved', body: '', url, comments: [] },
       { author: 'erin', verdict: 'changes-requested', body: 'Needs work', at: 1000, url: `${url}#note_1`, comments: [{ author: 'erin', body: 'Off by one', path: 'src/a.ts', line: 3, url: `${url}#note_3` }] },
@@ -204,18 +206,18 @@ describe("the Session's Merge request", () => {
   });
 
   it('takes the checks Babysit last saw over its own read, and reads it again after each poll', async () => {
-    const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit: { ci: 'passed', checks: [{ name: 'rspec', state: 'passed' }], lastPollAt: 5, stale: false } })] }, { 'sessions.mergeRequest': () => details() });
+    const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit: { ci: { status: 'passed', checks: [{ name: 'rspec', state: 'passed' }] }, lastPollAt: 5, stale: false } })] }, { 'sessions.mergeRequest': () => details() });
     open(main);
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
     expect(within(within(shown).getByRole('region', { name: /^Checks/ })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['rspecPassed']);
 
-    act(() => main.publish('sessions', [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit: { ci: 'passed', checks: [], lastPollAt: 6, stale: false } })]));
+    act(() => main.publish('sessions', [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit: { ci: { status: 'passed', checks: [] }, lastPollAt: 6, stale: false } })]));
     await waitFor(() => expect(calls(main, 'sessions.mergeRequest')).toHaveLength(2));
   });
 
   it("says when the checks couldn't be read, showing the rest of it, and warns of it before merging", async () => {
-    const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, { 'sessions.mergeRequest': () => details({ ci: undefined, checks: [], checksError: "glab api failed: it wasn't found", reviews: [] }) });
+    const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, { 'sessions.mergeRequest': () => details({ ci: { error: "glab api failed: it wasn't found" }, reviews: [] }) });
     open(main);
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
@@ -229,14 +231,14 @@ describe("the Session's Merge request", () => {
 
   it("says so too when it was Babysit that couldn't read the checks", async () => {
     const watched = (babysit: Session['babysit']) => session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit });
-    const main = new FakeMain({ projects: [gitlab], sessions: [watched({ ci: 'passed', checks: [{ name: 'rspec', state: 'passed' }], lastPollAt: 5, stale: false })] }, { 'sessions.mergeRequest': () => details() });
+    const main = new FakeMain({ projects: [gitlab], sessions: [watched({ ci: { status: 'passed', checks: [{ name: 'rspec', state: 'passed' }] }, lastPollAt: 5, stale: false })] }, { 'sessions.mergeRequest': () => details() });
     open(main);
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
     const checks = within(shown).getByRole('region', { name: /^Checks/ });
     expect(within(checks).queryByRole('alert')).toBeNull();
 
-    act(() => main.publish('sessions', [watched({ checks: [], checksError: "it wasn't found", lastPollAt: 6, stale: false })]));
+    act(() => main.publish('sessions', [watched({ ci: { error: "it wasn't found" }, lastPollAt: 6, stale: false })]));
     expect(within(checks).getByRole('alert').textContent).toContain("Couldn't read the checks from GitLab: it wasn't found");
     expect(within(checks).queryAllByRole('listitem')).toEqual([]);
 
@@ -407,7 +409,7 @@ describe('Squash and merge, from the Merge request Panel', () => {
       { author: 'erin', verdict: 'commented' as const, body: 'Thanks', at: 1500, url: `${url}#r2`, comments: [] },
       { author: 'erin', verdict: 'approved' as const, body: '', at: 2000, url: `${url}#r3`, comments: [] },
     ];
-    const main = new FakeMain({ projects: [github], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, { 'sessions.mergeRequest': () => details({ commits: 1, ci: 'passed', checks: [{ name: 'test', state: 'passed' }], reviews }) });
+    const main = new FakeMain({ projects: [github], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, { 'sessions.mergeRequest': () => details({ commits: 1, ci: { status: 'passed', checks: [{ name: 'test', state: 'passed' }] }, reviews }) });
     open(main);
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });

@@ -3,10 +3,10 @@
 // the Session straight away: feedback waits out a quiet window, so a burst is
 // one wake-up, and everything waits for the agent to be done with its run.
 import { UserError } from '../../shared/errors';
-import type { BabysitCheck, BabysitCi, BabysitStatus, EndedMergeRequestState, FeedbackInfo, FeedbackItem, MergeRequestState, Project, ReviewCount, ReviewThread, Session } from '../../shared/api';
+import { readCiOf, type BabysitCheck, type BabysitCi, type BabysitStatus, type EndedMergeRequestState, type FeedbackInfo, type FeedbackItem, type MergeRequestCi, type MergeRequestState, type Project, type ReviewCount, type ReviewThread, type Session } from '../../shared/api';
 import type { Clock, TimerHandle } from '../clock';
 import type { BridgeCall } from '../environments/exec';
-import { readMergeRequestActivity, type MergeRequestActivity } from '../projects/merge-request-activity';
+import { ciOf, readMergeRequestActivity, type MergeRequestActivity } from '../projects/merge-request-activity';
 import type { LoomDatabase } from '../storage/database';
 import { Topic } from '../topic';
 
@@ -57,9 +57,7 @@ interface BabysitRecord {
   pending: FeedbackItem[];
   quietUntil?: number;
   info: FeedbackInfo[];
-  ci?: BabysitCi;
-  checks?: BabysitCheck[];
-  checksError?: string;
+  lastCi?: MergeRequestCi;
   reviews?: ReviewCount;
   threads?: ReviewThread[];
   lastPollAt?: number;
@@ -67,6 +65,8 @@ interface BabysitRecord {
   /** Merged or closed, as a poll found it, until the Session has been archived or told. */
   ended?: EndedMergeRequestState;
 }
+
+type SavedRecord = BabysitRecord & { ci?: BabysitCi; checks?: BabysitCheck[] };
 
 export class Babysit {
   private readonly records = new Map<number, BabysitRecord>();
@@ -90,7 +90,7 @@ export class Babysit {
   static async load(options: BabysitOptions): Promise<Babysit> {
     const babysit = new Babysit(options);
     const rows = await options.db.selectFrom('babysit').selectAll().execute();
-    const saved = new Map(rows.map((row) => [row.session_id, JSON.parse(row.state) as BabysitRecord]));
+    const saved = new Map(rows.map((row) => [row.session_id, recordOf(JSON.parse(row.state) as SavedRecord)]));
     for (const session of options.sessions.list()) {
       const link = session.status === 'archived' ? undefined : session.mergeRequest;
       if (!link) continue;
@@ -245,8 +245,8 @@ export class Babysit {
     const fresh = baseline ? [] : activity.feedback.filter(({ key }) => !seen.has(key)).map(({ item }) => item);
     const info: FeedbackInfo[] = baseline ? [] : activity.approvals.filter(({ key }) => !seen.has(key)).map(({ author, url }) => ({ event: 'approved', author, url }));
 
-    const { ci } = activity;
-    if ((ci.status === 'failed' || ci.status === 'passed') && ci.key !== record.ciReported) {
+    const ci = 'error' in activity.ci ? undefined : activity.ci;
+    if (ci && (ci.status === 'failed' || ci.status === 'passed') && ci.key !== record.ciReported) {
       record.ciReported = ci.key;
       if (ci.status === 'failed') fresh.push({ kind: 'ci-failed', checks: ci.failing });
       else if (!baseline) info.push({ event: 'ci-passed', url: record.url });
@@ -271,7 +271,7 @@ export class Babysit {
     record.pending = record.pending.filter((item) => {
       if (item.kind === 'conflicts') return activity.conflicts !== false;
       if (item.kind === 'behind') return mayBeBehind;
-      return item.kind !== 'ci-failed' || ((ci.status === 'failed' || ci.error !== undefined) && !replacedCi);
+      return item.kind !== 'ci-failed' || ((!ci || ci.status === 'failed') && !replacedCi);
     });
     record.pending.push(...fresh);
     if (!record.pending.length) record.quietUntil = undefined;
@@ -282,9 +282,7 @@ export class Babysit {
     record.info.push(...info);
     record.seen = [...activity.feedback, ...activity.approvals].map(({ key }) => key);
     record.baselined = true;
-    record.ci = ci.status;
-    record.checks = ci.checks;
-    record.checksError = ci.error;
+    record.lastCi = ciOf(activity.ci);
     record.reviews = activity.reviews;
     record.threads = activity.threads;
     record.lastPollAt = now;
@@ -305,12 +303,13 @@ export class Babysit {
     if (!quiet && !record.info.length) return;
     const info = [...record.info];
     const items = quiet ? [...record.pending] : [];
+    const ci = readCiOf(record.lastCi)?.status;
     this.flushing.add(id);
     let delivered = false;
     try {
       delivered = await this.options.sessions.deliverFeedback(id, {
         info,
-        ...(items.length ? { feedback: { number: record.number, url: record.url, items, ...(record.ci ? { ci: record.ci } : {}) } } : {}),
+        ...(items.length ? { feedback: { number: record.number, url: record.url, items, ...(ci ? { ci } : {}) } } : {}),
       });
     } catch (error) {
       console.error(`could not give Session ${id} its Merge request's feedback:`, error);
@@ -348,7 +347,7 @@ export class Babysit {
       this.options.clock.setTimeout(() => {
         this.nextPolls.delete(id);
         void this.poll(id);
-      }, record.ci === 'pending' ? POLL_WHILE_CI_PENDING_MS : POLL_MS),
+      }, readCiOf(record.lastCi)?.status === 'pending' ? POLL_WHILE_CI_PENDING_MS : POLL_MS),
     );
   }
 
@@ -417,6 +416,11 @@ function newRecord({ number, url }: { number: number; url: string }): BabysitRec
   return { number, url, baselined: false, seen: [], conflictsReported: false, pending: [], info: [], stale: false };
 }
 
-function statusOf({ ci, checks, checksError, reviews, lastPollAt, stale }: BabysitRecord): BabysitStatus {
-  return { stale, ...(ci ? { ci } : {}), ...(checks ? { checks } : {}), ...(checksError === undefined ? {} : { checksError }), ...(reviews ? { reviews } : {}), ...(lastPollAt !== undefined ? { lastPollAt } : {}) };
+function recordOf({ ci, checks, ...record }: SavedRecord): BabysitRecord {
+  if (record.lastCi || (!ci && !checks)) return record;
+  return { ...record, lastCi: { ...(ci ? { status: ci } : {}), checks: checks ?? [] } };
+}
+
+function statusOf({ lastCi, reviews, lastPollAt, stale }: BabysitRecord): BabysitStatus {
+  return { stale, ...(lastCi ? { ci: lastCi } : {}), ...(reviews ? { reviews } : {}), ...(lastPollAt !== undefined ? { lastPollAt } : {}) };
 }

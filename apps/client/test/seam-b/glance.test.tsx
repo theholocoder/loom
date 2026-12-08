@@ -40,7 +40,7 @@ const full: Session = {
   issue: { number: 31, url: 'https://github.com/acme/billing-api/issues/31' },
   mergeRequest: { number: 40, url: 'https://github.com/acme/billing-api/pull/40' },
   mergeRequestState: 'open',
-  babysit: { ci: 'failed', stale: false },
+  babysit: { ci: { status: 'failed', checks: [] }, stale: false },
   diffStat: { files: 4, added: 1210, removed: 3 },
   model: 'anthropic/claude-sonnet-5-5',
   effort: 'high',

@@ -231,11 +231,13 @@ describe("the Merge request Panel's read of it", () => {
       files: 3,
       added: 67,
       removed: 1,
-      ci: 'failed',
-      checks: [
-        { name: 'test', state: 'failed', url: 'https://ci/1' },
-        { name: 'lint', state: 'passed' },
-      ],
+      ci: {
+        status: 'failed',
+        checks: [
+          { name: 'test', state: 'failed', url: 'https://ci/1' },
+          { name: 'lint', state: 'passed' },
+        ],
+      },
       reviews: [
         {
           author: 'alice',
@@ -299,8 +301,7 @@ describe("the Merge request Panel's read of it", () => {
       files: 2,
       added: 2,
       removed: 2,
-      ci: 'passed',
-      checks: [{ name: 'rspec', state: 'passed', url: 'https://ci/1' }],
+      ci: { status: 'passed', checks: [{ name: 'rspec', state: 'passed', url: 'https://ci/1' }] },
       reviews: [
         { author: 'erin', verdict: 'approved', body: '', url: mr(87), comments: [] },
         { author: 'grace', verdict: 'approved', body: '', url: mr(87), comments: [] },
@@ -318,7 +319,7 @@ describe("the Merge request Panel's read of it", () => {
     const { main, id } = await withSession(machine, checkout);
     await waitFor(main.api, 'sessions', session(id, (s) => s.mergeRequest?.number === 87));
 
-    expect(await main.api.invoke('sessions.mergeRequest', { id })).toMatchObject({ ci: 'passed', checks: [{ name: 'rspec', state: 'passed', url: 'https://ci/1' }] });
+    expect(await main.api.invoke('sessions.mergeRequest', { id })).toMatchObject({ ci: { status: 'passed', checks: [{ name: 'rspec', state: 'passed', url: 'https://ci/1' }] } });
   });
 
   it("reads the rest of it from GitLab when its CI jobs can't be read, and says why they couldn't", async () => {
@@ -327,8 +328,7 @@ describe("the Merge request Panel's read of it", () => {
     await waitFor(main.api, 'sessions', session(id, (s) => s.mergeRequest?.number === 87));
 
     const details = await main.api.invoke('sessions.mergeRequest', { id });
-    expect(details).toMatchObject({ title: 'Fix the login bug', checks: [], checksError: expect.stringContaining("it wasn't found, or you don't have access to it") });
-    expect(details.ci).toBeUndefined();
+    expect(details).toMatchObject({ title: 'Fix the login bug', ci: { error: expect.stringContaining("it wasn't found, or you don't have access to it") } });
   });
 
   it('rejects a Session with no Merge request, and says why the Forge could not answer', async () => {
