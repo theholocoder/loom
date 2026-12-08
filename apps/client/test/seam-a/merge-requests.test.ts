@@ -127,11 +127,15 @@ describe('a branch pushed under another name', () => {
     expect(listed(machine)).toEqual(['loom/fix-login']);
   });
 
-  it.each(['the default branch', 'the branch it started from'])("doesn't link the merge request of %s when that is what it tracks", async (what) => {
-    const upstream = what === 'the default branch' ? 'main' : 'develop';
+  it.each([
+    { what: 'the default branch', upstream: 'main' },
+    { what: 'the branch it started from', upstream: 'develop' },
+    { what: 'the branch it started from, with another diff base picked', upstream: 'develop', diffBase: 'origin/main' },
+  ])("doesn't link the merge request of $what when that is what it tracks", async ({ upstream, diffBase }) => {
     const { machine, checkout } = machineOn('glab', GITLAB, { mergeRequests: [{ number: 5, url: mr(5), branch: upstream }] });
     git(checkout, 'update-ref', `refs/remotes/origin/${upstream}`, 'HEAD');
     git(checkout, 'checkout', '--quiet', '--track', '-b', 'loom/started', `origin/${upstream}`);
+    if (diffBase) git(checkout, 'config', '--local', 'branch.loom/started.loomBase', diffBase);
     const { main, id } = await withSession(machine, checkout);
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
     await expect.poll(() => listed(machine).length).toBe(1);

@@ -1926,10 +1926,10 @@ export class Sessions {
       if (!branch) return;
       onDefault = branch === (await this.defaultBranch(id));
       if (!onDefault) {
-        const open = (source: string) => findMergeRequest(this.environmentOf(session).request, forge, session.workingCopy.path, source);
-        found = await open(branch);
-        const pushedTo = found ? undefined : await this.pushedBranch(id, branch);
-        if (pushedTo && pushedTo !== branch) found = await open(pushedTo);
+        const findFrom = (source: string) => findMergeRequest(this.environmentOf(session).request, forge, session.workingCopy.path, source);
+        found = await findFrom(branch);
+        const otherName = found ? undefined : await this.pushedUnderOtherName(id, branch);
+        if (otherName) found = await findFrom(otherName);
       }
     } catch {
       return;
@@ -2032,15 +2032,14 @@ export class Sessions {
     return result.exitCode === 0 ? result.stdout.trim().replace(/^origin\//, '') : undefined;
   }
 
-  private async pushedBranch(id: number, branch: string): Promise<string | undefined> {
+  private async pushedUnderOtherName(id: number, branch: string): Promise<string | undefined> {
     const result = await this.git(id, 'for-each-ref', '--format=%(upstream:remotename) %(upstream:remoteref)', `refs/heads/${branch}`);
+    if (result.exitCode !== 0) throw new Error(`git for-each-ref failed: ${result.stderr}`);
     const upstream = /^origin refs\/heads\/(.+)$/.exec(result.stdout.trim())?.[1];
-    if (result.exitCode !== 0 || !upstream || upstream === (await this.defaultBranch(id))) return undefined;
+    if (!upstream || upstream === branch) return undefined;
     const session = this.get(id);
-    const { defaultBranch } = this.projectDefaultBranch(session);
-    if (upstream === defaultBranch) return undefined;
-    const diff = new WorkingCopyDiff(this.environmentOf(session), { repo: session.workingCopy.path, defaultBranch });
-    return upstream === (await diff.startBranch()) ? undefined : upstream;
+    const diff = new WorkingCopyDiff(this.environmentOf(session), { repo: session.workingCopy.path, ...this.projectDefaultBranch(session) });
+    return (await diff.possibleBaseBranches()).includes(upstream) ? undefined : upstream;
   }
 
   private git(id: number, ...args: string[]): Promise<ExecResult> {
