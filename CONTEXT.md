@@ -141,7 +141,7 @@ The chips under an open **Session**'s header showing what is changing right now 
 _Avoid_: Status bar, Session info
 
 **Subscription limit**:
-A share of an **Agent**'s subscription that refills when its window resets: Claude Code's 5-hour, weekly and Fable weekly limits, as last reported for its account in an **Environment**: by a run's usage update, or by Loom asking once it connects to the Environment and then every two minutes, while a Claude Code Session there is not archived and Claude Code is billed through a subscription. Loom shows what is left of each against the time left in its window, and when, at the pace so far, it runs out before it resets.
+A share of an **Agent**'s subscription that refills when its window resets: Claude Code's 5-hour, weekly and Fable weekly limits, as last reported for its account in an **Environment**: by a run's usage update, or by Loom asking once it connects to the Environment and then every ten minutes (less often while Claude Code's usage endpoint refuses with a 429), while a Claude Code Session there is not archived and Claude Code is billed through a subscription. Loom shows what is left of each against the time left in its window, and when, at the pace so far, it runs out before it resets.
 _Avoid_: Quota, rate limit, plan usage
 
 **Session details**:

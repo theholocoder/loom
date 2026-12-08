@@ -1,9 +1,9 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 import { LIMITS_POLL_MS } from '../../src/main/usage/limits-poll';
-import { startMain, tempDir, tempMachine, until, waitFor } from './harness';
+import { startMain, tempDir, tempMachine, until, waitFor, type MainHarness } from './harness';
 
 const windows = process.platform === 'win32';
 const NOW = Date.UTC(2026, 11, 4, 14, 10);
@@ -19,13 +19,17 @@ afterEach(async () => {
 });
 
 async function usageEndpoint(token: string) {
-  const endpoint = { asked: 0, fiveHour: 19, weekly: 14 };
+  const endpoint = { asked: 0, fiveHour: 19, weekly: 14, refusal: undefined as Record<string, string> | undefined };
   const server = createServer((req, res) => {
     if (req.headers.authorization !== `Bearer ${token}`) {
       res.writeHead(401).end();
       return;
     }
     endpoint.asked++;
+    if (endpoint.refusal) {
+      res.writeHead(429, endpoint.refusal).end();
+      return;
+    }
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ five_hour: { utilization: endpoint.fiveHour, resets_at: FIVE_HOUR_RESET }, seven_day: { utilization: endpoint.weekly, resets_at: WEEKLY_RESET }, seven_day_opus: null }));
   });
@@ -53,7 +57,24 @@ async function withClaudeCode(billing: { subscriptionType?: string }) {
   return { main, id, endpoint };
 }
 
-describe.skipIf(windows)("Claude Code's subscription limits, asked every two minutes", () => {
+const MINUTE = 60_000;
+
+async function elapsePolls(main: MainHarness, minutes: number): Promise<void> {
+  for (let passed = 0; passed < minutes * MINUTE; passed += LIMITS_POLL_MS) await main.elapse(LIMITS_POLL_MS);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+}
+
+async function refusedOnce(refusal: Record<string, string>) {
+  const { main, endpoint } = await withClaudeCode({ subscriptionType: 'team' });
+  await waitFor(main.api, 'subscriptionLimits', (all) => all.length > 0);
+  endpoint.refusal = refusal;
+  await elapsePolls(main, 10);
+  expect(endpoint.asked).toBe(2);
+  endpoint.asked = 0;
+  return { main, endpoint };
+}
+
+describe.skipIf(windows)("Claude Code's subscription limits, asked every ten minutes", () => {
   it("are what Claude Code's /usage shows, as soon as Loom connects to an Environment with a Claude Code Session not archived and a subscription", async () => {
     const { main, endpoint } = await withClaudeCode({ subscriptionType: 'team' });
 
@@ -81,5 +102,65 @@ describe.skipIf(windows)("Claude Code's subscription limits, asked every two min
     await main.elapse(2 * LIMITS_POLL_MS);
     expect(endpoint.asked).toBe(0);
     expect(await waitFor(main.api, 'subscriptionLimits', () => true)).toEqual([]);
+  });
+});
+
+describe.skipIf(windows)("Claude Code's subscription limits, refused with a 429", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('are asked again after a wait that doubles up to an hour, and every ten minutes again after an answer', async () => {
+    const { main, endpoint } = await refusedOnce({});
+    for (const wait of [20, 40, 60, 60]) {
+      endpoint.asked = 0;
+      await elapsePolls(main, wait - 10);
+      expect(endpoint.asked).toBe(0);
+      await elapsePolls(main, 10);
+      expect(endpoint.asked).toBe(1);
+    }
+
+    endpoint.refusal = undefined;
+    endpoint.asked = 0;
+    await elapsePolls(main, 60);
+    expect(endpoint.asked).toBe(1);
+    await elapsePolls(main, 10);
+    expect(endpoint.asked).toBe(2);
+
+    endpoint.refusal = {};
+    await elapsePolls(main, 10);
+    expect(endpoint.asked).toBe(3);
+    await elapsePolls(main, 10);
+    expect(endpoint.asked).toBe(3);
+    await elapsePolls(main, 10);
+    expect(endpoint.asked).toBe(4);
+  }, 60_000);
+
+  it('are asked again once the Retry-After the endpoint sent has passed', async () => {
+    const { main, endpoint } = await refusedOnce({ 'retry-after': String(95 * 60) });
+    await elapsePolls(main, 90);
+    expect(endpoint.asked).toBe(0);
+    await elapsePolls(main, 10);
+    expect(endpoint.asked).toBe(1);
+  }, 60_000);
+
+  it('are not asked when the Environment connects again before the wait is over', async () => {
+    const { main, endpoint } = await refusedOnce({});
+    const bridge = main.bridge();
+    const exited = new Promise((resolve) => bridge.once('exit', resolve));
+    bridge.kill();
+    await exited;
+    await waitFor(main.api, 'environments', (envs) => envs.find((e) => e.id === 'native')?.state !== 'connected');
+    main.clock.advance(1_000);
+    await waitFor(main.api, 'environments', ready);
+    await main.elapse(1_000);
+    expect(endpoint.asked).toBe(0);
+  });
+
+  it('stay what they were last known to be, and nothing is reported', async () => {
+    const logged = [vi.spyOn(console, 'error'), vi.spyOn(console, 'warn')];
+    const { main } = await refusedOnce({});
+    expect(await waitFor(main.api, 'subscriptionLimits', () => true)).toMatchObject([{ fiveHour: { used: 0.19 }, weekly: { used: 0.14 } }]);
+    expect(logged.flatMap((spy) => spy.mock.calls).filter(([message]) => String(message).includes('subscription limits'))).toEqual([]);
   });
 });

@@ -71,8 +71,9 @@ type response struct {
 
 // Error is the error half of a response.
 type Error struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code         string `json:"code"`
+	Message      string `json:"message"`
+	RetryAfterMs int64  `json:"retryAfterMs,omitempty"`
 }
 
 type handshakeResult struct {

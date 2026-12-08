@@ -6,7 +6,7 @@ import { encodeFrame, FrameDecoder } from './frames';
 interface Response {
   id: number;
   result?: unknown;
-  error?: { code: string; message: string };
+  error?: { code: string; message: string; retryAfterMs?: number };
 }
 
 /** A frame with no id: what a channel's process printed, or its exit. */
@@ -30,6 +30,7 @@ export class BridgeRequestError extends Error {
   constructor(
     readonly code: string,
     message: string,
+    readonly retryAfterMs?: number,
   ) {
     super(message);
   }
@@ -154,7 +155,7 @@ export class BridgeConnection {
     if (!pending) return;
     this.pending.delete(response.id);
     this.clock.clearTimeout(pending.timer);
-    if (response.error) pending.reject(new BridgeRequestError(response.error.code, response.error.message));
+    if (response.error) pending.reject(new BridgeRequestError(response.error.code, response.error.message, response.error.retryAfterMs));
     else pending.resolve(response.result);
   }
 
