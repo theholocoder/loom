@@ -1666,6 +1666,7 @@ export class Sessions {
         const followUp = this.denyMessages.get(id);
         this.denyMessages.delete(id);
         this.endRun(id);
+        this.markRunEnd(id);
         this.afterTurn(id);
         if (followUp) return this.sendNext(id, { text: followUp });
         const next = this.dequeue(id);
@@ -2133,6 +2134,12 @@ export class Sessions {
     const ended = items.map((i) => (ends(i) ? endedItem(i) : i));
     this.transcript(id).set(ended);
     for (const [seq, item] of ended.entries()) if (item !== items[seq]) this.writeItem(id, item);
+  }
+
+  private markRunEnd(id: number): void {
+    const items = this.transcript(id).value;
+    const last = items.findLast((i) => i.kind === 'agent' || i.kind === 'user');
+    if (last?.kind === 'agent' && last.endedRunAt === undefined) this.replaceItem(id, { ...last, endedRunAt: this.options.clock.now() });
   }
 
   private fromRunningSubagent(id: number, item: TranscriptItem | undefined): boolean {

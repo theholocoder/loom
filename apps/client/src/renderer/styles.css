@@ -109,7 +109,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--line); 
 .main-head h1 { font-size: 16px; margin: 0; font-weight: 650; }
 .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .convo, .main { --col: 760px; --gutter: 28px; --chat-pad: max(var(--gutter), calc((100% - var(--col)) / 2)); }
-.chat { flex: 1; overflow: auto; padding: 20px var(--chat-pad); }
+.chat { flex: 1; overflow: auto; scrollbar-gutter: stable; padding: 20px calc(var(--chat-pad) - 10px) 20px var(--chat-pad); }
 .msg { margin: 10px 0; overflow-wrap: anywhere; line-height: 1.6; }
 .msg.user { display: flex; flex-direction: column; align-items: flex-end; margin: 14px 0 4px; }
 .msg.user .bubble { max-width: 85%; background: var(--user); padding: 8px 14px; border-radius: 14px; }
@@ -1051,18 +1051,18 @@ input.toggle:disabled { cursor: not-allowed; }
 .tool-run-now, .tool-run-count { color: var(--muted); }
 .tool-run-count { font-size: 11.5px; flex: none; }
 .tool-run-failed { color: var(--err); font-size: 11.5px; flex: none; }
-.tool.tool-run > .tool-body { padding: 4px 0; }
 .tool.tool-row { border: 0; border-radius: 0; margin: 0; background: none; }
-.tool.tool-row > .tool-head { padding: 3px 10px; }
-.tool.tool-row > .tool-body { border-top: 0; padding: 4px 10px 6px 32px; }
+.tool.tool-row > .tool-head { padding: 2px 0; }
+.tool.tool-row > .tool-body { border-top: 0; padding: 4px 0 6px 22px; }
 .tool.tool-row.thought .tool-title { color: var(--muted); font-style: italic; }
 
-.tool:is(.turn-work, .thinking, .tool-run, .tool-call, .subagent-card) { border: 0; border-radius: 6px; background: none; color: var(--muted); margin: 2px 0; overflow: visible; }
-.tool:is(.turn-work, .thinking, .tool-run, .tool-call, .subagent-card) > .tool-head { padding: 3px 0; border-radius: 6px; }
-.tool:is(.turn-work, .thinking, .tool-run, .tool-call, .subagent-card) > .tool-head:hover { background: none; color: var(--text); }
-.tool:is(.turn-work, .thinking, .tool-run, .tool-call) > .tool-body { border-top: 0; border-left: 1px solid var(--line); margin: 2px 0 6px 6px; padding: 2px 0 2px 14px; }
+.tool.quiet { border: 0; border-radius: 6px; background: none; color: var(--muted); margin: 2px 0; overflow: visible; }
+.tool.quiet > .tool-head { padding: 3px 0; border-radius: 6px; }
+.tool.quiet > .tool-head:hover { background: none; color: var(--text); }
+.tool.quiet > .tool-body { border-top: 0; border-left: 1px solid var(--line); margin: 2px 0 6px 6px; padding: 2px 0 2px 14px; }
+[data-density="compact"] .tool.quiet { margin: 1px 0; }
+[data-density="compact"] .tool.quiet > .tool-head { padding: 1px 0; }
 .tool.turn-work { margin: 4px 0 8px; } .tool.turn-work > .tool-head { width: auto; max-width: 100%; font-size: 12.5px; }
-.tool-run .tool-row > .tool-head { padding: 2px 0; } .tool-run .tool-row > .tool-body { padding: 4px 0 6px 22px; }
 .tool:is(.tool-run, .tool-call, .tool-row) .tool-status.completed, .subagent-card .subagent-status.completed { color: var(--muted); }
 .tool:is(.tool-run, .tool-call, .tool-row, .subagent-card) .tool-name { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
 .tool:is(.tool-call, .tool-row).failed .tool-name { color: var(--err); }

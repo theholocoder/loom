@@ -28,7 +28,7 @@ import { ENDED, FeedbackCard, FeedbackInfoCard, MergeRequestEndedCard } from './
 import { CompactionDivider } from './Compaction';
 import { PlanCard, ToolCard, ToolRunCard, withRuns, type ToolRun } from './WorkCards';
 import { AgentMessage, TurnWorkFold, UserMessage } from './Messages';
-import { foldedTurn, turnParts, turnsOf, type Said, type TurnPart, type TurnWork } from './turns';
+import { foldWork, turnParts, turnsOf, type Said, type TurnPart, type TurnWork } from './turns';
 import { useConversationTail } from './conversation-tail';
 import { AgentOptions } from './AgentOptions';
 import { primaryAgentOf, useAgentCommands, useCheckoutModels, useCheckoutPrimaryAgents, useSessionModels, useSessionPrimaryAgents } from './checkout';
@@ -728,7 +728,8 @@ export function SessionView({
   const showFile = (path: string) => panelContext.show('changes', path);
   const showMergeRequest = (to?: PanelRequests['merge-request']) => panelContext.show('merge-request', to);
 
-  const inTurn = agentWorking || asked || subagents.some((s) => s.status === 'running');
+  const runGoing = agentWorking || asked || (session.status === 'waiting' && session.waitingReason === 'stuck');
+  const subagentRuns = (item: TranscriptItem) => item.kind === 'tool' && subagentOfCall(item, subagents)?.status === 'running';
   const groupCalls = (parts: TurnPart[]) =>
     withRuns(
       parts,
@@ -736,7 +737,7 @@ export function SessionView({
       (part) => ('said' in part && part.said.every((s) => s.kind === 'thinking') ? (part.said as Array<Extract<Said, { kind: 'thinking' }>>) : undefined),
     );
   const conversationParts = turnsOf(tail.shown).flatMap((turn, at, turns): ConversationPart[] =>
-    inTurn && at === turns.length - 1 ? groupCalls(turnParts(turn)) : foldedTurn(turn, (call) => subagentOfCall(call, subagents)?.status === 'running'),
+    at === turns.length - 1 && (runGoing || turn.some(subagentRuns)) ? groupCalls(turnParts(turn)) : foldWork(turn, (call) => subagentRuns(call) || (runGoing && call.status === 'running')),
   );
   const showPart = (item: ConversationPart, last: boolean): ReactNode =>
     'run' in item ? (
@@ -745,7 +746,7 @@ export function SessionView({
       <AgentMessage
         key={item.said[0]!.id}
         said={item.said}
-        by={
+        footer={
           item.answer && {
             agent: item.said.find((i) => i.primaryAgent)?.primaryAgent ?? session.agent,
             model: item.said.find((i) => i.model)?.model,
@@ -1188,7 +1189,7 @@ function Snoozed({ session, onError }: { session: Session; onError: (message: st
   );
 }
 
-function saidAt(part: TurnPart | TurnWork | ToolRun): number | undefined {
+function saidAt(part: ConversationPart): number | undefined {
   if ('run' in part) return undefined;
   if ('work' in part) return part.work.map(saidAt).find((at) => at !== undefined);
   if ('said' in part) return part.said.find((item) => item.at !== undefined)?.at;

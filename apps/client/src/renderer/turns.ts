@@ -16,8 +16,10 @@ export interface TurnWork {
 
 export function turnsOf(items: TranscriptItem[]): TranscriptItem[][] {
   const turns: TranscriptItem[][] = [];
-  for (const item of items) {
-    if (item.kind === 'user' || !turns.length) turns.push([item]);
+  for (const [at, item] of items.entries()) {
+    const before = items[at - 1];
+    const afterRun = before?.kind === 'agent' && before.endedRunAt !== undefined;
+    if (item.kind === 'user' || afterRun || !turns.length) turns.push([item]);
     else turns.at(-1)!.push(item);
   }
   return turns;
@@ -38,12 +40,12 @@ export function turnParts(items: TranscriptItem[]): TurnPart[] {
   return parts;
 }
 
-export function foldedTurn(turn: TranscriptItem[], stillRunning: (call: Tool) => boolean): Array<TurnPart | TurnWork> {
+export function foldWork(turn: TranscriptItem[], stillRunning: (call: Tool) => boolean): Array<TurnPart | TurnWork> {
   const answer = answerOf(turn);
-  const folded = turn.filter((item) => !answer.includes(item) && isWork(item) && !(item.kind === 'tool' && stillRunning(item)));
+  const folded = turn.filter((item) => isWork(item) && !answer.includes(item) && !(item.kind === 'tool' && stillRunning(item)));
   if (folded.every((item) => item.kind === 'thinking')) return markAnswer(turnParts(turn), answer);
 
-  const at = turn.indexOf(folded[0]!);
+  const at = turn.findIndex((item) => folded.includes(item) || answer.includes(item));
   const after = turn.slice(at).filter((item) => !folded.includes(item));
   const workedMs = workedMsOf(turn, answer);
   return [
@@ -53,11 +55,15 @@ export function foldedTurn(turn: TranscriptItem[], stillRunning: (call: Tool) =>
   ];
 }
 
+const LOOM_CARDS = new Set<TranscriptItem['kind']>(['model', 'merge-request', 'merge-request-refused', 'issue-refused', 'feedback', 'feedback-info']);
+
 function answerOf(turn: TranscriptItem[]): TranscriptItem[] {
-  const last = turn.findLastIndex((item) => item.kind === 'agent');
-  if (last === -1) return [];
-  const before = turn.slice(0, last).findLastIndex((item) => item.kind !== 'agent');
-  return turn.slice(before + 1, last + 1);
+  const answer: TranscriptItem[] = [];
+  for (const item of turn.slice(0, turn.findLastIndex((i) => i.kind === 'agent') + 1).reverse()) {
+    if (item.kind === 'agent') answer.unshift(item);
+    else if (!LOOM_CARDS.has(item.kind)) break;
+  }
+  return answer;
 }
 
 function isWork(item: TranscriptItem): boolean {
@@ -68,11 +74,11 @@ function markAnswer(parts: TurnPart[], answer: TranscriptItem[]): TurnPart[] {
   return parts.map((part) => ('said' in part && part.said.some((item) => answer.includes(item)) ? { ...part, answer: true } : part));
 }
 
-const UNINTERRUPTED = new Set<TranscriptItem['kind']>(['user', 'agent', 'thinking', 'tool', 'plan']);
-
 function workedMsOf(turn: TranscriptItem[], answer: TranscriptItem[]): number | undefined {
-  const [asked] = turn;
+  const [asked, ...rest] = turn;
   const last = answer.at(-1);
-  if (asked?.kind !== 'user' || last?.kind !== 'agent' || asked.at === undefined || last.at === undefined) return undefined;
-  return turn.every((item) => UNINTERRUPTED.has(item.kind)) ? Math.max(0, last.at - asked.at) : undefined;
+  if (asked?.kind !== 'user' || last?.kind !== 'agent') return undefined;
+  const endedAt = last.endedRunAt ?? last.at;
+  const uninterrupted = rest.every((item) => item.kind === 'compaction' || LOOM_CARDS.has(item.kind) || (item.kind !== 'approval' && isWork(item)));
+  return uninterrupted && asked.at !== undefined && endedAt !== undefined ? Math.max(0, endedAt - asked.at) : undefined;
 }

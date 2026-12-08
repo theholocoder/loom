@@ -84,7 +84,7 @@ export function SubagentCard({
   const running = subagent.status === 'running';
   return (
     <div className="tools">
-      <div className={`tool subagent-card ${subagent.status}`} role="group" aria-label={`Subagent: ${subagent.description}`}>
+      <div className={`tool quiet subagent-card ${subagent.status}`} role="group" aria-label={`Subagent: ${subagent.description}`}>
         <button type="button" className="tool-head subagent-open" aria-label={`Open Subagent ${subagent.description}`} onClick={onOpen}>
           <Workflow className="sm" />
           {subagent.agent && <span className="tool-name">{subagent.agent}</span>}
@@ -160,7 +160,7 @@ export function SubagentView({
           'run' in item ? (
             <ToolRunCard key={item.run[0]!.id} run={item.run} live={subagent.status === 'running' && at === parts.length - 1} />
           ) : item.kind === 'agent' ? (
-            <AgentMessage key={item.id} said={[item]} by={{ at: item.at }} />
+            <AgentMessage key={item.id} said={[item]} footer={{ at: item.at }} />
           ) : item.kind === 'thinking' ? (
             <AgentMessage key={item.id} said={[item]} />
           ) : item.kind === 'plan' ? (

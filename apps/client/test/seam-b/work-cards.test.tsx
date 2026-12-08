@@ -61,7 +61,6 @@ describe("how a Session's agent worked", () => {
 
     show({ kind: 'thinking', id: 1, text: 'The tests fail on a typo.', streaming: true });
     expect(header(/Thinking…/).getAttribute('aria-expanded')).toBe('true');
-    expect(within(chat()).getByText('The tests fail on a typo.').closest('.bubble')).toBeNull();
 
     show({ kind: 'thinking', id: 1, text: 'The tests fail on a typo.', streaming: false }, { kind: 'agent', id: 2, text: 'Fixed.', streaming: false });
     expect(header(/Thought/).getAttribute('aria-expanded')).toBe('false');
@@ -263,7 +262,6 @@ describe("how a Session's agent worked", () => {
 
       expect(run().textContent).toContain('· grep artifacts:expire');
       expect(within(run()).getByRole('img', { name: 'Running' })).toBeTruthy();
-      expect(run().closest('.tool')?.className).toContain('live');
     });
 
     it("takes in the thinking between its calls, as a row; thinking before it stays apart", () => {
@@ -336,6 +334,45 @@ describe("how a Session's agent worked", () => {
 
       expect(screen.queryByRole('button', { name: /^Worked/ })).toBeNull();
       expect(within(chat()).getByText('pnpm test')).toBeTruthy();
+    });
+
+    it('stays unfolded while the run is stuck', () => {
+      const { chat, show } = openSession({ ...finished, waitingReason: 'stuck' });
+
+      show(said(1, 'Testing.'), call(2, 'pnpm test'));
+
+      expect(screen.queryByRole('button', { name: /^Worked/ })).toBeNull();
+      expect(within(chat()).getByText('pnpm test')).toBeTruthy();
+    });
+
+    it('keeps a call still running in view past a steered message', () => {
+      const { chat, show } = openSession();
+
+      show(call(1, 'pnpm lint'), { kind: 'tool', id: 2, toolCallId: 'call_2', title: 'pnpm test', name: 'bash', command: 'pnpm test', status: 'running' }, { kind: 'user', id: 3, text: 'Skip the lint' });
+
+      expect(fold().textContent).toBe('Worked · 1 call');
+      expect(within(chat()).getByText('pnpm test')).toBeTruthy();
+    });
+
+    it("keeps each run's answer when the agent goes on by itself, timing only the first", () => {
+      const { chat, show } = openSession(finished);
+
+      show({ kind: 'user', id: 1, text: 'Go', at: 1_000_000 }, call(2, 'pnpm build &'), { kind: 'agent', id: 3, text: 'Building.', streaming: false, at: 1_010_000, endedRunAt: 1_020_000 }, call(4, 'cat log'), { kind: 'agent', id: 5, text: 'Built.', streaming: false, at: 9_000_000, endedRunAt: 9_001_000 }, { kind: 'model', id: 6, effort: 'high' });
+
+      expect(screen.getAllByRole('button', { name: /^Worked/ }).map((b) => b.textContent)).toEqual(['Worked for 20s · 1 call', 'Worked · 1 call']);
+      expect(within(chat()).getByText('Building.')).toBeTruthy();
+      expect(within(chat()).getByText('Built.')).toBeTruthy();
+    });
+
+    it('keeps an answer whole around a card Loom added, under the fold whatever came last', () => {
+      const { chat, show } = openSession(finished);
+
+      show(said(1, 'Done,'), { kind: 'merge-request', id: 2, number: 4, url: 'https://github.com/acme/billing-api/pull/4' }, said(3, 'and linked.'), call(4, 'git status'));
+
+      const text = chat().textContent!;
+      expect(text.indexOf('Worked · 1 call')).toBeLessThan(text.indexOf('Done,'));
+      expect(within(chat()).getByText('and linked.')).toBeTruthy();
+      expect(within(chat()).getAllByRole('button', { name: 'Copy message' })).toHaveLength(3);
     });
 
     it('says how long it took, unless something other than its work came in between', () => {

@@ -44,7 +44,7 @@ export function ThinkingBlock({ item }: { item: Thinking }) {
   const open = chosen ?? item.streaming;
   return (
     <Fold
-        className="thinking"
+        className="quiet thinking"
         open={open}
         onToggle={() => setChosen(!open)}
         head={
@@ -82,7 +82,7 @@ export function ToolCard({ item }: { item: Tool }) {
   return (
     <div className="tools">
       <Fold
-        className={`tool-call ${item.status}`}
+        className={`quiet tool-call ${item.status}`}
         open={open}
         onToggle={() => setOpen(!open)}
         head={
@@ -242,7 +242,7 @@ export function ToolRunCard({ run, live }: { run: ToolRun['run']; live: boolean 
   return (
     <div className="tools">
       <Fold
-        className={`tool-run${live ? ' live' : ''}`}
+        className="quiet tool-run"
         open={open}
         onToggle={() => setOpen(!open)}
         head={

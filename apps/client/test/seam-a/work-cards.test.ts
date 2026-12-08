@@ -74,7 +74,7 @@ describe("how a Session's agent worked", () => {
       { kind: 'tool', id: 3, toolCallId: 'call_1', title: 'Read src/app.ts', toolKind: 'read', status: 'completed', input: '{\n  "filePath": "src/app.ts"\n}', output: 'export const app = 1;' },
       { kind: 'tool', id: 4, toolCallId: 'call_2', title: 'bash', toolKind: 'execute', status: 'failed', output: 'command not found: pnpx' },
       { kind: 'tool', id: 5, toolCallId: 'call_3', title: 'Tool call', status: 'completed', diffs: [{ path: 'src/app.ts', oldText: 'a', newText: 'b' }] },
-      { kind: 'agent', at: expect.any(Number), id: 6, text: 'Fixed.', streaming: false },
+      { kind: 'agent', at: expect.any(Number), id: 6, text: 'Fixed.', streaming: false, endedRunAt: expect.any(Number) },
     ];
     expect(live).toEqual(expected);
     expect(await replayed(machine, userDataDir, id)).toEqual(expected);
@@ -135,15 +135,15 @@ describe("how a Session's agent worked", () => {
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the tests' });
     await waitFor(main.api, 'sessions', waiting(id));
     await main.api.invoke('sessions.send', { id, prompt: 'And a test' });
-    const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent' && i.text === 'Done.' && !i.streaming), { sessionId: id });
+    const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent' && i.text === 'Done.' && i.endedRunAt), { sessionId: id });
     await main.close();
 
     expect(items.slice(1)).toEqual([
       { kind: 'plan', id: 1, entries: [{ content: 'Find the typo', status: 'completed' }, { content: 'Fix it', status: 'in_progress' }] },
-      { kind: 'agent', at: expect.any(Number), id: 2, text: 'On it.', streaming: false },
+      { kind: 'agent', at: expect.any(Number), id: 2, text: 'On it.', streaming: false, endedRunAt: expect.any(Number) },
       { kind: 'user', at: expect.any(Number), id: 3, text: 'And a test' },
       { kind: 'plan', id: 4, entries: [{ content: 'Add a test', status: 'cancelled' }] },
-      { kind: 'agent', at: expect.any(Number), id: 5, text: 'Done.', streaming: false },
+      { kind: 'agent', at: expect.any(Number), id: 5, text: 'Done.', streaming: false, endedRunAt: expect.any(Number) },
     ]);
   });
 

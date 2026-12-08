@@ -24,22 +24,22 @@ export function UserMessage({ item }: { item: Extract<TranscriptItem, { kind: 'u
   );
 }
 
-export function AgentMessage({ said, by }: { said: Said[]; by?: { agent?: string; model?: string; models?: readonly ModelChoice[]; at?: number } }) {
+export function AgentMessage({ said, footer }: { said: Said[]; footer?: { agent?: string; model?: string; models?: readonly ModelChoice[]; at?: number } }) {
   const text = said.flatMap((item) => (item.kind === 'agent' ? [item.text] : [])).join('\n\n');
   return (
     <div className="msg agent">
       {said.map((item) => (item.kind === 'thinking' ? <ThinkingBlock key={item.id} item={item} /> : <Markdown key={item.id} text={item.text} />))}
-      {by && text && (
+      {footer && text && (
         <div className="msg-actions">
           <CopyAction text={text} label="Copy message" />
-          {(by.agent || by.model) && (
+          {(footer.agent || footer.model) && (
             <span className="name">
-              {by.agent}
-              {by.agent && by.model && ' · '}
-              {by.model && <ModelName id={by.model} name={modelNameIn(by.models, by.model)} />}
+              {footer.agent}
+              {footer.agent && footer.model && ' · '}
+              {footer.model && <ModelName id={footer.model} name={modelNameIn(footer.models, footer.model)} />}
             </span>
           )}
-          <MessageTime at={by.at} />
+          <MessageTime at={footer.at} />
         </div>
       )}
     </div>
@@ -51,7 +51,7 @@ export function TurnWorkFold({ part, subagents, children }: { part: TurnWork; su
   const counts = [calls && `${calls} ${calls === 1 ? 'call' : 'calls'}`, subagents && `${subagents} ${subagents === 1 ? 'Subagent' : 'Subagents'}`].filter(Boolean).join(', ');
   const worked = part.workedMs && part.workedMs >= 1000 ? `Worked for ${formatDuration(part.workedMs)}` : 'Worked';
   return (
-    <FoldLine className="turn-work" label={counts ? `${worked} · ${counts}` : worked}>
+    <FoldLine className="quiet turn-work" label={counts ? `${worked} · ${counts}` : worked}>
       {children}
     </FoldLine>
   );
