@@ -410,7 +410,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     session: (id) => sessionService.usageFiling(id),
     onSessionUsage: (id, tokens, cost) => sessionService.addUsage(id, tokens, cost),
-    onConversationUsage: (id, conversationId, tokens) => sessionService.addSubagentUsage(id, conversationId, tokens),
+    onSubagentUsage: (id, subagentId, tokens) => sessionService.addSubagentUsage(id, subagentId, tokens),
     onStatus: (status) => usage.set(status),
   });
   usage.set(usageSync.status());

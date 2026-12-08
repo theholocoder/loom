@@ -65,7 +65,7 @@ export type SubagentNews = {
   depth?: number;
   title?: string;
 } & (
-  | { type: 'status'; status?: SubagentStatus; error?: string; usage?: unknown; agent?: string; model?: string; prompt?: string }
+  | { type: 'status'; status?: SubagentStatus; error?: string; usage?: unknown } & Partial<Omit<SubagentInput, 'description'>>
   | { type: 'update'; update?: SessionUpdate }
   | { type: 'launched'; toolCallId: string }
 );
@@ -299,12 +299,12 @@ export class AcpAdapter implements AgentAdapter {
       if (news.type === 'launched') return launched(child, news.toolCallId);
       if (news.type === 'status') {
         const { status, agent, model, prompt } = news;
-        const relabelled = (agent !== undefined && agent !== child.agent) || (model !== undefined && model !== child.model) || (prompt !== undefined && child.prompt === undefined);
+        const changed = (agent !== undefined && agent !== child.agent) || (model !== undefined && model !== child.model) || (prompt !== undefined && child.prompt === undefined);
         if (agent !== undefined) child.agent = agent;
         if (model !== undefined) child.model = model;
         child.prompt ??= prompt;
         if (!status) {
-          if (relabelled) reportChild(child);
+          if (changed) reportChild(child);
           return;
         }
         const ended = status !== 'running';

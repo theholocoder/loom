@@ -23,6 +23,8 @@ A conversation belongs to:
 - the Session or checks the **conversation that started it** belongs to, followed up the chain, so a Subagent's Subagent counts too;
 - **outside Loom** otherwise, kept per agent, Environment, folder, day and model (`outside_usage`), except in Loom's own folders (its worktrees, Session highlights' folder): what ran there was a Session's, possibly since deleted.
 
+What a Subagent's own conversation adds to its Session is also kept as that Subagent's tokens; an agent whose records name a Subagent's conversation otherwise than it names the Subagent maps the one to the other (`subagentId`).
+
 One filed as outside Loom is looked for again, as Loom may read it before it has saved that it is a Session's: once found, what it counted outside Loom moves to its owner.
 
 **The past is counted too.** The first reading only notes where each conversation stands, so it is quick: a Session's first run waits for it, then counts from the records rather than ACP. Everything before that point is then counted in the background, step by step on its own day, and the Dashboard says so until it is done:

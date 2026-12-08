@@ -89,8 +89,7 @@ export class Subagents {
    */
   report(sessionId: number, report: SubagentReport): boolean {
     const now = this.options.clock.now();
-    const list = this.listOf(sessionId);
-    const was = list.find((s) => s.id === report.subagentId);
+    const was = this.find(sessionId, report.subagentId);
     const restarted = was !== undefined && was.status !== 'running' && report.status === 'running';
     const ended = report.status !== 'running';
     const subagent: Subagent = withoutUndefined({
@@ -111,8 +110,7 @@ export class Subagents {
     if (was && same(was, subagent)) return false;
     // A new one has no transcript yet to read.
     if (!was && !this.held.has(key(sessionId, subagent.id)) && !this.reading.has(key(sessionId, subagent.id))) this.held.set(key(sessionId, subagent.id), { topic: new Topic<TranscriptItem[]>([]) });
-    this.listTopic(sessionId).set(was ? list.map((s) => (s === was ? subagent : s)) : [...list, subagent]);
-    this.writeSubagent(sessionId, subagent);
+    this.keep(sessionId, was, subagent);
     if (ended) this.withTranscript(sessionId, subagent.id, (held) => this.endTranscript(sessionId, subagent.id, held));
     return true;
   }
@@ -120,9 +118,7 @@ export class Subagents {
   addTokens(sessionId: number, subagentId: string, tokens: number): void {
     const was = this.find(sessionId, subagentId);
     if (!was || tokens === 0) return;
-    const subagent: Subagent = { ...was, tokens: (was.tokens ?? 0) + tokens };
-    this.listTopic(sessionId).set(this.listOf(sessionId).map((s) => (s === was ? subagent : s)));
-    this.writeSubagent(sessionId, subagent);
+    this.keep(sessionId, was, { ...was, tokens: (was.tokens ?? 0) + tokens });
   }
 
   /** Records what a Subagent did in its transcript. */
@@ -280,7 +276,9 @@ export class Subagents {
     this.writeItem(sessionId, subagentId, item);
   }
 
-  private writeSubagent(sessionId: number, subagent: Subagent): void {
+  private keep(sessionId: number, was: Subagent | undefined, subagent: Subagent): void {
+    const list = this.listOf(sessionId);
+    this.listTopic(sessionId).set(was ? list.map((s) => (s === was ? subagent : s)) : [...list, subagent]);
     const row = toRow(sessionId, subagent);
     this.options.write((trx) =>
       trx

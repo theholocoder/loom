@@ -432,6 +432,7 @@ export const migrations: Migration[] = [
   },
   async (db) => {
     await db.schema.alterTable('subagents').addColumn('prompt', 'text').execute();
+    await sql`UPDATE subagents SET prompt = ''`.execute(db);
     await db.schema.alterTable('subagents').addColumn('tokens', 'integer').execute();
     await sql`UPDATE subagents SET tokens = (
         SELECT NULLIF(SUM(c.input_tokens + c.output_tokens + c.cache_read_tokens + c.cache_write_tokens + c.reasoning_tokens), 0)
