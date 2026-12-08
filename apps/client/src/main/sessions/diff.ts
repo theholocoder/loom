@@ -229,7 +229,7 @@ export class WorkingCopyDiff {
     const reflog = await this.git(['reflog', 'show', '--format=%gs', `refs/heads/${branch}`, '--']);
     if (reflog.exitCode !== 0) return [];
     const first = reflog.stdout.trim().split('\n').at(-1) ?? '';
-    const from = /^branch: Created from (.+)$/.exec(first)?.[1]?.replace(/^refs\/(remotes\/|heads\/)?/, '');
+    const from = /^branch: Created from (.+)$/.exec(first)?.[1]?.replace(/^(refs\/)?(remotes\/|heads\/)?/, '');
     if (!from || from === 'HEAD') return [];
     const base = from === 'origin/HEAD' ? originHead : from.startsWith('origin/') ? from : `origin/${from}`;
     return base && base !== `origin/${branch}` ? [base] : [];

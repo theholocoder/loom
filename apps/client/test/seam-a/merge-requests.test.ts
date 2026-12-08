@@ -128,13 +128,15 @@ describe('a branch pushed under another name', () => {
   });
 
   it.each([
-    { what: 'the default branch', upstream: 'main' },
-    { what: 'the branch it started from', upstream: 'develop' },
-    { what: 'the branch it started from, with another diff base picked', upstream: 'develop', diffBase: 'origin/main' },
-  ])("doesn't link the merge request of $what when that is what it tracks", async ({ upstream, diffBase }) => {
+    { what: 'the default branch', upstream: 'main', from: 'HEAD' },
+    { what: 'the branch it started from', upstream: 'develop', from: 'origin/develop' },
+    { what: 'the branch it started from, as git branch -a names it', upstream: 'develop', from: 'remotes/origin/develop' },
+    { what: 'the branch it started from, with another diff base picked', upstream: 'develop', from: 'origin/develop', diffBase: 'origin/main' },
+  ])("doesn't link the merge request of $what when that is what it tracks", async ({ upstream, from, diffBase }) => {
     const { machine, checkout } = machineOn('glab', GITLAB, { mergeRequests: [{ number: 5, url: mr(5), branch: upstream }] });
     git(checkout, 'update-ref', `refs/remotes/origin/${upstream}`, 'HEAD');
-    git(checkout, 'checkout', '--quiet', '--track', '-b', 'loom/started', `origin/${upstream}`);
+    git(checkout, 'checkout', '--quiet', '-b', 'loom/started', from);
+    git(checkout, 'branch', '--quiet', `--set-upstream-to=origin/${upstream}`);
     if (diffBase) git(checkout, 'config', '--local', 'branch.loom/started.loomBase', diffBase);
     const { main, id } = await withSession(machine, checkout);
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
