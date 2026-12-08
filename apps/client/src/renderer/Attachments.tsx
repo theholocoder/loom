@@ -2,9 +2,7 @@ import { FileText, Image } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isImage, previewKind, type Attachment, type PreviewKind } from '../shared/api';
 import { useApi } from './api';
-import { AttachmentViewer } from './AttachmentViewer';
-
-export type PreviewContent = { image: string } | { text: string };
+import { AttachmentViewer, type PreviewContent } from './AttachmentViewer';
 
 const TEXT_PREVIEW_CHARACTERS = 600;
 

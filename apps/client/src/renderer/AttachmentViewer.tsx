@@ -2,22 +2,23 @@ import { X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from './appearance';
-import type { PreviewContent } from './Attachments';
 import { FileView } from './FileDiffView';
+
+export type PreviewContent = { image: string } | { text: string };
 
 const MAX_HIGHLIGHTED_CHARACTERS = 200_000;
 
 export function AttachmentViewer({ name, content, onClose }: { name: string; content: PreviewContent; onClose: () => void }) {
-  const close = useRef<HTMLButtonElement>(null);
-  const closing = useRef(onClose);
-  closing.current = onClose;
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const latestOnClose = useRef(onClose);
+  latestOnClose.current = onClose;
   useEffect(() => {
-    close.current?.focus();
+    closeButton.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || document.querySelector('.popover')) return;
       event.preventDefault();
       event.stopPropagation();
-      closing.current();
+      latestOnClose.current();
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
@@ -36,7 +37,7 @@ export function AttachmentViewer({ name, content, onClose }: { name: string; con
       <div className="card attachment-viewer" role="dialog" aria-modal="true" aria-label={name} tabIndex={-1}>
         <div className="card-head">
           <h3 className="ellipsis">{name}</h3>
-          <button ref={close} className="icon-btn" type="button" aria-label="Close" title="Close" onClick={onClose}>
+          <button ref={closeButton} className="icon-btn" type="button" aria-label="Close" title="Close" onClick={onClose}>
             <X className="sm" />
           </button>
         </div>
