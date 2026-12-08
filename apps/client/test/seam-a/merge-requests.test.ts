@@ -445,6 +445,41 @@ describe("the Merge request Panel's Diff tab", () => {
     expect(diff.files.every((f) => !f.truncated && f.text.length > 400_000)).toBe(true);
   });
 
+  it('lists the first files, and says there are more, when together they are too much to read', async () => {
+    const patch = `@@ -0,0 +1,1000 @@\n${`+${'x'.repeat(98)}\n`.repeat(1000)}`;
+    const files = Array.from({ length: 80 }, (_, i) => ({ filename: `src/${i}.ts`, status: 'added', additions: 1000, deletions: 0, patch }));
+    const { machine, checkout } = machineOn('gh', GITHUB, { mergeRequests: [{ number: 12, url: pr(12), branch: 'loom/fix-login', files }] });
+    const { main, id } = await withSession(machine, checkout);
+    await waitFor(main.api, 'sessions', session(id, (s) => s.mergeRequest?.number === 12));
+
+    const diff = await main.api.invoke('sessions.mergeRequestDiff', { id });
+
+    expect(diff.files.map((f) => f.path)).toEqual(files.slice(0, 50).map((f) => f.filename));
+    expect(diff.moreFiles).toBe(true);
+  });
+
+  it('says it is too much to read when even one file is', async () => {
+    const files = [{ filename: 'src/huge.ts', status: 'added', additions: 1, deletions: 0, patch: `@@ -0,0 +1 @@\n+${'x'.repeat(7 * 1024 * 1024)}` }];
+    const { machine, checkout } = machineOn('gh', GITHUB, { mergeRequests: [{ number: 12, url: pr(12), branch: 'loom/fix-login', files }] });
+    const { main, id } = await withSession(machine, checkout);
+    await waitFor(main.api, 'sessions', session(id, (s) => s.mergeRequest?.number === 12));
+
+    await expect(main.api.invoke('sessions.mergeRequestDiff', { id })).rejects.toThrow('more than Loom can read');
+  });
+
+  it("reads a GitLab merge request, and the diff's first files, when together they are too much to read", async () => {
+    const diff = `@@ -0,0 +1,1000 @@\n${`+${'x'.repeat(98)}\n`.repeat(1000)}`;
+    const diffs = Array.from({ length: 80 }, (_, i) => ({ old_path: `lib/${i}.rb`, new_path: `lib/${i}.rb`, new_file: true, diff }));
+    const { machine, checkout } = machineOn('glab', GITLAB, { mergeRequests: [{ number: 87, url: mr(87), branch: 'loom/fix-login', diffs }] });
+    const { main, id } = await withSession(machine, checkout);
+    await waitFor(main.api, 'sessions', session(id, (s) => s.mergeRequest?.number === 87));
+
+    expect(await main.api.invoke('sessions.mergeRequest', { id })).toMatchObject({ files: 50, moreFiles: true, added: 50_000 });
+    const read = await main.api.invoke('sessions.mergeRequestDiff', { id });
+    expect(read.files).toHaveLength(50);
+    expect(read.moreFiles).toBe(true);
+  });
+
   it('reads it from GitLab through glab, in the working copy', async () => {
     const { machine, checkout } = machineOn('glab', GITLAB, {
       mergeRequests: [

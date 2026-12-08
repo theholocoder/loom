@@ -6,17 +6,23 @@
 import type { ForgeStatus, MergeRequestDiff, MergeRequestDiffFile } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import { MAX_FILE_DIFF_CHARS } from '../sessions/diff';
-import { runJson } from './merge-request-activity';
+import { runJsonList } from './merge-request-activity';
 import { mergeRequestForge } from './merge-requests';
 
-/** How many files one call lists: past that many, Loom says there are more. */
+/** How many files one call lists at most: past what it lists, Loom says there are more. */
 export const MAX_MERGE_REQUEST_DIFF_FILES = 100;
 
 /** Reads Merge request `number`'s diff from `forge`, running glab in `workingCopy`; rejects when the Forge can't say. */
 export async function readMergeRequestDiff(call: BridgeCall, forge: ForgeStatus | undefined, workingCopy: string, number: number): Promise<MergeRequestDiff> {
   const { kind } = mergeRequestForge(forge);
-  const files = kind === 'github' ? await readGitHub(call, forge!.host!, forge!.repository!, number) : await readGitLab(call, forge!.repository!, workingCopy, number);
-  return { files, ...(files.length >= MAX_MERGE_REQUEST_DIFF_FILES ? { moreFiles: true } : {}) };
+  const { files, more } = kind === 'github' ? await readGitHub(call, forge!.host!, forge!.repository!, number) : await readGitLab(call, forge!.repository!, workingCopy, number);
+  return { files, ...(more ? { moreFiles: true } : {}) };
+}
+
+interface ListedFiles {
+  files: MergeRequestDiffFile[];
+  /** Whether the Merge request may change more. */
+  more: boolean;
 }
 
 /** A file as GitHub's `pulls/<n>/files` lists it. */
@@ -30,11 +36,11 @@ interface GitHubFile {
   patch?: string;
 }
 
-async function readGitHub(call: BridgeCall, host: string, repository: string, number: number): Promise<MergeRequestDiffFile[]> {
+async function readGitHub(call: BridgeCall, host: string, repository: string, number: number): Promise<ListedFiles> {
   // No & in an argument: see merge-request-activity.ts.
-  const listed = (await runJson(call, 'github', ['api', '--hostname', host, `repos/${repository}/pulls/${number}/files?per_page=${MAX_MERGE_REQUEST_DIFF_FILES}`])) as GitHubFile[];
+  const { listed, more } = await runJsonList(call, 'github', MAX_MERGE_REQUEST_DIFF_FILES, (limit) => ['api', '--hostname', host, `repos/${repository}/pulls/${number}/files?per_page=${limit}`]);
   if (!Array.isArray(listed)) throw new Error(`GitHub listed something other than the files of pull request #${number}.`);
-  return listed.map((file) => {
+  const files = (listed as GitHubFile[]).map((file) => {
     const oldPath = file.status === 'renamed' || file.status === 'copied' ? file.previous_filename : undefined;
     const change = file.status === 'removed' ? 'deleted' : file.status === 'renamed' ? 'renamed' : undefined;
     const counted = file.additions + file.deletions > 0;
@@ -52,6 +58,7 @@ async function readGitHub(call: BridgeCall, host: string, repository: string, nu
       created: file.status === 'added',
     });
   });
+  return { files, more };
 }
 
 /** A file as GitLab's `merge_requests/<n>/diffs` lists it. */
@@ -68,12 +75,12 @@ interface GitLabDiff {
   too_large?: boolean;
 }
 
-async function readGitLab(call: BridgeCall, repository: string, workingCopy: string, number: number): Promise<MergeRequestDiffFile[]> {
+async function readGitLab(call: BridgeCall, repository: string, workingCopy: string, number: number): Promise<ListedFiles> {
   // No & in an argument: see merge-request-activity.ts.
-  const path = `projects/${encodeURIComponent(repository)}/merge_requests/${number}/diffs?per_page=${MAX_MERGE_REQUEST_DIFF_FILES}`;
-  const listed = (await runJson(call, 'gitlab', ['api', path], workingCopy)) as GitLabDiff[];
+  const path = `projects/${encodeURIComponent(repository)}/merge_requests/${number}/diffs`;
+  const { listed, more } = await runJsonList(call, 'gitlab', MAX_MERGE_REQUEST_DIFF_FILES, (limit) => ['api', `${path}?per_page=${limit}`], workingCopy);
   if (!Array.isArray(listed)) throw new Error(`GitLab listed something other than the diffs of merge request !${number}.`);
-  return listed.map((file) => {
+  const files = (listed as GitLabDiff[]).map((file) => {
     let added = 0;
     let removed = 0;
     // GitLab's diffs have no file headers: every line that starts with + or - is a change.
@@ -96,6 +103,7 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
       created: !!file.new_file,
     });
   });
+  return { files, more };
 }
 
 /** A file of the diff, its hunks under the headers git would give them, cut short past MAX_FILE_DIFF_CHARS. */

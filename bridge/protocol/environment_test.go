@@ -236,6 +236,26 @@ func TestCommandsRunInTheCLocaleSoTheirMessagesAreInEnglish(t *testing.T) {
 	}
 }
 
+func TestACommandsOutputFitsItsFrameEvenWhenJSONInflatesIt(t *testing.T) {
+	p := startBridgeOn(t, protocol.Machine{Shell: fakeShell(t, `exec /bin/sh -c "$2"`), Environ: launcherEnv})
+
+	for id, char := range []string{`\377`, `\001`} {
+		script := `head -c 6000000 /dev/zero | tr '\0' '` + char + `' | tee /dev/stderr`
+		result := p.run(id+1, "sh", "-c", script)
+		if result["stdoutTruncated"] != true {
+			t.Errorf("stdoutTruncated = %v for %s, want true", result["stdoutTruncated"], char)
+		}
+		if got := len([]rune(result["stdout"].(string))); got < 2_000_000 {
+			t.Errorf("kept %d characters of %s, want what the frame has room for", got, char)
+		}
+	}
+
+	quotes := p.run(9, "sh", "-c", `head -c 6000000 /dev/zero | tr '\0' '"'`)
+	if got := len(quotes["stdout"].(string)); got != 6_000_000 || quotes["stdoutTruncated"] != nil {
+		t.Errorf("kept %d quotes, truncated = %v, want all of them", got, quotes["stdoutTruncated"])
+	}
+}
+
 func TestACommandsOutputIsCutAtTheCap(t *testing.T) {
 	p := startBridgeOn(t, protocol.Machine{Shell: fakeShell(t, `exec /bin/sh -c "$2"`), Environ: launcherEnv})
 
