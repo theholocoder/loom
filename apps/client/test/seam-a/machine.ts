@@ -157,7 +157,7 @@ export interface ScriptedActivity {
   oid?: string;
   conflicts?: boolean;
   behind?: boolean | 'hidden';
-  pipeline?: { id: number; status: string; failedJobs?: { id: number; name: string; url: string }[]; jobs?: { id: number; name: string; status: string; url: string }[] };
+  pipeline?: { id: number; projectId?: number; status: string; jobsUnreadable?: boolean; failedJobs?: { id: number; name: string; url: string }[]; jobs?: { id: number; name: string; status: string; url: string }[] };
   approvedBy?: string[];
   title?: string;
   draft?: boolean;

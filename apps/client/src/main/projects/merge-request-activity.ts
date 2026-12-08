@@ -5,7 +5,7 @@
 import { FORGE_CLI, type BabysitCheck, type BabysitCheckState, type BabysitCi, type FeedbackCheck, type FeedbackItem, type ForgeStatus, type MergeRequestState, type ReviewCount, type ReviewThread } from '../../shared/api';
 import { exec, type BridgeCall } from '../environments/exec';
 import { commandFailure } from '../environments/failures';
-import { UserError, withDetails } from '../../shared/errors';
+import { isExpected, UserError, withDetails } from '../../shared/errors';
 
 const ACTIVITY_TIMEOUT_MS = 30_000;
 /** How much of a comment Loom quotes: the agent gets a link to the rest. */
@@ -35,6 +35,7 @@ export interface MergeRequestActivity {
     failing: FeedbackCheck[];
     /** Every check, however far along. */
     checks: BabysitCheck[];
+    error?: string;
   };
   /** Absent while the Forge hasn't worked it out. */
   conflicts?: boolean;
@@ -226,7 +227,7 @@ export interface GitLabMergeRequest {
   detailed_merge_status?: string;
   target_branch: string;
   sha?: string | null;
-  head_pipeline?: { id: number; status: string } | null;
+  head_pipeline?: { id: number; project_id?: number; status: string } | null;
   web_url: string;
 }
 interface GitLabNote {
@@ -306,8 +307,18 @@ const GITLAB_UP_TO_DATE = new Set(['mergeable', 'conflict']);
 const GITLAB_PENDING = new Set(['created', 'waiting_for_resource', 'preparing', 'pending', 'running', 'scheduled']);
 
 export async function gitLabCi(run: (args: string[]) => Promise<unknown>, project: string, pipeline: GitLabMergeRequest['head_pipeline']): Promise<MergeRequestActivity['ci']> {
+  try {
+    return await readGitLabCi(run, project, pipeline);
+  } catch (error) {
+    if (!isExpected(error)) console.error("could not read a Merge request's CI jobs:", error);
+    return { failing: [], checks: [], error: (error as Error).message };
+  }
+}
+
+async function readGitLabCi(run: (args: string[]) => Promise<unknown>, project: string, pipeline: GitLabMergeRequest['head_pipeline']): Promise<MergeRequestActivity['ci']> {
   if (!pipeline) return { failing: [], checks: [] };
-  const all = (await run(['api', `${project}/pipelines/${pipeline.id}/jobs?per_page=100`])) as { id: number; name: string; status: string; web_url: string }[];
+  const pipelineProject = pipeline.project_id === undefined ? project : `projects/${pipeline.project_id}`;
+  const all = (await run(['api', `${pipelineProject}/pipelines/${pipeline.id}/jobs?per_page=100`])) as { id: number; name: string; status: string; web_url: string }[];
   const checks = all.map((job) => listedCheck(job.name, gitLabCheckState(job.status), job.web_url));
   if (GITLAB_PENDING.has(pipeline.status)) return { status: 'pending', failing: [], checks };
   if (pipeline.status === 'success') return { status: 'passed', key: `passed:${pipeline.id}`, failing: [], checks };

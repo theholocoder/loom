@@ -655,6 +655,47 @@ describe('Babysit on GitLab', () => {
     expect(machine.forgeCliCwds('glab')[at]).toBe(checkout);
   });
 
+  it("takes in the rest while the pipeline's jobs can't be read, its CI neither passed nor gone", async () => {
+    const { main, id, forge } = await babysat('glab', { pipeline: { id: 77, status: 'success' } });
+    expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toBe('passed');
+
+    forge({ pipeline: { id: 78, status: 'success', jobsUnreadable: true }, comments: [{ id: 2, author: 'carol', body: 'Please add a test' }] });
+    await pollAfter(main, id, 3 * MINUTE);
+    const unread = sessionOf(await main.api.invoke('sessions.list'), id).babysit!;
+    expect(unread).toMatchObject({ stale: false, checks: [], checksError: expect.stringContaining("it wasn't found, or you don't have access to it") });
+    expect(unread.ci).toBeUndefined();
+    await main.elapse(QUIET_WINDOW);
+    const card = await nextCard(main, id);
+    expect(card.items).toMatchObject([{ kind: 'comment', author: 'carol' }]);
+    expect(card.ci).toBeUndefined();
+    expect(infoCards(await waitFor(main.api, 'transcript', () => true, { sessionId: id }))).toEqual([]);
+
+    forge({ pipeline: { id: 78, status: 'success' } });
+    await pollNow(main, id);
+    const read = sessionOf(await main.api.invoke('sessions.list'), id).babysit!;
+    expect(read.ci).toBe('passed');
+    expect(read.checksError).toBeUndefined();
+  });
+
+  it("still tells of a failed pipeline whose jobs can't be read any more", async () => {
+    const { main, id, forge } = await babysat('glab', { pipeline: { id: 77, status: 'running' } });
+    forge({ pipeline: { id: 77, status: 'failed', failedJobs: [{ id: 501, name: 'rspec', url: 'https://ci/job' }] } });
+    await pollNow(main, id);
+    forge({ pipeline: { id: 77, status: 'failed', jobsUnreadable: true } });
+    await pollNow(main, id);
+
+    await main.elapse(QUIET_WINDOW);
+    expect((await nextCard(main, id)).items).toEqual([{ kind: 'ci-failed', checks: [{ name: 'rspec', url: 'https://ci/job' }] }]);
+  });
+
+  it("sees a Merge request merged while its pipeline's jobs can't be read", async () => {
+    const { main, id, forge } = await babysat('glab');
+    forge({ state: 'merged', pipeline: { id: 77, status: 'success', jobsUnreadable: true } });
+    await main.elapse(3 * MINUTE);
+    const list = await waitFor(main.api, 'sessions', (all) => sessionOf(all, id).mergeRequestState === 'merged');
+    expect(sessionOf(list, id).mergeRequestState).toBe('merged');
+  });
+
   it('reports a branch GitLab says needs a rebase onto its target branch', async () => {
     const { main, id, forge } = await babysat('glab', { conflicts: false });
     forge({ conflicts: false, behind: true, target: 'develop' });

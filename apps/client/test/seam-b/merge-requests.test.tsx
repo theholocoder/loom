@@ -214,6 +214,39 @@ describe("the Session's Merge request", () => {
     await waitFor(() => expect(calls(main, 'sessions.mergeRequest')).toHaveLength(2));
   });
 
+  it("says when the checks couldn't be read, showing the rest of it, and warns of it before merging", async () => {
+    const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, { 'sessions.mergeRequest': () => details({ ci: undefined, checks: [], checksError: "glab api failed: it wasn't found", reviews: [] }) });
+    open(main);
+    const shown = panel();
+    await within(shown).findByRole('heading', { name: 'Fix the login bug' });
+    const checks = within(shown).getByRole('region', { name: /^Checks/ });
+    expect(within(checks).getByRole('alert').textContent).toContain("Couldn't read the checks from GitLab: glab api failed: it wasn't found");
+    expect(checks.textContent).not.toContain('No CI checks');
+
+    fireEvent.click(within(shown).getByRole('button', { name: 'Squash and merge' }));
+    expect([...screen.getByRole('alertdialog').querySelectorAll('.warnline')].map((line) => line.textContent)).toEqual(["Loom couldn't read the CI checks.", 'Merge anyway?']);
+  });
+
+  it("says so too when it was Babysit that couldn't read the checks", async () => {
+    const watched = (babysit: Session['babysit']) => session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit });
+    const main = new FakeMain({ projects: [gitlab], sessions: [watched({ ci: 'passed', checks: [{ name: 'rspec', state: 'passed' }], lastPollAt: 5, stale: false })] }, { 'sessions.mergeRequest': () => details() });
+    open(main);
+    const shown = panel();
+    await within(shown).findByRole('heading', { name: 'Fix the login bug' });
+    const checks = within(shown).getByRole('region', { name: /^Checks/ });
+    expect(within(checks).queryByRole('alert')).toBeNull();
+
+    act(() => main.publish('sessions', [watched({ checks: [], checksError: "it wasn't found", lastPollAt: 6, stale: false })]));
+    expect(within(checks).getByRole('alert').textContent).toContain("Couldn't read the checks from GitLab: it wasn't found");
+    expect(within(checks).queryAllByRole('listitem')).toEqual([]);
+
+    const chip = within(glance()).getByRole('button', { name: 'CI unknown' });
+    fireEvent.click(chip);
+    const popover = screen.getByRole('dialog', { name: 'CI checks' });
+    expect(popover.textContent).toContain("Couldn't read the checks");
+    expect(popover.textContent).not.toContain('No CI checks');
+  });
+
   it("says why it couldn't be read, keeping what it read before, and reads it again on Try again", async () => {
     let fail = false;
     const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, {

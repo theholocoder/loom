@@ -154,6 +154,11 @@ if (args[0] === 'auth' && args[1] === 'status' && args.includes('--hostname') &&
 } else if (args[0] === 'api' && /\/pipelines\/\d+\/jobs(\?|$)/.test(args[1])) {
   const id = /\/pipelines\/(\d+)\/jobs/.exec(args[1])[1];
   const found = (script.mergeRequests ?? []).find((m) => String(m.pipeline?.id) === id);
+  const { projectId, jobsUnreadable } = found?.pipeline ?? {};
+  if (jobsUnreadable || (projectId !== undefined && !args[1].startsWith(`projects/${projectId}/`))) {
+    process.stderr.write('404 Not found\n');
+    process.exit(1);
+  }
   const failed = (found?.pipeline.failedJobs ?? []).map((job) => ({ id: job.id, name: job.name, status: 'failed', web_url: job.url }));
   const jobs = found?.pipeline.jobs?.map((job) => ({ id: job.id, name: job.name, status: job.status, web_url: job.url }));
   process.stdout.write(JSON.stringify(jobs ?? [{ id: 1, name: 'lint', status: 'success', web_url: 'https://ci/lint' }, ...failed]));
@@ -207,7 +212,7 @@ function fieldValue(name) {
 /** A scripted Merge request as `gh` or `glab` prints it in JSON. */
 function asCli({ number, url, branch, state = 'open', conflicts, behind, pipeline, title = `Merge request ${number}`, draft = false, author = 'octocat', target = 'main', description = '', reviewers = [], oid = 'commit-1' }) {
   return basename(scriptPath, '.json') === 'glab'
-    ? { id: 5000 + number, iid: number, web_url: url, sha: oid, title, description, draft, author: { username: author }, reviewers: reviewers.map((username) => ({ username })), source_branch: branch, target_branch: target, state: state === 'open' ? 'opened' : state, has_conflicts: conflicts ?? false, detailed_merge_status: mergeStatusOf(conflicts, behind, { conflicts: 'conflict', behind: 'need_rebase', hidden: 'not_approved', unknown: 'unchecked', clean: 'mergeable' }), head_pipeline: pipeline ? { id: pipeline.id, status: pipeline.status } : null }
+    ? { id: 5000 + number, iid: number, web_url: url, sha: oid, title, description, draft, author: { username: author }, reviewers: reviewers.map((username) => ({ username })), source_branch: branch, target_branch: target, state: state === 'open' ? 'opened' : state, has_conflicts: conflicts ?? false, detailed_merge_status: mergeStatusOf(conflicts, behind, { conflicts: 'conflict', behind: 'need_rebase', hidden: 'not_approved', unknown: 'unchecked', clean: 'mergeable' }), head_pipeline: pipeline ? { id: pipeline.id, status: pipeline.status, ...(pipeline.projectId === undefined ? {} : { project_id: pipeline.projectId }) } : null }
     : { number, url, headRefName: branch, state: state.toUpperCase() };
 }
 

@@ -194,6 +194,7 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
     removed,
     ...(ci.status ? { ci: ci.status } : {}),
     checks: ci.checks,
+    ...(ci.error === undefined ? {} : { checksError: ci.error }),
     // GitLab's reviews are its approvals, and its reviewers asking for changes.
     reviews: [
       ...approvers.map((approver): MergeRequestReview => ({ author: approver, verdict: 'approved', body: '', url, comments: [] })),

@@ -33,6 +33,7 @@ export function SquashAndMergeDialog({
   kind,
   details,
   checks,
+  checksUnreadable,
   onMerged,
   onCancel,
 }: {
@@ -40,6 +41,7 @@ export function SquashAndMergeDialog({
   kind: ForgeKind | undefined;
   details: MergeRequestDetails;
   checks: BabysitCheck[];
+  checksUnreadable: boolean;
   onMerged: (state: MergeRequestState | undefined) => void;
   onCancel: () => void;
 }) {
@@ -84,8 +86,14 @@ export function SquashAndMergeDialog({
           {countText(details.commits, 'commit', details.moreCommits)} will be squashed into one commit on <span className="tech">{details.targetBranch}</span>:
         </p>
         <input aria-label="Squash commit title" className="tech" value={title} disabled={busy} onChange={(event) => setTitle(event.target.value)} />
-        {(failing.length > 0 || askingForChanges.length > 0) && (
+        {(checksUnreadable || failing.length > 0 || askingForChanges.length > 0) && (
           <div className="warnings">
+            {checksUnreadable && (
+              <p className="warnline">
+                <TriangleAlert className="sm" />
+                <span>Loom couldn't read the CI checks.</span>
+              </p>
+            )}
             {failing.length > 0 && (
               <p className="warnline">
                 <TriangleAlert className="sm" />

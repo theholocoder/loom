@@ -224,6 +224,7 @@ export interface BabysitCheck {
 export interface BabysitStatus {
   ci?: BabysitCi;
   checks?: BabysitCheck[];
+  checksError?: string;
   lastPollAt?: number;
   stale: boolean;
   reviews?: ReviewCount;
@@ -291,6 +292,7 @@ export interface MergeRequestDetails extends ForgeLink {
   removed: number;
   ci?: BabysitCi;
   checks: BabysitCheck[];
+  checksError?: string;
   reviews: MergeRequestReview[];
   comments: MergeRequestComment[];
 }

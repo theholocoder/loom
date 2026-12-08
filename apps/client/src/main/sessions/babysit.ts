@@ -59,6 +59,7 @@ interface BabysitRecord {
   info: FeedbackInfo[];
   ci?: BabysitCi;
   checks?: BabysitCheck[];
+  checksError?: string;
   reviews?: ReviewCount;
   threads?: ReviewThread[];
   lastPollAt?: number;
@@ -270,7 +271,7 @@ export class Babysit {
     record.pending = record.pending.filter((item) => {
       if (item.kind === 'conflicts') return activity.conflicts !== false;
       if (item.kind === 'behind') return mayBeBehind;
-      return item.kind !== 'ci-failed' || (ci.status === 'failed' && !replacedCi);
+      return item.kind !== 'ci-failed' || ((ci.status === 'failed' || ci.error !== undefined) && !replacedCi);
     });
     record.pending.push(...fresh);
     if (!record.pending.length) record.quietUntil = undefined;
@@ -283,6 +284,7 @@ export class Babysit {
     record.baselined = true;
     record.ci = ci.status;
     record.checks = ci.checks;
+    record.checksError = ci.error;
     record.reviews = activity.reviews;
     record.threads = activity.threads;
     record.lastPollAt = now;
@@ -415,6 +417,6 @@ function newRecord({ number, url }: { number: number; url: string }): BabysitRec
   return { number, url, baselined: false, seen: [], conflictsReported: false, pending: [], info: [], stale: false };
 }
 
-function statusOf({ ci, checks, reviews, lastPollAt, stale }: BabysitRecord): BabysitStatus {
-  return { stale, ...(ci ? { ci } : {}), ...(checks ? { checks } : {}), ...(reviews ? { reviews } : {}), ...(lastPollAt !== undefined ? { lastPollAt } : {}) };
+function statusOf({ ci, checks, checksError, reviews, lastPollAt, stale }: BabysitRecord): BabysitStatus {
+  return { stale, ...(ci ? { ci } : {}), ...(checks ? { checks } : {}), ...(checksError === undefined ? {} : { checksError }), ...(reviews ? { reviews } : {}), ...(lastPollAt !== undefined ? { lastPollAt } : {}) };
 }

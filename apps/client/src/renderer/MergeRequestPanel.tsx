@@ -139,6 +139,7 @@ export function MergeRequestPanel({
   const live = session.babysit?.checks;
   const checks = live ?? details?.checks;
   const ci = live ? session.babysit?.ci : details?.ci;
+  const checksError = live ? session.babysit?.checksError : details?.checksError;
   const checkedAt = live ? session.babysit?.lastPollAt : read.at;
   const dates = useDates();
   // Babysit looks after an open one only.
@@ -317,6 +318,11 @@ export function MergeRequestPanel({
             Checks
             {checks && checks.length > 0 && <span className="summary">{checksSummary(checks)}</span>}
           </h3>
+          {checksError !== undefined && (
+            <div className="err" role="alert">
+              <ErrorText text={`Couldn't read the checks from ${forgeName}: ${checksError}`} />
+            </div>
+          )}
           {checks?.length ? (
             <ul className="checks">
               {checks.map((check) => (
@@ -335,7 +341,7 @@ export function MergeRequestPanel({
               ))}
             </ul>
           ) : (
-            checks && <p className="muted">{ci ? 'No checks listed.' : 'No CI checks.'}</p>
+            checks && checksError === undefined && <p className="muted">{ci ? 'No checks listed.' : 'No CI checks.'}</p>
           )}
           {checks && checkedAt !== undefined && <p className="muted checked">{`Checked ${dates.time(checkedAt)}`}</p>}
         </section>
@@ -383,6 +389,7 @@ export function MergeRequestPanel({
           kind={project?.forge.kind}
           details={details}
           checks={checks ?? []}
+          checksUnreadable={checksError !== undefined}
           onCancel={() => setMerging(false)}
           onMerged={(after) => {
             setMerging(false);

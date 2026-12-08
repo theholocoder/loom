@@ -312,6 +312,25 @@ describe("the Merge request Panel's read of it", () => {
     expect(machine.forgeCliCwds('glab')[at]).toBe(checkout);
   });
 
+  it("reads a fork's pipeline on GitLab from the fork, where its jobs are", async () => {
+    const pipeline = { id: 77, projectId: 4321, status: 'success', jobs: [{ id: 1, name: 'rspec', status: 'success', url: 'https://ci/1' }] };
+    const { machine, checkout } = machineOn('glab', GITLAB, { mergeRequests: [{ number: 87, url: mr(87), branch: 'loom/fix-login', pipeline }] });
+    const { main, id } = await withSession(machine, checkout);
+    await waitFor(main.api, 'sessions', session(id, (s) => s.mergeRequest?.number === 87));
+
+    expect(await main.api.invoke('sessions.mergeRequest', { id })).toMatchObject({ ci: 'passed', checks: [{ name: 'rspec', state: 'passed', url: 'https://ci/1' }] });
+  });
+
+  it("reads the rest of it from GitLab when its CI jobs can't be read, and says why they couldn't", async () => {
+    const { machine, checkout } = machineOn('glab', GITLAB, { mergeRequests: [{ number: 87, url: mr(87), branch: 'loom/fix-login', title: 'Fix the login bug', pipeline: { id: 77, status: 'success', jobsUnreadable: true } }] });
+    const { main, id } = await withSession(machine, checkout);
+    await waitFor(main.api, 'sessions', session(id, (s) => s.mergeRequest?.number === 87));
+
+    const details = await main.api.invoke('sessions.mergeRequest', { id });
+    expect(details).toMatchObject({ title: 'Fix the login bug', checks: [], checksError: expect.stringContaining("it wasn't found, or you don't have access to it") });
+    expect(details.ci).toBeUndefined();
+  });
+
   it('rejects a Session with no Merge request, and says why the Forge could not answer', async () => {
     const { machine, checkout, forge } = machineOn('gh', GITHUB, { mergeRequests: [] });
     const { main, id } = await withSession(machine, checkout);

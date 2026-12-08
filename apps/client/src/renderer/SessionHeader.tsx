@@ -36,6 +36,7 @@ import { attempt } from './attempt';
 import { openable, SessionDetails } from './SessionDetails';
 import { RenameSession, type SessionMenu } from './SessionMenu';
 import { SnoozeMenu } from './Snooze';
+import { ErrorText } from './ErrorText';
 import { canActOnForge, CHECK_STATES, checksSummary, countText, ENDED_LOOKS } from './MergeRequestLooks';
 import { ServersChip, useServers } from './Servers';
 import { SubagentsChip } from './Subagents';
@@ -371,9 +372,9 @@ function MergeRequestChip({
   if (!mergeRequest && !canActOnForge(session, project)) return null;
   const ref = mergeRequest && mergeRequestRef(project?.forge.kind, mergeRequest.number);
   const ended = state === 'merged' || state === 'closed' ? ENDED_LOOKS[state] : undefined;
-  const { ci, checks = [], reviews } = session.babysit ?? {};
-  const showsCi = mergeRequest && !ended && (ci !== undefined || checks.length > 0);
-  const ciLook = ci ? CI_LOOKS[ci] : { label: 'Checks', icon: <CircleMinus className="sm" />, tone: 'muted' };
+  const { ci, checks = [], checksError, reviews } = session.babysit ?? {};
+  const showsCi = mergeRequest && !ended && (ci !== undefined || checks.length > 0 || checksError !== undefined);
+  const ciLook = ci ? CI_LOOKS[ci] : { label: checksError === undefined ? 'Checks' : 'CI unknown', icon: <CircleMinus className="sm" />, tone: 'muted' };
   const discussed = mergeRequest && !ended && reviews && (reviews.reviews || reviews.comments) ? reviews : undefined;
   const discussion = discussed && (discussed.reviews ? countText(discussed.reviews, 'review') : countText(discussed.comments, 'comment'));
   return (
@@ -417,8 +418,8 @@ function MergeRequestChip({
 function ChecksPopover({ session, anchor, onClose, onError }: { session: Session; anchor: RefObject<HTMLElement | null>; onClose: () => void; onError: (message: string | undefined) => void }) {
   const api = useApi();
   const dates = useDates();
-  const { ci, checks = [], lastPollAt } = session.babysit ?? {};
-  const heading = ci ? CI_HEADINGS[ci] : 'No CI checks';
+  const { ci, checks = [], checksError, lastPollAt } = session.babysit ?? {};
+  const heading = checksError !== undefined ? "Couldn't read the checks" : ci ? CI_HEADINGS[ci] : 'No CI checks';
   const empty = session.babysitOff ? "Loom isn't watching this Merge request, so it can't say how its CI is going." : "Loom hasn't seen any checks on this Merge request.";
   const open = (url: string) => attempt(onError, () => api.invoke('links.open', { url }));
   return (
@@ -426,7 +427,7 @@ function ChecksPopover({ session, anchor, onClose, onError }: { session: Session
       <h4 tabIndex={-1} data-autofocus>
         {heading}
       </h4>
-      <p className="muted">{checks.length ? checksSummary(checks) : empty}</p>
+      {checksError !== undefined ? <ErrorText text={checksError} /> : <p className="muted">{checks.length ? checksSummary(checks) : empty}</p>}
       {checks.length > 0 && (
         <ul>
           {checks.map((check, at) => (
