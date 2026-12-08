@@ -1,9 +1,17 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { AgentCommand, Project, Session, SubagentType } from '../../src/shared/api';
+import type { AgentCommand, Attachment, Project, Session, SubagentType } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+
+vi.mock('@pierre/diffs/react', () => ({
+  File: ({ file, options }: { file: { name: string; contents: string }; options: { theme: string } }) => (
+    <pre data-testid="highlighted" data-name={file.name} data-theme-name={options.theme}>
+      {file.contents}
+    </pre>
+  ),
+}));
 
 afterEach(cleanup);
 
@@ -198,6 +206,153 @@ describe('attachments in the composer', () => {
     const conversation = within(screen.getByRole('log', { name: 'Conversation' }));
     expect(within(conversation.getByRole('list', { name: 'Attachments' })).getByRole('listitem').textContent).toBe('crash.log2 KB');
     expect(within(screen.getByRole('list', { name: 'Queued messages' })).getByLabelText('1 attached')).toBeTruthy();
+  });
+});
+
+describe('attachment previews', () => {
+  const sent = { name: 'screenshot.png', mimeType: 'image/png', size: 3, hash: 'ab'.repeat(32) };
+
+  function openSent(attachments: Attachment[], read: (params: { id: number; name: string; hash: string }) => Uint8Array) {
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.attachment': read });
+    main.publish('transcript', [{ kind: 'user', id: 0, text: 'Why?', attachments }], { sessionId: finished.id });
+    openSession(main);
+    const chips = within(within(screen.getByRole('log', { name: 'Conversation' })).getByRole('list', { name: 'Attachments' }));
+    return { main, chips };
+  }
+
+  const reads = (main: FakeMain) => main.invoked.filter((i) => i.command === 'sessions.attachment').map((i) => i.params);
+
+  it('shows an image sent with a message, and no preview of any other file', async () => {
+    const { main, chips } = openSent([sent, { ...sent, name: 'logs.zip', mimeType: 'application/zip' }], () => new Uint8Array([1, 2, 3]));
+
+    const image = (await chips.findByRole('img', { name: 'Preview of screenshot.png' })) as HTMLImageElement;
+    expect(image.src).toMatch(/^blob:/);
+    expect(chips.getAllByRole('img')).toHaveLength(1);
+    expect(chips.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['screenshot.png3 B', 'logs.zip3 B']);
+    expect(reads(main)).toEqual([{ id: finished.id, name: 'screenshot.png', hash: sent.hash }]);
+  });
+
+  it('leaves an image too big to preview as a plain chip', () => {
+    const { main, chips } = openSent([{ ...sent, size: 10 * 1024 * 1024 + 1 }], () => new Uint8Array([1]));
+
+    expect(chips.queryByLabelText('Preview of screenshot.png')).toBeNull();
+    expect(reads(main)).toEqual([]);
+  });
+
+  it('goes back to a plain chip when the image is gone', async () => {
+    const { chips } = openSent([sent], () => {
+      throw new Error('gone');
+    });
+
+    await waitFor(() => expect(chips.getByRole('listitem').className).toBe('chip'));
+    expect(chips.getByRole('listitem').textContent).toBe('screenshot.png3 B');
+  });
+
+  it('goes back to a plain chip when the image cannot be shown', async () => {
+    const { chips } = openSent([sent], () => new Uint8Array([1]));
+
+    fireEvent.error(await chips.findByRole('img'));
+
+    expect(chips.queryByRole('img')).toBeNull();
+    expect(chips.getByRole('listitem').textContent).toBe('screenshot.png3 B');
+  });
+
+  it('shows the start of a text file, whatever media type it came with', async () => {
+    const { chips } = openSent([{ ...sent, name: 'timeout.ts', mimeType: 'video/mp2t' }], () => new TextEncoder().encode('const timeout = 30;'));
+
+    expect((await chips.findByRole('button', { name: 'Open timeout.ts' })).textContent).toBe('const timeout = 30;');
+  });
+
+  it.each(['Dockerfile', 'gitignore', 'docs.rst'])('shows the start of %s, text with no media type', async (name) => {
+    const { chips } = openSent([{ ...sent, name, mimeType: 'application/octet-stream' }], () => new TextEncoder().encode('some text'));
+
+    expect((await chips.findByRole('button', { name: `Open ${name}` })).textContent).toBe('some text');
+  });
+
+  it.each([
+    ['not text', new Uint8Array([0xff, 0xfe, 0x00])],
+    ['binary', new Uint8Array([65, 0, 66])],
+  ])('goes back to a plain chip when a text file is %s', async (_, data) => {
+    const { chips } = openSent([{ ...sent, name: 'crash.log', mimeType: 'text/plain' }], () => data);
+
+    await waitFor(() => expect(chips.getByRole('listitem').className).toBe('chip'));
+    expect(chips.queryByRole('button')).toBeNull();
+  });
+
+  it('opens an image over the app, and closes it on Escape, back on its preview', async () => {
+    const { chips } = openSent([sent], () => new Uint8Array([1]));
+    const open = await chips.findByRole('button', { name: 'Open screenshot.png' });
+
+    fireEvent.click(open);
+
+    const dialog = screen.getByRole('dialog', { name: 'screenshot.png' });
+    expect((within(dialog).getByRole('img', { name: 'screenshot.png' }) as HTMLImageElement).src).toMatch(/^blob:/);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(open);
+  });
+
+  it('opens the whole of a text file, and closes it by its button or a press beside it, not a selection ending there', async () => {
+    const text = `${'line\n'.repeat(1000)}the end`;
+    const { chips } = openSent([{ ...sent, name: 'crash.log', mimeType: 'text/plain', size: text.length }], () => new TextEncoder().encode(text));
+    const open = await chips.findByRole('button', { name: 'Open crash.log' });
+
+    fireEvent.click(open);
+    expect(within(screen.getByRole('dialog', { name: 'crash.log' })).getByText(/the end$/).textContent).toBe(text);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(open);
+    const beside = document.querySelector('.scrim')!;
+    fireEvent.mouseDown(screen.getByText(/the end$/));
+    fireEvent.mouseUp(beside);
+    fireEvent.click(beside);
+    expect(screen.getByRole('dialog', { name: 'crash.log' })).toBeTruthy();
+    expect(fireEvent.mouseDown(beside)).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('highlights the code of a text file opened, in the colours of the theme', async () => {
+    const { chips } = openSent([{ ...sent, name: 'timeout.ts', mimeType: 'video/mp2t' }], () => new TextEncoder().encode('const timeout = 30;'));
+
+    fireEvent.click(await chips.findByRole('button', { name: 'Open timeout.ts' }));
+
+    const code = screen.getByTestId('highlighted');
+    expect(code.dataset).toMatchObject({ name: 'timeout.ts', themeName: 'github-dark' });
+    expect(code.textContent).toBe('const timeout = 30;');
+  });
+
+  it('shows a text file too long to highlight as plain text', async () => {
+    const text = 'x'.repeat(200_001);
+    const { chips } = openSent([{ ...sent, name: 'bundle.js', mimeType: 'text/javascript', size: text.length }], () => new TextEncoder().encode(text));
+
+    fireEvent.click(await chips.findByRole('button', { name: 'Open bundle.js' }));
+
+    expect(screen.queryByTestId('highlighted')).toBeNull();
+    expect(within(screen.getByRole('dialog', { name: 'bundle.js' })).getByText(text)).toBeTruthy();
+  });
+
+  it('opens a file about to be sent', async () => {
+    const { composer } = openSession(new FakeMain({ projects: [project], sessions: [finished] }));
+    fireEvent.change(composer.getByLabelText('Attach files or images'), { target: { files: [new File(['panic'], 'crash.log', { type: 'text/plain' })] } });
+
+    fireEvent.click(await composer.findByRole('button', { name: 'Open crash.log' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'crash.log' });
+    expect(within(dialog).getByText('panic')).toBeTruthy();
+    fireEvent.drop(dialog, { dataTransfer: { files: [new File(['b'], 'behind.txt', { type: 'text/plain' })] } });
+    expect(composer.queryByText('behind.txt')).toBeNull();
+  });
+
+  it('shows an image about to be sent, until it is removed', async () => {
+    const { composer } = openSession(new FakeMain({ projects: [project], sessions: [finished] }));
+
+    const shot = new File([new Uint8Array([1])], 'screenshot.png', { type: 'image/png' });
+    fireEvent.change(composer.getByLabelText('Attach files or images'), { target: { files: [shot] } });
+
+    expect(((await composer.findByRole('img', { name: 'Preview of screenshot.png' })) as HTMLImageElement).src).toMatch(/^blob:/);
+    fireEvent.click(composer.getByRole('button', { name: 'Remove screenshot.png' }));
+    expect(composer.queryByRole('img')).toBeNull();
   });
 });
 

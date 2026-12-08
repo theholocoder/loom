@@ -2,10 +2,11 @@
 // files and images attached to the message, comments on the diff going with
 // it, @-mentions of the working copy's files and of Subagents, and `/` for the agent's skills
 // and commands.
-import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, FolderGit2, Image, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
+import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, FolderGit2, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { attachmentFileName, attachmentReference, bytesLabel, diffCommentRange, isConversationComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type Attachment, type LoomApi, type MessageComment, type NewAttachment, type SkillSource, type SubagentType } from '../shared/api';
+import { attachmentFileName, attachmentReference, bytesLabel, diffCommentRange, isConversationComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type LoomApi, type MessageComment, type NewAttachment, type SkillSource, type SubagentType } from '../shared/api';
 import { useApi } from './api';
+import { AttachmentChip } from './Attachments';
 import { splitDetails } from '../shared/errors';
 import { addToContextMenu, copyText } from './ContextMenu';
 import { useKeptState } from './drafts';
@@ -369,7 +370,7 @@ export function Composer({
         {attached.length > 0 && (
           <ul className="attachments" aria-label="Attachments">
             {attached.map((entry) => (
-              <AttachmentChip key={entry.key} name={entry.name} mimeType={entry.file.type} size={entry.file.size}>
+              <AttachmentChip key={entry.key} name={entry.name} mimeType={entry.file.type} size={entry.file.size} content={entry.file}>
                 <button className="icon-btn sm" type="button" aria-label={`Remove ${entry.name}`} title="Remove" onClick={() => detach(entry.key)}>
                   <X className="sm" />
                 </button>
@@ -677,30 +678,6 @@ function SourceChip({ source }: { source: SkillSource }) {
   );
 }
 
-/** The files and images sent with a message, in its bubble or its queued line. */
-export function AttachmentList({ attachments }: { attachments: Attachment[] }) {
-  return (
-    <ul className="attachments" aria-label="Attachments">
-      {attachments.map((attachment, index) => (
-        <AttachmentChip key={`${index}:${attachment.hash}`} {...attachment}>
-          <span className="muted">{sizeLabel(attachment.size)}</span>
-        </AttachmentChip>
-      ))}
-    </ul>
-  );
-}
-
-/** One attached file or image, by name, with what follows it: its size, or a Remove button. */
-function AttachmentChip({ name, mimeType, size, children }: Pick<Attachment, 'name' | 'mimeType' | 'size'> & { children: ReactNode }) {
-  return (
-    <li className="chip" title={`${name} · ${sizeLabel(size)}`}>
-      {isImage(mimeType) ? <Image className="sm" /> : <FileText className="sm" />}
-      <span className="ellipsis">{name}</span>
-      {children}
-    </li>
-  );
-}
-
 /** The images on the clipboard, named as Chromium names a pasted image (`image.png`): one per clipboard item, in its first image type. */
 async function clipboardImages(): Promise<File[]> {
   if (typeof navigator.clipboard.read !== 'function') return [];
@@ -869,12 +846,4 @@ async function readAttachment(api: LoomApi, file: File, name: string): Promise<N
 function tooBigToAttach(api: LoomApi, file: File): string | undefined {
   const cap = api.pathOf?.(file) ? MAX_ATTACHMENT_BYTES : MAX_PASTED_ATTACHMENT_BYTES;
   return file.size > cap ? `"${nameOf(file)}" is over ${bytesLabel(cap)}, too big to attach.` : undefined;
-}
-
-/** A file's size, as people read it: `512 B`, `14 KB`, `2.3 MB`, `1.0 GB`. */
-function sizeLabel(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }

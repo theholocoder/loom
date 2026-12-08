@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { modelNameIn, type ModelChoice, type TranscriptItem } from '../shared/api';
-import { AttachmentList } from './Composer';
+import { AttachmentList } from './Attachments';
 import { formatDuration } from './Dashboard';
 import { Markdown } from './Markdown';
 import { MessageTime } from './MessageTimes';
@@ -9,12 +9,12 @@ import { CopyAction } from './SessionDetails';
 import type { Said, TurnWork } from './turns';
 import { FoldLine, ThinkingBlock } from './WorkCards';
 
-export function UserMessage({ item }: { item: Extract<TranscriptItem, { kind: 'user' }> }) {
+export function UserMessage({ sessionId, item }: { sessionId: number; item: Extract<TranscriptItem, { kind: 'user' }> }) {
   return (
     <div className="msg user" data-item-id={item.id}>
       <div className="bubble">
         {item.text && <Markdown text={item.text} flavour="user" />}
-        {item.attachments && <AttachmentList attachments={item.attachments} />}
+        {item.attachments && <AttachmentList sessionId={sessionId} attachments={item.attachments} />}
       </div>
       <div className="msg-actions">
         <MessageTime at={item.at} />

@@ -1,10 +1,10 @@
-// One file's diff, drawn by @pierre/diffs. The only module that imports the
+// One file, or its diff, drawn by @pierre/diffs. The only module that imports the
 // library: everything else hands it a patch (or a file's texts before and
 // after), the Loom theme and, to comment on it, what to do with a range the
 // "+" was pressed for. Colours other than the code's own come from the Loom
 // theme, through the library's CSS variables on `.file-diff` in styles.css.
 // Notes go under their lines, whether the diff can be commented on or not.
-import { MultiFileDiff, PatchDiff } from '@pierre/diffs/react';
+import { File, MultiFileDiff, PatchDiff } from '@pierre/diffs/react';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { DiffViewSettings } from '../shared/api';
 import { THEMES, type Theme } from '../shared/appearance';
@@ -126,6 +126,12 @@ export function TextDiffView({ path, oldText, newText, theme }: { path: string; 
     [theme],
   );
   return <MultiFileDiff className="file-diff" oldFile={{ name: path, contents: oldText }} newFile={{ name: path, contents: newText }} options={options} />;
+}
+
+export function FileView({ name, text, theme }: { name: string; text: string; theme: Theme }) {
+  const file = useMemo(() => ({ name, contents: text }), [name, text]);
+  const options = useMemo(() => ({ overflow: 'wrap', disableFileHeader: true, theme: SHIKI_THEMES[theme], themeType: THEMES[theme].scheme }) as const, [theme]);
+  return <File className="file-diff" file={file} options={options} />;
 }
 
 /** How many frames a field waits to be shown before it gives up on taking the focus. */

@@ -616,12 +616,27 @@ export function isImage(mimeType: string): boolean {
   return mimeType.startsWith('image/');
 }
 
+const TEXT_MEDIA_TYPE = /^text\/|^application\/(?:json|yaml|x-yaml|xml|sql|toml|javascript|x-javascript|typescript|x-sh|x-shellscript|x-php|graphql)$|\+(?:json|xml|yaml)$/;
+const TEXT_EXTENSION =
+  /\.(?:txt|log|md|mdx|csv|tsv|json|jsonc|jsonl|ya?ml|toml|ini|cfg|conf|env|properties|xml|html?|css|s[ac]ss|less|[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kts?|swift|c|h|cc|cpp|hpp|cs|php|lua|pl|r|scala|dart|ex|exs|erl|hs|clj|sql|graphql|proto|sh|bash|zsh|fish|ps1|bat|tf|gradle|lock|diff|patch|rst|adoc|tex|nix|zig)$/i;
+const TEXT_NAME = /^\.?(?:dockerfile|makefile|justfile|gemfile|rakefile|procfile|jenkinsfile|license|readme|changelog|gitignore|gitattributes|gitconfig|dockerignore|editorconfig|npmrc|prettierrc|eslintrc|env)$/i;
+
+export type PreviewKind = 'image' | 'text';
+
+export function previewKind({ name, mimeType, size }: Pick<Attachment, 'name' | 'mimeType' | 'size'>): PreviewKind | undefined {
+  if (isImage(mimeType)) return size <= MAX_PREVIEW_BYTES ? 'image' : undefined;
+  if (TEXT_MEDIA_TYPE.test(mimeType) || TEXT_EXTENSION.test(name) || TEXT_NAME.test(name)) return size <= MAX_TEXT_PREVIEW_BYTES ? 'text' : undefined;
+  return undefined;
+}
+
 export const MAX_LISTED_FILES = 20_000;
 
 export const MAX_ATTACHMENTS = 10;
 export const MAX_ATTACHMENT_BYTES = 1024 * 1024 * 1024;
 export const MAX_PASTED_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 export const MAX_MESSAGE_ATTACHMENT_BYTES = 2 * 1024 * 1024 * 1024;
+export const MAX_PREVIEW_BYTES = 10 * 1024 * 1024;
+export const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024;
 export const MAX_INLINE_IMAGE_BYTES = 3.75 * 1024 * 1024;
 
 export function bytesLabel(bytes: number): string {
@@ -1099,6 +1114,7 @@ export interface Commands {
     result: Session;
   };
   'sessions.send': { params: { id: number; prompt: string; attachments?: NewAttachment[]; comments?: MessageComment[] }; result: void };
+  'sessions.attachment': { params: { id: number } & Pick<Attachment, 'name' | 'hash'>; result: Uint8Array };
   'sessions.subagentTypes': { params: { id: number; fresh?: boolean }; result: SubagentType[] };
   'sessions.files': { params: { id: number }; result: string[] };
   'sessions.stop': { params: { id: number }; result: void };

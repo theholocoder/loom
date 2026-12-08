@@ -20,6 +20,7 @@ import {
   MAX_INLINE_IMAGE_BYTES,
   MAX_MESSAGE_ATTACHMENT_BYTES,
   MAX_PASTED_ATTACHMENT_BYTES,
+  MAX_PREVIEW_BYTES,
   type Attachment,
   type NewAttachment,
 } from '../../shared/api';
@@ -104,6 +105,14 @@ export class Attachments {
       stored.push(kept);
     }
     return stored;
+  }
+
+  async read(sessionId: number, attachment: Pick<Attachment, 'name' | 'hash'>): Promise<Uint8Array> {
+    const path = /^[0-9a-f]{64}$/.test(attachment.hash) ? this.path(sessionId, attachment) : undefined;
+    const size = await fileSize(path);
+    if (!path || size === undefined) throw new UserError(`Loom no longer has "${attachment.name}".`);
+    if (size > MAX_PREVIEW_BYTES) throw new UserError(`"${attachment.name}" is over ${bytesLabel(MAX_PREVIEW_BYTES)}, too big to preview.`);
+    return readFile(path);
   }
 
   /**

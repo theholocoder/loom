@@ -242,6 +242,26 @@ describe('attachments', () => {
     expect(existsSync(copies)).toBe(false);
   });
 
+  it("gives back an attachment's content, to preview it", async () => {
+    const { machine, checkout } = machineWith([{ chunks: ['A red dot.'] }]);
+    const { main, project } = await withProject(machine, checkout);
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const { id } = await main.api.invoke('sessions.create', {
+      projectId: project.id,
+      workingCopy: 'checkout',
+      prompt: 'What is this?',
+      attachments: [{ name: 'Screenshot.PNG', data: png }, { name: 'huge.png', data: new Uint8Array(10 * 1024 * 1024 + 1) }],
+    });
+
+    expect(new Uint8Array(await main.api.invoke('sessions.attachment', { id, name: 'Screenshot.PNG', hash: sha256(png) }))).toEqual(png);
+
+    const huge = sha256(new Uint8Array(10 * 1024 * 1024 + 1));
+    await expect(main.api.invoke('sessions.attachment', { id, name: 'huge.png', hash: huge })).rejects.toThrow('too big to preview');
+    await expect(main.api.invoke('sessions.attachment', { id, name: 'gone.png', hash: sha256('gone') })).rejects.toThrow('no longer has "gone.png"');
+    await expect(main.api.invoke('sessions.attachment', { id, name: 'loom.db', hash: '../../loom' })).rejects.toThrow('no longer has "loom.db"');
+    await expect(main.api.invoke('sessions.attachment', { id: id + 1, name: 'Screenshot.PNG', hash: sha256(png) })).rejects.toThrow();
+  });
+
   it('turns down what it cannot attach', async () => {
     const { machine, checkout } = machineWith([]);
     const { main, project } = await withProject(machine, checkout);
