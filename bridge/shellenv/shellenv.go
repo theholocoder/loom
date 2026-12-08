@@ -129,7 +129,7 @@ func (e Env) lookPath(name, pathList string) (string, error) {
 		}
 	}
 	if strings.ContainsAny(name, `/\`) {
-		return firstExecutable([]string{name}, exts)
+		return firstExecutable([]string{filepath.FromSlash(name)}, exts)
 	}
 	var candidates []string
 	for _, dir := range filepath.SplitList(pathList) {

@@ -9,7 +9,7 @@ const settled = (name: string, state: AgentStatus['state']) => (envs: Environmen
   const agent = agentOf(envs, name);
   return agent?.state === state && !agent.checking;
 };
-const program = (dir: string, name: string) => join(dir, process.platform === 'win32' ? `${name}.exe` : name);
+const program = (dir: string, name: string) => join(dir, process.platform === 'win32' ? `${name}.cmd` : name);
 
 describe('turning an agent off', () => {
   it('starts no new Session on it, the default agent included, until it is turned on again', async () => {
