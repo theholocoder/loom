@@ -432,6 +432,19 @@ describe("the Merge request Panel's Diff tab", () => {
     expect(call).toEqual(['api', '--hostname', 'github.com', 'repos/theholocoder/loom/pulls/12/files?per_page=100']);
   });
 
+  it('reads one whose files come to megabytes', async () => {
+    const patch = `@@ -0,0 +1,4000 @@\n${`+${'x'.repeat(99)}\n`.repeat(4000)}`;
+    const files = Array.from({ length: 10 }, (_, i) => ({ filename: `src/${i}.ts`, status: 'added', additions: 4000, deletions: 0, patch }));
+    const { machine, checkout } = machineOn('gh', GITHUB, { mergeRequests: [{ number: 12, url: pr(12), branch: 'loom/fix-login', files }] });
+    const { main, id } = await withSession(machine, checkout);
+    await waitFor(main.api, 'sessions', session(id, (s) => s.mergeRequest?.number === 12));
+
+    const diff = await main.api.invoke('sessions.mergeRequestDiff', { id });
+
+    expect(diff.files.map((f) => f.path)).toEqual(files.map((f) => f.filename));
+    expect(diff.files.every((f) => !f.truncated && f.text.length > 400_000)).toBe(true);
+  });
+
   it('reads it from GitLab through glab, in the working copy', async () => {
     const { machine, checkout } = machineOn('glab', GITLAB, {
       mergeRequests: [

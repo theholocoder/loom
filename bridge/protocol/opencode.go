@@ -269,7 +269,7 @@ func withOpencode(ctx context.Context, env shellenv.Env, command, directory stri
 	if err != nil {
 		return probeFailed(err)
 	}
-	stderr := &cappedBuffer{}
+	stderr := &cappedBuffer{limit: maxOutput}
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
 		return probeFailed(err)

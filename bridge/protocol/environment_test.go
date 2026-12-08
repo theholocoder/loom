@@ -235,3 +235,22 @@ func TestCommandsRunInTheCLocaleSoTheirMessagesAreInEnglish(t *testing.T) {
 		t.Errorf("LC_ALL = %q, want C", got)
 	}
 }
+
+func TestACommandsOutputIsCutAtTheCap(t *testing.T) {
+	p := startBridgeOn(t, protocol.Machine{Shell: fakeShell(t, `exec /bin/sh -c "$2"`), Environ: launcherEnv})
+
+	result := p.run(1, "sh", "-c", `head -c 7000000 /dev/zero | tr '\0' o; head -c 7000000 /dev/zero | tr '\0' e >&2`)
+
+	if got := len(result["stdout"].(string)); got != 6*1024*1024 {
+		t.Errorf("kept %d bytes of stdout, want 6 MiB", got)
+	}
+	if got := len(result["stderr"].(string)); got != 1024*1024 {
+		t.Errorf("kept %d bytes of stderr, want 1 MiB", got)
+	}
+	if result["stdoutTruncated"] != true {
+		t.Errorf("stdoutTruncated = %v, want true", result["stdoutTruncated"])
+	}
+	if whole := p.run(2, "sh", "-c", `head -c 6291456 /dev/zero | tr '\0' o`); whole["stdoutTruncated"] != nil || len(whole["stdout"].(string)) != 6*1024*1024 {
+		t.Errorf("stdoutTruncated = %v with %d bytes, want output the size of the cap whole", whole["stdoutTruncated"], len(whole["stdout"].(string)))
+	}
+}

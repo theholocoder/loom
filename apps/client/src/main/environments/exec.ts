@@ -11,6 +11,8 @@ export interface ExecResult {
   exitCode: number;
   stdout: string;
   stderr: string;
+  /** Whether `stdout` is only the start of what it printed: the bridge keeps 6 MB (`maxStdout` in bridge/protocol/exec.go). */
+  stdoutTruncated?: boolean;
 }
 
 /**

@@ -170,8 +170,8 @@ func (s *server) runInDistro(ctx context.Context, doing, distro, script string, 
 	defer cancel()
 	cmd := s.wslCommand(ctx, append([]string{"-d", distro, "--exec", "/bin/sh", "-c", script, "sh"}, args...)...)
 	cmd.Stdin = bytes.NewReader(stdin)
-	var stdout, stderr cappedBuffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	stdout, stderr := &cappedBuffer{limit: maxOutput}, &cappedBuffer{limit: maxOutput}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	err := cmd.Run()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return "", &Error{Code: "timeout", Message: fmt.Sprintf("%s in %s did not finish within %v", doing, distro, wslDistroTimeout)}
