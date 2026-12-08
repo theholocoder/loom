@@ -92,6 +92,38 @@ describe('detecting OpenCode at startup', () => {
     expect(usage.every((argv) => argv[1] === '--standalone' && argv[2] === 'session.list')).toBe(true);
   });
 
+  it.each(['opencode v2.1.3', '1.19.4'])('never probes an unsupported OpenCode (%s) nor reads its usage, and says to update it', async (version) => {
+    const machine = new Machine();
+    machine.installOpencode({ version, integrations: signedIn, sessionList: true });
+    const { main } = await detectedAtStartup(machine);
+    const { id } = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
+    const tooOld = /OpenCode (2\.1\.3|1\.19\.4) is too old\. Install OpenCode 2\.1\.4 or later, then Reload\./;
+
+    await expect(main.api.invoke('projects.models', { id, agent: 'OpenCode' })).rejects.toThrow(tooOld);
+    await expect(main.api.invoke('projects.commands', { id, agent: 'OpenCode' })).rejects.toThrow(tooOld);
+    await expect(main.api.invoke('projects.subagentTypes', { id, agent: 'OpenCode' })).rejects.toThrow(tooOld);
+    await main.api.invoke('usage.read');
+    await waitFor(main.api, 'usage', ({ counting }) => !counting);
+
+    expect(machine.opencodeInvocations()).toEqual([['--version']]);
+  });
+
+  it('probes OpenCode and reads its usage once it was updated and checked again', async () => {
+    const machine = new Machine();
+    machine.installOpencode({ version: '1.19.4' });
+    const { main } = await detectedAtStartup(machine);
+    const { id } = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
+    const models = [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free', context: 128_000 }];
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, sessionList: true, models });
+
+    await main.api.invoke('environments.reload', { id: 'native' });
+    await main.api.invoke('usage.read');
+    await waitFor(main.api, 'usage', ({ counting }) => !counting);
+
+    expect(await main.api.invoke('projects.models', { id, agent: 'OpenCode' })).toMatchObject([{ id: 'opencode/pulse-free' }]);
+    expect(machine.opencodeInvocations().some((argv) => argv[0] === 'api')).toBe(true);
+  });
+
   it("finds OpenCode on the login shell's PATH, which the launcher's PATH lacks", async () => {
     const machine = new Machine();
     const miseBin = machine.binDir('mise-installs');

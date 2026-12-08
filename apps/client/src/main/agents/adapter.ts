@@ -7,6 +7,7 @@ export interface AgentEnvironment {
   openChannel(params: ChannelParams): Promise<Channel>;
   bridge?(): BridgeInfo | undefined;
   agentStatus?(agent: string): AgentStatus | undefined;
+  detectedAgent?(agent: string): Promise<AgentStatus | undefined>;
 }
 
 export type AgentEvent =
@@ -95,6 +96,7 @@ export interface OpenOptions {
 export class ResumeRefused extends Error {}
 
 export interface AgentUsageSource {
+  needsSupportedAgent?: boolean;
   conversations(call: BridgeCall, since?: number): Promise<AgentConversation[]>;
   steps(call: BridgeCall, id: string, since?: number): Promise<UsageStep[]>;
   billing?(call: BridgeCall): Promise<AgentBilling | undefined>;
