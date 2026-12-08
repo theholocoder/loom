@@ -26,6 +26,7 @@ import { QuestionCard, TrustCard, useQuestionPanel } from './Questions';
 import { ApprovalCard } from './Approvals';
 import { ENDED, FeedbackCard, FeedbackInfoCard, MergeRequestEndedCard } from './FeedbackCards';
 import { CompactionDivider } from './Compaction';
+import { PageCard } from './PageCard';
 import { PlanCard, ToolCard, ToolRunCard, withRuns, type ToolRun } from './WorkCards';
 import { AgentMessage, TurnWorkFold, UserMessage } from './Messages';
 import { endedRunOf, foldWork, turnParts, turnsOf, type Said, type TurnPart, type TurnWork } from './turns';
@@ -610,10 +611,11 @@ export function SessionView({
     if (chat) atFoot.current = chat.scrollHeight - chat.scrollTop - chat.clientHeight <= (parseFloat(getComputedStyle(chat).paddingBottom) || 0) + AT_FOOT_PX;
   };
   const queued = session.queue?.map((m) => m.id).join() ?? '';
-  useLayoutEffect(() => {
+  const stayAtFoot = () => {
     const chat = conversation.current;
     if (chat && atFoot.current) chat.scrollTop = chat.scrollHeight - chat.clientHeight;
-  }, [queued]);
+  };
+  useLayoutEffect(stayAtFoot, [queued]);
 
   useEffect(() => {
     if (session.unread) api.invoke('sessions.setUnread', { id: session.id, unread: false }).catch(() => {});
@@ -816,6 +818,8 @@ export function SessionView({
       />
     ) : item.kind === 'feedback-info' ? (
       <FeedbackInfoCard key={item.id} item={item} onOpen={() => openLink(item.url)} />
+    ) : item.kind === 'html' ? (
+      <PageCard key={item.id} sessionId={session.id} item={item} onOpenLink={openLink} onResized={stayAtFoot} />
     ) : item.kind === 'merge-request-ended' ? (
       <MergeRequestEndedCard key={item.id} item={item} forge={project?.forge.kind} onOpen={() => openLink(item.url)} />
     ) : (

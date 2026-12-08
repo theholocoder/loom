@@ -74,6 +74,8 @@ function lineOf(item: TranscriptItem): string | undefined {
       return `The run failed: ${capped(item.message)}`;
     case 'interruption':
       return item.by === 'quit' ? 'Loom quit during the run' : 'The user stopped the run';
+    case 'html':
+      return `Agent showed the user a page: ${oneLine(item.title)}`;
     case 'merge-request':
       return `Merge request linked: ${item.url}`;
     case 'feedback':

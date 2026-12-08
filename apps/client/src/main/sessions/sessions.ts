@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { UserError } from '../../shared/errors';
 import type { Transaction } from 'kysely';
 import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
@@ -15,6 +16,8 @@ import type { EventsTable, Schema, SessionsTable } from '../storage/schema';
 import { Topic } from '../topic';
 import { WorkingCopyDiff } from './diff';
 import { commitWork, createWorktree, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment } from './working-copies';
+import { pageDocument } from '../../shared/pages';
+import { embedImages, imageReader, inputWithoutHtml, isRenderTool, renderedPage, type RenderedPage } from './pages';
 import { capToolDiffs, capToolOutput } from './tool-output';
 import { checkAnswer } from '../../shared/answers';
 import { goingOn } from '../../shared/going-on';
@@ -127,6 +130,7 @@ export class Sessions {
   private readonly mergeRequestLinks = this.perSession<MergeRequestLinkage>();
   private readonly mergeRequestLookups = this.perSession<number>();
   private readonly afterTurns = this.perSession<Promise<unknown>>();
+  private readonly renderCalls = this.perSession<Map<string, string | undefined>>();
   private readonly linkCalls = this.perSession<Map<string, LinkTool>>();
   private readonly plans = this.perSession<number>();
   private readonly compactionSummaries = this.perSession<CompactionSummary>();
@@ -245,6 +249,25 @@ export class Sessions {
   attachment(id: number, attachment: Pick<Attachment, 'name' | 'hash'>): Promise<Uint8Array> {
     this.get(id);
     return this.options.attachments.read(id, attachment);
+  }
+
+  async page(id: number, itemId: number, key: string): Promise<string> {
+    const { page, key: own } = await this.pageItem(id, itemId);
+    if (!page || key !== own) throw new UserError('Loom has no page here.');
+    return pageDocument(await this.options.attachments.readPage(id, page));
+  }
+
+  async pageSource(id: number, itemId: number): Promise<string> {
+    const { source } = await this.pageItem(id, itemId);
+    if (!source) throw new UserError('Loom has no page here.');
+    return this.options.attachments.readPage(id, source);
+  }
+
+  private async pageItem(id: number, itemId: number): Promise<PageItem> {
+    this.get(id);
+    const item = (await this.loadTranscript(id)).value.find((i) => i.id === itemId);
+    if (item?.kind !== 'html') throw new UserError('Loom has no page here.');
+    return item;
   }
 
   files(id: number): Promise<string[]> {
@@ -1652,8 +1675,7 @@ export class Sessions {
       case 'tool-started':
       case 'tool-updated':
         if (!this.inRun(id)) return;
-        this.recordTool(id, event);
-        return this.noticeLinkCall(id, event);
+        return this.toolReported(id, event);
       case 'question-asked': {
         const subagent = this.askingSubagent(id, event.subagentId);
         if (subagent === null || (!subagent && !this.mayAsk(id))) return this.live.get(id)?.answer(event.requestId, { kind: 'question', answer: null });
@@ -1996,7 +2018,60 @@ export class Sessions {
     }
   }
 
-  private noticeLinkCall(id: number, { toolCallId, name, title, status, scriptCalls }: Extract<AgentEvent, { type: 'tool-started' | 'tool-updated' }>): void {
+  private toolReported(id: number, event: ToolEvent): void {
+    const pages = this.pagesRendered(id, event);
+    const rendering = this.renderCalls.get(id)?.has(event.toolCallId);
+    this.recordTool(id, rendering && event.input !== undefined ? { ...event, input: inputWithoutHtml(event.input) } : event);
+    if (event.status === 'completed' || event.status === 'failed') this.renderCalls.get(id)?.delete(event.toolCallId);
+    for (const page of pages) this.showPage(id, page);
+    this.noticeLinkCall(id, event);
+  }
+
+  private pagesRendered(id: number, { toolCallId, name, title, status, input, scriptCalls }: ToolEvent): RenderedPage[] {
+    if (this.transcript(id).value.some((i) => i.kind === 'tool' && i.toolCallId === toolCallId && i.status !== 'running')) return [];
+    const calls = this.renderCalls.get(id) ?? new Map<string, string | undefined>();
+    if (isRenderTool(name ?? '') || isRenderTool(title ?? '') || calls.has(toolCallId)) {
+      calls.set(toolCallId, input ?? calls.get(toolCallId));
+      this.renderCalls.set(id, calls);
+      if (status !== 'completed') return [];
+      const page = renderedPage(calls.get(toolCallId));
+      return page ? [page] : [];
+    }
+    if (status !== 'completed' && status !== 'failed') return [];
+    return (scriptCalls ?? []).flatMap((call) => {
+      const page = call.status === 'completed' && isRenderTool(call.name) ? renderedPage(call.input) : undefined;
+      return page ?? [];
+    });
+  }
+
+  private showPage(id: number, { title, html }: RenderedPage): void {
+    this.endStreaming(id);
+    const itemId = this.transcript(id).value.length;
+    this.addItem(id, { kind: 'html', title, key: randomBytes(16).toString('hex') });
+    const settle = (change: Partial<PageItem>) => {
+      const item = this.transcripts.get(id)?.value[itemId];
+      if (item?.kind === 'html' && !this.shuttingDown) this.replaceItem(id, { ...item, ...change });
+    };
+    void this.keepPage(id, html).then(settle, (error: unknown) => {
+      console.error(`could not keep a page of Session ${id}:`, error);
+      settle({ error: "Loom couldn't keep this page." });
+    });
+  }
+
+  private async keepPage(id: number, html: string): Promise<Pick<PageItem, 'source' | 'page'>> {
+    const { attachments } = this.options;
+    const session = this.get(id);
+    const environment = this.environmentOf(session);
+    try {
+      const source = await attachments.storePage(id, html);
+      const shown = await embedImages(html, imageReader(environment.request, [session.workingCopy.path, environment.tempDir()]));
+      return { source, page: shown === html || this.deleted.has(id) ? source : await attachments.storePage(id, shown) };
+    } finally {
+      if (this.deleted.has(id)) await attachments.remove(id);
+    }
+  }
+
+  private noticeLinkCall(id: number, { toolCallId, name, title, status, scriptCalls }: ToolEvent): void {
     if (scriptCalls && (status === 'completed' || status === 'failed')) this.noticeScriptLinks(id, scriptCalls);
     let calls = this.linkCalls.get(id);
     const tool = linkToolOf(name ?? '') ?? linkToolOf(title ?? '');
@@ -2138,6 +2213,7 @@ export class Sessions {
     else this.asks.delete(id);
     this.approvedCalls.delete(id);
     this.linkCalls.delete(id);
+    this.renderCalls.delete(id);
     this.plans.delete(id);
     this.compactionSummaries.delete(id);
     this.compactionsAwaitingAfter.delete(id);
@@ -2160,7 +2236,7 @@ export class Sessions {
     return !!subagent && this.subagents.find(id, subagent.id)?.status === 'running';
   }
 
-  private recordTool(id: number, { type: _type, scriptCalls: _scriptCalls, ...call }: Extract<AgentEvent, { type: 'tool-started' | 'tool-updated' }>): void {
+  private recordTool(id: number, { type: _type, scriptCalls: _scriptCalls, ...call }: ToolEvent): void {
     const input = call.input === undefined ? undefined : capToolOutput(call.input);
     const output = call.output === undefined ? undefined : capToolOutput(call.output);
     const diffs = call.diffs === undefined ? undefined : capToolDiffs(call.diffs);
@@ -2514,6 +2590,10 @@ function fromRow(row: Omit<SessionsTable, 'id'> & { id: number }): Session {
   });
 }
 
+type ToolEvent = Extract<AgentEvent, { type: 'tool-started' | 'tool-updated' }>;
+
+type PageItem = Extract<TranscriptItem, { kind: 'html' }>;
+
 type GoingItem = Extract<TranscriptItem, { kind: 'tool' | 'compaction' | 'question' | 'trust' | 'approval' }>;
 
 function leftGoing(item: TranscriptItem): item is GoingItem {
@@ -2539,7 +2619,8 @@ function isStreamingText(item: TranscriptItem | undefined): item is Extract<Tran
 const DEFAULT_MODEL = 'default';
 
 function itemOf(row: EventsTable): TranscriptItem {
-  return { ...(JSON.parse(row.data) as object), kind: row.kind, id: row.seq } as TranscriptItem;
+  const item = { ...(JSON.parse(row.data) as object), kind: row.kind, id: row.seq } as TranscriptItem;
+  return item.kind === 'html' && !item.page ? { ...item, error: item.error ?? 'Loom quit before it had kept this page.' } : item;
 }
 
 function linkOf(number: number | null, url: string | null): ForgeLink | undefined {

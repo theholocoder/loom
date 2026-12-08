@@ -22,6 +22,7 @@ const PARTWAY: Record<TranscriptItem['kind'], boolean> = {
   question: true,
   approval: true,
   trust: true,
+  html: true,
   user: false,
   error: false,
   interruption: false,

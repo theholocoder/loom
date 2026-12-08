@@ -3,6 +3,7 @@ package mcp_test
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -81,7 +82,7 @@ func TestInitializeAgreesOnTheClientsProtocolVersionAndOffersTools(t *testing.T)
 	}
 }
 
-func TestListsTheLinkTools(t *testing.T) {
+func TestListsTheTools(t *testing.T) {
 	c := start(t)
 	c.send(map[string]any{"method": "notifications/initialized"})
 	c.send(map[string]any{"id": "list", "method": "tools/list"})
@@ -91,7 +92,7 @@ func TestListsTheLinkTools(t *testing.T) {
 		t.Fatalf("a notification was answered, or the id is wrong: %v", reply)
 	}
 	tools := reply["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 2 {
+	if len(tools) != 3 {
 		t.Fatalf("tools = %v", tools)
 	}
 	if issue := tools[1].(map[string]any); issue["name"] != "link_issue" {
@@ -177,5 +178,65 @@ func TestEndsCleanlyWhenStdinCloses(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("did not end")
+	}
+}
+
+func TestListsRenderHTMLRequiringATitleAndHTML(t *testing.T) {
+	c := start(t)
+	c.send(map[string]any{"id": 1, "method": "tools/list"})
+
+	tool := c.receive()["result"].(map[string]any)["tools"].([]any)[2].(map[string]any)
+	if tool["name"] != "render_html" {
+		t.Fatalf("name = %v, want render_html", tool["name"])
+	}
+	schema := tool["inputSchema"].(map[string]any)
+	if required := fmt.Sprint(schema["required"]); required != "[title html]" {
+		t.Errorf("required = %v", required)
+	}
+}
+
+func TestRenderHTMLTellsTheAgentNotToDescribeThePage(t *testing.T) {
+	c := start(t)
+	c.send(map[string]any{"id": 1, "method": "tools/call", "params": map[string]any{"name": "render_html", "arguments": map[string]any{"title": "Chart", "html": strings.Repeat("x", 1<<20)}}})
+
+	result := c.receive()["result"].(map[string]any)
+	if result["isError"] == true {
+		t.Fatalf("isError: %v", result)
+	}
+	if text := result["content"].([]any)[0].(map[string]any)["text"].(string); !strings.Contains(text, "Don't describe it") {
+		t.Errorf("text = %q", text)
+	}
+}
+
+func TestRenderHTMLSaysWhyItRefusesAPage(t *testing.T) {
+	c := start(t)
+	for i, refused := range []struct {
+		arguments map[string]any
+		why       string
+	}{
+		{map[string]any{"html": "<p>hi"}, "title"},
+		{map[string]any{"title": " ", "html": "<p>hi"}, "title"},
+		{map[string]any{"title": "Chart"}, "html"},
+		{map[string]any{"title": "Chart", "html": "\n"}, "html"},
+		{map[string]any{"title": "Chart", "html": strings.Repeat("x", 1<<20+1)}, "1048577 bytes"},
+	} {
+		c.send(map[string]any{"id": i, "method": "tools/call", "params": map[string]any{"name": "render_html", "arguments": refused.arguments}})
+		result := c.receive()["result"].(map[string]any)
+		text := result["content"].([]any)[0].(map[string]any)["text"].(string)
+		if result["isError"] != true || !strings.Contains(text, refused.why) {
+			t.Errorf("result = %v, want an error about %q", result, refused.why)
+		}
+	}
+}
+
+func TestRenderHTMLRefusesFromOpenCodeWhatItWouldCut(t *testing.T) {
+	c := start(t)
+	c.send(map[string]any{"id": 0, "method": "initialize", "params": map[string]any{"clientInfo": map[string]any{"name": "opencode"}}})
+	c.receive()
+	for html, refused := range map[string]bool{strings.Repeat("é", 16_000): false, strings.Repeat("é", 16_001): true, strings.Repeat("😀", 8_001): true} {
+		c.send(map[string]any{"id": 1, "method": "tools/call", "params": map[string]any{"name": "render_html", "arguments": map[string]any{"title": "Chart", "html": html}}})
+		if result := c.receive()["result"].(map[string]any); result["isError"] != refused {
+			t.Errorf("%d bytes: %v", len(html), result)
+		}
 	}
 }

@@ -65,6 +65,10 @@ The agent is currently running, or any of the **Session**'s **Subagents** or **B
 **Waiting** (Session status):
 The agent has finished, was stopped or interrupted, hit an error, is stuck, has asked a question, is held on an **Approval request**, its **Merge request** has new feedback from **Babysit**, or was merged or closed while its worktree has uncommitted changes or unpushed commits; the **Session** needs the user's attention.
 
+**Page**:
+HTML an agent shows the user in a **Session**'s conversation, with Loom's `render_html` tool, as a card that runs it live. It may use JavaScript and the web, but is decoupled from Loom: it can't reach Loom, the user's files or the local network. Loom keeps it, and the local images it shows, with the **Session**'s history.
+_Avoid_: Artifact, widget, HTML file (a Page isn't in the working copy)
+
 **Queued message**:
 A message the user, or **Babysit**'s auto-prompt, sent a **Working** Session, waiting in the Session's queue to be sent to the agent once the runs before it settle. The user can edit its text, remove it, or send it now: interrupt the run and send it. On an agent that takes a message mid-run (Claude Code), the user can steer it instead: give it to the run going without interrupting it. A steered message joins the conversation only once the agent takes it; one it can't take goes back to its place in the queue, or is sent next if the run has ended. **Stop** interrupts the run and keeps the queue; so does **Archive**, for when the Session reopens. "The queue" always means a Session's queued messages, never the **Inbox**.
 

@@ -24,6 +24,7 @@ import {
   type Attachment,
   type NewAttachment,
 } from '../../shared/api';
+import { PAGE_SOURCE_NAME } from '../../shared/pages';
 import type { PromptFile } from '../agents/adapter';
 import type { BridgeCall } from '../environments/exec';
 import { uploadFile } from '../environments/upload';
@@ -113,6 +114,15 @@ export class Attachments {
     if (!path || size === undefined) throw new UserError(`Loom no longer has "${attachment.name}".`);
     if (size > MAX_PREVIEW_BYTES) throw new UserError(`"${attachment.name}" is over ${bytesLabel(MAX_PREVIEW_BYTES)}, too big to preview.`);
     return readFile(path);
+  }
+
+  async storePage(sessionId: number, html: string): Promise<string> {
+    const [stored] = await this.store(sessionId, [{ name: PAGE_SOURCE_NAME, mimeType: 'text/html', data: new TextEncoder().encode(html) }]);
+    return stored!.hash;
+  }
+
+  readPage(sessionId: number, hash: string): Promise<string> {
+    return readFile(this.path(sessionId, { name: PAGE_SOURCE_NAME, hash }), 'utf8');
   }
 
   /**
