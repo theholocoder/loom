@@ -242,6 +242,11 @@ export class Sessions {
     return [...this.sessions.values()].some((other) => other.id !== id && inUse(other) && other.workingCopy.kind === 'worktree' && other.workingCopy.path === workingCopy.path);
   }
 
+  attachment(id: number, attachment: Pick<Attachment, 'name' | 'hash'>): Promise<Uint8Array> {
+    this.get(id);
+    return this.options.attachments.read(id, attachment);
+  }
+
   files(id: number): Promise<string[]> {
     const session = this.get(id);
     if (this.reopenable(id)) {

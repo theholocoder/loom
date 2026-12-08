@@ -760,7 +760,7 @@ export function SessionView({
         {item.work.map((part) => showPart(part, false))}
       </TurnWorkFold>
     ) : item.kind === 'user' ? (
-      <UserMessage key={item.id} item={item} />
+      <UserMessage key={item.id} sessionId={session.id} item={item} />
     ) : item.kind === 'tool' ? (
       startsSubagent(item, subagents) ? (
         <SubagentCard

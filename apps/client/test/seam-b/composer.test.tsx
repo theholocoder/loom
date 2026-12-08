@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { AgentCommand, Project, Session, SubagentType } from '../../src/shared/api';
+import type { AgentCommand, Attachment, Project, Session, SubagentType } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -198,6 +198,66 @@ describe('attachments in the composer', () => {
     const conversation = within(screen.getByRole('log', { name: 'Conversation' }));
     expect(within(conversation.getByRole('list', { name: 'Attachments' })).getByRole('listitem').textContent).toBe('crash.log2 KB');
     expect(within(screen.getByRole('list', { name: 'Queued messages' })).getByLabelText('1 attached')).toBeTruthy();
+  });
+});
+
+describe('attachment previews', () => {
+  const sent = { name: 'screenshot.png', mimeType: 'image/png', size: 3, hash: 'ab'.repeat(32) };
+
+  function openSent(attachments: Attachment[], read: (params: { id: number; name: string; hash: string }) => Uint8Array) {
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.attachment': read });
+    main.publish('transcript', [{ kind: 'user', id: 0, text: 'Why?', attachments }], { sessionId: finished.id });
+    openSession(main);
+    const chips = within(within(screen.getByRole('log', { name: 'Conversation' })).getByRole('list', { name: 'Attachments' }));
+    return { main, chips };
+  }
+
+  const reads = (main: FakeMain) => main.invoked.filter((i) => i.command === 'sessions.attachment').map((i) => i.params);
+
+  it('shows an image sent with a message, and no preview of any other file', async () => {
+    const { main, chips } = openSent([sent, { ...sent, name: 'crash.log', mimeType: 'text/plain' }], () => new Uint8Array([1, 2, 3]));
+
+    const image = (await chips.findByRole('img', { name: 'Preview of screenshot.png' })) as HTMLImageElement;
+    expect(image.src).toMatch(/^blob:/);
+    expect(chips.getAllByRole('img')).toHaveLength(1);
+    expect(chips.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['screenshot.png3 B', 'crash.log3 B']);
+    expect(reads(main)).toEqual([{ id: finished.id, name: 'screenshot.png', hash: sent.hash }]);
+  });
+
+  it('leaves an image too big to preview as a plain chip', () => {
+    const { main, chips } = openSent([{ ...sent, size: 10 * 1024 * 1024 + 1 }], () => new Uint8Array([1]));
+
+    expect(chips.queryByLabelText('Preview of screenshot.png')).toBeNull();
+    expect(reads(main)).toEqual([]);
+  });
+
+  it('goes back to a plain chip when the image is gone', async () => {
+    const { chips } = openSent([sent], () => {
+      throw new Error('gone');
+    });
+
+    await waitFor(() => expect(chips.getByRole('listitem').className).toBe('chip'));
+    expect(chips.getByRole('listitem').textContent).toBe('screenshot.png3 B');
+  });
+
+  it('goes back to a plain chip when the image cannot be shown', async () => {
+    const { chips } = openSent([sent], () => new Uint8Array([1]));
+
+    fireEvent.error(await chips.findByRole('img'));
+
+    expect(chips.queryByRole('img')).toBeNull();
+    expect(chips.getByRole('listitem').textContent).toBe('screenshot.png3 B');
+  });
+
+  it('shows an image about to be sent, until it is removed', async () => {
+    const { composer } = openSession(new FakeMain({ projects: [project], sessions: [finished] }));
+
+    const shot = new File([new Uint8Array([1])], 'screenshot.png', { type: 'image/png' });
+    fireEvent.change(composer.getByLabelText('Attach files or images'), { target: { files: [shot] } });
+
+    expect(((await composer.findByRole('img', { name: 'Preview of screenshot.png' })) as HTMLImageElement).src).toMatch(/^blob:/);
+    fireEvent.click(composer.getByRole('button', { name: 'Remove screenshot.png' }));
+    expect(composer.queryByRole('img')).toBeNull();
   });
 });
 

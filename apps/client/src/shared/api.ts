@@ -616,12 +616,17 @@ export function isImage(mimeType: string): boolean {
   return mimeType.startsWith('image/');
 }
 
+export function isPreviewable({ mimeType, size }: Pick<Attachment, 'mimeType' | 'size'>): boolean {
+  return isImage(mimeType) && size <= MAX_PREVIEW_BYTES;
+}
+
 export const MAX_LISTED_FILES = 20_000;
 
 export const MAX_ATTACHMENTS = 10;
 export const MAX_ATTACHMENT_BYTES = 1024 * 1024 * 1024;
 export const MAX_PASTED_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 export const MAX_MESSAGE_ATTACHMENT_BYTES = 2 * 1024 * 1024 * 1024;
+export const MAX_PREVIEW_BYTES = 10 * 1024 * 1024;
 export const MAX_INLINE_IMAGE_BYTES = 3.75 * 1024 * 1024;
 
 export function bytesLabel(bytes: number): string {
@@ -1099,6 +1104,7 @@ export interface Commands {
     result: Session;
   };
   'sessions.send': { params: { id: number; prompt: string; attachments?: NewAttachment[]; comments?: MessageComment[] }; result: void };
+  'sessions.attachment': { params: { id: number } & Pick<Attachment, 'name' | 'hash'>; result: Uint8Array };
   'sessions.subagentTypes': { params: { id: number; fresh?: boolean }; result: SubagentType[] };
   'sessions.files': { params: { id: number }; result: string[] };
   'sessions.stop': { params: { id: number }; result: void };
