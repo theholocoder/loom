@@ -599,7 +599,6 @@ describe('a Session', () => {
     );
     const reply = within(chat()).getByText('Hello, world').closest('.msg')!;
     expect(reply.className).toContain('agent');
-    expect(within(reply as HTMLElement).getByText('OpenCode')).toBeTruthy();
   });
 
   it('keeps showing the conversation where scrolling returns a promise, as in Electron', () => {

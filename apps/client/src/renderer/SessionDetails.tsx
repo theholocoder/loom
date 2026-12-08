@@ -178,7 +178,7 @@ function IconAction({ label, icon, onClick }: { label: string; icon: ReactNode; 
 }
 
 /** Puts `text` on the clipboard, saying how that went for a moment. */
-function CopyAction({ text, label }: { text: string; label: string }) {
+export function CopyAction({ text, label }: { text: string; label: string }) {
   const [outcome, setOutcome] = useState<'copied' | 'failed'>();
   useEffect(() => {
     if (!outcome) return;

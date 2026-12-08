@@ -61,7 +61,6 @@ describe("how a Session's agent worked", () => {
 
     show({ kind: 'thinking', id: 1, text: 'The tests fail on a typo.', streaming: true });
     expect(header(/Thinking…/).getAttribute('aria-expanded')).toBe('true');
-    expect(within(chat()).getByText('The tests fail on a typo.').closest('.bubble')).toBeNull();
 
     show({ kind: 'thinking', id: 1, text: 'The tests fail on a typo.', streaming: false }, { kind: 'agent', id: 2, text: 'Fixed.', streaming: false });
     expect(header(/Thought/).getAttribute('aria-expanded')).toBe('false');
@@ -71,30 +70,6 @@ describe("how a Session's agent worked", () => {
     fireEvent.click(header(/Thought/));
     expect(header(/Thought/).getAttribute('aria-expanded')).toBe('true');
     expect(within(chat()).getByText('The tests fail on a typo.')).toBeTruthy();
-  });
-
-  it("heads the agent's words with its name and the model that said them, its thought under that line", () => {
-    const { chat, show } = openSession({ ...working, agentConfig: { models: [{ id: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }], efforts: [] } });
-    const sonnet = 'anthropic/claude-sonnet-5-5';
-
-    show(
-      { kind: 'thinking', id: 1, text: 'A typo.', streaming: false, model: sonnet },
-      { kind: 'agent', id: 2, text: 'Fixed.', streaming: false, model: sonnet },
-      { kind: 'thinking', id: 3, text: 'Now the tests.', streaming: false, model: sonnet },
-      { kind: 'tool', id: 4, toolCallId: 'call_1', title: 'pnpm test', command: 'pnpm test', status: 'completed' },
-      { kind: 'agent', id: 5, text: 'Green.', streaming: false, model: 'openai/gpt-x' },
-      { kind: 'agent', id: 6, text: 'From before.', streaming: false },
-    );
-
-    const turns = [...chat().querySelectorAll('.msg.agent')];
-    // Each part of a turn under one line: its name, then its thought, then its words.
-    const parts = (msg: Element) => [...msg.querySelectorAll('.name, .tool-head, .bubble')].map((el) => el.textContent);
-    expect(turns.map(parts)).toEqual([
-      ['OpenCode · Claude Sonnet 5.5', 'Thought', 'Fixed.'],
-      ['OpenCode · Claude Sonnet 5.5', 'Thought'],
-      ['OpenCode · openai/gpt-x', 'Green.'],
-      ['OpenCode', 'From before.'],
-    ]);
   });
 
   it('shows a tool call as a folded card that follows its status, with its input and output inside', () => {
@@ -250,7 +225,7 @@ describe("how a Session's agent worked", () => {
     const run = () => screen.getByRole('button', { expanded: false, name: /calls/ });
 
     it('folds into one line saying what it did, files counted once, opening to a row per call', () => {
-      const { chat, show } = openSession({ ...working, status: 'waiting' });
+      const { chat, show } = openSession();
 
       show(read(1, 'src/app.ts'), read(2, 'src/app.ts'), read(3, 'src/b.ts'), grep(4, 'TODO'), grep(5, 'FIXME'), bash(6, 'pnpm test'), edit(7, 'src/app.ts'), edit(8, 'src/app.ts'), { kind: 'agent', id: 9, text: 'Done.', streaming: false });
 
@@ -270,14 +245,13 @@ describe("how a Session's agent worked", () => {
     });
 
     it('counts its failed calls, and ends failed only when its last call failed', () => {
-      const { show } = openSession({ ...working, status: 'waiting' });
+      const { show } = openSession();
 
-      show(bash(1, 'pnpm test', 'failed'), read(2, 'src/app.ts'), { kind: 'agent', id: 3, text: 'Hm.', streaming: false }, read(4, 'a.ts'), bash(5, 'pnpm lint', 'failed'));
+      show(bash(1, 'pnpm test', 'failed'), read(2, 'src/app.ts'), { kind: 'agent', id: 3, text: 'Hm.', streaming: false }, read(4, 'a.ts'), bash(5, 'pnpm lint', 'failed'), { kind: 'agent', id: 6, text: 'Stuck.', streaming: false });
 
       const [first, second] = screen.getAllByRole('button', { name: /calls/ });
       expect(within(first!).getByText('1 failed')).toBeTruthy();
       expect(within(first!).getByRole('img', { name: 'Completed' })).toBeTruthy();
-      expect(first!.closest('.tool')?.className).toContain('failed-calls');
       expect(within(second!).getByRole('img', { name: 'Failed' })).toBeTruthy();
     });
 
@@ -288,11 +262,10 @@ describe("how a Session's agent worked", () => {
 
       expect(run().textContent).toContain('· grep artifacts:expire');
       expect(within(run()).getByRole('img', { name: 'Running' })).toBeTruthy();
-      expect(run().closest('.tool')?.className).toContain('live');
     });
 
-    it("takes in the thinking between its calls, as a row; thinking before it stays under the agent's name", () => {
-      const { chat, show } = openSession({ ...working, status: 'waiting' });
+    it("takes in the thinking between its calls, as a row; thinking before it stays apart", () => {
+      const { chat, show } = openSession();
 
       show(
         { kind: 'thinking', id: 1, text: 'Find the config.', streaming: false },
@@ -311,12 +284,145 @@ describe("how a Session's agent worked", () => {
     });
 
     it('is no run with a single call, nor across a Subagent, a question or a plan', () => {
-      const { chat, show } = openSession({ ...working, status: 'waiting' });
+      const { chat, show } = openSession();
 
       show(read(1, 'a.ts'), { kind: 'plan', id: 2, entries: [{ content: 'Fix it', status: 'pending' }] }, read(3, 'b.ts'));
 
       expect(screen.queryByRole('button', { name: /calls/ })).toBeNull();
       expect(chat().querySelectorAll('.tool-call')).toHaveLength(2);
+    });
+  });
+
+  describe('a finished turn', () => {
+    const finished: Session = { ...working, status: 'waiting', waitingReason: 'finished' };
+    const call = (id: number, command: string): TranscriptItem => ({ kind: 'tool', id, toolCallId: `call_${id}`, title: command, name: 'bash', command, status: 'completed' });
+    const said = (id: number, text: string): TranscriptItem => ({ kind: 'agent', id, text, streaming: false });
+    const fold = () => screen.getByRole('button', { name: /^Worked/ });
+    const writeText = vi.fn(() => Promise.resolve());
+
+    it('folds everything before the answer into one line, opening to it in order', () => {
+      const { chat, show } = openSession(finished);
+
+      show({ kind: 'thinking', id: 1, text: 'A typo.', streaming: false }, said(2, 'Let me look.'), call(3, 'pnpm test'), said(4, 'One fails.'), call(5, 'pnpm lint'), said(6, 'Fixed.'));
+
+      expect(fold().textContent).toBe('Worked · 2 calls');
+      expect(within(chat()).getByText('Fixed.')).toBeTruthy();
+      expect(within(chat()).queryByText('Let me look.')).toBeNull();
+      expect(within(chat()).queryByText('pnpm test')).toBeNull();
+
+      fireEvent.click(fold());
+      const text = chat().textContent!;
+      const places = ['Thought', 'Let me look.', 'pnpm test', 'One fails.', 'pnpm lint', 'Fixed.'].map((part) => text.indexOf(part));
+      expect(places).toEqual([...places].sort((a, b) => a - b));
+      expect(places).not.toContain(-1);
+    });
+
+    it('folds only once the agent is done, earlier turns staying folded', () => {
+      const { chat, show } = openSession();
+
+      show(call(1, 'pnpm test'), said(2, 'Fixed.'), { kind: 'user', id: 3, text: 'And the docs?' }, said(4, 'On it.'), call(5, 'pnpm docs'), said(6, 'Nearly.'));
+
+      expect(fold().textContent).toBe('Worked · 1 call');
+      expect(within(chat()).getByText('On it.')).toBeTruthy();
+      expect(within(chat()).getByText('pnpm docs')).toBeTruthy();
+    });
+
+    it('stays unfolded while the agent waits on an answer', () => {
+      const { chat, show } = openSession({ ...finished, waitingReason: 'approval' });
+
+      show(call(1, 'pnpm test'), { kind: 'approval', id: 2, title: 'rm', tool: 'bash', detail: 'rm -rf out', state: 'asked' });
+
+      expect(screen.queryByRole('button', { name: /^Worked/ })).toBeNull();
+      expect(within(chat()).getByText('pnpm test')).toBeTruthy();
+    });
+
+    it('stays unfolded while the run is stuck', () => {
+      const { chat, show } = openSession({ ...finished, waitingReason: 'stuck' });
+
+      show(said(1, 'Testing.'), call(2, 'pnpm test'));
+
+      expect(screen.queryByRole('button', { name: /^Worked/ })).toBeNull();
+      expect(within(chat()).getByText('pnpm test')).toBeTruthy();
+    });
+
+    it('keeps a call still running in view past a steered message', () => {
+      const { chat, show } = openSession();
+
+      show(call(1, 'pnpm lint'), { kind: 'tool', id: 2, toolCallId: 'call_2', title: 'pnpm test', name: 'bash', command: 'pnpm test', status: 'running' }, { kind: 'user', id: 3, text: 'Skip the lint' });
+
+      expect(fold().textContent).toBe('Worked · 1 call');
+      expect(within(chat()).getByText('pnpm test')).toBeTruthy();
+    });
+
+    it("keeps each run's answer when the agent goes on by itself, timing only the first", () => {
+      const { chat, show } = openSession(finished);
+
+      show({ kind: 'user', id: 1, text: 'Go', at: 1_000_000 }, call(2, 'pnpm build &'), { kind: 'agent', id: 3, text: 'Building.', streaming: false, at: 1_010_000, endedRun: { at: 1_020_000, lastItem: 3 } }, call(4, 'cat log'), { kind: 'agent', id: 5, text: 'Built.', streaming: false, at: 9_000_000, endedRun: { at: 9_001_000, lastItem: 5 } }, { kind: 'model', id: 6, effort: 'high' });
+
+      expect(screen.getAllByRole('button', { name: /^Worked/ }).map((b) => b.textContent)).toEqual(['Worked for 20s · 1 call', 'Worked · 1 call']);
+      expect(within(chat()).getByText('Building.')).toBeTruthy();
+      expect(within(chat()).getByText('Built.')).toBeTruthy();
+    });
+
+    it('stays folded once its run has ended, while the agent starts another', () => {
+      const { show } = openSession();
+
+      show(call(1, 'pnpm build &'), { kind: 'agent', id: 2, text: 'Building.', streaming: false, endedRun: { at: 9, lastItem: 2 } });
+
+      expect(fold().textContent).toBe('Worked · 1 call');
+    });
+
+    it('keeps an answer whole around a card Loom added, under the fold whatever came last', () => {
+      const { chat, show } = openSession(finished);
+
+      show(said(1, 'Done,'), { kind: 'merge-request', id: 2, number: 4, url: 'https://github.com/acme/billing-api/pull/4' }, { kind: 'agent', id: 3, text: 'and linked.', streaming: false, endedRun: { at: 9, lastItem: 4 } }, call(4, 'git status'));
+
+      const text = chat().textContent!;
+      expect(text.indexOf('Worked · 1 call')).toBeLessThan(text.indexOf('Done,'));
+      expect(within(chat()).getByText('and linked.')).toBeTruthy();
+      expect(within(chat()).getAllByRole('button', { name: 'Copy message' })).toHaveLength(3);
+    });
+
+    it('says how long it took, unless something other than its work came in between', () => {
+      const { show } = openSession(finished);
+      const turn = (...between: TranscriptItem[]) => show({ kind: 'user', id: 1, text: 'Go', at: 1_000_000 }, call(2, 'pnpm test'), ...between, { kind: 'agent', id: 9, text: 'Fixed.', streaming: false, at: 1_048_000 });
+
+      turn();
+      expect(fold().textContent).toBe('Worked for 48s · 1 call');
+
+      turn({ kind: 'interruption', id: 3, by: 'quit' });
+      expect(fold().textContent).toBe('Worked · 1 call');
+    });
+
+    it('keeps what is not work in view', () => {
+      const { chat, show } = openSession({ ...finished, waitingReason: 'error' });
+
+      show(call(1, 'pnpm test'), said(2, 'Trying.'), call(3, 'pnpm lint'), { kind: 'error', id: 4, message: 'Rate limited' });
+
+      expect(fold().textContent).toBe('Worked · 2 calls');
+      expect(within(chat()).getByText('Trying.')).toBeTruthy();
+      expect(within(chat()).getByText('Rate limited')).toBeTruthy();
+    });
+
+    it('is not folded with nothing but a thought and an answer', () => {
+      const { show } = openSession(finished);
+
+      show({ kind: 'thinking', id: 1, text: 'Easy.', streaming: false }, said(2, 'Four.'));
+
+      expect(screen.queryByRole('button', { name: /^Worked/ })).toBeNull();
+      expect(header(/Thought/)).toBeTruthy();
+    });
+
+    it("names the model on the answer, and copies each message's text", () => {
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      const { chat, show } = openSession({ ...finished, agentConfig: { models: [{ id: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }], efforts: [] } });
+
+      show(said(1, 'Looking.'), call(2, 'pnpm test'), { kind: 'agent', id: 3, text: '**Fixed** `a.ts`.', streaming: false, model: 'anthropic/claude-sonnet-5-5' });
+
+      expect(chat().querySelector('.msg.agent .name')?.textContent).toBe('OpenCode · Claude Sonnet 5.5');
+      const copies = within(chat()).getAllByRole('button', { name: 'Copy message' });
+      copies.forEach((copy) => fireEvent.click(copy));
+      expect(writeText.mock.calls).toEqual([['Fix the tests'], ['**Fixed** `a.ts`.']]);
     });
   });
 });

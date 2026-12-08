@@ -2,16 +2,16 @@
 // started it, a readonly view of one in place of the conversation with a
 // footer in place of the composer, and the Glance strip chip listing them
 // once there are any.
-import { ArrowLeft, Bot, CircleCheckBig, CircleSlash, LoaderCircle, OctagonX, Square, Workflow } from 'lucide-react';
+import { ArrowLeft, CircleCheckBig, CircleSlash, LoaderCircle, OctagonX, Square, Workflow } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { keepsWhenSaid, modelNameIn, type ModelChoice, type Session, type Subagent, type SubagentStatus, type TranscriptItem } from '../shared/api';
 import { useTopic } from './api';
 import { formatDuration } from './Dashboard';
-import { Markdown } from './Markdown';
-import { MessageTime, withDays } from './MessageTimes';
+import { AgentMessage } from './Messages';
+import { withDays } from './MessageTimes';
 import { ModelName } from './ModelPicker';
 import { Popover } from './Popover';
-import { PlanCard, ThinkingBlock, ToolCard, ToolRunCard, withRuns } from './WorkCards';
+import { PlanCard, ToolCard, ToolRunCard, withRuns } from './WorkCards';
 
 type Tool = Extract<TranscriptItem, { kind: 'tool' }>;
 
@@ -84,7 +84,7 @@ export function SubagentCard({
   const running = subagent.status === 'running';
   return (
     <div className="tools">
-      <div className={`tool subagent-card ${subagent.status}`} role="group" aria-label={`Subagent: ${subagent.description}`}>
+      <div className={`tool quiet subagent-card ${subagent.status}`} role="group" aria-label={`Subagent: ${subagent.description}`}>
         <button type="button" className="tool-head subagent-open" aria-label={`Open Subagent ${subagent.description}`} onClick={onOpen}>
           <Workflow className="sm" />
           {subagent.agent && <span className="tool-name">{subagent.agent}</span>}
@@ -160,24 +160,9 @@ export function SubagentView({
           'run' in item ? (
             <ToolRunCard key={item.run[0]!.id} run={item.run} live={subagent.status === 'running' && at === parts.length - 1} />
           ) : item.kind === 'agent' ? (
-            <div key={item.id} className="msg agent">
-              <div className="who">
-                <Bot />
-              </div>
-              <div className="body">
-                <div className="bubble">
-                  <Markdown text={item.text} />
-                </div>
-                <MessageTime at={item.at} />
-              </div>
-            </div>
+            <AgentMessage key={item.id} said={[item]} footer={{ at: item.at }} />
           ) : item.kind === 'thinking' ? (
-            <div key={item.id} className="msg agent">
-              <div className="who" />
-              <div className="body">
-                <ThinkingBlock item={item} />
-              </div>
-            </div>
+            <AgentMessage key={item.id} said={[item]} />
           ) : item.kind === 'plan' ? (
             <PlanCard key={item.id} item={item} />
           ) : item.kind === 'tool' ? (

@@ -63,9 +63,9 @@ describe('a checkout Session', () => {
     machine.release('reply');
 
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting' && s.waitingReason === 'finished'));
-    expect(await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && !i.streaming), { sessionId: created.id })).toEqual([
+    expect(await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.endedRun), { sessionId: created.id })).toEqual([
       { kind: 'user', at: expect.any(Number), id: expect.any(Number), text: 'Say hello' },
-      { kind: 'agent', at: expect.any(Number), id: expect.any(Number), text: 'Hello, world', streaming: false },
+      { kind: 'agent', at: expect.any(Number), id: expect.any(Number), text: 'Hello, world', streaming: false, endedRun: { at: expect.any(Number), lastItem: expect.any(Number) } },
     ]);
   });
 
@@ -484,7 +484,7 @@ describe("a Session's transcript", () => {
 
     expect(await waitFor(again.api, 'transcript', (items) => items.length > 0, { sessionId: id })).toEqual([
       { kind: 'user', at: expect.any(Number), id: expect.any(Number), text: 'Say hello' },
-      { kind: 'agent', at: expect.any(Number), id: expect.any(Number), text: 'Hello, world', streaming: false },
+      { kind: 'agent', at: expect.any(Number), id: expect.any(Number), text: 'Hello, world', streaming: false, endedRun: { at: expect.any(Number), lastItem: expect.any(Number) } },
       { kind: 'user', at: expect.any(Number), id: expect.any(Number), text: 'Again' },
       { kind: 'error', id: expect.any(Number), message: 'provider overloaded' },
     ]);
