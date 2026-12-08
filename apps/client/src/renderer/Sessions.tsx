@@ -1,6 +1,6 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, CircleCheckBig, CirclePause, FolderOpen, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageCircleQuestionMark, MessageSquareQuote, MessageSquareWarning, Navigation, OctagonX, Paperclip, Pause, Pencil, Play, RotateCw, SendHorizontal, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
-import { APPROVAL_MODES, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, modelNameIn, type ModelChoice, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import { APPROVAL_MODES, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
 import { goingOn } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, suggestBranch } from '../shared/branches';
 import { splitDetails, withDetails } from '../shared/errors';
@@ -18,7 +18,7 @@ import { PanelArea, PanelDropStrips, usePanels } from './Panels';
 import { canRunTerminals } from './panel-kinds';
 import { SessionPanelProvider, useSessionPanelStore, type PanelRequests } from './panel-context';
 import { Select } from './Popover';
-import { codeRightClicked, Markdown } from './Markdown';
+import { codeRightClicked } from './Markdown';
 import { useArchive, useRemovedProject } from './Archive';
 import { useToast } from './Toast';
 import { useDelete } from './Delete';
@@ -26,15 +26,17 @@ import { QuestionCard, TrustCard, useQuestionPanel } from './Questions';
 import { ApprovalCard } from './Approvals';
 import { ENDED, FeedbackCard, FeedbackInfoCard, MergeRequestEndedCard } from './FeedbackCards';
 import { CompactionDivider } from './Compaction';
-import { PlanCard, ThinkingBlock, ToolCard, ToolRunCard, withRuns } from './WorkCards';
+import { PlanCard, ToolCard, ToolRunCard, withRuns, type ToolRun } from './WorkCards';
+import { AgentMessage, TurnWorkFold, UserMessage } from './Messages';
+import { foldedTurn, turnParts, turnsOf, type Said, type TurnPart, type TurnWork } from './turns';
 import { useConversationTail } from './conversation-tail';
 import { AgentOptions } from './AgentOptions';
 import { primaryAgentOf, useAgentCommands, useCheckoutModels, useCheckoutPrimaryAgents, useSessionModels, useSessionPrimaryAgents } from './checkout';
 import { isSnoozed } from './Snooze';
-import { MessageTime, withDays } from './MessageTimes';
+import { withDays } from './MessageTimes';
 import { useNow } from './now';
-import { ContextGauge, effortsOf, effortTaken, listedModels, ModelMarker, ModelName } from './ModelPicker';
-import { AttachmentList, CommentNoteForm, Composer } from './Composer';
+import { ContextGauge, effortsOf, effortTaken, listedModels, ModelMarker } from './ModelPicker';
+import { CommentNoteForm, Composer } from './Composer';
 import { startsSubagent, SubagentCard, subagentOfCall, SubagentView } from './Subagents';
 import { withNote, type PendingComment } from './diff-comments';
 import { useSessionMenu } from './SessionMenu';
@@ -478,6 +480,10 @@ export type SessionCommand =
   | 'sessionDetails'
   | 'toggleTerminal';
 
+type ConversationPart = TurnPart | TurnWork | ToolRun;
+
+const keyOf = (part: TurnPart): number => ('said' in part ? part.said[0]!.id : part.id);
+
 export function SessionView({
   session,
   replyRequest = 0,
@@ -722,11 +728,98 @@ export function SessionView({
   const showFile = (path: string) => panelContext.show('changes', path);
   const showMergeRequest = (to?: PanelRequests['merge-request']) => panelContext.show('merge-request', to);
 
-  const conversationParts = withRuns(
-    turnParts(tail.shown),
-    (part) => (!('said' in part) && part.kind === 'tool' && !startsSubagent(part, subagents) ? part : undefined),
-    (part) => ('said' in part && part.said.every((s) => s.kind === 'thinking') ? (part.said as Array<Extract<Said, { kind: 'thinking' }>>) : undefined),
+  const inTurn = agentWorking || asked || subagents.some((s) => s.status === 'running');
+  const groupCalls = (parts: TurnPart[]) =>
+    withRuns(
+      parts,
+      (part) => (!('said' in part) && part.kind === 'tool' && !startsSubagent(part, subagents) ? part : undefined),
+      (part) => ('said' in part && part.said.every((s) => s.kind === 'thinking') ? (part.said as Array<Extract<Said, { kind: 'thinking' }>>) : undefined),
+    );
+  const conversationParts = turnsOf(tail.shown).flatMap((turn, at, turns): ConversationPart[] =>
+    inTurn && at === turns.length - 1 ? groupCalls(turnParts(turn)) : foldedTurn(turn, (call) => subagentOfCall(call, subagents)?.status === 'running'),
   );
+  const showPart = (item: ConversationPart, last: boolean): ReactNode =>
+    'run' in item ? (
+      <ToolRunCard key={item.run[0]!.id} run={item.run} live={working && last} />
+    ) : 'said' in item ? (
+      <AgentMessage
+        key={item.said[0]!.id}
+        said={item.said}
+        by={
+          item.answer && {
+            agent: item.said.find((i) => i.primaryAgent)?.primaryAgent ?? session.agent,
+            model: item.said.find((i) => i.model)?.model,
+            models: offeredModels,
+            at: saidAt(item),
+          }
+        }
+      />
+    ) : 'work' in item ? (
+      <TurnWorkFold key={`work-${keyOf(item.work[0]!)}`} part={item} subagents={item.calls.filter((call) => startsSubagent(call, subagents)).length}>
+        {item.work.map((part) => showPart(part, false))}
+      </TurnWorkFold>
+    ) : item.kind === 'user' ? (
+      <UserMessage key={item.id} item={item} />
+    ) : item.kind === 'tool' ? (
+      startsSubagent(item, subagents) ? (
+        <SubagentCard
+          key={item.id}
+          subagent={subagentOfCall(item, subagents)!}
+          sessionModel={session.model ?? agentConfig?.model}
+          models={offeredModels}
+          onOpen={() => setViewing(subagentOfCall(item, subagents)!.id)}
+          onStop={stopSubagent && (() => stopSubagent(subagentOfCall(item, subagents)!.id))}
+        />
+      ) : (
+        <ToolCard key={item.id} item={item} />
+      )
+    ) : item.kind === 'plan' ? (
+      <PlanCard key={item.id} item={item} />
+    ) : item.kind === 'compaction' ? (
+      <CompactionDivider key={item.id} item={item} />
+    ) : item.kind === 'question' ? (
+      item.id !== firstAsked?.id && <QuestionCard key={item.id} item={item} />
+    ) : item.kind === 'approval' ? (
+      <ApprovalCard key={item.id} item={item} onDecide={(decision, message) => api.invoke('sessions.approve', { id: session.id, itemId: item.id, decision, ...(message ? { message } : {}) })} />
+    ) : item.kind === 'trust' ? (
+      <TrustCard key={item.id} item={item} project={project?.name} onTrust={(trusted) => api.invoke('sessions.trust', { id: session.id, itemId: item.id, trusted })} />
+    ) : item.kind === 'interruption' ? (
+      <Interruption key={item.id} item={item} onContinue={offeredOn(item) === 'continue' ? goOn : undefined} />
+    ) : item.kind === 'model' ? (
+      <ModelMarker key={item.id} item={item} models={offeredModels} />
+    ) : item.kind === 'merge-request-refused' ? (
+      <div key={item.id} className="interruption" role="note">
+        <TriangleAlert className="sm" />
+        <span>
+          Couldn't link Merge request <span className="tech">{item.mergeRequest}</span>: {item.reason}
+        </span>
+      </div>
+    ) : item.kind === 'issue-refused' ? (
+      <div key={item.id} className="interruption" role="note">
+        <TriangleAlert className="sm" />
+        <span>
+          Couldn't link issue <span className="tech">{item.issue}</span>: {item.reason}
+        </span>
+      </div>
+    ) : item.kind === 'merge-request' ? (
+      <MergeRequestCard key={item.id} item={item} forge={project?.forge.kind} onOpen={() => openLink(item.url)} />
+    ) : item.kind === 'feedback' ? (
+      <FeedbackCard
+        key={item.id}
+        item={item}
+        forge={project?.forge.kind}
+        readOnly={session.status === 'archived' || !!session.worktreeMissing}
+        onOpen={openLink}
+        onSend={() => api.invoke('sessions.sendFeedback', { id: session.id, itemId: item.id })}
+        onShowPlace={showFile}
+      />
+    ) : item.kind === 'feedback-info' ? (
+      <FeedbackInfoCard key={item.id} item={item} onOpen={() => openLink(item.url)} />
+    ) : item.kind === 'merge-request-ended' ? (
+      <MergeRequestEndedCard key={item.id} item={item} forge={project?.forge.kind} onOpen={() => openLink(item.url)} />
+    ) : (
+      <ErrorCard key={item.id} message={item.message} onRetry={offeredOn(item) === 'retry' ? retry : undefined} onContinue={offeredOn(item) === 'continue' ? goOn : undefined} />
+    );
   const StatusGlyph = status.icon;
   const statusIcon = <StatusGlyph className="sm" />;
   return (
@@ -769,82 +862,7 @@ export function SessionView({
           <>
           <div ref={conversation} className="chat" role="log" aria-label="Conversation" tabIndex={-1} onScroll={scrolled} onContextMenu={commentOnConversation}>
             {tail.hasEarlier && <EarlierTurns conversation={conversation} showingFrom={tail.shown[0]?.id} onShow={tail.showEarlier} />}
-            {withDays(conversationParts, saidAt, (item, at, parts) =>
-              'run' in item ? (
-                <ToolRunCard key={item.run[0]!.id} run={item.run} live={working && at === parts.length - 1} />
-              ) : 'said' in item ? (
-                <AgentWords key={item.said[0]!.id} agent={item.said.find((i) => i.primaryAgent)?.primaryAgent ?? session.agent} said={item.said} at={saidAt(item)} model={item.said.find((i) => i.model)?.model} models={offeredModels} />
-              ) : item.kind === 'user' ? (
-                <div key={item.id} className="msg user" data-item-id={item.id}>
-                  <div className="body">
-                    <div className="bubble">
-                      {item.text && <Markdown text={item.text} flavour="user" />}
-                      {item.attachments && <AttachmentList attachments={item.attachments} />}
-                    </div>
-                    <MessageTime at={item.at} />
-                  </div>
-                </div>
-              ) : item.kind === 'tool' ? (
-                startsSubagent(item, subagents) ? (
-                  <SubagentCard
-                    key={item.id}
-                    subagent={subagentOfCall(item, subagents)!}
-                    sessionModel={session.model ?? agentConfig?.model}
-                    models={offeredModels}
-                    onOpen={() => setViewing(subagentOfCall(item, subagents)!.id)}
-                    onStop={stopSubagent && (() => stopSubagent(subagentOfCall(item, subagents)!.id))}
-                  />
-                ) : (
-                  <ToolCard key={item.id} item={item} />
-                )
-              ) : item.kind === 'plan' ? (
-                <PlanCard key={item.id} item={item} />
-              ) : item.kind === 'compaction' ? (
-                <CompactionDivider key={item.id} item={item} />
-              ) : item.kind === 'question' ? (
-                item.id !== firstAsked?.id && <QuestionCard key={item.id} item={item} />
-              ) : item.kind === 'approval' ? (
-                <ApprovalCard key={item.id} item={item} onDecide={(decision, message) => api.invoke('sessions.approve', { id: session.id, itemId: item.id, decision, ...(message ? { message } : {}) })} />
-              ) : item.kind === 'trust' ? (
-                <TrustCard key={item.id} item={item} project={project?.name} onTrust={(trusted) => api.invoke('sessions.trust', { id: session.id, itemId: item.id, trusted })} />
-              ) : item.kind === 'interruption' ? (
-                <Interruption key={item.id} item={item} onContinue={offeredOn(item) === 'continue' ? goOn : undefined} />
-              ) : item.kind === 'model' ? (
-                <ModelMarker key={item.id} item={item} models={offeredModels} />
-              ) : item.kind === 'merge-request-refused' ? (
-                <div key={item.id} className="interruption" role="note">
-                  <TriangleAlert className="sm" />
-                  <span>
-                    Couldn't link Merge request <span className="tech">{item.mergeRequest}</span>: {item.reason}
-                  </span>
-                </div>
-              ) : item.kind === 'issue-refused' ? (
-                <div key={item.id} className="interruption" role="note">
-                  <TriangleAlert className="sm" />
-                  <span>
-                    Couldn't link issue <span className="tech">{item.issue}</span>: {item.reason}
-                  </span>
-                </div>
-              ) : item.kind === 'merge-request' ? (
-                <MergeRequestCard key={item.id} item={item} forge={project?.forge.kind} onOpen={() => openLink(item.url)} />
-              ) : item.kind === 'feedback' ? (
-                <FeedbackCard
-                  key={item.id}
-                  item={item}
-                  forge={project?.forge.kind}
-                  readOnly={session.status === 'archived' || !!session.worktreeMissing}
-                  onOpen={openLink}
-                  onSend={() => api.invoke('sessions.sendFeedback', { id: session.id, itemId: item.id })}
-                  onShowPlace={showFile}
-                />
-              ) : item.kind === 'feedback-info' ? (
-                <FeedbackInfoCard key={item.id} item={item} onOpen={() => openLink(item.url)} />
-              ) : item.kind === 'merge-request-ended' ? (
-                <MergeRequestEndedCard key={item.id} item={item} forge={project?.forge.kind} onOpen={() => openLink(item.url)} />
-              ) : (
-                <ErrorCard key={item.id} message={item.message} onRetry={offeredOn(item) === 'retry' ? retry : undefined} onContinue={offeredOn(item) === 'continue' ? goOn : undefined} />
-              ),
-            )}
+            {withDays(conversationParts, saidAt, (part, at, parts) => showPart(part, at === parts.length - 1))}
             {unshownError && <ErrorCard message={unshownError} />}
             {starting && environment && (
               <div className="tools">
@@ -1170,61 +1188,9 @@ function Snoozed({ session, onError }: { session: Session; onError: (message: st
   );
 }
 
-type Said = Extract<TranscriptItem, { kind: 'agent' | 'thinking' }>;
-
-function turnParts(items: TranscriptItem[]): Array<Exclude<TranscriptItem, Said> | { said: Said[] }> {
-  const parts: Array<Exclude<TranscriptItem, Said> | { said: Said[] }> = [];
-  for (const item of items) {
-    if (item.kind !== 'agent' && item.kind !== 'thinking') {
-      parts.push(item);
-      continue;
-    }
-    const last = parts.at(-1);
-    const joins = last && 'said' in last && last.said[0]!.model === item.model && !(item.kind === 'thinking' && last.said.at(-1)!.kind === 'agent');
-    if (joins) last.said.push(item);
-    else parts.push({ said: [item] });
-  }
-  return parts;
-}
-
-function saidAt(part: ReturnType<typeof turnParts>[number] | { run: unknown }): number | undefined {
+function saidAt(part: TurnPart | TurnWork | ToolRun): number | undefined {
   if ('run' in part) return undefined;
+  if ('work' in part) return part.work.map(saidAt).find((at) => at !== undefined);
   if ('said' in part) return part.said.find((item) => item.at !== undefined)?.at;
   return part.kind === 'user' ? part.at : undefined;
-}
-
-function AgentWords({ agent, said, at, model, models }: { agent: string; said: Said[]; at: number | undefined; model: string | undefined; models: readonly ModelChoice[] | undefined }) {
-  return (
-    <div className="msg agent">
-      <div className="who">
-        <Bot />
-      </div>
-      <div className="body">
-        <div className="name">
-          {agent}
-          {model && (
-            <>
-              {' · '}
-              <ModelName id={model} name={modelNameIn(models, model)} />
-            </>
-          )}
-          {at !== undefined && (
-            <>
-              {' · '}
-              <MessageTime at={at} />
-            </>
-          )}
-        </div>
-        {said.map((item) =>
-          item.kind === 'thinking' ? (
-            <ThinkingBlock key={item.id} item={item} />
-          ) : (
-            <div key={item.id} className="bubble">
-              <Markdown text={item.text} />
-            </div>
-          ),
-        )}
-      </div>
-    </div>
-  );
 }

@@ -29,7 +29,16 @@ function Fold({ className, head, open, onToggle, children }: { className: string
   );
 }
 
-/** The agent's thinking, under its name line: open while it streams, folded once done, unless the user chose. */
+export function FoldLine({ className, label, children }: { className: string; label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Fold className={className} open={open} onToggle={() => setOpen(!open)} head={<span>{label}</span>}>
+      {children}
+    </Fold>
+  );
+}
+
+/** The agent's thinking: open while it streams, folded once done, unless the user chose. */
 export function ThinkingBlock({ item }: { item: Thinking }) {
   const [chosen, setChosen] = useState<boolean>();
   const open = chosen ?? item.streaming;
@@ -233,7 +242,7 @@ export function ToolRunCard({ run, live }: { run: ToolRun['run']; live: boolean 
   return (
     <div className="tools">
       <Fold
-        className={`tool-run${live ? ' live' : ''}${failed ? ' failed-calls' : ''}`}
+        className={`tool-run${live ? ' live' : ''}`}
         open={open}
         onToggle={() => setOpen(!open)}
         head={
