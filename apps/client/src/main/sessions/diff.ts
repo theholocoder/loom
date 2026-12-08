@@ -153,6 +153,11 @@ export class WorkingCopyDiff {
     await this.gitOrThrow(['config', '--local', `branch.${branch}.loomBase`, base]);
   }
 
+  async startBranch(): Promise<string | undefined> {
+    const base = await this.base().catch(() => undefined);
+    return base?.ref.replace(/^origin\//, '');
+  }
+
   /**
    * The start base, and where it came from: the one recorded for the branch
    * (by `createWorktree` or setBase), else the `origin` branch its reflog

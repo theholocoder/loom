@@ -92,6 +92,56 @@ describe('Merge request linking on GitLab', () => {
   });
 });
 
+describe('a branch pushed under another name', () => {
+  const track = (checkout: string, upstream: string) => {
+    git(checkout, 'update-ref', `refs/remotes/origin/${upstream}`, 'HEAD');
+    git(checkout, 'branch', '--quiet', `--set-upstream-to=origin/${upstream}`);
+  };
+  const listed = (machine: Machine) =>
+    machine
+      .forgeCliInvocations('glab')
+      .filter((args) => args[0] === 'mr' && args[1] === 'list')
+      .map((args) => args[args.indexOf('--source-branch') + 1]);
+  const pushed = [{ number: 87, url: mr(87), branch: 'dev/feat/fix-login' }];
+
+  it('links the open merge request of the branch it tracks, and keeps it after the next turn', async () => {
+    const { machine, checkout } = machineOn('glab', GITLAB, { mergeRequests: pushed });
+    track(checkout, 'dev/feat/fix-login');
+    const { main, id } = await withSession(machine, checkout);
+
+    await waitFor(main.api, 'sessions', session(id, (s) => s.mergeRequest?.number === 87));
+    expect(listed(machine)).toEqual(['loom/fix-login', 'dev/feat/fix-login']);
+
+    await main.api.invoke('sessions.send', { id, prompt: 'Carry on' });
+    await expect.poll(() => listed(machine).length).toBe(4);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)!.mergeRequest).toEqual({ number: 87, url: mr(87) });
+  });
+
+  it("prefers the merge request under the branch's own name", async () => {
+    const { machine, checkout } = machineOn('glab', GITLAB, { mergeRequests: [...pushed, { number: 90, url: mr(90), branch: 'loom/fix-login' }] });
+    track(checkout, 'dev/feat/fix-login');
+    const { main, id } = await withSession(machine, checkout);
+
+    await waitFor(main.api, 'sessions', session(id, (s) => s.mergeRequest?.number === 90));
+    expect(listed(machine)).toEqual(['loom/fix-login']);
+  });
+
+  it.each(['the default branch', 'the branch it started from'])("doesn't link the merge request of %s when that is what it tracks", async (what) => {
+    const upstream = what === 'the default branch' ? 'main' : 'develop';
+    const { machine, checkout } = machineOn('glab', GITLAB, { mergeRequests: [{ number: 5, url: mr(5), branch: upstream }] });
+    git(checkout, 'update-ref', `refs/remotes/origin/${upstream}`, 'HEAD');
+    git(checkout, 'checkout', '--quiet', '--track', '-b', 'loom/started', `origin/${upstream}`);
+    const { main, id } = await withSession(machine, checkout);
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+    await expect.poll(() => listed(machine).length).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(listed(machine)).toEqual(['loom/started']);
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)!.mergeRequest).toBeUndefined();
+  });
+});
+
 describe('the link following the branch', () => {
   it('moves to the new branch’s Merge request, and goes when the branch has none', async () => {
     const { machine, checkout, forge } = machineOn('gh', GITHUB, { mergeRequests: [{ number: 12, url: pr(12), branch: 'loom/fix-login' }] });

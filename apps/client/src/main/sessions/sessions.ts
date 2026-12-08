@@ -1925,7 +1925,12 @@ export class Sessions {
       branch = await this.currentBranch(id);
       if (!branch) return;
       onDefault = branch === (await this.defaultBranch(id));
-      if (!onDefault) found = await findMergeRequest(this.environmentOf(session).request, forge, session.workingCopy.path, branch);
+      if (!onDefault) {
+        const open = (source: string) => findMergeRequest(this.environmentOf(session).request, forge, session.workingCopy.path, source);
+        found = await open(branch);
+        const pushedTo = found ? undefined : await this.pushedBranch(id, branch);
+        if (pushedTo && pushedTo !== branch) found = await open(pushedTo);
+      }
     } catch {
       return;
     }
@@ -2025,6 +2030,17 @@ export class Sessions {
   private async defaultBranch(id: number): Promise<string | undefined> {
     const result = await this.git(id, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD');
     return result.exitCode === 0 ? result.stdout.trim().replace(/^origin\//, '') : undefined;
+  }
+
+  private async pushedBranch(id: number, branch: string): Promise<string | undefined> {
+    const result = await this.git(id, 'for-each-ref', '--format=%(upstream:remotename) %(upstream:remoteref)', `refs/heads/${branch}`);
+    const upstream = /^origin refs\/heads\/(.+)$/.exec(result.stdout.trim())?.[1];
+    if (result.exitCode !== 0 || !upstream || upstream === (await this.defaultBranch(id))) return undefined;
+    const session = this.get(id);
+    const { defaultBranch } = this.projectDefaultBranch(session);
+    if (upstream === defaultBranch) return undefined;
+    const diff = new WorkingCopyDiff(this.environmentOf(session), { repo: session.workingCopy.path, defaultBranch });
+    return upstream === (await diff.startBranch()) ? undefined : upstream;
   }
 
   private git(id: number, ...args: string[]): Promise<ExecResult> {
