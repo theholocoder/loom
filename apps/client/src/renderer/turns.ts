@@ -1,6 +1,7 @@
 import type { TranscriptItem } from '../shared/api';
 
 export type Said = Extract<TranscriptItem, { kind: 'agent' | 'thinking' }>;
+type Agent = Extract<TranscriptItem, { kind: 'agent' }>;
 type Tool = Extract<TranscriptItem, { kind: 'tool' }>;
 
 export interface Words {
@@ -16,13 +17,16 @@ export interface TurnWork {
 
 export function turnsOf(items: TranscriptItem[]): TranscriptItem[][] {
   const turns: TranscriptItem[][] = [];
-  for (const [at, item] of items.entries()) {
-    const before = items[at - 1];
-    const afterRun = before?.kind === 'agent' && before.endedRunAt !== undefined;
-    if (item.kind === 'user' || afterRun || !turns.length) turns.push([item]);
-    else turns.at(-1)!.push(item);
+  for (const item of items) {
+    const turn = turns.at(-1);
+    if (!turn || item.kind === 'user' || item.id > (endedRunOf(turn)?.lastItem ?? Infinity)) turns.push([item]);
+    else turn.push(item);
   }
   return turns;
+}
+
+export function endedRunOf(turn: TranscriptItem[]): { at: number; lastItem: number } | undefined {
+  return turn.findLast((item): item is Agent => item.kind === 'agent' && item.endedRun !== undefined)?.endedRun;
 }
 
 export function turnParts(items: TranscriptItem[]): TurnPart[] {
@@ -78,7 +82,7 @@ function workedMsOf(turn: TranscriptItem[], answer: TranscriptItem[]): number | 
   const [asked, ...rest] = turn;
   const last = answer.at(-1);
   if (asked?.kind !== 'user' || last?.kind !== 'agent') return undefined;
-  const endedAt = last.endedRunAt ?? last.at;
+  const endedAt = last.endedRun?.at ?? last.at;
   const uninterrupted = rest.every((item) => item.kind === 'compaction' || LOOM_CARDS.has(item.kind) || (item.kind !== 'approval' && isWork(item)));
   return uninterrupted && asked.at !== undefined && endedAt !== undefined ? Math.max(0, endedAt - asked.at) : undefined;
 }

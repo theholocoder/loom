@@ -2139,7 +2139,7 @@ export class Sessions {
   private markRunEnd(id: number): void {
     const items = this.transcript(id).value;
     const last = items.findLast((i) => i.kind === 'agent' || i.kind === 'user');
-    if (last?.kind === 'agent' && last.endedRunAt === undefined) this.replaceItem(id, { ...last, endedRunAt: this.options.clock.now() });
+    if (last?.kind === 'agent' && !last.endedRun) this.replaceItem(id, { ...last, endedRun: { at: this.options.clock.now(), lastItem: items.at(-1)!.id } });
   }
 
   private fromRunningSubagent(id: number, item: TranscriptItem | undefined): boolean {

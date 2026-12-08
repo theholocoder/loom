@@ -357,17 +357,25 @@ describe("how a Session's agent worked", () => {
     it("keeps each run's answer when the agent goes on by itself, timing only the first", () => {
       const { chat, show } = openSession(finished);
 
-      show({ kind: 'user', id: 1, text: 'Go', at: 1_000_000 }, call(2, 'pnpm build &'), { kind: 'agent', id: 3, text: 'Building.', streaming: false, at: 1_010_000, endedRunAt: 1_020_000 }, call(4, 'cat log'), { kind: 'agent', id: 5, text: 'Built.', streaming: false, at: 9_000_000, endedRunAt: 9_001_000 }, { kind: 'model', id: 6, effort: 'high' });
+      show({ kind: 'user', id: 1, text: 'Go', at: 1_000_000 }, call(2, 'pnpm build &'), { kind: 'agent', id: 3, text: 'Building.', streaming: false, at: 1_010_000, endedRun: { at: 1_020_000, lastItem: 3 } }, call(4, 'cat log'), { kind: 'agent', id: 5, text: 'Built.', streaming: false, at: 9_000_000, endedRun: { at: 9_001_000, lastItem: 5 } }, { kind: 'model', id: 6, effort: 'high' });
 
       expect(screen.getAllByRole('button', { name: /^Worked/ }).map((b) => b.textContent)).toEqual(['Worked for 20s · 1 call', 'Worked · 1 call']);
       expect(within(chat()).getByText('Building.')).toBeTruthy();
       expect(within(chat()).getByText('Built.')).toBeTruthy();
     });
 
+    it('stays folded once its run has ended, while the agent starts another', () => {
+      const { show } = openSession();
+
+      show(call(1, 'pnpm build &'), { kind: 'agent', id: 2, text: 'Building.', streaming: false, endedRun: { at: 9, lastItem: 2 } });
+
+      expect(fold().textContent).toBe('Worked · 1 call');
+    });
+
     it('keeps an answer whole around a card Loom added, under the fold whatever came last', () => {
       const { chat, show } = openSession(finished);
 
-      show(said(1, 'Done,'), { kind: 'merge-request', id: 2, number: 4, url: 'https://github.com/acme/billing-api/pull/4' }, said(3, 'and linked.'), call(4, 'git status'));
+      show(said(1, 'Done,'), { kind: 'merge-request', id: 2, number: 4, url: 'https://github.com/acme/billing-api/pull/4' }, { kind: 'agent', id: 3, text: 'and linked.', streaming: false, endedRun: { at: 9, lastItem: 4 } }, call(4, 'git status'));
 
       const text = chat().textContent!;
       expect(text.indexOf('Worked · 1 call')).toBeLessThan(text.indexOf('Done,'));

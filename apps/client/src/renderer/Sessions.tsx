@@ -28,7 +28,7 @@ import { ENDED, FeedbackCard, FeedbackInfoCard, MergeRequestEndedCard } from './
 import { CompactionDivider } from './Compaction';
 import { PlanCard, ToolCard, ToolRunCard, withRuns, type ToolRun } from './WorkCards';
 import { AgentMessage, TurnWorkFold, UserMessage } from './Messages';
-import { foldWork, turnParts, turnsOf, type Said, type TurnPart, type TurnWork } from './turns';
+import { endedRunOf, foldWork, turnParts, turnsOf, type Said, type TurnPart, type TurnWork } from './turns';
 import { useConversationTail } from './conversation-tail';
 import { AgentOptions } from './AgentOptions';
 import { primaryAgentOf, useAgentCommands, useCheckoutModels, useCheckoutPrimaryAgents, useSessionModels, useSessionPrimaryAgents } from './checkout';
@@ -737,7 +737,7 @@ export function SessionView({
       (part) => ('said' in part && part.said.every((s) => s.kind === 'thinking') ? (part.said as Array<Extract<Said, { kind: 'thinking' }>>) : undefined),
     );
   const conversationParts = turnsOf(tail.shown).flatMap((turn, at, turns): ConversationPart[] =>
-    at === turns.length - 1 && (runGoing || turn.some(subagentRuns)) ? groupCalls(turnParts(turn)) : foldWork(turn, (call) => subagentRuns(call) || (runGoing && call.status === 'running')),
+    (at === turns.length - 1 && runGoing && !endedRunOf(turn)) || turn.some(subagentRuns) ? groupCalls(turnParts(turn)) : foldWork(turn, (call) => runGoing && call.status === 'running'),
   );
   const showPart = (item: ConversationPart, last: boolean): ReactNode =>
     'run' in item ? (
