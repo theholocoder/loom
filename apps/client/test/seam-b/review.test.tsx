@@ -122,7 +122,7 @@ describe('Review mode', () => {
     const main = renderApp();
     await within(sideArea()!).findByRole('region', { name: loginTs });
     fireEvent.click(within(sideArea()!).getByRole('radio', { name: /^Uncommitted/ }));
-    await waitFor(() => expect(main.invoked.filter((c) => c.command === 'sessions.diff').at(-1)!.params).toMatchObject({ scope: 'uncommitted' }));
+    await waitFor(() => expect(main.invoked.filter((c) => c.command === 'sessions.diffFile').at(-1)!.params).toMatchObject({ scope: 'uncommitted' }));
     const loads = main.invoked.filter((c) => c.command === 'sessions.diff' || c.command === 'sessions.diffFile').length;
 
     enter();

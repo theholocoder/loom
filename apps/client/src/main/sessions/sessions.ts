@@ -1840,7 +1840,7 @@ export class Sessions {
     return diff;
   }
 
-  async diffFile(id: number, path: string, scope: DiffScope = 'all'): Promise<FileDiff> {
+  async diffFile(id: number, path: string, scope: DiffScope = 'all'): Promise<FileDiff | null> {
     checkScope(scope);
     const diff = await this.diffOf(id);
     if (!diff) throw new Error('No diff available');
@@ -1852,8 +1852,7 @@ export class Sessions {
       this.diffSummaries.set(key, summary);
       file = filesOf(summary).find((f) => f.path === path);
     }
-    if (!file) throw new Error(`${path} isn't in this diff`);
-    return diff.file(file, scope);
+    return file ? diff.file(file, scope) : null;
   }
 
   private async diffOf(id: number): Promise<WorkingCopyDiff | undefined> {

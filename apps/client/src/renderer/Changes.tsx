@@ -35,6 +35,9 @@ const NOTHING_IN: Record<DiffScope, (base: string) => string> = {
   uncommitted: () => 'Nothing changed since the last commit.',
 };
 
+/** Reads a listed file's diff: null once the file has left it. */
+type ReadFile = (file: DiffFile) => Promise<FileDiff | null>;
+
 /** The comments on the diff waiting to go with the next message, and what adds and removes them. */
 export interface DiffComments {
   /** Each with its place among all the comments going with the message, and the range it was picked as. */
@@ -61,7 +64,9 @@ export function ChangesView({ session, comments, reviews }: { session: Session; 
   return <SessionDiff key={session.id} session={session} comments={comments} reviews={reviews} focus={focus} />;
 }
 
-type Loaded = { state: 'loading' } | { state: 'error'; message: string } | { state: 'done'; summary: DiffSummary };
+/** A summary with the scope and refresh it was worked out for, which its files are read with. */
+type LoadedDiff = { state: 'done'; summary: DiffSummary; scope: DiffScope; refreshes: number; version: number };
+type Loaded = { state: 'loading' } | { state: 'error'; message: string } | LoadedDiff;
 
 function SessionDiff({ session, comments, reviews, focus }: { session: Session; comments?: DiffComments; reviews?: ReviewNotes; focus?: ChangesFocus }) {
   const api = useApi();
@@ -81,7 +86,7 @@ function SessionDiff({ session, comments, reviews, focus }: { session: Session; 
     let current = true;
     setLoaded((l) => (l.state === 'done' ? l : { state: 'loading' }));
     api.invoke('sessions.diff', { id: session.id, scope }).then(
-      (summary) => current && setLoaded({ state: 'done', summary }),
+      (summary) => current && setLoaded((l) => ({ state: 'done', summary, scope, refreshes, version: l.state === 'done' ? l.version + 1 : 0 })),
       (error: unknown) => current && setLoaded({ state: 'error', message: (error as Error).message }),
     );
     return () => {
@@ -93,6 +98,11 @@ function SessionDiff({ session, comments, reviews, focus }: { session: Session; 
   const readOnly = !summary?.available || summary.readOnly;
   const available = summary?.available ? summary : undefined;
   const refresh = () => setRefreshes((r) => r + 1);
+  const readFile = async (file: DiffFile, listed: LoadedDiff) => {
+    const diff = await api.invoke('sessions.diffFile', { id: session.id, path: file.path, scope: listed.scope });
+    if (!diff) setRefreshes((r) => (r === listed.refreshes ? r + 1 : r));
+    return diff;
+  };
   return (
     <div className="changes" ref={root}>
       <div className="changes-bar" role="toolbar" aria-label="Changes">
@@ -128,12 +138,12 @@ function SessionDiff({ session, comments, reviews, focus }: { session: Session; 
         </div>
       ) : loaded.summary.files.length === 0 ? (
         <div className="scroll">
-          <div className="empty">{NOTHING_IN[scope](loaded.summary.base)}</div>
+          <div className="empty">{NOTHING_IN[loaded.scope](loaded.summary.base)}</div>
         </div>
       ) : (
         <DiffFiles
           files={loaded.summary.files}
-          read={(file) => api.invoke('sessions.diffFile', { id: session.id, path: file.path, scope })}
+          read={(file) => readFile(file, loaded)}
           onOpenInEditor={readOnly ? undefined : (file) => void api.invoke('sessions.openInEditor', { id: session.id, file: file.path }).catch((error: unknown) => console.error(error))}
           comments={readOnly ? undefined : comments}
           reviews={reviews}
@@ -142,7 +152,7 @@ function SessionDiff({ session, comments, reviews, focus }: { session: Session; 
           theme={theme}
           view={view}
           onViewChange={changeView}
-          version={`${scope}:${refreshes}:${turnEnded}:${changed}`}
+          version={String(loaded.version)}
           focus={focus}
         />
       )}
@@ -255,14 +265,15 @@ export function DiffViewToggles({ view, onChange }: { view: DiffViewSettings; on
 /**
  * A diff's files: a file tree to filter and jump from (above the diffs, or
  * beside them when `wide`), and each file's diff, read with `read` as it is
- * expanded or scrolled to, and read again when `version` changes. Its lines
+ * expanded or scrolled to, and read again when `version` changes; a file
+ * `read` gives no diff for has left it, and stays as it is until then. Lines
  * can be commented on while `comments` is given; each file opens in the
  * editor while `onOpenInEditor` is. The review threads in `reviews` show as
  * notes on their lines.
  */
 export function DiffFiles(props: {
   files: DiffFile[];
-  read: (file: DiffFile) => Promise<FileDiff>;
+  read: ReadFile;
   version: string;
   comments: DiffComments | undefined;
   reviews?: ReviewNotes;
@@ -482,7 +493,7 @@ function FileSection({
   id: string;
   file: DiffFile;
   hidden: boolean;
-  read: (file: DiffFile) => Promise<FileDiff>;
+  read: ReadFile;
   onOpenInEditor?: (file: DiffFile) => void;
   /** Absent when the diff can't be commented on. */
   comments: DiffComments | undefined;
@@ -511,7 +522,7 @@ function FileSection({
     // A diff shown stays until the new one comes: a comment being written on it isn't lost meanwhile.
     setText((t) => (t.state === 'done' ? t : { state: 'loading' }));
     reading.current(file).then(
-      (diff) => current && setText({ state: 'done', ...diff }),
+      (diff) => current && diff && setText({ state: 'done', ...diff }),
       (error: unknown) => current && setText({ state: 'error', message: (error as Error).message }),
     );
     return () => {
