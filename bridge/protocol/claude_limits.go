@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -65,6 +66,9 @@ func claudeLimits(ctx context.Context, env shellenv.Env, home, url string) (*cla
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return nil, &Error{Code: "not_signed_in", Message: fmt.Sprintf("the usage endpoint answered %d", resp.StatusCode)}
 	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, &Error{Code: "rate_limited", Message: fmt.Sprintf("the usage endpoint answered %d", resp.StatusCode), RetryAfterMs: retryAfter(resp.Header.Get("Retry-After")).Milliseconds()}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, &Error{Code: "read_failed", Message: fmt.Sprintf("the usage endpoint answered %d", resp.StatusCode)}
 	}
@@ -89,6 +93,16 @@ func claudeLimits(ctx context.Context, env shellenv.Env, home, url string) (*cla
 		result.Windows[name] = claudeLimitWindow{Utilization: *percent / 100, ResetsAt: resetsAt.Unix()}
 	}
 	return result, nil
+}
+
+func retryAfter(header string) time.Duration {
+	if seconds, err := strconv.ParseUint(header, 10, 32); err == nil {
+		return time.Duration(seconds) * time.Second
+	}
+	if at, err := http.ParseTime(header); err == nil {
+		return max(0, time.Until(at))
+	}
+	return 0
 }
 
 func claudeAccessToken(ctx context.Context, env shellenv.Env, home string) (string, error) {
