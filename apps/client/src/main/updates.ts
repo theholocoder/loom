@@ -2,6 +2,7 @@
 // hours, and downloads it in the background. It installs on the next quit,
 // or when the user clicks "Restart to update": never on its own, so running
 // agents are never stopped by an update.
+import { UserError } from '../shared/errors';
 import type { UpdateStatus } from '../shared/api';
 import type { Clock, TimerHandle } from './clock';
 import { Topic } from './topic';
@@ -42,7 +43,7 @@ export class Updates {
 
   /** Installs the update downloaded, restarting Loom. */
   async restart(): Promise<void> {
-    if (!this.updater || this.status.value.state !== 'ready') throw new Error('There is no update downloaded to install.');
+    if (!this.updater || this.status.value.state !== 'ready') throw new UserError('There is no update downloaded to install.');
     await this.updater.quitAndInstall();
   }
 

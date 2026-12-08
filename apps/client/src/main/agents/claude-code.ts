@@ -1,3 +1,4 @@
+import { UserError } from '../../shared/errors';
 import { CLAUDE_CODE_NAME, type AgentStatus, type ApprovalPolicy, type BridgeInfo, type SubscriptionLimitReport, type SubagentStatus } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import type { AcpAdapter, AcpProfile, AcpSteering, AcpSubagents, BackgroundCommandNews, SessionUpdate, SubagentNews } from './acp-adapter';
@@ -63,7 +64,7 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
     launch: (environment) => {
       const bridge = environment.bridge?.();
       const claude = environment.agentStatus?.(CLAUDE_CODE_NAME);
-      if (!bridge || claude?.state !== 'ready' || !claude.path) throw new Error(`Claude Code isn't ready in ${environment.label}.`);
+      if (!bridge || claude?.state !== 'ready' || !claude.path) throw new UserError(`Claude Code isn't ready in ${environment.label}.`);
       return { command: wrapperPath(bridge), env: { CLAUDE_CODE_EXECUTABLE: claude.path } };
     },
     sessionParams: ({ approvals, tempDir, attachmentsDir, toolsOff }) => ({

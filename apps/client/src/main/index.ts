@@ -135,6 +135,7 @@ function releaseUpdater(): Updater | undefined {
   if (!app.isPackaged || selfTesting || process.env.LOOM_NO_UPDATES) return undefined;
   if (process.platform === 'linux' && !process.env.APPIMAGE) return undefined;
   const { autoUpdater } = electronUpdater;
+  autoUpdater.logger = { info: console.info, warn: console.info, error: console.info };
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowPrerelease = false;
@@ -150,6 +151,7 @@ function releaseUpdater(): Updater | undefined {
       const message = quitAsking();
       if (message !== null && !(await askToQuit(message))) return;
       quitConfirmed = true;
+      autoUpdater.on('error', (error) => console.error('Loom could not install its update:', error));
       if (process.platform === 'linux') {
         if (restartingForUpdate) return;
         restartingForUpdate = true;

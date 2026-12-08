@@ -41,7 +41,7 @@ const INTERNAL_ERROR = -32603;
 export class AcpConnection {
   private nextId = 1;
   private pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
-  private closedReason: string | undefined;
+  private closedReason: Error | undefined;
   private onExited!: () => void;
   /** Resolves once the agent's process has ended. */
   readonly exited = new Promise<void>((resolve) => (this.onExited = resolve));
@@ -58,13 +58,13 @@ export class AcpConnection {
         partial = lines.pop()!;
         for (const line of lines) if (line.trim()) this.receive(line);
       },
-      onExit: (exit) => this.close(describeExit(exit)),
+      onExit: (exit) => this.close(new Error(describeExit(exit), { cause: exit.cause })),
     });
   }
 
   /** Sends a request and resolves with its result; rejects with an AcpError, or when the process ends. */
   request<T>(method: string, params: unknown): Promise<T> {
-    if (this.closedReason) return Promise.reject(new Error(this.closedReason));
+    if (this.closedReason) return Promise.reject(this.closedReason);
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (result: unknown) => void, reject });
@@ -128,13 +128,13 @@ export class AcpConnection {
     );
   }
 
-  private close(reason: string): void {
+  private close(reason: Error): void {
     if (this.closedReason) return;
     this.closedReason = reason;
-    for (const { reject } of this.pending.values()) reject(new Error(reason));
+    for (const { reject } of this.pending.values()) reject(reason);
     this.pending.clear();
     this.onExited();
-    this.handlers.onClose(reason);
+    this.handlers.onClose(reason.message);
   }
 }
 

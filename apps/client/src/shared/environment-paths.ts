@@ -1,3 +1,4 @@
+import { UserError } from './errors';
 import type { Checkout } from './api';
 import { distroOf } from './environment-ids';
 
@@ -17,7 +18,7 @@ export function pathInEnvironment(environmentId: string, path: string): string {
   const share = WSL_SHARE.exec(path);
   if (share) {
     const shareDistro = share[1]!;
-    if (shareDistro.toLowerCase() !== distro.toLowerCase()) throw new Error(`${path} is in ${shareDistro}, not ${distro}`);
+    if (shareDistro.toLowerCase() !== distro.toLowerCase()) throw new UserError(`${path} is in ${shareDistro}, not ${distro}`);
     return `/${parts(share[2]!).join('/')}`;
   }
   const drive = DRIVE.exec(path);

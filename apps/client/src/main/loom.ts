@@ -1,3 +1,4 @@
+import { UserError } from '../shared/errors';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import type { AgentStatus, Commands, DatabaseStatus, EnvironmentStatus, Feedback, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
@@ -123,8 +124,8 @@ const MAX_FEEDBACK = 10_000;
 async function sendFeedback(options: LoomOptions, { kind, message, email }: Feedback): Promise<void> {
   if (!options.sendFeedback) throw new Error('this build of Loom sends no feedback');
   const text = message.trim();
-  if (!text) throw new Error('the feedback is empty');
-  if (text.length > MAX_FEEDBACK) throw new Error(`the feedback is longer than ${MAX_FEEDBACK} characters`);
+  if (!text) throw new UserError('the feedback is empty');
+  if (text.length > MAX_FEEDBACK) throw new UserError(`the feedback is longer than ${MAX_FEEDBACK} characters`);
   options.sendFeedback({ kind: kind === 'idea' ? 'idea' : 'bug', message: text, email: email?.trim() || undefined });
 }
 
@@ -321,7 +322,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     if (project.defaultAgent !== undefined && agentOn(project.defaultAgent)) return project.defaultAgent;
     const environment = knownEnvironment(project.checkout.environmentId);
     const agent = firstReady(await environment.settledAgents());
-    if (!agent) throw new Error(`No agent is ready in ${environment.status.label}.`);
+    if (!agent) throw new UserError(`No agent is ready in ${environment.status.label}.`);
     return agent;
   };
   const listModels = async (projectId: number, agent?: string) => {
@@ -385,7 +386,12 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     clock: options.clock,
     agents: usageAgents,
     environment: connectedCall,
-    readable: async ({ name, usage }, id) => !usage.needsSupportedAgent || (await environmentById(id)?.detectedAgent(name))?.state !== 'unsupported',
+    readable: async ({ name, usage }, id) => {
+      if (!usage.needsSupportedAgent) return true;
+      const state = (await environmentById(id)?.detectedAgent(name))?.state;
+      return state !== 'unsupported' && state !== 'missing';
+    },
+    installed: (name, id) => environmentById(id)?.forAgents.agentStatus?.(name)?.state !== 'missing',
     loomFolder: (environmentId, directory) => {
       const environment = environmentById(environmentId);
       if (!environment) return false;
@@ -433,7 +439,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     models: (projectId, agent) => {
       const environment = environmentById(environmentIdOf(projectId));
       if (!environment) return Promise.reject(new Error(`unknown Environment for Project ${projectId}`));
-      return environment.status.state === 'connected' ? listModels(projectId, agent) : Promise.reject(new Error(`${environment.status.label} is not connected`));
+      return environment.status.state === 'connected' ? listModels(projectId, agent) : Promise.reject(new UserError(`${environment.status.label} is not connected`));
     },
   });
   sessions.set(sessionService.list());
@@ -551,7 +557,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       await projectService.checkForges(id);
     },
     'links.open': async ({ url }) => {
-      if (!isWebLink(url)) throw new Error('Loom only opens web links.');
+      if (!isWebLink(url)) throw new UserError('Loom only opens web links.');
       await options.openExternal(url);
     },
     'dialogs.chooseFolder': async (params) => {
@@ -627,7 +633,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     'sessions.list': () => sessions.value,
     'sessions.create': (params) => {
-      if (params.agent !== undefined && !agentOn(params.agent)) throw new Error(`${params.agent} is turned off in Settings.`);
+      if (params.agent !== undefined && !agentOn(params.agent)) throw new UserError(`${params.agent} is turned off in Settings.`);
       return sessionService.create(params);
     },
     'sessions.diffBases': ({ id }) => sessionService.diffBases(id),

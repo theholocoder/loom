@@ -4,8 +4,8 @@
 // already left out.
 import { FORGE_CLI, type BabysitCheck, type BabysitCheckState, type BabysitCi, type FeedbackCheck, type FeedbackItem, type ForgeStatus, type MergeRequestState, type ReviewCount, type ReviewThread } from '../../shared/api';
 import { exec, type BridgeCall } from '../environments/exec';
-import { describeFailure } from '../environments/failures';
-import { withDetails } from '../../shared/errors';
+import { commandFailure } from '../environments/failures';
+import { UserError, withDetails } from '../../shared/errors';
 
 const ACTIVITY_TIMEOUT_MS = 30_000;
 /** How much of a comment Loom quotes: the agent gets a link to the rest. */
@@ -56,7 +56,7 @@ export interface MergeRequestActivity {
 
 /** Reads a Merge request's activity from `forge`; rejects when the Forge can't say. */
 export async function readMergeRequestActivity(call: BridgeCall, forge: ForgeStatus | undefined, workingCopy: string, number: number): Promise<MergeRequestActivity> {
-  if (forge?.state !== 'available' || !forge.kind || !forge.host || !forge.repository) throw new Error("Babysit needs the Project's Forge, which is off.");
+  if (forge?.state !== 'available' || !forge.kind || !forge.host || !forge.repository) throw new UserError("Babysit needs the Project's Forge, which is off.");
   return forge.kind === 'github' ? readGitHub(call, forge.host, forge.repository, number) : readGitLab(call, forge.repository, workingCopy, number);
 }
 
@@ -390,7 +390,7 @@ export async function runJson(call: BridgeCall, kind: keyof typeof FORGE_CLI, ar
   const cli = FORGE_CLI[kind];
   const result = await exec(call, cli, args, ACTIVITY_TIMEOUT_MS, workingCopy);
   const what = `${cli} ${args[0]} ${args[1]}`;
-  if (result.exitCode !== 0) throw new Error(`${what} failed: ${describeFailure(cli, result)}`);
+  if (result.exitCode !== 0) throw commandFailure(`${what} failed`, cli, result);
   if (result.stdoutTruncated) throw new TooMuchOutput(`${what} printed more than Loom can read.`);
   try {
     return JSON.parse(result.stdout || empty);

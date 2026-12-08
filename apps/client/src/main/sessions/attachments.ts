@@ -4,6 +4,7 @@
 // refer to them. They reach the agent by being put into the Session's
 // Environment by its bridge, where it reads them: copied there by a bridge
 // on this machine, sent in chunks to one elsewhere.
+import { UserError } from '../../shared/errors';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
@@ -85,7 +86,7 @@ export class Attachments {
       const counted = new Transform({
         transform(chunk: Buffer, _encoding, done) {
           size += chunk.byteLength;
-          if (size > MAX_ATTACHMENT_BYTES) return done(new Error(`"${attachment.name}" grew over ${bytesLabel(MAX_ATTACHMENT_BYTES)} as it was attached.`));
+          if (size > MAX_ATTACHMENT_BYTES) return done(new UserError(`"${attachment.name}" grew over ${bytesLabel(MAX_ATTACHMENT_BYTES)} as it was attached.`));
           hash.update(chunk);
           done(null, chunk);
         },
@@ -151,25 +152,25 @@ export class Attachments {
 export async function checkAttachments(attachments: unknown): Promise<NewAttachment[]> {
   if (attachments === undefined) return [];
   if (!Array.isArray(attachments)) throw new Error('Attachments come as a list of files.');
-  if (attachments.length > MAX_ATTACHMENTS) throw new Error(`A message can have at most ${MAX_ATTACHMENTS} attachments.`);
+  if (attachments.length > MAX_ATTACHMENTS) throw new UserError(`A message can have at most ${MAX_ATTACHMENTS} attachments.`);
   let total = 0;
   for (const attachment of attachments as Array<{ name?: unknown; mimeType?: unknown; path?: unknown; data?: unknown } | null>) {
     if (typeof attachment?.name !== 'string' || !attachmentFileName(attachment.name)) throw new Error('An attachment needs a file name.');
     if (attachment.mimeType !== undefined && typeof attachment.mimeType !== 'string') throw new Error(`The media type of "${attachment.name}" must be text.`);
-    const tooBig = (cap: number) => new Error(`"${attachment.name as string}" is over ${bytesLabel(cap)}, too big to attach.`);
+    const tooBig = (cap: number) => new UserError(`"${attachment.name as string}" is over ${bytesLabel(cap)}, too big to attach.`);
     if ('path' in attachment) {
       const size = await fileSize(attachment.path);
-      if (size === undefined) throw new Error(`"${attachment.name}" is not a file to attach.`);
+      if (size === undefined) throw new UserError(`"${attachment.name}" is not a file to attach.`);
       if (size > MAX_ATTACHMENT_BYTES) throw tooBig(MAX_ATTACHMENT_BYTES);
       total += size;
     } else if (attachment.data instanceof Uint8Array) {
       if (attachment.data.byteLength > MAX_PASTED_ATTACHMENT_BYTES) throw tooBig(MAX_PASTED_ATTACHMENT_BYTES);
       total += attachment.data.byteLength;
     } else {
-      throw new Error(`"${attachment.name}" has no content to attach.`);
+      throw new UserError(`"${attachment.name}" has no content to attach.`);
     }
   }
-  if (total > MAX_MESSAGE_ATTACHMENT_BYTES) throw new Error(`A message's attachments can come to at most ${bytesLabel(MAX_MESSAGE_ATTACHMENT_BYTES)}.`);
+  if (total > MAX_MESSAGE_ATTACHMENT_BYTES) throw new UserError(`A message's attachments can come to at most ${bytesLabel(MAX_MESSAGE_ATTACHMENT_BYTES)}.`);
   return attachments as NewAttachment[];
 }
 

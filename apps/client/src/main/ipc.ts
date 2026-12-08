@@ -1,12 +1,11 @@
 import { ipcMain, type WebContents } from 'electron';
 import type { CommandName, LoomApi, TopicArgs, TopicName, Unsubscribe } from '../shared/api';
 import { IPC } from '../shared/ipc-channels';
+import { answer } from './answer';
 
 /** Serves `api` to every renderer over IPC. */
 export function serveApi(api: LoomApi): void {
-  ipcMain.handle(IPC.invoke, (_event, command: CommandName, params: unknown) =>
-    (api.invoke as (command: CommandName, params?: unknown) => Promise<unknown>)(command, params),
-  );
+  ipcMain.handle(IPC.invoke, (_event, command: CommandName, params: unknown) => answer(api, command, params));
 
   const subscriptions = new Map<WebContents, Map<number, Unsubscribe>>();
   ipcMain.on(IPC.subscribe, (event, subscription: number, topic: TopicName, params: unknown) => {

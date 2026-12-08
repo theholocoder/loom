@@ -1,3 +1,4 @@
+import { UserError } from '../../shared/errors';
 import type { Transaction } from 'kysely';
 import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, stopsBackgroundCommands, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type HighlightCounts, type Issue, type ModelChoice, type ModelPick, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
@@ -247,8 +248,8 @@ export class Sessions {
       if (session.workingCopy.kind !== 'worktree') return this.listFilesIn(session.projectId, session.workingCopy.path);
       return session.branch ? this.projectFiles(session.projectId, session.branch) : Promise.resolve([]);
     }
-    if (session.status === 'archived') throw new Error('This Session is archived.');
-    if (session.worktreeMissing) throw new Error("This Session's worktree is missing; it can only be archived.");
+    if (session.status === 'archived') throw new UserError('This Session is archived.');
+    if (session.worktreeMissing) throw new UserError("This Session's worktree is missing; it can only be archived.");
     return this.listFilesIn(session.projectId, session.workingCopy.path);
   }
 
@@ -382,7 +383,7 @@ export class Sessions {
         .catch((e: unknown) => console.error(`could not undo Session ${id}:`, e));
       await this.options.attachments.remove(id).catch(() => {});
       if (workingCopy === 'worktree' && !(existing && 'worktree' in existing)) await this.undoWorktree(projectId, path, existing ? undefined : branch);
-      throw new Error(`Loom could not keep the attachments: ${(error as Error).message}`);
+      throw new Error(`Loom could not keep the attachments: ${(error as Error).message}`, { cause: error });
     }
     await this.options.adoptDefaultAgent(projectId, agent).catch((e: unknown) => console.error(`could not make ${agent} the default agent of Project ${projectId}:`, e));
     const message = messageOf({ text, attachments });
@@ -398,7 +399,7 @@ export class Sessions {
     const agent = name === undefined ? await this.options.newSessionAgent(projectId) : this.options.agents.get(String(name)).name;
     const environment = this.environmentOf({ projectId });
     const state = environment.agentStatus?.(agent)?.state ?? 'unknown';
-    if (state !== 'ready' && state !== 'unknown') throw new Error(`${agent} isn't ready in ${environment.label}.`);
+    if (state !== 'ready' && state !== 'unknown') throw new UserError(`${agent} isn't ready in ${environment.label}.`);
     return agent;
   }
 
@@ -454,7 +455,7 @@ export class Sessions {
       await running.catch(() => {});
       if (this.get(id).status !== 'archived') return;
     }
-    if (this.get(id).status !== 'archived') throw new Error('This Session is not archived.');
+    if (this.get(id).status !== 'archived') throw new UserError('This Session is not archived.');
     await this.reopen(id, () => {
       this.assertCanReopen(id);
       this.setStatus(id, { status: 'waiting', waitingReason: this.archivedFrom.get(id) ?? 'finished' });
@@ -490,11 +491,11 @@ export class Sessions {
   private assertCanReopen(id: number): void {
     const session = this.get(id);
     const project = this.options.project(session.projectId);
-    if (!project) throw new Error("This Session's Project was removed, so it can't be reopened.");
+    if (!project) throw new UserError("This Session's Project was removed, so it can't be reopened.");
     if (this.removing.has(project.id)) throw beingRemoved(project);
-    if (this.archiving.has(id)) throw new Error('This Session is being archived.');
-    if (this.deleting.has(id)) throw new Error('This Session is being deleted.');
-    if (session.status !== 'archived') throw new Error('This Session is no longer archived.');
+    if (this.archiving.has(id)) throw new UserError('This Session is being archived.');
+    if (this.deleting.has(id)) throw new UserError('This Session is being deleted.');
+    if (session.status !== 'archived') throw new UserError('This Session is no longer archived.');
   }
 
   private async prepareReopen(id: number): Promise<void> {
@@ -510,11 +511,11 @@ export class Sessions {
         const now = head?.exitCode === 0 ? head.stdout.trim() : undefined;
         if (!name || now !== name) {
           const sharer = [...this.sessions.values()].find((other) => other.id !== id && other.status !== 'archived' && other.workingCopy.kind === 'worktree' && other.workingCopy.path === path);
-          if (sharer && name && now) throw new Error(`The Session "${sharer.title}" works in ${path}, now on "${now}"; switch it back to "${name}", or archive that Session, to reopen this one.`);
-          throw new Error(`${path} isn't this Session's worktree on "${name ?? 'its branch'}"; move it away to reopen the Session.`);
+          if (sharer && name && now) throw new UserError(`The Session "${sharer.title}" works in ${path}, now on "${now}"; switch it back to "${name}", or archive that Session, to reopen this one.`);
+          throw new UserError(`${path} isn't this Session's worktree on "${name ?? 'its branch'}"; move it away to reopen the Session.`);
         }
       } else {
-        if (!name) throw new Error("This Session's worktree was on no branch, so it can't be reopened.");
+        if (!name) throw new UserError("This Session's worktree was on no branch, so it can't be reopened.");
         await this.oneAtATime(project.id, () =>
           createWorktree(environment, {
             checkout: project.checkout.path,
@@ -538,12 +539,12 @@ export class Sessions {
   }
 
   removeQueued({ id, queuedId }: { id: number; queuedId: number }): void {
-    if (!this.dequeue(id, queuedId)) throw new Error('There is no such queued message.');
+    if (!this.dequeue(id, queuedId)) throw new UserError('There is no such queued message.');
   }
 
   editQueued({ id, queuedId, text }: { id: number; queuedId: number; text: string }): void {
     const message = this.queued(id, queuedId);
-    if (hasNothingToSend({ text, attachments: message.attachments })) throw new Error('A queued message needs something to send: remove it instead.');
+    if (hasNothingToSend({ text, attachments: message.attachments })) throw new UserError('A queued message needs something to send: remove it instead.');
     const edited = { ...message, text };
     this.update(id, { queue: this.get(id).queue!.map((m) => (m === message ? edited : m)) });
     this.write((trx) => trx.updateTable('queued_messages').set({ text }).where('id', '=', queuedId).execute());
@@ -554,7 +555,7 @@ export class Sessions {
     await this.loadTranscript(id);
     await this.switched(id);
     if (this.inRun(id)) return this.interrupt(id, {});
-    if (!stopsBackgroundCommands(this.get(id))) throw new Error('The agent is not working on this Session.');
+    if (!stopsBackgroundCommands(this.get(id))) throw new UserError('The agent is not working on this Session.');
     this.addItem(id, { kind: 'interruption', by: 'stop' });
     this.closeAgent(id, 'stop its Background commands');
     this.backgroundGone(id);
@@ -564,8 +565,8 @@ export class Sessions {
   async stopSubagent({ id, subagentId }: { id: number; subagentId: string }): Promise<void> {
     this.get(id);
     const agent = this.live.get(id);
-    if (!agent || this.subagents.find(id, subagentId)?.status !== 'running') throw new Error('That Subagent is not running.');
-    if (!agent.stopSubagent) throw new Error(`${this.get(id).agent} can't stop one Subagent on its own.`);
+    if (!agent || this.subagents.find(id, subagentId)?.status !== 'running') throw new UserError('That Subagent is not running.');
+    if (!agent.stopSubagent) throw new UserError(`${this.get(id).agent} can't stop one Subagent on its own.`);
     await agent.stopSubagent(subagentId);
   }
 
@@ -654,7 +655,7 @@ export class Sessions {
 
   private queued(id: number, queuedId: number): QueuedMessage {
     const message = this.get(id).queue?.find((m) => m.id === queuedId);
-    if (!message) throw new Error('There is no such queued message.');
+    if (!message) throw new UserError('There is no such queued message.');
     return message;
   }
 
@@ -666,8 +667,8 @@ export class Sessions {
     const agent = this.live.get(id);
     const steerable = () => {
       const session = this.get(id);
-      if (!this.adapterOf(session).canSteer || !agent?.steer) throw new Error(`${session.agent} can't take a message mid-run: use Send now.`);
-      if (this.get(id).status !== 'working' || this.interrupting.has(id) || this.live.get(id) !== agent) throw new Error('The agent is not working on this Session: use Send now.');
+      if (!this.adapterOf(session).canSteer || !agent?.steer) throw new UserError(`${session.agent} can't take a message mid-run: use Send now.`);
+      if (this.get(id).status !== 'working' || this.interrupting.has(id) || this.live.get(id) !== agent) throw new UserError('The agent is not working on this Session: use Send now.');
       return agent.steer.bind(agent);
     };
     steerable();
@@ -725,7 +726,7 @@ export class Sessions {
   }
 
   private async switchModel(id: number, { model, effort }: ModelPick): Promise<void> {
-    if (this.inRun(id)) throw new Error('The model and Effort change only between runs: wait for the agent to finish, or stop it.');
+    if (this.inRun(id)) throw new UserError('The model and Effort change only between runs: wait for the agent to finish, or stop it.');
     if (!this.reopenable(id)) this.assertCanPrompt(id);
     const session = this.get(id);
     const was = { model: session.agentConfig?.model, effort: session.agentConfig?.effort };
@@ -756,8 +757,8 @@ export class Sessions {
     const offered = await this.options.models(projectId, agent).catch(() => undefined);
     if (!offered) return;
     const found = offered.find((m) => m.id === model);
-    if (!found) throw new Error(`${agent} doesn't offer ${model} in this Project.`);
-    if (effort !== undefined && found.efforts !== undefined && !found.efforts.includes(effort)) throw new Error(`${agent} offers no Effort ${effort} for ${modelNameIn(offered, model) ?? model}.`);
+    if (!found) throw new UserError(`${agent} doesn't offer ${model} in this Project.`);
+    if (effort !== undefined && found.efforts !== undefined && !found.efforts.includes(effort)) throw new UserError(`${agent} offers no Effort ${effort} for ${modelNameIn(offered, model) ?? model}.`);
   }
 
   private enqueue(id: number, { text, attachments }: Message): QueuedMessage {
@@ -796,9 +797,9 @@ export class Sessions {
     const items = (await this.loadTranscript(id)).value;
     await this.switched(id);
     const session = this.get(id);
-    if (session.worktreeMissing) throw new Error("This Session's worktree is missing; it can only be archived.");
+    if (session.worktreeMissing) throw new UserError("This Session's worktree is missing; it can only be archived.");
     const prompt = items.at(-2);
-    if (goingOn(session, items) !== 'retry' || prompt?.kind !== 'user') throw new Error('There is nothing to retry: send a new prompt instead.');
+    if (goingOn(session, items) !== 'retry' || prompt?.kind !== 'user') throw new UserError('There is nothing to retry: send a new prompt instead.');
     this.assertCanPrompt(id);
     const environment = this.environmentOf(session);
     this.setStatus(id, { status: 'working' });
@@ -811,8 +812,8 @@ export class Sessions {
     const items = (await this.loadTranscript(id)).value;
     await this.switched(id);
     const session = this.get(id);
-    if (session.worktreeMissing) throw new Error("This Session's worktree is missing; it can only be archived.");
-    if (goingOn(session, items) !== 'continue') throw new Error('There is nothing to continue: send a new prompt instead.');
+    if (session.worktreeMissing) throw new UserError("This Session's worktree is missing; it can only be archived.");
+    if (goingOn(session, items) !== 'continue') throw new UserError('There is nothing to continue: send a new prompt instead.');
     const last = items.at(-1);
     const text =
       session.waitingReason === 'stopped' ? CONTINUE_AFTER_STOP_PROMPT : session.waitingReason === 'error' && last?.kind === 'error' ? continueAfterErrorPrompt(last.message) : CONTINUE_PROMPT;
@@ -822,25 +823,25 @@ export class Sessions {
   async requestMergeRequest({ id }: { id: number }): Promise<void> {
     const { kind } = mergeRequestForge(this.options.project(this.get(id).projectId)?.forge);
     const branch = await this.currentBranch(id);
-    if (!branch) throw new Error("This Session's working copy isn't on a branch.");
+    if (!branch) throw new UserError("This Session's working copy isn't on a branch.");
     if (branch === (await this.defaultBranch(id))) {
-      throw new Error(`This Session is on ${branch}, the default branch. A Merge request needs a branch of its own.`);
+      throw new UserError(`This Session is on ${branch}, the default branch. A Merge request needs a branch of its own.`);
     }
     await this.send({ id, prompt: mergeRequestPrompt(FORGE_CLI[kind]) });
   }
 
   async linkMergeRequest({ id, mergeRequest }: { id: number; mergeRequest: string }): Promise<void> {
     const session = this.get(id);
-    if (session.status === 'archived') throw new Error('This Session is archived.');
+    if (session.status === 'archived') throw new UserError('This Session is archived.');
     const forge = this.options.project(session.projectId)?.forge;
     mergeRequestForge(forge);
     const named = mergeRequestNamed(mergeRequest);
-    if (!named) throw new Error('Name a Merge request by its number, such as 12, or by its URL.');
+    if (!named) throw new UserError('Name a Merge request by its number, such as 12, or by its URL.');
     const branch = await this.currentBranch(id);
-    if (branch && branch === (await this.defaultBranch(id))) throw new Error(`This Session is on ${branch}, the default branch, which has no Merge request.`);
+    if (branch && branch === (await this.defaultBranch(id))) throw new UserError(`This Session is on ${branch}, the default branch, which has no Merge request.`);
     const found = await viewMergeRequest(this.environmentOf(session).request, forge, session.workingCopy.path, named.number);
-    if (named.url && !isPageOf(named.url, found.url)) throw new Error(`${named.url} isn't a Merge request of this Project's repository.`);
-    if (found.state !== 'open') throw new Error(`That Merge request is ${found.state}: only an open one can be linked.`);
+    if (named.url && !isPageOf(named.url, found.url)) throw new UserError(`${named.url} isn't a Merge request of this Project's repository.`);
+    if (found.state !== 'open') throw new UserError(`That Merge request is ${found.state}: only an open one can be linked.`);
     await this.loadTranscript(id);
     if (this.get(id).status === 'archived') return;
     this.setMergeRequest(id, found, { branch: branch ?? found.branch, byHand: true });
@@ -852,7 +853,7 @@ export class Sessions {
     const item = items[itemId];
     if (item?.kind !== 'question') throw new Error('There is no such question in this Session.');
     const requestId = this.asks.get(id)?.get(itemId);
-    if (item.state !== 'asked' || requestId === undefined) throw new Error('The agent is no longer asking this question.');
+    if (item.state !== 'asked' || requestId === undefined) throw new UserError('The agent is no longer asking this question.');
     const values = answer === null ? null : checkAnswer(item.fields, answer);
     this.settleAsk(id, itemId, answer === null ? { ...item, state: 'dismissed' } : { ...item, state: 'answered', answer: values! });
     this.live.get(id)?.answer(requestId, { kind: 'question', answer: values });
@@ -862,7 +863,7 @@ export class Sessions {
     this.get(id);
     const item = (await this.loadTranscript(id)).value[itemId];
     if (item?.kind !== 'trust') throw new Error('There is no such trust request in this Session.');
-    if (item.state !== 'asked' || !this.asks.get(id)?.has(itemId)) throw new Error('The agent is no longer asking this.');
+    if (item.state !== 'asked' || !this.asks.get(id)?.has(itemId)) throw new UserError('The agent is no longer asking this.');
     const { projectId } = this.get(id);
     const saved = this.options.projectTrust.set(projectId, trusted);
     for (const [other, asked] of [...this.asks.entries()]) {
@@ -882,11 +883,11 @@ export class Sessions {
     const item = (await this.loadTranscript(id)).value[itemId];
     if (item?.kind !== 'approval') throw new Error('There is no such Approval request in this Session.');
     const requestId = this.asks.get(id)?.get(itemId);
-    if (item.state !== 'asked' || requestId === undefined) throw new Error('The agent is no longer asking for this approval.');
+    if (item.state !== 'asked' || requestId === undefined) throw new UserError('The agent is no longer asking for this approval.');
     if (decision !== 'once' && decision !== 'session' && decision !== 'always' && decision !== 'deny') throw new Error(`"${String(decision)}" is not a decision on an Approval request.`);
-    if (decision === 'session' && item.defaultBranch) throw new Error(`A push to ${item.defaultBranch}, the default branch, always asks: approve it once, or deny it.`);
-    if (decision === 'session' && !item.category) throw new Error("Loom can't tell what kind of action this is, so it can only be approved once.");
-    if (decision === 'always' && !item.always) throw new Error("The agent doesn't offer to always allow this: approve it once, or for this Session.");
+    if (decision === 'session' && item.defaultBranch) throw new UserError(`A push to ${item.defaultBranch}, the default branch, always asks: approve it once, or deny it.`);
+    if (decision === 'session' && !item.category) throw new UserError("Loom can't tell what kind of action this is, so it can only be approved once.");
+    if (decision === 'always' && !item.always) throw new UserError("The agent doesn't offer to always allow this: approve it once, or for this Session.");
     if (message !== undefined && typeof message !== 'string') throw new Error('A message to the agent must be text.');
     const agent = this.live.get(id);
     if (decision === 'deny') {
@@ -989,18 +990,18 @@ export class Sessions {
   }
 
   private assertCanReply(id: number): void {
-    if (this.inRun(id)) throw new Error("The agent is waiting for an answer to what it asked; answer or dismiss it first.");
+    if (this.inRun(id)) throw new UserError("The agent is waiting for an answer to what it asked; answer or dismiss it first.");
     this.assertCanPrompt(id);
   }
 
   private assertCanPrompt(id: number): void {
     const session = this.get(id);
-    if (session.status === 'archived') throw new Error('This Session is archived.');
-    if (session.worktreeMissing) throw new Error("This Session's worktree is missing; it can only be archived.");
+    if (session.status === 'archived') throw new UserError('This Session is archived.');
+    if (session.worktreeMissing) throw new UserError("This Session's worktree is missing; it can only be archived.");
   }
 
   async archive({ id, discard = false, commitWork = false }: CloseSessionParams): Promise<ArchiveResult> {
-    if (this.deleting.has(id)) throw new Error('This Session is being deleted.');
+    if (this.deleting.has(id)) throw new UserError('This Session is being deleted.');
     return this.archiveTracked(id, { discard, commitWork });
   }
 
@@ -1016,9 +1017,9 @@ export class Sessions {
 
   async delete({ id, discard = false, commitWork = false }: CloseSessionParams): Promise<DeleteResult> {
     const session = this.get(id);
-    if (this.deleting.has(id)) throw new Error('This Session is already being deleted.');
-    if (this.archiving.has(id)) throw new Error('This Session is being archived.');
-    if (this.reopening.has(id)) throw new Error('This Session is being reopened.');
+    if (this.deleting.has(id)) throw new UserError('This Session is already being deleted.');
+    if (this.archiving.has(id)) throw new UserError('This Session is being archived.');
+    if (this.reopening.has(id)) throw new UserError('This Session is being reopened.');
     const project = this.options.project(session.projectId);
     if (project && this.removing.has(project.id)) throw beingRemoved(project);
     const deleting = this.deleteSession(id, { discard, commitWork });
@@ -1075,7 +1076,7 @@ export class Sessions {
   }
 
   async removeProject(projectId: number, discard: boolean, hide: () => Promise<void>): Promise<RemoveProjectResult> {
-    if (this.removing.has(projectId)) throw new Error('This Project is already being removed.');
+    if (this.removing.has(projectId)) throw new UserError('This Project is already being removed.');
     this.removing.add(projectId);
     try {
       await Promise.allSettled(this.list().flatMap((s) => (s.projectId === projectId ? [this.reopening.get(s.id), this.deleting.get(s.id)].filter((p) => p !== undefined) : [])));
@@ -1140,7 +1141,7 @@ export class Sessions {
     }
     if (!discard && (await pathExists(environment, worktree))) {
       const work = await unsavedWork(environment, worktree);
-      if (work?.detached && keep) throw new Error(NO_BRANCH_TO_COMMIT_TO);
+      if (work?.detached && keep) throw new UserError(NO_BRANCH_TO_COMMIT_TO);
       if (work && !keep) return { archived: false, unsavedWork: work };
     }
     const evenIfWaiting = this.inRun(id);
@@ -1148,7 +1149,7 @@ export class Sessions {
     await this.stopAgent(id);
     if (keep && (await pathExists(environment, worktree))) {
       try {
-        if ((await unsavedWork(environment, worktree))?.detached) throw new Error(NO_BRANCH_TO_COMMIT_TO);
+        if ((await unsavedWork(environment, worktree))?.detached) throw new UserError(NO_BRANCH_TO_COMMIT_TO);
         await commitWork(environment, worktree, `WIP: ${session.title}`);
       } catch (error) {
         this.fail(id, `Loom stopped the agent to archive this Session, but couldn't commit its work, so the Session was not archived. ${(error as Error).message}`, { evenIfWaiting });
@@ -1177,7 +1178,7 @@ export class Sessions {
     } catch (error) {
       const message = `The worktree at ${worktree} is still there, so the Session isn't archived. ${(error as Error).message}`;
       this.fail(id, `Loom stopped the agent to archive this Session. ${message}`, { evenIfWaiting });
-      throw new Error(message);
+      throw new Error(message, { cause: error });
     }
     this.markArchived(id);
     return { archived: true };
@@ -1280,7 +1281,7 @@ export class Sessions {
   async sendFeedback({ id, itemId }: { id: number; itemId: number }): Promise<void> {
     const card = (await this.loadTranscript(id)).value.find((item) => item.id === itemId);
     if (card?.kind !== 'feedback') throw new Error('There is no such feedback.');
-    if (card.state === 'sent') throw new Error('This feedback has already been sent to the agent.');
+    if (card.state === 'sent') throw new UserError('This feedback has already been sent to the agent.');
     this.replaceItem(id, { ...card, state: 'sent' });
     try {
       await this.send({ id, prompt: feedbackPrompt(card, this.forgeCli(id)) });
@@ -1292,7 +1293,7 @@ export class Sessions {
 
   setBabysitting({ id, on }: Commands['sessions.setBabysitting']['params']): void {
     if (typeof on !== 'boolean') throw new Error('Whether the Merge request is watched must be true or false.');
-    if (this.get(id).status === 'archived') throw new Error('This Session is archived.');
+    if (this.get(id).status === 'archived') throw new UserError('This Session is archived.');
     this.update(id, { babysitOff: on ? undefined : true });
     this.save(id, { babysit_off: on ? 0 : 1 });
   }
@@ -1357,16 +1358,16 @@ export class Sessions {
 
   rename({ id, title }: Commands['sessions.rename']['params']): void {
     const session = this.get(id);
-    if (!this.options.project(session.projectId)) throw new Error("This Session's Project was removed, so it can't be renamed.");
+    if (!this.options.project(session.projectId)) throw new UserError("This Session's Project was removed, so it can't be renamed.");
     const trimmed = typeof title === 'string' ? title.trim() : '';
-    if (!trimmed) throw new Error('A Session needs a title.');
+    if (!trimmed) throw new UserError('A Session needs a title.');
     this.update(id, { title: trimmed });
     this.save(id, { title: trimmed });
   }
 
   linkIssue({ id, issue }: Commands['sessions.linkIssue']['params']): void {
     const session = this.get(id);
-    if (!this.options.project(session.projectId)) throw new Error("This Session's Project was removed, so it can't be linked to an issue.");
+    if (!this.options.project(session.projectId)) throw new UserError("This Session's Project was removed, so it can't be linked to an issue.");
     checkIssue(issue);
     const link = { number: issue.number, url: issue.url };
     this.update(id, { issue: link });
@@ -1375,7 +1376,7 @@ export class Sessions {
 
   unlinkIssue({ id }: Commands['sessions.unlinkIssue']['params']): void {
     const session = this.get(id);
-    if (!this.options.project(session.projectId)) throw new Error("This Session's Project was removed, so its issue can't be unlinked.");
+    if (!this.options.project(session.projectId)) throw new UserError("This Session's Project was removed, so its issue can't be unlinked.");
     if (!session.issue) return;
     this.update(id, { issue: undefined });
     this.save(id, { issue_number: null, issue_url: null });
@@ -1388,9 +1389,9 @@ export class Sessions {
       return;
     }
     if (typeof until !== 'number' || !Number.isFinite(until)) throw new Error('A snooze needs a time to wake at.');
-    if (until <= this.options.clock.now()) throw new Error('A snooze must end in the future.');
-    if (session.status !== 'waiting') throw new Error('Only a Waiting Session can be snoozed.');
-    if (session.worktreeMissing) throw new Error("This Session's worktree is missing; it can only be archived.");
+    if (until <= this.options.clock.now()) throw new UserError('A snooze must end in the future.');
+    if (session.status !== 'waiting') throw new UserError('Only a Waiting Session can be snoozed.');
+    if (session.worktreeMissing) throw new UserError("This Session's worktree is missing; it can only be archived.");
     this.update(id, { snoozedUntil: until });
     this.save(id, { snoozed_until: until });
     this.watchWake(id);
@@ -1531,7 +1532,7 @@ export class Sessions {
     try {
       return await this.options.attachments.deliver(id, attachments, { request: environment.request, folder: environment.attachmentsDir(), local: environment.local }, delivering.signal);
     } catch (error) {
-      throw new Error(`Loom could not give ${this.get(id).agent} the attachments: ${(error as Error).message}`);
+      throw new Error(`Loom could not give ${this.get(id).agent} the attachments: ${(error as Error).message}`, { cause: error });
     } finally {
       if (this.delivering.get(id) === delivering) this.delivering.delete(id);
     }
@@ -1561,7 +1562,7 @@ export class Sessions {
     while (this.archiving.has(id)) await this.archiving.get(id)!.catch(() => {});
     if (this.get(id).status === 'archived') {
       await agent.close();
-      throw new Error('This Session is archived.');
+      throw new UserError('This Session is archived.');
     }
     this.live.set(id, agent);
     if (agent.id !== this.get(id).agentSessionId) {
@@ -1834,16 +1835,16 @@ export class Sessions {
   }
 
   private async liveDiffOf(id: number): Promise<WorkingCopyDiff> {
-    if (this.get(id).status === 'archived') throw new Error("An archived Session's diff base can't change.");
+    if (this.get(id).status === 'archived') throw new UserError("An archived Session's diff base can't change.");
     const diff = await this.diffOf(id);
-    if (!diff) throw new Error('No diff available');
+    if (!diff) throw new UserError('No diff available');
     return diff;
   }
 
   async diffFile(id: number, path: string, scope: DiffScope = 'all'): Promise<FileDiff | null> {
     checkScope(scope);
     const diff = await this.diffOf(id);
-    if (!diff) throw new Error('No diff available');
+    if (!diff) throw new UserError('No diff available');
     const key = summaryKey(id, scope);
     const known = this.diffSummaries.get(key);
     const listed = known && filesOf(known).find((f) => f.path === path);
@@ -2342,7 +2343,7 @@ function spanOf(status: SessionStatus, waitingReason: WaitingReason | undefined)
 function promptText(prompt: string, { attached = false, comments }: { attached?: boolean; comments?: MessageComment[] } = {}): string {
   if (typeof prompt !== 'string') throw new Error('A prompt must be text.');
   const text = [prompt.trim(), ...diffCommentBlocks(comments)].filter(Boolean).join('\n\n');
-  if (!text && !attached) throw new Error('A prompt needs some text.');
+  if (!text && !attached) throw new UserError('A prompt needs some text.');
   return text;
 }
 
@@ -2493,5 +2494,5 @@ function filesOf(summary: DiffSummary): DiffFile[] {
 }
 
 function beingRemoved(project: Pick<Project, 'name'>): Error {
-  return new Error(`The Project "${project.name}" is being removed.`);
+  return new UserError(`The Project "${project.name}" is being removed.`);
 }

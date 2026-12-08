@@ -1,3 +1,4 @@
+import { UserError } from '../../shared/errors';
 import { join } from 'node:path';
 import { Kysely, sql, SqliteDialect } from 'kysely';
 import { migrations as bundled, type Migration } from './migrations';
@@ -80,7 +81,7 @@ function check(sqlite: Sqlite, path: string): number {
 
 function newerSchema(userDataDir: string, path: string, current: number, known: number): Error {
   const snapshots = listSnapshots(userDataDir);
-  return new Error(
+  return new UserError(
     `The database ${path} is at schema version ${current}, but this Client only knows up to version ${known}. ` +
       `Update Loom to a version that knows schema version ${current}. ` +
       (snapshots.length

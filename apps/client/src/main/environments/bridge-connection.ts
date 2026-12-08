@@ -1,4 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
+import { UserError } from '../../shared/errors';
 import type { Clock, TimerHandle } from '../clock';
 import { Channel, type ChannelExit, type ChannelParams } from './channel';
 import { encodeFrame, FrameDecoder } from './frames';
@@ -14,6 +15,7 @@ type BridgeEvent =
   | { event: 'channel.data'; params: { channel: number; data: string } }
   | { event: 'channel.exit'; params: { channel: number; exitCode: number; stderr: string } };
 
+const SHUTDOWN_SIGNALS = new Set<NodeJS.Signals>(['SIGTERM', 'SIGINT', 'SIGHUP']);
 const STDERR_KEPT = 500;
 const STDERR_WAIT_MS = 200;
 
@@ -26,6 +28,8 @@ interface Pending {
   timer: TimerHandle;
 }
 
+const EXPECTED_CODES = new Set(['not_found', 'cancelled', 'not_signed_in', 'rate_limited', 'unreachable']);
+
 export class BridgeRequestError extends Error {
   constructor(
     readonly code: string,
@@ -33,6 +37,10 @@ export class BridgeRequestError extends Error {
     readonly retryAfterMs?: number,
   ) {
     super(message);
+  }
+
+  get expected(): boolean {
+    return EXPECTED_CODES.has(this.code);
   }
 }
 
@@ -47,6 +55,7 @@ export class BridgeConnection {
    */
   private unclaimed = new Map<number, BridgeEvent[]>();
   private closedReason: Error | undefined;
+  private closing = false;
   private stderrTail = '';
   private closeListeners: Array<(reason: Error) => void> = [];
 
@@ -75,7 +84,8 @@ export class BridgeConnection {
     child.on('exit', (code, signal) => {
       const exited = () => {
         const lastWords = this.stderrTail.replaceAll('\0', '').replace(/\s+/g, ' ').trim();
-        this.fail(new Error(`bridge exited (${signal ?? `code ${code}`})${lastWords ? `: ${lastWords}` : ''}`));
+        const said = `bridge exited (${signal ?? `code ${code}`})${lastWords ? `: ${lastWords}` : ''}`;
+        this.fail(this.closing || (signal && SHUTDOWN_SIGNALS.has(signal)) ? new UserError(said) : new Error(said));
       };
       const stderr = child.stderr;
       if (!stderr || stderr.readableEnded) return exited();
@@ -105,7 +115,7 @@ export class BridgeConnection {
     const { channel: id, path } = await this.request<{ channel: number; path: string }>('channel.open', CHANNEL_OPEN_TIMEOUT_MS, params);
     const channel = new Channel(id, path, this);
     if (this.closedReason) {
-      channel.receiveExit({ stderr: '', error: this.closedReason.message });
+      channel.receiveExit({ stderr: '', error: this.closedReason.message, cause: this.closedReason });
       return channel;
     }
     this.channels.set(id, channel);
@@ -127,6 +137,7 @@ export class BridgeConnection {
    */
   async close(graceMs = 10_000): Promise<void> {
     if (this.child.exitCode !== null || this.child.signalCode !== null) return;
+    this.closing = true;
     const exited = new Promise<void>((resolve) => this.child.once('exit', () => resolve()));
     this.child.stdin!.end();
     const kill = setTimeout(() => this.child.kill('SIGKILL'), graceMs);
@@ -170,7 +181,7 @@ export class BridgeConnection {
       reject(reason);
     }
     this.pending.clear();
-    const exit: ChannelExit = { stderr: '', error: reason.message };
+    const exit: ChannelExit = { stderr: '', error: reason.message, cause: reason };
     for (const channel of this.channels.values()) channel.receiveExit(exit);
     this.channels.clear();
     this.unclaimed.clear();

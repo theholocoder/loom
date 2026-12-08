@@ -2,7 +2,7 @@
 // it printed kept as the message's Details. The bridge runs them in the C
 // locale (bridge/protocol/exec.go), so what they print is in English and the
 // common messages can be recognised.
-import { withDetails } from '../../shared/errors';
+import { UserError, withDetails } from '../../shared/errors';
 import type { ExecResult } from './exec';
 
 /** What describeFailure says of a folder that isn't in a git repository. */
@@ -49,6 +49,23 @@ function quoted(match: RegExpExecArray | null, say: (...parts: string[]) => stri
   return match ? say(...match.slice(1)) : undefined;
 }
 
+function outputOf(result: ExecResult): string {
+  return (result.stderr || result.stdout).trim();
+}
+
+function explanation(command: string, output: string): string | undefined {
+  for (const explain of EXPLAINERS) {
+    const said = explain(output, command);
+    if (said) return said;
+  }
+  return undefined;
+}
+
+export function commandFailure(what: string, command: string, result: ExecResult): Error {
+  const message = `${what}: ${describeFailure(command, result)}`;
+  return explanation(command, outputOf(result)) ? new UserError(message) : new Error(message);
+}
+
 /** What tools put in front of their messages, which the sentence doesn't need. */
 const PREFIX = /^(?:fatal|error|ERROR|gh|glab|GraphQL|remote)\s*:\s*/;
 
@@ -58,12 +75,10 @@ const PREFIX = /^(?:fatal|error|ERROR|gh|glab|GraphQL|remote)\s*:\s*/;
  * Loom doesn't know is given as its first line.
  */
 export function describeFailure(command: string, result: ExecResult): string {
-  const output = (result.stderr || result.stdout).trim();
+  const output = outputOf(result);
   if (!output) return `${command} exited with code ${result.exitCode}`;
-  for (const explain of EXPLAINERS) {
-    const said = explain(output, command);
-    if (said) return withDetails(said, output);
-  }
+  const explained = explanation(command, output);
+  if (explained) return withDetails(explained, output);
   const first = output.split('\n').find((line) => line.trim())!.trim();
   let said = first;
   while (PREFIX.test(said)) said = said.replace(PREFIX, '');

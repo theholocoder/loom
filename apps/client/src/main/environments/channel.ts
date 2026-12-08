@@ -27,6 +27,7 @@ export interface ChannelExit {
   stderr: string;
   /** Why the channel ended without the process's exit being reported. */
   error?: string;
+  cause?: Error;
 }
 
 export interface ChannelListener {

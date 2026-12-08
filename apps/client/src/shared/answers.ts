@@ -1,6 +1,7 @@
 // What makes an answer to an agent's question fit its fields. Main refuses
 // an answer that doesn't; the renderer checks each question with the same
 // rules before the user goes on, so a problem shows where it is.
+import { UserError } from './errors';
 import type { Answer, AnswerValue, QuestionField } from './api';
 
 /** Whether a field's value counts as not given: absent, blank text or no choice. */
@@ -48,7 +49,7 @@ export function checkAnswer(fields: QuestionField[], answer: Answer): Answer {
   for (const field of fields) {
     const value = answer[field.key];
     const problem = fieldProblem(field, value);
-    if (problem) throw new Error(problem);
+    if (problem) throw new UserError(problem);
     if (!isBlank(value)) checked[field.key] = value;
   }
   return checked;

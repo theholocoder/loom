@@ -1,8 +1,9 @@
 // The Working copy service: making a worktree Session's git worktree, checking
 // it for unsaved work, and removing it on archive while keeping its branch.
 // Everything runs in the Project's Environment, through its bridge (ADR 0008).
+import { UserError } from '../../shared/errors';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
-import { describeFailure } from '../environments/failures';
+import { commandFailure, describeFailure } from '../environments/failures';
 import { expandHome } from '../environments/folders';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
 import type { Branches, ExistingBranch, ExistingWorktree, UnsavedWork } from '../../shared/api';
@@ -76,7 +77,7 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
     await checkBranchName(environment, worktree.branch.new);
     const fetched = await tryFetchOrigin(environment, checkout);
     const picked = worktree.branch.base ?? (await defaultBase(environment, checkout, fetched, worktree.defaultBranch));
-    if (!picked) throw new Error("There's no branch to start the worktree from: commit on a branch first");
+    if (!picked) throw new UserError("There's no branch to start the worktree from: commit on a branch first");
     if (!(await hasRef(environment, checkout, refOf(picked)))) throw missingBranch(picked, fetched);
     const base = branchName(picked);
     ({ branch, path } = await freeName(environment, checkout, place, worktree.branch.new));
@@ -97,7 +98,7 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
       await gitOrThrow(environment, ['-C', checkout, 'worktree', 'prune'], "Couldn't prune the deleted worktrees");
       holder = (await worktreesOf(environment, checkout)).find((listed) => listed.branch === name);
     }
-    if (holder) throw new Error(`"${name}" is checked out in ${holder.path}; work there instead`);
+    if (holder) throw new UserError(`"${name}" is checked out in ${holder.path}; work there instead`);
     path = worktree.at ?? (await freeFolder(environment, place, name));
     const add = local ? [path, name] : ['--track', '-b', name, path, `origin/${name}`];
     await gitOrThrow(environment, ['-C', checkout, 'worktree', 'add', '--quiet', ...add], "Couldn't create the worktree");
@@ -154,8 +155,8 @@ export async function listBranches(environment: GitRunner, checkout: string, def
  */
 export async function findWorktree(environment: GitRunner, checkout: string, path: string, projectName: string): Promise<ExistingWorktree> {
   const found = workable(await worktreesOf(environment, checkout), checkout).find((worktree) => worktree.path === path);
-  if (!found) throw new Error(`${path} isn't a worktree of "${projectName}"`);
-  if (found.locked) throw new Error(`${path} is locked; unlock it with \`git worktree unlock\` to work in it`);
+  if (!found) throw new UserError(`${path} isn't a worktree of "${projectName}"`);
+  if (found.locked) throw new UserError(`${path} is locked; unlock it with \`git worktree unlock\` to work in it`);
   return found.branch ? { path, branch: found.branch } : { path };
 }
 
@@ -264,8 +265,8 @@ function refOf(branch: ExistingBranch): string {
 
 /** The error for a branch the checkout hasn't got, saying why `origin`'s may be out of date. */
 function missingBranch({ name, remote }: ExistingBranch, fetched: Fetched): Error {
-  if (!remote) return new Error(`There's no local branch "${name}"`);
-  return new Error(fetched.state === 'failed' ? `origin has no branch "${name}" here, and couldn't be fetched: ${fetched.error}` : `origin has no branch "${name}"`);
+  if (!remote) return new UserError(`There's no local branch "${name}"`);
+  return new UserError(fetched.state === 'failed' ? `origin has no branch "${name}" here, and couldn't be fetched: ${fetched.error}` : `origin has no branch "${name}"`);
 }
 
 /**
@@ -278,7 +279,7 @@ export async function checkWorktreeRootFolder(environment: GitEnvironment, root:
   try {
     await environment.request('files.checkFolder', GIT_TIMEOUT_MS, { path });
   } catch (error) {
-    throw new Error(`"${root.trim()}" can't be the worktree root: there can't be a folder there in ${environment.label} (${(error as Error).message})`);
+    throw new Error(`"${root.trim()}" can't be the worktree root: there can't be a folder there in ${environment.label} (${(error as Error).message})`, { cause: error });
   }
 }
 
@@ -293,7 +294,7 @@ export function expandRoot(environment: GitEnvironment, root: string): string {
 
 async function checkBranchName(environment: GitEnvironment, branch: string): Promise<void> {
   const result = await git(environment, ['check-ref-format', '--branch', branch]);
-  if (result.exitCode !== 0 || branch.startsWith('-')) throw new Error(`"${branch}" can't be a branch name`);
+  if (result.exitCode !== 0 || branch.startsWith('-')) throw new UserError(`"${branch}" can't be a branch name`);
 }
 
 /**
@@ -345,7 +346,7 @@ async function freeName(environment: GitRunner, checkout: string, place: Worktre
     const path = folderOf(place, branch);
     if (!(await pathExists(environment, path))) return { branch, path };
   }
-  throw new Error(`"${wanted}" and its next ${MAX_SUFFIX - 1} variants are all taken`);
+  throw new UserError(`"${wanted}" and its next ${MAX_SUFFIX - 1} variants are all taken`);
 }
 
 /** The first of the branch's worktree folder, then that with `-2`, `-3`, …, that is free. */
@@ -355,7 +356,7 @@ async function freeFolder(environment: GitRunner, place: WorktreePlace, branch: 
     const path = withSuffix(folder, n);
     if (!(await pathExists(environment, path))) return path;
   }
-  throw new Error(`The folder for "${branch}" and its next ${MAX_SUFFIX - 1} variants are all taken`);
+  throw new UserError(`The folder for "${branch}" and its next ${MAX_SUFFIX - 1} variants are all taken`);
 }
 
 /** `name`, then `name-2`, `name-3`, … for n = 1, 2, 3, … */
@@ -391,7 +392,7 @@ async function copyIncluded(environment: GitEnvironment, checkout: string, workt
     ['-C', checkout, 'ls-files', '-z', '--others', '--ignored', '--exclude-per-directory=.worktreeinclude'],
     "Couldn't list the files .worktreeinclude asks for",
   );
-  if (listed.stdoutTruncated) throw new Error("Couldn't list the files .worktreeinclude asks for: there are too many.");
+  if (listed.stdoutTruncated) throw new UserError("Couldn't list the files .worktreeinclude asks for: there are too many.");
   const matching = listed.stdout.split('\0').filter(Boolean);
   const ignored: string[] = [];
   for (let i = 0; i < matching.length; i += IGNORED_BATCH) {
@@ -410,7 +411,7 @@ async function git(environment: GitRunner, args: string[], timeoutMs = GIT_TIMEO
   try {
     return await exec(environment.request, 'git', args, timeoutMs);
   } catch (error) {
-    if (isNotFound(error)) throw new Error(`git isn't installed in ${environment.label}, or isn't on your shell's PATH`);
+    if (isNotFound(error)) throw new UserError(`git isn't installed in ${environment.label}, or isn't on your shell's PATH`);
     throw error;
   }
 }
@@ -418,7 +419,7 @@ async function git(environment: GitRunner, args: string[], timeoutMs = GIT_TIMEO
 /** Runs git, rejecting with `what` and git's message if it fails. */
 async function gitOrThrow(environment: GitRunner, args: string[], what: string, timeoutMs?: number): Promise<ExecResult> {
   const result = await git(environment, args, timeoutMs);
-  if (result.exitCode !== 0) throw new Error(`${what}: ${describeFailure('git', result)}`);
+  if (result.exitCode !== 0) throw commandFailure(what, 'git', result);
   return result;
 }
 

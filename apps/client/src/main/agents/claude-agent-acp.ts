@@ -1,3 +1,4 @@
+import { UserError } from '../../shared/errors';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, rename, rm } from 'node:fs/promises';
@@ -97,7 +98,7 @@ export class WrapperInstaller {
 
   private binaryFor(bridge: BridgeInfo): { platform: WrapperPlatform; binary: WrapperBinary } {
     const platform = platformOf(bridge);
-    if (!platform) throw new Error(`Loom has no Claude Code wrapper for ${bridge.os} on ${bridge.arch}.`);
+    if (!platform) throw new UserError(`Loom has no Claude Code wrapper for ${bridge.os} on ${bridge.arch}.`);
     return { platform, binary: this.options.release.binaries[platform] };
   }
 
