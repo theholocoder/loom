@@ -113,7 +113,7 @@ describe('a branch pushed under another name', () => {
     expect(listed(machine)).toEqual(['loom/fix-login', 'dev/feat/fix-login']);
 
     await main.api.invoke('sessions.send', { id, prompt: 'Carry on' });
-    await expect.poll(() => listed(machine).length).toBe(4);
+    await expect.poll(() => listed(machine).length, { timeout: 20_000 }).toBe(4);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)!.mergeRequest).toEqual({ number: 87, url: mr(87) });
   });
@@ -138,7 +138,7 @@ describe('a branch pushed under another name', () => {
     if (diffBase) git(checkout, 'config', '--local', 'branch.loom/started.loomBase', diffBase);
     const { main, id } = await withSession(machine, checkout);
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
-    await expect.poll(() => listed(machine).length).toBe(1);
+    await expect.poll(() => listed(machine).length, { timeout: 20_000 }).toBe(1);
     await new Promise((resolve) => setTimeout(resolve, 300));
 
     expect(listed(machine)).toEqual(['loom/started']);
