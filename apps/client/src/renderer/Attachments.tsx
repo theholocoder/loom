@@ -3,6 +3,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { isImage, isPreviewable, type Attachment } from '../shared/api';
 import { useApi } from './api';
 
+type AttachmentContent = Blob | 'loading' | 'unavailable';
+
 export function AttachmentList({ sessionId, attachments }: { sessionId: number; attachments: Attachment[] }) {
   return (
     <ul className="attachments" aria-label="Attachments">
@@ -21,10 +23,10 @@ function SentAttachment({ sessionId, attachment }: { sessionId: number; attachme
   );
 }
 
-function useSentContent(sessionId: number, { name, mimeType, size, hash }: Attachment): Blob | 'loading' | 'unavailable' {
+function useSentContent(sessionId: number, { name, mimeType, size, hash }: Attachment): AttachmentContent {
   const api = useApi();
   const previewable = isPreviewable({ mimeType, size });
-  const [content, setContent] = useState<Blob | 'loading' | 'unavailable'>('loading');
+  const [content, setContent] = useState<AttachmentContent>(previewable ? 'loading' : 'unavailable');
   useEffect(() => {
     if (!previewable) return;
     let current = true;
@@ -39,7 +41,7 @@ function useSentContent(sessionId: number, { name, mimeType, size, hash }: Attac
   return content;
 }
 
-export function AttachmentChip({ name, mimeType, size, content, children }: Pick<Attachment, 'name' | 'mimeType' | 'size'> & { content: Blob | 'loading' | 'unavailable'; children: ReactNode }) {
+export function AttachmentChip({ name, mimeType, size, content, children }: Pick<Attachment, 'name' | 'mimeType' | 'size'> & { content: AttachmentContent; children: ReactNode }) {
   const [broken, setBroken] = useState(false);
   const previewed = isPreviewable({ mimeType, size }) && content !== 'unavailable' && !broken;
   const details = (
