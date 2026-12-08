@@ -7,6 +7,7 @@
 // for the next. At most MAX_CHECKS run at a time, across Sessions: the
 // others are pending, first come first checked. The checks' usage counts on
 // the dashboard, but isn't the Session's own.
+import { UserError } from '../../shared/errors';
 import { DEFAULT_APPROVALS, modelNameIn, type Highlight, type HighlightCounts, type HighlightResolution, type HighlightsSettings, type Session, type SessionHighlights, type TokenCounts, type TranscriptItem } from '../../shared/api';
 import type { AgentEnvironment, AgentEvent, AgentSession } from '../agents/adapter';
 import type { Agents } from '../agents/registry';
@@ -283,7 +284,7 @@ export class Highlights {
     if (!turns.length) return;
     const open = state.highlights.filter((h) => !h.resolved);
     const { agent, model, effort } = this.options.settings();
-    if (!agent) throw new Error('Pick the agent that checks Sessions for highlights.');
+    if (!agent) throw new UserError('Pick the agent that checks Sessions for highlights.');
     const reply = await this.ask(session, agent, checkPrompt(open, turns), { model, effort });
     let answer;
     try {

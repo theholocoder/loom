@@ -16,7 +16,7 @@ const variablesOfTheOldAppImage = ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD'];
 export function restartAppImage({ pid, appImage, args, env }: AppImageRestart): void {
   const script = [closeDescriptorsInheritedFromElectron, waitForLoomToExit, startAppImage].join('\n');
   const shell = spawn('bash', ['-c', script, String(pid), appImage, ...args], { detached: true, stdio: 'ignore', env: withoutVariablesOfTheOldAppImage(env) });
-  shell.on('error', (error) => console.error('Loom could not start its update:', error.message));
+  shell.on('error', (error) => console.error('Loom could not start its update:', error));
   shell.unref();
 }
 

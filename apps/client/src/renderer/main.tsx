@@ -4,6 +4,7 @@ import type { LoomApi } from '../shared/api';
 import { ApiProvider } from './api';
 import { applyAppearance } from './appearance';
 import { App } from './App';
+import { connect } from './connect';
 import { startTelemetry } from './telemetry';
 import '@fontsource/inter/400.css';
 import '@fontsource/inter/500.css';
@@ -40,13 +41,15 @@ declare global {
 // Before anything else runs, so its errors are reported too.
 startTelemetry();
 
+const api = connect(window.loom);
+
 let rendered = false;
 const render = (systemLocale?: string) => {
   if (rendered) return;
   rendered = true;
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <ApiProvider api={window.loom}>
+      <ApiProvider api={api}>
         <App systemLocale={systemLocale} />
       </ApiProvider>
     </StrictMode>,
@@ -58,13 +61,13 @@ const render = (systemLocale?: string) => {
 // database serves no settings, so its blocking screen renders straight away,
 // with the default look.
 let waitingForSettings = false;
-window.loom.subscribe('database', (database) => {
+api.subscribe('database', (database) => {
   if (database.state === 'damaged') return render();
   if (waitingForSettings || rendered) return;
   waitingForSettings = true;
   // Without it, the App asks again, and writes dates in the renderer's own format meanwhile.
-  const systemLocale = window.loom.invoke('settings.systemLocale').catch(() => undefined);
-  const unsubscribe = window.loom.subscribe('settings', (settings) => {
+  const systemLocale = api.invoke('settings.systemLocale').catch(() => undefined);
+  const unsubscribe = api.subscribe('settings', (settings) => {
     applyAppearance(settings);
     queueMicrotask(() => unsubscribe());
     void systemLocale.then(render);

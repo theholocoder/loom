@@ -3,6 +3,7 @@
 // in (a private `opencode serve --stdio` lists a connected integration). It
 // never runs `opencode auth list` or `opencode models`, which start the
 // user's shared background service.
+import { UserError } from '../../shared/errors';
 import { DEFAULT_EFFORT, OPENCODE_NAME, type AgentStatus, type SubagentType } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import type { AgentAdapter, AgentEnvironment } from './adapter';
@@ -117,7 +118,7 @@ export async function probeOpenCodeCheckout(call: BridgeCall, directory: string,
 
 async function refuseUnsupported(environment: AgentEnvironment): Promise<void> {
   const status = await environment.detectedAgent?.(OPENCODE_NAME);
-  if (status?.state === 'unsupported') throw new Error(`${OPENCODE_NAME} ${status.version} is too old. Install ${OPENCODE_NAME} ${OPENCODE_MIN_VERSION} or later, then Reload.`);
+  if (status?.state === 'unsupported') throw new UserError(`${OPENCODE_NAME} ${status.version} is too old. Install ${OPENCODE_NAME} ${OPENCODE_MIN_VERSION} or later, then Reload.`);
 }
 
 async function listOpenCodeSubagentTypes(call: BridgeCall, directory: string, environment: AgentEnvironment): Promise<SubagentType[]> {

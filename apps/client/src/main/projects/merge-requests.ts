@@ -8,8 +8,8 @@
 import { randomUUID } from 'node:crypto';
 import { FORGE_CLI, type ForgeKind, type ForgeLink, type ForgeStatus, type MergeRequestState } from '../../shared/api';
 import { exec, type BridgeCall } from '../environments/exec';
-import { describeFailure } from '../environments/failures';
-import { withDetails } from '../../shared/errors';
+import { commandFailure } from '../environments/failures';
+import { UserError, withDetails } from '../../shared/errors';
 
 const MERGE_REQUEST_TIMEOUT_MS = 20_000;
 /** Merging waits on the Forge, which may take a while over a big Merge request. */
@@ -119,8 +119,8 @@ function gitLabDiscussion(repository: string, number: number, thread: string): s
  * needs. Rejects a Forge not checked yet, or off.
  */
 export function mergeRequestForge(forge: ForgeStatus | undefined): { kind: ForgeKind; repo: string[] } {
-  if (forge?.state === 'unknown') throw new Error("Loom hasn't checked this Project's Forge yet.");
-  if (forge?.state !== 'available' || !forge.kind || !forge.host || !forge.repository) throw new Error("Merge requests need the Project's Forge, which is off.");
+  if (forge?.state === 'unknown') throw new UserError("Loom hasn't checked this Project's Forge yet.");
+  if (forge?.state !== 'available' || !forge.kind || !forge.host || !forge.repository) throw new UserError("Merge requests need the Project's Forge, which is off.");
   // glab resolves the repository from the working copy it runs in, knowing the SSH/web host mapping.
   return { kind: forge.kind, repo: forge.kind === 'github' ? ['--repo', `${forge.host}/${forge.repository}`] : [] };
 }
@@ -139,7 +139,7 @@ async function run(call: BridgeCall, kind: ForgeKind, args: string[], workingCop
 async function runCli(call: BridgeCall, kind: ForgeKind, args: string[], workingCopy: string, timeoutMs: number): Promise<string> {
   const cli = FORGE_CLI[kind];
   const result = await exec(call, cli, args, timeoutMs, kind === 'gitlab' ? workingCopy : undefined);
-  if (result.exitCode !== 0) throw new Error(`${cli} ${args[0]} ${args[1]} failed: ${describeFailure(cli, result)}`);
+  if (result.exitCode !== 0) throw commandFailure(`${cli} ${args[0]} ${args[1]} failed`, cli, result);
   return result.stdout;
 }
 

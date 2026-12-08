@@ -12,6 +12,7 @@ import { homedir, hostname, userInfo } from 'node:os';
 import * as Sentry from '@sentry/electron/main';
 import { app } from 'electron';
 import type { Feedback, LoomApi } from '../shared/api';
+import { eventToSend } from '../shared/reports';
 import { scrubBreadcrumb, scrubEvent, scrubLog, scrubMessage, type Machine } from '../shared/scrub';
 import { rendererTelemetryArgument } from '../shared/telemetry';
 
@@ -96,7 +97,7 @@ export function startTelemetry({ selfTesting }: { selfTesting: boolean }): Telem
       Sentry.captureConsoleIntegration({ levels: ['error'] }),
       Sentry.consoleLoggingIntegration({ levels: ['warn', 'error'] }),
     ],
-    beforeSend: (event) => scrubEvent(event, names),
+    beforeSend: (event, hint) => eventToSend(event, hint, names),
     beforeSendTransaction: (event) => scrubEvent(event, names),
     beforeSendSpan: (span) => scrubEvent(span, names),
     beforeBreadcrumb: (crumb) => scrubBreadcrumb(crumb, names),

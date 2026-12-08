@@ -3,6 +3,7 @@
 // load. It reports through main, which scrubs everything again; it's only on
 // when main says so, through the preload.
 import * as Sentry from '@sentry/electron/renderer';
+import { eventToSend } from '../shared/reports';
 import { scrubBreadcrumb, scrubEvent, scrubLog } from '../shared/scrub';
 import type { RendererTelemetry } from '../shared/telemetry';
 
@@ -32,7 +33,7 @@ export function startTelemetry(): void {
       Sentry.captureConsoleIntegration({ levels: ['error'] }),
       Sentry.consoleLoggingIntegration({ levels: ['warn', 'error'] }),
     ],
-    beforeSend: (event) => scrubEvent(event, machine),
+    beforeSend: (event, hint) => eventToSend(event, hint, machine),
     beforeSendSpan: (span) => scrubEvent(span, machine),
     beforeBreadcrumb: (crumb) => scrubBreadcrumb(crumb, machine),
     beforeSendLog: (log) => scrubLog(log, machine),

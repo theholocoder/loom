@@ -1,4 +1,5 @@
 import type { SubscriptionLimitReport } from '../../shared/api';
+import { isExpected } from '../../shared/errors';
 import type { Clock, TimerHandle } from '../clock';
 import { BridgeRequestError } from '../environments/bridge-connection';
 import type { BridgeCall } from '../environments/exec';
@@ -75,7 +76,7 @@ export class LimitsPoll {
             return;
           }
           const message = (error as Error).message;
-          if (this.failures.get(key) !== message) console.error(`could not ask ${agent}'s subscription limits in Environment ${environmentId}:`, message);
+          if (!isExpected(error) && this.failures.get(key) !== message) console.error(`could not ask ${agent}'s subscription limits in Environment "${environmentId}":`, error);
           this.failures.set(key, message);
         }
       }),

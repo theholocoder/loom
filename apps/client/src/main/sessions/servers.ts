@@ -1,3 +1,4 @@
+import { UserError, isExpected } from '../../shared/errors';
 import type { Server, Session } from '../../shared/api';
 import { baseName, slashed, within } from '../../shared/paths';
 import type { Clock, TimerHandle } from '../clock';
@@ -90,7 +91,7 @@ export class Servers {
     const chosen = keys.flatMap((key) => {
       const server = own.find((s) => s.key === key);
       if (server) return [server];
-      if (scanned(scan).includes(key)) throw new Error(`${key} isn't one of this Session's servers.`);
+      if (scanned(scan).includes(key)) throw new UserError(`${key} isn't one of this Session's servers.`);
       return [];
     });
     await this.stopIn(environmentId, chosen);
@@ -120,7 +121,7 @@ export class Servers {
 
   private async stopIn(environmentId: string, servers: Server[]): Promise<void> {
     const call = this.options.call(environmentId);
-    if (!call) throw new Error('The Environment is not connected.');
+    if (!call) throw new UserError('The Environment is not connected.');
     try {
       await stopServers(call, servers);
     } finally {
@@ -276,5 +277,5 @@ async function stopServers(call: BridgeCall, servers: Server[]): Promise<void> {
     );
   }
   const failed = (await Promise.allSettled(stops)).flatMap((r) => (r.status === 'rejected' ? [r.reason as Error] : []));
-  if (failed.length) throw new Error(failed.map((e) => e.message).join('\n'));
+  if (failed.length) throw new Error(failed.map((e) => e.message).join('\n'), { cause: failed.find((e) => !isExpected(e)) ?? failed[0] });
 }

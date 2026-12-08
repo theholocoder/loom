@@ -1,3 +1,4 @@
+import { UserError } from '../../shared/errors';
 import { attachmentReference, DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type Answer, type CompactionStatus, type SubscriptionLimitReport, type ModelChoice, type ModelPick, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
 import { slashed, within } from '../../shared/paths';
 import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
@@ -154,7 +155,7 @@ export class AcpAdapter implements AgentAdapter {
     const launch = this.profile.launch?.(environment);
     const env = { ...this.profile.env?.(settings), ...launch?.env };
     const channel = await environment.openChannel({ command: launch?.command ?? this.profile.command, args: this.profile.args, cwd: workingCopy, ...(Object.keys(env).length ? { env } : {}) }).catch((error: unknown) => {
-      if (isNotFound(error)) throw new Error(`${this.profile.name} isn't installed in ${environment.label}, or isn't on your shell's PATH.`);
+      if (isNotFound(error)) throw new UserError(`${this.profile.name} isn't installed in ${environment.label}, or isn't on your shell's PATH.`);
       throw error;
     });
     let sessionId: string | undefined;
@@ -435,18 +436,18 @@ export class AcpAdapter implements AgentAdapter {
       abandoned = true;
       await channel.kill().catch(() => {});
       if (error instanceof ResumeRefused) throw error;
-      throw new Error(`${this.profile.name} could not start a session: ${(error as Error).message}`);
+      throw new Error(`${this.profile.name} could not start a session: ${(error as Error).message}`, { cause: error });
     }
     const id = sessionId;
     const name = this.profile.name;
     const set = async (category: string, fallbackId: string | undefined, value: string, what: string) => {
       const option = optionOf(options, category, fallbackId);
-      if (!option) throw new Error(`${name} offers no ${what} to pick here.`);
+      if (!option) throw new UserError(`${name} offers no ${what} to pick here.`);
       try {
         const { configOptions } = await connection.request<{ configOptions?: unknown }>('session/set_config_option', { sessionId: id, configId: option.id, value });
         configured(configOptions);
       } catch (error) {
-        throw new Error(`${name} could not switch to ${what} ${value}: ${(error as Error).message}`);
+        throw new Error(`${name} could not switch to ${what} ${value}: ${(error as Error).message}`, { cause: error });
       }
     };
     const steering = this.profile.steering;
@@ -497,7 +498,7 @@ export class AcpAdapter implements AgentAdapter {
                 steered = await steering.steer(agentLink, id, promptBlocks(message, images));
               } catch (error) {
                 if (cancels !== before) return 'stopped';
-                throw new Error(`${name} could not take the message mid-run: ${(error as Error).message}`);
+                throw new Error(`${name} could not take the message mid-run: ${(error as Error).message}`, { cause: error });
               }
               return cancels === before ? steered : 'stopped';
             },
@@ -507,11 +508,11 @@ export class AcpAdapter implements AgentAdapter {
         ? {
             stopSubagent: async (subagentId: string) => {
               const child = children.get(subagentId);
-              if (child?.status !== 'running') throw new Error('That Subagent is not running.');
+              if (child?.status !== 'running') throw new UserError('That Subagent is not running.');
               try {
                 await stopSubagent(agentLink, subagentId, workingCopy);
               } catch (error) {
-                throw new Error(`${name} could not stop the Subagent: ${(error as Error).message}`);
+                throw new Error(`${name} could not stop the Subagent: ${(error as Error).message}`, { cause: error });
               }
             },
           }

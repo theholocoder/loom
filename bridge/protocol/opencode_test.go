@@ -330,6 +330,25 @@ func TestProbeFailsWhenTheModelsCantBeListed(t *testing.T) {
 	}
 }
 
+func TestProbeIsCancelledWhenTheBridgeShutsDown(t *testing.T) {
+	p, log := probeSettlingWith(t, map[string]fakeAnswer{"/api/plugin": data(`[]`)}, time.Minute)
+
+	p.send(map[string]any{"id": 1, "method": "opencode.probe", "params": map[string]any{"directory": t.TempDir()}})
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if asked, _ := os.ReadFile(log); len(asked) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("OpenCode was never asked anything")
+		}
+	}
+	p.stdin.Close()
+
+	if failure, _ := p.response(1)["error"].(map[string]any); failure["code"] != "cancelled" {
+		t.Errorf("error = %v, want a cancelled one", failure)
+	}
+}
+
 func TestSubagentsListsThoseAMessageCanMentionWithoutTheirPrompts(t *testing.T) {
 	checkout := t.TempDir()
 	p, log := probeWith(t, map[string]fakeAnswer{

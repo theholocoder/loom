@@ -1,3 +1,4 @@
+import { UserError } from '../../shared/errors';
 import { open } from 'node:fs/promises';
 import type { BridgeCall } from './exec';
 
@@ -35,7 +36,7 @@ export async function uploadFile(
     for (let offset = 0; offset < size; ) {
       signal?.throwIfAborted();
       const { bytesRead } = await file.read(buffer, 0, buffer.length, offset);
-      if (!bytesRead) throw new Error(`"${name}" is shorter than when its upload began.`);
+      if (!bytesRead) throw new UserError(`"${name}" is shorter than when its upload began.`);
       await request('files.upload.chunk', CHUNK_TIMEOUT_MS, { upload: begun.upload, offset, data: buffer.subarray(0, bytesRead).toString('base64') });
       offset += bytesRead;
       onSent?.(offset);

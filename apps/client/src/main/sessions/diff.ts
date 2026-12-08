@@ -2,9 +2,10 @@
 // its HEAD and its start base, an `origin/…` branch as the local ref has it:
 // recorded, else the one the branch was created from, else origin's default. Runs git in the Session's Environment through its bridge (ADR 0008) and
 // never fetches.
+import { UserError } from '../../shared/errors';
 import { createHash } from 'node:crypto';
 import { exec, type ExecResult } from '../environments/exec';
-import { describeFailure } from '../environments/failures';
+import { commandFailure } from '../environments/failures';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
 import type { DiffBaseSource, DiffCounts, DiffFile, DiffFileChange, DiffScope, DiffStat, DiffSummary, FileDiff } from '../../shared/api';
 import type { GitEnvironment } from './working-copies';
@@ -126,7 +127,7 @@ export class WorkingCopyDiff {
       result = await this.git(['--literal-pathspecs', 'diff', '-M', ...BASE_FLAGS, ...this.range(from, scope), '--', ...paths]);
     }
     // `--no-index` exits 1 when the files differ.
-    if (result.exitCode > 1) throw new Error(`Couldn't read the diff of ${file.path}: ${describeFailure('git', result)}`);
+    if (result.exitCode > 1) throw commandFailure(`Couldn't read the diff of "${file.path}"`, 'git', result);
     return { text: result.stdout.slice(0, MAX_FILE_DIFF_CHARS), truncated: !!result.stdoutTruncated || result.stdout.length > MAX_FILE_DIFF_CHARS };
   }
 
@@ -145,10 +146,10 @@ export class WorkingCopyDiff {
    */
   async setBase(base: string): Promise<void> {
     if (!base.startsWith('origin/') || !(await this.hasRemoteRef(base)) || base === 'origin/HEAD') {
-      throw new Error(`${base} isn't one of origin's branches here; fetch origin if it is new.`);
+      throw new UserError(`${base} isn't one of origin's branches here; fetch origin if it is new.`);
     }
     const branch = await this.branch();
-    if (!branch) throw new Error("This Session's working copy isn't on a branch, so its diff has no base to keep.");
+    if (!branch) throw new UserError("This Session's working copy isn't on a branch, so its diff has no base to keep.");
     await this.gitOrThrow(['config', '--local', `branch.${branch}.loomBase`, base]);
   }
 
@@ -179,7 +180,7 @@ export class WorkingCopyDiff {
     }
     const local = await this.localDefault(head);
     if (local) return { ref: local, source: 'local' };
-    throw new Error("There's no origin/main or origin/master here, nor a local main or master, to compare with: fetch origin to see this diff. Uncommitted shows what changed since the last commit.");
+    throw new UserError("There's no origin/main or origin/master here, nor a local main or master, to compare with: fetch origin to see this diff. Uncommitted shows what changed since the last commit.");
   }
 
   /**
@@ -234,7 +235,7 @@ export class WorkingCopyDiff {
 
   private async mergeBase(base: string): Promise<string> {
     const result = await this.git(['merge-base', this.target.branch ?? 'HEAD', base]);
-    if (result.exitCode !== 0) throw new Error(`This branch has no commit in common with ${base}.`);
+    if (result.exitCode !== 0) throw new UserError(`This branch has no commit in common with ${base}.`);
     return result.stdout.trim();
   }
 
@@ -285,8 +286,8 @@ export class WorkingCopyDiff {
 
   private async gitOrThrow(args: string[]): Promise<ExecResult> {
     const result = await this.git(args);
-    if (result.exitCode !== 0) throw new Error(`Couldn't work out the diff: ${describeFailure('git', result)}`);
-    if (result.stdoutTruncated) throw new Error("Couldn't work out the diff: it has too many files to list.");
+    if (result.exitCode !== 0) throw commandFailure("Couldn't work out the diff", 'git', result);
+    if (result.stdoutTruncated) throw new UserError("Couldn't work out the diff: it has too many files to list.");
     return result;
   }
 }

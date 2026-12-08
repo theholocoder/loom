@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { exec, isNotFound } from '../../src/main/environments/exec';
 import type { Agent } from '../../src/main/agents/registry';
 import { Machine, startMain, tempMachine, waitFor } from './harness';
@@ -106,6 +106,17 @@ describe('detecting OpenCode at startup', () => {
     await waitFor(main.api, 'usage', ({ counting }) => !counting);
 
     expect(machine.opencodeInvocations()).toEqual([['--version']]);
+  });
+
+  it("doesn't ask agents that aren't installed for their usage or billing, nor log it", async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => error.mockRestore());
+    const { main } = await detectedAtStartup(new Machine());
+
+    await main.api.invoke('usage.read');
+    await waitFor(main.api, 'usage', ({ counting }) => !counting);
+
+    expect(error).not.toHaveBeenCalled();
   });
 
   it('probes OpenCode and reads its usage once it was updated and checked again', async () => {

@@ -15,6 +15,7 @@ import type { AgentConversation, AgentUsageSource, UsageStep, UsageTotal } from 
 import type { Clock } from '../clock';
 import { isNotFound, type BridgeCall } from '../environments/exec';
 import { mainWorktreeOf, originOf } from '../projects/git-repositories';
+import { isExpected } from '../../shared/errors';
 import type { LoomDatabase } from '../storage/database';
 import type { AgentConversationsTable, ConversationOwner, OutsideUsageTable, Schema } from '../storage/schema';
 import { dayOf, recordTurn } from './usage';
@@ -45,6 +46,7 @@ export interface UsageSyncOptions {
   /** How to ask the Environment with this id, if Loom has it and it is connected. */
   environment: (id: string) => BridgeCall | undefined;
   readable: (agent: UsageAgent, environmentId: string) => Promise<boolean>;
+  installed: (agent: string, environmentId: string) => boolean;
   /**
    * Whether a folder in the Environment is one of Loom's own (a worktree it
    * made, Session highlights' checks' folder): what ran there before Loom
@@ -182,7 +184,7 @@ export class UsageSync {
         this.backfill(agent, environmentId);
         this.placeFolders(environmentId);
       })
-      .catch((error: unknown) => this.failed(key, `could not read ${agent.name}'s usage in Environment ${environmentId}:`, error))
+      .catch((error: unknown) => this.failed(key, `could not read ${agent.name}'s usage in Environment "${environmentId}":`, error))
       .finally(() => {
         this.running.delete(key);
         this.publish();
@@ -194,7 +196,7 @@ export class UsageSync {
 
   private failed(key: string, what: string, error: unknown): void {
     const message = (error as Error).message;
-    if (this.failures.get(key) !== message) console.error(what, message);
+    if (!isExpected(error) && this.failures.get(key) !== message) console.error(what, error);
     this.failures.set(key, message);
   }
 
@@ -257,7 +259,8 @@ export class UsageSync {
   }
 
   private async noteBilling(agent: UsageAgent, environmentId: string, call: BridgeCall): Promise<void> {
-    const billing = await agent.usage.billing?.(call).catch((error: unknown) => this.failed(keyOf(agent.name, environmentId), `could not ask how ${agent.name} is billed in Environment ${environmentId}:`, error));
+    if (!this.options.installed(agent.name, environmentId)) return;
+    const billing = await agent.usage.billing?.(call).catch((error: unknown) => this.failed(keyOf(agent.name, environmentId), `could not ask how ${agent.name} is billed in Environment "${environmentId}":`, error));
     if (!billing) return;
     const plan = billing.plan ?? null;
     const { db } = this.options;
@@ -278,7 +281,7 @@ export class UsageSync {
     const lookup: Promise<void> = before
       .then(() => this.lookUpRepositories(environmentId))
       .then(() => void this.failures.delete(failureKey))
-      .catch((error: unknown) => this.failed(failureKey, `could not look up the git repositories of folders in Environment ${environmentId}:`, error))
+      .catch((error: unknown) => this.failed(failureKey, `could not look up the git repositories of folders in Environment "${environmentId}":`, error))
       .finally(() => {
         if (this.repositoryLookups.get(environmentId) === lookup) this.repositoryLookups.delete(environmentId);
         this.publish();
@@ -439,7 +442,7 @@ export class UsageSync {
     if (this.stopped || this.backfills.has(key) || !this.pastPending.has(key)) return;
     const run = this.countPast(agent, environmentId)
       .then(() => this.placeFolders(environmentId))
-      .catch((error: unknown) => this.failed(key, `could not count ${agent.name}'s past usage in Environment ${environmentId}:`, error))
+      .catch((error: unknown) => this.failed(key, `could not count ${agent.name}'s past usage in Environment "${environmentId}":`, error))
       .finally(() => {
         this.backfills.delete(key);
         this.publish();

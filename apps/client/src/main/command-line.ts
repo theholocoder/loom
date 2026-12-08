@@ -1,5 +1,6 @@
 // Command-line settings, like the editor and terminal commands, split into
 // a program and its arguments.
+import { UserError } from '../shared/errors';
 
 /**
  * Splits a command line into words as a shell would group them: "…" and '…'
@@ -27,7 +28,7 @@ export function splitCommandLine(line: string): string[] {
       inWord = true;
     }
   }
-  if (quote) throw new Error(`"${line}" has an unclosed quote`);
+  if (quote) throw new UserError(`"${line}" has an unclosed quote`);
   if (inWord) words.push(word);
   return words;
 }

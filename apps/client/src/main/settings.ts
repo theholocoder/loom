@@ -1,4 +1,5 @@
 // Loom's own settings, kept as JSON values in the database's settings table.
+import { UserError } from '../shared/errors';
 import { DEFAULT_APPROVALS, DEFAULT_NOTIFICATIONS, DEFAULT_SETTINGS, isApprovalCategory, isApprovalMode, isUsageChipLimit, isNotificationKind, MODEL_PRICE_KINDS, modelKey, type ApprovalCategory, type ModelPrice, type ApprovalMode, type ApprovalSetting, type DiffViewSettings, type HighlightsSettings, type NotificationKind, type Settings as SettingsValues, type UsageChipLimit } from '../shared/api';
 import { clampPanelSize, isPanelArea, isPanelDimension, isPanelKind, isPanelStack, readLayout, withPanelPlace, type LayoutSettings, type PanelArea, type PanelDimension, type PanelKind, type PanelStack } from '../shared/panels';
 import { DEFAULT_KEYBINDINGS, readKeybindings, remap, type Shortcut, type ShortcutName } from '../shared/shortcuts';
@@ -95,7 +96,7 @@ export class Settings {
 
   async setEditorCommand(editorCommand: string): Promise<SettingsValues> {
     const command = checkCommand(editorCommand);
-    if (!command) throw new Error('The editor command is empty: Loom needs it to open the editor.');
+    if (!command) throw new UserError('The editor command is empty: Loom needs it to open the editor.');
     return this.set('editorCommand', command);
   }
 
@@ -109,7 +110,7 @@ export class Settings {
   }
 
   async setStuckAfterMinutes(minutes: number): Promise<SettingsValues> {
-    if (!isStuckAfterMinutes(minutes)) throw new Error('A Session is stuck after a whole number of minutes, at least 1.');
+    if (!isStuckAfterMinutes(minutes)) throw new UserError('A Session is stuck after a whole number of minutes, at least 1.');
     return this.set('stuckAfterMinutes', minutes);
   }
 
@@ -328,9 +329,9 @@ function checkHighlights(highlights: HighlightsSettings, agents: Pick<Agents, 'g
   }
   const picked = model?.trim();
   const level = effort?.trim();
-  if ((on || picked) && !agent) throw new Error('Pick the agent that checks Sessions for highlights before its model.');
+  if ((on || picked) && !agent) throw new UserError('Pick the agent that checks Sessions for highlights before its model.');
   if (agent) agents.get(agent);
-  if (on && !picked) throw new Error('Pick the model that checks Sessions for highlights before turning it on.');
+  if (on && !picked) throw new UserError('Pick the model that checks Sessions for highlights before turning it on.');
   return { on, ...(agent ? { agent } : {}), ...(picked ? { model: picked } : {}), ...(picked && level ? { effort: level } : {}) };
 }
 
@@ -353,7 +354,7 @@ export function checkWorktreeRoot(root: string): string {
 function checkRootedPath(path: string, what: string): string {
   const trimmed = path.trim();
   if (!isAbsolute(trimmed) && trimmed !== '~' && !/^~[/\\]/.test(trimmed)) {
-    throw new Error(`"${path}" can't be ${what}: it must be an absolute path or start with ~`);
+    throw new UserError(`"${path}" can't be ${what}: it must be an absolute path or start with ~`);
   }
   return trimmed;
 }

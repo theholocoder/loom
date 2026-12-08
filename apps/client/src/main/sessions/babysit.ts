@@ -2,6 +2,7 @@
 // brings what is new on it back to its Session. Nothing a poll sees reaches
 // the Session straight away: feedback waits out a quiet window, so a burst is
 // one wake-up, and everything waits for the agent to be done with its run.
+import { UserError } from '../../shared/errors';
 import type { BabysitCheck, BabysitCi, BabysitStatus, EndedMergeRequestState, FeedbackInfo, FeedbackItem, MergeRequestState, Project, ReviewCount, ReviewThread, Session } from '../../shared/api';
 import type { Clock, TimerHandle } from '../clock';
 import type { BridgeCall } from '../environments/exec';
@@ -230,7 +231,7 @@ export class Babysit {
   private read(session: Session, record: BabysitRecord): Promise<MergeRequestActivity> {
     const project = this.options.project(session.projectId);
     const call = project && this.options.call(project.checkout.environmentId);
-    if (!project || !call) return Promise.reject(new Error('its Environment is gone'));
+    if (!project || !call) return Promise.reject(new UserError('its Environment is gone'));
     // In the Project's checkout: the Session's worktree may be gone.
     return readMergeRequestActivity(call, project.forge, project.checkout.path, record.number);
   }

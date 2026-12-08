@@ -4,6 +4,7 @@
 // And reading one, for the Issue Panel: `gh api` or `glab api` on its issue.
 // A search that names an issue (its number, or its URL pasted) reads that
 // issue, whatever its state, rather than looking for the words.
+import { UserError } from '../../shared/errors';
 import type { ForgeKind, ForgeStatus, Issue, IssueDetails } from '../../shared/api';
 import { FORGE_CLI } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
@@ -14,8 +15,8 @@ const ISSUES_LISTED = 100;
 
 /** The Project's Forge, for issues: its kind, host and repository. Rejects a Forge not checked yet, or off. */
 function issueForge(forge: ForgeStatus | undefined): { kind: ForgeKind; host: string; repository: string } {
-  if (forge?.state === 'unknown') throw new Error("Loom hasn't checked this Project's Forge yet.");
-  if (forge?.state !== 'available' || !forge.kind || !forge.host || !forge.repository) throw new Error("Issues need the Project's Forge, which is off.");
+  if (forge?.state === 'unknown') throw new UserError("Loom hasn't checked this Project's Forge yet.");
+  if (forge?.state !== 'available' || !forge.kind || !forge.host || !forge.repository) throw new UserError("Issues need the Project's Forge, which is off.");
   return { kind: forge.kind, host: forge.host, repository: forge.repository };
 }
 
@@ -31,7 +32,7 @@ export async function searchIssues(call: BridgeCall, status: ForgeStatus, checko
   const named = search === undefined ? undefined : issueNamed(search);
   if (named?.url) return [pickable(await readNamedIssue(call, status, checkoutPath, named))];
   if (!named) {
-    if (search !== undefined && isWebLink(search.trim())) throw new Error(`${search.trim()} isn't an issue's page.`);
+    if (search !== undefined && isWebLink(search.trim())) throw new UserError(`${search.trim()} isn't an issue's page.`);
     return listIssues(call, status, checkoutPath, search);
   }
   const [read, listed] = await Promise.all([
@@ -49,7 +50,7 @@ export function issueNamed(text: unknown): ForgeItemName | undefined {
 
 /** Reads the issue `named` names, in any state; rejects a URL that isn't one of the repository's issues. */
 export async function readNamedIssue(call: BridgeCall, status: ForgeStatus | undefined, workingCopy: string, named: ForgeItemName): Promise<IssueDetails> {
-  const elsewhere = () => new Error(`${named.url} isn't an issue of this Project's repository.`);
+  const elsewhere = () => new UserError(`${named.url} isn't an issue of this Project's repository.`);
   // Another repository's is refused before reading this one's issue of the same number.
   if (named.url && !inRepository(named.url, issueForge(status).repository)) throw elsewhere();
   const found = await readIssue(call, status, workingCopy, named.number);
@@ -129,7 +130,7 @@ export async function readIssue(call: BridgeCall, status: ForgeStatus | undefine
   if (forge.kind === 'github') {
     const issue = (await runJson(call, 'github', ['api', `repos/${forge.repository}/issues/${number}`, '--hostname', forge.host])) as GitHubIssue;
     // GitHub's issues API gives its pull requests too.
-    if (issue.pull_request) throw new Error(`#${number} is a pull request on GitHub, not an issue.`);
+    if (issue.pull_request) throw new UserError(`#${number} is a pull request on GitHub, not an issue.`);
     return {
       number: issue.number,
       url: issue.html_url,

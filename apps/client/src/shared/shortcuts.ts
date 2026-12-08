@@ -5,6 +5,7 @@
 // refuses one that can't be run; the renderer matches keys (see
 // renderer/shortcuts.ts). (Reloading and the developer tools in development
 // are the main process's: see main/window-menu.ts.)
+import { UserError } from './errors';
 
 /**
  * A key and the modifiers held with it. A Ctrl shortcut (Cmd works too) runs
@@ -151,16 +152,16 @@ export function checkShortcut(name: ShortcutName, shortcut: unknown): Shortcut {
   if (typeof key !== 'string' || !key || key !== key.toLowerCase()) throw new Error(`${JSON.stringify(key)} is not a key, lower-cased.`);
   if ((ctrl !== undefined && typeof ctrl !== 'boolean') || (shift !== undefined && typeof shift !== 'boolean')) throw new Error('Whether Ctrl or Shift is held must be true or false.');
   if (code !== undefined && typeof code !== 'string') throw new Error("A key's place must be text.");
-  if (MODIFIER_KEYS.has(key)) throw new Error('A shortcut needs a key besides Ctrl, Shift, Alt or Cmd.');
-  if (key === 'escape') throw new Error('Escape closes what is open: it is no shortcut.');
-  if (key === 'tab') throw new Error('Tab moves the focus: it is no shortcut.');
+  if (MODIFIER_KEYS.has(key)) throw new UserError('A shortcut needs a key besides Ctrl, Shift, Alt or Cmd.');
+  if (key === 'escape') throw new UserError('Escape closes what is open: it is no shortcut.');
+  if (key === 'tab') throw new UserError('Tab moves the focus: it is no shortcut.');
   if (!ctrl && !(key.length === 1 && key !== ' ') && !/^f([1-9]|1[0-9]|2[0-4])$/.test(key)) {
-    throw new Error(`Without Ctrl, a shortcut is one character or a function key: ${shortcutLabel({ key, shift: !!shift })} would get in the way of typing and of the buttons.`);
+    throw new UserError(`Without Ctrl, a shortcut is one character or a function key: ${shortcutLabel({ key, shift: !!shift })} would get in the way of typing and of the buttons.`);
   }
-  if (ctrl && !shift && (/^[1-9]$/.test(key) || /^Digit[1-9]$/.test(code ?? ''))) throw new Error('Ctrl 1…9 open the Waiting Sessions in the Inbox.');
-  if (ctrl && !shift && TEXT_FIELD_KEYS.has(key) && !(name === 'undo' && key === 'z')) throw new Error(`Text fields keep ${shortcutLabel({ key, ctrl: true })} for themselves.`);
-  if (ctrl && TEXT_EDITING_KEYS.has(key)) throw new Error(`Text fields keep ${shortcutLabel({ key, ctrl: true, shift: !!shift })} for moving and deleting by the word.`);
-  if (ctrl && shift && TERMINAL_KEYS.has(key)) throw new Error(`Terminals keep ${shortcutLabel({ key, ctrl: true, shift: true })} for copying and pasting.`);
+  if (ctrl && !shift && (/^[1-9]$/.test(key) || /^Digit[1-9]$/.test(code ?? ''))) throw new UserError('Ctrl 1…9 open the Waiting Sessions in the Inbox.');
+  if (ctrl && !shift && TEXT_FIELD_KEYS.has(key) && !(name === 'undo' && key === 'z')) throw new UserError(`Text fields keep ${shortcutLabel({ key, ctrl: true })} for themselves.`);
+  if (ctrl && TEXT_EDITING_KEYS.has(key)) throw new UserError(`Text fields keep ${shortcutLabel({ key, ctrl: true, shift: !!shift })} for moving and deleting by the word.`);
+  if (ctrl && shift && TERMINAL_KEYS.has(key)) throw new UserError(`Terminals keep ${shortcutLabel({ key, ctrl: true, shift: true })} for copying and pasting.`);
   return { key, ...(ctrl ? { ctrl: true } : {}), ...(shift && !isSymbol(key) ? { shift: true } : {}), ...(code ? { code } : {}) };
 }
 

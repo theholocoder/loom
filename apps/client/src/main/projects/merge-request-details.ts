@@ -2,6 +2,7 @@
 // user's login (ADR 0002) when the Panel asks: its title, state, branches,
 // commits and changes, its description and reviewers, its checks, and
 // everyone's reviews and comments.
+import { UserError } from '../../shared/errors';
 import type { ForgeStatus, MergeRequestComment, MergeRequestDetails, MergeRequestReview, ReviewVerdict } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import { authorOf, gitHubCi, gitHubState, gitLabCi, gitLabState, lineOf, runJson, runJsonList, timeOf, type GitHubAuthored, type GitHubContext, type GitLabMergeRequest } from './merge-request-activity';
@@ -70,7 +71,7 @@ async function readGitHub(call: BridgeCall, host: string, repository: string, nu
   const args = ['api', 'graphql', '--hostname', host, '-f', `query=${GITHUB_QUERY}`, '-f', `owner=${repository.slice(0, slash)}`, '-f', `name=${repository.slice(slash + 1)}`, '-F', `number=${number}`];
   const response = (await runJson(call, 'github', args)) as { data?: { repository?: { pullRequest?: GitHubPullRequest | null } } };
   const pull = response.data?.repository?.pullRequest;
-  if (!pull) throw new Error(`GitHub has no pull request #${number} in ${repository}.`);
+  if (!pull) throw new UserError(`GitHub has no pull request #${number} in ${repository}.`);
   const commit = pull.commits.nodes[0]?.commit;
   const ci = gitHubCi(commit?.oid ?? '', commit?.statusCheckRollup ?? undefined);
   const comment = (c: GitHubComment): MergeRequestComment => ({

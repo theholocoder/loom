@@ -1,6 +1,7 @@
 // Opening a Session's working copy, or a file in it, in the user's own editor
 // or terminal: their command, run through the bridge in the Session's
 // Environment with its full PATH.
+import { UserError } from '../../shared/errors';
 import { splitCommandLine } from '../command-line';
 import { isNotFound, type BridgeCall } from '../environments/exec';
 import { windowsPath } from '../../shared/environment-paths';
@@ -40,7 +41,7 @@ export interface OpenRequest {
 export async function openIn(environment: OpenEnvironment, request: OpenRequest): Promise<void> {
   const [program, ...rest] = splitCommandLine(request.command);
   if (program === undefined) {
-    throw new Error(request.opener === 'terminal' ? 'Set a terminal command in Settings to open a terminal.' : 'Set an editor command in Settings to open the editor.');
+    throw new UserError(request.opener === 'terminal' ? 'Set a terminal command in Settings to open a terminal.' : 'Set an editor command in Settings to open the editor.');
   }
   const { wsl } = environment;
   const onWindows = wsl && isWindowsProgram(program);
@@ -55,7 +56,7 @@ export async function openIn(environment: OpenEnvironment, request: OpenRequest)
     await runIn.request('launch', LAUNCH_TIMEOUT_MS, { command, args, ...(!onWindows && { cwd: workingCopy }) });
   } catch (error) {
     if (isNotFound(error)) {
-      throw new Error(`${program} isn't installed in ${runIn.label}, or isn't on your shell's PATH. Check the ${request.opener} command in Settings.`);
+      throw new UserError(`${program} isn't installed in ${runIn.label}, or isn't on your shell's PATH. Check the ${request.opener} command in Settings.`);
     }
     throw error;
   }
@@ -70,7 +71,7 @@ function isWindowsProgram(program: string): boolean {
 function fileIn(workingCopy: string, file: string): string {
   const parts = file.split(/[\\/]+/).filter((part) => part !== '' && part !== '.');
   if (/^([\\/]|[A-Za-z]:)/.test(file) || parts.includes('..') || !parts.length) {
-    throw new Error(`"${file}" isn't in the Session's working copy`);
+    throw new UserError(`"${file}" isn't in the Session's working copy`);
   }
   // Written with the working copy's own separator, for Windows-only programs.
   const separator = workingCopy.includes('\\') && !workingCopy.includes('/') ? '\\' : '/';

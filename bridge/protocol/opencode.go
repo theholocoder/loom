@@ -243,6 +243,14 @@ func opencodeSubagents(ctx context.Context, env shellenv.Env, params subagentsPa
 type opencodeGet func(path string, limit int64) (json.RawMessage, *Error)
 
 func withOpencode(ctx context.Context, env shellenv.Env, command, directory string, ask func(get opencodeGet) *Error) *Error {
+	failure := askOpencode(ctx, env, command, directory, ask)
+	if failure != nil && ctx.Err() != nil {
+		return &Error{Code: "cancelled", Message: "the bridge is shutting down"}
+	}
+	return failure
+}
+
+func askOpencode(ctx context.Context, env shellenv.Env, command, directory string, ask func(get opencodeGet) *Error) *Error {
 	if command == "" {
 		command = "opencode"
 	}

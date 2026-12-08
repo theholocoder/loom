@@ -5,11 +5,11 @@ import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf 
 import { avatarError, isProjectColor, nextProjectColor, projectColorOf, projectNameError } from '../../shared/projects';
 import { NATIVE_ENVIRONMENT_ID } from '../../shared/environment-ids';
 import { pathInEnvironment } from '../../shared/environment-paths';
-import { splitDetails, withDetails } from '../../shared/errors';
+import { splitDetails, UserError, withDetails } from '../../shared/errors';
 import type { Agents } from '../agents/registry';
 import type { Clock } from '../clock';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
-import { describeFailure, NOT_A_REPOSITORY } from '../environments/failures';
+import { commandFailure, describeFailure, NOT_A_REPOSITORY } from '../environments/failures';
 import type { LoomDatabase } from '../storage/database';
 import { detectForge, GIT_TIMEOUT_MS } from './forge';
 import { originOf } from './git-repositories';
@@ -108,11 +108,11 @@ export class Projects {
     // Asked before and after inserting: a link of the same checkout running
     // alongside this one may get there first.
     const linked = () => this.list().find((p) => p.checkout.environmentId === environmentId && p.checkout.path === topLevel);
-    const alreadyLinked = () => new Error(`${topLevel} is already the Project "${linked()?.name ?? name}"`);
+    const alreadyLinked = () => new UserError(`${topLevel} is already the Project "${linked()?.name ?? name}"`);
     if (linked()) throw alreadyLinked();
     if (restore !== undefined) {
       const match = await this.restorableAt(environment, environmentId, topLevel);
-      if (match?.id !== restore) throw new Error(`${topLevel} can't restore that Project: it isn't a checkout of the same repository`);
+      if (match?.id !== restore) throw new UserError(`${topLevel} can't restore that Project: it isn't a checkout of the same repository`);
     }
     const db = this.options.db;
     const row = await db.transaction().execute(async (trx) => {
@@ -139,7 +139,7 @@ export class Projects {
           .where('removed_at', 'is not', null)
           .returning(PROJECT_COLUMNS)
           .executeTakeFirst();
-        if (!restored) throw new Error('That Project is no longer removed.');
+        if (!restored) throw new UserError('That Project is no longer removed.');
         project = restored;
       }
       await trx.insertInto('checkouts').values({ project_id: project.id, environment_id: environmentId, path: topLevel }).execute();
@@ -205,7 +205,7 @@ export class Projects {
   async setBranchPrefix(id: number, branchPrefix: string): Promise<Project> {
     if (!this.projects.has(id)) throw new Error(`unknown Project ${id}`);
     const error = branchPrefixError(branchPrefix);
-    if (error) throw new Error(error);
+    if (error) throw new UserError(error);
     const prefix = branchPrefixOf(branchPrefix);
     await this.options.db.updateTable('projects').set({ branch_prefix: prefix }).where('id', '=', id).execute();
     this.update(id, { branchPrefix: prefix });
@@ -218,7 +218,7 @@ export class Projects {
     const change: Partial<ProjectRow> = {};
     if (name !== undefined) {
       const error = projectNameError(name);
-      if (error) throw new Error(error);
+      if (error) throw new UserError(error);
       change.name = name.trim();
     }
     if (color !== undefined) {
@@ -228,7 +228,7 @@ export class Projects {
     if (avatar !== undefined) {
       const text = avatar?.trim();
       const error = text && avatarError(text);
-      if (error) throw new Error(error);
+      if (error) throw new UserError(error);
       // An empty avatar is the initials again.
       change.avatar = text || null;
     }
@@ -243,14 +243,14 @@ export class Projects {
     if (defaultModel !== undefined) {
       const model = defaultModel?.model?.trim() || undefined;
       const effort = defaultModel?.effort?.trim() || undefined;
-      if (effort && !model) throw new Error('An Effort level is a model\'s: pick the model too.');
-      if (model && !(change.default_agent ?? project.defaultAgent)) throw new Error("A default model is its default agent's: pick the agent first.");
+      if (effort && !model) throw new UserError('An Effort level is a model\'s: pick the model too.');
+      if (model && !(change.default_agent ?? project.defaultAgent)) throw new UserError("A default model is its default agent's: pick the agent first.");
       change.default_model = model ?? null;
       change.default_effort = model ? (effort ?? null) : null;
     }
     if (defaultBranch !== undefined) {
       const error = defaultBranchError(defaultBranch ?? '');
-      if (error) throw new Error(error);
+      if (error) throw new UserError(error);
       const branch = defaultBranchOf(defaultBranch ?? '');
       if (branch) await this.checkHasBranch(id, branch);
       // An empty default branch is git's own again.
@@ -286,7 +286,7 @@ export class Projects {
       const found = await exec(environment.request, 'git', ['-C', path, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], GIT_TIMEOUT_MS);
       if (found.exitCode === 0) return;
     }
-    throw new Error(`The checkout has no branch "${branch}", on origin or local: fetch origin if it is new.`);
+    throw new UserError(`The checkout has no branch "${branch}", on origin or local: fetch origin if it is new.`);
   }
 
   /** Whether the agent may trust the Project's local files, as the user said; undefined until asked. */
@@ -326,7 +326,7 @@ export class Projects {
     const project = this.projects.get(id);
     if (!project) throw new Error(`unknown Project ${id}`);
     const environment = this.environment(project.checkout.environmentId);
-    if (!environment.connected()) throw new Error(`${environment.label} isn't connected.`);
+    if (!environment.connected()) throw new UserError(`${environment.label} isn't connected.`);
     return searchIssues(environment.request, project.forge, project.checkout.path, search);
   }
 
@@ -379,14 +379,13 @@ async function topLevelOf(environment: ProjectEnvironment, path: string): Promis
     result = await exec(environment.request, 'git', ['-C', path, 'rev-parse', '--show-toplevel'], GIT_TIMEOUT_MS);
   } catch (error) {
     if (isNotFound(error)) {
-      throw new Error(`git isn't installed in ${environment.label}, or isn't on your shell's PATH`);
+      throw new UserError(`git isn't installed in ${environment.label}, or isn't on your shell's PATH`);
     }
     throw error;
   }
   if (result.exitCode !== 0) {
-    const why = describeFailure('git', result);
-    const { message, details } = splitDetails(why);
-    throw new Error(message === NOT_A_REPOSITORY ? withDetails(`${path} isn't in a git repository`, details) : `git can't open ${path}: ${why}`);
+    const { message, details } = splitDetails(describeFailure('git', result));
+    throw message === NOT_A_REPOSITORY ? new UserError(withDetails(`${path} isn't in a git repository`, details)) : commandFailure(`git can't open "${path}"`, 'git', result);
   }
   return result.stdout.trim();
 }

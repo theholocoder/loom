@@ -1,3 +1,4 @@
+import { UserError } from '../../shared/errors';
 import type { ChildProcess } from 'node:child_process';
 import type { AgentCommand, AgentStatus, BridgeInfo, EnvironmentStatus, ModelChoice, ShellEnvironmentSource, SubagentType } from '../../shared/api';
 import type { AgentEnvironment } from '../agents/adapter';
@@ -179,7 +180,8 @@ export class Environment {
   }
 
   private failure(): Error {
-    return new Error(this.current.error ? `${this.options.label} could not start: ${this.current.error}` : `${this.options.label} is not connected`);
+    if (this.stopped || !this.current.error) return new UserError(`${this.options.label} is not connected`);
+    return new Error(`${this.options.label} could not start: ${this.current.error}`);
   }
 
   detectAgents(): Promise<void> {
@@ -249,7 +251,7 @@ export class Environment {
 
   async reload(): Promise<void> {
     const connection = this.connected();
-    if (!connection) throw new Error(`${this.options.label} is not connected`);
+    if (!connection) throw new UserError(`${this.options.label} is not connected`);
     await this.readShellEnvironment(connection, 'environment.reload');
     await this.redetectAgents();
   }
@@ -296,7 +298,7 @@ export class Environment {
 
   readonly request = <T>(method: string, timeoutMs: number, params?: unknown): Promise<T> => {
     const connection = this.connected();
-    if (!connection) return Promise.reject(new Error(`${this.options.label} is not connected`));
+    if (!connection) return Promise.reject(new UserError(`${this.options.label} is not connected`));
     return connection.request<T>(method, timeoutMs, this.atAgentPath(method, params));
   };
 
@@ -312,7 +314,7 @@ export class Environment {
 
   openChannel(params: ChannelParams): Promise<Channel> {
     const connection = this.connected();
-    if (!connection) return Promise.reject(new Error(`${this.options.label} is not connected`));
+    if (!connection) return Promise.reject(new UserError(`${this.options.label} is not connected`));
     return connection.openChannel(params.pty ? params : this.withAgentPath(params));
   }
 

@@ -2,6 +2,7 @@
 // pseudo-terminal, in its Session's Environment and working copy. They run
 // until their shell exits, they are closed, their Session is archived or
 // Loom quits; nothing of them outlives Loom.
+import { UserError } from '../../shared/errors';
 import type { Channel, ChannelParams } from '../environments/channel';
 import { TERMINAL_REPLAY_BYTES, type Session, type TerminalInfo, type TerminalOutput, type TerminalSize } from '../../shared/api';
 
@@ -47,13 +48,13 @@ export class Terminals {
   async open({ sessionId, ...size }: { sessionId: number } & TerminalSize): Promise<TerminalInfo> {
     const session = this.options.session(sessionId);
     if (!session) throw new Error(`unknown Session ${sessionId}`);
-    if (session.status === 'archived') throw new Error('The Session is archived, so it has no terminal.');
-    if (session.worktreeMissing) throw new Error("The Session's worktree is missing, so a terminal can't open in it.");
+    if (session.status === 'archived') throw new UserError('The Session is archived, so it has no terminal.');
+    if (session.worktreeMissing) throw new UserError("The Session's worktree is missing, so a terminal can't open in it.");
     const pty = cells(size);
     const environment = this.options.environment(session);
     if (!environment) throw new Error(`unknown Environment for Session ${sessionId}`);
     await environment.ready();
-    if (environment.os() === 'windows') throw new Error(`Terminals need a Unix or WSL Environment; ${environment.label} is native Windows.`);
+    if (environment.os() === 'windows') throw new UserError(`Terminals need a Unix or WSL Environment; ${environment.label} is native Windows.`);
     const channel = await environment.openChannel({ command: '', cwd: session.workingCopy.path, pty });
 
     const number = (this.opened.get(sessionId) ?? 0) + 1;

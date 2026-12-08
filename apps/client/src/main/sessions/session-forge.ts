@@ -1,6 +1,7 @@
 // What Loom reads from, and does on, a Session's Merge request and issue,
 // through its Project's Forge. It touches no Session state but the issue a
 // link tool names, which it hands back to the Session service to link.
+import { UserError } from '../../shared/errors';
 import type { ForgeLink, ForgeStatus, IssueDetails, MergeRequestDetails, MergeRequestDiff, MergeRequestState, Project, Session } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import { issueNamed, readIssue, readNamedIssue } from '../projects/issues';
@@ -56,8 +57,8 @@ export class SessionForge {
     const session = this.unarchived(id);
     // A commit title is one line.
     const subject = title.replace(/\s+/g, ' ').trim();
-    if (!subject) throw new Error('The squash commit needs a title.');
-    if (!head) throw new Error("Loom doesn't know which commit the Merge request is at: read it again first.");
+    if (!subject) throw new UserError('The squash commit needs a title.');
+    if (!head) throw new UserError("Loom doesn't know which commit the Merge request is at: read it again first.");
     const { call, forge, workingCopy, number } = this.mergeRequestRead(session);
     await squashAndMerge(call, forge, workingCopy, number, { title: subject, head });
     try {
@@ -71,7 +72,7 @@ export class SessionForge {
   /** Replies to a review thread of the Session's Merge request, as the user wrote it in its note on the diff. */
   async replyToReviewThread({ id, thread, body }: { id: number; thread: string; body: string }): Promise<void> {
     const session = this.unarchived(id);
-    if (typeof body !== 'string' || !body.trim()) throw new Error('The reply is empty.');
+    if (typeof body !== 'string' || !body.trim()) throw new UserError('The reply is empty.');
     const { call, tempDir, forge, workingCopy, number } = this.mergeRequestRead(session);
     await replyToReviewThread(call, forge, workingCopy, tempDir(), number, String(thread), body.trim());
   }
@@ -86,7 +87,7 @@ export class SessionForge {
   /** The Session's linked issue as its Forge has it now, read where `mergeRequest` reads. */
   async issue({ id }: { id: number }): Promise<IssueDetails> {
     const session = this.get(id);
-    if (!session.issue) throw new Error('This Session has no issue.');
+    if (!session.issue) throw new UserError('This Session has no issue.');
     const { call, forge, workingCopy } = this.forgeRead(session);
     return readIssue(call, forge, workingCopy, session.issue.number);
   }
@@ -94,7 +95,7 @@ export class SessionForge {
   /** Links the issue `issue` names (its number, `#12`, or its URL) to the Session, once the Forge has it. */
   async linkNamedIssue(id: number, issue: string): Promise<void> {
     const named = issueNamed(issue);
-    if (!named) throw new Error('Name an issue by its number, such as 12, or by its URL.');
+    if (!named) throw new UserError('Name an issue by its number, such as 12, or by its URL.');
     const { call, forge, workingCopy } = this.forgeRead(this.get(id));
     const found = await readNamedIssue(call, forge, workingCopy, named);
     if (this.stopped || this.get(id).status === 'archived') return;
@@ -108,14 +109,14 @@ export class SessionForge {
 
   /** What reading the Session's Merge request takes: where `forgeRead` reads, and its number. */
   private mergeRequestRead(session: Session): ForgeRead & { number: number } {
-    if (!session.mergeRequest) throw new Error('This Session has no Merge request.');
+    if (!session.mergeRequest) throw new UserError('This Session has no Merge request.');
     return { ...this.forgeRead(session), number: session.mergeRequest.number };
   }
 
   /** What reading from the Session's Forge takes: its Environment, its Project's Forge, and where glab runs (its working copy, or the Project's checkout once that is gone). */
   private forgeRead(session: Session): ForgeRead {
     const project = this.options.project(session.projectId);
-    if (!project) throw new Error("This Session's Project was removed.");
+    if (!project) throw new UserError("This Session's Project was removed.");
     const environment = this.options.environment(session);
     if (!environment) throw new Error(`unknown Environment "${project.checkout.environmentId}"`);
     const gone = session.status === 'archived' || session.worktreeMissing;
@@ -130,7 +131,7 @@ export class SessionForge {
   /** The Session, which mustn't be archived: what it does on the Forge is for one that is open. */
   private unarchived(id: number): Session {
     const session = this.get(id);
-    if (session.status === 'archived') throw new Error('This Session is archived.');
+    if (session.status === 'archived') throw new UserError('This Session is archived.');
     return session;
   }
 
