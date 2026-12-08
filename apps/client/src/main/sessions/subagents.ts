@@ -89,8 +89,7 @@ export class Subagents {
    */
   report(sessionId: number, report: SubagentReport): boolean {
     const now = this.options.clock.now();
-    const list = this.listOf(sessionId);
-    const was = list.find((s) => s.id === report.subagentId);
+    const was = this.find(sessionId, report.subagentId);
     const restarted = was !== undefined && was.status !== 'running' && report.status === 'running';
     const ended = report.status !== 'running';
     const subagent: Subagent = withoutUndefined({
@@ -100,7 +99,9 @@ export class Subagents {
       toolCallId: report.toolCallId ?? was?.toolCallId,
       agent: report.agent ?? was?.agent,
       description: report.description ?? was?.description ?? 'Subagent',
+      prompt: was?.prompt ?? report.prompt,
       model: report.model ?? was?.model,
+      tokens: was?.tokens,
       status: report.status,
       error: report.error,
       startedAt: was && !restarted ? was.startedAt : now,
@@ -109,17 +110,15 @@ export class Subagents {
     if (was && same(was, subagent)) return false;
     // A new one has no transcript yet to read.
     if (!was && !this.held.has(key(sessionId, subagent.id)) && !this.reading.has(key(sessionId, subagent.id))) this.held.set(key(sessionId, subagent.id), { topic: new Topic<TranscriptItem[]>([]) });
-    this.listTopic(sessionId).set(was ? list.map((s) => (s === was ? subagent : s)) : [...list, subagent]);
-    const row = toRow(sessionId, subagent);
-    this.options.write((trx) =>
-      trx
-        .insertInto('subagents')
-        .values(row)
-        .onConflict((oc) => oc.columns(['session_id', 'id']).doUpdateSet({ ...row }))
-        .execute(),
-    );
+    this.keep(sessionId, was, subagent);
     if (ended) this.withTranscript(sessionId, subagent.id, (held) => this.endTranscript(sessionId, subagent.id, held));
     return true;
+  }
+
+  addTokens(sessionId: number, subagentId: string, tokens: number): void {
+    const was = this.find(sessionId, subagentId);
+    if (!was || tokens === 0) return;
+    this.keep(sessionId, was, { ...was, tokens: (was.tokens ?? 0) + tokens });
   }
 
   /** Records what a Subagent did in its transcript. */
@@ -277,6 +276,19 @@ export class Subagents {
     this.writeItem(sessionId, subagentId, item);
   }
 
+  private keep(sessionId: number, was: Subagent | undefined, subagent: Subagent): void {
+    const list = this.listOf(sessionId);
+    this.listTopic(sessionId).set(was ? list.map((s) => (s === was ? subagent : s)) : [...list, subagent]);
+    const row = toRow(sessionId, subagent);
+    this.options.write((trx) =>
+      trx
+        .insertInto('subagents')
+        .values(row)
+        .onConflict((oc) => oc.columns(['session_id', 'id']).doUpdateSet({ ...row }))
+        .execute(),
+    );
+  }
+
   private writeItem(sessionId: number, subagentId: string, { id: seq, kind, ...data }: TranscriptItem): void {
     if (!this.lists.has(sessionId)) return;
     const row: SubagentEventsTable = { session_id: sessionId, subagent_id: subagentId, seq, kind, data: JSON.stringify(data) };
@@ -308,7 +320,9 @@ function fromRow(row: SubagentsTable): Subagent {
     toolCallId: row.tool_call_id ?? undefined,
     agent: row.agent ?? undefined,
     description: row.description,
+    prompt: row.prompt ?? undefined,
     model: row.model ?? undefined,
+    tokens: row.tokens ?? undefined,
     status: row.status,
     error: row.error ?? undefined,
     startedAt: row.started_at,
@@ -325,7 +339,9 @@ function toRow(sessionId: number, s: Subagent): SubagentsTable {
     tool_call_id: s.toolCallId ?? null,
     agent: s.agent ?? null,
     description: s.description,
+    prompt: s.prompt ?? null,
     model: s.model ?? null,
+    tokens: s.tokens ?? null,
     status: s.status,
     error: s.error ?? null,
     started_at: s.startedAt,

@@ -87,6 +87,34 @@ describe.skipIf(windows)("usage from Claude Code's transcripts", () => {
     expect(session.usage).toMatchObject({ tokens: 4540, reportedCost: 0, costUnknown: true });
   });
 
+  it('keeps what each Subagent used, once, across a restart', async () => {
+    const launch = { sessionUpdate: 'session_message', messageId: 'toolu_1', senderSessionId: '$ROOT', recipientSessionId: 'a83', content: [{ type: 'text', text: 'Find where sessions are checked.' }], recipientMessageId: 'toolu_1' };
+    const { machine, checkout } = claudeMachine([
+      {
+        chunks: [
+          { session: '$ROOT', update: { sessionUpdate: 'subagent_update', sessionId: 'a83', title: 'Explore auth', description: 'Explore', state: { state: 'running' } } },
+          { session: '$ROOT', update: launch },
+          { session: 'a83', update: { ...launch, recipientMessageId: undefined, senderMessageId: 'toolu_1' } },
+          { session: '$ROOT', update: { sessionUpdate: 'subagent_update', sessionId: 'a83', state: { state: 'idle', stopReason: 'end_turn' } } },
+        ],
+        tokens: { inputTokens: 10, outputTokens: 200 },
+        records: [{ id: 'a83', tokens: { inputTokens: 500, outputTokens: 50, cachedReadTokens: 3000 } }],
+      },
+    ]);
+    const userDataDir = tempDir('loom-claude-usage-');
+    const { main, project } = await start(machine, checkout, { userDataDir });
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the login bug' });
+    await waitFor(main.api, 'subagents', (list) => list[0]?.status === 'completed', { sessionId: id });
+    await settledAt(main, 210 + 3550);
+    await settled(main);
+    const kept = { id: 'a83', prompt: 'Find where sessions are checked.', tokens: 3550 };
+    expect(await waitFor(main.api, 'subagents', () => true, { sessionId: id })).toMatchObject([kept]);
+
+    await main.close();
+    const later = await startMain({ machine, userDataDir, now: Date.now() });
+    expect(await waitFor(later.api, 'subagents', () => true, { sessionId: id })).toMatchObject([kept]);
+  });
+
   it('counts use outside Loom under the Project it ran in, else its folder, its past too, nothing twice after a restart', async () => {
     const { machine, checkout } = claudeMachine();
     const now = Date.now();

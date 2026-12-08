@@ -36,6 +36,8 @@ export const claudeCodeUsage: AgentUsageSource = {
     return found;
   },
 
+  subagentId: (conversationId) => conversationId.replace(/^agent-/, ''),
+
   async billing(call: BridgeCall): Promise<AgentBilling | undefined> {
     const { stdout } = await exec(call, 'claude', ['auth', 'status', '--json'], AUTH_STATUS_TIMEOUT_MS);
     return billingOf(JSON.parse(stdout) as AuthStatus);

@@ -138,7 +138,7 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
           </h4>
           <section className="details-group" aria-label="Context">
             {context ? <ContextBar used={context.used} size={context.size} /> : <span className="muted">Context not reported yet</span>}
-            <div className="muted usage-line">{sessionUsageText(session, now)}</div>
+            <SessionUsageLine session={session} now={now} />
           </section>
           {standings.length > 0 && (
             <section className="details-group limits" aria-label="Subscription limits">
@@ -153,9 +153,18 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
   );
 }
 
-function sessionUsageText(session: Session, now: number): string {
-  const { usage } = session;
-  return `${formatTokens(usage?.tokens ?? 0)} tokens · ${formatCost(usage?.reportedCost ?? 0, !!usage?.costUnknown)} so far · ${formatDuration(workingMs(session, now))} working`;
+function SessionUsageLine({ session, now }: { session: Session; now: number }) {
+  const subagents = useTopic('subagents', { sessionId: session.id }) ?? [];
+  const subagentTokens = subagents.reduce((sum, subagent) => sum + (subagent.tokens ?? 0), 0);
+  return <div className="muted usage-line">{sessionUsageText(session, now, subagentTokens)}</div>;
+}
+
+function sessionUsageText(session: Session, now: number, subagentTokens = 0): string {
+  const { tokens = 0, reportedCost = 0, costUnknown = false } = session.usage ?? {};
+  const parts = [`${formatTokens(tokens)} tokens${subagentTokens > 0 ? ` (${formatTokens(subagentTokens)} by Subagents)` : ''}`];
+  if (reportedCost > 0 || !costUnknown) parts.push(`${formatCost(reportedCost, costUnknown)} so far`);
+  parts.push(`${formatDuration(workingMs(session, now))} working`);
+  return parts.join(' · ');
 }
 
 function LimitRow({ standing, now }: { standing: LimitStanding; now: number }) {

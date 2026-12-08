@@ -5,12 +5,17 @@
 // it is replaced by the `session_message` of its prompt, under that call's id,
 // and its own traffic comes under its session id. The shapes here are as
 // recorded from it.
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { BACKGROUND_RUN_QUIET_MS } from '../../src/main/agents/acp-adapter';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
+import { openDatabase } from '../../src/main/storage/database';
+import { migrations } from '../../src/main/storage/migrations';
 import type { EnvironmentStatus, Session, Subagent, TranscriptItem } from '../../src/shared/api';
-import { processEnded, startMain, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
+import { processEnded, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
 
+const SUBAGENT_PROMPTS_MIGRATION = 28;
 const windows = process.platform === 'win32';
 
 type Chunk = NonNullable<AcpTurn['after']>[number];
@@ -96,14 +101,15 @@ describe.skipIf(windows)("a Claude Code Session's Subagents", () => {
           ends('a_inner', 'end_turn', 'a_outer'),
           ...answers('a_outer', 'toolu_outer_reply', 'Sessions are checked in auth.ts.'),
           ends('a_outer'),
+          { session: 'a_outer', update: { sessionUpdate: 'session_message', messageId: 'toolu_more', senderSessionId: ROOT, recipientSessionId: 'a_outer', content: [{ type: 'text', text: 'Once more.' }], senderMessageId: 'toolu_more' } },
         ],
       },
     ]);
 
     const subagents = await subagentsOf(main, id, (list) => list.length === 2 && list.every((s) => s.status === 'completed'));
     expect(subagents.map(({ startedAt: _s, endedAt: _e, ...rest }) => rest)).toEqual([
-      { id: 'a_outer', depth: 1, toolCallId: 'toolu_outer', agent: 'Explore', description: 'Explore auth', model: 'haiku', status: 'completed' },
-      { id: 'a_inner', parentId: 'a_outer', depth: 2, toolCallId: 'toolu_inner', agent: 'general-purpose', description: 'Read the tests', status: 'completed' },
+      { id: 'a_outer', depth: 1, toolCallId: 'toolu_outer', agent: 'Explore', description: 'Explore auth', prompt: 'Do: Explore auth', model: 'haiku', status: 'completed' },
+      { id: 'a_inner', parentId: 'a_outer', depth: 2, toolCallId: 'toolu_inner', agent: 'general-purpose', description: 'Read the tests', prompt: 'Do: Read the tests', status: 'completed' },
     ]);
 
     const outer = await transcriptOf(main, id, 'a_outer', (items) => items.some((i) => i.kind === 'agent'));
@@ -340,7 +346,7 @@ describe.skipIf(windows)("a Claude Code Session's Subagents", () => {
     await main.api.invoke('sessions.approve', { id, itemId: approval.id, decision: 'once' });
 
     const [subagent] = await subagentsOf(main, id, (list) => list[0]?.status === 'completed');
-    expect(subagent).toMatchObject({ id: 'a_x', toolCallId: 'toolu_ag', agent: 'Explore', description: 'Explore auth' });
+    expect(subagent).toMatchObject({ id: 'a_x', toolCallId: 'toolu_ag', agent: 'Explore', description: 'Explore auth', prompt: 'Find where sessions are checked.' });
     const own = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Done.'), { sessionId: id });
     expect(own.filter((i) => i.kind === 'tool')).toEqual([expect.objectContaining({ toolCallId: 'toolu_ag', name: 'Agent', status: 'completed', subagentId: 'a_x' })]);
     expect(own.find((i) => i.kind === 'tool')).not.toHaveProperty('output');
@@ -385,6 +391,33 @@ describe.skipIf(windows)("a Claude Code Session's Subagents", () => {
     const own = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'tool' && i.toolCallId === 'toolu_hidden'), { sessionId: id });
     expect(own.find((i) => i.kind === 'tool' && i.toolCallId === 'toolu_hidden')).toMatchObject({ subagentId: 'a_hidden', status: 'running' });
     expect(own.find((i) => i.kind === 'tool' && i.toolCallId === 'toolu_shown')).not.toHaveProperty('subagentId');
+  });
+
+  it("keeps the tokens of one from before an upgrade that knew no prompts, and takes no follow-up for its prompt", async () => {
+    const userDataDir = tempDir('loom-old-subagents-');
+    const machine = tempMachine();
+    const checkout = machine.gitRepo('billing-api');
+    machine.installClaude({ version: '2.1.332', signedIn: true, acp: { models: MODELS, turns: [], resumedTurns: [{ chunks: [...launches('a_old', 'toolu_more', { title: 'Explore auth', prompt: 'Once more.' }), ends('a_old')] }] } });
+    await (await openDatabase(userDataDir, { migrations: migrations.slice(0, SUBAGENT_PROMPTS_MIGRATION - 1) })).destroy();
+    const db = new Database(join(userDataDir, 'loom.db'));
+    db.prepare("insert into projects (id, name, branch_prefix, created_at) values (1, 'billing-api', 'loom', 0)").run();
+    db.prepare("insert into checkouts (project_id, environment_id, path) values (1, 'native', ?)").run(checkout);
+    db.prepare(
+      "insert into sessions (id, project_id, title, working_copy_kind, working_copy_path, agent, agent_session_id, status, waiting_reason, created_at, updated_at) values (1, 1, 'Old work', 'checkout', ?, 'Claude Code', 'old', 'waiting', 'finished', 0, 0)",
+    ).run(checkout);
+    db.prepare("insert into subagents (session_id, id, depth, tool_call_id, description, status, started_at, ended_at) values (1, 'a_old', 1, 'toolu_old', 'Explore auth', 'completed', 1, 2)").run();
+    db.prepare(
+      "insert into agent_conversations (agent, environment_id, id, owner, session_id, seen_through, counted_through, counted_step, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens) values ('Claude Code', 'native', 'agent-a_old', 'session', 1, 9, 9, 'm', 500, 50, 3000, 4, 5)",
+    ).run();
+    db.close();
+
+    const main = await startMain({ machine, userDataDir });
+    await waitFor(main.api, 'environments', claudeReady);
+    await main.api.invoke('sessions.send', { id: 1, prompt: 'Ask it again' });
+
+    const [old] = await subagentsOf(main, 1, (list) => list[0]!.status === 'completed' && list[0]!.endedAt !== 2);
+    expect(old).toMatchObject({ id: 'a_old', tokens: 3559 });
+    expect(old!.prompt).toBeFalsy();
   });
 
   it("interrupts the run of a message given during a model change, when Stop comes after it, rather than failing", async () => {

@@ -57,11 +57,11 @@ export const OPENCODE_SUBAGENTS: AcpSubagents = {
   },
   startsSubagent: (name) => name === 'subagent',
   inputOf(input): SubagentInput | undefined {
-    const { description, agent, model } = (input ?? {}) as { description?: unknown; agent?: unknown; model?: unknown };
+    const { description, prompt, agent, model } = (input ?? {}) as { description?: unknown; prompt?: unknown; agent?: unknown; model?: unknown };
     if (!text(description)) return undefined;
     const { providerID, modelID } = (typeof model === 'object' && model !== null ? model : {}) as { providerID?: unknown; modelID?: unknown };
     const picked = text(model) ?? (text(providerID) && text(modelID) ? `${providerID as string}/${modelID as string}` : undefined);
-    return { description: description as string, ...(text(agent) ? { agent: agent as string } : {}), ...(picked ? { model: picked } : {}) };
+    return { description: description as string, ...(text(prompt) ? { prompt: prompt as string } : {}), ...(text(agent) ? { agent: agent as string } : {}), ...(picked ? { model: picked } : {}) };
   },
   startedId: ({ rawOutput }) => text((rawOutput as { metadata?: { sessionID?: unknown } } | undefined)?.metadata?.sessionID),
   ownCall(call, childId, title) {

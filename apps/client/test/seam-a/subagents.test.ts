@@ -148,8 +148,8 @@ describe('a Session with Subagents', () => {
     });
     const subagents = await subagentsOf(main, id, (list) => list.length === 2 && list[1]!.status === 'completed');
     expect(subagents.map(({ startedAt: _s, endedAt: _e, ...rest }) => rest)).toEqual([
-      { id: 'ses_child1', depth: 1, toolCallId: 'call_sub', agent: 'explore', description: 'Explore auth', status: 'running' },
-      { id: 'ses_child2', parentId: 'ses_child1', depth: 2, toolCallId: 'call_inner', agent: 'general', description: 'Read the tests', model: 'opencode/pulse-free', status: 'completed' },
+      { id: 'ses_child1', depth: 1, toolCallId: 'call_sub', agent: 'explore', description: 'Explore auth', prompt: 'Find where sessions are checked.', status: 'running' },
+      { id: 'ses_child2', parentId: 'ses_child1', depth: 2, toolCallId: 'call_inner', agent: 'general', description: 'Read the tests', prompt: 'Read auth.test.ts.', model: 'opencode/pulse-free', status: 'completed' },
     ]);
 
     const child = await transcriptOf(main, id, 'ses_child1', (items) => items.some((i) => i.kind === 'tool' && i.toolCallId === 'call_inner' && i.status === 'completed'));
@@ -273,6 +273,7 @@ describe('a Session with Subagents', () => {
     await waitFor(main.api, 'sessions', session(id, (s) => s.usage?.tokens === 152));
     const dashboard = await main.api.invoke('usage.dashboard', { days: 7 });
     expect(dashboard.tokens).toBe(152);
+    expect(await subagentsOf(main, id, (list) => list[0]?.tokens !== undefined)).toMatchObject([{ id: 'ses_child1', tokens: 42 }]);
   });
 
   it('takes no run of its own from an update that says nothing, such as usage after the prompt', async () => {

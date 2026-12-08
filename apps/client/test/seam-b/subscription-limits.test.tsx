@@ -81,7 +81,7 @@ describe("a Claude Code Session's usage chip", () => {
     expect(chip.getAttribute('aria-label')).toBe('Context 25% used · 5-hour limit 29% left');
     expect(chip.textContent).toBe('25%5h29%');
     expect(chip.title).toBe(
-      'Context 25%: 50k of 200k tokens\n125k tokens · Unknown so far · 6m working\n5-hour limit: 29% left, resets 16:25\nWeekly limit: 66% left, resets Mon 09:00\nFable weekly limit: 32% left, resets Mon 09:00',
+      'Context 25%: 50k of 200k tokens\n125k tokens · 6m working\n5-hour limit: 29% left, resets 16:25\nWeekly limit: 66% left, resets Mon 09:00\nFable weekly limit: 32% left, resets Mon 09:00',
     );
   });
 

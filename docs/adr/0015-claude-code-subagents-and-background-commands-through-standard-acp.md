@@ -2,7 +2,7 @@
 
 `claude-agent-acp` reports Subagents and background work in two dialects: the JetBrains AIR extensions, for a client that declares `_meta.jetbrains.air`, and standard ACP for every other client. Loom is not an AIR client. It declares ACP's subagents capability (`clientCapabilities.subagents: {}`) and the terminal channel (`_meta.terminal_output: true`), and reads:
 
-- each Subagent as a session of its own: `subagent_update` on its parent announces it with its description and type and reports its state, the `session_message` of its prompt carries the id of the Agent call that launched it, its own model setting names its model, and its traffic, Approval requests and questions come under its session id;
+- each Subagent as a session of its own: `subagent_update` on its parent announces it with its description and type and reports its state, the `session_message` of its prompt carries the id of the Agent call that launched it on its parent and, always, the prompt on the Subagent's own session (the first is its prompt, any later one a follow-up), its own model setting names its model, and its traffic, Approval requests and questions come under its session id;
 - one Subagent stopped alone with `session/cancel` of its session, which leaves the Session's run and the other Subagents going;
 - a **Background command** from its terminal: its result names a `backgroundTaskId`, and its `terminal_exit` comes only when it really ends, after the prompt if need be.
 

@@ -781,7 +781,9 @@ export interface Subagent {
   toolCallId?: string;
   agent?: string;
   description: string;
+  prompt?: string;
   model?: string;
+  tokens?: number;
   status: SubagentStatus;
   error?: string;
   startedAt: number;
