@@ -6,8 +6,8 @@ import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
 
-function renderApp() {
-  const main = new FakeMain();
+function renderApp(initial: ConstructorParameters<typeof FakeMain>[0] = {}) {
+  const main = new FakeMain(initial);
   render(
     <ApiProvider api={main}>
       <App />
@@ -38,4 +38,42 @@ describe('an update downloaded', () => {
     fireEvent.click(restart()!);
     expect(main.invoked.filter((i) => i.command === 'update.restart')).toHaveLength(1);
   });
+});
+
+describe('an update installed', () => {
+  const updated = () => within(inbox()).queryByRole('button', { name: 'Updated to 1.2.0' });
+  const about = { version: '1.2.0', updated: true };
+
+  it('is said in the sidebar footer until dismissed', async () => {
+    renderApp({ about });
+    expect(updated()).not.toBeNull();
+    await act(async () => fireEvent.click(within(inbox()).getByRole('button', { name: 'Dismiss the update notice' })));
+    expect(updated()).toBeNull();
+  });
+
+  it('opens its release notes, which dismisses it, from the collapsed Inbox too', async () => {
+    const main = renderApp({ about });
+    fireEvent.click(within(inbox()).getByRole('button', { name: 'Collapse the Inbox' }));
+    await act(async () => fireEvent.click(updated()!));
+    expect(main.invoked.find((i) => i.command === 'links.open')?.params).toEqual({ url: 'https://github.com/theholocoder/loom/releases/tag/v1.2.0' });
+    expect(updated()).toBeNull();
+  });
+
+  it('gives way to a newer one downloaded', () => {
+    const main = renderApp({ about });
+    act(() => main.publish('update', { state: 'ready', version: '1.3.0' }));
+    expect(updated()).toBeNull();
+    expect(restart()).not.toBeNull();
+  });
+
+  it('is said by nothing when the version has not changed', () => {
+    renderApp({ about: { version: '1.2.0', updated: false } });
+    expect(updated()).toBeNull();
+  });
+});
+
+it('Settings shows the version running', () => {
+  renderApp();
+  fireEvent.click(within(inbox()).getByRole('button', { name: 'Settings' }));
+  expect(screen.getByRole('button', { name: 'Loom 1.1.0' })).toBeTruthy();
 });

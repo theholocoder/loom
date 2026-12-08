@@ -9,6 +9,7 @@ import { AcpAdapter } from './agents/acp-adapter';
 import { OPENCODE_ACP, openCodeAgent } from './agents/opencode';
 import { CLAUDE_AGENT_ACP, GITHUB_RELEASES, WrapperInstaller, type ReleaseSource, type WrapperRelease } from './agents/claude-agent-acp';
 import { claudeCodeAcp, claudeCodeAgent } from './agents/claude-code';
+import { About } from './about';
 import { Agents, type Agent } from './agents/registry';
 import type { Clock } from './clock';
 import { distroOf, NATIVE_ENVIRONMENT_ID, wslEnvironmentId } from '../shared/environment-ids';
@@ -249,6 +250,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     if (distro) wslEnvironment(distro);
   }
 
+  const about = await About.load(db, options.appVersion);
   let highlights: Highlights | undefined;
   const panels = await Panels.load(db, { layout: () => settingsService.value.layout, ended: (id) => terminals.ended(id) });
   const settingsService = await Settings.load(
@@ -534,7 +536,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     });
   };
 
-  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, usage, subscriptionLimits };
+  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits };
   const paramTopics: { [T in keyof TopicParams]: (params: TopicParams[T], listener: (value: Topics[T]) => void) => () => void } = {
     transcript: ({ sessionId }, listener) => sessionService.subscribeTranscript(sessionId, listener),
     panels: ({ sessionId }, listener) => panels.subscribe(sessionId, listener),
@@ -736,6 +738,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     'update.status': () => updates.status.value,
     'update.restart': () => updates.restart(),
+    'about.dismissUpdated': () => about.dismissUpdated(),
     'feedback.send': (feedback) => sendFeedback(options, feedback),
     'database.restoreLatestSnapshot': () => {
       throw new Error('the database is not damaged');
