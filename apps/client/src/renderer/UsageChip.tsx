@@ -155,13 +155,13 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
 
 function SessionUsageLine({ session, now }: { session: Session; now: number }) {
   const subagents = useTopic('subagents', { sessionId: session.id }) ?? [];
-  const bySubagents = subagents.reduce((sum, subagent) => sum + (subagent.tokens ?? 0), 0);
-  return <div className="muted usage-line">{sessionUsageText(session, now, bySubagents)}</div>;
+  const subagentTokens = subagents.reduce((sum, subagent) => sum + (subagent.tokens ?? 0), 0);
+  return <div className="muted usage-line">{sessionUsageText(session, now, subagentTokens)}</div>;
 }
 
-function sessionUsageText(session: Session, now: number, bySubagents = 0): string {
+function sessionUsageText(session: Session, now: number, subagentTokens = 0): string {
   const { tokens = 0, reportedCost = 0, costUnknown = false } = session.usage ?? {};
-  const parts = [`${formatTokens(tokens)} tokens${bySubagents > 0 ? ` (${formatTokens(bySubagents)} by Subagents)` : ''}`];
+  const parts = [`${formatTokens(tokens)} tokens${subagentTokens > 0 ? ` (${formatTokens(subagentTokens)} by Subagents)` : ''}`];
   if (reportedCost > 0 || !costUnknown) parts.push(`${formatCost(reportedCost, costUnknown)} so far`);
   parts.push(`${formatDuration(workingMs(session, now))} working`);
   return parts.join(' · ');

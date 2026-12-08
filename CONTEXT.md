@@ -37,7 +37,7 @@ How much reasoning the agent's model puts into each prompt, at one of the levels
 _Avoid_: Thought level, variant, reasoning effort
 
 **Subagent**:
-A conversation the agent of a **Session** starts on its own to do part of the work, possibly starting Subagents of its own. It belongs to that Session: no status, **Inbox** entry, archive or composer of its own, and it isn't listed as a Session. It runs, completes, fails or is stopped; it can be stopped on its own, apart from the Session's run. Its conversation is kept with the Session, the prompt its parent gave it first, and can be read but not replied to. Once it ends, its card shows the tokens it used.
+A conversation the agent of a **Session** starts on its own to do part of the work, possibly starting Subagents of its own. It belongs to that Session: no status, **Inbox** entry, archive or composer of its own, and it isn't listed as a Session. It runs, completes, fails or is stopped; it can be stopped on its own, apart from the Session's run. Its conversation is kept with the Session, opens with the prompt its parent started it with, and can be read but not replied to. Once it ends, its card shows the tokens it used.
 _Avoid_: Child session, task, sub-session
 
 **Subagent type**:
