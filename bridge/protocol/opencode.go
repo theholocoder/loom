@@ -40,6 +40,8 @@ const probeGrace = 5 * time.Second
 // MaxFrameSize.
 const maxModelsOutput = 8 << 20
 
+const maxAgentsOutput = 32 << 20
+
 // maxSkillsOutput bounds what `GET /api/skill` may answer: it carries each
 // skill's whole SKILL.md, which the probe leaves out of what it reports.
 const maxSkillsOutput = 32 << 20
@@ -68,6 +70,30 @@ type probeResult struct {
 	// with only its id, name, description and where it comes from; absent when there are none, or as
 	// Commands is.
 	Skills []probeSkill `json:"skills,omitempty"`
+}
+
+type subagentsParams struct {
+	Command   string `json:"command,omitempty"`
+	Directory string `json:"directory"`
+}
+
+type subagentsResult struct {
+	Subagents []probeSubagent `json:"subagents"`
+}
+
+type probeSubagent struct {
+	ID          string `json:"id"`
+	Description string `json:"description,omitempty"`
+}
+
+type apiAgent struct {
+	probeSubagent
+	Mode   string `json:"mode"`
+	Hidden bool   `json:"hidden"`
+}
+
+func (a apiAgent) mentionable() bool {
+	return a.ID != "" && !a.Hidden && (a.Mode == "subagent" || a.Mode == "all")
 }
 
 // modelRef is which model a model is: not its settings, which may hold a key.
@@ -146,17 +172,87 @@ func resolved(path string) string {
 // The server prints {"url": ...} on stdout, guards its API with HTTP Basic
 // auth using OPENCODE_SERVER_PASSWORD, and exits when its stdin closes.
 func probeOpencode(ctx context.Context, env shellenv.Env, params probeParams) (*probeResult, *Error) {
-	command := params.Command
+	result := &probeResult{}
+	failure := withOpencode(ctx, env, params.Command, params.Directory, func(get opencodeGet) *Error {
+		integrations, failure := get("/api/integration", maxOutput)
+		if failure != nil {
+			return failure
+		}
+		result.Integrations = integrations
+		if params.Directory != "" {
+			models, failure := get("/api/model", maxModelsOutput)
+			if failure != nil {
+				return failure
+			}
+			result.Models = models
+			// Without a default the models are still worth having.
+			if model, failure := get("/api/model/default", maxOutput); failure == nil {
+				var ref modelRef
+				if json.Unmarshal(model, &ref) == nil && ref.ID != "" && ref.ProviderID != "" {
+					result.DefaultModel = &ref
+				}
+			}
+			// Without commands and skills the models are still worth having.
+			if commands, failure := get("/api/command", maxOutput); failure == nil {
+				result.Commands = commands
+			}
+			if skills, failure := get("/api/skill", maxSkillsOutput); failure == nil {
+				var listed []apiSkill
+				if json.Unmarshal(skills, &listed) == nil {
+					for _, skill := range listed {
+						result.Skills = append(result.Skills, probeSkill{ID: skill.ID, Name: skill.Name, Description: skill.Description, Source: skillSource(skill.Path, params.Directory)})
+					}
+				}
+			}
+		}
+		return nil
+	})
+	if failure != nil {
+		return nil, failure
+	}
+	return result, nil
+}
+
+func opencodeSubagents(ctx context.Context, env shellenv.Env, params subagentsParams) (*subagentsResult, *Error) {
+	if params.Directory == "" {
+		return nil, &Error{Code: "bad_params", Message: "opencode.subagents needs a directory"}
+	}
+	result := &subagentsResult{Subagents: []probeSubagent{}}
+	failure := withOpencode(ctx, env, params.Command, params.Directory, func(get opencodeGet) *Error {
+		agents, failure := get("/api/agent", maxAgentsOutput)
+		if failure != nil {
+			return failure
+		}
+		var listed []apiAgent
+		if err := json.Unmarshal(agents, &listed); err != nil {
+			return probeFailed(fmt.Errorf("GET /api/agent answered something other than a list of agents: %w", err))
+		}
+		for _, agent := range listed {
+			if agent.mentionable() {
+				result.Subagents = append(result.Subagents, agent.probeSubagent)
+			}
+		}
+		return nil
+	})
+	if failure != nil {
+		return nil, failure
+	}
+	return result, nil
+}
+
+type opencodeGet func(path string, limit int64) (json.RawMessage, *Error)
+
+func withOpencode(ctx context.Context, env shellenv.Env, command, directory string, ask func(get opencodeGet) *Error) *Error {
 	if command == "" {
 		command = "opencode"
 	}
 	path, err := env.LookPath(command)
 	if err != nil {
-		return nil, &Error{Code: "not_found", Message: fmt.Sprintf("%s is not on the PATH", command)}
+		return &Error{Code: "not_found", Message: fmt.Sprintf("%s is not on the PATH", command)}
 	}
 	secret := make([]byte, 24)
 	if _, err := rand.Read(secret); err != nil {
-		return nil, probeFailed(err)
+		return probeFailed(err)
 	}
 	password := hex.EncodeToString(secret)
 
@@ -167,16 +263,16 @@ func probeOpencode(ctx context.Context, env shellenv.Env, params probeParams) (*
 	proc.Isolate(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, probeFailed(err)
+		return probeFailed(err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, probeFailed(err)
+		return probeFailed(err)
 	}
 	stderr := &cappedBuffer{}
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
-		return nil, probeFailed(err)
+		return probeFailed(err)
 	}
 	exited := make(chan struct{})
 	go func() {
@@ -216,43 +312,14 @@ func probeOpencode(ctx context.Context, env shellenv.Env, params probeParams) (*
 	case <-ctx.Done():
 	}
 	if url == "" {
-		return nil, probeFailed(errors.New("opencode serve did not report its URL" + stderrSuffix(stderr)))
+		return probeFailed(errors.New("opencode serve did not report its URL" + stderrSuffix(stderr)))
 	}
 
 	base := strings.TrimRight(url, "/")
-	awaitSettled(ctx, base, password, params.Directory)
-	integrations, failure := probeGet(ctx, base, password, "/api/integration", params.Directory, maxOutput)
-	if failure != nil {
-		return nil, failure
-	}
-	result := &probeResult{Integrations: integrations}
-	if params.Directory != "" {
-		models, failure := probeGet(ctx, base, password, "/api/model", params.Directory, maxModelsOutput)
-		if failure != nil {
-			return nil, failure
-		}
-		result.Models = models
-		// Without a default the models are still worth having.
-		if model, failure := probeGet(ctx, base, password, "/api/model/default", params.Directory, maxOutput); failure == nil {
-			var ref modelRef
-			if json.Unmarshal(model, &ref) == nil && ref.ID != "" && ref.ProviderID != "" {
-				result.DefaultModel = &ref
-			}
-		}
-		// Without commands and skills the models are still worth having.
-		if commands, failure := probeGet(ctx, base, password, "/api/command", params.Directory, maxOutput); failure == nil {
-			result.Commands = commands
-		}
-		if skills, failure := probeGet(ctx, base, password, "/api/skill", params.Directory, maxSkillsOutput); failure == nil {
-			var listed []apiSkill
-			if json.Unmarshal(skills, &listed) == nil {
-				for _, skill := range listed {
-					result.Skills = append(result.Skills, probeSkill{ID: skill.ID, Name: skill.Name, Description: skill.Description, Source: skillSource(skill.Path, params.Directory)})
-				}
-			}
-		}
-	}
-	return result, nil
+	awaitSettled(ctx, base, password, directory)
+	return ask(func(path string, limit int64) (json.RawMessage, *Error) {
+		return probeGet(ctx, base, password, path, directory, limit)
+	})
 }
 
 // awaitSettled waits, within probeSettleTimeout, until OpenCode's plugins have

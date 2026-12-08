@@ -332,6 +332,15 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     const { environment, path } = await readyCheckout(projectId);
     return environment.listCommands(agent ?? (await newSessionAgent(projectId)), path, fresh);
   };
+  const listSubagentTypes = async (projectId: number, agent?: string, fresh?: boolean) => {
+    const { environment, path } = await readyCheckout(projectId);
+    return environment.listSubagentTypes(agent ?? (await newSessionAgent(projectId)), path, fresh);
+  };
+  const listSessionSubagentTypes = async (id: number, fresh?: boolean) => {
+    const { agent, projectId, path } = sessionService.agentPlace(id);
+    const { environment } = await readyCheckout(projectId);
+    return environment.listSubagentTypes(agent, path, fresh);
+  };
   const sessions = new Topic<Session[]>([]);
   const openSession = new Topic<OpenSessionRequest | null>(null);
   let showing: number | null = null;
@@ -567,6 +576,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'projects.check': () => projectService.checkForges(),
     'projects.models': ({ id, agent }) => listModels(id, agent),
     'projects.commands': ({ id, agent, fresh }) => listCommands(id, agent, fresh),
+    'projects.subagentTypes': ({ id, agent, fresh }) => listSubagentTypes(id, agent, fresh),
     'projects.files': ({ id, ref }) => sessionService.projectFiles(id, ref),
     'sessions.check': async () => {
       await Promise.all(environments.value.map((e) => sessionService.lookUpBranches(e.id)));
@@ -622,6 +632,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.diffBases': ({ id }) => sessionService.diffBases(id),
     'sessions.setDiffBase': ({ id, base }) => sessionService.setDiffBase(id, base),
     'sessions.send': (params) => sessionService.send(params),
+    'sessions.subagentTypes': ({ id, fresh }) => listSessionSubagentTypes(id, fresh),
     'sessions.files': ({ id }) => sessionService.files(id),
     'sessions.stop': (params) => sessionService.stop(params),
     'sessions.stopSubagent': (params) => sessionService.stopSubagent(params),

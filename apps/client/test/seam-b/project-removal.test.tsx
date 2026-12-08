@@ -243,7 +243,7 @@ describe('a removed Project', () => {
     expect((screen.getByRole('button', { name: 'Model' }) as HTMLButtonElement).disabled).toBe(false);
     const composer = screen.getByRole('textbox') as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'Look at @log', selectionStart: 12 } });
-    await screen.findByRole('listbox', { name: 'Files' });
+    await screen.findByRole('listbox', { name: 'Files and Subagents' });
     expect(main.invoked.map((i) => i.command)).toContain('sessions.files');
   });
 

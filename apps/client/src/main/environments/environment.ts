@@ -1,7 +1,8 @@
 import type { ChildProcess } from 'node:child_process';
-import type { AgentCommand, AgentStatus, BridgeInfo, EnvironmentStatus, ModelChoice, ShellEnvironmentSource } from '../../shared/api';
+import type { AgentCommand, AgentStatus, BridgeInfo, EnvironmentStatus, ModelChoice, ShellEnvironmentSource, SubagentType } from '../../shared/api';
 import type { AgentEnvironment } from '../agents/adapter';
 import type { Agent, CheckoutOffer, DetectContext } from '../agents/registry';
+import { KeptAnswers } from './kept-answers';
 import type { BridgeCall } from './exec';
 import type { Clock, TimerHandle } from '../clock';
 import { BridgeConnection } from './bridge-connection';
@@ -27,7 +28,7 @@ export const RESTART_BACKOFF_MS = [1_000, 5_000, 30_000];
 export const SHELL_ENVIRONMENT_TIMEOUT_MS = 15_000;
 export const PROTOCOL_VERSION = 6;
 
-const AGENT_METHODS = new Set(['exec', 'opencode.probe']);
+const AGENT_METHODS = new Set(['exec', 'opencode.probe', 'opencode.subagents']);
 
 export interface EnvironmentOptions {
   id: string;
@@ -36,7 +37,7 @@ export interface EnvironmentOptions {
   launch: () => Promise<BridgeLaunch>;
   install?: () => Promise<void>;
   waitsForUse?: boolean;
-  agents: ReadonlyArray<Pick<Agent, 'name' | 'command' | 'detect' | 'probeCheckout'>>;
+  agents: ReadonlyArray<Pick<Agent, 'name' | 'command' | 'detect' | 'probeCheckout' | 'listSubagentTypes'>>;
   agentPath: (agent: string) => string | undefined;
   appVersion: string;
   clock: Clock;
@@ -62,8 +63,8 @@ export class Environment {
   private restartTimer: TimerHandle | undefined;
   private restarts = 0;
   private waiters: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
-  private offers = new Map<string, Promise<CheckoutOffer>>();
-  private asking = new Map<string, Promise<CheckoutOffer>>();
+  private readonly offers = new KeptAnswers<CheckoutOffer>(({ models }) => models.length > 0);
+  private readonly subagentTypes = new KeptAnswers<SubagentType[]>();
 
   constructor(private readonly options: EnvironmentOptions) {
     this.current = { id: options.id, label: options.label, ...(options.distro && { distro: options.distro }), state: options.waitsForUse ? 'idle' : 'starting' };
@@ -184,7 +185,7 @@ export class Environment {
     const connection = this.connected();
     if (!connection) return Promise.resolve();
     this.offers.clear();
-    this.asking.clear();
+    this.subagentTypes.clear();
     if (this.detecting?.connection !== connection) {
       const done = (async () => {
         const call: BridgeCall = (method, timeoutMs, params) => connection.request(method, timeoutMs, this.atAgentPath(method, params));
@@ -242,25 +243,21 @@ export class Environment {
     return (await this.offer(agent, path, fresh)).commands;
   }
 
-  private offer(agentName: string, path: string, fresh = false): Promise<CheckoutOffer> {
-    const agent = this.options.agents.find((a) => a.name === agentName);
-    if (!agent) return Promise.reject(new Error(`Loom can't run ${agentName}.`));
-    const key = JSON.stringify([agentName, path]);
-    const kept = this.offers.get(key);
-    if (kept && !fresh) return kept;
-    let asked = this.asking.get(key);
-    if (!asked) {
-      const probe = agent.probeCheckout((method, timeoutMs, params) => this.request(method, timeoutMs, params), path, this.forAgents);
-      this.asking.set(key, probe);
-      asked = probe;
-      const settled = (keep: boolean) => {
-        if (this.asking.get(key) !== probe) return;
-        this.asking.delete(key);
-        if (keep) this.offers.set(key, probe);
-      };
-      probe.then(({ models }) => settled(models.length > 0), () => settled(false));
-    }
-    return kept ? asked.catch(() => kept) : asked;
+  async listSubagentTypes(agentName: string, path: string, fresh = false): Promise<SubagentType[]> {
+    const agent = this.agent(agentName);
+    if (!agent.listSubagentTypes) return [];
+    return this.subagentTypes.get(JSON.stringify([agentName, path]), async () => agent.listSubagentTypes!(this.request, path, this.forAgents), fresh);
+  }
+
+  private async offer(agentName: string, path: string, fresh = false): Promise<CheckoutOffer> {
+    const agent = this.agent(agentName);
+    return this.offers.get(JSON.stringify([agentName, path]), () => agent.probeCheckout(this.request, path, this.forAgents), fresh);
+  }
+
+  private agent(name: string): EnvironmentOptions['agents'][number] {
+    const agent = this.options.agents.find((a) => a.name === name);
+    if (!agent) throw new Error(`Loom can't run ${name}.`);
+    return agent;
   }
 
   get forAgents(): AgentEnvironment {

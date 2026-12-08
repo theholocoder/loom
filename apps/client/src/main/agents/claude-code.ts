@@ -2,6 +2,7 @@ import { CLAUDE_CODE_NAME, type AgentStatus, type ApprovalPolicy, type BridgeInf
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import type { AcpAdapter, AcpProfile, AcpSteering, AcpSubagents, BackgroundCommandNews, SessionUpdate, SubagentNews } from './acp-adapter';
 import { askedCommands } from './asked-commands';
+import { claudeCodeSubagentTypes } from './claude-code-subagent-types';
 import { claudeCodeUsage, unifiedWindowsReport } from './claude-code-usage';
 import type { WrapperInstaller } from './claude-agent-acp';
 import type { Agent, DetectContext } from './registry';
@@ -206,6 +207,7 @@ export function claudeCodeAgent(wrapper: WrapperInstaller, adapter: AcpAdapter):
     adapter,
     detect: (call, context) => detectClaudeCode(call, context, wrapper),
     probeCheckout: (_call, directory, environment) => adapter.probe(environment, directory),
+    listSubagentTypes: (_call, directory, environment) => claudeCodeSubagentTypes(environment, directory),
   };
 }
 

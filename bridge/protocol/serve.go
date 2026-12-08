@@ -252,6 +252,12 @@ func (s *server) handle(ctx context.Context, req request) response {
 			return reply(nil, err)
 		}
 		return reply(probeOpencode(ctx, s.env.get(), params))
+	case "opencode.subagents":
+		var params subagentsParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(opencodeSubagents(ctx, s.env.get(), params))
 	case "claude.conversations":
 		var params claudeConversationsParams
 		if err := decodeParams(req.Params, &params); err != nil {

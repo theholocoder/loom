@@ -252,6 +252,14 @@ export class Sessions {
     return this.listFilesIn(session.projectId, session.workingCopy.path);
   }
 
+  agentPlace(id: number): { agent: string; projectId: number; path: string } {
+    const { agent, projectId, workingCopy } = this.get(id);
+    const project = this.options.project(projectId);
+    if (!project) throw new Error(`unknown Project ${projectId}`);
+    const worktreeGone = workingCopy.kind === 'worktree' && this.reopenable(id);
+    return { agent, projectId, path: worktreeGone ? project.checkout.path : workingCopy.path };
+  }
+
   projectFiles(projectId: number, ref?: string): Promise<string[]> {
     const project = this.options.project(projectId);
     if (!project) throw new Error(`unknown Project ${projectId}`);

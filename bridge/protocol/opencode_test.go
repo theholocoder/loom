@@ -329,3 +329,19 @@ func TestProbeFailsWhenTheModelsCantBeListed(t *testing.T) {
 		t.Errorf("reply = %v, want a probe_failed error naming /api/model", reply)
 	}
 }
+
+func TestSubagentsListsThoseAMessageCanMentionWithoutTheirPrompts(t *testing.T) {
+	checkout := t.TempDir()
+	p, log := probeWith(t, map[string]fakeAnswer{
+		"/api/agent": data(`[{"id":"build","mode":"primary"},{"id":"explore","mode":"subagent","description":"Explores.","system":"You explore, at length"},{"id":"reviewer","mode":"all"},{"id":"secret","mode":"subagent","hidden":true}]`),
+	})
+
+	result := p.call(1, "opencode.subagents", map[string]any{"directory": checkout})
+
+	if got, want := asJSON(t, result["subagents"]), `[{"description":"Explores.","id":"explore"},{"id":"reviewer"}]`; got != want {
+		t.Errorf("subagents = %s, want %s", got, want)
+	}
+	if got, want := strings.Join(requests(t, log), "|"), "/api/plugin "+checkout+"|/api/agent "+checkout; got != want {
+		t.Errorf("asked %q, want %q", got, want)
+	}
+}

@@ -120,6 +120,8 @@ export class FakeMain implements LoomApi {
       'projects.check': () => {},
       'projects.models': () => [],
       'projects.commands': () => [],
+      'projects.subagentTypes': () => [],
+      'sessions.subagentTypes': () => [],
       'projects.files': () => [],
       'sessions.files': () => [],
       'sessions.check': () => {},

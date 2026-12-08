@@ -1,4 +1,4 @@
-import type { AgentCommand, AgentStatus, BridgeInfo, ModelChoice } from '../../shared/api';
+import type { AgentCommand, AgentStatus, BridgeInfo, ModelChoice, SubagentType } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import type { AgentAdapter, AgentEnvironment } from './adapter';
 
@@ -19,6 +19,7 @@ export interface Agent {
   readonly adapter: AgentAdapter;
   detect(call: BridgeCall, context: DetectContext): Promise<Omit<AgentStatus, 'checking'>>;
   probeCheckout(call: BridgeCall, directory: string, environment: AgentEnvironment): Promise<CheckoutOffer>;
+  listSubagentTypes?(call: BridgeCall, directory: string, environment: AgentEnvironment): Promise<SubagentType[]>;
 }
 
 export class Agents {

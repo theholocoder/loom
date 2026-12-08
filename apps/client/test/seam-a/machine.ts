@@ -11,6 +11,7 @@ export interface OpencodeScript {
   models?: StandInModel[];
   commands?: Array<{ name: string; description?: string }>;
   skills?: Array<{ id: string; name: string; description?: string; path?: string }>;
+  subagents?: Array<{ id: string; description?: string; mode: 'primary' | 'subagent' | 'all'; hidden?: boolean }>;
   noCatalog?: boolean;
   sessionList?: boolean;
   acp?: {
@@ -29,6 +30,7 @@ export interface ClaudeScript {
   version: string;
   signedIn: boolean;
   billing?: { subscriptionType?: string; apiProvider?: string };
+  agents?: Array<{ name: string; description?: string }>;
   settings?: { permissions?: { allow?: string[]; ask?: string[]; defaultMode?: string } };
   acp?: {
     models?: Array<{ value: string; name: string; efforts?: string[]; id?: string }>;
