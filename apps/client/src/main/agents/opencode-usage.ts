@@ -57,6 +57,8 @@ interface ApiMessage {
 }
 
 export const openCodeUsage: AgentUsageSource = {
+  needsSupportedAgent: true,
+
   /** Its sessions, newest change first as it lists them, until one changed before `since`. */
   async conversations(call: BridgeCall, since?: number): Promise<AgentConversation[]> {
     const found: AgentConversation[] = [];

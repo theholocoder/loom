@@ -44,6 +44,7 @@ export interface UsageSyncOptions {
   agents: ReadonlyArray<UsageAgent>;
   /** How to ask the Environment with this id, if Loom has it and it is connected. */
   environment: (id: string) => BridgeCall | undefined;
+  readable: (agent: UsageAgent, environmentId: string) => Promise<boolean>;
   /**
    * Whether a folder in the Environment is one of Loom's own (a worktree it
    * made, Session highlights' checks' folder): what ran there before Loom
@@ -172,8 +173,11 @@ export class UsageSync {
       }
       return next;
     }
-    const run = this.read(agent, environmentId)
-      .then(() => {
+    const run = this.options
+      .readable(agent, environmentId)
+      .then(async (canRead) => {
+        if (!canRead || this.stopped) return;
+        await this.read(agent, environmentId);
         this.failures.delete(key);
         this.backfill(agent, environmentId);
         this.placeFolders(environmentId);

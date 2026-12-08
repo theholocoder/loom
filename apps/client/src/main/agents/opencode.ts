@@ -5,7 +5,7 @@
 // user's shared background service.
 import { DEFAULT_EFFORT, OPENCODE_NAME, type AgentStatus, type SubagentType } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
-import type { AgentAdapter } from './adapter';
+import type { AgentAdapter, AgentEnvironment } from './adapter';
 import type { AcpProfile } from './acp-adapter';
 import { OPENCODE_CONFIG_OPTION_IDS, OPENCODE_PERMISSION_OPTION_IDS, OPENCODE_SUBAGENTS, openCodeScriptCalls, openCodeToolName, openCodeToolOutput } from './opencode-acp';
 import { agentCommandsOf } from './commands';
@@ -99,7 +99,8 @@ interface ApiModel {
  * none if it didn't list them, each skill with where it comes from as the
  * bridge tells.
  */
-export async function probeOpenCodeCheckout(call: BridgeCall, directory: string): Promise<CheckoutOffer> {
+export async function probeOpenCodeCheckout(call: BridgeCall, directory: string, environment: AgentEnvironment): Promise<CheckoutOffer> {
+  await refuseUnsupported(environment);
   const { models, defaultModel, commands, skills } = await call<{ models?: ApiModel[]; defaultModel?: { providerID?: unknown; id?: unknown }; commands?: unknown; skills?: unknown }>('opencode.probe', PROBE_REQUEST_TIMEOUT_MS, { command: OPENCODE_ACP.command, directory });
   if (!Array.isArray(models)) throw new Error('OpenCode listed no models');
   const defaultId = typeof defaultModel?.providerID === 'string' && typeof defaultModel.id === 'string' ? `${defaultModel.providerID}/${defaultModel.id}` : undefined;
@@ -114,7 +115,13 @@ export async function probeOpenCodeCheckout(call: BridgeCall, directory: string)
   };
 }
 
-async function listOpenCodeSubagentTypes(call: BridgeCall, directory: string): Promise<SubagentType[]> {
+async function refuseUnsupported(environment: AgentEnvironment): Promise<void> {
+  const status = await environment.detectedAgent?.(OPENCODE_NAME);
+  if (status?.state === 'unsupported') throw new Error(`${OPENCODE_NAME} ${status.version} is too old. Install ${OPENCODE_NAME} ${OPENCODE_MIN_VERSION} or later, then Reload.`);
+}
+
+async function listOpenCodeSubagentTypes(call: BridgeCall, directory: string, environment: AgentEnvironment): Promise<SubagentType[]> {
+  await refuseUnsupported(environment);
   const { subagents } = await call<{ subagents: Array<{ id: string; description?: string }> }>('opencode.subagents', PROBE_REQUEST_TIMEOUT_MS, { command: OPENCODE_ACP.command, directory });
   return subagents.map(({ id, description }) => ({ name: id, mention: `@${id}`, ...(description ? { description } : {}) }));
 }

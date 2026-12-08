@@ -63,6 +63,7 @@ export class Environment {
   private restartTimer: TimerHandle | undefined;
   private restarts = 0;
   private waiters: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
+  private detectionWaiters: Array<{ agent: string; resolve: (status: AgentStatus | undefined) => void }> = [];
   private readonly offers = new KeptAnswers<CheckoutOffer>(({ models }) => models.length > 0);
   private readonly subagentTypes = new KeptAnswers<SubagentType[]>();
 
@@ -218,6 +219,29 @@ export class Environment {
     return this.current.agents ?? [];
   }
 
+  detectedAgent(agent: string): Promise<AgentStatus | undefined> {
+    return new Promise((resolve) => {
+      this.detectionWaiters.push({ agent, resolve });
+      this.settleDetectionWaiters();
+    });
+  }
+
+  private agentStatus(name: string): AgentStatus | undefined {
+    return this.current.agents?.find((a) => a.name === name);
+  }
+
+  private settleDetectionWaiters(): void {
+    const detectable = this.current.state === 'connected' && !this.stopped;
+    const waiters = this.detectionWaiters;
+    this.detectionWaiters = [];
+    for (const waiter of waiters) {
+      const status = this.agentStatus(waiter.agent);
+      const settled = status && !status.checking && status.state !== 'unknown';
+      if (detectable && !settled) this.detectionWaiters.push(waiter);
+      else waiter.resolve(status);
+    }
+  }
+
   private agentsKnown(): boolean {
     const agents = this.current.agents ?? [];
     return agents.length > 0 && agents.every((a) => !a.checking && a.state !== 'unknown');
@@ -265,7 +289,8 @@ export class Environment {
       label: this.options.label,
       openChannel: (params) => this.openChannel(params),
       bridge: () => this.current.bridge,
-      agentStatus: (name) => this.current.agents?.find((a) => a.name === name),
+      agentStatus: (name) => this.agentStatus(name),
+      detectedAgent: (name) => this.detectedAgent(name),
     };
   }
 
@@ -337,6 +362,7 @@ export class Environment {
   }
 
   private settleWaiters(): void {
+    this.settleDetectionWaiters();
     const { state } = this.current;
     if (state !== 'connected' && state !== 'failed' && !this.stopped) return;
     const waiters = this.waiters;

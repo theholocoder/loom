@@ -385,6 +385,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     clock: options.clock,
     agents: usageAgents,
     environment: connectedCall,
+    readable: async ({ name, usage }, id) => !usage.needsSupportedAgent || (await environmentById(id)?.detectedAgent(name))?.state !== 'unsupported',
     loomFolder: (environmentId, directory) => {
       const environment = environmentById(environmentId);
       if (!environment) return false;
