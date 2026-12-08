@@ -48,7 +48,7 @@ Its transcripts carry no cost, so its usage's cost is unknown, stored as null ra
 
 The costs:
 - **An OpenCode older than Loom's minimum** isn't asked for its sessions, as one older than its `api` command prints its help instead. If its records were never read in that Environment, it is counted from ACP as before: no Subagents, and nothing outside Loom.
-- **A conversation whose steps can't be listed** is counted from its total, as of its last change, rather than step by step. This happens when a step is bigger than the 1 MB of output the bridge passes on, as one with a huge tool output can be; smaller pages are tried first.
+- **A conversation whose steps can't be listed** is counted from its total, as of its last change, rather than step by step. This happens when a step is bigger than the 6 MB of output the bridge passes on, as one with a huge tool output can be; smaller pages are tried first.
 - **A deleted Session's conversation in its Project's checkout** can't be told from the user's own runs there: its past counts as outside Loom as well as under the deleted Session. A worktree Session's can, and doesn't.
 - **A Session from before Loom kept the agent's id** of an earlier conversation (one the agent refused to resume) counts that conversation as outside Loom.
 - **Each reading starts private servers**, about 0.3 s each: one for the list, and one for each changed conversation. The first count of the past reads every conversation's steps, six conversations at a time, each a page at a time: 20 messages first, then as many as fit in about 512 KB from the size of those before, at most 200. It runs in the background and picks up where it left off after a restart.

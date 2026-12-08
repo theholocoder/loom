@@ -69,7 +69,8 @@ if (args[0] === 'auth' && args[1] === 'status' && args.includes('--hostname') &&
   }
 } else if (args[0] === 'issue' && args[1] === 'list') {
   const search = args.includes('--search') ? args[args.indexOf('--search') + 1].toLowerCase() : '';
-  const issues = (script.issues ?? []).filter((i) => (i.state ?? 'open') === 'open' && (!search || `${i.title}\n${i.body}`.toLowerCase().includes(search)));
+  const limit = Number(args[args.findIndex((a) => a === '--limit' || a === '--per-page') + 1]);
+  const issues = (script.issues ?? []).filter((i) => (i.state ?? 'open') === 'open' && (!search || `${i.title}\n${i.body}`.toLowerCase().includes(search))).slice(0, limit);
   const json =
     basename(scriptPath, '.json') === 'glab'
       ? issues.map((i) => ({ id: 9000 + i.number, iid: i.number, title: i.title, description: i.body, state: 'opened', web_url: i.url }))
@@ -128,7 +129,7 @@ if (args[0] === 'auth' && args[1] === 'status' && args.includes('--hostname') &&
     process.stderr.write('gh: Not Found (HTTP 404)\n');
     process.exit(1);
   }
-  process.stdout.write(JSON.stringify(found.files ?? []));
+  process.stdout.write(JSON.stringify((found.files ?? []).slice(0, perPage())));
 } else if (args[0] === 'api' && args[1] === 'user') {
   process.stdout.write(JSON.stringify({ username: script.viewer ?? 'octocat' }));
 } else if (args[0] === 'api' && /\/merge_requests\/\d+\/notes(\?|$)/.test(args[1])) {
@@ -149,7 +150,7 @@ if (args[0] === 'auth' && args[1] === 'status' && args.includes('--hostname') &&
   process.stdout.write(JSON.stringify(Array.from({ length: found.commits ?? 1 }, (_, i) => ({ id: `commit-${i + 1}` }))));
 } else if (args[0] === 'api' && /\/merge_requests\/\d+\/diffs(\?|$)/.test(args[1])) {
   const found = mergeRequestIn(args[1]);
-  process.stdout.write(JSON.stringify(found.diffs ?? []));
+  process.stdout.write(JSON.stringify((found.diffs ?? []).slice(0, perPage())));
 } else if (args[0] === 'api' && /\/pipelines\/\d+\/jobs(\?|$)/.test(args[1])) {
   const id = /\/pipelines\/(\d+)\/jobs/.exec(args[1])[1];
   const found = (script.mergeRequests ?? []).find((m) => String(m.pipeline?.id) === id);
@@ -189,6 +190,11 @@ if (args[0] === 'auth' && args[1] === 'status' && args.includes('--hostname') &&
 } else {
   process.stderr.write(`forge CLI stand-in: unscripted command ${JSON.stringify(args)}\n`);
   process.exit(1);
+}
+
+/** The `per_page` an `api` path asks for. */
+function perPage() {
+  return Number(/[?]per_page=(\d+)/.exec(args.join(' '))?.[1] ?? 20);
 }
 
 /** The value of field `name` (`-f`/`-F name=value`), read from the file a `-F name=@file` names, as both CLIs do. */

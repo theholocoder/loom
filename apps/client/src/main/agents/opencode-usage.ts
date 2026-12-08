@@ -9,7 +9,7 @@ import type { TokenCounts } from '../../shared/api';
 import { exec, type BridgeCall } from '../environments/exec';
 import type { AgentConversation, AgentUsageSource, UsageStep } from './adapter';
 
-/** Sessions asked for at a time, about 500 bytes each: well within what the bridge's `exec` keeps of its output (1 MB). */
+/** Sessions asked for at a time, about 500 bytes each: well within what the bridge's `exec` keeps of its output (6 MB). */
 export const OPENCODE_SESSIONS_PAGE = 200;
 /**
  * Messages asked for at a time: each carries its content, usually a few KB.

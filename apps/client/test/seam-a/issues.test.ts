@@ -57,6 +57,20 @@ describe('the issue picker', () => {
     expect(lists[1]).toEqual(expect.arrayContaining(['--search', 'SSO']));
   });
 
+  it.each([
+    ['gh', 'https://github.com/theholocoder/loom.git'],
+    ['glab', 'https://gitlab.example.org/acme/loom.git'],
+  ] as const)('lists the first issues %s gives when together they are too much to read', async (cli, origin) => {
+    const { machine, checkout } = machineOn(cli, origin);
+    const long = Array.from({ length: 100 }, (_, i) => ({ ...loginBug, number: i + 1, body: 'x'.repeat(100_000) }));
+    machine.installForgeCli(cli, { signedInHosts: ['github.com', 'gitlab.example.org'], issues: long });
+    const { main, project } = await withProject(machine, checkout);
+
+    const listed = await main.api.invoke('projects.issues', { id: project.id });
+
+    expect(listed.map((issue) => issue.number)).toEqual(long.slice(0, 50).map((issue) => issue.number));
+  });
+
   it("lists a GitLab Project's open issues through glab", async () => {
     const { machine, checkout } = machineOn('glab', 'git@gitlab.example.org:acme/loom.git');
     const { main, project } = await withProject(machine, checkout);

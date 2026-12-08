@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -152,6 +153,17 @@ describe("a Session's diff", () => {
     const uncounted = summary.files.filter((f) => f.uncounted);
     expect(uncounted.length).toBeGreaterThan(0);
     expect(await main.api.invoke('sessions.diffFile', { id, path: uncounted[0]!.path })).toEqual({ text: '', truncated: true });
+  });
+
+  it('says so when it changes more files than git can list to Loom, rather than list some of them', async () => {
+    const { main, id, path } = await started();
+    const blob = git(path, 'rev-parse', 'HEAD:app.js').trim();
+    const folder = `${'deep'.repeat(25)}/${'deeper'.repeat(20)}`;
+    const entries = Array.from({ length: 15_000 }, (_, i) => `100644 ${blob}\t${folder}/${i}.js\n`).join('');
+    execFileSync('git', ['-C', path, 'update-index', '--index-info'], { input: entries });
+    git(path, 'commit', '--quiet', '-m', 'Vendor everything');
+
+    await expect(main.api.invoke('sessions.diff', { id, scope: 'committed' })).rejects.toThrow('too many files');
   });
 
   it("keeps using the base the worktree was made from when origin/HEAD isn't there", async () => {

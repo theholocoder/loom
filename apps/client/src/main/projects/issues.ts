@@ -6,13 +6,11 @@
 // issue, whatever its state, rather than looking for the words.
 import type { ForgeKind, ForgeStatus, Issue, IssueDetails } from '../../shared/api';
 import { FORGE_CLI } from '../../shared/api';
-import { exec, type BridgeCall } from '../environments/exec';
-import { describeFailure } from '../environments/failures';
+import type { BridgeCall } from '../environments/exec';
 import { forgeItemNamed, isPageOf, isWebLink, type ForgeItemName } from './merge-requests';
-import { runJson, timeOf } from './merge-request-activity';
-import { withDetails } from '../../shared/errors';
+import { runJson, runJsonList, timeOf } from './merge-request-activity';
 
-const ISSUE_LIST_TIMEOUT_MS = 20_000;
+const ISSUES_LISTED = 100;
 
 /** The Project's Forge, for issues: its kind, host and repository. Rejects a Forge not checked yet, or off. */
 function issueForge(forge: ForgeStatus | undefined): { kind: ForgeKind; host: string; repository: string } {
@@ -78,21 +76,12 @@ export async function listIssues(call: BridgeCall, status: ForgeStatus, checkout
   const forge = issueForge(status);
   const query = search?.trim() ? ['--search', search.trim()] : [];
   const cli = FORGE_CLI[forge.kind];
-  const args =
+  const argsOf = (limit: number) =>
     forge.kind === 'github'
-      ? ['issue', 'list', '--repo', `${forge.host}/${forge.repository}`, '--state', 'open', '--json', 'number,title,body,url', '--limit', '100', ...query]
-      : ['issue', 'list', ...(checkoutPath ? [] : ['--repo', `https://${forge.host}/${forge.repository}`]), '--output', 'json', '--per-page', '100', ...query];
+      ? ['issue', 'list', '--repo', `${forge.host}/${forge.repository}`, '--state', 'open', '--json', 'number,title,body,url', '--limit', String(limit), ...query]
+      : ['issue', 'list', ...(checkoutPath ? [] : ['--repo', `https://${forge.host}/${forge.repository}`]), '--output', 'json', '--per-page', String(limit), ...query];
   // glab resolves the repository from the checkout when given one; it knows the SSH/web host mapping.
-  const result = await exec(call, cli, args, ISSUE_LIST_TIMEOUT_MS, forge.kind === 'gitlab' ? checkoutPath : undefined);
-  if (result.exitCode !== 0) {
-    throw new Error(`${cli} issue list failed: ${describeFailure(cli, result)}`);
-  }
-  let listed: unknown;
-  try {
-    listed = JSON.parse(result.stdout || '[]');
-  } catch {
-    throw new Error(withDetails(`${cli} issue list printed something other than JSON`, result.stdout.slice(0, 200)));
-  }
+  const { listed } = await runJsonList(call, forge.kind, ISSUES_LISTED, argsOf, forge.kind === 'gitlab' ? checkoutPath : undefined);
   if (!Array.isArray(listed)) throw new Error(`${cli} issue list printed something other than a list.`);
   return listed
     .filter((item: unknown): item is Record<string, unknown> => typeof item === 'object' && item !== null)

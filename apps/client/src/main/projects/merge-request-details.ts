@@ -4,7 +4,7 @@
 // everyone's reviews and comments.
 import type { ForgeStatus, MergeRequestComment, MergeRequestDetails, MergeRequestReview, ReviewVerdict } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
-import { authorOf, gitHubCi, gitHubState, gitLabCi, gitLabState, lineOf, runJson, timeOf, type GitHubAuthored, type GitHubContext, type GitLabMergeRequest } from './merge-request-activity';
+import { authorOf, gitHubCi, gitHubState, gitLabCi, gitLabState, lineOf, runJson, runJsonList, timeOf, type GitHubAuthored, type GitHubContext, type GitLabMergeRequest } from './merge-request-activity';
 import { mergeRequestForge } from './merge-requests';
 
 /** How many commits, files and notes one call lists, on GitLab: past that many commits or files, Loom says there are more. */
@@ -143,14 +143,14 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
   const project = `projects/${encodeURIComponent(repository)}`;
   const run = (args: string[]) => runJson(call, 'gitlab', args, workingCopy);
   const path = `${project}/merge_requests/${number}`;
-  const [request, notes, approvals, reviewerStates, commits, diffs] = (await Promise.all([
+  const [request, notes, approvals, reviewerStates, commits, { listed: diffs, more: moreFiles }] = (await Promise.all([
     run(['mr', 'view', String(number), '--output', 'json']),
     run(['api', `${path}/notes?per_page=${PER_PAGE}`]),
     run(['api', `${path}/approvals`]),
     run(['api', `${path}/reviewers`]),
     run(['api', `${path}/commits?per_page=${PER_PAGE}`]),
-    run(['api', `${path}/diffs?per_page=${PER_PAGE}`]),
-  ])) as [GitLabView, GitLabNote[], { approved_by: { user: { username: string } }[] }, { user: { username: string }; state?: string }[], unknown[], { diff: string }[]];
+    runJsonList(call, 'gitlab', PER_PAGE, (limit) => ['api', `${path}/diffs?per_page=${limit}`], workingCopy),
+  ])) as [GitLabView, GitLabNote[], { approved_by: { user: { username: string } }[] }, { user: { username: string }; state?: string }[], unknown[], { listed: { diff: string }[]; more: boolean }];
   const ci = await gitLabCi(run, project, request.head_pipeline ?? undefined);
   let added = 0;
   let removed = 0;
@@ -188,7 +188,7 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
     commits: commits.length,
     ...(commits.length >= PER_PAGE ? { moreCommits: true } : {}),
     files: diffs.length,
-    ...(diffs.length >= PER_PAGE ? { moreFiles: true } : {}),
+    ...(moreFiles ? { moreFiles: true } : {}),
     added,
     removed,
     ...(ci.status ? { ci: ci.status } : {}),

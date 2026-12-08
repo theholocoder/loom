@@ -127,8 +127,7 @@ export class WorkingCopyDiff {
     }
     // `--no-index` exits 1 when the files differ.
     if (result.exitCode > 1) throw new Error(`Couldn't read the diff of ${file.path}: ${describeFailure('git', result)}`);
-    const text = result.stdout;
-    return text.length > MAX_FILE_DIFF_CHARS ? { text: text.slice(0, MAX_FILE_DIFF_CHARS), truncated: true } : { text, truncated: false };
+    return { text: result.stdout.slice(0, MAX_FILE_DIFF_CHARS), truncated: !!result.stdoutTruncated || result.stdout.length > MAX_FILE_DIFF_CHARS };
   }
 
   /**
@@ -287,6 +286,7 @@ export class WorkingCopyDiff {
   private async gitOrThrow(args: string[]): Promise<ExecResult> {
     const result = await this.git(args);
     if (result.exitCode !== 0) throw new Error(`Couldn't work out the diff: ${describeFailure('git', result)}`);
+    if (result.stdoutTruncated) throw new Error("Couldn't work out the diff: it has too many files to list.");
     return result;
   }
 }

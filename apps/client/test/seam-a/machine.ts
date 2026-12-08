@@ -60,7 +60,7 @@ interface StandInSession {
   tokens: StandInTokens;
   time: { created?: number; updated: number };
   tooBig?: boolean;
-  steps: Array<{ id: string; type: 'assistant'; time: { created: number; completed: number }; finish?: string; model?: { providerID: string; id: string }; tokens: StandInTokens; cost: number }>;
+  steps: Array<{ id: string; type: 'assistant'; content?: string; time: { created: number; completed: number }; finish?: string; model?: { providerID: string; id: string }; tokens: StandInTokens; cost: number }>;
 }
 
 type StandInTokens = { input: number; output: number; reasoning: number; cache: { read: number; write: number } };
@@ -310,7 +310,7 @@ exec "$@"
     id: string,
     tokens: AcpTokens,
     model: { providerID: string; id: string },
-    options: { at?: number; cost?: number; title?: AcpTokens; directory?: string; tooBig?: boolean; took?: number; finish?: 'tool-calls' | 'stop' } = {},
+    options: { at?: number; cost?: number; title?: AcpTokens; directory?: string; tooBig?: boolean; content?: string; took?: number; finish?: 'tool-calls' | 'stop' } = {},
   ): void {
     const script = this.scripts.find((s) => basename(s) === 'opencode.json');
     if (!script) throw new Error('no opencode stand-in installed');
@@ -338,7 +338,7 @@ exec "$@"
       time: { created: was.time.created ?? completed - (options.took ?? 1), updated: Math.max(now, completed) },
       steps: [
         ...was.steps,
-        { id: `msg_${String(completed).padStart(15, '0')}_${was.steps.length}`, type: 'assistant', time: { created: completed - (options.took ?? 1), completed }, finish: options.finish ?? 'stop', model, tokens: step, cost: Math.max(0, cost - was.cost) },
+        { id: `msg_${String(completed).padStart(15, '0')}_${was.steps.length}`, type: 'assistant', time: { created: completed - (options.took ?? 1), completed }, finish: options.finish ?? 'stop', ...(options.content ? { content: options.content } : {}), model, tokens: step, cost: Math.max(0, cost - was.cost) },
       ],
     };
     writeFileSync(file, JSON.stringify(sessions));
