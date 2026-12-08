@@ -125,15 +125,17 @@ describe('Subagents', () => {
     expect(screen.getByRole('textbox', { name: 'Prompt' })).toBeTruthy();
   });
 
-  it('show what their parent asked of them, first in their view', () => {
+  it('show what their parent asked of them, first in their view, as the words of the parent and not the user', () => {
     const { subagentTranscript } = openSession({}, { subagents: [{ ...explore, prompt: 'Find where **sessions** are checked.' }] });
 
     fireEvent.click(subagentCard(/Open Subagent Explore auth/));
     subagentTranscript('ses_child1', [{ kind: 'agent', id: 0, text: 'Looking in src/.', streaming: false }]);
 
     const view = screen.getByRole('log', { name: 'Subagent Explore auth' });
-    expect(view.textContent).toMatch(/^Find where sessions are checked\..*Looking in src\/\./);
-    expect(within(view).getByText('sessions').tagName).toBe('STRONG');
+    const prompt = within(view).getByRole('region', { name: 'Prompt from OpenCode' });
+    expect(prompt.closest('.msg.user')).toBeNull();
+    expect(view.textContent).toMatch(/^Prompt from OpenCodeFind where sessions are checked\..*Looking in src\/\./);
+    expect(within(prompt).getByText('sessions').tagName).toBe('STRONG');
   });
 
   it('show the tokens they used once they ended', () => {
@@ -150,8 +152,8 @@ describe('Subagents', () => {
     fireEvent.click(within(screen.getByRole('group', { name: 'Session at a glance' })).getByRole('button', { name: 'Context 25% used' }));
     const usage = screen.getByRole('dialog', { name: 'Usage' });
     expect(within(usage).getByRole('meter', { name: 'Context used' }).getAttribute('aria-valuenow')).toBe('25');
-    expect(within(usage).getByText('60k tokens by Subagents')).toBeTruthy();
-    expect(within(usage).getByRole('meter', { name: 'Subagents’ share of the Session’s tokens' }).getAttribute('aria-valuenow')).toBe('25');
+    expect(within(usage).getByText('240k tokens (60k by Subagents) · $1.00 so far · 1s working')).toBeTruthy();
+    expect(within(usage).getAllByRole('meter')).toHaveLength(1);
 
     act(() => main.publish('subagents', [explore], { sessionId: 7 }));
     expect(within(usage).queryByText(/by Subagents/)).toBeNull();

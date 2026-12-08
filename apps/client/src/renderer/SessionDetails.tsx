@@ -21,7 +21,7 @@ import { ServersGroup } from './Servers';
 const DETAILS_MAX_HEIGHT = 640;
 
 /** Whole numbers with thousands separators: 12,345. */
-export const wholeNumber = new Intl.NumberFormat('en');
+const wholeNumber = new Intl.NumberFormat('en');
 
 /** Whether the Session's working copy can be opened in the editor or a terminal: not archived, its worktree there. */
 export function openable(session: Session): boolean {

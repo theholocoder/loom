@@ -9,7 +9,7 @@ import { useDates } from './dates';
 import { contextPercent } from './ModelPicker';
 import { useNow } from './now';
 import { Popover } from './Popover';
-import { ContextBar, wholeNumber, workingMs } from './SessionDetails';
+import { ContextBar, workingMs } from './SessionDetails';
 
 const USAGE_MAX_HEIGHT = 520;
 
@@ -138,8 +138,7 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
           </h4>
           <section className="details-group" aria-label="Context">
             {context ? <ContextBar used={context.used} size={context.size} /> : <span className="muted">Context not reported yet</span>}
-            <div className="muted usage-line">{sessionUsageText(session, now)}</div>
-            <SubagentsUsage session={session} />
+            <SessionUsageLine session={session} now={now} />
           </section>
           {standings.length > 0 && (
             <section className="details-group limits" aria-label="Subscription limits">
@@ -154,25 +153,18 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
   );
 }
 
-function SubagentsUsage({ session }: { session: Session }) {
+function SessionUsageLine({ session, now }: { session: Session; now: number }) {
   const subagents = useTopic('subagents', { sessionId: session.id }) ?? [];
-  const tokens = subagents.reduce((sum, subagent) => sum + (subagent.tokens ?? 0), 0);
-  if (tokens === 0) return null;
-  const total = Math.max(tokens, session.usage?.tokens ?? 0);
-  const percent = Math.round((tokens / total) * 100);
-  return (
-    <span className="context subagents-usage">
-      <span>{formatTokens(tokens)} tokens by Subagents</span>
-      <span className="bar" role="meter" aria-label="Subagents’ share of the Session’s tokens" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} title={`${wholeNumber.format(tokens)} of the Session’s ${wholeNumber.format(total)} tokens`}>
-        <span style={{ width: `${percent}%` }} />
-      </span>
-    </span>
-  );
+  const bySubagents = subagents.reduce((sum, subagent) => sum + (subagent.tokens ?? 0), 0);
+  return <div className="muted usage-line">{sessionUsageText(session, now, bySubagents)}</div>;
 }
 
-function sessionUsageText(session: Session, now: number): string {
-  const { usage } = session;
-  return `${formatTokens(usage?.tokens ?? 0)} tokens · ${formatCost(usage?.reportedCost ?? 0, !!usage?.costUnknown)} so far · ${formatDuration(workingMs(session, now))} working`;
+function sessionUsageText(session: Session, now: number, bySubagents = 0): string {
+  const { tokens = 0, reportedCost = 0, costUnknown = false } = session.usage ?? {};
+  const parts = [`${formatTokens(tokens)} tokens${bySubagents > 0 ? ` (${formatTokens(bySubagents)} by Subagents)` : ''}`];
+  if (reportedCost > 0 || !costUnknown) parts.push(`${formatCost(reportedCost, costUnknown)} so far`);
+  parts.push(`${formatDuration(workingMs(session, now))} working`);
+  return parts.join(' · ');
 }
 
 function LimitRow({ standing, now }: { standing: LimitStanding; now: number }) {

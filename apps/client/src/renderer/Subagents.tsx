@@ -7,7 +7,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { keepsWhenSaid, modelNameIn, type ModelChoice, type Session, type Subagent, type SubagentStatus, type TranscriptItem } from '../shared/api';
 import { useTopic } from './api';
 import { formatDuration, formatTokens } from './Dashboard';
-import { AgentMessage, UserMessage } from './Messages';
+import { Markdown } from './Markdown';
+import { AgentMessage } from './Messages';
 import { withDays } from './MessageTimes';
 import { ModelName } from './ModelPicker';
 import { Popover } from './Popover';
@@ -113,6 +114,19 @@ function StopButton({ subagent, onStop }: { subagent: Subagent; onStop: () => vo
   );
 }
 
+function SubagentPrompt({ from, text }: { from: string; text: string }) {
+  const label = `Prompt from ${from}`;
+  return (
+    <section className="subagent-prompt" aria-label={label}>
+      <div className="subagent-prompt-from">
+        <Workflow className="sm" />
+        {label}
+      </div>
+      <Markdown text={text} />
+    </section>
+  );
+}
+
 /**
  * One Subagent's conversation, readonly, in place of the Session's, live
  * while it runs; its nested Subagents as cards. A footer in place of the
@@ -157,7 +171,7 @@ export function SubagentView({
   return (
     <>
       <div className="chat subagent-chat" role="log" aria-label={`Subagent ${subagent.description}`} tabIndex={-1}>
-        {subagent.prompt && <UserMessage item={{ kind: 'user', id: -1, text: subagent.prompt }} />}
+        {subagent.prompt && <SubagentPrompt from={parent ? `Subagent ${parent.description}` : session.agent} text={subagent.prompt} />}
         {withDays(conversationParts, (item) => ('run' in item || !keepsWhenSaid(item) ? undefined : item.at), (item, at, parts) =>
           'run' in item ? (
             <ToolRunCard key={item.run[0]!.id} run={item.run} live={subagent.status === 'running' && at === parts.length - 1} />
