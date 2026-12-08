@@ -1846,12 +1846,14 @@ export class Sessions {
     if (!diff) throw new Error('No diff available');
     const key = summaryKey(id, scope);
     const known = this.diffSummaries.get(key);
-    let file = known && filesOf(known).find((f) => f.path === path);
-    if (!file) {
-      const summary = await diff.summary(scope);
-      this.diffSummaries.set(key, summary);
-      file = filesOf(summary).find((f) => f.path === path);
+    const listed = known && filesOf(known).find((f) => f.path === path);
+    if (listed) {
+      const found = await diff.file(listed, scope);
+      if (found.text || found.truncated || listed.binary) return found;
     }
+    const summary = await diff.summary(scope);
+    this.diffSummaries.set(key, summary);
+    const file = filesOf(summary).find((f) => f.path === path);
     return file ? diff.file(file, scope) : null;
   }
 

@@ -134,9 +134,7 @@ describe("a Session's diff", () => {
 
     rmSync(join(path, 'reverted.txt'));
     machine.commit(path, 'committed.txt', 'x\n');
-    expect(await read('reverted.txt')).toEqual({ text: '', truncated: false });
 
-    expect(await uncommitted()).toEqual([]);
     expect(await read('reverted.txt')).toBeNull();
     expect(await read('committed.txt')).toBeNull();
   });
