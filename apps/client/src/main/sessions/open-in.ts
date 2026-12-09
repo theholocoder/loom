@@ -5,6 +5,7 @@ import { UserError } from '../../shared/errors';
 import { splitCommandLine } from '../command-line';
 import { isNotFound, type BridgeCall } from '../environments/exec';
 import { windowsPath } from '../../shared/environment-paths';
+import { separatorOf } from '../../shared/paths';
 
 /** How long the bridge may take to start the program. */
 const LAUNCH_TIMEOUT_MS = 15_000;
@@ -73,7 +74,6 @@ function fileIn(workingCopy: string, file: string): string {
   if (/^([\\/]|[A-Za-z]:)/.test(file) || parts.includes('..') || !parts.length) {
     throw new UserError(`"${file}" isn't in the Session's working copy`);
   }
-  // Written with the working copy's own separator, for Windows-only programs.
-  const separator = workingCopy.includes('\\') && !workingCopy.includes('/') ? '\\' : '/';
+  const separator = separatorOf(workingCopy);
   return `${workingCopy.replace(/[\\/]+$/, '')}${separator}${parts.join(separator)}`;
 }

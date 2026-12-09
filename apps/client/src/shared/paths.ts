@@ -2,6 +2,10 @@ export function slashed(path: string): string {
   return path.replaceAll('\\', '/').replace(/\/+$/, '');
 }
 
+export function separatorOf(path: string): '/' | '\\' {
+  return path.includes('\\') && !path.includes('/') ? '\\' : '/';
+}
+
 export function samePath(a: string, b: string): boolean {
   return within(a, b) && within(b, a);
 }
