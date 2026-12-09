@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, startMain, tempDir, tempMachine, waitFor } from './harness';
 import type { EnvironmentStatus } from '../../src/shared/api';
-import { worktreesUnder, type GitRunner } from '../../src/main/sessions/working-copies';
+import { slashed } from '../../src/shared/paths';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
@@ -23,7 +23,7 @@ async function withSession(userDataDir?: string) {
 function stray(checkout: string, path: string, branch: string): string {
   mkdirSync(dirname(path), { recursive: true });
   git(checkout, 'worktree', 'add', '--quiet', '-b', branch, path);
-  return path;
+  return slashed(path);
 }
 
 describe('leftover worktrees', () => {
@@ -93,16 +93,5 @@ describe('leftover worktrees', () => {
 
     await expect(main.api.invoke('worktrees.removeLeftover', { projectId, path: sessionPath })).rejects.toThrow("isn't a leftover worktree");
     expect(existsSync(sessionPath)).toBe(true);
-  });
-});
-
-describe('a Windows checkout', () => {
-  it('names leftover worktrees with backslashes, as its worktree root does, though git lists them with forward slashes', async () => {
-    const listed = ['worktree C:/dev/billing-api', 'branch refs/heads/main', '', 'worktree C:/Users/dev/loom/worktrees/billing-api/old-experiment', 'branch refs/heads/loom/old-experiment', ''].join('\0');
-    const windowsGit: GitRunner = { label: 'Windows', request: async <T,>() => ({ path: 'git', exitCode: 0, stdout: listed, stderr: '' }) as T };
-
-    expect(await worktreesUnder(windowsGit, 'C:\\dev\\billing-api', 'C:\\Users\\dev\\loom\\worktrees')).toEqual([
-      { path: 'C:\\Users\\dev\\loom\\worktrees\\billing-api\\old-experiment', branch: 'loom/old-experiment' },
-    ]);
   });
 });

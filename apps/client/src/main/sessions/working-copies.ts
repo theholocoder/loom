@@ -9,7 +9,7 @@ import { GIT_TIMEOUT_MS } from '../projects/forge';
 import type { Branches, ExistingBranch, ExistingWorktree, UnsavedWork } from '../../shared/api';
 import { checkWorktreeRoot } from '../settings';
 import { branchName } from '../../shared/branches';
-import { separatorOf, slashed, within } from '../../shared/paths';
+import { within } from '../../shared/paths';
 
 /** What the Working copy service needs from an Environment. */
 export interface GitEnvironment extends GitRunner {
@@ -164,7 +164,7 @@ export async function findWorktree(environment: GitRunner, checkout: string, pat
 export async function worktreesUnder(environment: GitRunner, checkout: string, root: string): Promise<ExistingWorktree[]> {
   return workable(await worktreesOf(environment, checkout), checkout)
     .filter((worktree) => !worktree.locked && within(worktree.path, root))
-    .map(({ path, branch }) => ({ path: slashed(path).replaceAll('/', separatorOf(root)), ...(branch && { branch }) }));
+    .map(({ path, branch }) => (branch ? { path, branch } : { path }));
 }
 
 /** A worktree as `git worktree list --porcelain` describes it. */
