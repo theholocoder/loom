@@ -442,11 +442,8 @@ button.search { border: 0; width: 100%; text-align: left; }
 .B-item .l2 { min-width: 0; align-items: center; }
 .B-item .l2 .proj { font-weight: 600; font-size: 12px; white-space: nowrap; flex: 0 1 auto; max-width: 40%; color: var(--text); }
 .B-item .l2 .ref, .B-item .l2 .chip { flex: none; }
-/* A Waiting Session the agent can't go on without (an Approval request, a question)
-   stands out from a Finished one. */
-.B-item.needs-you { background: color-mix(in srgb, var(--wait) 9%, transparent); box-shadow: inset 2px 0 0 var(--wait); }
+.B-item.needs-you .title { font-weight: 700; }
 .B-item.needs-you .time { color: var(--wait); }
-.B-item.needs-you.sel { background: var(--sel); }
 /* The hover actions sit on the first line, at its end: the title gives them
    their room (an .icon-btn.sm, 26px, for each of the --actions), and the time
    steps aside for them. A card without actions keeps its time. */
