@@ -6,6 +6,7 @@ import type { BabysitCheck, DiffSummary, Project, Session, TranscriptItem } from
 import { Dates, ownLocale } from '../../src/shared/dates';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
+import { recordScrollsIntoView } from './scrolling';
 import { openFromSidebar } from './sidebar';
 
 afterEach(cleanup);
@@ -87,24 +88,16 @@ describe('the feedback card', () => {
   });
 
   it('takes a comment on the code to its file in Changes', async () => {
-    const scrolled: Element[] = [];
-    // jsdom has no scrolling: what is scrolled to is recorded instead.
-    Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this);
-    };
-    try {
-      const summary: DiffSummary = { available: true, readOnly: false, base: 'origin/main', files: [{ path: 'src/a.ts', status: 'committed', added: 1, removed: 0, binary: false }] };
-      const main = new FakeMain({ projects: [project], sessions: [session()] }, { 'sessions.diff': () => summary });
-      main.publish('transcript', [feedback], { sessionId: 1 });
-      const card = within(open(main)).getByRole('group', { name: 'Feedback on Merge request #12' });
+    const scrolled = recordScrollsIntoView();
+    const summary: DiffSummary = { available: true, readOnly: false, base: 'origin/main', files: [{ path: 'src/a.ts', status: 'committed', added: 1, removed: 0, binary: false }] };
+    const main = new FakeMain({ projects: [project], sessions: [session()] }, { 'sessions.diff': () => summary });
+    main.publish('transcript', [feedback], { sessionId: 1 });
+    const card = within(open(main)).getByRole('group', { name: 'Feedback on Merge request #12' });
 
-      fireEvent.click(within(card).getByRole('button', { name: 'src/a.ts:10' }));
-      expect(screen.getByRole('tab', { name: /Changes/ }).getAttribute('aria-selected')).toBe('true');
-      await waitFor(() => expect(scrolled.some((el) => el.id.includes(encodeURIComponent('src/a.ts')))).toBe(true));
-      expect(calls(main, 'links.open')).toEqual([]);
-    } finally {
-      delete (Element.prototype as Partial<Element>).scrollIntoView;
-    }
+    fireEvent.click(within(card).getByRole('button', { name: 'src/a.ts:10' }));
+    expect(screen.getByRole('tab', { name: /Changes/ }).getAttribute('aria-selected')).toBe('true');
+    await waitFor(() => expect(scrolled.some((el) => el.id.includes(encodeURIComponent('src/a.ts')))).toBe(true));
+    expect(calls(main, 'links.open')).toEqual([]);
   });
 
   it('says it was sent once it has been, with nothing left to send', () => {

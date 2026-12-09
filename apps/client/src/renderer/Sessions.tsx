@@ -454,8 +454,6 @@ function useBranches(projectId: number | undefined): { listed: Loaded<Branches>;
   return { listed: shown?.result, refresh, refreshing: !!shown && shown.generation !== generation };
 }
 
-const AT_FOOT_PX = 8;
-
 export type SessionCommand =
   | 'archive'
   | 'reopen'
@@ -599,28 +597,15 @@ export function SessionView({
   }, [retryable]);
   useEffect(() => () => onRetryableChange?.(false), []);
 
-  const end = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    end.current?.scrollIntoView?.({ block: 'end' });
-  }, [items]);
-  const atFoot = useRef(true);
   const tail = useConversationTail(items, conversation);
+  const { foot } = tail;
+  useLayoutEffect(foot.goToFoot, [viewing]);
   const shownTurnRequest = useRef<{ itemId: number }>(undefined);
   useEffect(() => {
     if (!turnRequest || turnRequest === shownTurnRequest.current || !items.length) return;
     shownTurnRequest.current = turnRequest;
     tail.showTurn(turnRequest.itemId);
   }, [turnRequest, items]);
-  const scrolled = () => {
-    const chat = conversation.current;
-    if (chat) atFoot.current = chat.scrollHeight - chat.scrollTop - chat.clientHeight <= (parseFloat(getComputedStyle(chat).paddingBottom) || 0) + AT_FOOT_PX;
-  };
-  const queued = session.queue?.map((m) => m.id).join() ?? '';
-  const stayAtFoot = () => {
-    const chat = conversation.current;
-    if (chat && atFoot.current) chat.scrollTop = chat.scrollHeight - chat.clientHeight;
-  };
-  useLayoutEffect(stayAtFoot, [queued]);
 
   useEffect(() => {
     if (session.unread) api.invoke('sessions.setUnread', { id: session.id, unread: false }).catch(() => {});
@@ -634,7 +619,7 @@ export function SessionView({
       if (freeAnswer) return await freeAnswer.send(prompt);
       if (!(await reopener.send(session, { prompt, ...(attachments.length ? { attachments } : {}), ...(comments.length ? { comments } : {}) }))) return false;
       setPending([]);
-      tail.followFoot();
+      tail.backToLatest();
       return true;
     } catch (e) {
       setError((e as Error).message);
@@ -824,7 +809,7 @@ export function SessionView({
     ) : item.kind === 'feedback-info' ? (
       <FeedbackInfoCard key={item.id} item={item} onOpen={() => openLink(item.url)} />
     ) : item.kind === 'html' ? (
-      <PageCard key={item.id} sessionId={session.id} item={item} onOpenLink={openLink} onResized={stayAtFoot} />
+      <PageCard key={item.id} sessionId={session.id} item={item} onOpenLink={openLink} />
     ) : item.kind === 'merge-request-ended' ? (
       <MergeRequestEndedCard key={item.id} item={item} forge={project?.forge.kind} onOpen={() => openLink(item.url)} />
     ) : item.kind === 'auto-archived' ? (
@@ -873,7 +858,7 @@ export function SessionView({
             />
           ) : (
           <>
-          <div ref={conversation} className="chat" role="log" aria-label="Conversation" tabIndex={-1} onPointerDown={(e) => delete e.currentTarget.dataset.keyboardFocus} onScroll={scrolled} onContextMenu={commentOnConversation}>
+          <div ref={foot.attach} className="chat" role="log" aria-label="Conversation" tabIndex={-1} onPointerDown={(e) => delete e.currentTarget.dataset.keyboardFocus} onScroll={foot.onScroll} onWheel={foot.onWheel} onContextMenu={commentOnConversation}>
             {tail.hasEarlier && <EarlierTurns conversation={conversation} showingFrom={tail.shown[0]?.id} onShow={tail.showEarlier} />}
             {withDays(conversationParts, saidAt, (part, at, parts) => showPart(part, at === parts.length - 1))}
             {unshownError && <ErrorCard message={unshownError} />}
@@ -890,7 +875,6 @@ export function SessionView({
               </div>
             )}
             <ErrorAlert error={error} />
-            <div ref={end} />
           </div>
           <Composer
             agent={session.agent}

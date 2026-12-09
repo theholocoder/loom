@@ -7,6 +7,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, Subagent, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+import { fakeScrolling } from './scrolling';
 
 afterEach(cleanup);
 
@@ -123,6 +124,17 @@ describe('Subagents', () => {
     fireEvent.click(within(screen.getByRole('contentinfo', { name: 'Subagent' })).getByRole('button', { name: 'Back to Fix the login bug' }));
     expect(chat()).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Prompt' })).toBeTruthy();
+  });
+
+  it("open at their foot, and go back to the foot of the Session's conversation", () => {
+    const { chat } = openSession();
+    const scrolling = fakeScrolling();
+
+    fireEvent.click(subagentCard(/Open Subagent Explore auth/));
+    expect(scrolling.topOf(screen.getByRole('log', { name: 'Subagent Explore auth' }))).toBe(700);
+
+    fireEvent.click(within(screen.getByRole('contentinfo', { name: 'Subagent' })).getByRole('button', { name: 'Back to Fix the login bug' }));
+    expect(scrolling.topOf(chat())).toBe(700);
   });
 
   it('show what their parent asked of them, first in their view, as the words of the parent and not the user', () => {

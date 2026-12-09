@@ -14,7 +14,7 @@ export const MAX_PAGE_HEIGHT = 600;
 
 type PageItem = Extract<TranscriptItem, { kind: 'html' }>;
 
-export function PageCard({ sessionId, item, onOpenLink, onResized }: { sessionId: number; item: PageItem; onOpenLink: (url: string) => void; onResized: () => void }) {
+export function PageCard({ sessionId, item, onOpenLink }: { sessionId: number; item: PageItem; onOpenLink: (url: string) => void }) {
   const card = useRef<HTMLElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const open = useRef<HTMLButtonElement>(null);
@@ -78,7 +78,7 @@ export function PageCard({ sessionId, item, onOpenLink, onResized }: { sessionId
           )}
         </header>
         {item.page ? (
-          <PageFrame title={item.title} src={pageUrl({ sessionId, itemId: item.id, key: item.key })} large={large} onLink={(url) => setLink((asked) => asked ?? url)} onEscape={closeLarge} onResized={onResized} />
+          <PageFrame title={item.title} src={pageUrl({ sessionId, itemId: item.id, key: item.key })} large={large} onLink={(url) => setLink((asked) => asked ?? url)} onEscape={closeLarge} />
         ) : (
           <p className="page-state">{item.error ?? 'Preparing the page…'}</p>
         )}
@@ -89,10 +89,9 @@ export function PageCard({ sessionId, item, onOpenLink, onResized }: { sessionId
   );
 }
 
-function PageFrame({ title, src, large, onLink, onEscape, onResized }: { title: string; src: string; large: boolean; onLink: (url: string) => void; onEscape: () => void; onResized: () => void }) {
+function PageFrame({ title, src, large, onLink, onEscape }: { title: string; src: string; large: boolean; onLink: (url: string) => void; onEscape: () => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(FIRST_HEIGHT);
-  useLayoutEffect(onResized, [height]);
   const bindings = useBindings();
   const theme = usePageTheme();
   const [firstTheme] = useState(theme);

@@ -5,6 +5,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS, type Project, type Session, type SessionHighlights, type TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+import { recordScrollsIntoView } from './scrolling';
 
 const markdownRenders = vi.hoisted(() => ({ count: 0 }));
 const conversationRenders = vi.hoisted(() => ({ count: 0 }));
@@ -27,17 +28,11 @@ vi.mock('react-markdown', async (importOriginal) => {
   return { ...actual, default: Counted };
 });
 
-const scrolled: Element[] = [];
+let scrolled: Element[] = [];
 beforeEach(() => {
-  scrolled.length = 0;
-  Element.prototype.scrollIntoView = function (this: Element) {
-    scrolled.push(this);
-  };
+  scrolled = recordScrollsIntoView();
 });
-afterEach(() => {
-  cleanup();
-  delete (Element.prototype as Partial<Element>).scrollIntoView;
-});
+afterEach(cleanup);
 
 const project: Project = {
   id: 1,

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { TranscriptItem } from '../shared/api';
+import { useConversationFoot, type ConversationFoot } from './conversation-foot';
 
 export const TURNS_PER_PAGE = 10;
 
@@ -8,11 +9,13 @@ export interface ConversationTail {
   hasEarlier: boolean;
   showEarlier: () => void;
   showTurn: (itemId: number) => void;
-  followFoot: () => void;
+  backToLatest: () => void;
+  foot: ConversationFoot;
 }
 
 export function useConversationTail(items: TranscriptItem[], conversation: RefObject<HTMLElement | null>): ConversationTail {
   const [from, setFrom] = useState<number>();
+  const foot = useConversationFoot(conversation);
   const afterShowing = useRef<() => void>(undefined);
   useLayoutEffect(() => {
     afterShowing.current?.();
@@ -51,7 +54,12 @@ export function useConversationTail(items: TranscriptItem[], conversation: RefOb
       if (turnAt >= firstShownAt) scrollToTurn(itemId);
       else showFrom(turnAt, () => scrollToTurn(itemId));
     },
-    followFoot: () => setFrom(undefined),
+    backToLatest: () => {
+      if (from === undefined) return foot.goToFoot();
+      afterShowing.current = foot.goToFoot;
+      setFrom(undefined);
+    },
+    foot,
   };
 }
 

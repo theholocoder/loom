@@ -3,7 +3,7 @@
 // footer in place of the composer, and the Glance strip chip listing them
 // once there are any.
 import { ArrowLeft, CircleCheckBig, CircleSlash, LoaderCircle, OctagonX, Square, Workflow } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { keepsWhenSaid, modelNameIn, type ModelChoice, type Session, type Subagent, type SubagentStatus, type TranscriptItem } from '../shared/api';
 import { useTopic } from './api';
 import { formatDuration, formatTokens } from './Dashboard';
@@ -13,6 +13,7 @@ import { withDays } from './MessageTimes';
 import { ModelName } from './ModelPicker';
 import { Popover } from './Popover';
 import { PlanCard, ToolCard, ToolRunCard, withRuns } from './WorkCards';
+import { useConversationFoot } from './conversation-foot';
 
 type Tool = Extract<TranscriptItem, { kind: 'tool' }>;
 
@@ -158,19 +159,17 @@ export function SubagentView({
   const models = session.agentConfig?.models;
   const model = subagent.model ?? sessionModel;
   const now = useNow(subagent.status === 'running');
-  const end = useRef<HTMLDivElement>(null);
   const conversationParts = withRuns(
     items,
     (item) => (item.kind === 'tool' && !startsSubagent(item, subagents) ? item : undefined),
     (item) => (item.kind === 'thinking' ? [item] : undefined),
   );
-  // A block body: Chromium's scrollIntoView returns a promise, which React would take for a cleanup.
-  useEffect(() => {
-    end.current?.scrollIntoView?.({ block: 'end' });
-  }, [items.length]);
+  const chat = useRef<HTMLDivElement>(null);
+  const foot = useConversationFoot(chat);
+  useLayoutEffect(foot.goToFoot, [subagent.id]);
   return (
     <>
-      <div className="chat subagent-chat" role="log" aria-label={`Subagent ${subagent.description}`} tabIndex={-1}>
+      <div ref={foot.attach} className="chat subagent-chat" onScroll={foot.onScroll} onWheel={foot.onWheel} role="log" aria-label={`Subagent ${subagent.description}`} tabIndex={-1}>
         {subagent.prompt && <SubagentPrompt from={parent ? `Subagent ${parent.description}` : session.agent} text={subagent.prompt} />}
         {withDays(conversationParts, (item) => ('run' in item || !keepsWhenSaid(item) ? undefined : item.at), (item, at, parts) =>
           'run' in item ? (
@@ -205,7 +204,6 @@ export function SubagentView({
             </button>
           </div>
         )}
-        <div ref={end} />
       </div>
       <footer className="subagent-footer" aria-label="Subagent">
         <button type="button" className="subagent-back" aria-label={`Back to ${parent?.description ?? session.title}`} title={`Back to ${parent?.description ?? session.title}`} onClick={() => onBack(parent?.id)}>
