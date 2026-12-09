@@ -1,6 +1,6 @@
 {
   "name": "@loom/client",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "description": "Loom desktop Client",
   "author": "Loom contributors",
