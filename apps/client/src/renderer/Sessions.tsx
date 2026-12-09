@@ -46,6 +46,7 @@ import { isFreeEscape } from './escape';
 import { addToContextMenu, selectedText } from './ContextMenu';
 import { useForgetDraft, useKeptState } from './drafts';
 import { SHORTCUTS } from './shortcuts';
+import { ErrorAlert } from './action';
 
 const NEW_SESSION_DRAFT = 'new-session';
 const sessionDraft = (id: number) => `session:${id}`;
@@ -371,13 +372,7 @@ export function NewSession({
           canSendEmpty={!!issue}
           disabled={needsWorktree}
           held={!!branchError}
-          remarks={
-            error && (
-              <div className="err" role="alert">
-                <ErrorText text={error} />
-              </div>
-            )
-          }
+          remarks={<ErrorAlert error={error} />}
           agentPicker={
             readyAgents.length > 1 && agent !== undefined ? (
               <Select
@@ -886,11 +881,7 @@ export function SessionView({
                 </div>
               </div>
             )}
-            {error && (
-              <div className="err" role="alert">
-                <ErrorText text={error} />
-              </div>
-            )}
+            <ErrorAlert error={error} />
             <div ref={end} />
           </div>
           <Composer

@@ -6,6 +6,7 @@ import { ErrorText } from './ErrorText';
 import { Select } from './Popover';
 import { useApi, useTopic } from './api';
 import { SaveFeedback, useSaving } from './SettingControls';
+import { ErrorAlert } from './action';
 
 type PriceKind = (typeof MODEL_PRICE_KINDS)[number];
 
@@ -30,13 +31,7 @@ export function ModelPrices() {
 
   const [added, setAdded] = useState<string[]>([]);
 
-  if (error) {
-    return (
-      <div className="err" role="alert">
-        <ErrorText text={error} />
-      </div>
-    );
-  }
+  if (error) return <ErrorAlert error={error} />;
   if (!models) return null;
   if (!models.length) return <div className="empty">No model has used any tokens yet.</div>;
   const shown = models.filter((model) => model.own || added.includes(model.model));

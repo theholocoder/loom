@@ -1,6 +1,5 @@
-// The toast at the foot of the window: a word on what an action just did or
-// what Loom found, perhaps with a button to act on it, and with Undo for the
-// ones that can be taken back (Archive, Mark unread), which
+// The toast at the foot of the window: a word on what an action just did,
+// with Undo for the ones that can be taken back (Archive, Mark unread), which
 // its shortcut (Ctrl+Z, unless remapped) runs too outside text fields, or why
 // an action failed, in view wherever the action was. One at a time: a new
 // one takes the place of the last, but an Undo it hides is kept: undoing the
@@ -18,7 +17,6 @@ export interface ToastContent {
   message: string;
   /** Takes the action back; rejects with why it couldn't. */
   undo?: () => Promise<unknown>;
-  /** What to do about it, as a button that closes the toast. */
   action?: { label: string; run: () => void };
   /** The message is why an action failed, rather than what it did: it stays until dismissed or replaced, so as not to be missed. */
   failed?: boolean;
@@ -133,7 +131,6 @@ export function ToastHost({ children }: { children: ReactNode }) {
   );
 }
 
-/** The toast's button to act on what it says, which closes it. */
 function ToastAction({ action: { label, run }, close }: { action: NonNullable<ToastContent['action']>; close: () => void }) {
   return (
     <button

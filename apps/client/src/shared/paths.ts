@@ -2,7 +2,6 @@ export function slashed(path: string): string {
   return path.replaceAll('\\', '/').replace(/\/+$/, '');
 }
 
-/** Whether the two paths name the same place, as `within` compares them. */
 export function samePath(a: string, b: string): boolean {
   return within(a, b) && within(b, a);
 }

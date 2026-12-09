@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type K
 import type { LoomApi } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi } from './api';
+import { ErrorAlert } from './action';
 
 // What Settings and Projects build their pages from: a row per setting, each
 // control saving its own changes and saying how that went.
@@ -79,11 +80,7 @@ export function SaveFeedback({ saved, error, errorId }: { saved?: boolean; error
           </>
         )}
       </span>
-      {error && (
-        <div className="err" role="alert" id={errorId}>
-          <ErrorText text={error} />
-        </div>
-      )}
+      <ErrorAlert error={error} id={errorId} />
     </>
   );
 }

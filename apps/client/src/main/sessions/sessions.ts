@@ -90,7 +90,7 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 
 const DAY_MS = 24 * 60 * 60_000;
 
-export const IDLE_CHECK_MS = 60 * 60_000;
+export const AUTO_ARCHIVE_CHECK_MS = 60 * 60_000;
 
 type Interruption = { sendNow?: number };
 const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed', 'closed', 'question-asked']);
@@ -102,7 +102,6 @@ type Write = (trx: Transaction<Schema>) => Promise<unknown>;
 type Message = { text: string; attachments?: Attachment[] };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
 const NO_BRANCH_TO_COMMIT_TO = "This Session's worktree is on no branch, so its work can't be committed to one.";
-/** Reopening found the Session's branch gone, locally and on `origin`: the user picks between starting fresh and leaving it archived. */
 class BranchGone extends Error {
   constructor(readonly branch: string) {
     super(`The branch "${branch}" is gone, here and on origin.`);
@@ -140,8 +139,8 @@ export class Sessions {
   private pending: Write[] = [];
   private saving: Promise<void> = Promise.resolve();
   private shuttingDown = false;
-  private idleCheck: TimerHandle | undefined;
-  private idleChecking: Promise<void> | undefined;
+  private autoArchiveCheck: TimerHandle | undefined;
+  private autoArchiving: Promise<void> | undefined;
   private gitQueues = new Map<number, Promise<unknown>>();
   private claimed = new Map<string, number>();
   private readonly mergeRequestLinks = this.perSession<MergeRequestLinkage>();
@@ -213,7 +212,7 @@ export class Sessions {
     }
     for (const session of sessions.list()) if (session.snoozedUntil !== undefined) sessions.watchWake(session.id);
     await sessions.flush();
-    sessions.scheduleIdleCheck();
+    sessions.scheduleAutoArchiveCheck();
     return sessions;
   }
 
@@ -455,12 +454,10 @@ export class Sessions {
     return agent;
   }
 
-  /** Holds the worktree at `path` for a Session being made, until it is recorded. */
   private claim(path: string): void {
     this.claimed.set(path, (this.claimed.get(path) ?? 0) + 1);
   }
 
-  /** Whether a Session being made holds the worktree at `path`. */
   private isClaimed(path: string): boolean {
     return [...this.claimed.keys()].some((claimed) => samePath(claimed, path));
   }
@@ -501,7 +498,6 @@ export class Sessions {
     return gone ? { sent: false, branchGone: gone } : { sent: true };
   }
 
-  /** Reopens the Session, then runs `then`; the name of its branch, if it is gone and the user hasn't said to start fresh. */
   private async reopen(id: number, startFresh: boolean, then: () => Promise<void> | void): Promise<string | undefined> {
     const reopening = (async () => {
       await this.prepareReopen(id, startFresh);
@@ -1330,7 +1326,6 @@ export class Sessions {
     return true;
   }
 
-  /** Deletes the local branch of the archived worktree Session, if the user wants merged branches gone; its name, once deleted. */
   private async deleteMergedBranch(id: number): Promise<string | undefined> {
     const session = this.get(id);
     const project = this.options.project(session.projectId);
@@ -1504,44 +1499,41 @@ export class Sessions {
     if (wake) this.wokeAt.set(id, now);
   }
 
-  /** Archives the Sessions left Waiting longer than auto-archive allows, if it is on; those with unsaved work stay. One check runs at a time. */
-  archiveIdle(): Promise<void> {
-    const check = (this.idleChecking ?? Promise.resolve()).catch(() => {}).then(() => this.archiveIdleNow());
-    this.idleChecking = check;
+  archiveLeftWaiting(): Promise<void> {
+    const check = (this.autoArchiving ?? Promise.resolve()).catch(() => {}).then(() => this.archiveLeftWaitingNow());
+    this.autoArchiving = check;
     return check;
   }
 
-  private async archiveIdleNow(): Promise<void> {
+  private async archiveLeftWaitingNow(): Promise<void> {
     const { on, days } = this.options.autoArchive();
     if (!on || this.shuttingDown) return;
     const cutoff = this.options.clock.now() - days * DAY_MS;
     for (const { id } of this.list()) {
       const session = this.sessions.get(id);
-      if (!session || !this.isIdleSince(session, cutoff)) continue;
+      if (!session || !this.isLeftWaitingSince(session, cutoff)) continue;
       try {
         const result = await this.archive({ id: session.id });
         if (result.archived) this.addItem(session.id, { kind: 'auto-archived', days });
       } catch (error) {
-        console.error(`could not archive the idle Session ${session.id}:`, error);
+        console.error(`could not auto-archive Session ${session.id}:`, error);
       }
     }
   }
 
-  /** Whether the Session may be auto-archived for having been left Waiting since `since` or before. */
-  private isIdleSince(session: Session, since: number): boolean {
+  private isLeftWaitingSince(session: Session, since: number): boolean {
     const { id, status, snoozedUntil, mergeRequestState, updatedAt } = session;
     if (status !== 'waiting' || inRunOrAsking(session) || snoozedUntil !== undefined || mergeRequestState === 'open') return false;
     if (this.archiving.has(id) || this.deleting.has(id) || this.reopening.has(id)) return false;
     return Math.max(updatedAt, this.wokeAt.get(id) ?? 0) <= since;
   }
 
-  /** Looks for idle Sessions again in an hour, and every hour after. */
-  private scheduleIdleCheck(): void {
+  private scheduleAutoArchiveCheck(): void {
     if (this.shuttingDown) return;
-    this.idleCheck = this.options.clock.setTimeout(() => {
-      this.scheduleIdleCheck();
-      void this.archiveIdle();
-    }, IDLE_CHECK_MS);
+    this.autoArchiveCheck = this.options.clock.setTimeout(() => {
+      this.scheduleAutoArchiveCheck();
+      void this.archiveLeftWaiting();
+    }, AUTO_ARCHIVE_CHECK_MS);
   }
 
   private watchWake(id: number): void {
@@ -1605,7 +1597,7 @@ export class Sessions {
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
-    if (this.idleCheck !== undefined) this.options.clock.clearTimeout(this.idleCheck);
+    if (this.autoArchiveCheck !== undefined) this.options.clock.clearTimeout(this.autoArchiveCheck);
     for (const handle of this.idleStops.values()) this.options.clock.clearTimeout(handle);
     this.idleStops.clear();
     for (const handle of this.stuckWatches.values()) this.options.clock.clearTimeout(handle);
@@ -2247,7 +2239,6 @@ export class Sessions {
     return exec(this.environmentOf(session).request, 'git', ['-C', session.workingCopy.path, ...args], GIT_TIMEOUT_MS);
   }
 
-  /** The worktrees of each Project's checkout under the worktree root that no Session works in, nor is about to; a Project out of reach has none. */
   async leftoverWorktrees(): Promise<LeftoverWorktree[]> {
     const found = await Promise.all(
       this.options.projects().map((project) =>
@@ -2273,7 +2264,6 @@ export class Sessions {
     });
   }
 
-  /** Removes a leftover worktree, keeping its branch; what removing it would lose (uncommitted changes, commits on no branch) holds it back unless `discard`. */
   async removeLeftover({ projectId, path, discard = false }: Commands['worktrees.removeLeftover']['params']): Promise<RemoveLeftoverResult> {
     const project = this.options.project(projectId);
     if (!project) throw new UserError('There is no such Project.');
@@ -2290,12 +2280,10 @@ export class Sessions {
     });
   }
 
-  /** The Project's worktrees under the worktree root, whether a Session works in them or not. */
   private worktreesUnderRoot(project: Project, environment: SessionEnvironment): Promise<ExistingWorktree[]> {
     return worktreesUnder(environment, project.checkout.path, expandRoot(environment, this.options.worktreeRoot()));
   }
 
-  /** Whether a Session works in the worktree at `path`, or is about to. */
   private worktreeInUse(path: string): boolean {
     if (this.isClaimed(path)) return true;
     return [...this.sessions.values()].some((session) => (session.status !== 'archived' || this.reopening.has(session.id)) && samePath(session.workingCopy.path, path));

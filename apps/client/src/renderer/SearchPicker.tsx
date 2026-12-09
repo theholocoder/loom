@@ -5,6 +5,7 @@ import { ChevronDown } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { ErrorText } from './ErrorText';
 import { Popover } from './Popover';
+import { ErrorAlert } from './action';
 
 /** What main gave for a request, or why it failed; undefined while it runs. */
 export type Loaded<T> = { value: T } | { error: string } | undefined;
@@ -98,11 +99,7 @@ export function SearchPicker<T>({
               if (first) pick(first.value);
             }}
           />
-          {options && 'error' in options && (
-            <div className="err" role="alert">
-              <ErrorText text={options.error} />
-            </div>
-          )}
+          {options && 'error' in options && <ErrorAlert error={options.error} />}
           {!options && <div className="muted">{loading}</div>}
           {listed && shown.length === 0 && <div className="muted">No {noun} found.</div>}
           <div role="listbox" aria-label={title}>

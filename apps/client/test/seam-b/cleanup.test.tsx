@@ -40,7 +40,6 @@ function renderApp(main: FakeMain): FakeMain {
   return main;
 }
 
-/** The app with the archived Session open. */
 function openArchived(handlers: ConstructorParameters<typeof FakeMain>[1] = {}): FakeMain {
   const main = renderApp(new FakeMain({ projects: [project], sessions: [archived], settings: DEFAULT_SETTINGS }, handlers));
   const inbox = within(screen.getByRole('complementary', { name: 'Inbox' }));
@@ -117,7 +116,7 @@ describe('what the conversation says of the cleanup', () => {
     expect(screen.getByRole('note').textContent).toContain('Loom archived this Session and deleted its branch loom/fix-login.');
   });
 
-  it('says a Session was archived for being idle', () => {
+  it('says a Session was archived for being left Waiting', () => {
     const main = openArchived();
     act(() => main.publish('transcript', [{ kind: 'auto-archived', id: 1, days: 7 }], { sessionId: 7 }));
 
@@ -125,7 +124,6 @@ describe('what the conversation says of the cleanup', () => {
   });
 });
 
-/** Settings, open on its page `name`. */
 function openSettings(main: FakeMain, name: string): FakeMain {
   renderApp(main);
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -142,7 +140,7 @@ describe('Settings: Sessions', () => {
     expect(cardTitles()).toEqual(['New Sessions', 'Stuck Sessions', 'Auto-archive', 'Highlights']);
   });
 
-  it('archives idle Sessions only once ticked, then asks after how many days, a week by default', async () => {
+  it('auto-archives only once ticked, then asks after how many days, a week by default', async () => {
     const main = openSettings(new FakeMain(), 'Sessions');
     const box = screen.getByRole('checkbox', { name: 'Archive idle Sessions' }) as HTMLInputElement;
     expect(box.checked).toBe(false);

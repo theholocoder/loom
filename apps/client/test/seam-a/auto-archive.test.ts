@@ -10,8 +10,7 @@ const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'a
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
-/** Main with one worktree Session, its first run done: Waiting since now. */
-async function idleSession(userDataDir?: string) {
+async function leftWaitingSession(userDataDir?: string) {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }, { chunks: ['Done.'] }] } });
   const checkout = machine.gitClone(machine.gitOrigin('billing-api'), 'billing-api');
@@ -25,12 +24,11 @@ async function idleSession(userDataDir?: string) {
 
 const sessionOf = (list: Session[], id: number) => list.find((s) => s.id === id)!;
 const autoArchived = (items: TranscriptItem[]) => items.filter((i) => i.kind === 'auto-archived');
-/** Lets the archiving a check started land. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
 
 describe('Archive idle Sessions', () => {
-  it('is off by default: an idle Session stays', async () => {
-    const { main, id } = await idleSession();
+  it('is off by default: a Session left Waiting stays', async () => {
+    const { main, id } = await leftWaitingSession();
     await main.elapse(30 * DAY);
     await settle();
 
@@ -38,7 +36,7 @@ describe('Archive idle Sessions', () => {
   });
 
   it('archives a Session left Waiting for the days set, removing its worktree and saying why in its conversation', async () => {
-    const { main, id, path } = await idleSession();
+    const { main, id, path } = await leftWaitingSession();
     await main.api.invoke('settings.setAutoArchive', { on: true, days: 3 });
 
     await main.elapse(2 * DAY);
@@ -53,7 +51,7 @@ describe('Archive idle Sessions', () => {
   });
 
   it('counts from the last time the Session changed', async () => {
-    const { main, id } = await idleSession();
+    const { main, id } = await leftWaitingSession();
     await main.api.invoke('settings.setAutoArchive', { on: true, days: 3 });
     await main.elapse(2 * DAY);
     await main.api.invoke('sessions.send', { id, prompt: 'Once more' });
@@ -66,7 +64,7 @@ describe('Archive idle Sessions', () => {
   });
 
   it('leaves alone a Session whose worktree has unsaved work', async () => {
-    const { main, id, path } = await idleSession();
+    const { main, id, path } = await leftWaitingSession();
     writeFileSync(join(path, 'notes.txt'), 'half done\n');
     await main.api.invoke('settings.setAutoArchive', { on: true, days: 1 });
 
@@ -77,7 +75,7 @@ describe('Archive idle Sessions', () => {
   });
 
   it('leaves alone a snoozed Session until it wakes', async () => {
-    const { main, id } = await idleSession();
+    const { main, id } = await leftWaitingSession();
     await main.api.invoke('sessions.snooze', { id, until: main.clock.now() + 5 * DAY });
     await main.api.invoke('settings.setAutoArchive', { on: true, days: 1 });
 
@@ -88,7 +86,7 @@ describe('Archive idle Sessions', () => {
 
   it('counts a Session woken from its snooze as active then, even after a restart', async () => {
     const userDataDir = tempDir('loom-auto-archive-');
-    const { machine, main, id } = await idleSession(userDataDir);
+    const { machine, main, id } = await leftWaitingSession(userDataDir);
     await main.api.invoke('sessions.snooze', { id, until: main.clock.now() + 5 * DAY });
     await main.api.invoke('settings.setAutoArchive', { on: true, days: 3 });
     await main.elapse(5 * DAY + HOUR);
@@ -103,15 +101,15 @@ describe('Archive idle Sessions', () => {
   });
 
   it('refuses days that are not a whole number, at least 1', async () => {
-    const { main } = await idleSession();
+    const { main } = await leftWaitingSession();
 
     await expect(main.api.invoke('settings.setAutoArchive', { days: 0 })).rejects.toThrow('a whole number of days, at least 1');
     await expect(main.api.invoke('settings.setAutoArchive', { days: 1.5 })).rejects.toThrow('a whole number of days, at least 1');
     expect((await main.api.invoke('settings.setAutoArchive', { on: true })).autoArchive).toEqual({ on: true, days: 7 });
   });
 
-  it('archives each idle Session once when the setting changes again while it is archiving', async () => {
-    const { main, id, projectId } = await idleSession();
+  it('archives each Session left Waiting once when the setting changes again while it is archiving', async () => {
+    const { main, id, projectId } = await leftWaitingSession();
     const other = await main.api.invoke('sessions.create', { projectId, workingCopy: 'worktree', prompt: 'Tidy the README' });
     await waitFor(main.api, 'sessions', (list) => sessionOf(list, other.id).status === 'waiting');
     await main.elapse(10 * DAY);
@@ -126,8 +124,8 @@ describe('Archive idle Sessions', () => {
     }
   });
 
-  it('archives at once what is already idle for longer when turned on', async () => {
-    const { main, id } = await idleSession();
+  it('archives at once what was left Waiting longer when turned on', async () => {
+    const { main, id } = await leftWaitingSession();
     await main.elapse(10 * DAY);
 
     await main.api.invoke('settings.setAutoArchive', { on: true, days: 7 });

@@ -42,7 +42,7 @@ export interface NewWorktree extends WorktreePlace {
   branch: { new: string; base?: ExistingBranch } | { existing: ExistingBranch };
   /** The Project's own default branch, over git's, for a new branch with no `base` (see defaultBase). */
   defaultBranch?: string;
-  /** Where to make it instead of a free folder under the root, a new branch then taking its name as it is: a reopened Session's old place. */
+  /** A new branch made here keeps its name as given, unsuffixed. */
   at?: string;
 }
 
@@ -161,7 +161,6 @@ export async function findWorktree(environment: GitRunner, checkout: string, pat
   return found.branch ? { path, branch: found.branch } : { path };
 }
 
-/** The linked worktrees of the checkout under `root`, the worktree root expanded: those Loom may have made. */
 export async function worktreesUnder(environment: GitRunner, checkout: string, root: string): Promise<ExistingWorktree[]> {
   return workable(await worktreesOf(environment, checkout), checkout)
     .filter((worktree) => !worktree.locked && within(worktree.path, root))
@@ -256,18 +255,11 @@ export async function removeWorktree(environment: GitEnvironment, { checkout, pa
   await gitOrThrow(environment, ['-C', checkout, 'worktree', 'remove', ...(force ? ['--force'] : []), path], "Couldn't remove the worktree");
 }
 
-/** Deletes the local branch, merged or not; false if git refused, as for a branch checked out somewhere. */
 export async function deleteBranch(environment: GitRunner, checkout: string, name: string): Promise<boolean> {
   return (await git(environment, ['-C', checkout, 'branch', '-D', name])).exitCode === 0;
 }
 
-/**
- * Where the branch can still be checked out from: the checkout's own branches,
- * else `origin`'s as `origin` itself says now (a ref left from an earlier
- * fetch of a branch since deleted there doesn't count), else nowhere. With
- * `origin` out of reach, the checkout's last fetch of it answers, unless it
- * hasn't the branch: then Loom can't tell, and says so.
- */
+// An origin/ ref from an earlier fetch survives the branch's deletion there, so origin itself is asked.
 export async function branchWhere(environment: GitRunner, checkout: string, name: string): Promise<'local' | 'origin' | 'gone'> {
   if (await hasRef(environment, checkout, refOf({ name, remote: false }))) return 'local';
   if ((await git(environment, ['-C', checkout, 'remote', 'get-url', 'origin'])).exitCode !== 0) return 'gone';

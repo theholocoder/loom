@@ -9,6 +9,7 @@ import { splitDetails } from '../shared/errors';
 import { ErrorText } from './ErrorText';
 import { useApi } from './api';
 import { Popover } from './Popover';
+import { ErrorAlert } from './action';
 
 const SEARCH_DELAY_MS = 250;
 
@@ -114,11 +115,7 @@ export function IssueSearch({ project, anchor, onPick, onClose }: { project: Pro
           else if (issues?.[0]) pick(issues[0]);
         }}
       />
-      {error && (
-        <div className="err" role="alert">
-          <ErrorText text={error} />
-        </div>
-      )}
+      <ErrorAlert error={error} />
       {issues?.length === 0 && <div className="muted">No open issues found.</div>}
       <div role="listbox" aria-label="Open issues">
         {issues?.map((issue, index) => (

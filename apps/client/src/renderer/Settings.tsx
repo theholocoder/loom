@@ -17,6 +17,7 @@ import { Select } from './Popover';
 import { LeftoverWorktrees } from './LeftoverWorktrees';
 import { ModelPrices } from './ModelPrices';
 import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
+import { useAction } from './action';
 
 /** One setting: its name and what it does on the left, its control on the right, or under them for a wide one. */
 interface SettingEntry {
@@ -28,11 +29,9 @@ interface SettingEntry {
   wide?: boolean;
   /** The control, saving each change and saying how that went; `label` is the setting's name. */
   Control: ComponentType<{ label: string }>;
-  /** Whether it shows, for the settings as they are: a setting that only means something once another is on. */
   shownWhen?: (settings: SettingsValues) => boolean;
 }
 
-/** A page of Settings, as its list beside names it: one section, or several sharing it as cards. */
 interface SettingsPage {
   id: string;
   title: string;
@@ -49,14 +48,11 @@ interface SettingsSection {
   settings: SettingEntry[];
   /** What the section shows besides its settings, found by its title and keywords. */
   Body?: ComponentType;
-  /** The page it is a card of, with others; without, the section is a page of its own. */
   page?: SettingsPage;
 }
 
-/** The page the section is on: its own, unless it is a card of another. */
 const pageOf = (section: SettingsSection): SettingsPage => section.page ?? section;
 
-/** The pages the sections are on, each once, in order. */
 function pagesOf(sections: SettingsSection[]): SettingsPage[] {
   const pages = new Map<string, SettingsPage>();
   for (const section of sections) {
@@ -66,11 +62,6 @@ function pagesOf(sections: SettingsSection[]): SettingsPage[] {
   return [...pages.values()];
 }
 
-// The prototype has no Settings page. Its sections are cards on pages, one
-// page each or several sharing one: a list of the pages beside, under a search
-// over every setting, goes to one. Only the page scrolls, so the list and the
-// search stay in sight; the search shows what it finds in every section, on
-// one page.
 /** Checks each Environment's agent again on mount, so what a page shows of them is current. */
 export function useAgentCheck() {
   const api = useApi();
@@ -79,7 +70,6 @@ export function useAgentCheck() {
   }, [api]);
 }
 
-/** The Settings page `startAt` names opens first; the first page without. */
 export function Settings({ startAt }: { startAt?: string }) {
   // Opening Settings checks the agents again, so what it shows is current.
   useAgentCheck();
@@ -563,13 +553,11 @@ const SINGLE_KEYS = REMAPPABLE_SHORTCUTS.map((name) => SHORTCUTS[name].shortcut 
   .filter((shortcut) => !shortcut.ctrl)
   .map(shortcutLabel);
 
-/** Whether Sessions left Waiting long enough are archived on their own. */
 function AutoArchiveOn({ label }: { label: string }) {
   const on = useTopic('settings')?.autoArchive.on ?? false;
   return <Toggle label={label} on={on} change={(api, next) => api.invoke('settings.setAutoArchive', { on: next })} />;
 }
 
-/** How many days a Session is left Waiting before it is archived. */
 function AutoArchiveDays({ label }: { label: string }) {
   const days = useTopic('settings')?.autoArchive.days;
   return (
@@ -583,7 +571,6 @@ function AutoArchiveDays({ label }: { label: string }) {
   );
 }
 
-/** Whether a Session's local branch goes once its Merge request is merged. */
 function DeleteMergedBranches({ label }: { label: string }) {
   const on = useTopic('settings')?.deleteMergedBranches ?? false;
   return <Toggle label={label} on={on} change={(api, next) => api.invoke('settings.setDeleteMergedBranches', { on: next })} />;
@@ -1061,16 +1048,8 @@ const SECTIONS: SettingsSection[] = [
 
 function EnvironmentRow({ env }: { env: EnvironmentStatus }) {
   const api = useApi();
-  const [reloading, setReloading] = useState(false);
-  const [reloadError, setReloadError] = useState<string>();
-  const reload = () => {
-    setReloading(true);
-    setReloadError(undefined);
-    api
-      .invoke('environments.reload', { id: env.id })
-      .catch((error: unknown) => setReloadError((error as Error).message))
-      .finally(() => setReloading(false));
-  };
+  const { busy: reloading, error: reloadError, setError: setReloadError, run } = useAction();
+  const reload = () => run(() => api.invoke('environments.reload', { id: env.id }));
   const start = () => {
     setReloadError(undefined);
     api.invoke('environments.start', { id: env.id }).catch((error: unknown) => setReloadError((error as Error).message));

@@ -627,7 +627,6 @@ describe('Delete branch when merged', () => {
   });
 });
 
-/** Merges the worktree Session's Merge request with branch deletion on, then points `origin` at the mirror holding its branch. */
 async function mergedAndDeleted() {
   const babysitting = await babysat('gh', {}, { worktree: true, turns: [{ chunks: ['Done.'] }], resumedTurns: [{ chunks: ['Back at it.'] }] });
   const { main, id, forge, checkout } = babysitting;
@@ -639,8 +638,7 @@ async function mergedAndDeleted() {
   return babysitting;
 }
 
-/** The Forge deletes the merged branch on origin, after the checkout last fetched it: its `origin/` ref is left behind. */
-function forgeDeletesBranch(checkout: string) {
+function forgeDeletesBranchAfterLastFetch(checkout: string) {
   git(checkout, 'fetch', '--quiet', 'origin');
   git(git(checkout, 'remote', 'get-url', 'origin'), 'branch', '-D', BRANCH);
 }
@@ -657,7 +655,7 @@ describe('reopening a Session whose branch was deleted', () => {
 
   it("asks first when origin hasn't it either, then starts fresh on the branch from the default one", async () => {
     const { main, id, checkout, path } = await mergedAndDeleted();
-    forgeDeletesBranch(checkout);
+    forgeDeletesBranchAfterLastFetch(checkout);
 
     expect(await main.api.invoke('sessions.unarchive', { id })).toEqual({ reopened: false, branchGone: BRANCH });
     expect(await sessionNow(main, id)).toMatchObject({ status: 'archived' });
@@ -670,7 +668,7 @@ describe('reopening a Session whose branch was deleted', () => {
 
   it('asks the same of a message sent to it, which waits for the answer', async () => {
     const { main, id, checkout } = await mergedAndDeleted();
-    forgeDeletesBranch(checkout);
+    forgeDeletesBranchAfterLastFetch(checkout);
 
     expect(await main.api.invoke('sessions.send', { id, prompt: 'One more thing' })).toEqual({ sent: false, branchGone: BRANCH });
     expect(await sessionNow(main, id)).toMatchObject({ status: 'archived' });

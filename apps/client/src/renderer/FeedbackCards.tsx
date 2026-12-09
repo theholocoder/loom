@@ -2,8 +2,9 @@
 // of feedback the agent may need to act on, and quiet notes of progress.
 import { CircleCheckBig, CircleX, Eye, GitBranch, GitMerge, GitPullRequestClosed, MessageSquare, type LucideIcon } from 'lucide-react';
 import { codePlace, forgeName, MAX_AUTO_PROMPTS, mergeRequestRef, type BabysitCi, type EndedMergeRequestState, type FeedbackItem, type ForgeKind, type TranscriptItem } from '../shared/api';
-import { ErrorAlert, useAction } from './Questions';
+
 import { unsavedWorkSummary } from './Archive';
+import { ErrorAlert, useAction } from './action';
 
 const CI_LABELS: Record<BabysitCi, string> = { pending: 'CI pending', passed: 'CI passed', failed: 'CI failed' };
 
@@ -191,8 +192,7 @@ export function FeedbackInfoCard({ item, onOpen }: { item: Extract<TranscriptIte
 }
 
 /**
- * "Merge request #12 was merged. Loom archived this Session.", saying so if
- * it deleted the Session's branch too, or, a worktree
+ * "Merge request #12 was merged. Loom archived this Session.", or, a worktree
  * holding unsaved work, why it wasn't and what is left to do.
  */
 export function MergeRequestEndedCard({ item, forge, onOpen }: { item: Extract<TranscriptItem, { kind: 'merge-request-ended' }>; forge: ForgeKind | undefined; onOpen: () => void }) {

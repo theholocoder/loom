@@ -160,7 +160,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
         void projectService.checkForges(status.id).catch(() => {}).then(() => babysit?.pollAll());
         void sessionService.lookUpBranches(status.id);
         refreshLeftovers();
-        void sessionService.archiveIdle();
+        void sessionService.archiveLeftWaiting();
         const reading = usageSync.sync(status.id);
         usageReads.set(status.id, reading);
         void reading.catch(() => {}).then(() => limitsPoll?.poll());
@@ -618,7 +618,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'settings.setDeleteMergedBranches': ({ on }) => settingsService.setDeleteMergedBranches(on),
     'settings.setAutoArchive': async (params) => {
       const settings = await settingsService.setAutoArchive(params);
-      void sessionService.archiveIdle();
+      void sessionService.archiveLeftWaiting();
       return settings;
     },
     'settings.setApprovalModeDefault': ({ mode }) => settingsService.setApprovalModeDefault(mode),

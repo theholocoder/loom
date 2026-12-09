@@ -418,7 +418,6 @@ export type Server =
 
 export type ArchiveResult = { archived: true } | { archived: false; unsavedWork: UnsavedWork };
 
-/** A worktree of a Project's checkout under the worktree root that no Session works in. */
 export interface LeftoverWorktree {
   projectId: number;
   path: string;

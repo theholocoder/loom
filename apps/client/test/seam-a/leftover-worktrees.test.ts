@@ -7,7 +7,6 @@ import type { EnvironmentStatus } from '../../src/shared/api';
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
-/** Main with a Project and one worktree Session in it, and the folder of the Project's worktrees under the worktree root. */
 async function withSession(userDataDir?: string) {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }] } });
@@ -20,7 +19,6 @@ async function withSession(userDataDir?: string) {
   return { machine, main, checkout, projectId: project.id, sessionPath: created.workingCopy.path, folder: dirname(created.workingCopy.path) };
 }
 
-/** A worktree of the checkout at `path`, on a new branch `branch`, that no Session works in. */
 function stray(checkout: string, path: string, branch: string): string {
   mkdirSync(dirname(path), { recursive: true });
   git(checkout, 'worktree', 'add', '--quiet', '-b', branch, path);

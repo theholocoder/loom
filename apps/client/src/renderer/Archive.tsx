@@ -10,6 +10,7 @@ import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { worktreeServers } from './Servers';
 import { useToast } from './Toast';
+import { ErrorAlert, useAction } from './action';
 
 export interface Archiver {
   /** Archives the Session, or opens the warning; rejects with what went wrong. */
@@ -71,7 +72,6 @@ export function useArchive(): Archiver {
   return { archive, dialog };
 }
 
-/** "Loom archived this Session after 7 days without activity." in its conversation. */
 export function AutoArchivedCard({ days }: { days: number }) {
   return (
     <div className="interruption" role="note">
@@ -186,18 +186,11 @@ export function CloseSessionDialog({
   onClose: (choice: CloseChoice) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [error, setError] = useState<string>();
   const [stopServers, setStopServers] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAction();
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
-  const close = (choice: CloseChoice) => {
-    setError(undefined);
-    setBusy(true);
-    onClose(servers?.length ? { ...choice, stopServers } : choice)
-      .catch((e: unknown) => setError((e as Error).message))
-      .finally(() => setBusy(false));
-  };
+  const close = (choice: CloseChoice) => run(() => onClose(servers?.length ? { ...choice, stopServers } : choice));
   const choices = unsavedWork ? unsavedChoices(unsavedWork, verb) : plain ? [{ label: plain, className: verb === 'delete' ? 'danger' : 'primary', choice: {} }] : [];
   return (
     <div className="scrim" onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
@@ -217,11 +210,7 @@ export function CloseSessionDialog({
             Stop them too
           </label>
         ) : null}
-        {error && (
-          <div className="err" role="alert">
-            <ErrorText text={error} />
-          </div>
-        )}
+        <ErrorAlert error={error} />
         <div className="row modal-actions">
           <button ref={cancel} type="button" onClick={onCancel}>
             Cancel

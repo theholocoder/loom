@@ -17,7 +17,7 @@ import { Select } from './Popover';
 import { filterProjects } from './ProjectPicker';
 import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
 import { SHORTCUTS } from './shortcuts';
-
+import { ErrorAlert, useAction } from './action';
 
 /** A Project the user just added, or restored, which a Session can start in next. */
 export interface AddedProject {
@@ -272,9 +272,7 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
           {adder.added && <NextStep added={adder.added} onDismiss={dismiss} />}
           {adder.error && (
             <div className="row page-error">
-              <div className="err" role="alert">
-                <ErrorText text={adder.error} />
-              </div>
+              <ErrorAlert error={adder.error} />
               <button className="icon-btn sm" type="button" title="Dismiss" aria-label="Dismiss" onClick={dismiss}>
                 <X />
               </button>
@@ -535,23 +533,19 @@ function RemoveProject({ project }: { project: Project }) {
   const api = useApi();
   const sessions = (useTopic('sessions') ?? []).filter((s) => s.projectId === project.id);
   const [step, setStep] = useState<{ unsaved?: UnsavedSession[] }>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const { busy, error, setError, run } = useAction();
   const cancelButton = useRef<HTMLButtonElement>(null);
   useEffect(() => cancelButton.current?.focus(), [step]);
   const close = () => {
     setStep(undefined);
     setError(undefined);
   };
-  const remove = (discard: boolean) => {
-    setError(undefined);
-    setBusy(true);
-    api
-      .invoke('projects.remove', discard ? { id: project.id, discard } : { id: project.id })
-      .then((result) => (result.removed ? close() : setStep({ unsaved: result.unsaved })))
-      .catch((e: unknown) => setError((e as Error).message))
-      .finally(() => setBusy(false));
-  };
+  const remove = (discard: boolean) =>
+    run(async () => {
+      const result = await api.invoke('projects.remove', discard ? { id: project.id, discard } : { id: project.id });
+      if (result.removed) close();
+      else setStep({ unsaved: result.unsaved });
+    });
   const open = sessions.filter((s) => s.status !== 'archived').length;
   const count = sessions.length === 1 ? '1 Session' : `${sessions.length} Sessions`;
   const unsaved = step?.unsaved;
@@ -590,11 +584,7 @@ function RemoveProject({ project }: { project: Project }) {
                 Adding a checkout of it again offers to restore it.
               </p>
             )}
-            {error && (
-              <div className="err" role="alert">
-                <ErrorText text={error} />
-              </div>
-            )}
+            <ErrorAlert error={error} />
             <div className="row modal-actions">
               <button ref={cancelButton} type="button" onClick={close}>
                 Cancel

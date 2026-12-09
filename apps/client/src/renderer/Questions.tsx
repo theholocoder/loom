@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { fieldProblem, isBlank } from '../shared/answers';
 import type { Answer, AnswerValue, QuestionField, QuestionState, TranscriptItem, TrustState } from '../shared/api';
 import { ErrorText } from './ErrorText';
+import { ErrorAlert, useAction } from './action';
 
 type Question = Extract<TranscriptItem, { kind: 'question' }>;
 type Trust = Extract<TranscriptItem, { kind: 'trust' }>;
@@ -136,33 +137,6 @@ interface FreeAnswer {
   placeholder: string;
   /** Takes the text as the answer of one's own; resolves to whether to clear the composer, which keeps an answer that doesn't fit. */
   send(text: string): Promise<boolean>;
-}
-
-/** Something the user set going that may fail: whether it is running, and why it failed. */
-export function useAction() {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const run = async (action: () => Promise<void>) => {
-    setBusy(true);
-    setError(undefined);
-    try {
-      await action();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, error, setError, run };
-}
-
-/** The reason an action failed, for the user. */
-export function ErrorAlert({ error }: { error?: string }) {
-  return error ? (
-    <div className="err" role="alert">
-      <ErrorText text={error} />
-    </div>
-  ) : null;
 }
 
 /**

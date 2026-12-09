@@ -100,7 +100,6 @@ export function App({ systemLocale }: { systemLocale?: string } = {}) {
 /** The Page open over the main pane, and where focus goes back when it closes. */
 interface OpenPage {
   name: Page;
-  /** The page of Settings it opens on, when not the first. */
   settingsPage?: string;
   returnFocus: HTMLElement | null;
 }
