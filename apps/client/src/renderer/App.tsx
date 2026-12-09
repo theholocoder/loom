@@ -634,17 +634,15 @@ function NewMenu({ onNewSession, onAddProject }: { onNewSession: (trigger: HTMLE
   );
 }
 
-/** The Inbox's foot: Projects, Dashboard and Settings, Settings at the end, each opening its Page over the main pane. */
-/** The Inbox's footer; `rail` when the Inbox is collapsed to its rail, which has room for icons only. */
 function PageNav({ rail, page, onPage, onFeedback }: { rail: boolean; page: Page | undefined; onPage: (page: Page) => void; onFeedback: (returnFocus: HTMLElement) => void }) {
   return (
     <nav className={rail ? 'rail-foot' : 'side-foot'}>
+      <FootButton label="Settings" icon={SettingsIcon} current={page === 'settings'} onClick={() => onPage('settings')} />
       <FootButton label="Projects" icon={FolderGit2} current={page === 'projects'} onClick={() => onPage('projects')} />
-      <FootButton label="Dashboard" icon={ChartColumn} current={page === 'dashboard'} onClick={() => onPage('dashboard')} />
+      <FootButton label="Send feedback" icon={MessageSquareText} current={false} onClick={(event) => onFeedback(event.currentTarget)} />
       <span className="grow" />
       <UpdateNotice labelled={!rail} />
-      <FootButton label="Send feedback" icon={MessageSquareText} current={false} onClick={(event) => onFeedback(event.currentTarget)} />
-      <FootButton label="Settings" icon={SettingsIcon} current={page === 'settings'} onClick={() => onPage('settings')} />
+      <FootButton label="Dashboard" icon={ChartColumn} current={page === 'dashboard'} onClick={() => onPage('dashboard')} />
     </nav>
   );
 }
