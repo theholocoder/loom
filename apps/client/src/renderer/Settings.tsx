@@ -823,7 +823,7 @@ const SECTIONS: SettingsSection[] = [
     page: SESSIONS_PAGE,
     settings: [
       {
-        title: 'Archive idle Sessions',
+        title: 'Auto-archive Sessions left Waiting',
         description:
           "A Session left Waiting this long is archived, its worktree removed and its branch kept, and comes back when you reopen it. One snoozed, asking you something, with an open Merge request, or whose worktree has unsaved work, stays.",
         keywords: 'inactive old stale cleanup clean up',

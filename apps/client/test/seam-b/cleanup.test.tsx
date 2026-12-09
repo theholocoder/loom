@@ -142,7 +142,7 @@ describe('Settings: Sessions', () => {
 
   it('auto-archives only once ticked, then asks after how many days, a week by default', async () => {
     const main = openSettings(new FakeMain(), 'Sessions');
-    const box = screen.getByRole('checkbox', { name: 'Archive idle Sessions' }) as HTMLInputElement;
+    const box = screen.getByRole('checkbox', { name: 'Auto-archive Sessions left Waiting' }) as HTMLInputElement;
     expect(box.checked).toBe(false);
     expect(screen.queryByRole('textbox', { name: 'Days of inactivity before auto-archive' })).toBeNull();
 

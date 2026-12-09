@@ -26,7 +26,7 @@ const sessionOf = (list: Session[], id: number) => list.find((s) => s.id === id)
 const autoArchived = (items: TranscriptItem[]) => items.filter((i) => i.kind === 'auto-archived');
 const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
 
-describe('Archive idle Sessions', () => {
+describe('Auto-archive Sessions left Waiting', () => {
   it('is off by default: a Session left Waiting stays', async () => {
     const { main, id } = await leftWaitingSession();
     await main.elapse(30 * DAY);
