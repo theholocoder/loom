@@ -1,5 +1,6 @@
-// The toast at the foot of the window: a word on what an action just did,
-// with Undo for the ones that can be taken back (Archive, Mark unread), which
+// The toast at the foot of the window: a word on what an action just did or
+// what Loom found, perhaps with a button to act on it, and with Undo for the
+// ones that can be taken back (Archive, Mark unread), which
 // its shortcut (Ctrl+Z, unless remapped) runs too outside text fields, or why
 // an action failed, in view wherever the action was. One at a time: a new
 // one takes the place of the last, but an Undo it hides is kept: undoing the
@@ -115,18 +116,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
             <div className="grow" role={toast.failed ? 'alert' : undefined}>
               <ErrorText text={toast.message} />
             </div>
-            {toast.action && (
-              <button
-                type="button"
-                className="link"
-                onClick={() => {
-                  toast.action!.run();
-                  toaster.close();
-                }}
-              >
-                {toast.action.label}
-              </button>
-            )}
+            {toast.action && <ToastAction action={toast.action} close={toaster.close} />}
             {toast.undo && (
               <button type="button" className="link" title={undoKeys ? `Undo (${undoKeys})` : 'Undo'} onClick={toaster.undo}>
                 <Undo2 className="sm" />
@@ -140,5 +130,21 @@ export function ToastHost({ children }: { children: ReactNode }) {
         )}
       </div>
     </ToastContext.Provider>
+  );
+}
+
+/** The toast's button to act on what it says, which closes it. */
+function ToastAction({ action: { label, run }, close }: { action: NonNullable<ToastContent['action']>; close: () => void }) {
+  return (
+    <button
+      type="button"
+      className="link"
+      onClick={() => {
+        run();
+        close();
+      }}
+    >
+      {label}
+    </button>
   );
 }

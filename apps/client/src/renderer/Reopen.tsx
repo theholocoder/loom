@@ -16,6 +16,7 @@ export interface Reopener {
   dialog: ReactNode;
 }
 
+/** Reopens archived Sessions, asking whether to start fresh when one's branch is gone. */
 export function useReopen(): Reopener {
   const api = useApi();
   const [asking, setAsking] = useState<{ session: Session; branch: string; answer: (startFresh: boolean) => void }>();
@@ -38,6 +39,7 @@ export function useReopen(): Reopener {
   return { reopen, send, dialog };
 }
 
+/** Asks whether to start fresh on a new `branch`, or leave the Session archived. */
 function StartFreshDialog({ branch, onAnswer }: { branch: string; onAnswer: (startFresh: boolean) => void }) {
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);

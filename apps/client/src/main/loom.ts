@@ -615,6 +615,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'settings.setTerminalCommand': ({ terminalCommand }) => settingsService.setTerminalCommand(terminalCommand),
     'settings.setStuckAfterMinutes': ({ minutes }) => settingsService.setStuckAfterMinutes(minutes),
     'settings.setAutoPromptDefault': ({ on }) => settingsService.setAutoPromptDefault(on),
+    'settings.setDeleteMergedBranches': ({ on }) => settingsService.setDeleteMergedBranches(on),
     'settings.setAutoArchive': async (params) => {
       const settings = await settingsService.setAutoArchive(params);
       void sessionService.archiveIdle();
@@ -626,7 +627,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       if (result.removed) lookForLeftovers();
       return result;
     },
-    'settings.setDeleteMergedBranches': ({ on }) => settingsService.setDeleteMergedBranches(on),
     'settings.setApprovalModeDefault': ({ mode }) => settingsService.setApprovalModeDefault(mode),
     'settings.setDefaultAgent': ({ agent }) => settingsService.setDefaultAgent(agent),
     'settings.setAgentOn': async ({ agent, on }) => {

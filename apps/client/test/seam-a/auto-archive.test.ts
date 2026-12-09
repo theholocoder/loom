@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { startMain, tempMachine, waitFor } from './harness';
+import { startMain, tempDir, tempMachine, waitFor } from './harness';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -11,16 +11,16 @@ const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
 /** Main with one worktree Session, its first run done: Waiting since now. */
-async function idleSession() {
+async function idleSession(userDataDir?: string) {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }] } });
   const checkout = machine.gitClone(machine.gitOrigin('billing-api'), 'billing-api');
-  const main = await startMain({ machine });
+  const main = await startMain({ machine, userDataDir });
   await waitFor(main.api, 'environments', ready);
   const project = await main.api.invoke('projects.link', { path: checkout });
   const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
   await waitFor(main.api, 'sessions', (list) => list.some((s) => s.id === created.id && s.status === 'waiting'));
-  return { main, id: created.id, path: created.workingCopy.path };
+  return { machine, main, id: created.id, path: created.workingCopy.path };
 }
 
 const sessionOf = (list: Session[], id: number) => list.find((s) => s.id === id)!;
@@ -84,6 +84,22 @@ describe('Archive idle Sessions', () => {
     await main.elapse(3 * DAY);
     await settle();
     expect(sessionOf(await main.api.invoke('sessions.list'), id).status).toBe('waiting');
+  });
+
+  it('counts a Session woken from its snooze as active then, even after a restart', async () => {
+    const userDataDir = tempDir('loom-auto-archive-');
+    const { machine, main, id } = await idleSession(userDataDir);
+    await main.api.invoke('sessions.snooze', { id, until: main.clock.now() + 5 * DAY });
+    await main.api.invoke('settings.setAutoArchive', { on: true, days: 3 });
+    await main.elapse(5 * DAY + HOUR);
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).snoozedUntil === undefined);
+    await main.close();
+
+    const again = await startMain({ machine, userDataDir, now: main.clock.now() });
+    await waitFor(again.api, 'environments', ready);
+    await again.elapse(2 * HOUR);
+    await settle();
+    expect(sessionOf(await again.api.invoke('sessions.list'), id).status).toBe('waiting');
   });
 
   it('refuses days that are not a whole number, at least 1', async () => {

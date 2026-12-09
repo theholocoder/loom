@@ -2,6 +2,11 @@ export function slashed(path: string): string {
   return path.replaceAll('\\', '/').replace(/\/+$/, '');
 }
 
+/** Whether the two paths name the same place, as `within` compares them. */
+export function samePath(a: string, b: string): boolean {
+  return within(a, b) && within(b, a);
+}
+
 /** Whether `path` is `root` or under it. Either slash; a Windows drive path ignores case. An empty root contains nothing. */
 export function within(path: string, root: string): boolean {
   const child = slashed(path);

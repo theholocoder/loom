@@ -10,6 +10,7 @@ import { useApi, useTopic } from './api';
 import { unsavedWorkSummary } from './Archive';
 import { useToast } from './Toast';
 
+/** The leftover worktrees Loom found, each to remove, and a way to look again. */
 export function LeftoverWorktrees() {
   const api = useApi();
   const leftovers = useTopic('leftoverWorktrees') ?? [];
@@ -51,6 +52,7 @@ export function LeftoverWorktrees() {
   );
 }
 
+/** One leftover worktree: where it is, its Project and branch, what it holds unsaved, and Remove. */
 function LeftoverRow({ leftover, projectName }: { leftover: LeftoverWorktree; projectName: string }) {
   const api = useApi();
   const [unsaved, setUnsaved] = useState<UnsavedWork | undefined>();

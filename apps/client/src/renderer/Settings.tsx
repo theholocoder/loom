@@ -53,6 +53,7 @@ interface SettingsSection {
   page?: SettingsPage;
 }
 
+/** The page the section is on: its own, unless it is a card of another. */
 const pageOf = (section: SettingsSection): SettingsPage => section.page ?? section;
 
 /** The pages the sections are on, each once, in order. */
@@ -65,10 +66,11 @@ function pagesOf(sections: SettingsSection[]): SettingsPage[] {
   return [...pages.values()];
 }
 
-// The prototype has no Settings page. Its sections are pages: a list of them
-// beside, under a search over every setting, goes to one. Only the page
-// scrolls, so the list and the search stay in sight; the search shows what it
-// finds in every section, on one page.
+// The prototype has no Settings page. Its sections are cards on pages, one
+// page each or several sharing one: a list of the pages beside, under a search
+// over every setting, goes to one. Only the page scrolls, so the list and the
+// search stay in sight; the search shows what it finds in every section, on
+// one page.
 /** Checks each Environment's agent again on mount, so what a page shows of them is current. */
 export function useAgentCheck() {
   const api = useApi();
@@ -948,7 +950,7 @@ const SECTIONS: SettingsSection[] = [
       {
         title: 'Delete branch when merged',
         description:
-          "Once a worktree Session's Merge request is merged and Loom archives the Session, its local branch goes too. Reopening the Session brings it back from origin's, or, if that is gone too, asks whether to start fresh.",
+          "When Babysit sees a worktree Session's Merge request merged and archives the Session, its local branch goes too. A Session archived before then, or held back by unsaved work, keeps its branch. Reopening the Session brings the branch back from origin's, or, if that is gone too, asks whether to start fresh.",
         keywords: 'merge request cleanup clean up local',
         Control: DeleteMergedBranches,
       },

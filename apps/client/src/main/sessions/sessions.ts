@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { UserError } from '../../shared/errors';
 import type { Transaction } from 'kysely';
-import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
+import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
 import type { Clock, TimerHandle } from '../clock';
@@ -22,7 +22,7 @@ import { capToolDiffs, capToolOutput } from './tool-output';
 import { checkAnswer } from '../../shared/answers';
 import { goingOn } from '../../shared/going-on';
 import { classifyApproval, mayPush, type ApprovalContext, type ApprovalVerdict } from './approvals';
-import { slashed } from '../../shared/paths';
+import { samePath } from '../../shared/paths';
 import { checkAttachments, type Attachments } from './attachments';
 import { recordSpan, recordTurn } from '../usage/usage';
 import { Subagents } from './subagents';
@@ -141,7 +141,7 @@ export class Sessions {
   private saving: Promise<void> = Promise.resolve();
   private shuttingDown = false;
   private idleCheck: TimerHandle | undefined;
-  private creatingWorktree = new Map<number, Promise<unknown>>();
+  private gitQueues = new Map<number, Promise<unknown>>();
   private claimed = new Map<string, number>();
   private readonly mergeRequestLinks = this.perSession<MergeRequestLinkage>();
   private readonly mergeRequestLookups = this.perSession<number>();
@@ -186,6 +186,7 @@ export class Sessions {
       sessions.sessions.set(row.id, sessions.withCapabilities(fromRow(row)));
       if (row.merge_request_branch !== null) sessions.mergeRequestLinks.set(row.id, { branch: row.merge_request_branch, byHand: row.merge_request_by_hand === 1 });
       if (row.reported_cost !== null) sessions.reportedCosts.set(row.id, row.reported_cost);
+      if (row.woke_at !== null) sessions.wokeAt.set(row.id, row.woke_at);
       if (row.auto_prompts_in_a_row > 0) sessions.autoPromptsInARow.set(row.id, row.auto_prompts_in_a_row);
     }
     await sessions.loadUsage();
@@ -387,6 +388,7 @@ export class Sessions {
       error: null,
       unread: 0,
       snoozed_until: null,
+      woke_at: null,
       branch,
       issue_number: issue?.number ?? null,
       issue_url: issue?.url ?? null,
@@ -1486,16 +1488,17 @@ export class Sessions {
     this.clearWake(id);
     if (this.get(id).snoozedUntil === undefined) return;
     this.update(id, { snoozedUntil: undefined, ...(wake ? { unread: true } : {}) });
-    this.save(id, { snoozed_until: null, ...(wake ? { unread: 1 } : {}) });
-    if (wake) this.wokeAt.set(id, this.options.clock.now());
+    const now = this.options.clock.now();
+    this.save(id, { snoozed_until: null, ...(wake ? { unread: 1, woke_at: now } : {}) });
+    if (wake) this.wokeAt.set(id, now);
   }
 
   /** Archives the Sessions left Waiting longer than auto-archive allows, if it is on; those with unsaved work stay. */
   async archiveIdle(): Promise<void> {
     const { on, days } = this.options.autoArchive();
     if (!on || this.shuttingDown) return;
-    const idleSince = this.options.clock.now() - days * DAY_MS;
-    for (const session of this.list().filter((s) => this.idleSince(s, idleSince))) {
+    const cutoff = this.options.clock.now() - days * DAY_MS;
+    for (const session of this.list().filter((s) => this.isIdleSince(s, cutoff))) {
       try {
         const result = await this.archive({ id: session.id });
         if (result.archived) this.addItem(session.id, { kind: 'auto-archived', days });
@@ -1505,13 +1508,15 @@ export class Sessions {
     }
   }
 
-  private idleSince(session: Session, since: number): boolean {
+  /** Whether the Session may be auto-archived for having been left Waiting since `since` or before. */
+  private isIdleSince(session: Session, since: number): boolean {
     const { id, status, snoozedUntil, mergeRequestState, updatedAt } = session;
     if (status !== 'waiting' || inRunOrAsking(session) || snoozedUntil !== undefined || mergeRequestState === 'open') return false;
     if (this.archiving.has(id) || this.deleting.has(id) || this.reopening.has(id)) return false;
     return Math.max(updatedAt, this.wokeAt.get(id) ?? 0) <= since;
   }
 
+  /** Looks for idle Sessions again in an hour, and every hour after. */
   private scheduleIdleCheck(): void {
     if (this.shuttingDown) return;
     this.idleCheck = this.options.clock.setTimeout(() => {
@@ -2238,9 +2243,8 @@ export class Sessions {
 
   private leftoversOf(project: Project): Promise<LeftoverWorktree[]> {
     const environment = this.environmentOf({ projectId: project.id });
-    const root = expandRoot(environment, this.options.worktreeRoot());
     return this.oneAtATime(project.id, async () => {
-      const unused = (await worktreesUnder(environment, project.checkout.path, root)).filter((worktree) => !this.worktreeInUse(worktree.path));
+      const unused = (await this.worktreesUnderRoot(project, environment)).filter((worktree) => !this.worktreeInUse(worktree.path));
       return Promise.all(
         unused.map(async (worktree) => {
           const work = await unsavedWork(environment, worktree.path);
@@ -2255,10 +2259,9 @@ export class Sessions {
     const project = this.options.project(projectId);
     if (!project) throw new UserError('There is no such Project.');
     const environment = this.environmentOf({ projectId });
-    const root = expandRoot(environment, this.options.worktreeRoot());
     return this.oneAtATime(projectId, async () => {
-      const listed = await worktreesUnder(environment, project.checkout.path, root);
-      if (!listed.some((worktree) => slashed(worktree.path) === slashed(path)) || this.worktreeInUse(path)) throw new UserError(`${path} isn't a leftover worktree of "${project.name}".`);
+      const listed = await this.worktreesUnderRoot(project, environment);
+      if (!listed.some((worktree) => samePath(worktree.path, path)) || this.worktreeInUse(path)) throw new UserError(`${path} isn't a leftover worktree of "${project.name}".`);
       if (!discard) {
         const work = await unsavedWork(environment, path);
         if (work) return { removed: false, unsavedWork: work };
@@ -2268,15 +2271,20 @@ export class Sessions {
     });
   }
 
+  /** The Project's worktrees under the worktree root, whether a Session works in them or not. */
+  private worktreesUnderRoot(project: Project, environment: SessionEnvironment): Promise<ExistingWorktree[]> {
+    return worktreesUnder(environment, project.checkout.path, expandRoot(environment, this.options.worktreeRoot()));
+  }
+
+  /** Whether a Session works in the worktree at `path`, or is about to. */
   private worktreeInUse(path: string): boolean {
-    const at = slashed(path);
-    if ([...this.claimed.keys()].some((claimed) => slashed(claimed) === at)) return true;
-    return [...this.sessions.values()].some((s) => (s.status !== 'archived' || this.reopening.has(s.id)) && slashed(s.workingCopy.path) === at);
+    if ([...this.claimed.keys()].some((claimed) => samePath(claimed, path))) return true;
+    return [...this.sessions.values()].some((s) => (s.status !== 'archived' || this.reopening.has(s.id)) && samePath(s.workingCopy.path, path));
   }
 
   private oneAtATime<T>(projectId: number, task: () => Promise<T>): Promise<T> {
-    const run = (this.creatingWorktree.get(projectId) ?? Promise.resolve()).catch(() => {}).then(task);
-    this.creatingWorktree.set(projectId, run);
+    const run = (this.gitQueues.get(projectId) ?? Promise.resolve()).catch(() => {}).then(task);
+    this.gitQueues.set(projectId, run);
     return run;
   }
 
