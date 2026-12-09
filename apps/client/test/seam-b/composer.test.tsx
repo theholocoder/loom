@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { AgentCommand, Attachment, Project, Session, SubagentType } from '../../src/shared/api';
+import type { AgentCommand, Attachment, Project, SendResult, Session, SubagentType } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 
 vi.mock('@pierre/diffs/react', () => ({
@@ -166,7 +166,7 @@ describe('attachments in the composer', () => {
 
   it('names a file pasted while a send is going against the ones sent, so that they still differ if it fails', async () => {
     let fail!: (error: Error) => void;
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.send': () => new Promise<void>((_, reject) => (fail = reject)) });
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.send': () => new Promise<SendResult>((_, reject) => (fail = reject)) });
     const { composer, prompt } = openSession(main);
     const screenshot = () => new File([new Uint8Array([1])], 'image.png', { type: 'image/png' });
 

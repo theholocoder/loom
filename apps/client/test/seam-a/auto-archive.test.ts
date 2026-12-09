@@ -1,0 +1,104 @@
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { startMain, tempMachine, waitFor } from './harness';
+import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+
+const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
+const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
+
+/** Main with one worktree Session, its first run done: Waiting since now. */
+async function idleSession() {
+  const machine = tempMachine();
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }] } });
+  const checkout = machine.gitClone(machine.gitOrigin('billing-api'), 'billing-api');
+  const main = await startMain({ machine });
+  await waitFor(main.api, 'environments', ready);
+  const project = await main.api.invoke('projects.link', { path: checkout });
+  const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
+  await waitFor(main.api, 'sessions', (list) => list.some((s) => s.id === created.id && s.status === 'waiting'));
+  return { main, id: created.id, path: created.workingCopy.path };
+}
+
+const sessionOf = (list: Session[], id: number) => list.find((s) => s.id === id)!;
+const autoArchived = (items: TranscriptItem[]) => items.filter((i) => i.kind === 'auto-archived');
+/** Lets the archiving a check started land. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+
+describe('Archive idle Sessions', () => {
+  it('is off by default: an idle Session stays', async () => {
+    const { main, id } = await idleSession();
+    await main.elapse(30 * DAY);
+    await settle();
+
+    expect(sessionOf(await main.api.invoke('sessions.list'), id).status).toBe('waiting');
+  });
+
+  it('archives a Session left Waiting for the days set, removing its worktree and saying why in its conversation', async () => {
+    const { main, id, path } = await idleSession();
+    await main.api.invoke('settings.setAutoArchive', { on: true, days: 3 });
+
+    await main.elapse(2 * DAY);
+    await settle();
+    expect(sessionOf(await main.api.invoke('sessions.list'), id).status).toBe('waiting');
+
+    await main.elapse(DAY + 2 * HOUR);
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'archived');
+    expect(existsSync(path)).toBe(false);
+    const items = await waitFor(main.api, 'transcript', (all) => autoArchived(all).length > 0, { sessionId: id });
+    expect(autoArchived(items)).toEqual([{ kind: 'auto-archived', id: expect.any(Number), days: 3 }]);
+  });
+
+  it('counts from the last time the Session changed', async () => {
+    const { main, id } = await idleSession();
+    await main.api.invoke('settings.setAutoArchive', { on: true, days: 3 });
+    await main.elapse(2 * DAY);
+    await main.api.invoke('sessions.send', { id, prompt: 'Once more' });
+    await waitFor(main.api, 'transcript', (items) => items.filter((i) => i.kind === 'agent').length === 2, { sessionId: id });
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
+
+    await main.elapse(2 * DAY);
+    await settle();
+    expect(sessionOf(await main.api.invoke('sessions.list'), id).status).toBe('waiting');
+  });
+
+  it('leaves alone a Session whose worktree has unsaved work', async () => {
+    const { main, id, path } = await idleSession();
+    writeFileSync(join(path, 'notes.txt'), 'half done\n');
+    await main.api.invoke('settings.setAutoArchive', { on: true, days: 1 });
+
+    await main.elapse(2 * DAY);
+    await settle();
+    expect(sessionOf(await main.api.invoke('sessions.list'), id).status).toBe('waiting');
+    expect(existsSync(join(path, 'notes.txt'))).toBe(true);
+  });
+
+  it('leaves alone a snoozed Session until it wakes', async () => {
+    const { main, id } = await idleSession();
+    await main.api.invoke('sessions.snooze', { id, until: main.clock.now() + 5 * DAY });
+    await main.api.invoke('settings.setAutoArchive', { on: true, days: 1 });
+
+    await main.elapse(3 * DAY);
+    await settle();
+    expect(sessionOf(await main.api.invoke('sessions.list'), id).status).toBe('waiting');
+  });
+
+  it('refuses days that are not a whole number, at least 1', async () => {
+    const { main } = await idleSession();
+
+    await expect(main.api.invoke('settings.setAutoArchive', { days: 0 })).rejects.toThrow('a whole number of days, at least 1');
+    await expect(main.api.invoke('settings.setAutoArchive', { days: 1.5 })).rejects.toThrow('a whole number of days, at least 1');
+    expect((await main.api.invoke('settings.setAutoArchive', { on: true })).autoArchive).toEqual({ on: true, days: 7 });
+  });
+
+  it('archives at once what is already idle for longer when turned on', async () => {
+    const { main, id } = await idleSession();
+    await main.elapse(10 * DAY);
+
+    await main.api.invoke('settings.setAutoArchive', { on: true, days: 7 });
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'archived');
+  });
+});

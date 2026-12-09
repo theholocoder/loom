@@ -1,6 +1,6 @@
 // Loom's own settings, kept as JSON values in the database's settings table.
 import { UserError } from '../shared/errors';
-import { DEFAULT_APPROVALS, DEFAULT_NOTIFICATIONS, DEFAULT_SETTINGS, isApprovalCategory, isApprovalMode, isUsageChipLimit, isNotificationKind, MODEL_PRICE_KINDS, modelKey, type ApprovalCategory, type ModelPrice, type ApprovalMode, type ApprovalSetting, type DiffViewSettings, type HighlightsSettings, type NotificationKind, type Settings as SettingsValues, type UsageChipLimit } from '../shared/api';
+import { DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, type AutoArchiveSettings, DEFAULT_NOTIFICATIONS, DEFAULT_SETTINGS, isApprovalCategory, isApprovalMode, isUsageChipLimit, isNotificationKind, MODEL_PRICE_KINDS, modelKey, type ApprovalCategory, type ModelPrice, type ApprovalMode, type ApprovalSetting, type DiffViewSettings, type HighlightsSettings, type NotificationKind, type Settings as SettingsValues, type UsageChipLimit } from '../shared/api';
 import { clampPanelSize, isPanelArea, isPanelDimension, isPanelKind, isPanelStack, readLayout, withPanelPlace, type LayoutSettings, type PanelArea, type PanelDimension, type PanelKind, type PanelStack } from '../shared/panels';
 import { DEFAULT_KEYBINDINGS, readKeybindings, remap, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { clampInboxWidth, readInbox, type InboxSettings } from '../shared/window';
@@ -39,6 +39,8 @@ export class Settings {
     }
     if (isStuckAfterMinutes(stored.stuckAfterMinutes)) current.stuckAfterMinutes = stored.stuckAfterMinutes;
     if (typeof stored.autoPromptDefault === 'boolean') current.autoPromptDefault = stored.autoPromptDefault;
+    current.autoArchive = readAutoArchive(stored.autoArchive);
+    if (typeof stored.deleteMergedBranches === 'boolean') current.deleteMergedBranches = stored.deleteMergedBranches;
     if (isApprovalMode(stored.approvalModeDefault)) current.approvalModeDefault = stored.approvalModeDefault;
     if (isUsageChipLimit(stored.usageChipLimit)) current.usageChipLimit = stored.usageChipLimit;
     if (typeof stored.defaultAgent === 'string' && options.agents.find(stored.defaultAgent)) current.defaultAgent = stored.defaultAgent;
@@ -117,6 +119,18 @@ export class Settings {
   async setAutoPromptDefault(on: boolean): Promise<SettingsValues> {
     if (typeof on !== 'boolean') throw new Error('Whether auto-prompt is on must be true or false.');
     return this.set('autoPromptDefault', on);
+  }
+
+  async setAutoArchive(change: Partial<AutoArchiveSettings>): Promise<SettingsValues> {
+    const { on = this.current.autoArchive.on, days = this.current.autoArchive.days } = change;
+    if (typeof on !== 'boolean') throw new Error('Whether idle Sessions are archived must be true or false.');
+    if (!isAutoArchiveDays(days)) throw new UserError('Idle Sessions are archived after a whole number of days, at least 1.');
+    return this.set('autoArchive', { on, days });
+  }
+
+  async setDeleteMergedBranches(on: boolean): Promise<SettingsValues> {
+    if (typeof on !== 'boolean') throw new Error('Whether merged branches are deleted must be true or false.');
+    return this.set('deleteMergedBranches', on);
   }
 
   async setApprovalModeDefault(mode: ApprovalMode): Promise<SettingsValues> {
@@ -313,6 +327,17 @@ const DATE_FIELDS = Object.entries({
   dateFormat: { valid: isDateFormat, what: 'a regional format Loom offers' },
   hourCycle: { valid: isHourCycle, what: 'a clock: 12-hour, 24-hour or the format’s own' },
 } satisfies Record<keyof DateSettings, CheckedField>) as [keyof DateSettings, CheckedField][];
+
+/** Whether `value` is a whole number of days, at least 1. */
+function isAutoArchiveDays(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1;
+}
+
+/** Auto-archive as stored, each part falling back to its default. */
+function readAutoArchive(stored: unknown): AutoArchiveSettings {
+  const { on, days } = typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>) : {};
+  return { on: typeof on === 'boolean' ? on : DEFAULT_AUTO_ARCHIVE.on, days: isAutoArchiveDays(days) ? days : DEFAULT_AUTO_ARCHIVE.days };
+}
 
 /** Whether `value` is a whole number of minutes, at least 1. */
 function isStuckAfterMinutes(value: unknown): value is number {

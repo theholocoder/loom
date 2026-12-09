@@ -582,6 +582,98 @@ describe('a Merge request no longer open', () => {
   });
 });
 
+const hasBranch = (checkout: string, name: string) => git(checkout, 'branch', '--list', name) !== '';
+
+describe('Delete branch when merged', () => {
+  it('keeps the local branch of a merged Session by default', async () => {
+    const { main, id, forge, checkout } = await babysat('gh', {}, { worktree: true });
+    forge({ state: 'merged' });
+    await pollEnded(main);
+
+    await waitFor(main.api, 'sessions', (sessions) => sessionOf(sessions, id).status === 'archived');
+    expect(hasBranch(checkout, BRANCH)).toBe(true);
+  });
+
+  it('deletes the local branch once its Session is archived on merge, saying so in its conversation', async () => {
+    const { main, id, forge, checkout } = await babysat('gh', {}, { worktree: true });
+    await main.api.invoke('settings.setDeleteMergedBranches', { on: true });
+    forge({ state: 'merged' });
+    await pollEnded(main);
+
+    const items = await waitFor(main.api, 'transcript', (all) => endedCards(all).length > 0, { sessionId: id });
+    expect(endedCards(items)[0]).toMatchObject({ state: 'merged', archived: true, branchDeleted: BRANCH });
+    expect(hasBranch(checkout, BRANCH)).toBe(false);
+  });
+
+  it('keeps the branch of a Merge request closed without merging', async () => {
+    const { main, id, forge, checkout } = await babysat('gh', {}, { worktree: true });
+    await main.api.invoke('settings.setDeleteMergedBranches', { on: true });
+    forge({ state: 'closed' });
+    await pollEnded(main);
+
+    await waitFor(main.api, 'sessions', (sessions) => sessionOf(sessions, id).status === 'archived');
+    expect(hasBranch(checkout, BRANCH)).toBe(true);
+  });
+
+  it("keeps the branch a checkout Session's checkout has checked out", async () => {
+    const { main, id, forge, checkout } = await babysat('gh');
+    await main.api.invoke('settings.setDeleteMergedBranches', { on: true });
+    forge({ state: 'merged' });
+    await pollEnded(main);
+
+    const items = await waitFor(main.api, 'transcript', (all) => endedCards(all).length > 0, { sessionId: id });
+    expect(endedCards(items)[0]).not.toHaveProperty('branchDeleted');
+    expect(hasBranch(checkout, BRANCH)).toBe(true);
+  });
+});
+
+/** Merges the worktree Session's Merge request with branch deletion on, then points `origin` at the mirror holding its branch. */
+async function mergedAndDeleted() {
+  const babysitting = await babysat('gh', {}, { worktree: true, turns: [{ chunks: ['Done.'] }], resumedTurns: [{ chunks: ['Back at it.'] }] });
+  const { main, id, forge, checkout } = babysitting;
+  await main.api.invoke('settings.setDeleteMergedBranches', { on: true });
+  forge({ state: 'merged' });
+  await pollEnded(main);
+  await waitFor(main.api, 'transcript', (all) => endedCards(all).some((card) => card.branchDeleted === BRANCH), { sessionId: id });
+  git(checkout, 'remote', 'set-url', 'origin', git(checkout, 'remote', 'get-url', 'mirror'));
+  return babysitting;
+}
+
+describe('reopening a Session whose branch was deleted', () => {
+  it("brings its branch back from origin's", async () => {
+    const { main, id, checkout, path } = await mergedAndDeleted();
+
+    expect(await main.api.invoke('sessions.unarchive', { id })).toEqual({ reopened: true });
+    expect(existsSync(path)).toBe(true);
+    expect(git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(BRANCH);
+    expect(git(checkout, 'rev-parse', '--abbrev-ref', `${BRANCH}@{upstream}`)).toBe(`origin/${BRANCH}`);
+  });
+
+  it("asks first when origin hasn't it either, then starts fresh on the branch from the default one", async () => {
+    const { main, id, checkout, path } = await mergedAndDeleted();
+    git(checkout, 'push', '--quiet', 'origin', '--delete', BRANCH);
+
+    expect(await main.api.invoke('sessions.unarchive', { id })).toEqual({ reopened: false, branchGone: BRANCH });
+    expect(await sessionNow(main, id)).toMatchObject({ status: 'archived' });
+    expect(existsSync(path)).toBe(false);
+
+    expect(await main.api.invoke('sessions.unarchive', { id, startFresh: true })).toEqual({ reopened: true });
+    expect(await sessionNow(main, id)).toMatchObject({ status: 'waiting', branch: BRANCH, workingCopy: { kind: 'worktree', path } });
+    expect(git(path, 'rev-parse', 'HEAD')).toBe(git(checkout, 'rev-parse', 'origin/main'));
+  });
+
+  it('asks the same of a message sent to it, which waits for the answer', async () => {
+    const { main, id, checkout } = await mergedAndDeleted();
+    git(checkout, 'push', '--quiet', 'origin', '--delete', BRANCH);
+
+    expect(await main.api.invoke('sessions.send', { id, prompt: 'One more thing' })).toEqual({ sent: false, branchGone: BRANCH });
+    expect(await sessionNow(main, id)).toMatchObject({ status: 'archived' });
+
+    expect(await main.api.invoke('sessions.send', { id, prompt: 'One more thing', startFresh: true })).toEqual({ sent: true });
+    await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Back at it.'), { sessionId: id });
+  });
+});
+
 describe('Send to agent', () => {
   it('sends one message with everything on the card, and only once', async () => {
     const { machine, main, id, forge } = await babysat('gh', {}, { turns: [{ chunks: ['Done.'] }, { chunks: ['Fixed.'] }] });

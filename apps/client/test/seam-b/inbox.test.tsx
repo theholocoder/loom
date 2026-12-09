@@ -456,7 +456,10 @@ describe('the Inbox', () => {
     const waiting = session({ title: 'Asked me something', waitingReason: 'question' });
     const main = renderApp(
       new FakeMain({ projects: [loom], sessions: [waiting] }, {
-        'sessions.send': () => main.publish('sessions', [{ ...waiting, status: 'working', waitingReason: undefined, unread: false }]),
+        'sessions.send': () => {
+          main.publish('sessions', [{ ...waiting, status: 'working', waitingReason: undefined, unread: false }]);
+          return { sent: true };
+        },
       }),
     );
 

@@ -19,7 +19,8 @@ import { canRunTerminals } from './panel-kinds';
 import { SessionPanelProvider, useSessionPanelStore, type PanelRequests } from './panel-context';
 import { Select } from './Popover';
 import { codeRightClicked } from './Markdown';
-import { useArchive, useRemovedProject } from './Archive';
+import { AutoArchivedCard, useArchive, useRemovedProject } from './Archive';
+import { useReopen } from './Reopen';
 import { useToast } from './Toast';
 import { useDelete } from './Delete';
 import { QuestionCard, TrustCard, useQuestionPanel } from './Questions';
@@ -519,6 +520,7 @@ export function SessionView({
   const sideShown = panels.sideShown;
   const hasDock = runsTerminals || panelsIn(dock).length > 0;
   const archiver = useArchive();
+  const reopener = useReopen();
   const deleter = useDelete();
   const toast = useToast();
   const actionFailed = (message: string | undefined) => {
@@ -563,7 +565,7 @@ export function SessionView({
     const { id } = session;
     const runs: Record<SessionCommand, () => Promise<void>> = {
       archive: () => archiver.archive(session),
-      reopen: () => api.invoke('sessions.unarchive', { id }),
+      reopen: () => reopener.reopen(session),
       delete: async () => deleter.delete(session),
       openMergeRequest: () => api.invoke('links.open', { url: session.mergeRequest!.url }),
       requestMergeRequest: () => api.invoke('sessions.requestMergeRequest', { id }),
@@ -627,7 +629,7 @@ export function SessionView({
     setError(undefined);
     try {
       if (freeAnswer) return await freeAnswer.send(prompt);
-      await api.invoke('sessions.send', { id: session.id, prompt, ...(attachments.length ? { attachments } : {}), ...(comments.length ? { comments } : {}) });
+      if (!(await reopener.send(session, { prompt, ...(attachments.length ? { attachments } : {}), ...(comments.length ? { comments } : {}) }))) return false;
       setPending([]);
       tail.followFoot();
       return true;
@@ -822,6 +824,8 @@ export function SessionView({
       <PageCard key={item.id} sessionId={session.id} item={item} onOpenLink={openLink} onResized={stayAtFoot} />
     ) : item.kind === 'merge-request-ended' ? (
       <MergeRequestEndedCard key={item.id} item={item} forge={project?.forge.kind} onOpen={() => openLink(item.url)} />
+    ) : item.kind === 'auto-archived' ? (
+      <AutoArchivedCard key={item.id} days={item.days} />
     ) : (
       <ErrorCard key={item.id} message={item.message} onRetry={offeredOn(item) === 'retry' ? retry : undefined} onContinue={offeredOn(item) === 'continue' ? goOn : undefined} />
     );
@@ -849,6 +853,7 @@ export function SessionView({
       >
         {archiver.dialog}
         {deleter.dialog}
+        {reopener.dialog}
         {menu.dialogs}
       </SessionHeader>
       <div className={panels.review ? 'session-body reviewing' : 'session-body'}>

@@ -191,14 +191,15 @@ export function FeedbackInfoCard({ item, onOpen }: { item: Extract<TranscriptIte
 }
 
 /**
- * "Merge request #12 was merged. Loom archived this Session.", or, a worktree
+ * "Merge request #12 was merged. Loom archived this Session.", saying so if
+ * it deleted the Session's branch too, or, a worktree
  * holding unsaved work, why it wasn't and what is left to do.
  */
 export function MergeRequestEndedCard({ item, forge, onOpen }: { item: Extract<TranscriptItem, { kind: 'merge-request-ended' }>; forge: ForgeKind | undefined; onOpen: () => void }) {
   const Icon = ENDED[item.state].icon;
   const ended = `Merge request ${mergeRequestRef(forge, item.number)} was ${item.state === 'merged' ? 'merged' : 'closed without merging'}`;
   const outcome = item.archived
-    ? `${ended}. Loom archived this Session.`
+    ? `${ended}. Loom archived this Session${item.branchDeleted ? ` and deleted its branch ${item.branchDeleted}` : ''}.`
     : item.unsavedWork
       ? `${ended}, but this Session's worktree has ${unsavedWorkSummary(item.unsavedWork)}, so Loom didn't archive it. Archive it, or carry on.`
       : `${ended}, but Loom couldn't archive this Session.`;

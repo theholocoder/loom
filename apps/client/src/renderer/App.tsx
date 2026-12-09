@@ -65,6 +65,7 @@ import { NewSession, SessionView, type NewSessionWorkingCopy, type SessionComman
 import { NewSessionContext } from './SessionMenu';
 import { ContextMenuHost } from './ContextMenu';
 import { Settings } from './Settings';
+import { useLeftoverNotice } from './LeftoverWorktrees';
 import { canSnooze, isSnoozed } from './Snooze';
 import { ShortcutHelp } from './ShortcutHelp';
 import { BindingsProvider, isTerminalShortcut, matchesShortcut, shortcutLabel, SHORTCUTS, typingGuard, useBindings, type Bindings, type ShortcutName } from './shortcuts';
@@ -99,6 +100,8 @@ export function App({ systemLocale }: { systemLocale?: string } = {}) {
 /** The Page open over the main pane, and where focus goes back when it closes. */
 interface OpenPage {
   name: Page;
+  /** The page of Settings it opens on, when not the first. */
+  settingsPage?: string;
   returnFocus: HTMLElement | null;
 }
 
@@ -154,7 +157,8 @@ function Workspace() {
   /** The Session shown, which actions act on: none while a Page covers it. */
   const shown = page ? undefined : behind;
   /** Opens a Page over the main pane, or another in its place. */
-  const openPage = (name: Page) => setPage((open) => ({ name, returnFocus: open ? open.returnFocus : focusedElement() }));
+  const openPage = (name: Page, settingsPage?: string) => setPage((open) => ({ name, settingsPage, returnFocus: open ? open.returnFocus : focusedElement() }));
+  useLeftoverNotice(() => openPage('settings', 'git'));
   /** Closes the Page, focus going back where it was. */
   const closePage = () => {
     if (page?.returnFocus?.isConnected) page.returnFocus.focus();
@@ -413,7 +417,7 @@ function Workspace() {
         </div>
         {page && (
           <PageWindow page={page.name} onClose={closePage}>
-            {page.name === 'settings' ? <Settings /> : page.name === 'dashboard' ? <Dashboard onOpenSession={select} /> : <Projects adder={adder} onStartSession={(project) => startNewSession(project)} />}
+            {page.name === 'settings' ? <Settings key={page.settingsPage} startAt={page.settingsPage} /> : page.name === 'dashboard' ? <Dashboard onOpenSession={select} /> : <Projects adder={adder} onStartSession={(project) => startNewSession(project)} />}
           </PageWindow>
         )}
         {picking && (

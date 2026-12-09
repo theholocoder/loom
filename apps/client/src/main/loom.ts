@@ -1,7 +1,7 @@
 import { UserError } from '../shared/errors';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import type { AgentStatus, Commands, DatabaseStatus, EnvironmentStatus, Feedback, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
+import type { AgentStatus, Commands, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { modelNameIn } from '../shared/api';
 import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
@@ -159,6 +159,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       if (isConnected && !wasConnected) {
         void projectService.checkForges(status.id).catch(() => {}).then(() => babysit?.pollAll());
         void sessionService.lookUpBranches(status.id);
+        findLeftovers().catch((error: unknown) => console.error('could not look for leftover worktrees:', error));
         const reading = usageSync.sync(status.id);
         usageReads.set(status.id, reading);
         void reading.catch(() => {}).then(() => limitsPoll?.poll());
@@ -349,6 +350,12 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     return environment.listSubagentTypes(agent, path, fresh);
   };
   const sessions = new Topic<Session[]>([]);
+  const leftoverWorktrees = new Topic<LeftoverWorktree[]>([]);
+  const findLeftovers = async () => {
+    const found = await sessionService.leftoverWorktrees();
+    leftoverWorktrees.set(found);
+    return found;
+  };
   const openSession = new Topic<OpenSessionRequest | null>(null);
   let showing: number | null = null;
   const sessionOf = (id: number) => sessionService.list().find((s) => s.id === id);
@@ -421,6 +428,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     clock: options.clock,
     agents,
     project: (id) => projectService.list().find((p) => p.id === id),
+    projects: () => projectService.list(),
     newSessionAgent,
     adoptDefaultAgent: (projectId, agent) => projectService.adoptDefaultAgent(projectId, agent),
     environment: sessionEnvironmentById,
@@ -441,6 +449,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     approvals: () => settingsService.value.approvals,
     stuckAfterMs: () => settingsService.value.stuckAfterMinutes * 60_000,
     autoPromptDefault: () => settingsService.value.autoPromptDefault,
+    deleteMergedBranches: () => settingsService.value.deleteMergedBranches,
+    autoArchive: () => settingsService.value.autoArchive,
     approvalModeDefault: () => settingsService.value.approvalModeDefault,
     attachments: new Attachments(options.userDataDir),
     offered: async (projectId, agent) => {
@@ -536,7 +546,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     });
   };
 
-  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits };
+  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits, leftoverWorktrees };
   const paramTopics: { [T in keyof TopicParams]: (params: TopicParams[T], listener: (value: Topics[T]) => void) => () => void } = {
     transcript: ({ sessionId }, listener) => sessionService.subscribeTranscript(sessionId, listener),
     panels: ({ sessionId }, listener) => panels.subscribe(sessionId, listener),
@@ -603,6 +613,18 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'settings.setTerminalCommand': ({ terminalCommand }) => settingsService.setTerminalCommand(terminalCommand),
     'settings.setStuckAfterMinutes': ({ minutes }) => settingsService.setStuckAfterMinutes(minutes),
     'settings.setAutoPromptDefault': ({ on }) => settingsService.setAutoPromptDefault(on),
+    'settings.setAutoArchive': async (params) => {
+      const settings = await settingsService.setAutoArchive(params);
+      void sessionService.archiveIdle();
+      return settings;
+    },
+    'worktrees.findLeftovers': () => findLeftovers(),
+    'worktrees.removeLeftover': async (params) => {
+      const result = await sessionService.removeLeftover(params);
+      if (result.removed) findLeftovers().catch((error: unknown) => console.error('could not look for leftover worktrees:', error));
+      return result;
+    },
+    'settings.setDeleteMergedBranches': ({ on }) => settingsService.setDeleteMergedBranches(on),
     'settings.setApprovalModeDefault': ({ mode }) => settingsService.setApprovalModeDefault(mode),
     'settings.setDefaultAgent': ({ agent }) => settingsService.setDefaultAgent(agent),
     'settings.setAgentOn': async ({ agent, on }) => {

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, type Project, type Session } from '../../src/shared/api';
+import { DEFAULT_SETTINGS, type Project, type SendResult, type Session } from '../../src/shared/api';
 import { withDetails } from '../../src/shared/errors';
 import { FakeMain } from './fake-main';
 
@@ -635,7 +635,7 @@ describe('a Session', () => {
   it('empties the prompt on Enter, before main answers, so what is typed next stays apart', async () => {
     let answer!: () => void;
     const main = open(
-      renderApp(new FakeMain({ projects: [project], sessions: [working] }, { 'sessions.send': () => new Promise<void>((resolve) => (answer = resolve)) })),
+      renderApp(new FakeMain({ projects: [project], sessions: [working] }, { 'sessions.send': () => new Promise<SendResult>((resolve) => (answer = () => resolve({ sent: true }))) })),
       working,
     );
     const prompt = screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
@@ -653,7 +653,7 @@ describe('a Session', () => {
   it('puts the message back in the prompt when sending it fails, before what was typed since', async () => {
     let fail!: (error: Error) => void;
     open(
-      renderApp(new FakeMain({ projects: [project], sessions: [working] }, { 'sessions.send': () => new Promise<void>((_, reject) => (fail = reject)) })),
+      renderApp(new FakeMain({ projects: [project], sessions: [working] }, { 'sessions.send': () => new Promise<SendResult>((_, reject) => (fail = reject)) })),
       working,
     );
     const prompt = screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;

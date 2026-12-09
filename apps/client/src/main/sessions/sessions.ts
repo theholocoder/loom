@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { UserError } from '../../shared/errors';
 import type { Transaction } from 'kysely';
-import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
+import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
 import type { Clock, TimerHandle } from '../clock';
@@ -15,13 +15,14 @@ import type { LoomDatabase } from '../storage/database';
 import type { EventsTable, Schema, SessionsTable } from '../storage/schema';
 import { Topic } from '../topic';
 import { WorkingCopyDiff } from './diff';
-import { commitWork, createWorktree, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment } from './working-copies';
+import { branchWhere, commitWork, createWorktree, deleteBranch, expandRoot, worktreesUnder, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment } from './working-copies';
 import { pageDocument } from '../../shared/pages';
 import { embedImages, imageReader, inputWithoutHtml, isRenderTool, renderedPage, type RenderedPage } from './pages';
 import { capToolDiffs, capToolOutput } from './tool-output';
 import { checkAnswer } from '../../shared/answers';
 import { goingOn } from '../../shared/going-on';
 import { classifyApproval, mayPush, type ApprovalContext, type ApprovalVerdict } from './approvals';
+import { slashed } from '../../shared/paths';
 import { checkAttachments, type Attachments } from './attachments';
 import { recordSpan, recordTurn } from '../usage/usage';
 import { Subagents } from './subagents';
@@ -33,6 +34,7 @@ export interface SessionsOptions {
   clock: Clock;
   agents: Agents;
   project: (id: number) => Project | undefined;
+  projects: () => Project[];
   newSessionAgent: (projectId: number) => Promise<string>;
   adoptDefaultAgent: (projectId: number, agent: string) => Promise<void>;
   environment: (id: string) => SessionEnvironment | undefined;
@@ -44,6 +46,8 @@ export interface SessionsOptions {
     set(projectId: number, trusted: boolean): Promise<void>;
   };
   autoPromptDefault: () => boolean;
+  deleteMergedBranches: () => boolean;
+  autoArchive: () => AutoArchiveSettings;
   approvalModeDefault: () => ApprovalMode;
   approvals: () => ApprovalPolicy;
   stuckAfterMs: () => number;
@@ -84,6 +88,10 @@ export const IDLE_STOP_MS = 10 * 60_000;
 
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
+const DAY_MS = 24 * 60 * 60_000;
+
+export const IDLE_CHECK_MS = 60 * 60_000;
+
 type Interruption = { sendNow?: number };
 const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed', 'closed', 'question-asked']);
 type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; error?: string };
@@ -94,6 +102,13 @@ type Write = (trx: Transaction<Schema>) => Promise<unknown>;
 type Message = { text: string; attachments?: Attachment[] };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
 const NO_BRANCH_TO_COMMIT_TO = "This Session's worktree is on no branch, so its work can't be committed to one.";
+/** Reopening found the Session's branch gone, locally and on `origin`: the user picks between starting fresh and leaving it archived. */
+class BranchGone extends Error {
+  constructor(readonly branch: string) {
+    super(`The branch "${branch}" is gone, here and on origin.`);
+  }
+}
+
 type NewItem = TranscriptItem extends infer I ? (I extends TranscriptItem ? Omit<I, 'id'> : never) : never;
 
 export class Sessions {
@@ -125,6 +140,7 @@ export class Sessions {
   private pending: Write[] = [];
   private saving: Promise<void> = Promise.resolve();
   private shuttingDown = false;
+  private idleCheck: TimerHandle | undefined;
   private creatingWorktree = new Map<number, Promise<unknown>>();
   private claimed = new Map<string, number>();
   private readonly mergeRequestLinks = this.perSession<MergeRequestLinkage>();
@@ -142,6 +158,7 @@ export class Sessions {
   private readonly runModels = this.perSession<string>();
   private readonly spans = this.perSession<OpenSpan>();
   private readonly wakes = this.perSessionTimers();
+  private readonly wokeAt = this.perSession<number>();
   private readonly betweenRuns = this.perSession<true>();
   private readonly backgroundCommands = this.perSession<number>();
   private readonly subagents: Subagents;
@@ -194,6 +211,7 @@ export class Sessions {
     }
     for (const session of sessions.list()) if (session.snoozedUntil !== undefined) sessions.watchWake(session.id);
     await sessions.flush();
+    sessions.scheduleIdleCheck();
     return sessions;
   }
 
@@ -338,8 +356,8 @@ export class Sessions {
       branch = found.branch ?? null;
     } else if (workingCopy === 'worktree') {
       const environment = this.environmentOf({ projectId });
-      ({ path, branch } = await this.oneAtATime(projectId, () =>
-        createWorktree(environment, {
+      ({ path, branch } = await this.oneAtATime(projectId, async () => {
+        const made = await createWorktree(environment, {
           checkout: project.checkout.path,
           projectName: project.name,
           branchPrefix: project.branchPrefix,
@@ -351,8 +369,10 @@ export class Sessions {
                 ...(params.base !== undefined && { base: params.base }),
               },
           root: this.options.worktreeRoot(),
-        }),
-      ));
+        });
+        this.claimed.set(made.path, (this.claimed.get(made.path) ?? 0) + 1);
+        return made;
+      }));
     }
     const now = this.options.clock.now();
     const values = {
@@ -398,7 +418,7 @@ export class Sessions {
       this.spans.set(id, { kind: 'run', since: now });
       this.reportedCosts.set(id, 0);
     } finally {
-      if (existing && 'worktree' in existing) this.unclaim(path);
+      if (workingCopy === 'worktree') this.unclaim(path);
     }
     let attachments: Attachment[] | undefined;
     try {
@@ -449,47 +469,57 @@ export class Sessions {
     }
   }
 
-  async send({ id, prompt, attachments: attached, comments }: Commands['sessions.send']['params']): Promise<void> {
+  async send(params: Commands['sessions.send']['params']): Promise<SendResult> {
+    const { id, prompt, attachments: attached, comments, startFresh = false } = params;
     const newAttachments = await checkAttachments(attached);
     const text = promptText(prompt, { attached: newAttachments.length > 0, comments });
     this.get(id);
     await this.loadTranscript(id);
-    if (this.get(id).status !== 'archived') return this.prompt(id, text, newAttachments);
+    if (this.get(id).status !== 'archived') {
+      await this.prompt(id, text, newAttachments);
+      return { sent: true };
+    }
     const running = this.reopening.get(id);
     if (running) {
       await running.catch(() => {});
-      return this.send({ id, prompt, attachments: attached, comments });
+      return this.send(params);
     }
-    await this.reopen(id, () => this.prompt(id, text, newAttachments, { reopening: true }));
+    const gone = await this.reopen(id, startFresh, () => this.prompt(id, text, newAttachments, { reopening: true }));
+    return gone ? { sent: false, branchGone: gone } : { sent: true };
   }
 
-  private async reopen(id: number, then: () => Promise<void> | void): Promise<void> {
+  /** Reopens the Session, then runs `then`; the name of its branch, if it is gone and the user hasn't said to start fresh. */
+  private async reopen(id: number, startFresh: boolean, then: () => Promise<void> | void): Promise<string | undefined> {
     const reopening = (async () => {
-      await this.prepareReopen(id);
+      await this.prepareReopen(id, startFresh);
       await then();
     })();
     this.reopening.set(id, reopening);
     try {
       await reopening;
+    } catch (error) {
+      if (error instanceof BranchGone) return error.branch;
+      throw error;
     } finally {
       if (this.reopening.get(id) === reopening) this.reopening.delete(id);
     }
   }
 
-  async unarchive({ id }: { id: number }): Promise<void> {
+  async unarchive({ id, startFresh = false }: { id: number; startFresh?: boolean }): Promise<ReopenResult> {
     this.get(id);
     await this.loadTranscript(id);
     const running = this.reopening.get(id);
     if (running) {
       await running.catch(() => {});
-      if (this.get(id).status !== 'archived') return;
+      if (this.get(id).status !== 'archived') return { reopened: true };
     }
     if (this.get(id).status !== 'archived') throw new UserError('This Session is not archived.');
-    await this.reopen(id, () => {
+    const gone = await this.reopen(id, startFresh, () => {
       this.assertCanReopen(id);
       this.setStatus(id, { status: 'waiting', waitingReason: this.archivedFrom.get(id) ?? 'finished' });
       this.archivedFrom.delete(id);
     });
+    return gone ? { reopened: false, branchGone: gone } : { reopened: true };
   }
 
   private async prompt(id: number, text: string, newAttachments: NewAttachment[], { reopening = false } = {}): Promise<void> {
@@ -527,7 +557,7 @@ export class Sessions {
     if (session.status !== 'archived') throw new UserError('This Session is no longer archived.');
   }
 
-  private async prepareReopen(id: number): Promise<void> {
+  private async prepareReopen(id: number, startFresh: boolean): Promise<void> {
     this.assertCanReopen(id);
     const session = this.get(id);
     const project = this.options.project(session.projectId)!;
@@ -545,16 +575,19 @@ export class Sessions {
         }
       } else {
         if (!name) throw new UserError("This Session's worktree was on no branch, so it can't be reopened.");
-        await this.oneAtATime(project.id, () =>
-          createWorktree(environment, {
+        await this.oneAtATime(project.id, async () => {
+          const where = await branchWhere(environment, project.checkout.path, name);
+          if (where === 'gone' && !startFresh) throw new BranchGone(name);
+          await createWorktree(environment, {
             checkout: project.checkout.path,
             projectName: project.name,
             branchPrefix: project.branchPrefix,
             root: this.options.worktreeRoot(),
-            branch: { existing: { name, remote: false } },
+            ...this.projectDefaultBranch({ projectId: project.id }),
+            branch: where === 'gone' ? { new: name } : { existing: { name, remote: where === 'origin' } },
             at: path,
-          }),
-        );
+          });
+        });
       }
     }
     if (session.mergeRequestState === 'open') await this.lookUpMergeRequestState(id);
@@ -1278,9 +1311,25 @@ export class Sessions {
       this.setStatus(id, { status: 'waiting', waitingReason: 'unsaved-work' });
       return true;
     }
-    this.addItem(id, { ...card, archived: true });
+    const branchDeleted = state === 'merged' ? await this.deleteMergedBranch(id) : undefined;
+    this.addItem(id, { ...card, archived: true, ...(branchDeleted && { branchDeleted }) });
     if (state === 'closed') this.writeUnread(id, true);
     return true;
+  }
+
+  /** Deletes the local branch of the archived worktree Session, if the user wants merged branches gone; its name, once deleted. */
+  private async deleteMergedBranch(id: number): Promise<string | undefined> {
+    const session = this.get(id);
+    const project = this.options.project(session.projectId);
+    if (!this.options.deleteMergedBranches() || session.workingCopy.kind !== 'worktree' || !session.branch || !project) return undefined;
+    const name = session.branch;
+    try {
+      const deleted = await this.oneAtATime(project.id, () => deleteBranch(this.environmentOf(session), project.checkout.path, name));
+      return deleted ? name : undefined;
+    } catch (error) {
+      console.error(`could not delete the merged branch ${name}:`, error);
+      return undefined;
+    }
   }
 
   async deliverFeedback(id: number, { info, feedback }: FeedbackDelivery): Promise<boolean> {
@@ -1438,6 +1487,37 @@ export class Sessions {
     if (this.get(id).snoozedUntil === undefined) return;
     this.update(id, { snoozedUntil: undefined, ...(wake ? { unread: true } : {}) });
     this.save(id, { snoozed_until: null, ...(wake ? { unread: 1 } : {}) });
+    if (wake) this.wokeAt.set(id, this.options.clock.now());
+  }
+
+  /** Archives the Sessions left Waiting longer than auto-archive allows, if it is on; those with unsaved work stay. */
+  async archiveIdle(): Promise<void> {
+    const { on, days } = this.options.autoArchive();
+    if (!on || this.shuttingDown) return;
+    const idleSince = this.options.clock.now() - days * DAY_MS;
+    for (const session of this.list().filter((s) => this.idleSince(s, idleSince))) {
+      try {
+        const result = await this.archive({ id: session.id });
+        if (result.archived) this.addItem(session.id, { kind: 'auto-archived', days });
+      } catch (error) {
+        console.error(`could not archive the idle Session ${session.id}:`, error);
+      }
+    }
+  }
+
+  private idleSince(session: Session, since: number): boolean {
+    const { id, status, snoozedUntil, mergeRequestState, updatedAt } = session;
+    if (status !== 'waiting' || inRunOrAsking(session) || snoozedUntil !== undefined || mergeRequestState === 'open') return false;
+    if (this.archiving.has(id) || this.deleting.has(id) || this.reopening.has(id)) return false;
+    return Math.max(updatedAt, this.wokeAt.get(id) ?? 0) <= since;
+  }
+
+  private scheduleIdleCheck(): void {
+    if (this.shuttingDown) return;
+    this.idleCheck = this.options.clock.setTimeout(() => {
+      this.scheduleIdleCheck();
+      void this.archiveIdle();
+    }, IDLE_CHECK_MS);
   }
 
   private watchWake(id: number): void {
@@ -1501,6 +1581,7 @@ export class Sessions {
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
+    if (this.idleCheck !== undefined) this.options.clock.clearTimeout(this.idleCheck);
     for (const handle of this.idleStops.values()) this.options.clock.clearTimeout(handle);
     this.idleStops.clear();
     for (const handle of this.stuckWatches.values()) this.options.clock.clearTimeout(handle);
@@ -2140,6 +2221,57 @@ export class Sessions {
   private git(id: number, ...args: string[]): Promise<ExecResult> {
     const session = this.get(id);
     return exec(this.environmentOf(session).request, 'git', ['-C', session.workingCopy.path, ...args], GIT_TIMEOUT_MS);
+  }
+
+  /** The worktrees of each Project's checkout under the worktree root that no Session works in, nor is about to; a Project out of reach has none. */
+  async leftoverWorktrees(): Promise<LeftoverWorktree[]> {
+    const found = await Promise.all(
+      this.options.projects().map((project) =>
+        this.leftoversOf(project).catch((error: unknown) => {
+          console.error(`could not look for leftover worktrees of ${project.name}:`, error);
+          return [];
+        }),
+      ),
+    );
+    return found.flat();
+  }
+
+  private leftoversOf(project: Project): Promise<LeftoverWorktree[]> {
+    const environment = this.environmentOf({ projectId: project.id });
+    const root = expandRoot(environment, this.options.worktreeRoot());
+    return this.oneAtATime(project.id, async () => {
+      const unused = (await worktreesUnder(environment, project.checkout.path, root)).filter((worktree) => !this.worktreeInUse(worktree.path));
+      return Promise.all(
+        unused.map(async (worktree) => {
+          const work = await unsavedWork(environment, worktree.path);
+          return { projectId: project.id, ...worktree, ...(work && { unsavedWork: work }) };
+        }),
+      );
+    });
+  }
+
+  /** Removes a leftover worktree, keeping its branch; its unsaved work holds it back unless `discard`. */
+  async removeLeftover({ projectId, path, discard = false }: Commands['worktrees.removeLeftover']['params']): Promise<RemoveLeftoverResult> {
+    const project = this.options.project(projectId);
+    if (!project) throw new UserError('There is no such Project.');
+    const environment = this.environmentOf({ projectId });
+    const root = expandRoot(environment, this.options.worktreeRoot());
+    return this.oneAtATime(projectId, async () => {
+      const listed = await worktreesUnder(environment, project.checkout.path, root);
+      if (!listed.some((worktree) => slashed(worktree.path) === slashed(path)) || this.worktreeInUse(path)) throw new UserError(`${path} isn't a leftover worktree of "${project.name}".`);
+      if (!discard) {
+        const work = await unsavedWork(environment, path);
+        if (work) return { removed: false, unsavedWork: work };
+      }
+      await removeWorktree(environment, { checkout: project.checkout.path, path, force: discard });
+      return { removed: true };
+    });
+  }
+
+  private worktreeInUse(path: string): boolean {
+    const at = slashed(path);
+    if ([...this.claimed.keys()].some((claimed) => slashed(claimed) === at)) return true;
+    return [...this.sessions.values()].some((s) => (s.status !== 'archived' || this.reopening.has(s.id)) && slashed(s.workingCopy.path) === at);
   }
 
   private oneAtATime<T>(projectId: number, task: () => Promise<T>): Promise<T> {

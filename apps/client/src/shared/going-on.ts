@@ -31,6 +31,7 @@ const PARTWAY: Record<TranscriptItem['kind'], boolean> = {
   'merge-request-refused': false,
   'issue-refused': false,
   'merge-request-ended': false,
+  'auto-archived': false,
   feedback: false,
   'feedback-info': false,
 };

@@ -89,7 +89,15 @@ How a **Session** handles its agent's **Approval requests**, picked when it star
 _Avoid_: Authorization mode, permission mode, yolo
 
 **Archived** (Session status):
-The **Session** is closed and kept for history, its queue with it. A new message or Reopen reopens it (a worktree Session gets a worktree again, on the branch archiving kept), unless its **Project** was **Removed**: then it is read-only. A worktree's unsaved work holds archiving back until the user discards it or keeps it as a WIP commit on the branch.
+The **Session** is closed and kept for history, its queue with it. A new message or Reopen reopens it (a worktree Session gets a worktree again, on the branch archiving kept, or `origin`'s once that branch was deleted; with neither, the user picks between starting fresh on a new branch of the same name from the default branch and leaving it archived), unless its **Project** was **Removed**: then it is read-only. A worktree's unsaved work holds archiving back until the user discards it or keeps it as a WIP commit on the branch.
+
+**Auto-archive**:
+Loom archiving a **Waiting** Session left that way for the number of days the user set, counted from its last status change, once turned on in Settings (off until then). One **Snoozed**, asking the user something, with an open **Merge request**, or whose worktree has unsaved work, stays. Its conversation says why it was archived.
+_Avoid_: Cleanup, expiry
+
+**Leftover worktree**:
+A worktree of a **Project**'s checkout under the worktree root that no **Session** works in, as a crash or a failed removal can leave behind. Loom looks for them once an **Environment** connects and says so once; it removes one only when the user says so, keeping its branch, its unsaved work held back until the user discards it.
+_Avoid_: Orphan, stray worktree
 
 **Deleted** (Session):
 A **Session** the user did away with for good, whatever its status: its agent stopped, its worktree removed as **Archive** does (its local branch kept, unsaved work held back until the user discards it or keeps it as a WIP commit), then its conversation, queue and **Attachments** gone. Only its usage stays, still counted on the dashboard. A checkout Session's checkout is left as it is. It can't be undone; **Archive** is the way to close a Session and keep it.
@@ -119,7 +127,7 @@ A request to merge a **Session**'s branch, whatever the **Forge** calls it (MR o
 _Avoid_: PR (except when talking about GitHub specifically)
 
 **Babysit**:
-Loom watching a **Session**'s open **Merge request** on the **Forge**: new feedback (review comments from others, failed checks, merge conflicts, a branch the Forge won't merge until it is brought up to date with its target) puts the Session in **Waiting**, or is sent straight to the agent when auto-prompt is on (at most 3 times in a row without a message from the user, then it pauses and the Session goes **Waiting**); a merged or closed Merge request archives the Session, once its run has ended, unless its worktree has unsaved work (the Session goes **Waiting** instead); one closed without merging is left unread. The user can stop and restart the watch per **Session**; a newly linked Merge request is always watched.
+Loom watching a **Session**'s open **Merge request** on the **Forge**: new feedback (review comments from others, failed checks, merge conflicts, a branch the Forge won't merge until it is brought up to date with its target) puts the Session in **Waiting**, or is sent straight to the agent when auto-prompt is on (at most 3 times in a row without a message from the user, then it pauses and the Session goes **Waiting**); a merged or closed Merge request archives the Session, once its run has ended, unless its worktree has unsaved work (the Session goes **Waiting** instead); once merged, the worktree Session's local branch is deleted too if the user asked for that in Settings; one closed without merging is left unread. The user can stop and restart the watch per **Session**; a newly linked Merge request is always watched.
 _Avoid_: Watch, monitor
 
 **Panel**:

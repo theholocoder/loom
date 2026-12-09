@@ -3,7 +3,7 @@
 // worktree has uncommitted changes or unpushed commits (keep them as a commit,
 // or discard them), then says so in a toast with Undo. Also the dialog that
 // Delete shares, and the flags of archived and removed Sessions.
-import { FolderX, TriangleAlert } from 'lucide-react';
+import { Archive, FolderX, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CloseSessionParams, RemovedProject, Server, Session, UnsavedWork } from '../shared/api';
 import { ErrorText } from './ErrorText';
@@ -65,6 +65,16 @@ export function useArchive(): Archiver {
     />
   );
   return { archive, dialog };
+}
+
+/** "Loom archived this Session after 7 days without activity." in its conversation. */
+export function AutoArchivedCard({ days }: { days: number }) {
+  return (
+    <div className="interruption" role="note">
+      <Archive className="sm" />
+      <span>Loom archived this Session after {days === 1 ? 'a day' : `${days} days`} without activity.</span>
+    </div>
+  );
 }
 
 /** The flag on a Session whose worktree was deleted outside Loom. */

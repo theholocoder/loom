@@ -84,7 +84,7 @@ describe('Settings: worktrees', () => {
   const openSettings = (main: FakeMain) => {
     renderApp(main);
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    settingsPage('Worktrees');
+    settingsPage('Git');
     return screen.getByRole('textbox', { name: 'Worktree root' }) as HTMLInputElement;
   };
 
@@ -951,7 +951,7 @@ describe('Settings: sections, search and feedback', () => {
   it('gives each section a page of its own, listed beside it, the first one shown', () => {
     openSettings();
 
-    expect(sectionNames()).toEqual(['Appearance', 'Dates and times', 'Sessions', 'Agents', 'Notifications', 'Approvals', 'Worktrees', 'Editor and terminal', 'Changes', 'Keybindings', 'Model prices', 'Environments']);
+    expect(sectionNames()).toEqual(['Appearance', 'Dates and times', 'Sessions', 'Agents', 'Notifications', 'Approvals', 'Git', 'Editor and terminal', 'Changes', 'Keybindings', 'Model prices', 'Environments']);
     expect(pageHeadings()).toEqual(['Appearance']);
     expect(currentPage()).toEqual(['Appearance']);
     expect(screen.queryByRole('textbox', { name: 'Worktree root' })).toBeNull();
