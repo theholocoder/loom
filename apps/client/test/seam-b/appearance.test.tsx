@@ -125,7 +125,7 @@ describe('Settings: appearance', () => {
     await waitFor(() => expect(root().dataset.theme).toBe('paper'));
     expect(main.invoked.filter((i) => i.command === 'settings.setAppearance')).toEqual([{ command: 'settings.setAppearance', params: { theme: 'paper' } }]);
     expect((screen.getByRole('radio', { name: 'Paper' }) as HTMLInputElement).checked).toBe(true);
-    expect(within(rowOf(screen.getByRole('radiogroup', { name: 'Theme' }))).getByRole('status').textContent).toBe('Saved');
+    await waitFor(() => expect(within(rowOf(screen.getByRole('radiogroup', { name: 'Theme' }))).getByRole('status').textContent).toBe('Saved'));
   });
 
   it('matching the system, shows its light theme in light mode and its dark theme in dark mode, following it as it changes', async () => {
