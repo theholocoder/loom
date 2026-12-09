@@ -59,7 +59,7 @@ export function foldWork(turn: TranscriptItem[], stillRunning: (call: Tool) => b
   ];
 }
 
-const LOOM_CARDS = new Set<TranscriptItem['kind']>(['model', 'merge-request', 'merge-request-refused', 'issue-refused', 'feedback', 'feedback-info']);
+const LOOM_CARDS = new Set<TranscriptItem['kind']>(['html', 'model', 'merge-request', 'merge-request-refused', 'issue-refused', 'feedback', 'feedback-info']);
 
 function answerOf(turn: TranscriptItem[]): TranscriptItem[] {
   const answer: TranscriptItem[] = [];

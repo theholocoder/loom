@@ -648,6 +648,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.diffBases': ({ id }) => sessionService.diffBases(id),
     'sessions.setDiffBase': ({ id, base }) => sessionService.setDiffBase(id, base),
     'sessions.send': (params) => sessionService.send(params),
+    'sessions.page': ({ id, itemId, key }) => sessionService.page(id, itemId, key),
+    'sessions.pageSource': ({ id, itemId }) => sessionService.pageSource(id, itemId),
     'sessions.attachment': ({ id, name, hash }) => sessionService.attachment(id, { name, hash }),
     'sessions.subagentTypes': ({ id, fresh }) => listSessionSubagentTypes(id, fresh),
     'sessions.files': ({ id }) => sessionService.files(id),

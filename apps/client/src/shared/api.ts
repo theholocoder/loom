@@ -906,6 +906,7 @@ export type TranscriptItem =
   | { kind: 'error'; id: number; message: string; betweenRuns?: true }
   | { kind: 'interruption'; id: number; by: 'stop' | 'send-now' | 'quit' }
   | { kind: 'model'; id: number; model?: string; effort?: string; primaryAgent?: string }
+  | { kind: 'html'; id: number; title: string; key: string; source?: string; page?: string; error?: string }
   | { kind: 'merge-request'; id: number; number: number; url: string }
   | { kind: 'merge-request-refused'; id: number; mergeRequest: string; reason: string }
   | { kind: 'issue-refused'; id: number; issue: string; reason: string }
@@ -1119,6 +1120,8 @@ export interface Commands {
     result: Session;
   };
   'sessions.send': { params: { id: number; prompt: string; attachments?: NewAttachment[]; comments?: MessageComment[] }; result: void };
+  'sessions.page': { params: { id: number; itemId: number; key: string }; result: string };
+  'sessions.pageSource': { params: { id: number; itemId: number }; result: string };
   'sessions.attachment': { params: { id: number } & Pick<Attachment, 'name' | 'hash'>; result: Uint8Array };
   'sessions.subagentTypes': { params: { id: number; fresh?: boolean }; result: SubagentType[] };
   'sessions.files': { params: { id: number }; result: string[] };

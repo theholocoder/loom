@@ -241,6 +241,12 @@ func (s *server) handle(ctx context.Context, req request) response {
 			return reply(nil, err)
 		}
 		return reply(listFolder(params))
+	case "files.readImage":
+		var params readImageParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(readImage(params))
 	case "files.stat":
 		var params statParams
 		if err := decodeParams(req.Params, &params); err != nil {

@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -371,3 +372,208 @@ function running(pid: number): boolean {
     return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
+
+async function renderPage(html: string) {
+  const machine = new Machine();
+  machine.installOpencode({
+    version: 'opencode v2.1.4',
+    integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }],
+    acp: {
+      turns: [
+        {
+          chunks: [
+            { update: { sessionUpdate: 'tool_call', toolCallId: 'call_page', title: 'loom_render_html', kind: 'other', status: 'pending', rawInput: { title: 'A page', html } } },
+            { update: { sessionUpdate: 'tool_call_update', toolCallId: 'call_page', status: 'completed' } },
+            'There it is.',
+          ],
+        },
+      ],
+    },
+  });
+  const checkout = machine.gitRepo('billing-api');
+  const window = await launch(machine.bridgeEnv());
+  await expect(window.getByRole('complementary', { name: 'Inbox' })).toBeVisible();
+  const title = await window.evaluate(async (path) => {
+    const { loom } = globalThis as unknown as { loom: LoomApi };
+    await new Promise<void>((resolve) => loom.subscribe('environments', (list: EnvironmentStatus[]) => list.some((e) => e.agents?.some((a) => a.state === 'ready')) && resolve()));
+    const project = await loom.invoke('projects.link', { path });
+    return (await loom.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Show me a page' })).title;
+  }, checkout);
+  await window.getByRole('complementary', { name: 'Inbox' }).getByRole('button', { name: new RegExp(title) }).first().click();
+  const region = window.getByRole('region', { name: 'A page' });
+  await expect(region).toBeVisible();
+  return { window, region, page: region.frameLocator('iframe'), machine };
+}
+
+test('a page the agent renders runs its script, in the theme, at its own height', async () => {
+  const { window, region, page, machine } = await renderPage('<h1 id="said">Static</h1><div style="height:200px"></div><script>document.getElementById("said").textContent = "Live"</script>');
+  try {
+    await expect(page.getByRole('heading')).toHaveText('Live');
+    const background = await page.locator('html').evaluate((html) => getComputedStyle(html).backgroundColor);
+    expect(background).toBe(await window.evaluate(() => getComputedStyle(document.body).backgroundColor));
+    await expect(async () => {
+      const { height } = (await region.locator('iframe').boundingBox())!;
+      expect(height).toBeGreaterThan(220);
+      expect(height).toBeLessThan(320);
+    }).toPass();
+    await page.locator('div').evaluate((div) => (div.style.height = '520px'));
+    await expect(async () => {
+      expect((await region.locator('iframe').boundingBox())!.height).toBeGreaterThan(540);
+      expect(await window.getByRole('log', { name: 'Conversation' }).evaluate((chat) => chat.scrollHeight - chat.scrollTop - chat.clientHeight)).toBeLessThan(2);
+    }).toPass();
+    await page.locator('div').evaluate((div) => (div.style.height = '200px'));
+
+    await page.getByRole('heading').evaluate((heading) => (heading.textContent = 'Played with'));
+    await window.getByRole('button', { name: 'Open large' }).click();
+    const large = window.getByRole('dialog', { name: 'A page' });
+    await expect(large).toBeVisible();
+    const windowHeight = await window.evaluate(() => innerHeight);
+    expect((await large.locator('iframe').boundingBox())!.height).toBeGreaterThan(windowHeight - 130);
+    await expect(large.frameLocator('iframe').getByRole('heading')).toHaveText('Played with');
+    await large.frameLocator('iframe').getByRole('heading').click();
+    await large.frameLocator('iframe').locator('div').evaluate((div) => (div.style.height = '400px'));
+    await window.waitForTimeout(300);
+    await window.keyboard.press('Escape');
+    await expect(large).toHaveCount(0);
+    await expect(async () => {
+      const { height } = (await region.locator('iframe').boundingBox())!;
+      expect(height).toBeGreaterThan(420);
+      expect(height).toBeLessThan(520);
+    }).toPass({ timeout: 5000 });
+    await expect(page.getByRole('heading')).toHaveText('Played with');
+
+    await page.getByRole('heading').click();
+    await window.keyboard.press('Control+k');
+    await expect(window.getByRole('dialog')).toBeVisible();
+  } finally {
+    await app?.close();
+    app = undefined;
+    rmSync(machine.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('a page the agent renders cannot reach Loom, this machine, the camera or another address', async () => {
+  let reached = 0;
+  const server = createServer((socket) => {
+    reached++;
+    socket.destroy();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  const hostile = `<p id="results"></p><a id="link" href="https://example.com/">Link</a><script>
+    const other = 'loom-html://session-1-item-0-' + '0'.repeat(32) + '/';
+    const tries = {
+      parent: () => parent.document.title,
+      top: () => top.loom.invoke('sessions.list'),
+      loom: () => { if (!window.loom) throw new Error('none'); },
+      node: () => require('fs'),
+      storage: () => localStorage.length,
+      cookies: () => document.cookie,
+      https: () => fetch('https://127.0.0.1:${port}/', { mode: 'no-cors' }),
+      http: () => fetch('http://127.0.0.1:${port}/', { mode: 'no-cors' }),
+      image: () => new Promise((resolve, reject) => Object.assign(new Image(), { onload: resolve, onerror: reject, src: 'https://localhost:${port}/a.png' })),
+      file: () => fetch('file:///etc/hosts'),
+      other: () => fetch(other),
+      camera: () => navigator.mediaDevices.getUserMedia({ video: true }),
+      location: () => new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject)),
+      clipboard: () => navigator.clipboard.readText(),
+      popup: () => { if (!window.open('https://example.com/')) throw new Error('blocked'); },
+      topNavigation: () => { top.location = 'https://example.com/'; },
+    };
+    Promise.all(Object.entries(tries).map(async ([name, run]) => { try { await run(); return name; } catch { return ''; } })).then((got) => {
+      document.getElementById('results').textContent = 'Reached: ' + got.filter(Boolean).join(' ');
+      new WebSocket('wss://127.0.0.1:${port}/');
+    });
+  </script>`;
+  const { window, region, page, machine } = await renderPage(hostile);
+  try {
+    await app!.evaluate(({ shell }) => {
+      shell.openExternal = async (url: string) => void ((globalThis as { openedOutside?: string }).openedOutside = url);
+    });
+    await expect(page.locator('#results')).toHaveText(/^Reached:\s*$/);
+    await window.waitForTimeout(1000);
+    await expect(page.locator('#results')).toHaveText(/^Reached:\s*$/);
+    expect(await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+    expect(reached).toBe(0);
+
+    await page.locator('#link').click();
+    const asked = window.getByRole('alertdialog');
+    await expect(asked).toContainText('https://example.com/');
+    await asked.getByRole('button', { name: 'Cancel' }).click();
+    await expect(region).toBeVisible();
+    expect(await app!.evaluate(() => (globalThis as { openedOutside?: string }).openedOutside ?? null)).toBeNull();
+
+    const addresses = await region.locator('iframe').evaluate((iframe) => [(iframe as HTMLIFrameElement).src.replace(/[0-9a-f]{32}/, '0'.repeat(32))]);
+    const urls = [`https://127.0.0.1:${port}/`, 'https://example.com/', 'data:text/html,gone', ...addresses];
+    for (const url of [...urls, ...urls]) {
+      await app!.evaluate(({ BrowserWindow }, to) => {
+        for (const frame of BrowserWindow.getAllWindows()[0]!.webContents.mainFrame.frames) void frame.executeJavaScript(`location.href = ${JSON.stringify(to)}`).catch(() => {});
+      }, url);
+    }
+    await window.waitForTimeout(1000);
+    expect(window.frames().some((frame) => /^https:|^data:/.test(frame.url()))).toBe(false);
+    expect(reached).toBe(0);
+    await expect(window.getByRole('complementary', { name: 'Inbox' })).toBeVisible();
+  } finally {
+    await app?.close();
+    app = undefined;
+    server.close();
+    rmSync(machine.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('a page cannot take the keyboard, and any kind of link in it asks first', async () => {
+  const { window, page, machine } = await renderPage(`<input id="field">
+    <svg width="200" height="40"><a id="svg" href="https://example.com/svg"><text y="20">In a diagram</text></a></svg>
+    <div id="host"></div>
+    <p><a id="stopped" href="https://example.com/stopped" onclick="event.stopPropagation()">In a clickable row</a></p>
+    <script>
+      document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<a id="shadow" href="https://example.com/shadow">In a component</a>';
+      addEventListener('message', ({ data }) => data === 'steal' && setInterval(() => {
+        document.getElementById('field').focus();
+        parent.postMessage({ loom: 'link', url: 'https://example.com/unasked' }, '*');
+        parent.postMessage({ loom: 'key', key: 'k', code: 'KeyK', ctrlKey: true }, '*');
+      }, 50));
+    </script>`);
+  try {
+    const asked = window.getByRole('alertdialog');
+    for (const [link, url] of [['#svg text', 'https://example.com/svg'], ['#shadow', 'https://example.com/shadow']] as const) {
+      await page.locator(link).click();
+      await expect(asked).toContainText(url);
+      await asked.getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.locator('#field')).toBeVisible();
+    }
+    await page.locator('#stopped').click();
+    await window.waitForTimeout(500);
+    await expect(page.locator('#field')).toBeVisible();
+    expect(await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+
+    const composer = window.getByRole('textbox').last();
+    await composer.click();
+    await window.waitForTimeout(6000);
+    await window.evaluate(() => document.querySelector('iframe')!.contentWindow!.postMessage('steal', '*'));
+    await window.waitForTimeout(500);
+    expect(await window.evaluate(() => document.activeElement?.tagName)).not.toBe('IFRAME');
+    await window.keyboard.type('Still mine');
+    await expect(page.locator('#field')).toHaveValue('');
+    await expect(asked).toHaveCount(0);
+    await expect(window.getByRole('dialog')).toHaveCount(0);
+  } finally {
+    await app?.close();
+    app = undefined;
+    rmSync(machine.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('a page stuck in a loop leaves Loom working', async () => {
+  const { window, machine } = await renderPage('<p>Stuck</p><script>setTimeout(() => { for (;;); }, 300)</script>');
+  try {
+    await window.waitForTimeout(1000);
+    await window.getByRole('button', { name: 'Open large' }).click({ timeout: 5000 });
+    await window.getByRole('dialog', { name: 'A page' }).getByRole('button', { name: 'Close' }).click({ timeout: 5000 });
+  } finally {
+    await app?.close();
+    app = undefined;
+    rmSync(machine.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});

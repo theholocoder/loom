@@ -7,6 +7,7 @@ import { MIN_WINDOW } from '../shared/window';
 import { systemClock } from './clock';
 import { bridgeBinaryPath } from './environments/bridge-path';
 import { serveApi } from './ipc';
+import { confinePages, PAGES_BLINK_FEATURES, registerPageScheme, servePages } from './page-frames';
 import { createLoom, type Loom } from './loom';
 import type { DesktopNotification } from './notifications';
 import { isWebLink } from '../shared/links';
@@ -38,6 +39,7 @@ const selfTesting = !!process.env.LOOM_SELF_TEST;
 const SELF_TEST_TIMEOUT_MS = 60_000;
 // As early as can be, with userData settled: Sentry keeps what it couldn't send yet there.
 const telemetry = startTelemetry({ selfTesting });
+registerPageScheme();
 
 function createWindow(look: WindowLook): BrowserWindow {
   const win = new BrowserWindow({
@@ -55,6 +57,7 @@ function createWindow(look: WindowLook): BrowserWindow {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       sandbox: true,
       contextIsolation: true,
+      enableBlinkFeatures: PAGES_BLINK_FEATURES,
       zoomFactor: look.zoom,
       // Whether the renderer reports errors too (telemetry.ts).
       additionalArguments: telemetry.rendererArguments,
@@ -73,6 +76,7 @@ function createWindow(look: WindowLook): BrowserWindow {
     event.preventDefault();
     openOutside(url);
   });
+  confinePages(win);
   // With no menu bar, the window keeps reloading and the developer tools in development.
   const actions: Record<WindowAction, () => void> = {
     reload: () => win.webContents.reload(),
@@ -250,6 +254,7 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     serveApi(loom.api);
+    servePages(loom.api);
     telemetry.watch(loom.api);
     if (selfTesting) {
       void runSelfTest(loom);
