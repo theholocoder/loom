@@ -522,9 +522,17 @@ export function SessionView({
     if (message !== undefined) toast.show({ message, failed: true });
   };
   const conversation = useRef<HTMLDivElement>(null);
+  const focusConversation = () => {
+    const chat = conversation.current;
+    if (!chat) return;
+    chat.dataset.keyboardFocus = '';
+    chat.focus();
+  };
   const focusAsked = () => {
     const main = conversation.current?.closest('main');
-    (main?.querySelector<HTMLElement>('.ask-panel[data-asked]') ?? main?.querySelector<HTMLElement>('[data-asked]') ?? conversation.current)?.focus();
+    const asked = main?.querySelector<HTMLElement>('.ask-panel[data-asked]') ?? main?.querySelector<HTMLElement>('[data-asked]');
+    if (asked) asked.focus();
+    else focusConversation();
   };
   const menu = useSessionMenu(session, actionFailed);
   const status = statusOf(session);
@@ -865,7 +873,7 @@ export function SessionView({
             />
           ) : (
           <>
-          <div ref={conversation} className="chat" role="log" aria-label="Conversation" tabIndex={-1} onScroll={scrolled} onContextMenu={commentOnConversation}>
+          <div ref={conversation} className="chat" role="log" aria-label="Conversation" tabIndex={-1} onPointerDown={(e) => delete e.currentTarget.dataset.keyboardFocus} onScroll={scrolled} onContextMenu={commentOnConversation}>
             {tail.hasEarlier && <EarlierTurns conversation={conversation} showingFrom={tail.shown[0]?.id} onShow={tail.showEarlier} />}
             {withDays(conversationParts, saidAt, (part, at, parts) => showPart(part, at === parts.length - 1))}
             {unshownError && <ErrorCard message={unshownError} />}
@@ -903,7 +911,7 @@ export function SessionView({
             comments={freeAnswer ? undefined : comments}
             onRemoveComment={removeComment}
             onEditComment={(index, note) => setPending((list) => list.map((p, i) => (i === index ? withNote(p, note) : p)))}
-            onEscape={() => conversation.current?.focus()}
+            onEscape={focusConversation}
             onDisabledWithFocus={focusAsked}
             draftKey={sessionDraft(session.id)}
             queueing={agentWorking}

@@ -967,8 +967,8 @@ input.toggle:disabled { cursor: not-allowed; }
 .toast.failed > svg { color: var(--err); flex: none; }
 .toast .link { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 2px 4px; color: var(--accent); cursor: pointer; font: inherit; font-weight: 600; }
 /* What the focus is kept on while the agent waits on it, the composer disabled. */
-.tool.ask:focus-visible, .ask-panel:focus-visible, .chat:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.tool.ask:focus:not(:focus-visible), .ask-panel:focus:not(:focus-visible), .chat:focus:not(:focus-visible) { outline: none; }
+.tool.ask:focus-visible, .ask-panel:focus-visible, .chat[data-keyboard-focus]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tool.ask:focus:not(:focus-visible), .ask-panel:focus:not(:focus-visible), .chat:focus:not([data-keyboard-focus]:focus-visible) { outline: none; }
 
 /* The welcome, on first run with no Project. */
 .welcome { max-width: 620px; margin: 60px auto; padding: 0 24px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }

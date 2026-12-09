@@ -687,3 +687,21 @@ describe('/ skills and commands', () => {
     await waitFor(() => expect(options(composer)).toEqual(['/init', '/tdd', '/grill-me']));
   });
 });
+
+describe('focus on the conversation', () => {
+  it('rings the conversation when Escape leaves the prompt for it, not once it is clicked', () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const { prompt } = openSession(main);
+    const conversation = screen.getByRole('log', { name: 'Conversation' });
+
+    prompt.focus();
+    fireEvent.keyDown(prompt, { key: 'Escape' });
+
+    expect(document.activeElement).toBe(conversation);
+    expect(conversation.hasAttribute('data-keyboard-focus')).toBe(true);
+
+    fireEvent.pointerDown(conversation);
+
+    expect(conversation.hasAttribute('data-keyboard-focus')).toBe(false);
+  });
+});
