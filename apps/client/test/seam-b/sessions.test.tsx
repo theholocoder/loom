@@ -2,9 +2,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, type Project, type SendResult, type Session } from '../../src/shared/api';
+import { DEFAULT_SETTINGS, type Project, type SendResult, type Session, type TranscriptItem } from '../../src/shared/api';
 import { withDetails } from '../../src/shared/errors';
 import { FakeMain } from './fake-main';
+import { fakeScrolling } from './scrolling';
 
 afterEach(cleanup);
 
@@ -601,21 +602,6 @@ describe('a Session', () => {
     expect(reply.className).toContain('agent');
   });
 
-  it('keeps showing the conversation where scrolling returns a promise, as in Electron', () => {
-    const scroll = vi.fn(() => Promise.resolve());
-    Element.prototype.scrollIntoView = scroll as unknown as Element['scrollIntoView'];
-    try {
-      const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
-      act(() => main.publish('transcript', [{ kind: 'user', id: 1, text: 'Say hello' }], { sessionId: 7 }));
-      act(() => main.publish('transcript', [{ kind: 'user', id: 1, text: 'Say hello' }, { kind: 'agent', id: 2, text: 'Hello', streaming: true }], { sessionId: 7 }));
-
-      expect(within(screen.getByRole('log', { name: 'Conversation' })).getByText('Hello')).toBeTruthy();
-      expect(scroll).toHaveBeenCalled();
-    } finally {
-      delete (Element.prototype as Partial<Element>).scrollIntoView;
-    }
-  });
-
   it('queues a message sent while Working, and offers Stop', async () => {
     const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
 
@@ -668,46 +654,78 @@ describe('a Session', () => {
     expect(screen.getByRole('alert').textContent).toBe('Native is not connected');
   });
 
-  describe('as the queue grows', () => {
-    function scrollable(scrolledTo: number) {
-      const chat = screen.getByRole('log', { name: 'Conversation' });
-      const view = { height: 300, top: scrolledTo };
-      Object.defineProperty(chat, 'scrollHeight', { configurable: true, get: () => 1000 });
-      Object.defineProperty(chat, 'clientHeight', { configurable: true, get: () => view.height });
-      Object.defineProperty(chat, 'scrollTop', { configurable: true, get: () => view.top, set: (top: number) => (view.top = top) });
-      fireEvent.scroll(chat);
-      return view;
+  describe('at the foot of the conversation', () => {
+    const chat = () => screen.getByRole('log', { name: 'Conversation' });
+    const said = (...texts: string[]) => texts.map((text, at): TranscriptItem => (at === 0 ? { kind: 'user', id: 1, text } : { kind: 'agent', id: at + 1, text, streaming: true }));
+    function openScrolledTo(top: number, paddingBottom = '0px') {
+      const scrolling = fakeScrolling();
+      const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
+      chat().style.paddingBottom = paddingBottom;
+      scrolling.scrollTo(chat(), top);
+      return { main, scrolling };
     }
 
     it('keeps the conversation at its foot when the user was there, the queue taking room from it', () => {
-      const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
-      const view = scrollable(700);
+      const { main, scrolling } = openScrolledTo(700);
 
-      view.height = 240;
       act(() => main.publish('sessions', [{ ...working, queue: [{ id: 3, text: 'Then add tests' }] }]));
+      scrolling.resize({ clientHeight: 240 });
 
-      expect(view.top).toBe(760);
+      expect(scrolling.topOf(chat())).toBe(760);
     });
 
     it('counts the conversation at its foot with only its bottom padding below, as following the agent leaves it', () => {
-      const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
-      screen.getByRole('log', { name: 'Conversation' }).style.paddingBottom = '20px';
-      const view = scrollable(680);
+      const { scrolling } = openScrolledTo(680, '20px');
 
-      view.height = 240;
-      act(() => main.publish('sessions', [{ ...working, queue: [{ id: 3, text: 'Then add tests' }] }]));
+      scrolling.resize({ clientHeight: 240 });
 
-      expect(view.top).toBe(760);
+      expect(scrolling.topOf(chat())).toBe(760);
     });
 
     it('leaves the conversation where it was when the user had scrolled up', () => {
-      const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
-      const view = scrollable(200);
+      const { scrolling } = openScrolledTo(200);
 
-      view.height = 240;
-      act(() => main.publish('sessions', [{ ...working, queue: [{ id: 3, text: 'Then add tests' }] }]));
+      scrolling.resize({ clientHeight: 240 });
 
-      expect(view.top).toBe(200);
+      expect(scrolling.topOf(chat())).toBe(200);
+    });
+
+    it('follows what the agent adds when the user was at the foot', () => {
+      const { main, scrolling } = openScrolledTo(700);
+
+      act(() => main.publish('transcript', said('Say hello', 'Hello'), { sessionId: 7 }));
+      scrolling.resize({ scrollHeight: 1200 });
+
+      expect(scrolling.topOf(chat())).toBe(900);
+    });
+
+    it('follows what is shown growing with nothing said, as an image loads or a card opens', () => {
+      const { scrolling } = openScrolledTo(700);
+
+      scrolling.resize({ scrollHeight: 1100 });
+
+      expect(scrolling.topOf(chat())).toBe(800);
+    });
+
+    it('leaves the user reading once they scroll up, even by less than the padding at its foot, until they scroll back down to it', () => {
+      const { scrolling } = openScrolledTo(700, '20px');
+
+      scrolling.scrollTo(chat(), 690);
+      scrolling.resize({ scrollHeight: 1200 });
+      expect(scrolling.topOf(chat())).toBe(690);
+
+      scrolling.scrollTo(chat(), 880);
+      scrolling.resize({ scrollHeight: 1400 });
+      expect(scrolling.topOf(chat())).toBe(1100);
+    });
+
+    it('stops following as the wheel turns up, before the conversation has moved', () => {
+      const { scrolling } = openScrolledTo(700);
+
+      fireEvent.wheel(chat(), { deltaY: -40 });
+      scrolling.resize({ scrollHeight: 1200 });
+
+      expect(scrolling.topOf(chat())).toBe(700);
     });
   });
 

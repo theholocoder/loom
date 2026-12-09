@@ -5,6 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS, type DiffSummary, type EnvironmentStatus, type Highlight, type HighlightsSettings, type ModelChoice, type Project, type Session, type SessionHighlights, type TranscriptItem } from '../../src/shared/api';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
+import { recordScrollsIntoView } from './scrolling';
 
 type Handlers = NonNullable<ConstructorParameters<typeof FakeMain>[1]>;
 
@@ -113,23 +114,15 @@ describe('the Highlights Panel', () => {
   });
 
   it('takes the conversation to the turn a Highlight came from, and Changes to the file it names', async () => {
-    const scrolled: Element[] = [];
-    // jsdom has no scrolling: what is scrolled to is recorded instead.
-    Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this);
-    };
-    try {
-      renderApp();
-      fireEvent.click(within(panel().getByRole('region', { name: 'For you' })).getByRole('button', { name: 'From this turn' }));
-      expect(scrolled.at(-1)?.getAttribute('data-item-id')).toBe('2');
-      expect(scrolled.at(-1)?.textContent).toContain('Add tests');
+    const scrolled = recordScrollsIntoView();
+    renderApp();
+    fireEvent.click(within(panel().getByRole('region', { name: 'For you' })).getByRole('button', { name: 'From this turn' }));
+    expect(scrolled.at(-1)?.getAttribute('data-item-id')).toBe('2');
+    expect(scrolled.at(-1)?.textContent).toContain('Add tests');
 
-      fireEvent.click(panel().getByRole('button', { name: 'src/cache.ts:12' }));
-      expect(screen.getByRole('tab', { name: /Changes/ }).getAttribute('aria-selected')).toBe('true');
-      await waitFor(() => expect(scrolled.some((el) => el.id.includes(encodeURIComponent('src/cache.ts')))).toBe(true));
-    } finally {
-      delete (Element.prototype as Partial<Element>).scrollIntoView;
-    }
+    fireEvent.click(panel().getByRole('button', { name: 'src/cache.ts:12' }));
+    expect(screen.getByRole('tab', { name: /Changes/ }).getAttribute('aria-selected')).toBe('true');
+    await waitFor(() => expect(scrolled.some((el) => el.id.includes(encodeURIComponent('src/cache.ts')))).toBe(true));
   });
 
   it('says when a check runs, and why the last one failed', () => {
