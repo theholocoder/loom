@@ -261,7 +261,7 @@ export class Sessions {
   private worktreeShared(id: number): boolean {
     const { workingCopy } = this.get(id);
     if (workingCopy.kind !== 'worktree') return false;
-    if (this.claimed.has(workingCopy.path)) return true;
+    if (this.isClaimed(workingCopy.path)) return true;
     const inUse = (other: Session) => other.status !== 'archived' || this.reopening.has(other.id);
     return [...this.sessions.values()].some((other) => other.id !== id && inUse(other) && other.workingCopy.kind === 'worktree' && other.workingCopy.path === workingCopy.path);
   }
@@ -351,7 +351,7 @@ export class Sessions {
     if (existing && 'worktree' in existing) {
       const found = await this.inGitQueue(projectId, async () => {
         const worktree = await findWorktree(this.environmentOf({ projectId }), project.checkout.path, existing.worktree, project.name);
-        this.claimed.set(worktree.path, (this.claimed.get(worktree.path) ?? 0) + 1);
+        this.claim(worktree.path);
         return worktree;
       });
       path = found.path;
@@ -372,7 +372,7 @@ export class Sessions {
               },
           root: this.options.worktreeRoot(),
         });
-        this.claimed.set(made.path, (this.claimed.get(made.path) ?? 0) + 1);
+        this.claim(made.path);
         return made;
       }));
     }
@@ -453,6 +453,16 @@ export class Sessions {
     const state = environment.agentStatus?.(agent)?.state ?? 'unknown';
     if (state !== 'ready' && state !== 'unknown') throw new UserError(`${agent} isn't ready in ${environment.label}.`);
     return agent;
+  }
+
+  /** Holds the worktree at `path` for a Session being made, until it is recorded. */
+  private claim(path: string): void {
+    this.claimed.set(path, (this.claimed.get(path) ?? 0) + 1);
+  }
+
+  /** Whether a Session being made holds the worktree at `path`. */
+  private isClaimed(path: string): boolean {
+    return [...this.claimed.keys()].some((claimed) => samePath(claimed, path));
   }
 
   private unclaim(path: string): void {
@@ -1496,7 +1506,7 @@ export class Sessions {
 
   /** Archives the Sessions left Waiting longer than auto-archive allows, if it is on; those with unsaved work stay. One check runs at a time. */
   archiveIdle(): Promise<void> {
-    const check = (this.idleChecking ?? Promise.resolve()).then(() => this.archiveIdleNow());
+    const check = (this.idleChecking ?? Promise.resolve()).catch(() => {}).then(() => this.archiveIdleNow());
     this.idleChecking = check;
     return check;
   }
@@ -2287,8 +2297,8 @@ export class Sessions {
 
   /** Whether a Session works in the worktree at `path`, or is about to. */
   private worktreeInUse(path: string): boolean {
-    if ([...this.claimed.keys()].some((claimed) => samePath(claimed, path))) return true;
-    return [...this.sessions.values()].some((s) => (s.status !== 'archived' || this.reopening.has(s.id)) && samePath(s.workingCopy.path, path));
+    if (this.isClaimed(path)) return true;
+    return [...this.sessions.values()].some((session) => (session.status !== 'archived' || this.reopening.has(session.id)) && samePath(session.workingCopy.path, path));
   }
 
   private inGitQueue<T>(projectId: number, task: () => Promise<T>): Promise<T> {
