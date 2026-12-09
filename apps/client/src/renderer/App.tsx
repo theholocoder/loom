@@ -64,7 +64,7 @@ import { DraftsProvider } from './drafts';
 import { NewSession, SessionView, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
 import { NewSessionContext } from './SessionMenu';
 import { ContextMenuHost } from './ContextMenu';
-import { Settings } from './Settings';
+import { GIT_PAGE_ID, Settings } from './Settings';
 import { useLeftoverNotice } from './LeftoverWorktrees';
 import { canSnooze, isSnoozed } from './Snooze';
 import { ShortcutHelp } from './ShortcutHelp';
@@ -158,7 +158,7 @@ function Workspace() {
   const shown = page ? undefined : behind;
   /** Opens a Page over the main pane, or another in its place. */
   const openPage = (name: Page, settingsPage?: string) => setPage((open) => ({ name, settingsPage, returnFocus: open ? open.returnFocus : focusedElement() }));
-  useLeftoverNotice(() => openPage('settings', 'git'));
+  useLeftoverNotice(() => openPage('settings', GIT_PAGE_ID));
   /** Closes the Page, focus going back where it was. */
   const closePage = () => {
     if (page?.returnFocus?.isConnected) page.returnFocus.focus();

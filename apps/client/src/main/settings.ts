@@ -37,7 +37,7 @@ export class Settings {
     if (Array.isArray(stored.diffCollapsedPatterns) && stored.diffCollapsedPatterns.every((p) => typeof p === 'string')) {
       current.diffCollapsedPatterns = stored.diffCollapsedPatterns as string[];
     }
-    if (isStuckAfterMinutes(stored.stuckAfterMinutes)) current.stuckAfterMinutes = stored.stuckAfterMinutes;
+    if (isWholeAtLeastOne(stored.stuckAfterMinutes)) current.stuckAfterMinutes = stored.stuckAfterMinutes;
     if (typeof stored.autoPromptDefault === 'boolean') current.autoPromptDefault = stored.autoPromptDefault;
     current.autoArchive = readAutoArchive(stored.autoArchive);
     if (typeof stored.deleteMergedBranches === 'boolean') current.deleteMergedBranches = stored.deleteMergedBranches;
@@ -112,7 +112,7 @@ export class Settings {
   }
 
   async setStuckAfterMinutes(minutes: number): Promise<SettingsValues> {
-    if (!isStuckAfterMinutes(minutes)) throw new UserError('A Session is stuck after a whole number of minutes, at least 1.');
+    if (!isWholeAtLeastOne(minutes)) throw new UserError('A Session is stuck after a whole number of minutes, at least 1.');
     return this.set('stuckAfterMinutes', minutes);
   }
 
@@ -124,7 +124,7 @@ export class Settings {
   async setAutoArchive(change: Partial<AutoArchiveSettings>): Promise<SettingsValues> {
     const { on = this.current.autoArchive.on, days = this.current.autoArchive.days } = change;
     if (typeof on !== 'boolean') throw new Error('Whether idle Sessions are archived must be true or false.');
-    if (!isAutoArchiveDays(days)) throw new UserError('Idle Sessions are archived after a whole number of days, at least 1.');
+    if (!isWholeAtLeastOne(days)) throw new UserError('Idle Sessions are archived after a whole number of days, at least 1.');
     return this.set('autoArchive', { on, days });
   }
 
@@ -328,19 +328,14 @@ const DATE_FIELDS = Object.entries({
   hourCycle: { valid: isHourCycle, what: 'a clock: 12-hour, 24-hour or the format’s own' },
 } satisfies Record<keyof DateSettings, CheckedField>) as [keyof DateSettings, CheckedField][];
 
-/** Whether `value` is a whole number of days, at least 1. */
-function isAutoArchiveDays(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 1;
-}
-
 /** Auto-archive as stored, each part falling back to its default. */
 function readAutoArchive(stored: unknown): AutoArchiveSettings {
   const { on, days } = typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>) : {};
-  return { on: typeof on === 'boolean' ? on : DEFAULT_AUTO_ARCHIVE.on, days: isAutoArchiveDays(days) ? days : DEFAULT_AUTO_ARCHIVE.days };
+  return { on: typeof on === 'boolean' ? on : DEFAULT_AUTO_ARCHIVE.on, days: isWholeAtLeastOne(days) ? days : DEFAULT_AUTO_ARCHIVE.days };
 }
 
-/** Whether `value` is a whole number of minutes, at least 1. */
-function isStuckAfterMinutes(value: unknown): value is number {
+/** Whether `value` is a whole number, at least 1: of minutes before a Session is stuck, of days before it is archived. */
+function isWholeAtLeastOne(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1;
 }
 

@@ -727,7 +727,9 @@ function EnvironmentsTable() {
 
 const SESSIONS_PAGE: SettingsPage = { id: 'sessions', title: 'Sessions', icon: MessagesSquare };
 
-const GIT_PAGE: SettingsPage = { id: 'git', title: 'Git', icon: GitBranch };
+export const GIT_PAGE_ID = 'git';
+
+const GIT_PAGE: SettingsPage = { id: GIT_PAGE_ID, title: 'Git', icon: GitBranch };
 
 const SECTIONS: SettingsSection[] = [
   {
@@ -834,7 +836,7 @@ const SECTIONS: SettingsSection[] = [
       {
         title: 'Archive idle Sessions',
         description:
-          "A Session left Waiting this long is archived, its worktree removed and its branch kept, and comes back when you reopen it. One snoozed, asking you something, awaiting its Merge request's reviewers, or whose worktree has unsaved work, stays.",
+          "A Session left Waiting this long is archived, its worktree removed and its branch kept, and comes back when you reopen it. One snoozed, asking you something, with an open Merge request, or whose worktree has unsaved work, stays.",
         keywords: 'inactive old stale cleanup clean up',
         Control: AutoArchiveOn,
       },
@@ -946,7 +948,7 @@ const SECTIONS: SettingsSection[] = [
       {
         title: 'Delete branch when merged',
         description:
-          "Once a worktree Session's Merge request is merged and Loom archives the Session, its local branch goes too. Reopening the Session brings it back from origin's, or, if that is gone too, asks whether to start afresh.",
+          "Once a worktree Session's Merge request is merged and Loom archives the Session, its local branch goes too. Reopening the Session brings it back from origin's, or, if that is gone too, asks whether to start fresh.",
         keywords: 'merge request cleanup clean up local',
         Control: DeleteMergedBranches,
       },

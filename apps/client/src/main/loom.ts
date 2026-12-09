@@ -159,7 +159,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       if (isConnected && !wasConnected) {
         void projectService.checkForges(status.id).catch(() => {}).then(() => babysit?.pollAll());
         void sessionService.lookUpBranches(status.id);
-        findLeftovers().catch((error: unknown) => console.error('could not look for leftover worktrees:', error));
+        lookForLeftovers();
+        void sessionService.archiveIdle();
         const reading = usageSync.sync(status.id);
         usageReads.set(status.id, reading);
         void reading.catch(() => {}).then(() => limitsPoll?.poll());
@@ -356,6 +357,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     leftoverWorktrees.set(found);
     return found;
   };
+  const lookForLeftovers = () => void findLeftovers().catch((error: unknown) => console.error('could not look for leftover worktrees:', error));
   const openSession = new Topic<OpenSessionRequest | null>(null);
   let showing: number | null = null;
   const sessionOf = (id: number) => sessionService.list().find((s) => s.id === id);
@@ -621,7 +623,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'worktrees.findLeftovers': () => findLeftovers(),
     'worktrees.removeLeftover': async (params) => {
       const result = await sessionService.removeLeftover(params);
-      if (result.removed) findLeftovers().catch((error: unknown) => console.error('could not look for leftover worktrees:', error));
+      if (result.removed) lookForLeftovers();
       return result;
     },
     'settings.setDeleteMergedBranches': ({ on }) => settingsService.setDeleteMergedBranches(on),

@@ -75,7 +75,7 @@ describe('a new message to an archived Session', () => {
     expect(machine.acpMessages().filter((m) => m.message.method === 'session/resume').at(-1)?.cwd).toBe(path);
   });
 
-  it("is turned down, leaving it archived, when its worktree's branch is gone", async () => {
+  it("is held back, leaving it archived, when its worktree's branch is gone here and on origin", async () => {
     const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done.'] }] });
     const { main, project } = await withProject(machine, checkout);
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
@@ -83,7 +83,7 @@ describe('a new message to an archived Session', () => {
     await main.api.invoke('sessions.archive', { id: created.id });
     git(checkout, 'branch', '-D', 'loom/fix-login-bug');
 
-    await expect(main.api.invoke('sessions.send', { id: created.id, prompt: 'One more thing' })).rejects.toThrow(/There's no local branch "loom\/fix-login-bug"/);
+    expect(await main.api.invoke('sessions.send', { id: created.id, prompt: 'One more thing' })).toEqual({ sent: false, branchGone: 'loom/fix-login-bug' });
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === created.id)).toMatchObject({ status: 'archived' });
   });
 

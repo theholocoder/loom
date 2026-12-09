@@ -40,7 +40,11 @@ export function useArchive(): Archiver {
   const archived = (session: Session) => {
     const queued = session.queue?.length ?? 0;
     const kept = queued === 0 ? '' : queued === 1 ? '; its queued message is kept for when it reopens' : `; its ${queued} queued messages are kept for when it reopens`;
-    toast.show({ message: `Archived “${session.title}”${kept}`, undo: () => api.invoke('sessions.unarchive', { id: session.id }) });
+    const undo = async () => {
+      const result = await api.invoke('sessions.unarchive', { id: session.id });
+      if (!result.reopened) throw new Error(`its branch ${result.branchGone} is gone; reopen the Session to start fresh.`);
+    };
+    toast.show({ message: `Archived “${session.title}”${kept}`, undo });
   };
   const dialog = held && (
     <CloseSessionDialog
