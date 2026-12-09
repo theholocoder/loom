@@ -72,11 +72,31 @@ export function useArchive(): Archiver {
   return { archive, dialog };
 }
 
+const daysText = (days: number) => (days === 1 ? 'a day' : `${days} days`);
+
+export function useCleanupNotice(open: (session: Session) => void) {
+  const notice = useTopic('cleanupNotice');
+  const sessions = useTopic('sessions');
+  const toast = useToast();
+  useEffect(() => {
+    if (!notice) return;
+    const ids = notice.kind === 'auto-archived' ? notice.sessionIds : [notice.sessionId];
+    const only = ids.length === 1 ? sessions?.find((s) => s.id === ids[0]) : undefined;
+    const action = only && { label: 'Open', run: () => open(only) };
+    if (notice.kind === 'branch-deleted') {
+      toast.show({ message: `Loom deleted the merged branch ${notice.branch}.`, action });
+      return;
+    }
+    const what = only ? `“${only.title}”` : `${ids.length} Sessions`;
+    toast.show({ message: `Loom archived ${what}, left Waiting for ${daysText(notice.days)}.`, action });
+  }, [notice]);
+}
+
 export function AutoArchivedCard({ days }: { days: number }) {
   return (
     <div className="interruption" role="note">
       <Archive className="sm" />
-      <span>Loom archived this Session after {days === 1 ? 'a day' : `${days} days`} without activity.</span>
+      <span>Loom archived this Session after {daysText(days)} without activity.</span>
     </div>
   );
 }

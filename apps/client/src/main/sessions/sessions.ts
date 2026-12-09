@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { UserError } from '../../shared/errors';
 import type { Transaction } from 'kysely';
-import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
+import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
 import type { Clock, TimerHandle } from '../clock';
@@ -61,6 +61,7 @@ export interface SessionsOptions {
     changed(agent: string, environmentId: string): void;
   };
   onLimits?: (agent: string, environmentId: string, limits: SubscriptionLimitReport) => void;
+  onCleanup?: (notice: CleanupNotice) => void;
 }
 
 export interface SessionEnvironment extends AgentEnvironment, GitEnvironment {
@@ -1333,7 +1334,9 @@ export class Sessions {
     const name = session.branch;
     try {
       const deleted = await this.inGitQueue(project.id, () => deleteBranch(this.environmentOf(session), project.checkout.path, name));
-      return deleted ? name : undefined;
+      if (!deleted) return undefined;
+      this.options.onCleanup?.({ kind: 'branch-deleted', sessionId: id, branch: name });
+      return name;
     } catch (error) {
       console.error(`could not delete the merged branch ${name}:`, error);
       return undefined;
@@ -1509,16 +1512,20 @@ export class Sessions {
     const { on, days } = this.options.autoArchive();
     if (!on || this.shuttingDown) return;
     const cutoff = this.options.clock.now() - days * DAY_MS;
+    const archived: number[] = [];
     for (const { id } of this.list()) {
       const session = this.sessions.get(id);
       if (!session || !this.isLeftWaitingSince(session, cutoff)) continue;
       try {
-        const result = await this.archive({ id: session.id });
-        if (result.archived) this.addItem(session.id, { kind: 'auto-archived', days });
+        const result = await this.archive({ id });
+        if (!result.archived) continue;
+        this.addItem(id, { kind: 'auto-archived', days });
+        archived.push(id);
       } catch (error) {
-        console.error(`could not auto-archive Session ${session.id}:`, error);
+        console.error(`could not auto-archive Session ${id}:`, error);
       }
     }
+    if (archived.length) this.options.onCleanup?.({ kind: 'auto-archived', sessionIds: archived, days });
   }
 
   private isLeftWaitingSince(session: Session, since: number): boolean {

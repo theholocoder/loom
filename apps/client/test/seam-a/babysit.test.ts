@@ -603,6 +603,7 @@ describe('Delete branch when merged', () => {
     const items = await waitFor(main.api, 'transcript', (all) => endedCards(all).length > 0, { sessionId: id });
     expect(endedCards(items)[0]).toMatchObject({ state: 'merged', archived: true, branchDeleted: BRANCH });
     expect(hasBranch(checkout, BRANCH)).toBe(false);
+    expect(await waitFor(main.api, 'cleanupNotice', (notice) => notice !== null)).toEqual({ kind: 'branch-deleted', sessionId: id, branch: BRANCH });
   });
 
   it('keeps the branch of a Merge request closed without merging', async () => {

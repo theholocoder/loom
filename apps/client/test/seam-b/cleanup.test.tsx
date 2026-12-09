@@ -214,3 +214,33 @@ describe('Settings: Git', () => {
     expect(screen.queryByRole('group', { name: 'What was done' })).toBeNull();
   });
 });
+
+describe('what Loom cleaned up on its own', () => {
+  const waiting: Session = { ...archived, id: 8, title: 'Bump deps', status: 'archived' };
+  const toast = () => within(screen.getByRole('group', { name: 'What was done' }));
+
+  it('says which Session it archived, Open showing it', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [archived], settings: DEFAULT_SETTINGS }));
+    act(() => main.publish('cleanupNotice', { kind: 'auto-archived', sessionIds: [7], days: 7 }));
+
+    expect(toast().getByText('Loom archived “Fix login”, left Waiting for 7 days.')).toBeTruthy();
+    fireEvent.click(toast().getByRole('button', { name: 'Open' }));
+
+    expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Fix login')).toBeTruthy();
+  });
+
+  it('counts the Sessions when it archived several', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [archived, waiting], settings: DEFAULT_SETTINGS }));
+    act(() => main.publish('cleanupNotice', { kind: 'auto-archived', sessionIds: [7, 8], days: 1 }));
+
+    expect(toast().getByText('Loom archived 2 Sessions, left Waiting for a day.')).toBeTruthy();
+    expect(toast().queryByRole('button', { name: 'Open' })).toBeNull();
+  });
+
+  it('says it deleted a merged branch', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [archived], settings: DEFAULT_SETTINGS }));
+    act(() => main.publish('cleanupNotice', { kind: 'branch-deleted', sessionId: 7, branch: 'loom/fix-login' }));
+
+    expect(toast().getByText('Loom deleted the merged branch loom/fix-login.')).toBeTruthy();
+  });
+});

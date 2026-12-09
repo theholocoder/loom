@@ -48,6 +48,7 @@ describe('Archive idle Sessions', () => {
     expect(existsSync(path)).toBe(false);
     const items = await waitFor(main.api, 'transcript', (all) => autoArchived(all).length > 0, { sessionId: id });
     expect(autoArchived(items)).toEqual([{ kind: 'auto-archived', id: expect.any(Number), days: 3 }]);
+    expect(await waitFor(main.api, 'cleanupNotice', (notice) => notice !== null)).toEqual({ kind: 'auto-archived', sessionIds: [id], days: 3 });
   });
 
   it('counts from the last time the Session changed', async () => {

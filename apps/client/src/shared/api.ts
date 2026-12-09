@@ -1235,7 +1235,10 @@ export interface Topics {
   usage: UsageStatus;
   subscriptionLimits: SubscriptionLimits[];
   leftoverWorktrees: LeftoverWorktree[];
+  cleanupNotice: CleanupNotice | null;
 }
+
+export type CleanupNotice = { kind: 'auto-archived'; sessionIds: number[]; days: number } | { kind: 'branch-deleted'; sessionId: number; branch: string };
 
 export interface OpenSessionRequest {
   sessionId: number;
