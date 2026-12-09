@@ -52,15 +52,14 @@ export async function embedImages(html: string, read: (path: string) => Promise<
   let written = 0;
   for (const { start, end, path } of localImages(html)) {
     let uri = embedded.get(path);
-    const image = uri ? undefined : await read(path).catch(() => undefined);
-    uri ??= image && `data:${image.mimeType};base64,${image.data}`;
-    const bytes = uri ? (uri.length * 3) / 4 : 0;
-    if (uri && bytes <= room) {
-      room -= bytes;
-      embedded.set(path, uri);
-    } else {
-      uri = placeholder(path);
+    if (!uri) {
+      const image = await read(path).catch(() => undefined);
+      uri = image ? `data:${image.mimeType};base64,${image.data}` : placeholder(path);
     }
+    const bytes = (uri.length * 3) / 4;
+    if (bytes > room) uri = placeholder(path);
+    else room -= bytes;
+    embedded.set(path, uri);
     result += `${html.slice(written, start)}"${uri}"`;
     written = end;
   }
@@ -128,7 +127,15 @@ function localPath(src: string): string | undefined {
   if (!decoded || decoded.startsWith('#') || decoded.startsWith('//')) return undefined;
   if (/^file:/i.test(decoded)) return fileUrlPath(decoded);
   if (/^[a-z][a-z0-9+.-]+:/i.test(decoded)) return undefined;
-  return decoded;
+  return percentDecoded(decoded);
+}
+
+function percentDecoded(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 }
 
 function fileUrlPath(url: string): string | undefined {

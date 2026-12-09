@@ -4,12 +4,12 @@ Loom's MCP server gets a `render_html` tool (#349), which shows a page the agent
 
 - **An origin of its own.** Main serves it at a private `loom-html://` address, in an iframe with `sandbox="allow-scripts"`. Never with `allow-same-origin` too: together they would let the page reach into Loom. It can't reach Loom's UI, API, database or files, and it shares no cookies with the user's browser.
 - **A policy of its own.** Its response carries a CSP that lets it load over HTTPS only. Main refuses its requests to localhost and private addresses, and every permission it asks for (camera, microphone, location), which Electron grants by default.
-- **No way out of its frame.** Loom's own CSP lets its frames load nothing but `loom-html://` addresses, which hold a random key, so a page can't navigate its frame to the web or to another page; it can only blank itself. (Cancelling the navigation in Electron's `will-frame-navigate` as well crashes Loom, as of Electron 45, when a page starts several at once.) A link asks the user, showing its URL, before it opens in their browser, since a script can fake a click.
+- **No way out of its frame.** Loom's own CSP lets its frames load nothing but `loom-html://` addresses, which hold a random key, so a page can't navigate its frame to the web or to another page; it can only blank itself. (Cancelling the navigation in Electron's `will-frame-navigate` as well crashes Loom, as of Electron 45, when a page starts several at once.) A link asks the user, showing its URL, before it opens in their browser, since a script can fake a click. Nor can it take the keyboard: Blink blocks focus the user didn't give it, and Loom heeds its links and shortcuts only right after the user acted.
 - **Local images go in as data.** The page can't read files: Loom embeds the images it names, from the working copy or the temp directory only.
 
 Like **Approval requests**, this guards against mistakes. An agent can already use the network without asking, so a page that does gives it little it didn't have.
 
-This amends ADR 0006: `render_html` is the third of Loom's own tools. Like the others it does nothing itself; Loom sees the agent call it.
+This amends ADR 0006: `render_html` is the third of Loom's own tools. Like the others it does nothing itself; Loom sees the agent call it. It also amends ADR 0007: like attachments, pages are kept as files, not in the database, since the whole conversation goes to the window on every change.
 
 ## Considered options
 
@@ -23,5 +23,6 @@ This amends ADR 0006: `render_html` is the third of Loom's own tools. Like the o
 
 - A page can send what it holds anywhere, embedded images included.
 - A public hostname that resolves to a private address may get past main's check.
+- WebRTC over TCP gets past it too: a page can open a connection to a private address and send WebRTC's own handshake, though not read or write anything else. Electron can't turn WebRTC off for a frame; a proxy for all of Loom's traffic could.
 - Opening a Session again runs its pages again: they contact their servers each time, and those that load from a CDN don't work offline.
 - A page from OpenCode is at most 16,000 characters: that is how much of a Code Mode script's tool input it reports, and Loom takes the page from there. The tool refuses a bigger one, so the agent can make it smaller.

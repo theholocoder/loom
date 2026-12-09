@@ -7,7 +7,7 @@ import { MIN_WINDOW } from '../shared/window';
 import { systemClock } from './clock';
 import { bridgeBinaryPath } from './environments/bridge-path';
 import { serveApi } from './ipc';
-import { confinePages, registerPageScheme, servePages } from './page-frames';
+import { confinePages, PAGES_BLINK_FEATURES, registerPageScheme, servePages } from './page-frames';
 import { createLoom, type Loom } from './loom';
 import type { DesktopNotification } from './notifications';
 import { isWebLink } from '../shared/links';
@@ -57,6 +57,7 @@ function createWindow(look: WindowLook): BrowserWindow {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       sandbox: true,
       contextIsolation: true,
+      enableBlinkFeatures: PAGES_BLINK_FEATURES,
       zoomFactor: look.zoom,
       // Whether the renderer reports errors too (telemetry.ts).
       additionalArguments: telemetry.rendererArguments,

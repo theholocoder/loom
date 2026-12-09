@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -51,6 +52,11 @@ func TestRefusesToReadWhatIsNoImageOrElsewhere(t *testing.T) {
 	}
 	if err := os.Symlink(filepath.Join(elsewhere, "secret.png"), filepath.Join(workingCopy, "link.png")); err == nil {
 		refused["link.png"] = "outside"
+	}
+	if runtime.GOOS == "windows" {
+		for _, share := range []string{`\\loom-test.invalid\share\a.png`, `\\?\UNC\loom-test.invalid\share\a.png`, `\??\UNC\loom-test.invalid\share\a.png`, "//loom-test.invalid/share/a.png"} {
+			refused[share] = "outside"
+		}
 	}
 	p := startBridge(t)
 

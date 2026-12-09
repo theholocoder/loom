@@ -1,10 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 
+let userActive = true;
+beforeEach(() => {
+  userActive = true;
+  Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { get isActive() { return userActive; } } });
+});
 afterEach(cleanup);
 
 const project: Project = {
@@ -100,6 +105,7 @@ describe('a page in the conversation', () => {
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(document.querySelector('[role=dialog][aria-label=Sales]')).toBeNull();
     expect(iframe()).toBe(before);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open large' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Open large' }));
     act(() => iframe().focus());
@@ -136,6 +142,25 @@ describe('a page in the conversation', () => {
     report({ loom: 'link', url: 'https://example.com/a' });
     fireEvent.click(screen.getByRole('button', { name: 'Open link' }));
     expect(opened()).toEqual([{ url: 'https://example.com/a' }]);
+  });
+
+  it('opens no link and runs no shortcut the user did not act for', () => {
+    open();
+    act(() => iframe().focus());
+    userActive = false;
+    report({ loom: 'link', url: 'https://example.com/' });
+    report({ loom: 'key', key: 'k', code: 'KeyK', ctrlKey: true });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('cannot change the link being asked about', () => {
+    open();
+    act(() => iframe().focus());
+    report({ loom: 'link', url: 'https://example.com/a' });
+    act(() => iframe().focus());
+    report({ loom: 'link', url: 'https://example.com/b' });
+    expect(screen.getByRole('alertdialog').textContent).toContain('https://example.com/a');
   });
 
   it("runs Loom's Ctrl shortcuts pressed in it, and no other key", () => {

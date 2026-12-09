@@ -515,6 +515,43 @@ test('a page the agent renders cannot reach Loom, this machine, the camera or an
   }
 });
 
+test('a page cannot take the keyboard, and any kind of link in it asks first', async () => {
+  const { window, page, machine } = await renderPage(`<input id="field">
+    <svg width="200" height="40"><a id="svg" href="https://example.com/svg"><text y="20">In a diagram</text></a></svg>
+    <div id="host"></div>
+    <script>
+      document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<a id="shadow" href="https://example.com/shadow">In a component</a>';
+      addEventListener('message', ({ data }) => data === 'steal' && setInterval(() => {
+        document.getElementById('field').focus();
+        parent.postMessage({ loom: 'link', url: 'https://example.com/unasked' }, '*');
+        parent.postMessage({ loom: 'key', key: 'k', code: 'KeyK', ctrlKey: true }, '*');
+      }, 50));
+    </script>`);
+  try {
+    const asked = window.getByRole('alertdialog');
+    for (const [link, url] of [['#svg text', 'https://example.com/svg'], ['#shadow', 'https://example.com/shadow']] as const) {
+      await page.locator(link).click();
+      await expect(asked).toContainText(url);
+      await asked.getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.locator('#field')).toBeVisible();
+    }
+    const composer = window.getByRole('textbox').last();
+    await composer.click();
+    await window.waitForTimeout(6000);
+    await window.evaluate(() => document.querySelector('iframe')!.contentWindow!.postMessage('steal', '*'));
+    await window.waitForTimeout(500);
+    expect(await window.evaluate(() => document.activeElement?.tagName)).not.toBe('IFRAME');
+    await window.keyboard.type('Still mine');
+    await expect(page.locator('#field')).toHaveValue('');
+    await expect(asked).toHaveCount(0);
+    await expect(window.getByRole('dialog')).toHaveCount(0);
+  } finally {
+    await app?.close();
+    app = undefined;
+    rmSync(machine.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
 test('a page stuck in a loop leaves Loom working', async () => {
   const { window, machine } = await renderPage('<p>Stuck</p><script>setTimeout(() => { for (;;); }, 300)</script>');
   try {

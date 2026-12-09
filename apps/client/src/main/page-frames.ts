@@ -19,6 +19,8 @@ const PAGE_POLICY = [
   `sandbox ${PAGE_SANDBOX}`,
 ].join('; ');
 
+export const PAGES_BLINK_FEATURES = 'BlockingFocusWithoutUserActivation';
+
 export function registerPageScheme(): void {
   protocol.registerSchemesAsPrivileged([{ scheme: PAGE_SCHEME, privileges: { standard: true, secure: true } }]);
 }

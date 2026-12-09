@@ -17,6 +17,7 @@ type PageItem = Extract<TranscriptItem, { kind: 'html' }>;
 export function PageCard({ sessionId, item, onOpenLink, onResized }: { sessionId: number; item: PageItem; onOpenLink: (url: string) => void; onResized: () => void }) {
   const card = useRef<HTMLElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const open = useRef<HTMLButtonElement>(null);
   const [room, setRoom] = useState<number>();
   const [link, setLink] = useState<string>();
   const large = room !== undefined;
@@ -33,6 +34,7 @@ export function PageCard({ sessionId, item, onOpenLink, onResized }: { sessionId
       element.removeAttribute('popover');
     };
   }, [large]);
+  useEffect(() => (large ? () => open.current?.focus() : undefined), [large]);
   useEffect(() => {
     if (!large || link) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -65,7 +67,7 @@ export function PageCard({ sessionId, item, onOpenLink, onResized }: { sessionId
           </span>
           {item.source && <CopySource sessionId={sessionId} itemId={item.id} />}
           {item.page && !large && (
-            <button className="icon-btn sm" type="button" aria-label="Open large" title="Open large" onClick={() => setRoom(card.current?.offsetHeight ?? 0)}>
+            <button ref={open} className="icon-btn sm" type="button" aria-label="Open large" title="Open large" onClick={() => setRoom(card.current?.offsetHeight ?? 0)}>
               <Maximize2 className="sm" />
             </button>
           )}
@@ -76,7 +78,7 @@ export function PageCard({ sessionId, item, onOpenLink, onResized }: { sessionId
           )}
         </header>
         {item.page ? (
-          <PageFrame title={item.title} src={pageUrl({ sessionId, itemId: item.id, key: item.key })} large={large} onLink={setLink} onEscape={closeLarge} onResized={onResized} />
+          <PageFrame title={item.title} src={pageUrl({ sessionId, itemId: item.id, key: item.key })} large={large} onLink={(url) => setLink((asked) => asked ?? url)} onEscape={closeLarge} onResized={onResized} />
         ) : (
           <p className="page-state">{item.error ?? 'Preparing the page…'}</p>
         )}
@@ -104,11 +106,12 @@ function PageFrame({ title, src, large, onLink, onEscape, onResized }: { title: 
       return;
     }
     if (document.activeElement !== frame.current) return;
+    if (report.loom === 'key' && report.key === 'Escape') return onEscape();
+    if (!navigator.userActivation.isActive) return;
     if (report.loom === 'link') {
       if (isWebLink(report.url)) onLink(new URL(report.url).href);
       return;
     }
-    if (report.key === 'Escape') return onEscape();
     const { loom: _loom, ...keys } = report;
     const event = new KeyboardEvent('keydown', { ...keys, bubbles: true, cancelable: true });
     if (isPageShortcut(event, bindings)) frame.current?.dispatchEvent(event);

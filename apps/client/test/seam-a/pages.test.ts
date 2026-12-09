@@ -20,6 +20,7 @@ function renders(title: string, html: string, { name = 'loom_render_html', statu
     { update: { sessionUpdate: 'tool_call', toolCallId: 'call_page', title: name, kind: 'other', status: 'pending', rawInput: {} } },
     { update: { sessionUpdate: 'tool_call_update', toolCallId: 'call_page', status: 'in_progress', rawInput: { title, html } } },
     { update: { sessionUpdate: 'tool_call_update', toolCallId: 'call_page', status } },
+    { update: { sessionUpdate: 'tool_call_update', toolCallId: 'call_page', status, rawInput: { title, html } } },
     'There it is.',
   ];
 }
@@ -176,13 +177,22 @@ describe('finding the local images of a page', () => {
   }
 
   it('reads the src of <img> tags only', async () => {
-    expect(await asked(`<IMG SRC='a.png'><img data-src="no.png" alt="x>y" src = "b &amp; c.png" /><img src="/tmp/d.png"><img src="C:\\e.png"><img src="file:///tmp/f%20g.png"><image src="no.png"><video src="no.mp4">`)).toEqual(['a.png', 'b & c.png', '/tmp/d.png', 'C:\\e.png', '/tmp/f g.png']);
+    expect(await asked(`<IMG SRC='a.png'><img data-src="no.png" alt="x>y" src = "b &amp; c.png" /><img src="my%20shot.png"><img src="100%.png"><img src="/tmp/d.png"><img src="C:\\e.png"><img src="file:///tmp/f%20g.png"><image src="no.png"><video src="no.mp4">`)).toEqual(['a.png', 'b & c.png', 'my shot.png', '100%.png', '/tmp/d.png', 'C:\\e.png', '/tmp/f g.png']);
   });
 
   it('leaves web images, scripts, styles and comments alone', async () => {
     const html = '<img src="https://e.com/a.png"><img src="//e.com/a.png"><img src="data:image/png,x"><img src=""><script>x = `<img src="${u}">`</script><!-- <img src="b.png"> --><style>/* <img src="c.png"> */</style>';
     expect(await asked(html)).toEqual([]);
     expect(await embedImages(html, async () => ({ mimeType: 'image/png', data: 'AAAA' }))).toBe(html);
+  });
+
+  it('asks once for an image it cannot have', async () => {
+    const paths: string[] = [];
+    await embedImages('<img src="a.png"><img src="a.png">', async (path) => {
+      paths.push(path);
+      throw new Error('none');
+    });
+    expect(paths).toEqual(['a.png']);
   });
 
   it('stops embedding past what a page may hold', async () => {

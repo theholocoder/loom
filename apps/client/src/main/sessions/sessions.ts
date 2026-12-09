@@ -2022,7 +2022,7 @@ export class Sessions {
     const pages = this.pagesRendered(id, event);
     const rendering = this.renderCalls.get(id)?.has(event.toolCallId);
     this.recordTool(id, rendering && event.input !== undefined ? { ...event, input: inputWithoutHtml(event.input) } : event);
-    if (event.status === 'completed' || event.status === 'failed') this.renderCalls.get(id)?.delete(event.toolCallId);
+    if (rendering && (event.status === 'completed' || event.status === 'failed')) this.renderCalls.get(id)?.set(event.toolCallId, undefined);
     for (const page of pages) this.showPage(id, page);
     this.noticeLinkCall(id, event);
   }

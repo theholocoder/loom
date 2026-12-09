@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -30,12 +31,15 @@ func readImage(params readImageParams) (*readImageResult, *Error) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(filepath.FromSlash(params.Roots[0]), path)
 	}
+	if onNetworkShare(path) && !slices.ContainsFunc(params.Roots, func(root string) bool { return contains(filepath.FromSlash(root), path) }) {
+		return nil, outside(params.Path)
+	}
 	path, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return nil, &Error{Code: "read_failed", Message: err.Error()}
 	}
 	if !withinAny(path, params.Roots) {
-		return nil, &Error{Code: "outside", Message: fmt.Sprintf("%s is outside the folders images are read from", params.Path)}
+		return nil, outside(params.Path)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -63,13 +67,27 @@ func readImage(params readImageParams) (*readImageResult, *Error) {
 	return &readImageResult{MimeType: mimeType, Data: data}, nil
 }
 
+func outside(path string) *Error {
+	return &Error{Code: "outside", Message: fmt.Sprintf("%s is outside the folders images are read from", path)}
+}
+
+func onNetworkShare(path string) bool {
+	const driveLetter = len("C:")
+	return len(filepath.VolumeName(path)) > driveLetter
+}
+
+func contains(folder, path string) bool {
+	relative, err := filepath.Rel(folder, path)
+	return err == nil && filepath.IsLocal(relative)
+}
+
 func withinAny(path string, roots []string) bool {
 	for _, root := range roots {
 		resolved, err := filepath.EvalSymlinks(filepath.FromSlash(root))
 		if err != nil {
 			continue
 		}
-		if relative, err := filepath.Rel(resolved, path); err == nil && filepath.IsLocal(relative) {
+		if contains(resolved, path) {
 			return true
 		}
 	}

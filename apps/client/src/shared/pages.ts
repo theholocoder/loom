@@ -65,10 +65,12 @@ const FRAME_SCRIPT = `(() => {
   addEventListener('load', measure);
   const follow = (event) => {
     if (event.defaultPrevented || event.button > 1) return;
-    const link = event.target.closest && event.target.closest('a[href], area[href]');
-    if (!link || typeof link.href !== 'string' || link.getAttribute('href').startsWith('#')) return;
+    const href = (node) => /^(a|area)$/.test(node.localName) ? node.getAttribute('href') ?? node.getAttribute('xlink:href') : null;
+    const link = event.composedPath().find((node) => href(node) !== null);
+    const to = link && href(link).trim();
+    if (!link || to.startsWith('#')) return;
     event.preventDefault();
-    send({ loom: 'link', url: link.href });
+    send({ loom: 'link', url: URL.parse(to, document.baseURI)?.href ?? to });
   };
   addEventListener('click', follow);
   addEventListener('auxclick', follow);
