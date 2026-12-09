@@ -141,6 +141,7 @@ export class Sessions {
   private saving: Promise<void> = Promise.resolve();
   private shuttingDown = false;
   private idleCheck: TimerHandle | undefined;
+  private idleChecking: Promise<void> | undefined;
   private gitQueues = new Map<number, Promise<unknown>>();
   private claimed = new Map<string, number>();
   private readonly mergeRequestLinks = this.perSession<MergeRequestLinkage>();
@@ -348,7 +349,7 @@ export class Sessions {
     let path = project.checkout.path;
     let branch: string | null = null;
     if (existing && 'worktree' in existing) {
-      const found = await this.oneAtATime(projectId, async () => {
+      const found = await this.inGitQueue(projectId, async () => {
         const worktree = await findWorktree(this.environmentOf({ projectId }), project.checkout.path, existing.worktree, project.name);
         this.claimed.set(worktree.path, (this.claimed.get(worktree.path) ?? 0) + 1);
         return worktree;
@@ -357,7 +358,7 @@ export class Sessions {
       branch = found.branch ?? null;
     } else if (workingCopy === 'worktree') {
       const environment = this.environmentOf({ projectId });
-      ({ path, branch } = await this.oneAtATime(projectId, async () => {
+      ({ path, branch } = await this.inGitQueue(projectId, async () => {
         const made = await createWorktree(environment, {
           checkout: project.checkout.path,
           projectName: project.name,
@@ -577,7 +578,7 @@ export class Sessions {
         }
       } else {
         if (!name) throw new UserError("This Session's worktree was on no branch, so it can't be reopened.");
-        await this.oneAtATime(project.id, async () => {
+        await this.inGitQueue(project.id, async () => {
           const where = await branchWhere(environment, project.checkout.path, name);
           if (where === 'gone' && !startFresh) throw new BranchGone(name);
           await createWorktree(environment, {
@@ -1237,7 +1238,7 @@ export class Sessions {
     }
     const checkout = this.options.project(session.projectId)!.checkout.path;
     try {
-      const removed = await this.oneAtATime(session.projectId, async () => {
+      const removed = await this.inGitQueue(session.projectId, async () => {
         if (this.worktreeShared(id)) return false;
         await removeWorktree(environment, { checkout, path: worktree, force: discard });
         return true;
@@ -1326,7 +1327,7 @@ export class Sessions {
     if (!this.options.deleteMergedBranches() || session.workingCopy.kind !== 'worktree' || !session.branch || !project) return undefined;
     const name = session.branch;
     try {
-      const deleted = await this.oneAtATime(project.id, () => deleteBranch(this.environmentOf(session), project.checkout.path, name));
+      const deleted = await this.inGitQueue(project.id, () => deleteBranch(this.environmentOf(session), project.checkout.path, name));
       return deleted ? name : undefined;
     } catch (error) {
       console.error(`could not delete the merged branch ${name}:`, error);
@@ -1493,12 +1494,20 @@ export class Sessions {
     if (wake) this.wokeAt.set(id, now);
   }
 
-  /** Archives the Sessions left Waiting longer than auto-archive allows, if it is on; those with unsaved work stay. */
-  async archiveIdle(): Promise<void> {
+  /** Archives the Sessions left Waiting longer than auto-archive allows, if it is on; those with unsaved work stay. One check runs at a time. */
+  archiveIdle(): Promise<void> {
+    const check = (this.idleChecking ?? Promise.resolve()).then(() => this.archiveIdleNow());
+    this.idleChecking = check;
+    return check;
+  }
+
+  private async archiveIdleNow(): Promise<void> {
     const { on, days } = this.options.autoArchive();
     if (!on || this.shuttingDown) return;
     const cutoff = this.options.clock.now() - days * DAY_MS;
-    for (const session of this.list().filter((s) => this.isIdleSince(s, cutoff))) {
+    for (const { id } of this.list()) {
+      const session = this.sessions.get(id);
+      if (!session || !this.isIdleSince(session, cutoff)) continue;
       try {
         const result = await this.archive({ id: session.id });
         if (result.archived) this.addItem(session.id, { kind: 'auto-archived', days });
@@ -2243,7 +2252,7 @@ export class Sessions {
 
   private leftoversOf(project: Project): Promise<LeftoverWorktree[]> {
     const environment = this.environmentOf({ projectId: project.id });
-    return this.oneAtATime(project.id, async () => {
+    return this.inGitQueue(project.id, async () => {
       const unused = (await this.worktreesUnderRoot(project, environment)).filter((worktree) => !this.worktreeInUse(worktree.path));
       return Promise.all(
         unused.map(async (worktree) => {
@@ -2254,17 +2263,17 @@ export class Sessions {
     });
   }
 
-  /** Removes a leftover worktree, keeping its branch; its unsaved work holds it back unless `discard`. */
+  /** Removes a leftover worktree, keeping its branch; what removing it would lose (uncommitted changes, commits on no branch) holds it back unless `discard`. */
   async removeLeftover({ projectId, path, discard = false }: Commands['worktrees.removeLeftover']['params']): Promise<RemoveLeftoverResult> {
     const project = this.options.project(projectId);
     if (!project) throw new UserError('There is no such Project.');
     const environment = this.environmentOf({ projectId });
-    return this.oneAtATime(projectId, async () => {
+    return this.inGitQueue(projectId, async () => {
       const listed = await this.worktreesUnderRoot(project, environment);
       if (!listed.some((worktree) => samePath(worktree.path, path)) || this.worktreeInUse(path)) throw new UserError(`${path} isn't a leftover worktree of "${project.name}".`);
       if (!discard) {
         const work = await unsavedWork(environment, path);
-        if (work) return { removed: false, unsavedWork: work };
+        if (work && (work.uncommitted || work.detached)) return { removed: false, unsavedWork: work };
       }
       await removeWorktree(environment, { checkout: project.checkout.path, path, force: discard });
       return { removed: true };
@@ -2282,7 +2291,7 @@ export class Sessions {
     return [...this.sessions.values()].some((s) => (s.status !== 'archived' || this.reopening.has(s.id)) && samePath(s.workingCopy.path, path));
   }
 
-  private oneAtATime<T>(projectId: number, task: () => Promise<T>): Promise<T> {
+  private inGitQueue<T>(projectId: number, task: () => Promise<T>): Promise<T> {
     const run = (this.gitQueues.get(projectId) ?? Promise.resolve()).catch(() => {}).then(task);
     this.gitQueues.set(projectId, run);
     return run;

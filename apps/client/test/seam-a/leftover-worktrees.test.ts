@@ -79,6 +79,16 @@ describe('leftover worktrees', () => {
     expect(existsSync(leftover)).toBe(false);
   });
 
+  it('removes one whose only unsaved work is commits on its branch, which keeps them', async () => {
+    const { machine, main, checkout, projectId, folder } = await withSession();
+    const leftover = stray(checkout, join(folder, 'old-experiment'), 'loom/old-experiment');
+    machine.commit(leftover, 'notes.txt', 'kept\n');
+
+    expect(await main.api.invoke('worktrees.removeLeftover', { projectId, path: leftover })).toEqual({ removed: true });
+    expect(existsSync(leftover)).toBe(false);
+    expect(git(checkout, 'show', 'loom/old-experiment:notes.txt')).toBe('kept');
+  });
+
   it("refuses to remove a Session's worktree", async () => {
     const { main, projectId, sessionPath } = await withSession();
 

@@ -78,7 +78,7 @@ function LeftoverRow({ leftover, projectName }: { leftover: LeftoverWorktree; pr
         </div>
         {unsaved && (
           <p className="warn" role="alert">
-            <TriangleAlert className="sm warn-icon" /> It has {unsavedWorkSummary(unsaved)}, lost if it is removed.{leftover.branch && ` Its commits stay on ${leftover.branch}.`}
+            <TriangleAlert className="sm warn-icon" /> {lostText(unsaved, leftover.branch)}
           </p>
         )}
         {error && (
@@ -103,6 +103,13 @@ function LeftoverRow({ leftover, projectName }: { leftover: LeftoverWorktree; pr
       )}
     </li>
   );
+}
+
+/** What removing the worktree loses: its uncommitted changes, and its commits too when they are on no branch. */
+function lostText(work: UnsavedWork, branch: string | undefined): string {
+  if (work.detached) return `It has ${unsavedWorkSummary(work)} on no branch, all lost if it is removed.`;
+  const commits = work.unpushedCommits && branch ? ` Its commits stay on ${branch}.` : '';
+  return `It has uncommitted changes, lost if it is removed.${commits}`;
 }
 
 /** Says once a launch, in a toast, that Loom found leftover worktrees; `review` opens them in Settings. */

@@ -159,7 +159,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       if (isConnected && !wasConnected) {
         void projectService.checkForges(status.id).catch(() => {}).then(() => babysit?.pollAll());
         void sessionService.lookUpBranches(status.id);
-        lookForLeftovers();
+        refreshLeftovers();
         void sessionService.archiveIdle();
         const reading = usageSync.sync(status.id);
         usageReads.set(status.id, reading);
@@ -357,7 +357,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     leftoverWorktrees.set(found);
     return found;
   };
-  const lookForLeftovers = () => void findLeftovers().catch((error: unknown) => console.error('could not look for leftover worktrees:', error));
+  const refreshLeftovers = () => void findLeftovers().catch((error: unknown) => console.error('could not look for leftover worktrees:', error));
   const openSession = new Topic<OpenSessionRequest | null>(null);
   let showing: number | null = null;
   const sessionOf = (id: number) => sessionService.list().find((s) => s.id === id);
@@ -621,12 +621,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       void sessionService.archiveIdle();
       return settings;
     },
-    'worktrees.findLeftovers': () => findLeftovers(),
-    'worktrees.removeLeftover': async (params) => {
-      const result = await sessionService.removeLeftover(params);
-      if (result.removed) lookForLeftovers();
-      return result;
-    },
     'settings.setApprovalModeDefault': ({ mode }) => settingsService.setApprovalModeDefault(mode),
     'settings.setDefaultAgent': ({ agent }) => settingsService.setDefaultAgent(agent),
     'settings.setAgentOn': async ({ agent, on }) => {
@@ -766,6 +760,12 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'update.restart': () => updates.restart(),
     'about.dismissUpdated': () => about.dismissUpdated(),
     'feedback.send': (feedback) => sendFeedback(options, feedback),
+    'worktrees.findLeftovers': () => findLeftovers(),
+    'worktrees.removeLeftover': async (params) => {
+      const result = await sessionService.removeLeftover(params);
+      if (result.removed) refreshLeftovers();
+      return result;
+    },
     'database.restoreLatestSnapshot': () => {
       throw new Error('the database is not damaged');
     },

@@ -13,14 +13,14 @@ const DAY = 24 * HOUR;
 /** Main with one worktree Session, its first run done: Waiting since now. */
 async function idleSession(userDataDir?: string) {
   const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }] } });
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }, { chunks: ['Done.'] }] } });
   const checkout = machine.gitClone(machine.gitOrigin('billing-api'), 'billing-api');
   const main = await startMain({ machine, userDataDir });
   await waitFor(main.api, 'environments', ready);
   const project = await main.api.invoke('projects.link', { path: checkout });
   const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
   await waitFor(main.api, 'sessions', (list) => list.some((s) => s.id === created.id && s.status === 'waiting'));
-  return { machine, main, id: created.id, path: created.workingCopy.path };
+  return { machine, main, id: created.id, path: created.workingCopy.path, projectId: project.id };
 }
 
 const sessionOf = (list: Session[], id: number) => list.find((s) => s.id === id)!;
@@ -108,6 +108,22 @@ describe('Archive idle Sessions', () => {
     await expect(main.api.invoke('settings.setAutoArchive', { days: 0 })).rejects.toThrow('a whole number of days, at least 1');
     await expect(main.api.invoke('settings.setAutoArchive', { days: 1.5 })).rejects.toThrow('a whole number of days, at least 1');
     expect((await main.api.invoke('settings.setAutoArchive', { on: true })).autoArchive).toEqual({ on: true, days: 7 });
+  });
+
+  it('archives each idle Session once when the setting changes again while it is archiving', async () => {
+    const { main, id, projectId } = await idleSession();
+    const other = await main.api.invoke('sessions.create', { projectId, workingCopy: 'worktree', prompt: 'Tidy the README' });
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, other.id).status === 'waiting');
+    await main.elapse(10 * DAY);
+
+    await Promise.all([main.api.invoke('settings.setAutoArchive', { on: true }), main.api.invoke('settings.setAutoArchive', { days: 5 }), main.api.invoke('settings.setAutoArchive', { days: 6 })]);
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'archived' && sessionOf(list, other.id).status === 'archived');
+    await settle();
+
+    for (const session of [id, other.id]) {
+      expect(autoArchived(await waitFor(main.api, 'transcript', () => true, { sessionId: session }))).toHaveLength(1);
+      expect(sessionOf(await main.api.invoke('sessions.list'), session).status).toBe('archived');
+    }
   });
 
   it('archives at once what is already idle for longer when turned on', async () => {

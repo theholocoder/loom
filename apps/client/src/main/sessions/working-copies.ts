@@ -1,7 +1,7 @@
 // The Working copy service: making a worktree Session's git worktree, checking
 // it for unsaved work, and removing it on archive while keeping its branch.
 // Everything runs in the Project's Environment, through its bridge (ADR 0008).
-import { UserError } from '../../shared/errors';
+import { UserError, withDetails } from '../../shared/errors';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import { commandFailure, describeFailure } from '../environments/failures';
 import { expandHome } from '../environments/folders';
@@ -261,11 +261,21 @@ export async function deleteBranch(environment: GitRunner, checkout: string, nam
   return (await git(environment, ['-C', checkout, 'branch', '-D', name])).exitCode === 0;
 }
 
-/** Where the branch can still be checked out from: the checkout's own branches, else `origin`'s once fetched, else nowhere. */
+/**
+ * Where the branch can still be checked out from: the checkout's own branches,
+ * else `origin`'s as `origin` itself says now (a ref left from an earlier
+ * fetch of a branch since deleted there doesn't count), else nowhere. With
+ * `origin` out of reach, the checkout's last fetch of it answers, unless it
+ * hasn't the branch: then Loom can't tell, and says so.
+ */
 export async function branchWhere(environment: GitRunner, checkout: string, name: string): Promise<'local' | 'origin' | 'gone'> {
   if (await hasRef(environment, checkout, refOf({ name, remote: false }))) return 'local';
-  await tryFetchOrigin(environment, checkout);
-  return (await hasRef(environment, checkout, refOf({ name, remote: true }))) ? 'origin' : 'gone';
+  if ((await git(environment, ['-C', checkout, 'remote', 'get-url', 'origin'])).exitCode !== 0) return 'gone';
+  const asked = await git(environment, ['-C', checkout, 'ls-remote', '--exit-code', '--heads', 'origin', `refs/heads/${name}`], FETCH_TIMEOUT_MS);
+  if (asked.exitCode === 0) return 'origin';
+  if (asked.exitCode === 2) return 'gone';
+  if (await hasRef(environment, checkout, refOf({ name, remote: true }))) return 'origin';
+  throw new UserError(withDetails(`Couldn't reach origin to look for the branch "${name}", which is gone here: try again once it can be reached.`, describeFailure('git', asked)));
 }
 
 /** How fetching `origin` went: fetched, failed with git's message saying why, or not tried as there's no `origin`. */
