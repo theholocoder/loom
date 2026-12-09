@@ -427,7 +427,8 @@ test('a page the agent renders runs its script, in the theme, at its own height'
     await window.getByRole('button', { name: 'Open large' }).click();
     const large = window.getByRole('dialog', { name: 'A page' });
     await expect(large).toBeVisible();
-    expect((await large.locator('iframe').boundingBox())!.height).toBeGreaterThan(600);
+    const windowHeight = await window.evaluate(() => innerHeight);
+    expect((await large.locator('iframe').boundingBox())!.height).toBeGreaterThan(windowHeight - 130);
     await expect(large.frameLocator('iframe').getByRole('heading')).toHaveText('Played with');
     await large.frameLocator('iframe').getByRole('heading').click();
     await window.keyboard.press('Escape');
