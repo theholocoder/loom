@@ -42,7 +42,7 @@ export const HIDDEN_PANELS: SessionPanels = { side: { panels: ['changes'], shown
 type Handlers = { [C in CommandName]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> };
 
 /** Topics that need no parameters, which the constructor can seed. */
-type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits'>;
+type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice'>;
 
 const EMPTY: { [T in TopicName]: Topics[T] } = {
   environments: [],
@@ -65,6 +65,8 @@ const EMPTY: { [T in TopicName]: Topics[T] } = {
   about: { version: '1.1.0', updated: false },
   usage: { counting: false, revision: 0 },
   subscriptionLimits: [],
+  leftoverWorktrees: [],
+  cleanupNotice: null,
 };
 
 export class FakeMain implements LoomApi {
@@ -165,6 +167,16 @@ export class FakeMain implements LoomApi {
       },
       'settings.setAutoPromptDefault': ({ on }) => {
         const settings = { ...this.value('settings'), autoPromptDefault: on };
+        this.publish('settings', settings);
+        return settings;
+      },
+      'settings.setAutoArchive': (change) => {
+        const settings = { ...this.value('settings'), autoArchive: { ...this.value('settings').autoArchive, ...change } };
+        this.publish('settings', settings);
+        return settings;
+      },
+      'settings.setDeleteMergedBranches': ({ on }) => {
+        const settings = { ...this.value('settings'), deleteMergedBranches: on };
         this.publish('settings', settings);
         return settings;
       },
@@ -277,7 +289,7 @@ export class FakeMain implements LoomApi {
       'sessions.create': () => {
         throw new Error('sessions.create is not scripted');
       },
-      'sessions.send': () => {},
+      'sessions.send': () => ({ sent: true }),
       'sessions.stop': () => {},
       'sessions.stopSubagent': () => {},
       'sessions.removeQueued': () => {},
@@ -286,7 +298,7 @@ export class FakeMain implements LoomApi {
       'sessions.steer': () => {},
       'sessions.setModel': () => {},
       'sessions.archive': () => ({ archived: true }),
-      'sessions.unarchive': () => {},
+      'sessions.unarchive': () => ({ reopened: true }),
       'sessions.delete': () => ({ deleted: true }),
       'sessions.unsavedWork': () => null,
       'sessions.stopServers': () => {},
@@ -341,6 +353,8 @@ export class FakeMain implements LoomApi {
       'update.restart': () => {},
       'about.dismissUpdated': () => this.publish('about', { ...this.value('about'), updated: false }),
       'feedback.send': () => {},
+      'worktrees.findLeftovers': () => this.value('leftoverWorktrees'),
+      'worktrees.removeLeftover': () => ({ removed: true }),
       ...handlers,
     };
   }

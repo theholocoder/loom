@@ -1,7 +1,7 @@
 // The Working copy service: making a worktree Session's git worktree, checking
 // it for unsaved work, and removing it on archive while keeping its branch.
 // Everything runs in the Project's Environment, through its bridge (ADR 0008).
-import { UserError } from '../../shared/errors';
+import { UserError, withDetails } from '../../shared/errors';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import { commandFailure, describeFailure } from '../environments/failures';
 import { expandHome } from '../environments/folders';
@@ -9,6 +9,7 @@ import { GIT_TIMEOUT_MS } from '../projects/forge';
 import type { Branches, ExistingBranch, ExistingWorktree, UnsavedWork } from '../../shared/api';
 import { checkWorktreeRoot } from '../settings';
 import { branchName } from '../../shared/branches';
+import { within } from '../../shared/paths';
 
 /** What the Working copy service needs from an Environment. */
 export interface GitEnvironment extends GitRunner {
@@ -41,7 +42,7 @@ export interface NewWorktree extends WorktreePlace {
   branch: { new: string; base?: ExistingBranch } | { existing: ExistingBranch };
   /** The Project's own default branch, over git's, for a new branch with no `base` (see defaultBase). */
   defaultBranch?: string;
-  /** Where to make it, for an existing branch, instead of a free folder under the root: a reopened Session's old place. */
+  /** A new branch made here keeps its name as given, unsuffixed. */
   at?: string;
 }
 
@@ -80,7 +81,7 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
     if (!picked) throw new UserError("There's no branch to start the worktree from: commit on a branch first");
     if (!(await hasRef(environment, checkout, refOf(picked)))) throw missingBranch(picked, fetched);
     const base = branchName(picked);
-    ({ branch, path } = await freeName(environment, checkout, place, worktree.branch.new));
+    ({ branch, path } = worktree.at ? { branch: worktree.branch.new, path: worktree.at } : await freeName(environment, checkout, place, worktree.branch.new));
     await gitOrThrow(environment, ['-C', checkout, 'worktree', 'add', '--quiet', '--no-track', '-b', branch, path, refOf(picked)], "Couldn't create the worktree");
     created = true;
     // Where the Session's diff starts from, whatever `origin/HEAD` says later, as git names it
@@ -158,6 +159,12 @@ export async function findWorktree(environment: GitRunner, checkout: string, pat
   if (!found) throw new UserError(`${path} isn't a worktree of "${projectName}"`);
   if (found.locked) throw new UserError(`${path} is locked; unlock it with \`git worktree unlock\` to work in it`);
   return found.branch ? { path, branch: found.branch } : { path };
+}
+
+export async function worktreesUnder(environment: GitRunner, checkout: string, root: string): Promise<ExistingWorktree[]> {
+  return workable(await worktreesOf(environment, checkout), checkout)
+    .filter((worktree) => !worktree.locked && within(worktree.path, root))
+    .map(({ path, branch }) => (branch ? { path, branch } : { path }));
 }
 
 /** A worktree as `git worktree list --porcelain` describes it. */
@@ -246,6 +253,21 @@ export async function removeWorktree(environment: GitEnvironment, { checkout, pa
     return;
   }
   await gitOrThrow(environment, ['-C', checkout, 'worktree', 'remove', ...(force ? ['--force'] : []), path], "Couldn't remove the worktree");
+}
+
+export async function deleteBranch(environment: GitRunner, checkout: string, name: string): Promise<boolean> {
+  return (await git(environment, ['-C', checkout, 'branch', '-D', name])).exitCode === 0;
+}
+
+// An origin/ ref from an earlier fetch survives the branch's deletion there, so origin itself is asked.
+export async function branchWhere(environment: GitRunner, checkout: string, name: string): Promise<'local' | 'origin' | 'gone'> {
+  if (await hasRef(environment, checkout, refOf({ name, remote: false }))) return 'local';
+  if ((await git(environment, ['-C', checkout, 'remote', 'get-url', 'origin'])).exitCode !== 0) return 'gone';
+  const asked = await git(environment, ['-C', checkout, 'ls-remote', '--exit-code', '--heads', 'origin', `refs/heads/${name}`], FETCH_TIMEOUT_MS);
+  if (asked.exitCode === 0) return 'origin';
+  if (asked.exitCode === 2) return 'gone';
+  if (await hasRef(environment, checkout, refOf({ name, remote: true }))) return 'origin';
+  throw new UserError(withDetails(`Couldn't reach origin to look for the branch "${name}", which is gone here: try again once it can be reached.`, describeFailure('git', asked)));
 }
 
 /** How fetching `origin` went: fetched, failed with git's message saying why, or not tried as there's no `origin`. */

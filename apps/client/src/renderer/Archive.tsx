@@ -3,13 +3,14 @@
 // worktree has uncommitted changes or unpushed commits (keep them as a commit,
 // or discard them), then says so in a toast with Undo. Also the dialog that
 // Delete shares, and the flags of archived and removed Sessions.
-import { FolderX, TriangleAlert } from 'lucide-react';
+import { Archive, FolderX, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CloseSessionParams, RemovedProject, Server, Session, UnsavedWork } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { worktreeServers } from './Servers';
 import { useToast } from './Toast';
+import { ErrorAlert, useAction } from './action';
 
 export interface Archiver {
   /** Archives the Session, or opens the warning; rejects with what went wrong. */
@@ -40,7 +41,11 @@ export function useArchive(): Archiver {
   const archived = (session: Session) => {
     const queued = session.queue?.length ?? 0;
     const kept = queued === 0 ? '' : queued === 1 ? '; its queued message is kept for when it reopens' : `; its ${queued} queued messages are kept for when it reopens`;
-    toast.show({ message: `Archived “${session.title}”${kept}`, undo: () => api.invoke('sessions.unarchive', { id: session.id }) });
+    const undo = async () => {
+      const result = await api.invoke('sessions.unarchive', { id: session.id });
+      if (!result.reopened) throw new Error(`its branch ${result.branchGone} is gone; reopen the Session to start fresh.`);
+    };
+    toast.show({ message: `Archived “${session.title}”${kept}`, undo });
   };
   const dialog = held && (
     <CloseSessionDialog
@@ -65,6 +70,35 @@ export function useArchive(): Archiver {
     />
   );
   return { archive, dialog };
+}
+
+const daysText = (days: number) => (days === 1 ? 'a day' : `${days} days`);
+
+export function useCleanupNotice(open: (session: Session) => void) {
+  const notice = useTopic('cleanupNotice');
+  const sessions = useTopic('sessions');
+  const toast = useToast();
+  useEffect(() => {
+    if (!notice) return;
+    const ids = notice.kind === 'auto-archived' ? notice.sessionIds : [notice.sessionId];
+    const only = ids.length === 1 ? sessions?.find((s) => s.id === ids[0]) : undefined;
+    const action = only && { label: 'Open', run: () => open(only) };
+    if (notice.kind === 'branch-deleted') {
+      toast.show({ message: `Loom deleted the merged branch ${notice.branch}.`, action });
+      return;
+    }
+    const what = only ? `“${only.title}”` : `${ids.length} Sessions`;
+    toast.show({ message: `Loom archived ${what}, left Waiting for ${daysText(notice.days)}.`, action });
+  }, [notice]);
+}
+
+export function AutoArchivedCard({ days }: { days: number }) {
+  return (
+    <div className="interruption" role="note">
+      <Archive className="sm" />
+      <span>Loom archived this Session after {daysText(days)} without activity.</span>
+    </div>
+  );
 }
 
 /** The flag on a Session whose worktree was deleted outside Loom. */
@@ -172,18 +206,11 @@ export function CloseSessionDialog({
   onClose: (choice: CloseChoice) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [error, setError] = useState<string>();
   const [stopServers, setStopServers] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAction();
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
-  const close = (choice: CloseChoice) => {
-    setError(undefined);
-    setBusy(true);
-    onClose(servers?.length ? { ...choice, stopServers } : choice)
-      .catch((e: unknown) => setError((e as Error).message))
-      .finally(() => setBusy(false));
-  };
+  const close = (choice: CloseChoice) => run(() => onClose(servers?.length ? { ...choice, stopServers } : choice));
   const choices = unsavedWork ? unsavedChoices(unsavedWork, verb) : plain ? [{ label: plain, className: verb === 'delete' ? 'danger' : 'primary', choice: {} }] : [];
   return (
     <div className="scrim" onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
@@ -203,11 +230,7 @@ export function CloseSessionDialog({
             Stop them too
           </label>
         ) : null}
-        {error && (
-          <div className="err" role="alert">
-            <ErrorText text={error} />
-          </div>
-        )}
+        <ErrorAlert error={error} />
         <div className="row modal-actions">
           <button ref={cancel} type="button" onClick={onCancel}>
             Cancel

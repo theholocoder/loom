@@ -9,6 +9,7 @@ import type { FeedbackKind } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi } from './api';
 import { useToast } from './Toast';
+import { ErrorAlert, useAction } from './action';
 
 const KINDS: { kind: FeedbackKind; label: string; icon: typeof Bug; placeholder: string }[] = [
   { kind: 'bug', label: 'Something went wrong', icon: Bug, placeholder: 'What happened, and what did you expect?' },
@@ -23,25 +24,16 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
   const [kind, setKind] = useState<FeedbackKind>('bug');
   const [message, setMessage] = useState('');
   const [email, setEmail] = useState('');
-  const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAction();
   const text = useRef<HTMLTextAreaElement>(null);
   useEffect(() => text.current?.focus(), []);
   const shown = KINDS.find((k) => k.kind === kind)!;
-  const send = () => {
-    setError(undefined);
-    setBusy(true);
-    api
-      .invoke('feedback.send', { kind, message, email: email.trim() || undefined })
-      .then(() => {
-        toast.show({ message: 'Thanks: your feedback was sent' });
-        onClose();
-      })
-      .catch((e: unknown) => {
-        setError((e as Error).message);
-        setBusy(false);
-      });
-  };
+  const send = () =>
+    run(async () => {
+      await api.invoke('feedback.send', { kind, message, email: email.trim() || undefined });
+      toast.show({ message: 'Thanks: your feedback was sent' });
+      onClose();
+    });
   return createPortal(
     <div
       className="scrim"
@@ -88,11 +80,7 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
         />
         <input type="email" aria-label="Your email address, to get an answer (optional)" placeholder="Email, to get an answer (optional)" value={email} disabled={busy} onChange={(event) => setEmail(event.target.value)} />
         <p id={`${ids}-text`}>Only what you write here is sent, with Loom's version and your system's details. Leave out code and anything private.</p>
-        {error && (
-          <div className="err" role="alert">
-            <ErrorText text={error} />
-          </div>
-        )}
+        <ErrorAlert error={error} />
         <div className="row modal-actions">
           <button type="button" disabled={busy} onClick={onClose}>
             Cancel

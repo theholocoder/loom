@@ -1,6 +1,6 @@
-import { Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FolderTree, Keyboard, LoaderCircle, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Sparkles, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind } from '../shared/api';
+import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
 import { assignedBindings, checkShortcut, DEFAULT_KEYBINDINGS, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
 import { ErrorText } from './ErrorText';
@@ -14,8 +14,10 @@ import { FIRST_READY, useAgentOptions } from './agents';
 import { useCheckoutModels } from './checkout';
 import { effortsOf, ModelPickers } from './ModelPicker';
 import { Select } from './Popover';
+import { LeftoverWorktrees } from './LeftoverWorktrees';
 import { ModelPrices } from './ModelPrices';
 import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
+import { useAction } from './action';
 
 /** One setting: its name and what it does on the left, its control on the right, or under them for a wide one. */
 interface SettingEntry {
@@ -27,6 +29,13 @@ interface SettingEntry {
   wide?: boolean;
   /** The control, saving each change and saying how that went; `label` is the setting's name. */
   Control: ComponentType<{ label: string }>;
+  shownWhen?: (settings: SettingsValues) => boolean;
+}
+
+interface SettingsPage {
+  id: string;
+  title: string;
+  icon: LucideIcon;
 }
 
 /** A section of the Settings page: settings about one thing, or for Environments, a table of them. */
@@ -39,12 +48,20 @@ interface SettingsSection {
   settings: SettingEntry[];
   /** What the section shows besides its settings, found by its title and keywords. */
   Body?: ComponentType;
+  page?: SettingsPage;
 }
 
-// The prototype has no Settings page. Its sections are pages: a list of them
-// beside, under a search over every setting, goes to one. Only the page
-// scrolls, so the list and the search stay in sight; the search shows what it
-// finds in every section, on one page.
+const pageOf = (section: SettingsSection): SettingsPage => section.page ?? section;
+
+function pagesOf(sections: SettingsSection[]): SettingsPage[] {
+  const pages = new Map<string, SettingsPage>();
+  for (const section of sections) {
+    const page = pageOf(section);
+    if (!pages.has(page.id)) pages.set(page.id, page);
+  }
+  return [...pages.values()];
+}
+
 /** Checks each Environment's agent again on mount, so what a page shows of them is current. */
 export function useAgentCheck() {
   const api = useApi();
@@ -53,16 +70,17 @@ export function useAgentCheck() {
   }, [api]);
 }
 
-export function Settings() {
+export function Settings({ startAt }: { startAt?: string }) {
   // Opening Settings checks the agents again, so what it shows is current.
   useAgentCheck();
   const [query, setQuery] = useState('');
   const shown = useMemo(() => matching(SECTIONS, query), [query]);
   const searching = query.trim() !== '';
   const page = useRef<HTMLDivElement>(null);
-  const [current, setCurrent] = useState(SECTIONS[0]!.id);
+  const [current, setCurrent] = useState(startAt ?? pageOf(SECTIONS[0]!).id);
   const [goneTo, setGoneTo] = useState<string>();
-  const onPage = searching ? shown : shown.filter(({ section }) => section.id === current);
+  const onPage = searching ? shown : shown.filter(({ section }) => pageOf(section).id === current);
+  const firstCardOf = (id: string) => SECTIONS.find((section) => pageOf(section).id === id)!.id;
 
   // A page gone to takes the focus.
   useEffect(() => {
@@ -74,7 +92,7 @@ export function Settings() {
     event.preventDefault();
     setQuery('');
     setCurrent(id);
-    setGoneTo(id);
+    setGoneTo(firstCardOf(id));
   };
   // A page, or what the search finds, starts at its top.
   useEffect(() => {
@@ -96,8 +114,8 @@ export function Settings() {
             <input type="search" aria-label="Search settings" placeholder="Search settings" value={query} spellCheck={false} onChange={(event) => setQuery(event.target.value)} onKeyDown={clearOnEscape} />
           </label>
           <nav className="settings-nav" aria-label="Settings sections">
-            {shown.map(({ section: { id, title, icon: Icon } }) => (
-              <a key={id} href={`#${anchorOf(id)}`} aria-current={!searching && id === current ? 'page' : undefined} onClick={(event) => go(event, id)}>
+            {pagesOf(shown.map(({ section }) => section)).map(({ id, title, icon: Icon }) => (
+              <a key={id} href={`#${anchorOf(firstCardOf(id))}`} aria-current={!searching && id === current ? 'page' : undefined} onClick={(event) => go(event, id)}>
                 <Icon className="sm" />
                 {title}
               </a>
@@ -136,6 +154,8 @@ function Version() {
 const anchorOf = (id: string) => `settings-${id}`;
 
 function Section({ section: { id, title, icon: Icon, description, Body }, settings }: { section: SettingsSection; settings: SettingEntry[] }) {
+  const values = useTopic('settings');
+  const shown = settings.filter(({ shownWhen }) => !shownWhen || (values && shownWhen(values)));
   return (
     <section id={anchorOf(id)} className="card settings-section" aria-labelledby={`${anchorOf(id)}-title`} tabIndex={-1}>
       <div className="card-head">
@@ -143,7 +163,7 @@ function Section({ section: { id, title, icon: Icon, description, Body }, settin
         <h2 id={`${anchorOf(id)}-title`}>{title}</h2>
       </div>
       {description && <p className="muted section-description">{description}</p>}
-      {settings.map((setting) => (
+      {shown.map((setting) => (
         <SettingRow key={setting.title} setting={setting} />
       ))}
       {Body && <Body />}
@@ -172,7 +192,7 @@ function matching(sections: SettingsSection[], query: string): { section: Settin
     return words.every((word) => text.includes(word));
   };
   return sections.flatMap((section) => {
-    const head = [section.title, section.description, section.keywords];
+    const head = [section.page?.title, section.title, section.description, section.keywords];
     if (finds(...head)) return [{ section, settings: section.settings }];
     const settings = section.settings.filter((setting) => finds(...head, setting.title, setting.description, setting.keywords));
     return settings.length > 0 ? [{ section, settings }] : [];
@@ -533,6 +553,29 @@ const SINGLE_KEYS = REMAPPABLE_SHORTCUTS.map((name) => SHORTCUTS[name].shortcut 
   .filter((shortcut) => !shortcut.ctrl)
   .map(shortcutLabel);
 
+function AutoArchiveOn({ label }: { label: string }) {
+  const on = useTopic('settings')?.autoArchive.on ?? false;
+  return <Toggle label={label} on={on} change={(api, next) => api.invoke('settings.setAutoArchive', { on: next })} />;
+}
+
+function AutoArchiveDays({ label }: { label: string }) {
+  const days = useTopic('settings')?.autoArchive.days;
+  return (
+    <TextSetting
+      label={label}
+      stored={days === undefined ? '' : String(days)}
+      width="8ch"
+      inputMode="numeric"
+      save={(api, value) => api.invoke('settings.setAutoArchive', { days: Number(value.trim()) }).then((s) => String(s.autoArchive.days))}
+    />
+  );
+}
+
+function DeleteMergedBranches({ label }: { label: string }) {
+  const on = useTopic('settings')?.deleteMergedBranches ?? false;
+  return <Toggle label={label} on={on} change={(api, next) => api.invoke('settings.setDeleteMergedBranches', { on: next })} />;
+}
+
 /** Whether a model checks each turn for Session highlights; only once its agent and model are picked. */
 function HighlightsOn({ label }: { label: string }) {
   const highlights = useTopic('settings')?.highlights;
@@ -671,6 +714,12 @@ function EnvironmentsTable() {
   );
 }
 
+const SESSIONS_PAGE: SettingsPage = { id: 'sessions', title: 'Sessions', icon: MessagesSquare };
+
+export const GIT_PAGE_ID = 'git';
+
+const GIT_PAGE: SettingsPage = { id: GIT_PAGE_ID, title: 'Git', icon: GitBranch };
+
 const SECTIONS: SettingsSection[] = [
   {
     id: 'appearance',
@@ -734,9 +783,10 @@ const SECTIONS: SettingsSection[] = [
     ],
   },
   {
-    id: 'sessions',
-    title: 'Sessions',
-    icon: MessagesSquare,
+    id: 'new-sessions',
+    title: 'New Sessions',
+    icon: MessageSquarePlus,
+    page: SESSIONS_PAGE,
     settings: [
       {
         title: 'Default agent',
@@ -745,17 +795,55 @@ const SECTIONS: SettingsSection[] = [
         Control: DefaultAgent,
       },
       {
-        title: 'Stuck after (minutes)',
-        description: 'A Working Session whose agent says nothing for this long goes Waiting as stuck. Waiting on your answer or approval never counts.',
-        keywords: 'timeout idle',
-        Control: StuckAfter,
-      },
-      {
         title: 'Auto-prompt new Sessions',
         description: `New feedback on a Session's Merge request goes straight to its agent, up to ${MAX_AUTO_PROMPTS} attempts in a row without a message from you. Each Session can change this from its Merge request, in the Glance strip.`,
         keywords: 'merge request feedback review ci babysit',
         Control: AutoPromptDefault,
       },
+    ],
+  },
+  {
+    id: 'stuck',
+    title: 'Stuck Sessions',
+    icon: Hourglass,
+    page: SESSIONS_PAGE,
+    settings: [
+      {
+        title: 'Stuck after (minutes)',
+        description: 'A Working Session whose agent says nothing for this long goes Waiting as stuck. Waiting on your answer or approval never counts.',
+        keywords: 'timeout idle',
+        Control: StuckAfter,
+      },
+    ],
+  },
+  {
+    id: 'auto-archive',
+    title: 'Auto-archive',
+    icon: Archive,
+    page: SESSIONS_PAGE,
+    settings: [
+      {
+        title: 'Auto-archive Sessions left Waiting',
+        description:
+          "A Session left Waiting this long is archived, its worktree removed and its branch kept, and comes back when you reopen it. One snoozed, asking you something, with an open Merge request, or whose worktree has unsaved work, stays.",
+        keywords: 'inactive old stale cleanup clean up',
+        Control: AutoArchiveOn,
+      },
+      {
+        title: 'Days of inactivity before auto-archive',
+        description: "Counted from the last time the Session's status changed.",
+        keywords: 'idle inactive stale',
+        Control: AutoArchiveDays,
+        shownWhen: (settings) => settings.autoArchive.on,
+      },
+    ],
+  },
+  {
+    id: 'highlights',
+    title: 'Highlights',
+    icon: Sparkles,
+    page: SESSIONS_PAGE,
+    settings: [
       {
         title: 'Note highlights after each turn',
         description:
@@ -824,6 +912,7 @@ const SECTIONS: SettingsSection[] = [
     id: 'worktrees',
     title: 'Worktrees',
     icon: FolderTree,
+    page: GIT_PAGE,
     settings: [
       {
         title: 'Worktree root',
@@ -838,6 +927,31 @@ const SECTIONS: SettingsSection[] = [
         Control: WorktreeRoot,
       },
     ],
+  },
+  {
+    id: 'branches',
+    title: 'Branches',
+    icon: GitBranch,
+    page: GIT_PAGE,
+    settings: [
+      {
+        title: 'Delete branch when merged',
+        description:
+          "When Babysit sees a worktree Session's Merge request merged and archives the Session, its local branch goes too. A Session archived before then, or held back by unsaved work, keeps its branch. Reopening the Session brings the branch back from origin's, or, if that is gone too, asks whether to start fresh.",
+        keywords: 'merge request cleanup clean up local',
+        Control: DeleteMergedBranches,
+      },
+    ],
+  },
+  {
+    id: 'leftover-worktrees',
+    title: 'Leftover worktrees',
+    icon: FolderX,
+    page: GIT_PAGE,
+    description: "Worktrees of your Projects under the worktree root that no Session works in, as a crash or a failed removal can leave behind. Loom only removes one when you say so, and keeps its branch.",
+    keywords: 'orphan stale cleanup clean up remove disk',
+    settings: [],
+    Body: LeftoverWorktrees,
   },
   {
     id: 'editor',
@@ -934,16 +1048,8 @@ const SECTIONS: SettingsSection[] = [
 
 function EnvironmentRow({ env }: { env: EnvironmentStatus }) {
   const api = useApi();
-  const [reloading, setReloading] = useState(false);
-  const [reloadError, setReloadError] = useState<string>();
-  const reload = () => {
-    setReloading(true);
-    setReloadError(undefined);
-    api
-      .invoke('environments.reload', { id: env.id })
-      .catch((error: unknown) => setReloadError((error as Error).message))
-      .finally(() => setReloading(false));
-  };
+  const { busy: reloading, error: reloadError, setError: setReloadError, run } = useAction();
+  const reload = () => run(() => api.invoke('environments.reload', { id: env.id }));
   const start = () => {
     setReloadError(undefined);
     api.invoke('environments.start', { id: env.id }).catch((error: unknown) => setReloadError((error as Error).message));

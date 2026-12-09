@@ -6,7 +6,8 @@
 import { ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import { APPROVAL_CATEGORIES, type ApprovalDecision, type ApprovalState, type TranscriptItem } from '../shared/api';
-import { AskCard, ErrorAlert, useAction } from './Questions';
+import { AskCard } from './Questions';
+import { ErrorAlert, useAction } from './action';
 
 type Approval = Extract<TranscriptItem, { kind: 'approval' }>;
 

@@ -1,6 +1,6 @@
 // Loom's own settings, kept as JSON values in the database's settings table.
 import { UserError } from '../shared/errors';
-import { DEFAULT_APPROVALS, DEFAULT_NOTIFICATIONS, DEFAULT_SETTINGS, isApprovalCategory, isApprovalMode, isUsageChipLimit, isNotificationKind, MODEL_PRICE_KINDS, modelKey, type ApprovalCategory, type ModelPrice, type ApprovalMode, type ApprovalSetting, type DiffViewSettings, type HighlightsSettings, type NotificationKind, type Settings as SettingsValues, type UsageChipLimit } from '../shared/api';
+import { DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, type AutoArchiveSettings, DEFAULT_NOTIFICATIONS, DEFAULT_SETTINGS, isApprovalCategory, isApprovalMode, isUsageChipLimit, isNotificationKind, MODEL_PRICE_KINDS, modelKey, type ApprovalCategory, type ModelPrice, type ApprovalMode, type ApprovalSetting, type DiffViewSettings, type HighlightsSettings, type NotificationKind, type Settings as SettingsValues, type UsageChipLimit } from '../shared/api';
 import { clampPanelSize, isPanelArea, isPanelDimension, isPanelKind, isPanelStack, readLayout, withPanelPlace, type LayoutSettings, type PanelArea, type PanelDimension, type PanelKind, type PanelStack } from '../shared/panels';
 import { DEFAULT_KEYBINDINGS, readKeybindings, remap, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { clampInboxWidth, readInbox, type InboxSettings } from '../shared/window';
@@ -37,8 +37,10 @@ export class Settings {
     if (Array.isArray(stored.diffCollapsedPatterns) && stored.diffCollapsedPatterns.every((p) => typeof p === 'string')) {
       current.diffCollapsedPatterns = stored.diffCollapsedPatterns as string[];
     }
-    if (isStuckAfterMinutes(stored.stuckAfterMinutes)) current.stuckAfterMinutes = stored.stuckAfterMinutes;
+    if (isWholeAtLeastOne(stored.stuckAfterMinutes)) current.stuckAfterMinutes = stored.stuckAfterMinutes;
     if (typeof stored.autoPromptDefault === 'boolean') current.autoPromptDefault = stored.autoPromptDefault;
+    current.autoArchive = readAutoArchive(stored.autoArchive);
+    if (typeof stored.deleteMergedBranches === 'boolean') current.deleteMergedBranches = stored.deleteMergedBranches;
     if (isApprovalMode(stored.approvalModeDefault)) current.approvalModeDefault = stored.approvalModeDefault;
     if (isUsageChipLimit(stored.usageChipLimit)) current.usageChipLimit = stored.usageChipLimit;
     if (typeof stored.defaultAgent === 'string' && options.agents.find(stored.defaultAgent)) current.defaultAgent = stored.defaultAgent;
@@ -110,13 +112,25 @@ export class Settings {
   }
 
   async setStuckAfterMinutes(minutes: number): Promise<SettingsValues> {
-    if (!isStuckAfterMinutes(minutes)) throw new UserError('A Session is stuck after a whole number of minutes, at least 1.');
+    if (!isWholeAtLeastOne(minutes)) throw new UserError('A Session is stuck after a whole number of minutes, at least 1.');
     return this.set('stuckAfterMinutes', minutes);
   }
 
   async setAutoPromptDefault(on: boolean): Promise<SettingsValues> {
-    if (typeof on !== 'boolean') throw new Error('Whether auto-prompt is on must be true or false.');
+    checkTrueOrFalse(on, 'Whether auto-prompt is on');
     return this.set('autoPromptDefault', on);
+  }
+
+  async setAutoArchive(change: Partial<AutoArchiveSettings>): Promise<SettingsValues> {
+    const { on = this.current.autoArchive.on, days = this.current.autoArchive.days } = change;
+    checkTrueOrFalse(on, 'Whether Sessions left Waiting are auto-archived');
+    if (!isWholeAtLeastOne(days)) throw new UserError('Auto-archive waits a whole number of days, at least 1.');
+    return this.set('autoArchive', { on, days });
+  }
+
+  async setDeleteMergedBranches(on: boolean): Promise<SettingsValues> {
+    checkTrueOrFalse(on, 'Whether merged branches are deleted');
+    return this.set('deleteMergedBranches', on);
   }
 
   async setApprovalModeDefault(mode: ApprovalMode): Promise<SettingsValues> {
@@ -131,7 +145,7 @@ export class Settings {
 
   async setAgentOn(agent: string, on: boolean): Promise<SettingsValues> {
     this.options.agents.get(agent);
-    if (typeof on !== 'boolean') throw new Error('Whether an agent is on must be true or false.');
+    checkTrueOrFalse(on, 'Whether an agent is on');
     const others = this.current.agentsOff.filter((name) => name !== agent);
     return this.set('agentsOff', on ? others : [...others, agent]);
   }
@@ -166,7 +180,7 @@ export class Settings {
   /** Turns desktop notifications of one kind of news on or off; rejects an unknown kind. */
   async setNotification(kind: NotificationKind, on: boolean): Promise<SettingsValues> {
     if (!isNotificationKind(kind)) throw new Error(`"${String(kind)}" is not a kind of notification`);
-    if (typeof on !== 'boolean') throw new Error('Whether a notification is on must be true or false.');
+    checkTrueOrFalse(on, 'Whether a notification is on');
     return this.set('notifications', { ...this.current.notifications, [kind]: on });
   }
 
@@ -177,7 +191,7 @@ export class Settings {
 
   /** Turns the shortcuts without Ctrl on or off. */
   async setSingleKeyShortcuts(on: boolean): Promise<SettingsValues> {
-    if (typeof on !== 'boolean') throw new Error('Whether the single-key shortcuts run must be true or false.');
+    checkTrueOrFalse(on, 'Whether the single-key shortcuts run');
     return this.set('keybindings', { ...this.current.keybindings, singleKeys: on });
   }
 
@@ -249,7 +263,7 @@ export class Settings {
     if (typeof inbox !== 'object' || inbox === null) throw new Error("The Inbox's settings must be an object.");
     const { width, open } = inbox;
     if (width !== undefined && (typeof width !== 'number' || !Number.isFinite(width))) throw new Error("The Inbox's width must be a number of pixels.");
-    if (open !== undefined && typeof open !== 'boolean') throw new Error('Whether the Inbox is shown must be true or false.');
+    if (open !== undefined) checkTrueOrFalse(open, 'Whether the Inbox is shown');
     const current = this.current.inbox;
     return this.set('inbox', { width: width === undefined ? current.width : clampInboxWidth(width), open: open ?? current.open });
   }
@@ -262,7 +276,7 @@ export class Settings {
   /** Sets the Changes view's layout, all of it, so that quick changes can't undo each other. */
   async setDiffView(diffView: DiffViewSettings): Promise<SettingsValues> {
     const { fileList, wrap, sideBySide } = diffView;
-    if (typeof fileList !== 'boolean' || typeof wrap !== 'boolean' || typeof sideBySide !== 'boolean') throw new Error("Each part of the Changes view's layout must be true or false.");
+    for (const part of [fileList, wrap, sideBySide]) checkTrueOrFalse(part, "Each part of the Changes view's layout");
     return this.set('diffView', { fileList, wrap, sideBySide });
   }
 
@@ -314,16 +328,24 @@ const DATE_FIELDS = Object.entries({
   hourCycle: { valid: isHourCycle, what: 'a clock: 12-hour, 24-hour or the format’s own' },
 } satisfies Record<keyof DateSettings, CheckedField>) as [keyof DateSettings, CheckedField][];
 
-/** Whether `value` is a whole number of minutes, at least 1. */
-function isStuckAfterMinutes(value: unknown): value is number {
+function readAutoArchive(stored: unknown): AutoArchiveSettings {
+  const { on, days } = typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>) : {};
+  return { on: typeof on === 'boolean' ? on : DEFAULT_AUTO_ARCHIVE.on, days: isWholeAtLeastOne(days) ? days : DEFAULT_AUTO_ARCHIVE.days };
+}
+
+function isWholeAtLeastOne(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1;
+}
+
+function checkTrueOrFalse(value: unknown, what: string): asserts value is boolean {
+  if (typeof value !== 'boolean') throw new Error(`${what} must be true or false.`);
 }
 
 /** Session highlights as Loom keeps them: the model and Effort trimmed, a blank one left out. */
 function checkHighlights(highlights: HighlightsSettings, agents: Pick<Agents, 'get'>): HighlightsSettings {
   if (typeof highlights !== 'object' || highlights === null) throw new Error('Session highlights must be an object.');
   const { on, agent, model, effort } = highlights;
-  if (typeof on !== 'boolean') throw new Error('Whether Session highlights is on must be true or false.');
+  checkTrueOrFalse(on, 'Whether Session highlights is on');
   if ((agent !== undefined && typeof agent !== 'string') || (model !== undefined && typeof model !== 'string') || (effort !== undefined && typeof effort !== 'string')) {
     throw new Error("Session highlights' agent, model and Effort must be text.");
   }

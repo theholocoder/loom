@@ -6,6 +6,7 @@ import { createContext, useContext, useState, type MouseEvent as ReactMouseEvent
 import type { Session } from '../shared/api';
 import { useApi, useTopic } from './api';
 import { useArchive } from './Archive';
+import { useReopen } from './Reopen';
 import { addToContextMenu, type ContextMenuItem, type ContextMenuSection } from './ContextMenu';
 import { useDelete } from './Delete';
 import { Popover } from './Popover';
@@ -48,6 +49,7 @@ export function useSessionMenu(session: Session, onError: (message: string) => v
   const project = useTopic('projects')?.find((p) => p.id === session.projectId);
   const newSession = useContext(NewSessionContext);
   const archiver = useArchive();
+  const reopener = useReopen();
   const deleter = useDelete();
   const fail = (e: unknown) => onError((e as Error).message);
   const sections = (): ContextMenuSection[] => {
@@ -63,7 +65,7 @@ export function useSessionMenu(session: Session, onError: (message: string) => v
     const archived = session.status === 'archived';
     const archiveOrReopen: ContextMenuItem = archived
       ? // A removed Project's Sessions are read-only.
-        { label: 'Reopen', icon: ArchiveRestore, disabled: !project, run: () => void api.invoke('sessions.unarchive', { id: session.id }).catch(fail) }
+        { label: 'Reopen', icon: ArchiveRestore, disabled: !project, run: () => void reopener.reopen(session).catch(fail) }
       : { label: 'Archive', icon: Archive, run: () => void archiver.archive(session).catch(fail) };
     return [
       // An archived Session isn't Waiting, so it has no snooze to offer.
@@ -90,6 +92,7 @@ export function useSessionMenu(session: Session, onError: (message: string) => v
       <>
         {archiver.dialog}
         {deleter.dialog}
+        {reopener.dialog}
       </>
     ),
   };

@@ -5,6 +5,7 @@ import { ErrorText } from './ErrorText';
 import { defaultModelOf, listedModels, modelName } from './ModelPicker';
 import { Popover, stepIndex } from './Popover';
 import type { Loaded } from './SearchPicker';
+import { ErrorAlert } from './action';
 
 const LIST_MAX_HEIGHT = 380;
 
@@ -109,11 +110,7 @@ function ModelPart({ agent, models, model, onPick, onDone }: { agent: string; mo
   return (
     <Part label="Model">
       <input ref={input} aria-label="Search models" placeholder="Search models…" data-autofocus value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={searched} />
-      {models && 'error' in models && (
-        <div className="err" role="alert">
-          <ErrorText text={models.error} />
-        </div>
-      )}
+      {models && 'error' in models && <ErrorAlert error={models.error} />}
       {!models && <div className="muted">Asking {agent} for its models…</div>}
       {listed && shown.length === 0 && <div className="muted">No models found.</div>}
       <OptionList

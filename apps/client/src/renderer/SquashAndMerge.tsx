@@ -10,6 +10,7 @@ import { ciErrorOf, mergeRequestRef, readCiOf, type ForgeKind, type MergeRequest
 import { ErrorText } from './ErrorText';
 import { useApi } from './api';
 import { countText } from './MergeRequestLooks';
+import { ErrorAlert, useAction } from './action';
 
 /** The squash commit's title until the user changes it, as the Forge would give it: GitHub adds the number. */
 function squashTitle(kind: ForgeKind | undefined, details: MergeRequestDetails): string {
@@ -46,8 +47,7 @@ export function SquashAndMergeDialog({
   const api = useApi();
   const ids = useId();
   const [title, setTitle] = useState(() => squashTitle(kind, details));
-  const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAction();
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
   const ref = mergeRequestRef(kind, details.number);
@@ -57,17 +57,11 @@ export function SquashAndMergeDialog({
   if (ciErrorOf(ci) !== undefined) warnings.push({ about: 'unreadable', text: "Loom couldn't read the CI checks." });
   if (failing.length) warnings.push({ about: 'failing', text: <FailedChecks names={failing} /> });
   if (askingForChanges.length) warnings.push({ about: 'changes', text: `${listed(askingForChanges)} asked for changes.` });
-  const confirm = () => {
-    setError(undefined);
-    setBusy(true);
-    api
-      .invoke('sessions.squashAndMerge', { id: session.id, title, head: details.head ?? '' })
-      .then(({ state }) => onMerged(state))
-      .catch((e: unknown) => {
-        setError((e as Error).message);
-        setBusy(false);
-      });
-  };
+  const confirm = () =>
+    run(async () => {
+      const { state } = await api.invoke('sessions.squashAndMerge', { id: session.id, title, head: details.head ?? '' });
+      onMerged(state);
+    });
   return createPortal(
     <div
       className="scrim"
@@ -99,11 +93,7 @@ export function SquashAndMergeDialog({
             <p className="warnline">Merge anyway?</p>
           </div>
         )}
-        {error && (
-          <div className="err" role="alert">
-            <ErrorText text={error} />
-          </div>
-        )}
+        <ErrorAlert error={error} />
         <div className="row modal-actions">
           <button ref={cancel} type="button" disabled={busy} onClick={onCancel}>
             Cancel

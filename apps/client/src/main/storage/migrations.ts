@@ -439,4 +439,7 @@ export const migrations: Migration[] = [
         FROM agent_conversations c
         WHERE c.owner = 'session' AND c.session_id = subagents.session_id AND c.id IN (subagents.id, 'agent-' || subagents.id))`.execute(db);
   },
+  async (db) => {
+    await db.schema.alterTable('sessions').addColumn('woke_at', 'integer').execute();
+  },
 ];

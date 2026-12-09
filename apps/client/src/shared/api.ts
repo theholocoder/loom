@@ -418,6 +418,19 @@ export type Server =
 
 export type ArchiveResult = { archived: true } | { archived: false; unsavedWork: UnsavedWork };
 
+export interface LeftoverWorktree {
+  projectId: number;
+  path: string;
+  branch?: string;
+  unsavedWork?: UnsavedWork;
+}
+
+export type RemoveLeftoverResult = { removed: true } | { removed: false; unsavedWork: UnsavedWork };
+
+export type ReopenResult = { reopened: true } | { reopened: false; branchGone: string };
+
+export type SendResult = { sent: true } | { sent: false; branchGone: string };
+
 export type DeleteResult = { deleted: true } | { deleted: false; unsavedWork: UnsavedWork };
 
 export interface ConversationMatch {
@@ -689,6 +702,8 @@ export interface Settings extends Appearance, DateSettings {
   approvals: ApprovalPolicy;
   stuckAfterMinutes: number;
   autoPromptDefault: boolean;
+  autoArchive: AutoArchiveSettings;
+  deleteMergedBranches: boolean;
   approvalModeDefault: ApprovalMode;
   defaultAgent?: string;
   agentsOff: string[];
@@ -702,6 +717,13 @@ export interface Settings extends Appearance, DateSettings {
   modelPrices: Record<string, ModelPrice>;
   usageChipLimit: UsageChipLimit;
 }
+
+export interface AutoArchiveSettings {
+  on: boolean;
+  days: number;
+}
+
+export const DEFAULT_AUTO_ARCHIVE: AutoArchiveSettings = { on: false, days: 7 };
 
 export interface DiffViewSettings {
   fileList: boolean;
@@ -770,6 +792,8 @@ export const DEFAULT_SETTINGS: Settings = {
   approvals: DEFAULT_APPROVALS,
   stuckAfterMinutes: 15,
   autoPromptDefault: false,
+  autoArchive: DEFAULT_AUTO_ARCHIVE,
+  deleteMergedBranches: false,
   approvalModeDefault: 'supervised',
   agentsOff: [],
   agentPaths: {},
@@ -912,7 +936,8 @@ export type TranscriptItem =
   | { kind: 'issue-refused'; id: number; issue: string; reason: string }
   | { kind: 'feedback'; id: number; number: number; url: string; items: FeedbackItem[]; ci?: BabysitCi; state: 'new' | 'sent'; paused?: boolean }
   | ({ kind: 'feedback-info'; id: number } & FeedbackInfo)
-  | { kind: 'merge-request-ended'; id: number; number: number; url: string; state: EndedMergeRequestState; archived: boolean; unsavedWork?: UnsavedWork };
+  | { kind: 'auto-archived'; id: number; days: number }
+  | { kind: 'merge-request-ended'; id: number; number: number; url: string; state: EndedMergeRequestState; archived: boolean; unsavedWork?: UnsavedWork; branchDeleted?: string };
 
 export function keepsWhenSaid<I extends { kind: TranscriptItem['kind'] }>(item: I): item is I & { kind: 'user' | 'agent' | 'thinking' } {
   return item.kind === 'user' || item.kind === 'agent' || item.kind === 'thinking';
@@ -1081,6 +1106,8 @@ export interface Commands {
   'settings.setTerminalCommand': { params: { terminalCommand: string }; result: Settings };
   'settings.setStuckAfterMinutes': { params: { minutes: number }; result: Settings };
   'settings.setAutoPromptDefault': { params: { on: boolean }; result: Settings };
+  'settings.setAutoArchive': { params: Partial<AutoArchiveSettings>; result: Settings };
+  'settings.setDeleteMergedBranches': { params: { on: boolean }; result: Settings };
   'settings.setApprovalModeDefault': { params: { mode: ApprovalMode }; result: Settings };
   'settings.setDefaultAgent': { params: { agent: string }; result: Settings };
   'settings.setAgentOn': { params: { agent: string; on: boolean }; result: Settings };
@@ -1119,7 +1146,7 @@ export interface Commands {
     } & AgentPick;
     result: Session;
   };
-  'sessions.send': { params: { id: number; prompt: string; attachments?: NewAttachment[]; comments?: MessageComment[] }; result: void };
+  'sessions.send': { params: { id: number; prompt: string; attachments?: NewAttachment[]; comments?: MessageComment[]; startFresh?: boolean }; result: SendResult };
   'sessions.page': { params: { id: number; itemId: number; key: string }; result: string };
   'sessions.pageSource': { params: { id: number; itemId: number }; result: string };
   'sessions.attachment': { params: { id: number } & Pick<Attachment, 'name' | 'hash'>; result: Uint8Array };
@@ -1133,7 +1160,7 @@ export interface Commands {
   'sessions.setModel': { params: { id: number } & AgentPick; result: void };
   'sessions.steer': { params: { id: number; queuedId: number }; result: void };
   'sessions.archive': { params: CloseSessionParams; result: ArchiveResult };
-  'sessions.unarchive': { params: { id: number }; result: void };
+  'sessions.unarchive': { params: { id: number; startFresh?: boolean }; result: ReopenResult };
   'sessions.delete': { params: CloseSessionParams; result: DeleteResult };
   'sessions.unsavedWork': { params: { id: number }; result: UnsavedWork | null };
   'sessions.stopServers': { params: { id: number; keys: string[] }; result: void };
@@ -1182,6 +1209,8 @@ export interface Commands {
   'update.restart': { params: void; result: void };
   'about.dismissUpdated': { params: void; result: void };
   'feedback.send': { params: Feedback; result: void };
+  'worktrees.findLeftovers': { params: void; result: LeftoverWorktree[] };
+  'worktrees.removeLeftover': { params: { projectId: number; path: string; discard?: boolean }; result: RemoveLeftoverResult };
 }
 
 export interface Topics {
@@ -1205,7 +1234,11 @@ export interface Topics {
   about: About;
   usage: UsageStatus;
   subscriptionLimits: SubscriptionLimits[];
+  leftoverWorktrees: LeftoverWorktree[];
+  cleanupNotice: CleanupNotice | null;
 }
+
+export type CleanupNotice = { kind: 'auto-archived'; sessionIds: number[]; days: number } | { kind: 'branch-deleted'; sessionId: number; branch: string };
 
 export interface OpenSessionRequest {
   sessionId: number;

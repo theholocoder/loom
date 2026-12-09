@@ -12,6 +12,7 @@ import { useFocusOnceShown } from './FileDiffView';
 import { Avatar } from './MergeRequestLooks';
 import { useNow } from './now';
 import { useDates } from './dates';
+import { ErrorAlert } from './action';
 
 /** The review threads to show on a diff, and what can be done with them. */
 export interface ReviewNotes {
@@ -132,11 +133,7 @@ export function ReviewNote({ thread, reviews, where, onAsk }: { thread: ReviewTh
           </div>
         )
       )}
-      {error && (
-        <div className="err" role="alert">
-          <ErrorText text={error} />
-        </div>
-      )}
+      <ErrorAlert error={error} />
     </div>
   );
 }

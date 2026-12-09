@@ -14,6 +14,7 @@ import { Markdown } from './Markdown';
 import { countText } from './MergeRequestLooks';
 import { useNow } from './now';
 import { attempt } from './attempt';
+import { ErrorAlert } from './action';
 
 /**
  * The Issue Panel of `session`. What goes wrong running an action goes to
@@ -99,14 +100,12 @@ export function IssuePanel({ session, project, onUnlinked, onError }: { session:
             </p>
           )}
           {read.error && (
-            <div className="err" role="alert">
-              <ErrorText text={`Couldn't read it from ${forgeName}: ${read.error}`}>
-                {' '}
-                <button type="button" className="link" onClick={refresh}>
-                  Try again
-                </button>
-              </ErrorText>
-            </div>
+            <ErrorAlert error={`Couldn't read it from ${forgeName}: ${read.error}`}>
+              {' '}
+              <button type="button" className="link" onClick={refresh}>
+                Try again
+              </button>
+            </ErrorAlert>
           )}
         </header>
         {details && (

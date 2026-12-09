@@ -18,6 +18,7 @@ import { FileDiffView, useFocusOnceShown, type Commenting, type LineNote } from 
 import { askHead, askNote, ReviewNote, type ReviewNotes } from './ReviewNotes';
 import { SearchPicker, type Loaded as LoadedList, type PickerOption } from './SearchPicker';
 import { copyable } from './ContextMenu';
+import { ErrorAlert } from './action';
 
 /** Files with more changed lines than this start collapsed. */
 export const LARGE_FILE_LINES = 1000;
@@ -211,11 +212,7 @@ function DiffBase({ session, base, onChanged }: { session: Session; base: string
         onOpen={load}
         onChange={(chosen) => void choose(chosen)}
       />
-      {error && (
-        <div className="err" role="alert">
-          <ErrorText text={error} />
-        </div>
-      )}
+      <ErrorAlert error={error} />
     </span>
   );
 }

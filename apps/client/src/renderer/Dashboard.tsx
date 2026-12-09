@@ -10,6 +10,7 @@ import { useDates } from './dates';
 import { RemovedTag } from './Archive';
 import { ModelName } from './ModelPicker';
 import { projectColor } from './ProjectAvatar';
+import { ErrorAlert } from './action';
 
 const OUTCOME_LABEL: Record<SessionOutcome, string> = { merged: 'Merged', closed: 'Closed', archived: 'Archived', open: 'Open' };
 
@@ -60,11 +61,7 @@ export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session)
       <div className="dash-filters">
         <Choices label="Range" options={USAGE_RANGES} value={days} labelOf={(range) => `${range} days`} onChange={setDays} />
       </div>
-      {error && (
-        <div className="err" role="alert">
-          <ErrorText text={error} />
-        </div>
-      )}
+      <ErrorAlert error={error} />
       {shown && <Content data={shown} projects={projects} sessions={sessions} colorOf={colorOf} measure={measure} onMeasure={setMeasure} onOpenSession={onOpenSession} />}
     </div>
   );

@@ -17,6 +17,7 @@ export interface ToastContent {
   message: string;
   /** Takes the action back; rejects with why it couldn't. */
   undo?: () => Promise<unknown>;
+  action?: { label: string; run: () => void };
   /** The message is why an action failed, rather than what it did: it stays until dismissed or replaced, so as not to be missed. */
   failed?: boolean;
 }
@@ -113,6 +114,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
             <div className="grow" role={toast.failed ? 'alert' : undefined}>
               <ErrorText text={toast.message} />
             </div>
+            {toast.action && <ToastAction action={toast.action} close={toaster.close} />}
             {toast.undo && (
               <button type="button" className="link" title={undoKeys ? `Undo (${undoKeys})` : 'Undo'} onClick={toaster.undo}>
                 <Undo2 className="sm" />
@@ -126,5 +128,20 @@ export function ToastHost({ children }: { children: ReactNode }) {
         )}
       </div>
     </ToastContext.Provider>
+  );
+}
+
+function ToastAction({ action: { label, run }, close }: { action: NonNullable<ToastContent['action']>; close: () => void }) {
+  return (
+    <button
+      type="button"
+      className="link"
+      onClick={() => {
+        run();
+        close();
+      }}
+    >
+      {label}
+    </button>
   );
 }

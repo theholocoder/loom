@@ -22,6 +22,7 @@ import { useNow } from './now';
 import { attempt } from './attempt';
 import { SquashAndMergeDialog } from './SquashAndMerge';
 import { Avatar, canActOnForge, CHECK_STATES, checksSummary, countText, ENDED_LOOKS } from './MergeRequestLooks';
+import { ErrorAlert } from './action';
 
 /** The Panel's tabs: its checks, reviews and description, or its diff. */
 export type MergeRequestTab = 'overview' | 'diff';
@@ -249,14 +250,12 @@ export function MergeRequestPanel({
             </p>
           )}
           {read.error && (
-            <div className="err" role="alert">
-              <ErrorText text={`Couldn't read it from ${forgeName}: ${read.error}`}>
-                {' '}
-                <button type="button" className="link" onClick={refresh}>
-                  Try again
-                </button>
-              </ErrorText>
-            </div>
+            <ErrorAlert error={`Couldn't read it from ${forgeName}: ${read.error}`}>
+              {' '}
+              <button type="button" className="link" onClick={refresh}>
+                Try again
+              </button>
+            </ErrorAlert>
           )}
         </header>
         {(watchable || canAct) && (
@@ -318,11 +317,7 @@ export function MergeRequestPanel({
             Checks
             {checks && checks.length > 0 && <span className="summary">{checksSummary(checks)}</span>}
           </h3>
-          {ciError !== undefined && (
-            <div className="err" role="alert">
-              <ErrorText text={`Couldn't read the checks from ${forgeName}: ${ciError}`} />
-            </div>
-          )}
+          {ciError !== undefined && <ErrorAlert error={`Couldn't read the checks from ${forgeName}: ${ciError}`} />}
           {checks?.length ? (
             <ul className="checks">
               {checks.map((check) => (
@@ -521,11 +516,7 @@ function LinkMergeRequestForm({ session, onLinked, onCancel }: { session: Sessio
         <span>Merge request number or URL</span>
         <input autoFocus aria-label="Merge request number or URL" className="tech" placeholder="12, or its URL" value={value} onChange={(event) => setValue(event.target.value)} />
       </label>
-      {error && (
-        <div className="err" role="alert">
-          <ErrorText text={error} />
-        </div>
-      )}
+      <ErrorAlert error={error} />
       <div className="acts">
         <button type="button" onClick={onCancel}>
           Cancel

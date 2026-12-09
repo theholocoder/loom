@@ -68,6 +68,7 @@ export interface SessionsTable {
   unread: number;
   /** Clock time it comes back from being Snoozed; null while it isn't. */
   snoozed_until: number | null;
+  woke_at: number | null;
   /** The branch its working copy had checked out when last looked at. */
   branch: string | null;
   /** The linked issue: both set, or both null. */
