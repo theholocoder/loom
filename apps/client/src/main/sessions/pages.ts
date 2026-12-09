@@ -66,11 +66,11 @@ export async function embedImages(html: string, read: (path: string) => Promise<
   return result + html.slice(written);
 }
 
-const SKIPPED: Array<[opening: RegExp, closing: string]> = [
-  [/<!--/y, '-->'],
-  [/<script[\s/>]/iy, '</script'],
-  [/<style[\s/>]/iy, '</style'],
-  [/<textarea[\s/>]/iy, '</textarea'],
+const SKIPPED: Array<[opening: RegExp, closing: RegExp]> = [
+  [/<!--/y, /-->/g],
+  [/<script[\s/>]/iy, /<\/script/gi],
+  [/<style[\s/>]/iy, /<\/style/gi],
+  [/<textarea[\s/>]/iy, /<\/textarea/gi],
 ];
 const IMAGE_TAG = /<img[\s/]/iy;
 const ATTRIBUTE = /[\s/]*([^\s/>=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>"']+))?/y;
@@ -82,14 +82,14 @@ interface LocalImageSource {
 }
 
 function localImages(html: string): LocalImageSource[] {
-  const lower = html.toLowerCase();
   const found: LocalImageSource[] = [];
   for (let at = html.indexOf('<'); at >= 0; at = html.indexOf('<', at)) {
     const skipped = SKIPPED.find(([opening]) => matchesAt(opening, html, at));
     if (skipped) {
-      const closing = lower.indexOf(skipped[1], at + 4);
-      if (closing < 0) return found;
-      at = closing + skipped[1].length;
+      const closing = skipped[1];
+      closing.lastIndex = at + 4;
+      if (!closing.test(html)) return found;
+      at = closing.lastIndex;
     } else if (matchesAt(IMAGE_TAG, html, at)) {
       at = IMAGE_TAG.lastIndex - 1;
       let sourced = false;

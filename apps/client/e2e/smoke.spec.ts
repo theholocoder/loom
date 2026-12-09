@@ -431,8 +431,15 @@ test('a page the agent renders runs its script, in the theme, at its own height'
     expect((await large.locator('iframe').boundingBox())!.height).toBeGreaterThan(windowHeight - 130);
     await expect(large.frameLocator('iframe').getByRole('heading')).toHaveText('Played with');
     await large.frameLocator('iframe').getByRole('heading').click();
+    await large.frameLocator('iframe').locator('div').evaluate((div) => (div.style.height = '400px'));
+    await window.waitForTimeout(300);
     await window.keyboard.press('Escape');
     await expect(large).toHaveCount(0);
+    await expect(async () => {
+      const { height } = (await region.locator('iframe').boundingBox())!;
+      expect(height).toBeGreaterThan(420);
+      expect(height).toBeLessThan(520);
+    }).toPass({ timeout: 5000 });
     await expect(page.getByRole('heading')).toHaveText('Played with');
 
     await page.getByRole('heading').click();
@@ -519,6 +526,7 @@ test('a page cannot take the keyboard, and any kind of link in it asks first', a
   const { window, page, machine } = await renderPage(`<input id="field">
     <svg width="200" height="40"><a id="svg" href="https://example.com/svg"><text y="20">In a diagram</text></a></svg>
     <div id="host"></div>
+    <p><a id="stopped" href="https://example.com/stopped" onclick="event.stopPropagation()">In a clickable row</a></p>
     <script>
       document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<a id="shadow" href="https://example.com/shadow">In a component</a>';
       addEventListener('message', ({ data }) => data === 'steal' && setInterval(() => {
@@ -535,6 +543,11 @@ test('a page cannot take the keyboard, and any kind of link in it asks first', a
       await asked.getByRole('button', { name: 'Cancel' }).click();
       await expect(page.locator('#field')).toBeVisible();
     }
+    await page.locator('#stopped').click();
+    await window.waitForTimeout(500);
+    await expect(page.locator('#field')).toBeVisible();
+    expect(await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+
     const composer = window.getByRole('textbox').last();
     await composer.click();
     await window.waitForTimeout(6000);

@@ -63,17 +63,24 @@ const FRAME_SCRIPT = `(() => {
     measure();
   });
   addEventListener('load', measure);
+  addEventListener('resize', () => {
+    sent = undefined;
+    measure();
+  });
+  const href = (node) => /^(a|area)$/.test(node.localName) ? node.getAttribute('href') ?? node.getAttribute('xlink:href') : null;
+  const linkOf = (event) => event.composedPath().find((node) => href(node) !== null && !href(node).trim().startsWith('#'));
+  const keepInPlace = (event) => linkOf(event)?.setAttribute('target', '_blank');
   const follow = (event) => {
-    if (event.defaultPrevented || event.button > 1) return;
-    const href = (node) => /^(a|area)$/.test(node.localName) ? node.getAttribute('href') ?? node.getAttribute('xlink:href') : null;
-    const link = event.composedPath().find((node) => href(node) !== null);
-    const to = link && href(link).trim();
-    if (!link || to.startsWith('#')) return;
+    const link = linkOf(event);
+    if (!link || event.defaultPrevented || event.button > 1) return;
+    const to = href(link).trim();
     event.preventDefault();
     send({ loom: 'link', url: URL.parse(to, document.baseURI)?.href ?? to });
   };
-  addEventListener('click', follow);
-  addEventListener('auxclick', follow);
+  for (const type of ['click', 'auxclick']) {
+    addEventListener(type, keepInPlace, true);
+    addEventListener(type, follow);
+  }
   addEventListener('keydown', (event) => {
     if (event.defaultPrevented || event.isComposing || !(event.ctrlKey || event.metaKey || event.key === 'Escape')) return;
     const { key, code, ctrlKey, metaKey, shiftKey, altKey } = event;

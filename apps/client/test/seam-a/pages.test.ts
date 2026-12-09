@@ -186,6 +186,10 @@ describe('finding the local images of a page', () => {
     expect(await embedImages(html, async () => ({ mimeType: 'image/png', data: 'AAAA' }))).toBe(html);
   });
 
+  it('keeps its place past letters that lowercase to a longer text', async () => {
+    expect(await asked(`<p>${'İ'.repeat(40)}</p><SCRIPT></SCRIPT><img src="a.png"><script>x = '<img src="no.png">'</script>`)).toEqual(['a.png']);
+  });
+
   it('asks once for an image it cannot have', async () => {
     const paths: string[] = [];
     await embedImages('<img src="a.png"><img src="a.png">', async (path) => {
