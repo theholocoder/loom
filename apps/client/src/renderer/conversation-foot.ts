@@ -1,11 +1,10 @@
 import { useCallback, useRef, type RefCallback, type RefObject } from 'react';
 
 const AT_FOOT_PX = 8;
+const KEYS_UP = new Set(['ArrowUp', 'PageUp', 'Home']);
 
 export interface ConversationFoot {
   attach: RefCallback<HTMLElement>;
-  onScroll: () => void;
-  onWheel: (event: { deltaY: number }) => void;
   goToFoot: () => void;
 }
 
@@ -14,39 +13,74 @@ export function useConversationFoot(chat: RefObject<HTMLElement | null>): Conver
   const lastTop = useRef(0);
   const toFoot = () => {
     const view = chat.current;
-    if (view) view.scrollTop = view.scrollHeight - view.clientHeight;
+    if (!view) return;
+    view.scrollTop = view.scrollHeight - view.clientHeight;
+    lastTop.current = view.scrollTop;
   };
   const attach = useCallback((view: HTMLElement | null) => {
     chat.current = view;
-    if (!view || typeof ResizeObserver === 'undefined') return;
-    const sizes = new ResizeObserver(() => {
-      if (following.current) toFoot();
-    });
-    sizes.observe(view);
-    for (const part of view.children) sizes.observe(part);
+    if (!view) return;
+    lastTop.current = view.scrollTop;
+    let holding = false;
+    const stopFollowing = () => {
+      following.current = false;
+    };
+    const hold = () => {
+      holding = true;
+    };
+    const release = () => {
+      holding = false;
+    };
+    const onScroll = () => {
+      const below = view.scrollHeight - view.scrollTop - view.clientHeight;
+      const wentUp = view.scrollTop < lastTop.current;
+      lastTop.current = view.scrollTop;
+      if (wentUp ? below < 1 : below <= (parseFloat(getComputedStyle(view).paddingBottom) || 0) + AT_FOOT_PX) following.current = true;
+      else if (wentUp && holding) stopFollowing();
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY < 0) stopFollowing();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable]')) return;
+      if (KEYS_UP.has(event.key) || (event.key === ' ' && event.shiftKey)) stopFollowing();
+    };
+    view.addEventListener('scroll', onScroll);
+    view.addEventListener('wheel', onWheel, { passive: true });
+    view.addEventListener('keydown', onKeyDown);
+    view.addEventListener('pointerdown', hold);
+    view.addEventListener('touchstart', hold, { passive: true });
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    window.addEventListener('touchend', release);
+    const sizes =
+      typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => {
+            if (following.current) toFoot();
+          });
+    sizes?.observe(view);
+    for (const part of view.children) sizes?.observe(part);
     const added = new MutationObserver((changes) => {
-      for (const change of changes) for (const node of change.addedNodes) if (node instanceof Element) sizes.observe(node);
+      for (const change of changes) for (const node of change.addedNodes) if (node instanceof Element) sizes?.observe(node);
     });
     added.observe(view, { childList: true });
     return () => {
-      sizes.disconnect();
+      view.removeEventListener('scroll', onScroll);
+      view.removeEventListener('wheel', onWheel);
+      view.removeEventListener('keydown', onKeyDown);
+      view.removeEventListener('pointerdown', hold);
+      view.removeEventListener('touchstart', hold);
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      window.removeEventListener('touchend', release);
+      sizes?.disconnect();
       added.disconnect();
       chat.current = null;
     };
   }, []);
   return {
     attach,
-    onScroll: () => {
-      const view = chat.current;
-      if (!view) return;
-      const below = view.scrollHeight - view.scrollTop - view.clientHeight;
-      const wentUp = view.scrollTop < lastTop.current;
-      lastTop.current = view.scrollTop;
-      following.current = wentUp ? below < 1 : below <= (parseFloat(getComputedStyle(view).paddingBottom) || 0) + AT_FOOT_PX;
-    },
-    onWheel: ({ deltaY }) => {
-      if (deltaY < 0) following.current = false;
-    },
     goToFoot: () => {
       following.current = true;
       toFoot();
