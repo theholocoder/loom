@@ -4,23 +4,13 @@
 //   POST /run   the body of an async function, run with { window, app, machine, shot, state, logs, consoleErrors } in scope; what it returns comes back as JSON
 //   POST /stop  closes the app, removes the sandbox and exits
 // Env: LOOM_DRIVE_PORT (default 7788), LOOM_DRIVE_OUT (screenshots and profile; default a temp folder), LOOM_DRIVE_HEADED=1 to show the window.
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import type { AcpTurn } from '../test/seam-a/machine.ts';
 // Node runs this file as is, so the import names the file it loads.
 // @ts-expect-error TS5097: the project doesn't set allowImportingTsExtensions.
-import { Machine, type AcpTurn } from '../test/seam-a/machine.ts';
+import { launchSandbox, opencodeScript } from './sandbox.ts';
 
-const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.env.LOOM_DRIVE_PORT ?? 7788);
-const out = process.env.LOOM_DRIVE_OUT ?? mkdtempSync(join(tmpdir(), 'loom-drive-'));
-const shots = join(out, 'shots');
-mkdirSync(shots, { recursive: true });
-const userDataDir = mkdtempSync(join(out, 'profile-'));
 
 const thought = (text: string) => ({ update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text } } });
 const tool = (sessionUpdate: string, fields: Record<string, unknown>) => ({ update: { sessionUpdate, ...fields } });
@@ -116,176 +106,20 @@ const highlightTurns: AcpTurn[] = [
   { chunks: [JSON.stringify({ add: [{ kind: 'decision', text: 'Kept the old API for one more release.' }], resolve: [{ id: 4, reason: 'The test was fixed in this turn.' }] })] },
 ];
 
-const machine = new Machine();
-machine.installOpencode({
-  version: 'opencode v2.1.4',
-  integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }],
-  subagents: [
-    { id: 'build', name: 'Build', description: 'The default agent.', mode: 'primary' },
-    { id: 'plan', name: 'Plan', description: 'Plans before it builds.', mode: 'primary' },
-    { id: 'code-review', description: 'Reviews code.', mode: 'primary' },
-    { id: 'explore', description: 'Explores the code.', mode: 'subagent' },
-  ],
-  models: [
-    { providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free', context: 128_000 },
-    { providerID: 'anthropic', id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', variants: ['low', 'high', 'max'], context: 200_000 },
-    { providerID: 'openai', id: 'gpt-old', name: 'GPT Old', enabled: false },
-  ],
-  commands: [{ name: 'review', description: 'Review the current changes' }, { name: 'init', description: 'Write AGENTS.md' }],
-  skills: [{ id: 'tdd', name: 'tdd', description: 'Test-driven development' }],
-  acp: { images: true, turns, highlightTurns },
-});
-const branch = 'loom/12-invoices-show-the-wrong-currency';
-machine.installForgeCli('gh', {
-  signedInHosts: ['github.com'],
-  repoView: { stdout: { nameWithOwner: 'acme/billing-api', url: 'https://github.com/acme/billing-api' } },
-  issues: [
-    { number: 12, title: 'Invoices show the wrong currency', body: 'When a customer is in EU the currency is USD.', url: 'https://github.com/acme/billing-api/issues/12', labels: ['bug'], author: 'aduval', createdAt: '2026-11-09T10:00:00Z', comments: 2 },
-    { number: 15, title: 'Add CSV export', body: 'Export invoices to CSV.', url: 'https://github.com/acme/billing-api/issues/15' },
-  ],
-  mergeRequests: [
-    {
-      number: 40,
-      url: 'https://github.com/acme/billing-api/pull/40',
-      branch,
-      oid: 'abc123',
-      title: 'Invoices use the billing currency',
-      author: 'octocat',
-      description: [
-        '<!-- Say what this changes and why. -->',
-        '## What',
-        '',
-        'Invoices showed every amount in euros, whatever the account is billed in. Closes #12.',
-        '',
-        '## How',
-        '',
-        "- `currencyFor(account)` picks the account's billing currency, with EUR as the fallback.",
-        '- `formatAmount` takes the currency.',
-        '',
-        '```mermaid',
-        'flowchart LR',
-        '  showInvoice --> currencyFor --> formatAmount',
-        '```',
-      ].join('\n'),
-      reviewers: ['carol'],
-      commits: 2,
-      additions: 67,
-      deletions: 1,
-      changedFiles: 3,
-      files: [
-        { filename: 'src/currency.ts', status: 'added', additions: 9, deletions: 0, patch: "@@ -0,0 +1,9 @@\n+export const FALLBACK_CURRENCY = 'EUR';\n+\n+export function currencyFor(account: { billingCurrency?: string }): string {\n+  return account.billingCurrency ?? FALLBACK_CURRENCY;\n+}\n+\n+export function formatAmount(cents: number, currency: string): string {\n+  return `${(cents / 100).toFixed(2)} ${currency}`;\n+}" },
-        { filename: 'src/invoices/show.ts', status: 'modified', additions: 3, deletions: 1, patch: "@@ -1,3 +1,5 @@\n+import { currencyFor, formatAmount } from '../currency';\n+\n export function showInvoice(invoice: Invoice, account: Account): string {\n-  return `€${(invoice.total / 100).toFixed(2)}`;\n+  return formatAmount(invoice.total, currencyFor(account));\n }\n" },
-        { filename: 'docs/logo.png', status: 'added', additions: 0, deletions: 0 },
-      ],
-      comments: [{ id: 1, author: 'alice', body: 'Can we keep the old helper around for one release?', url: 'https://github.com/acme/billing-api/pull/40#c1', createdAt: '2026-11-01T10:30:00Z' }],
-      reviews: [{ id: 2, author: 'bob', state: 'CHANGES_REQUESTED', body: 'A few things', url: 'https://github.com/acme/billing-api/pull/40#r2', submittedAt: '2026-11-01T10:00:00Z', comments: [{ path: 'src/currency.ts', line: 3, body: 'This should use `Intl.NumberFormat`', url: 'https://github.com/acme/billing-api/pull/40#c3', createdAt: '2026-11-01T10:00:00Z' }] }],
-      threads: [
-        {
-          id: 'PRRT_kwDOA1',
-          path: 'src/currency.ts',
-          line: 3,
-          code: 'export function currencyFor(account: { billingCurrency?: string }): string {',
-          changesRequested: true,
-          comments: [{ author: 'bob', body: 'This should use `Intl.NumberFormat`', url: 'https://github.com/acme/billing-api/pull/40#c3', createdAt: '2026-11-01T10:00:00Z' }],
-        },
-      ],
-      checks: [
-        { id: 5, name: 'test', status: 'COMPLETED', conclusion: 'FAILURE', url: 'https://github.com/acme/billing-api/actions/5' },
-        { id: 6, name: 'lint', status: 'COMPLETED', conclusion: 'SUCCESS' },
-      ],
-      conflicts: false,
-    },
-  ],
-});
-machine.installEditor('code');
-
-const repos = {
-  /** On GitHub (its origin is unreachable), with a branch that has Merge request #40. */
-  billing: machine.gitRepo('billing-api', { origin: 'git@github.com:acme/billing-api.git' }),
-  /** A local bare repository as origin: fetches work. */
-  web: machine.gitRepo('web-frontend'),
-  /** No origin at all. */
-  docs: machine.gitRepo('docs-site-with-a-rather-long-name'),
-};
-const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'pipe' });
-const write = (path: string, content: string) => {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, content);
-};
-{
-  const repo = repos.billing;
-  for (const file of ['src/currency.ts', 'src/invoice.ts', 'src/api/routes.ts', 'src/ui/Invoice.tsx', 'README.md', 'package.json']) write(join(repo, file), `// ${file}\nexport const v = 1;\nexport function f(a: number) {\n  return a + 1;\n}\n`);
-  write(join(repo, 'pnpm-lock.yaml'), 'lockfileVersion: 9\n');
-  git(repo, 'add', '.');
-  git(repo, 'commit', '-qm', 'Initial commit');
-  git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
-  git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
-  git(repo, 'checkout', '-q', '-b', branch);
-  write(join(repo, 'src/currency.ts'), '// src/currency.ts\nexport const v = 2;\nexport function format(amount: number, currency: string) {\n  return `${amount.toFixed(2)} ${currency}`;\n}\nexport function f(a: number) {\n  return a + 1;\n}\n');
-  write(join(repo, 'src/ui/InvoiceRow.tsx'), 'export function InvoiceRow() {\n  return null;\n}\n');
-  write(join(repo, 'pnpm-lock.yaml'), 'lockfileVersion: 9\n' + Array.from({ length: 60 }, (_, i) => `pkg${i}: 1.0.${i}\n`).join(''));
-  git(repo, 'add', '.');
-  git(repo, 'commit', '-qm', 'Fix currency');
-  write(join(repo, 'README.md'), '# Billing API\n\nCurrency now follows the customer.\n');
-  git(repo, 'checkout', '-q', 'main');
-}
-{
-  const repo = repos.web;
-  write(join(repo, 'src/App.tsx'), 'export function App() {\n  return <h1>Hello</h1>;\n}\n');
-  write(join(repo, 'README.md'), '# Web\n');
-  git(repo, 'add', '.');
-  git(repo, 'commit', '-qm', 'Initial commit');
-  const bare = join(repo, '..', 'web-frontend-origin.git');
-  execFileSync('git', ['init', '-q', '--bare', bare]);
-  git(repo, 'remote', 'add', 'origin', bare);
-  git(repo, 'push', '-q', 'origin', 'main');
-  git(repo, 'fetch', '-q', 'origin');
-  git(repo, 'remote', 'set-head', 'origin', 'main');
-}
-{
-  const repo = repos.docs;
-  write(join(repo, 'index.md'), '# Docs\n');
-  git(repo, 'add', '.');
-  git(repo, 'commit', '-qm', 'Initial commit');
-}
-
-const headless = !process.env.LOOM_DRIVE_HEADED;
-const app: ElectronApplication = await electron.launch({
-  args: [...(headless ? ['--ozone-platform=headless'] : []), appDir],
+const sandbox = await launchSandbox({
+  out: process.env.LOOM_DRIVE_OUT,
+  headed: !!process.env.LOOM_DRIVE_HEADED,
+  opencode: opencodeScript({ images: true, turns, highlightTurns }),
   // LOOM_SENTRY=1 makes the app report to Sentry, to see what it sends (src/main/telemetry.ts).
-  env: { ...machine.bridgeEnv(), LOOM_USER_DATA_DIR: userDataDir, ...(process.env.LOOM_SENTRY ? { LOOM_SENTRY: process.env.LOOM_SENTRY } : {}) },
+  env: process.env.LOOM_SENTRY ? { LOOM_SENTRY: process.env.LOOM_SENTRY } : {},
 });
-const logs: string[] = [];
-app.process().stdout?.on('data', (chunk) => logs.push(String(chunk)));
-app.process().stderr?.on('data', (chunk) => logs.push(String(chunk)));
-const window: Page = await app.firstWindow({ timeout: 20_000 });
-// Headless windows start at 1x1.
-await window.setViewportSize({ width: 1400, height: 900 });
-const consoleErrors: string[] = [];
-window.on('console', (message) => {
-  if (message.type() === 'error' || message.type() === 'warning') consoleErrors.push(`${message.type()}: ${message.text()}`);
-});
-window.on('pageerror', (error) => consoleErrors.push(`pageerror: ${error.message}`));
-
-let shotCount = 0;
-/** Saves a screenshot of the window under `shots/` and returns its path. */
-const shot = async (name: string) => {
-  const path = join(shots, `${String(++shotCount).padStart(3, '0')}-${name}.png`);
-  await window.screenshot({ path });
-  return path;
-};
-const state = { repos, out, userDataDir, machineDir: machine.dir };
-
-async function stop(): Promise<void> {
-  await app.close().catch(() => undefined);
-  rmSync(machine.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-}
+const { window, app, machine, shot, state, logs, consoleErrors } = sandbox;
 
 type Script = (...args: unknown[]) => Promise<unknown>;
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (...args: string[]) => Script;
 const server = createServer(async (req, res) => {
   if (req.method === 'POST' && req.url === '/stop') {
-    await stop();
+    await sandbox.stop();
     res.end('stopped\n');
     server.close();
     process.exit(0);
@@ -306,5 +140,5 @@ const server = createServer(async (req, res) => {
     res.end(String((error as Error).stack ?? error) + '\n');
   }
 });
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => void stop().then(() => process.exit(0)));
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => void sandbox.stop().then(() => process.exit(0)));
 server.listen(port, '127.0.0.1', () => console.log(`drive ready on ${port} ${JSON.stringify(state)}`));

@@ -1,7 +1,7 @@
 import { UserError } from '../../shared/errors';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readdir, rename, rm } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -50,6 +50,27 @@ export const GITHUB_RELEASES: ReleaseSource = {
 };
 
 export const WRAPPER_CACHE_FOLDER = 'claude-agent-acp';
+
+const LOCAL_VERSION = 'local';
+
+export async function localWrapper(path: string, userDataDir: string): Promise<{ release: WrapperRelease; source: ReleaseSource }> {
+  const sha256 = await sha256Of(path);
+  if (!sha256) throw new Error(`No Claude Code wrapper at ${path}.`);
+  const { size } = await stat(path);
+  const binaries: Record<WrapperPlatform, WrapperBinary> = {
+    'linux-x64': { archive: path, name: 'claude-agent-acp', size, sha256 },
+    'windows-x64': { archive: path, name: 'claude-agent-acp.exe', size, sha256 },
+  };
+  for (const [platform, binary] of Object.entries(binaries)) {
+    const folder = join(userDataDir, WRAPPER_CACHE_FOLDER, LOCAL_VERSION, platform);
+    await mkdir(folder, { recursive: true });
+    await copyFile(path, join(folder, binary.name));
+  }
+  const source: ReleaseSource = {
+    open: () => Promise.reject(new Error(`The Claude Code wrapper is the local one at ${path}: there is nothing to download.`)),
+  };
+  return { release: { version: LOCAL_VERSION, binaries }, source };
+}
 
 function platformOf({ os, arch }: BridgeInfo): WrapperPlatform | undefined {
   if (arch !== 'amd64') return undefined;

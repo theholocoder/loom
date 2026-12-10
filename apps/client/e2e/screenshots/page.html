@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+:root{--bg:#fffdf8;--fg:#2b2a27;--mute:#77736a;--grid:#e7e2d6;--a:#c2562b;--b:#2f6f8f}
+@media (prefers-color-scheme:dark){:root{--bg:#2b303b;--fg:#e5e9f0;--mute:#a3abba;--grid:#3b4252;--a:#e0895f;--b:#88c0d0}}
+body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg);padding:20px 22px}
+h1{font-size:17px;margin:0 0 2px}p{margin:0 0 14px;color:var(--mute)}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--mute);margin-bottom:6px}.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+svg text{fill:var(--mute);font-size:11px}
+.kpis{display:flex;gap:12px;margin-top:14px}.kpi{flex:1;border:1px solid var(--grid);border-radius:8px;padding:8px 12px}.kpi b{display:block;font-size:20px}.kpi span{font-size:12px;color:var(--mute)}
+</style></head><body>
+<h1>Invoices with the wrong currency, by week</h1>
+<p>Since the fix shipped to staging on week 46, no new invoice shows the wrong currency.</p>
+<div class="legend"><span><i style="background:var(--a)"></i>Wrong currency</span><span><i style="background:var(--b)"></i>Correct</span></div>
+<svg id="c" width="100%" height="190" viewBox="0 0 620 190" preserveAspectRatio="none"></svg>
+<div class="kpis"><div class="kpi"><b>1,284</b><span>invoices affected</span></div><div class="kpi"><b>37</b><span>accounts to notify</span></div><div class="kpi"><b>0</b><span>since week 46</span></div></div>
+<script>
+const wrong=[180,210,195,240,230,160,49,0,0],ok=[620,640,610,690,700,720,800,860,880];const s=document.getElementById('c');const W=620,H=170,bw=52,g=(W-30)/wrong.length;let h='';
+for(let y=0;y<=4;y++){const yy=10+y*(H-10)/4;h+=`<line x1="30" x2="${W}" y1="${yy}" y2="${yy}" stroke="var(--grid)"/>`}
+wrong.forEach((w,i)=>{const x=34+i*g,t=w+ok[i],k=(H-10)/1100,hb=ok[i]*k,hw=w*k;h+=`<rect x="${x}" y="${H-hb}" width="${bw}" height="${hb}" rx="3" fill="var(--b)"/><rect x="${x}" y="${H-hb-hw}" width="${bw}" height="${hw}" rx="3" fill="var(--a)"/><text x="${x+bw/2}" y="${H+16}" text-anchor="middle">W${40+i}</text>`});
+s.innerHTML=h;
+</script></body></html>

@@ -15,9 +15,12 @@ export interface StandInWrapper {
 
 const acpStandIn = fileURLToPath(new URL('./stand-ins/claude-agent-acp.mjs', import.meta.url));
 
+export function standInWrapperScript(version: string, platform: WrapperPlatform, tampered = false): Buffer {
+  return Buffer.from(`#!/bin/sh\n# claude-agent-acp ${version} ${platform}${tampered ? ' tampered' : ''}\nexec '${process.execPath}' '${acpStandIn}' "$@"\n`);
+}
+
 export function standInWrapper(version = '0.113.0'): StandInWrapper {
-  const content = (platform: WrapperPlatform, tampered = false) =>
-    Buffer.from(`#!/bin/sh\n# claude-agent-acp ${version} ${platform}${tampered ? ' tampered' : ''}\nexec '${process.execPath}' '${acpStandIn}' "$@"\n`);
+  const content = (platform: WrapperPlatform, tampered = false) => standInWrapperScript(version, platform, tampered);
   const pinned = (platform: WrapperPlatform, archive: string, name: string): WrapperBinary => {
     const data = content(platform);
     return { archive, name, size: data.length, sha256: createHash('sha256').update(data).digest('hex') };

@@ -146,7 +146,7 @@ export async function startMain(
     adapter?: AgentAdapter;
     adapters?: AgentAdapter[];
     otherAgents?: Agent[];
-    claudeWrapper?: StandInWrapper;
+    claudeWrapper?: Pick<StandInWrapper, 'release' | 'source'>;
     /** The clock time main starts at. */
     now?: number;
     /** The system's regional format, as Electron reports it. */
