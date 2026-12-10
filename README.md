@@ -10,10 +10,12 @@
 <p align="center">One window for all your coding agents, across all your projects.<br>Loom shows you the sessions that need you, and keeps the rest out of the way.</p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/session-dark.png">
-    <img src="docs/screenshots/session-light.png" alt="A Session in Loom: the Inbox, the conversation and the Changes Panel">
-  </picture>
+  <a href="docs/screenshots/session-light.png">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/session-dark.png">
+      <img src="docs/screenshots/session-light.png" alt="A Session in Loom: the Inbox, the conversation and the Changes Panel">
+    </picture>
+  </a>
 </p>
 
 ## What it is
@@ -61,39 +63,45 @@ Loom has no server and no account of its own. It drives the agents you already h
 <table>
   <tr>
     <td align="center" width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/approval-dark.png">
-        <img src="docs/screenshots/approval-light.png" alt="An Approval request">
-      </picture>
+      <a href="docs/screenshots/approval-light.png">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/approval-dark.png">
+          <img src="docs/screenshots/approval-light.png" alt="An Approval request">
+        </picture>
+      </a>
       <br>The agent asks before it acts outside its working copy.
     </td>
     <td align="center" width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/merge-request-dark.png">
-        <img src="docs/screenshots/merge-request-light.png" alt="The Merge request Panel">
-      </picture>
+      <a href="docs/screenshots/merge-request-light.png">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/merge-request-dark.png">
+          <img src="docs/screenshots/merge-request-light.png" alt="The Merge request Panel">
+        </picture>
+      </a>
       <br>A Session's Merge request, with its checks and reviews.
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/page-dark.png">
-        <img src="docs/screenshots/page-light.png" alt="A Page the agent rendered in the conversation">
-      </picture>
+      <a href="docs/screenshots/page-light.png">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/page-dark.png">
+          <img src="docs/screenshots/page-light.png" alt="A Page the agent rendered in the conversation">
+        </picture>
+      </a>
       <br>A chart the agent drew as a Page, live in the conversation.
     </td>
     <td align="center" width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-dark.png">
-        <img src="docs/screenshots/dashboard-light.png" alt="The usage dashboard">
-      </picture>
+      <a href="docs/screenshots/dashboard-light.png">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-dark.png">
+          <img src="docs/screenshots/dashboard-light.png" alt="The usage dashboard">
+        </picture>
+      </a>
       <br>The usage dashboard, counted from the agents' own records.
     </td>
   </tr>
 </table>
-
-<p align="center"><sub>The screenshots show Loom's test sandbox, where a scripted Claude Code stands in for the real one, in the Paper and Nord themes. <code>just screenshots</code> takes them again.</sub></p>
 
 ## Requirements
 
