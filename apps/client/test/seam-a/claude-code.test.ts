@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { WRAPPER_CACHE_FOLDER, type WrapperPlatform } from '../../src/main/agents/claude-agent-acp';
+import { localWrapper, WRAPPER_CACHE_FOLDER, type WrapperPlatform } from '../../src/main/agents/claude-agent-acp';
 import type { AgentStatus, EnvironmentStatus } from '../../src/shared/api';
-import { Machine, standInWrapper, startMain, tempDir, tempMachine, waitFor, type StandInWrapper } from './harness';
+import { Machine, standInWrapper, standInWrapperScript, startMain, tempDir, tempMachine, waitFor, type StandInWrapper } from './harness';
 
 const windows = process.platform === 'win32';
 const platform: WrapperPlatform = windows ? 'windows-x64' : 'linux-x64';
@@ -18,7 +18,7 @@ const checked = (id = 'native') => (envs: EnvironmentStatus[]) => {
 const loomData = (home: string, os: 'linux' | 'windows' = windows ? 'windows' : 'linux') => (os === 'windows' ? join(home, 'AppData/Local/loom') : join(home, '.local/share/loom'));
 const installedWrapper = (home: string, version = '0.113.0', name = binaryName) => join(loomData(home), 'claude-agent-acp', version, name);
 
-async function detected(machine: Machine, options: { claudeWrapper?: StandInWrapper; userDataDir?: string } = {}) {
+async function detected(machine: Machine, options: { claudeWrapper?: Pick<StandInWrapper, 'release' | 'source'>; userDataDir?: string } = {}) {
   const main = await startMain({ machine, ...options });
   const seen: AgentStatus[] = [];
   main.api.subscribe('environments', (envs) => {
@@ -71,6 +71,19 @@ describe('detecting Claude Code', () => {
     expect(installing.map((a) => a.install?.step)).toContain('downloading');
     expect(installing.at(-1)?.install?.step).toBe('copying');
     expect(seen.findIndex((a) => a.state === 'ready')).toBeGreaterThan(seen.findIndex((a) => a.state === 'installing'));
+  });
+
+  it.skipIf(windows)('runs a local wrapper in place of the pinned one, downloading nothing', async () => {
+    const machine = new Machine();
+    machine.installClaude({ version: '2.1.332', signedIn: true });
+    const userDataDir = tempDir('loom-local-wrapper-');
+    const path = join(tempDir('loom-wrapper-'), 'claude-agent-acp');
+    writeFileSync(path, standInWrapperScript('local', 'linux-x64'), { mode: 0o755 });
+
+    const { agent } = await detected(machine, { claudeWrapper: await localWrapper(path, userDataDir), userDataDir });
+
+    expect(agent).toMatchObject({ state: 'ready' });
+    expect(readFileSync(installedWrapper(machine.home, 'local')).equals(readFileSync(path))).toBe(true);
   });
 
   it('never installs the Claude Code CLI the release bundles', async () => {

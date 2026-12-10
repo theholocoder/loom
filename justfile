@@ -37,6 +37,12 @@ alias start := dev
 dev-report:
     LOOM_SENTRY=1 just dev
 
+# Take the README's screenshots again, in the sandbox the drive-loom skill uses (Linux only)
+screenshots:
+    pnpm bridge:build
+    pnpm --filter @loom/client build
+    cd apps/client && node e2e/screenshots.ts
+
 # Build this machine's installer (Linux AppImage or Windows NSIS) into apps/client/dist
 package:
     pnpm bridge:build

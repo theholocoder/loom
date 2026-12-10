@@ -20,9 +20,12 @@ just install        # mise install, then pnpm install
 just dev            # build the bridge and run the app (alias: just start)
 just lint           # typecheck, go vet, gofmt check
 just test           # seams C, A and B, then the Electron smoke tests
+just screenshots    # take the README's screenshots again
 ```
 
 With no display, run the smoke tests headless: `LOOM_SMOKE_HEADLESS=1 just test`.
+
+`just screenshots` (Linux only) builds the app and runs `apps/client/e2e/screenshots.ts`: it starts the app headless in the drive-loom sandbox at 1920×1080, sets up the same Sessions every time, and writes each shot in the Paper and Nord themes to `docs/screenshots`. The sandbox runs Claude Code's stand-in through the local wrapper `LOOM_CLAUDE_AGENT_ACP` names, so nothing is downloaded and no model is called. Change the scene there, not by hand, so the next run still gives the same pictures.
 
 ## Test seams
 

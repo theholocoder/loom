@@ -15,6 +15,7 @@ import { guardQuit, quitQuestion } from './quit';
 import { restartAppImage } from './appimage-restart';
 import { selfTest } from './self-test';
 import { startTelemetry } from './telemetry';
+import { localWrapper, type ReleaseSource, type WrapperRelease } from './agents/claude-agent-acp';
 import type { SqliteDriver } from './storage/sqlite';
 import type { Updater } from './updates';
 import type { Session } from '../shared/api';
@@ -199,6 +200,11 @@ function sqliteDriverOverride(): SqliteDriver | undefined {
   return driver === 'better-sqlite3' || driver === 'node:sqlite' ? driver : undefined;
 }
 
+function claudeWrapperOverride(): Promise<{ release: WrapperRelease; source: ReleaseSource } | undefined> {
+  const path = process.env.LOOM_CLAUDE_AGENT_ACP;
+  return path ? localWrapper(path, app.getPath('userData')) : Promise.resolve(undefined);
+}
+
 function bridgeDir(): string {
   return app.isPackaged ? join(process.resourcesPath, 'bridge') : join(app.getAppPath(), '../../bridge/dist');
 }
@@ -245,6 +251,7 @@ if (!app.requestSingleInstanceLock()) {
         systemLocale: app.getSystemLocale(),
         updater: releaseUpdater(),
         sqliteDriver: sqliteDriverOverride(),
+        claudeWrapper: await claudeWrapperOverride(),
         sendFeedback: telemetry.sendFeedback,
       });
     } catch (error) {
