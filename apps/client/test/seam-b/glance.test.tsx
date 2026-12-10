@@ -109,9 +109,15 @@ describe('the Session header', () => {
 });
 
 describe('the Glance strip', () => {
-  it('shows the branch, the Merge request and its CI, the changes, the context used and the issue, in that order', () => {
+  it('shows the branch, the changes, the issue, the Merge request and its CI, and the context used, in that order', () => {
     renderApp();
-    expect(within(glance()).getAllByRole('button').map((b) => b.textContent)).toEqual(['loom/12-invoices-show-the-wrong-currency', '#40', 'CI failed', '4 files+1210−3', '25%', '#31']);
+    expect(within(glance()).getAllByRole('button').map((b) => b.textContent)).toEqual(['loom/12-invoices-show-the-wrong-currency', '4 files+1210−3', '#31', '#40', 'CI failed', '25%']);
+  });
+
+  it('ends with the chips that come and go, steadiest first: Subagents, servers, then Background commands', () => {
+    const main = renderApp({ ...full, runningSubagents: 1, backgroundCommands: 2 });
+    act(() => main.publish('servers', [{ kind: 'local', key: 'vite', name: 'vite', pid: 42, command: 'npm run dev', ports: [5173] }], { sessionId: 7 }));
+    expect(Array.from(glance().children, (chip) => chip.textContent).slice(-3)).toEqual(['1 Subagent', '1 server', '2 Background commands']);
   });
 
   it('shows the whole branch in its tooltip, opening Session details, and offers to copy it on a right-click', () => {
