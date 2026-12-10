@@ -26,20 +26,37 @@ Loom has no server and no account of its own. It drives the agents you already h
 
 ## Features
 
-- **Claude Code and OpenCode**: each Session runs on the agent you pick when you start it, the Project's default unless you choose another. Subagents and background runs show in the Session, and on Claude Code a message queued while the agent works can steer its current turn.
-- **Inbox of Waiting Sessions**, with unread markers, Snooze, Archive and Undo. Move through it with `j` and `k`.
-- **One worktree per Session**, on a new or an existing branch, or in the checkout itself.
-- **Approvals and questions**: in Supervised mode the agent pauses before it acts outside its working copy, and you approve once, for the Session, or deny with a reason. Full access approves everything it asks.
+### Sessions and the Inbox
+
+- **Claude Code and OpenCode**: each Session runs on the agent you pick when you start it, the Project's default unless you choose another, with its model, Effort and Primary agent (Build, Plan or your own) in one selector. Settings has an Agents page to turn each one on or off, see its version and whether it is signed in, and point Loom at another binary.
+- **Inbox of Waiting Sessions**, with unread markers, Snooze, Archive and Undo. Move through it with `j` and `k`. A Session whose Merge request only waits on its reviewers moves to its own *Pending approval* section, and comes back when there is news.
+- **One worktree per Session**, on a new or an existing branch, or in the checkout itself, set up in a card above the composer along with the Project and an issue.
+- **Cleanup**: Loom can delete a merged Session's branch, archive Sessions left Waiting for a number of days, and remove the worktrees a crash left behind. All of it is off until you turn it on in Settings.
+
+### Working with the agent
+
+- **Approvals and questions**: in Supervised mode the agent pauses before it acts outside its working copy, and you approve once, for the Session, or deny with a reason. Full access approves everything it asks. Its questions show as a form above the composer.
+- **A readable conversation**: the agent's answer stays in view, and a finished turn's tool calls, thoughts and Subagents fold into one line, such as "Worked · 6 calls", that opens to all of them. Each message says when it was said, and a Compaction shows as a divider.
+- **Subagents and background runs** show in the Session, each with its prompt and the tokens it used. Type `@` to ask for one by type. On Claude Code, a message queued while the agent works can steer its current turn.
+- **Pages**: the agent can show you a chart, a table or a small app as live HTML right in the conversation, sandboxed away from Loom and your files.
 - **Attachments**: paste or drop images and files of up to 1 GiB into the prompt; images and text files show a preview, opened with a click.
+- **Highlights**: once turned on, a cheap model of your choice reads each turn and notes what is left for you to do, what wasn't done, risks, assumptions and decisions.
+- **Usage at a glance**: the context used and, on Claude Code, what is left of your 5-hour and weekly subscription limits, with when they reset.
+
+### Reviewing and shipping
+
 - **Changes Panel**: the Session's diff against its base, with comments on the lines you pick that go out with your next message, and a full-size Review mode.
 - **Merge requests** on GitHub and GitLab: create or link one, read its checks and reviews, reply to and resolve review threads, squash and merge.
 - **Babysit**: Loom watches a Session's open Merge request and brings it back to the Inbox on new reviews, failed checks, conflicts, or a branch the Forge won't merge until it is brought up to date with its target. It can prompt the agent for you.
 - **Issues**: start a Session from an issue and keep it open in a Panel beside the conversation.
-- **Terminal** in the Session's working copy, plus "Open in editor" with your own editor.
+
+### Around the conversation
+
 - **Panels** (Changes, Merge request, Issue, Highlights, Terminal) that you arrange in a Side area and a Dock.
+- **Terminal** in the Session's working copy, "Open in editor" with your own editor, and the dev servers and containers the Session started, listed and stopped from its header.
 - **Command palette** and search across every conversation.
-- **Usage dashboard** per Project, counted from the agents' own records, so it includes Subagents, background runs and use outside Loom.
-- **Updates itself**, desktop notifications, five themes, and remappable keyboard shortcuts.
+- **Usage dashboard** per Project, counted from the agents' own records, so it includes Subagents, background runs and use outside Loom, priced where the agent reports no cost.
+- **Updates itself**, desktop notifications, five themes, accent colours, and remappable keyboard shortcuts.
 
 <table>
   <tr>
@@ -58,9 +75,25 @@ Loom has no server and no account of its own. It drives the agents you already h
       <br>A Session's Merge request, with its checks and reviews.
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/page-dark.png">
+        <img src="docs/screenshots/page-light.png" alt="A Page the agent rendered in the conversation">
+      </picture>
+      <br>A chart the agent drew as a Page, live in the conversation.
+    </td>
+    <td align="center" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-dark.png">
+        <img src="docs/screenshots/dashboard-light.png" alt="The usage dashboard">
+      </picture>
+      <br>The usage dashboard, counted from the agents' own records.
+    </td>
+  </tr>
 </table>
 
-<p align="center"><sub>The screenshots show Loom's test sandbox, where a scripted agent stands in for a real one, in the Paper and Nord themes.</sub></p>
+<p align="center"><sub>The screenshots show Loom's test sandbox, where a scripted Claude Code stands in for the real one, in the Paper and Nord themes. <code>just screenshots</code> takes them again.</sub></p>
 
 ## Requirements
 
@@ -73,7 +106,30 @@ Loom has no server and no account of its own. It drives the agents you already h
 
 ## Installation
 
-Download the latest release from the [releases page](https://github.com/theholocoder/loom/releases): the AppImage for Linux (`chmod +x` it, then run it) or the installer for Windows. Loom updates itself from there.
+Download the latest release from the [releases page](https://github.com/theholocoder/loom/releases). Loom checks for a new version every hour and downloads it in the background; it installs when Loom quits, or at once from "Restart to update" in the sidebar.
+
+### Linux
+
+Loom ships as an AppImage: a single file that runs on its own, with nothing to install. It needs to be made executable first:
+
+```bash
+chmod +x Loom-*-x86_64.AppImage
+./Loom-*-x86_64.AppImage
+```
+
+It runs from wherever you downloaded it, but as Loom updates that file in place, it is better kept somewhere it will stay. For instance, to run it as `loom` from your terminal (`~/.local/bin` is on the `PATH` of most distributions):
+
+```bash
+mkdir -p ~/.local/bin
+mv Loom-*-x86_64.AppImage ~/.local/bin/loom
+loom
+```
+
+If it refuses to start with an error about FUSE, install FUSE 2: `libfuse2` on Debian and Ubuntu (`libfuse2t64` from Ubuntu 24.04), `fuse-libs` on Fedora and RHEL.
+
+### Windows
+
+Run the installer: it installs Loom for your user only, without admin rights, and starts it.
 
 ### From source
 
@@ -107,12 +163,19 @@ just dev            # build the bridge and start Loom
 | `Ctrl 1…9` | Open the nth Session of the Inbox |
 | `r` | Reply |
 | `e` | Archive |
+| `u` | Mark unread |
+| `Ctrl Z` | Undo the last action |
 | `d` | Toggle the diff |
+| `Ctrl Shift D` | Review mode for the Changes |
 | `Ctrl Shift M` | Show or create the Merge request |
 | `` Ctrl ` `` | Toggle the terminal |
+| `Ctrl B` / `Ctrl Shift B` | Toggle the Side area / the Inbox |
+| `Ctrl I` | Session details |
+| `Ctrl Shift E` | Open in editor |
+| `Ctrl Shift Enter` | Retry the last prompt |
 | `Ctrl ,` | Settings |
 
-Most of them can be remapped in Settings.
+Most of them can be remapped in Settings, where the single-key ones can also be turned off.
 
 ## Privacy
 
