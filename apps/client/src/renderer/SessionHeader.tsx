@@ -2,8 +2,10 @@
 // layer A). The header is one line: its title (opening Session details), its
 // Project, its status, then the Side area and Dock icons and the ⋯ menu. The
 // Glance strip under it shows what is changing right now, each chip opening
-// its detail: the branch, the Merge request and its checks, the changes, the
-// usage (the context used and any subscription limits) and the issue.
+// its detail: the branch, the changes, the issue, the Merge request and its
+// checks, the usage (the context used and any subscription limits), then the
+// chips that come and go, steadiest first: Subagents, servers and background
+// commands.
 import {
   CircleCheck,
   CircleDot,
@@ -227,12 +229,10 @@ export function SessionHeader({
             {session.branch ? <span className="tech branch">{session.branch}</span> : <span className="muted">No branch yet</span>}
           </button>
         </span>
-        <MergeRequestChip session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />
         <ChangesChip stat={session.diffStat} onClick={onShowChanges} />
-        <UsageChip session={session} project={project} open={popover?.kind === 'usage'} onToggle={() => onPopover(popover?.kind === 'usage' ? undefined : { kind: 'usage' })} />
         <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
-        <BackgroundCommandsChip count={session.backgroundCommands} />
-        <ServersChip session={session} servers={servers} open={popover?.kind === 'servers'} onToggle={() => onPopover(popover?.kind === 'servers' ? undefined : { kind: 'servers' })} onError={onError} />
+        <MergeRequestChip session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />
+        <UsageChip session={session} project={project} open={popover?.kind === 'usage'} onToggle={() => onPopover(popover?.kind === 'usage' ? undefined : { kind: 'usage' })} />
         <SubagentsChip
           session={session}
           open={popover?.kind === 'subagents'}
@@ -242,6 +242,8 @@ export function SessionHeader({
             onOpenSubagent(subagentId);
           }}
         />
+        <ServersChip session={session} servers={servers} open={popover?.kind === 'servers'} onToggle={() => onPopover(popover?.kind === 'servers' ? undefined : { kind: 'servers' })} onError={onError} />
+        <BackgroundCommandsChip count={session.backgroundCommands} />
       </div>
     </>
   );
