@@ -337,8 +337,25 @@ describe('a Merge request merged or closed', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Fix login' }));
     const log = screen.getByRole('log', { name: 'Conversation' });
     expect(log.textContent).toContain("Merge request #12 was merged, but this Session's worktree has uncommitted changes and 2 unpushed commits, so Loom didn't archive it.");
-    fireEvent.click(within(log).getByRole('button', { name: 'Open' }));
-    expect(calls(main, 'links.open')).toEqual([{ url }]);
+  });
+
+  it('archives a Session held back by unsaved work from its card, asking about the work first', async () => {
+    const unsavedWork = { uncommitted: true, unpushedCommits: 0, detached: false };
+    const main = new FakeMain({ projects: [project], sessions: [session({ waitingReason: 'unsaved-work', mergeRequestState: 'merged' })] }, { 'sessions.archive': () => ({ archived: false, unsavedWork }) });
+    main.publish('transcript', [{ kind: 'merge-request-ended', id: 0, number: 12, url, state: 'merged', archived: false, unsavedWork, branch: 'loom/fix-login' }], { sessionId: 1 });
+    render(
+      <ApiProvider api={main}>
+        <App />
+      </ApiProvider>,
+    );
+    fireEvent.click(within(screen.getByRole('listitem', { name: 'Fix login' })).getByRole('button', { name: 'Fix login' }));
+    const card = within(screen.getByRole('log', { name: 'Conversation' })).getByRole('note');
+    expect(within(card).queryByRole('button', { name: 'Delete branch' })).toBeNull();
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Archive' }));
+
+    expect(await screen.findByRole('alertdialog', { name: 'Archive with unsaved work?' })).toBeTruthy();
+    expect(calls(main, 'sessions.archive')).toEqual([{ id: 1 }]);
   });
 
   it('badges one closed without merging as closed', () => {

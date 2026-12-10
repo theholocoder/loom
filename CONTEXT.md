@@ -128,6 +128,7 @@ _Avoid_: PR (except when talking about GitHub specifically)
 
 **Babysit**:
 Loom watching a **Session**'s open **Merge request** on the **Forge**: new feedback (review comments from others, failed checks, merge conflicts, a branch the Forge won't merge until it is brought up to date with its target) puts the Session in **Waiting**, or is sent straight to the agent when auto-prompt is on (at most 3 times in a row without a message from the user, then it pauses and the Session goes **Waiting**); a merged or closed Merge request archives the Session, once its run has ended, unless its worktree has unsaved work (the Session goes **Waiting** instead); once merged, the worktree Session it archives has its local branch deleted too if the user asked for that in Settings (a Session archived before, or held back by unsaved work, keeps its branch); one closed without merging is left unread. The user can stop and restart the watch per **Session**; a newly linked Merge request is always watched.
+A merged Session's conversation offers what is left to clean up: Archive, while unsaved work holds it back, then deleting the branch it kept, unless a worktree has it checked out or it has commits neither on a remote branch nor in what was merged (a squash merge's source branch, deleted on the Forge, counts as merged).
 _Avoid_: Watch, monitor
 
 **Panel**:

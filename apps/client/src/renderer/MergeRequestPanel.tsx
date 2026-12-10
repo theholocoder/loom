@@ -21,7 +21,8 @@ import { Markdown } from './Markdown';
 import { useNow } from './now';
 import { attempt } from './attempt';
 import { SquashAndMergeDialog } from './SquashAndMerge';
-import { Avatar, canActOnForge, CHECK_STATES, checksSummary, countText, ENDED_LOOKS } from './MergeRequestLooks';
+import { Avatar, canActOnForge, CHECK_STATES, checksSummary, ENDED_LOOKS } from './MergeRequestLooks';
+import { countText } from '../shared/counted';
 import { ErrorAlert } from './action';
 
 /** The Panel's tabs: its checks, reviews and description, or its diff. */

@@ -581,6 +581,7 @@ button.preview::after { content: ''; position: absolute; inset: 0; border-radius
 /* Merge request: the timeline card's Open, the Link popover. */
 .merge-request .link, .info .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
 .merge-request .link:hover, .info .link:hover { text-decoration: underline; }
+.interruption .card-action { flex: none; padding: 2px 8px; font-size: 12px; white-space: nowrap; color: var(--text); }
 .info .link { display: inline-flex; align-items: center; gap: 4px; }
 .icon-btn.mr-btn { width: auto; gap: 4px; padding: 0 10px; border-radius: 15px; font-size: 12px; }
 .link-mr { display: flex; flex-direction: column; gap: 8px; }

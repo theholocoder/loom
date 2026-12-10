@@ -10,7 +10,7 @@ import { PANEL_SPECS, terminalOf, type PanelId, type PanelKind, type PanelKindSp
 import { ChangesView } from './Changes';
 import { HighlightsPanel } from './HighlightsPanel';
 import { IssuePanel } from './IssuePanel';
-import { countText } from './MergeRequestLooks';
+import { countText } from '../shared/counted';
 import { mergeRequestCanReview, MergeRequestPanel } from './MergeRequestPanel';
 import { useSessionPanels, type PanelState } from './panel-context';
 import type { PanelsControl } from './Panels';

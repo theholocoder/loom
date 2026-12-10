@@ -317,6 +317,8 @@ export class FakeMain implements LoomApi {
       'sessions.replyToReviewThread': () => {},
       'sessions.resolveReviewThread': () => {},
       'sessions.sendFeedback': () => {},
+      'sessions.endedBranch': () => ({ state: 'kept', unpushedCommits: 0 }),
+      'sessions.deleteEndedBranch': () => {},
       'sessions.setAutoPrompt': () => {},
       'sessions.setBabysitting': () => {},
       'sessions.setUnread': () => true,

@@ -28,7 +28,7 @@ export interface BabysitSessions {
   /** Adds what is given to the Session; false if it must wait, the agent being mid-run. */
   deliverFeedback(id: number, delivery: FeedbackDelivery): Promise<boolean>;
   /** Archives the Session, or brings it to the user; false if it must wait, the agent being mid-run. */
-  endMergeRequest(id: number, state: EndedMergeRequestState): Promise<boolean>;
+  endMergeRequest(id: number, state: EndedMergeRequestState, head?: string): Promise<boolean>;
 }
 
 export interface BabysitOptions {
@@ -64,6 +64,8 @@ interface BabysitRecord {
   stale: boolean;
   /** Merged or closed, as a poll found it, until the Session has been archived or told. */
   ended?: EndedMergeRequestState;
+  /** The head commit it ended at. */
+  endedHead?: string;
 }
 
 type SavedRecord = BabysitRecord & { ci?: BabysitCi; checks?: BabysitCheck[] };
@@ -221,6 +223,7 @@ export class Babysit {
     if (activity && activity.state !== 'open') {
       this.clearTimers(id);
       record.ended = activity.state;
+      record.endedHead = activity.head || undefined;
       this.save(id, record);
       this.options.sessions.setMergeRequestState(id, activity.state);
       return this.flush(id);
@@ -328,7 +331,7 @@ export class Babysit {
     this.flushing.add(id);
     let done = false;
     try {
-      done = await this.options.sessions.endMergeRequest(id, state);
+      done = await this.options.sessions.endMergeRequest(id, state, record.endedHead);
     } catch (error) {
       console.error(`could not archive Session ${id} for its Merge request ${state}:`, error);
     } finally {
@@ -336,6 +339,7 @@ export class Babysit {
     }
     if (!done || this.records.get(id) !== record) return;
     record.ended = undefined;
+    record.endedHead = undefined;
     this.save(id, record);
   }
 

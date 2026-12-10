@@ -11,6 +11,7 @@ import { useApi, useTopic } from './api';
 import { worktreeServers } from './Servers';
 import { useToast } from './Toast';
 import { ErrorAlert, useAction } from './action';
+import { countText } from '../shared/counted';
 
 export interface Archiver {
   /** Archives the Session, or opens the warning; rejects with what went wrong. */
@@ -138,7 +139,7 @@ export function RemovedTag() {
 
 /** What a worktree has unsaved: "uncommitted changes and 2 unpushed commits". */
 export function unsavedWorkSummary({ uncommitted, unpushedCommits }: UnsavedWork): string {
-  const commits = unpushedCommits === 1 ? '1 unpushed commit' : `${unpushedCommits} unpushed commits`;
+  const commits = countText(unpushedCommits, 'unpushed commit');
   return uncommitted && unpushedCommits ? `uncommitted changes and ${commits}` : uncommitted ? 'uncommitted changes' : commits;
 }
 
