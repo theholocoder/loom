@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { UserError } from '../../shared/errors';
 import type { Transaction } from 'kysely';
-import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
+import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, branchToOffer, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
+import { countText } from '../../shared/counted';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
 import type { Clock, TimerHandle } from '../clock';
 import { exec, type ExecResult } from '../environments/exec';
@@ -15,7 +16,7 @@ import type { LoomDatabase } from '../storage/database';
 import type { EventsTable, Schema, SessionsTable } from '../storage/schema';
 import { Topic } from '../topic';
 import { WorkingCopyDiff } from './diff';
-import { branchWhere, commitWork, createWorktree, deleteBranch, expandRoot, worktreesUnder, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment } from './working-copies';
+import { branchWhere, commitWork, createWorktree, deleteBranch, keptBranch, expandRoot, worktreesUnder, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment } from './working-copies';
 import { pageDocument } from '../../shared/pages';
 import { embedImages, imageReader, inputWithoutHtml, isRenderTool, renderedPage, type RenderedPage } from './pages';
 import { capToolDiffs, capToolOutput } from './tool-output';
@@ -1084,6 +1085,20 @@ export class Sessions {
     return this.archiveTracked(id, { discard, commitWork });
   }
 
+  /** Archives the Session as the user asked, saying so on the card of its Merge request that ended without Loom archiving it. */
+  async archiveAsUser(params: CloseSessionParams): Promise<ArchiveResult> {
+    const result = await this.archive(params);
+    if (result.archived && this.sessions.has(params.id)) {
+      const { mergeRequest } = this.get(params.id);
+      const card = (await this.loadTranscript(params.id)).value.findLast((item): item is MergeRequestEnded => item.kind === 'merge-request-ended');
+      if (card && !card.archived && card.url === mergeRequest?.url) {
+        const { unsavedWork: _, ...kept } = card;
+        this.replaceItem(params.id, { ...kept, archived: true, archivedByUser: true });
+      }
+    }
+    return result;
+  }
+
   private async archiveTracked(id: number, unsaved: UnsavedHandling): Promise<ArchiveResult> {
     const archiving = this.archiveSession(id, unsaved);
     this.archiving.set(id, archiving);
@@ -1295,7 +1310,7 @@ export class Sessions {
     this.update(id, { mergeRequestState: state });
   }
 
-  async endMergeRequest(id: number, state: EndedMergeRequestState): Promise<boolean> {
+  async endMergeRequest(id: number, state: EndedMergeRequestState, head?: string): Promise<boolean> {
     await this.loadTranscript(id);
     if (this.shuttingDown) return false;
     if (this.inRun(id)) return false;
@@ -1305,7 +1320,8 @@ export class Sessions {
     const { status, mergeRequest } = this.get(id);
     if (this.shuttingDown || status === 'archived' || !ended || (mergeRequest && mergeRequest.url !== ended.url)) return true;
     if (this.inRun(id)) return false;
-    const card = { kind: 'merge-request-ended' as const, number: ended.number, url: ended.url, state };
+    const branch = worktreeBranch(this.get(id));
+    const card = { kind: 'merge-request-ended' as const, number: ended.number, url: ended.url, state, ...(branch && { branch }), ...(branch && state === 'merged' && head && { mergedHead: head }) };
     let result: ArchiveResult;
     try {
       result = await this.archive({ id });
@@ -1330,8 +1346,8 @@ export class Sessions {
   private async deleteMergedBranch(id: number): Promise<string | undefined> {
     const session = this.get(id);
     const project = this.options.project(session.projectId);
-    if (!this.options.deleteMergedBranches() || session.workingCopy.kind !== 'worktree' || !session.branch || !project) return undefined;
-    const name = session.branch;
+    const name = worktreeBranch(session);
+    if (!this.options.deleteMergedBranches() || !name || !project) return undefined;
     try {
       const deleted = await this.inGitQueue(project.id, () => deleteBranch(this.environmentOf(session), project.checkout.path, name));
       if (!deleted) return undefined;
@@ -1341,6 +1357,34 @@ export class Sessions {
       console.error(`could not delete the merged branch ${name}:`, error);
       return undefined;
     }
+  }
+
+  async endedBranch({ id, itemId }: Commands['sessions.endedBranch']['params']): Promise<EndedBranch> {
+    const { card, session, project, name } = await this.endedBranchOf(id, itemId);
+    return keptBranch(this.environmentOf(session), project.checkout.path, name, card.mergedHead);
+  }
+
+  async deleteEndedBranch({ id, itemId }: Commands['sessions.deleteEndedBranch']['params']): Promise<void> {
+    const { card, session, project, name } = await this.endedBranchOf(id, itemId);
+    if (session.status !== 'archived') throw new UserError('Archive this Session before deleting its branch.');
+    const environment = this.environmentOf(session);
+    const deleted = await this.inGitQueue(project.id, async () => {
+      const kept = await keptBranch(environment, project.checkout.path, name, card.mergedHead);
+      if (kept.state === 'checked-out') throw new UserError(`The branch ${name} is checked out in a worktree still.`);
+      if (kept.state === 'kept' && kept.unpushedCommits) throw new UserError(`The branch ${name} has ${countText(kept.unpushedCommits, 'commit')} on no remote branch, which deleting it would lose. Push them first.`);
+      return kept.state === 'kept' && (await deleteBranch(environment, project.checkout.path, name));
+    });
+    if (deleted) this.replaceItem(id, { ...card, branchDeleted: name });
+  }
+
+  private async endedBranchOf(id: number, itemId: number) {
+    const card = (await this.loadTranscript(id)).value.find((item) => item.id === itemId);
+    const session = this.get(id);
+    const name = card?.kind === 'merge-request-ended' ? branchToOffer(card, session) : undefined;
+    if (card?.kind !== 'merge-request-ended' || !name) throw new UserError("This card's branch is no longer this Session's to delete.");
+    const project = this.options.project(session.projectId);
+    if (!project) throw new UserError("This Session's Project was removed.");
+    return { card, session, project, name };
   }
 
   async deliverFeedback(id: number, { info, feedback }: FeedbackDelivery): Promise<boolean> {
@@ -2799,4 +2843,9 @@ function filesOf(summary: DiffSummary): DiffFile[] {
 
 function beingRemoved(project: Pick<Project, 'name'>): Error {
   return new UserError(`The Project "${project.name}" is being removed.`);
+}
+
+/** The branch a worktree Session is on: a checkout Session's is the checkout's, not its own. */
+function worktreeBranch(session: Session): string | undefined {
+  return session.workingCopy.kind === 'worktree' ? session.branch : undefined;
 }

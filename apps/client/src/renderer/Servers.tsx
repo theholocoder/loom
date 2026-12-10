@@ -6,6 +6,7 @@ import { formatDuration } from './Dashboard';
 import { useNow } from './now';
 import { Popover } from './Popover';
 import { attempt } from './attempt';
+import { countText } from '../shared/counted';
 
 export function useServers(session: Session): Server[] | undefined {
   const servers = useTopic('servers', { sessionId: session.id });
@@ -15,7 +16,7 @@ export function useServers(session: Session): Server[] | undefined {
 export function ServersChip({ session, servers, open, onToggle, onError }: { session: Session; servers: Server[] | undefined; open: boolean; onToggle: () => void; onError: (message: string | undefined) => void }) {
   const trigger = useRef<HTMLButtonElement>(null);
   if (!servers?.length) return null;
-  const label = servers.length === 1 ? '1 server' : `${servers.length} servers`;
+  const label = countText(servers.length, 'server');
   return (
     <span className="g-chip">
       <button ref={trigger} type="button" title={servers.map((s) => s.name).join(', ')} aria-label={`${label} running`} aria-haspopup="dialog" aria-expanded={open} onClick={onToggle}>

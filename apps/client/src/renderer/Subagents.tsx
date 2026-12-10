@@ -14,6 +14,7 @@ import { ModelName } from './ModelPicker';
 import { Popover } from './Popover';
 import { PlanCard, ToolCard, ToolRunCard, withRuns } from './WorkCards';
 import { useConversationFoot } from './conversation-foot';
+import { countText } from '../shared/counted';
 
 type Tool = Extract<TranscriptItem, { kind: 'tool' }>;
 
@@ -238,7 +239,7 @@ export function SubagentsChip({ session, open, onToggle, onOpen }: { session: Se
   const running = session.runningSubagents ?? 0;
   const count = Math.max(subagents.length, running);
   if (count === 0) return null;
-  const name = count === 1 ? '1 Subagent' : `${count} Subagents`;
+  const name = countText(count, 'Subagent');
   const label = running === 0 ? name : running === count ? `${name} running` : `${name}, ${running} running`;
   return (
     <span className="g-chip">

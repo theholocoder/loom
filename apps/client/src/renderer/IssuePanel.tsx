@@ -11,7 +11,7 @@ import { useApi } from './api';
 import { useDates } from './dates';
 import { useForgeRead } from './forge-read';
 import { Markdown } from './Markdown';
-import { countText } from './MergeRequestLooks';
+import { countText } from '../shared/counted';
 import { useNow } from './now';
 import { attempt } from './attempt';
 import { ErrorAlert } from './action';

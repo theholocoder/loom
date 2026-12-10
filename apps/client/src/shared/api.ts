@@ -416,6 +416,8 @@ export type Server =
   | { kind: 'container'; key: string; id: string; name: string; image: string; ports: number[]; startedAt?: number }
   | { kind: 'local'; key: string; name: string; pid: number; command: string; ports: number[]; startedAt?: number };
 
+/** What became of the branch a merged Session kept: gone, checked out in a worktree still, or kept with its commits on no remote branch. */
+export type EndedBranch = { state: 'gone' } | { state: 'checked-out' } | { state: 'kept'; unpushedCommits: number };
 export type ArchiveResult = { archived: true } | { archived: false; unsavedWork: UnsavedWork };
 
 export interface LeftoverWorktree {
@@ -937,7 +939,14 @@ export type TranscriptItem =
   | { kind: 'feedback'; id: number; number: number; url: string; items: FeedbackItem[]; ci?: BabysitCi; state: 'new' | 'sent'; paused?: boolean }
   | ({ kind: 'feedback-info'; id: number } & FeedbackInfo)
   | { kind: 'auto-archived'; id: number; days: number }
-  | { kind: 'merge-request-ended'; id: number; number: number; url: string; state: EndedMergeRequestState; archived: boolean; unsavedWork?: UnsavedWork; branchDeleted?: string };
+  | { kind: 'merge-request-ended'; id: number; number: number; url: string; state: EndedMergeRequestState; archived: boolean; unsavedWork?: UnsavedWork; archivedByUser?: boolean; branch?: string; mergedHead?: string; branchDeleted?: string };
+
+export type MergeRequestEnded = Extract<TranscriptItem, { kind: 'merge-request-ended' }>;
+
+/** The branch an ended Merge request's card may offer to delete: merged, its Session's Merge request still, and not deleted yet. */
+export function branchToOffer(card: MergeRequestEnded, session: Pick<Session, 'mergeRequest'>): string | undefined {
+  return card.state === 'merged' && !card.branchDeleted && session.mergeRequest?.url === card.url ? card.branch : undefined;
+}
 
 export function keepsWhenSaid<I extends { kind: TranscriptItem['kind'] }>(item: I): item is I & { kind: 'user' | 'agent' | 'thinking' } {
   return item.kind === 'user' || item.kind === 'agent' || item.kind === 'thinking';
@@ -1171,6 +1180,8 @@ export interface Commands {
   'sessions.mergeRequestDiff': { params: { id: number }; result: MergeRequestDiff };
   'sessions.squashAndMerge': { params: { id: number; title: string; head: string }; result: { state?: MergeRequestState } };
   'sessions.sendFeedback': { params: { id: number; itemId: number }; result: void };
+  'sessions.endedBranch': { params: { id: number; itemId: number }; result: EndedBranch };
+  'sessions.deleteEndedBranch': { params: { id: number; itemId: number }; result: void };
   'sessions.replyToReviewThread': { params: { id: number; thread: string; body: string }; result: void };
   'sessions.resolveReviewThread': { params: { id: number; thread: string }; result: void };
   'sessions.setBabysitting': { params: { id: number; on: boolean }; result: void };

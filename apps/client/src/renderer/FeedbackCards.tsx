@@ -1,9 +1,11 @@
 // What Babysit found on the Session's Merge request, in its transcript: a card
 // of feedback the agent may need to act on, and quiet notes of progress.
-import { CircleCheckBig, CircleX, Eye, GitBranch, GitMerge, GitPullRequestClosed, MessageSquare, type LucideIcon } from 'lucide-react';
-import { codePlace, forgeName, MAX_AUTO_PROMPTS, mergeRequestRef, type BabysitCi, type EndedMergeRequestState, type FeedbackItem, type ForgeKind, type TranscriptItem } from '../shared/api';
-
+import { Archive, CircleCheckBig, CircleX, Eye, GitBranch, GitMerge, GitPullRequestClosed, MessageSquare, Trash2, type LucideIcon } from 'lucide-react';
+import { codePlace, forgeName, MAX_AUTO_PROMPTS, mergeRequestRef, type BabysitCi, type EndedBranch, type EndedMergeRequestState, type FeedbackItem, type ForgeKind, type MergeRequestEnded, type TranscriptItem } from '../shared/api';
+import { countText } from '../shared/counted';
+import { useEffect, useState } from 'react';
 import { unsavedWorkSummary } from './Archive';
+import { useApi } from './api';
 import { ErrorAlert, useAction } from './action';
 
 const CI_LABELS: Record<BabysitCi, string> = { pending: 'CI pending', passed: 'CI passed', failed: 'CI failed' };
@@ -193,24 +195,78 @@ export function FeedbackInfoCard({ item, onOpen }: { item: Extract<TranscriptIte
 
 /**
  * "Merge request #12 was merged. Loom archived this Session.", or, a worktree
- * holding unsaved work, why it wasn't and what is left to do.
+ * holding unsaved work, why it wasn't: Archive while the Session is open, then
+ * Delete branch once it is archived on a merged branch it can do without.
  */
-export function MergeRequestEndedCard({ item, forge, onOpen }: { item: Extract<TranscriptItem, { kind: 'merge-request-ended' }>; forge: ForgeKind | undefined; onOpen: () => void }) {
+export function MergeRequestEndedCard({
+  item,
+  forge,
+  sessionId,
+  offersBranch,
+  onArchive,
+}: {
+  item: MergeRequestEnded;
+  forge: ForgeKind | undefined;
+  sessionId: number;
+  offersBranch: boolean;
+  onArchive?: () => Promise<void>;
+}) {
+  const api = useApi();
+  const { busy, error, setError, run } = useAction();
+  const [kept, setKept] = useState<EndedBranch>();
+  const [checks, setChecks] = useState(0);
+  useEffect(() => {
+    setKept(undefined);
+    if (!offersBranch) return;
+    let current = true;
+    api.invoke('sessions.endedBranch', { id: sessionId, itemId: item.id }).then(
+      (found) => current && setKept(found),
+      (e: unknown) => current && setError((e as Error).message),
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, sessionId, item.id, offersBranch, item.branchDeleted, checks]);
+  const deleteBranch = async () => {
+    try {
+      await api.invoke('sessions.deleteEndedBranch', { id: sessionId, itemId: item.id });
+    } finally {
+      setChecks((n) => n + 1);
+    }
+  };
   const Icon = ENDED[item.state].icon;
   const ended = `Merge request ${mergeRequestRef(forge, item.number)} was ${item.state === 'merged' ? 'merged' : 'closed without merging'}`;
   const outcome = item.archived
-    ? `${ended}. Loom archived this Session${item.branchDeleted ? ` and deleted its branch ${item.branchDeleted}` : ''}.`
+    ? `${ended}. ${item.archivedByUser ? 'You' : 'Loom'} archived this Session${branchOutcome(item, kept)}.`
     : item.unsavedWork
       ? `${ended}, but this Session's worktree has ${unsavedWorkSummary(item.unsavedWork)}, so Loom didn't archive it. Archive it, or carry on.`
       : `${ended}, but Loom couldn't archive this Session.`;
   return (
-    <div className="interruption merge-request" role="note">
-      <Icon className="sm" />
-      <span>{outcome}</span>
-      <span aria-hidden="true">·</span>
-      <button type="button" className="link" onClick={onOpen}>
-        Open
-      </button>
-    </div>
+    <>
+      <div className="interruption merge-request" role="note">
+        <Icon className="sm" />
+        <span>{outcome}</span>
+        {onArchive && (
+          <button type="button" className="card-action" disabled={busy} onClick={() => run(onArchive)}>
+            <Archive className="sm" />
+            Archive
+          </button>
+        )}
+        {offersBranch && kept?.state === 'kept' && kept.unpushedCommits === 0 && (
+          <button type="button" className="card-action" disabled={busy} onClick={() => run(deleteBranch)}>
+            <Trash2 className="sm" />
+            Delete branch
+          </button>
+        )}
+      </div>
+      <ErrorAlert error={error} />
+    </>
   );
+}
+
+function branchOutcome(item: MergeRequestEnded, kept: EndedBranch | undefined): string {
+  if (item.branchDeleted) return ` and deleted its branch ${item.branchDeleted}`;
+  if (!item.branch || !kept || kept.state === 'gone') return '';
+  if (kept.state === 'checked-out') return ` and kept its branch ${item.branch}, checked out in a worktree still`;
+  return ` and kept its branch ${item.branch}${kept.unpushedCommits ? `, which has ${countText(kept.unpushedCommits, 'unpushed commit')}` : ''}`;
 }

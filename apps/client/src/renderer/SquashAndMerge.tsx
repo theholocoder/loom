@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom';
 import { ciErrorOf, mergeRequestRef, readCiOf, type ForgeKind, type MergeRequestCi, type MergeRequestDetails, type MergeRequestReview, type MergeRequestState, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi } from './api';
-import { countText } from './MergeRequestLooks';
+import { countText } from '../shared/counted';
 import { ErrorAlert, useAction } from './action';
 
 /** The squash commit's title until the user changes it, as the Forge would give it: GitHub adds the number. */

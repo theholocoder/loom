@@ -24,6 +24,7 @@ const archived: Session = {
   title: 'Fix login',
   workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
   branch: 'loom/fix-login',
+  mergeRequest: { number: 12, url: 'https://github.com/acme/billing-api/pull/12' },
   agent: 'OpenCode',
   status: 'archived',
   unread: false,
@@ -114,6 +115,83 @@ describe('what the conversation says of the cleanup', () => {
     act(() => main.publish('transcript', [ended], { sessionId: 7 }));
 
     expect(screen.getByRole('note').textContent).toContain('Loom archived this Session and deleted its branch loom/fix-login.');
+  });
+
+  it('offers to delete the branch Loom kept, and says so once deleted', async () => {
+    const main = openArchived();
+    const ended: TranscriptItem = { kind: 'merge-request-ended', id: 1, number: 12, url: 'https://github.com/acme/billing-api/pull/12', state: 'merged', archived: true, branch: 'loom/fix-login' };
+    act(() => main.publish('transcript', [ended], { sessionId: 7 }));
+    const note = screen.getByRole('note');
+    fireEvent.click(await within(note).findByRole('button', { name: 'Delete branch' }));
+    expect(note.textContent).toContain('Loom archived this Session and kept its branch loom/fix-login.');
+    await waitFor(() => expect(calls(main, 'sessions.deleteEndedBranch')).toEqual([{ id: 7, itemId: 1 }]));
+
+    act(() => main.publish('transcript', [{ ...ended, branchDeleted: 'loom/fix-login' }], { sessionId: 7 }));
+    expect(within(screen.getByRole('note')).queryByRole('button', { name: 'Delete branch' })).toBeNull();
+  });
+
+  it("doesn't offer to delete a branch with unpushed commits, saying how many", async () => {
+    const main = openArchived({ 'sessions.endedBranch': () => ({ state: 'kept', unpushedCommits: 2 }) });
+    act(() => main.publish('transcript', [{ kind: 'merge-request-ended', id: 1, number: 12, url: 'https://github.com/acme/billing-api/pull/12', state: 'merged', archived: true, archivedByUser: true, branch: 'loom/fix-login' }], { sessionId: 7 }));
+
+    await waitFor(() => expect(screen.getByRole('note').textContent).toContain('You archived this Session and kept its branch loom/fix-login, which has 2 unpushed commits.'));
+    expect(within(screen.getByRole('note')).queryByRole('button', { name: 'Delete branch' })).toBeNull();
+  });
+
+  it("doesn't offer to delete a branch already gone", async () => {
+    const main = openArchived({ 'sessions.endedBranch': () => ({ state: 'gone' }) });
+    act(() => main.publish('transcript', [{ kind: 'merge-request-ended', id: 1, number: 12, url: 'https://github.com/acme/billing-api/pull/12', state: 'merged', archived: true, branch: 'loom/fix-login' }], { sessionId: 7 }));
+
+    await waitFor(() => expect(calls(main, 'sessions.endedBranch')).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole('note').textContent).toBe('Merge request #12 was merged. Loom archived this Session.'));
+    expect(within(screen.getByRole('note')).queryByRole('button', { name: 'Delete branch' })).toBeNull();
+  });
+
+  it("doesn't offer to delete a branch a worktree has checked out, saying so", async () => {
+    const main = openArchived({ 'sessions.endedBranch': () => ({ state: 'checked-out' }) });
+    act(() => main.publish('transcript', [{ kind: 'merge-request-ended', id: 1, number: 12, url: 'https://github.com/acme/billing-api/pull/12', state: 'merged', archived: true, branch: 'loom/fix-login' }], { sessionId: 7 }));
+
+    await waitFor(() => expect(screen.getByRole('note').textContent).toContain('kept its branch loom/fix-login, checked out in a worktree still.'));
+    expect(within(screen.getByRole('note')).queryByRole('button', { name: 'Delete branch' })).toBeNull();
+  });
+
+  it("doesn't offer to delete the branch of an earlier Merge request", () => {
+    const main = openArchived();
+    act(() => main.publish('transcript', [{ kind: 'merge-request-ended', id: 1, number: 9, url: 'https://github.com/acme/billing-api/pull/9', state: 'merged', archived: true, branch: 'loom/fix-login' }], { sessionId: 7 }));
+
+    expect(calls(main, 'sessions.endedBranch')).toEqual([]);
+    expect(within(screen.getByRole('note')).queryByRole('button', { name: 'Delete branch' })).toBeNull();
+  });
+
+  it('says why the branch could not be checked', async () => {
+    const main = openArchived({
+      'sessions.endedBranch': () => {
+        throw new Error("Couldn't check for unpushed commits");
+      },
+    });
+    act(() => main.publish('transcript', [{ kind: 'merge-request-ended', id: 1, number: 12, url: 'https://github.com/acme/billing-api/pull/12', state: 'merged', archived: true, branch: 'loom/fix-login' }], { sessionId: 7 }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't check for unpushed commits");
+  });
+
+  it("doesn't offer to delete the branch of a Merge request closed without merging", () => {
+    const main = openArchived();
+    act(() => main.publish('transcript', [{ kind: 'merge-request-ended', id: 1, number: 12, url: 'https://github.com/acme/billing-api/pull/12', state: 'closed', archived: true, branch: 'loom/fix-login' }], { sessionId: 7 }));
+
+    expect(within(screen.getByRole('note')).queryByRole('button', { name: 'Delete branch' })).toBeNull();
+  });
+
+  it('shows why deleting the branch failed', async () => {
+    const main = openArchived({
+      'sessions.deleteEndedBranch': () => {
+        throw new Error("Couldn't delete the branch loom/fix-login");
+      },
+    });
+    act(() => main.publish('transcript', [{ kind: 'merge-request-ended', id: 1, number: 12, url: 'https://github.com/acme/billing-api/pull/12', state: 'merged', archived: true, branch: 'loom/fix-login' }], { sessionId: 7 }));
+
+    fireEvent.click(await within(screen.getByRole('note')).findByRole('button', { name: 'Delete branch' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't delete the branch loom/fix-login");
   });
 
   it('says a Session was archived for being left Waiting', () => {

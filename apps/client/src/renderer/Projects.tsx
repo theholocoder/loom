@@ -18,6 +18,7 @@ import { filterProjects } from './ProjectPicker';
 import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
 import { SHORTCUTS } from './shortcuts';
 import { ErrorAlert, useAction } from './action';
+import { countText } from '../shared/counted';
 
 /** A Project the user just added, or restored, which a Session can start in next. */
 export interface AddedProject {
@@ -164,7 +165,7 @@ function SlowCheckout({ project }: { project: Project }) {
 function RestoreOffer({ project, onRestore, onNew, onCancel }: { project: RestorableProject; onRestore: () => void; onNew: () => void; onCancel: () => void }) {
   const restore = useRef<HTMLButtonElement>(null);
   useEffect(() => restore.current?.focus(), []);
-  const archived = project.sessions === 1 ? '1 archived Session' : `${project.sessions} archived Sessions`;
+  const archived = countText(project.sessions, 'archived Session');
   // A Project removed before it had a Session has none to bring back: saying "its 0" would read as a loss.
   const restoredWith = project.sessions === 0 ? 'its usage history' : `its ${archived} and usage history`;
   return (
@@ -547,7 +548,7 @@ function RemoveProject({ project }: { project: Project }) {
       else setStep({ unsaved: result.unsaved });
     });
   const open = sessions.filter((s) => s.status !== 'archived').length;
-  const count = sessions.length === 1 ? '1 Session' : `${sessions.length} Sessions`;
+  const count = countText(sessions.length, 'Session');
   const unsaved = step?.unsaved;
   return (
     <>

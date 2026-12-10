@@ -682,7 +682,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.setModel': (params) => sessionService.setModel(params),
     'sessions.archive': async (params) => {
       if (params.stopServers) await servers.stopWorktreeServers(params.id);
-      return sessionService.archive(params);
+      return sessionService.archiveAsUser(params);
     },
     'sessions.unarchive': (params) => sessionService.unarchive(params),
     'sessions.delete': async (params) => {
@@ -710,6 +710,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       babysitter.pollNow(params.id);
     },
     'sessions.sendFeedback': (params) => sessionService.sendFeedback(params),
+    'sessions.endedBranch': (params) => sessionService.endedBranch(params),
+    'sessions.deleteEndedBranch': (params) => sessionService.deleteEndedBranch(params),
     'sessions.setAutoPrompt': (params) => sessionService.setAutoPrompt(params),
     'sessions.setBabysitting': (params) => sessionService.setBabysitting(params),
     'sessions.setUnread': (params) => sessionService.setUnread(params),

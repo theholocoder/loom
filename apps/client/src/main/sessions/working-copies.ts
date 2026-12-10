@@ -6,7 +6,7 @@ import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environme
 import { commandFailure, describeFailure } from '../environments/failures';
 import { expandHome } from '../environments/folders';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
-import type { Branches, ExistingBranch, ExistingWorktree, UnsavedWork } from '../../shared/api';
+import type { Branches, EndedBranch, ExistingBranch, ExistingWorktree, UnsavedWork } from '../../shared/api';
 import { checkWorktreeRoot } from '../settings';
 import { branchName } from '../../shared/branches';
 import { within } from '../../shared/paths';
@@ -224,9 +224,9 @@ async function branchesOf(environment: GitRunner, checkout: string): Promise<{ l
  */
 export async function unsavedWork(environment: GitEnvironment, path: string): Promise<UnsavedWork | undefined> {
   const status = await gitOrThrow(environment, ['-C', path, 'status', '--porcelain'], "Couldn't check the worktree for changes");
-  const unpushed = await gitOrThrow(environment, ['-C', path, 'rev-list', '--count', 'HEAD', '--not', '--remotes'], "Couldn't check the worktree for unpushed commits");
+  const unpushed = await unpushedCommits(environment, path, 'HEAD');
   const branch = await git(environment, ['-C', path, 'symbolic-ref', '--quiet', 'HEAD']);
-  const work = { uncommitted: status.stdout.trim() !== '', unpushedCommits: Number(unpushed.stdout.trim()) || 0, detached: branch.exitCode !== 0 };
+  const work = { uncommitted: status.stdout.trim() !== '', unpushedCommits: unpushed, detached: branch.exitCode !== 0 };
   return work.uncommitted || work.unpushedCommits > 0 ? work : undefined;
 }
 
@@ -255,8 +255,29 @@ export async function removeWorktree(environment: GitEnvironment, { checkout, pa
   await gitOrThrow(environment, ['-C', checkout, 'worktree', 'remove', ...(force ? ['--force'] : []), path], "Couldn't remove the worktree");
 }
 
+/**
+ * What deleting the local branch would cost: nothing once it is gone; refused
+ * while a worktree has it checked out; else its commits on no remote branch,
+ * and not in `merged`, the head commit a squash merge took in.
+ */
+export async function keptBranch(environment: GitRunner, checkout: string, name: string, merged?: string): Promise<EndedBranch> {
+  const ref = refOf({ name, remote: false });
+  if (!(await hasRef(environment, checkout, ref))) return { state: 'gone' };
+  if ((await worktreesOf(environment, checkout)).some((worktree) => !worktree.gone && worktree.branch === name)) return { state: 'checked-out' };
+  const mergedHere = merged && /^[0-9a-f]{7,64}$/.test(merged) && (await hasRef(environment, checkout, merged)) ? [merged] : [];
+  return { state: 'kept', unpushedCommits: await unpushedCommits(environment, checkout, ref, mergedHere) };
+}
+
+async function unpushedCommits(environment: GitRunner, dir: string, rev: string, alsoIn: string[] = []): Promise<number> {
+  const counted = await gitOrThrow(environment, ['-C', dir, 'rev-list', '--count', rev, '--not', '--remotes', ...alsoIn], "Couldn't check for unpushed commits");
+  return Number(counted.stdout.trim()) || 0;
+}
+
+/** Deletes the local branch, saying whether it was there; git's reason when it refuses. */
 export async function deleteBranch(environment: GitRunner, checkout: string, name: string): Promise<boolean> {
-  return (await git(environment, ['-C', checkout, 'branch', '-D', name])).exitCode === 0;
+  if (!(await hasRef(environment, checkout, refOf({ name, remote: false })))) return false;
+  await gitOrThrow(environment, ['-C', checkout, 'branch', '-D', name], `Couldn't delete the branch ${name}`);
+  return true;
 }
 
 // An origin/ ref from an earlier fetch survives the branch's deletion there, so origin itself is asked.

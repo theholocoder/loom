@@ -37,7 +37,8 @@ import { openable, SessionDetails } from './SessionDetails';
 import { RenameSession, type SessionMenu } from './SessionMenu';
 import { SnoozeMenu } from './Snooze';
 import { ErrorText } from './ErrorText';
-import { canActOnForge, CHECK_STATES, checksSummary, countText, ENDED_LOOKS } from './MergeRequestLooks';
+import { canActOnForge, CHECK_STATES, checksSummary, ENDED_LOOKS } from './MergeRequestLooks';
+import { countText } from '../shared/counted';
 import { ServersChip, useServers } from './Servers';
 import { SubagentsChip } from './Subagents';
 import { UsageChip } from './UsageChip';
@@ -252,7 +253,7 @@ function BackgroundCommandsChip({ count }: { count: number | undefined }) {
     <span className="g-chip">
       <span className="g-static" title="Commands the agent left running in the background. The Session is Working until they end.">
         <SquareTerminal className="sm" />
-        {count === 1 ? '1 Background command' : `${count} Background commands`}
+        {countText(count, 'Background command')}
       </span>
     </span>
   );
