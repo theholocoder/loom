@@ -858,7 +858,7 @@ export function SessionView({
             />
           ) : (
           <>
-          <div ref={foot.attach} className="chat" role="log" aria-label="Conversation" tabIndex={-1} onPointerDown={(e) => delete e.currentTarget.dataset.keyboardFocus} onScroll={foot.onScroll} onWheel={foot.onWheel} onContextMenu={commentOnConversation}>
+          <div ref={foot.attach} className="chat" role="log" aria-label="Conversation" tabIndex={-1} onPointerDown={(e) => delete e.currentTarget.dataset.keyboardFocus} onContextMenu={commentOnConversation}>
             {tail.hasEarlier && <EarlierTurns conversation={conversation} showingFrom={tail.shown[0]?.id} onShow={tail.showEarlier} />}
             {withDays(conversationParts, saidAt, (part, at, parts) => showPart(part, at === parts.length - 1))}
             {unshownError && <ErrorCard message={unshownError} />}

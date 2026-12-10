@@ -661,7 +661,10 @@ describe('a Session', () => {
       const scrolling = fakeScrolling();
       const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
       chat().style.paddingBottom = paddingBottom;
+      fireEvent.pointerDown(chat());
+      scrolling.scrollTo(chat(), 0);
       scrolling.scrollTo(chat(), top);
+      fireEvent.pointerUp(window);
       return { main, scrolling };
     }
 
@@ -710,11 +713,13 @@ describe('a Session', () => {
     it('leaves the user reading once they scroll up, even by less than the padding at its foot, until they scroll back down to it', () => {
       const { scrolling } = openScrolledTo(700, '20px');
 
+      fireEvent.pointerDown(chat());
       scrolling.scrollTo(chat(), 690);
       scrolling.resize({ scrollHeight: 1200 });
       expect(scrolling.topOf(chat())).toBe(690);
 
       scrolling.scrollTo(chat(), 880);
+      fireEvent.pointerUp(window);
       scrolling.resize({ scrollHeight: 1400 });
       expect(scrolling.topOf(chat())).toBe(1100);
     });
@@ -726,6 +731,37 @@ describe('a Session', () => {
       scrolling.resize({ scrollHeight: 1200 });
 
       expect(scrolling.topOf(chat())).toBe(700);
+    });
+
+    it('stops following as a key scrolls it up', () => {
+      const { scrolling } = openScrolledTo(700);
+
+      fireEvent.keyDown(chat(), { key: 'PageUp' });
+      scrolling.resize({ scrollHeight: 1200 });
+
+      expect(scrolling.topOf(chat())).toBe(700);
+    });
+
+    it('keeps following when the agent adds more before the scroll that followed the last addition is reported', () => {
+      const { scrolling } = openScrolledTo(700);
+
+      scrolling.resize({ scrollHeight: 1200 });
+      scrolling.size.scrollHeight = 1500;
+      fireEvent.scroll(chat());
+      scrolling.resize({});
+
+      expect(scrolling.topOf(chat())).toBe(1200);
+    });
+
+    it('keeps following when a card shrinks and the agent adds more before the scroll it caused is reported, as a question resolves', () => {
+      const { scrolling } = openScrolledTo(700);
+
+      scrolling.resize({ scrollHeight: 900 });
+      scrolling.size.scrollHeight = 1300;
+      fireEvent.scroll(chat());
+      scrolling.resize({});
+
+      expect(scrolling.topOf(chat())).toBe(1000);
     });
   });
 

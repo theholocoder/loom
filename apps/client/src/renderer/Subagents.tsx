@@ -169,7 +169,7 @@ export function SubagentView({
   useLayoutEffect(foot.goToFoot, [subagent.id]);
   return (
     <>
-      <div ref={foot.attach} className="chat subagent-chat" onScroll={foot.onScroll} onWheel={foot.onWheel} role="log" aria-label={`Subagent ${subagent.description}`} tabIndex={-1}>
+      <div ref={foot.attach} className="chat subagent-chat" role="log" aria-label={`Subagent ${subagent.description}`} tabIndex={-1}>
         {subagent.prompt && <SubagentPrompt from={parent ? `Subagent ${parent.description}` : session.agent} text={subagent.prompt} />}
         {withDays(conversationParts, (item) => ('run' in item || !keepsWhenSaid(item) ? undefined : item.at), (item, at, parts) =>
           'run' in item ? (
