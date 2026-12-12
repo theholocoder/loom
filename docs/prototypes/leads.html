@@ -1,0 +1,1495 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway. Leads (#365): what should a Lead and its Sessions look like in Loom?
+  Three structurally different variants, switched with ?variant=D|E|A|B|C, the ← → keys or the pill at the bottom.
+    D  Picked, by Project — A's sidebar (+ the Merge requests of its Sessions on the Lead), B's Glance chip, A's conversation and Sessions Panel; Projects grouped as today.
+    E  Picked, no Projects — the same without the Project grouping: the Project's avatar is the Lead's icon, every top-level Session wears its Project's avatar, its status as a badge on it; no Project names in the list; the Lead expands from the Sessions pill on its second line.
+    A  Tree      — the Lead's Sessions nested under it in the sidebar; news and mirrored cards inline in the conversation; a Sessions Panel list.
+    B  Board     — the Lead alone in the sidebar with a status bar; a Sessions board in the Side area; what needs you docked on the composer.
+    C  Feed      — the Lead's conversation beside a live feed of its Sessions' news; a Session peeked in the Side area without leaving the Lead.
+  How to run: open this file in a browser. No build step; Loom's styles are inlined verbatim
+  (apps/client/src/renderer/styles.css), then the prototype's own. All data is fake; every action is a stub.
+  Try: approve or answer the mirrored cards (the surfaced Session goes back into hiding), expand the Lead in the sidebar,
+  click a Session in the Sessions Panel / board / feed, switch the theme in the pill.
+-->
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loom Leads prototype</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ===== verbatim: apps/client/src/renderer/styles.css ===== */
+/* Copied from docs/prototypes/ui-layout.html, the settled layout. Keep the
+   copied blocks verbatim so the two can be compared; Loom's own additions are
+   at the end. The look is Loom's settings (shared/appearance.ts), put on
+   <html> by renderer/appearance.ts: the theme as data-theme, the fonts as
+   --font and --mono, the density as data-density, and an accent colour other
+   than the theme's own as --accent and --accent-text. */
+
+:root {
+  /* The default fonts, until the settings arrive. */
+  --font: Inter, system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+  --radius: 8px;
+}
+/* ---- themes ---- */
+[data-theme="midnight"] { --bg:#0f1117; --panel:#161922; --panel2:#1e2230; --hover:#232838; --line:#272c3b; --text:#e6e8ef; --muted:#949bae; --accent:#8b9dff; --accent-text:#0f1117;
+  --wait:#f2b863; --work:#5fd3f3; --ok:#7ddc8f; --err:#ff7a90; --user:#26304d; --code:#0b0d12; --sel:#1f2740; --shadow:#000a; }
+[data-theme="paper"] { --bg:#f6f3ec; --panel:#fbf9f4; --panel2:#efebe1; --hover:#ebe6da; --line:#ddd6c6; --text:#2a2823; --muted:#696457; --accent:#a34b26; --accent-text:#fff;
+  --wait:#895b17; --work:#2967a8; --ok:#28724d; --err:#bd2e2e; --user:#efe2d2; --code:#f1ede3; --sel:#f0e3d4; --shadow:#0003; }
+[data-theme="nord"] { --bg:#2e3440; --panel:#323945; --panel2:#3b4252; --hover:#434c5e; --line:#434c5e; --text:#eceff4; --muted:#b7becd; --accent:#93c6d4; --accent-text:#2e3440;
+  --wait:#ebcb8b; --work:#a8c4e0; --ok:#adc599; --err:#ffa3ab; --user:#3d4a5f; --code:#272c36; --sel:#3e4a5e; --shadow:#0008; }
+[data-theme="mocha"] { --bg:#1e1e2e; --panel:#232336; --panel2:#2a2a40; --hover:#313149; --line:#363650; --text:#cdd6f4; --muted:#9fa5bb; --accent:#cba6f7; --accent-text:#1e1e2e;
+  --wait:#f9e2af; --work:#89dceb; --ok:#a6e3a1; --err:#f38ba8; --user:#353457; --code:#181825; --sel:#33334d; --shadow:#000a; }
+[data-theme="daylight"] { --bg:#ffffff; --panel:#f6f8fc; --panel2:#eaf1fb; --hover:#e8eaed; --line:#e3e6ea; --text:#1f1f1f; --muted:#5f6368; --accent:#0b57d0; --accent-text:#fff;
+  --wait:#965200; --work:#0b57d0; --ok:#137333; --err:#b3261e; --user:#d3e3fd; --code:#f6f8fc; --sel:#d3e3fd; --shadow:#0002; }
+/* project identity = categorical slots 1-3 (validated per surface, see dataviz validator) */
+[data-theme="midnight"], [data-theme="nord"], [data-theme="mocha"] { --p1:#3987e5; --p2:#d95926; --p3:#199e70; }
+[data-theme="paper"], [data-theme="daylight"] { --p1:#2a78d6; --p2:#eb6834; --p3:#1baf7a; }
+
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.5 var(--font); }
+button, select, input, textarea { font: inherit; color: inherit; }
+button { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+button:hover { background: var(--hover); }
+.icon-btn { background: none; border: 0; width: 30px; height: 30px; padding: 0; justify-content: center; border-radius: 50%; color: var(--muted); }
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+.icon-btn.sm { width: 26px; height: 26px; }
+.icon-btn.xs { width: 18px; height: 18px; } .icon-btn.xs svg { width: 12px; height: 12px; }
+.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.primary:hover { background: var(--accent); filter: brightness(1.08); }
+svg.lucide { width: 16px; height: 16px; stroke-width: 2; flex: none; }
+.sm svg.lucide, svg.lucide.sm { width: 14px; height: 14px; }
+code, pre { font-family: var(--mono); font-size: 12.5px; }
+code { background: var(--code); border: 1px solid var(--line); padding: 0 4px; border-radius: 4px; }
+pre { background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow: auto; margin: 8px 0; }
+.muted { color: var(--muted); }
+.row { display: flex; gap: 6px; align-items: center; }
+.grow { flex: 1; min-width: 0; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spin { display: inline-flex; animation: spin 1.4s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.st-waiting-question { color: var(--wait); } .st-waiting-finished { color: var(--ok); } .st-waiting-stuck { color: var(--err); }
+.st-working { color: var(--work); } .st-archived { color: var(--muted); }
+.proj-tag { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-size: 12px; padding: 1px 7px 1px 5px; border-radius: 5px; white-space: nowrap; }
+.proj-avatar { display: grid; place-items: center; border-radius: 8px; font-weight: 700; color: #fff; flex: none; }
+.tech { font-family: var(--mono); font-size: .9em; letter-spacing: -.01em; }
+.chip { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; padding: 1px 7px; border-radius: 10px; background: var(--panel2); color: var(--muted); white-space: nowrap; }
+
+/* ---- layout ---- */
+.app { display: grid; grid-template-columns: 360px 1fr auto; height: 100%; }
+.side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.side-top { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; }
+/* The logo: woven threads, one in the accent; a light runs along them while an agent works. */
+.logo { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.logo-thread.accent { stroke: var(--accent); }
+.logo.working .logo-thread { opacity: .4; }
+.logo-light { stroke: var(--work); stroke-dasharray: 30 70; animation: logo-light 1.6s linear infinite; }
+@keyframes logo-light { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .logo.working .logo-thread { opacity: 1; } .logo-light { display: none; } }
+.search { display: flex; align-items: center; gap: 8px; background: var(--panel2); border-radius: 22px; padding: 8px 14px; color: var(--muted); cursor: text; }
+.search kbd { margin-left: auto; }
+kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--muted); background: var(--panel); }
+.compose { align-self: flex-start; padding: 10px 18px; border-radius: 14px; font-weight: 600; }
+.side-list { flex: 1; min-height: 0; overflow: auto; }
+.side-list > .section-head:first-child { border-top: 0; cursor: default; }
+/* Snoozed, Working and Archived sit together under the Inbox, just above the
+   footer; opened, they take up to about half the height (the prototype's 48%)
+   and scroll, leaving the Inbox the rest. */
+.side-bottom { flex: none; max-height: 48%; overflow: auto; border-top: 1px solid var(--line); }
+.side-bottom .section-head:first-child { border-top: 0; }
+.side-foot { border-top: 1px solid var(--line); padding: 6px 8px; display: flex; align-items: center; gap: 2px; }
+
+/* inbox rows (shared) */
+.item { position: relative; cursor: pointer; border-bottom: 1px solid var(--line); }
+.item:hover { background: var(--hover); box-shadow: inset 2px 0 0 var(--accent); }
+.item.sel { background: var(--sel); }
+.item .hover-actions { display: none; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: inherit; gap: 0; }
+.item:hover .hover-actions, .item.menu-open .hover-actions, .item:focus-within .hover-actions { display: flex; background: var(--hover); }
+.unread .title { font-weight: 700; }
+.unread-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+.elapsed { font-family: var(--mono); font-size: 12px; color: var(--work); white-space: nowrap; text-transform: none; letter-spacing: 0; }
+.time { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.unread .time { color: var(--text); font-weight: 600; }
+.snippet { color: var(--muted); font-size: 13px; }
+
+/* Variant B: grouped by project */
+.B-group-head { display: flex; align-items: center; gap: 8px; padding: 12px 12px 6px; position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.B-group-head b { font-size: 13px; }
+.B-item { padding: 7px 12px 7px 46px; border-bottom: 0; }
+.B-item .l1 { display: flex; align-items: center; gap: 8px; }
+.B-item .l2 { display: flex; gap: 8px; margin-top: 1px; color: var(--muted); font-size: 12px; }
+.section-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; color: var(--muted); cursor: pointer; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; border-top: 1px solid var(--line); }
+.section-head:hover { color: var(--text); }
+
+/* ---- main ---- */
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.main-head { padding: 10px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; }
+.crumb { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.main-head h1 { font-size: 16px; margin: 0; font-weight: 650; }
+.meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.convo, .main { --col: 760px; --gutter: 28px; --chat-pad: max(var(--gutter), calc((100% - var(--col)) / 2)); }
+.chat { flex: 1; overflow: auto; scrollbar-gutter: stable; padding: 20px calc(var(--chat-pad) - 10px) 20px var(--chat-pad); }
+.msg { margin: 10px 0; overflow-wrap: anywhere; line-height: 1.6; }
+.msg.user { display: flex; flex-direction: column; align-items: flex-end; margin: 14px 0 4px; }
+.msg.user .bubble { max-width: 85%; background: var(--user); padding: 8px 14px; border-radius: 14px; }
+.msg-actions { display: flex; align-items: center; gap: 6px; height: 26px; margin-top: 2px; font-size: 11.5px; color: var(--muted); opacity: 0; user-select: none; transition: opacity .12s; }
+.msg.agent > .msg-actions { margin-left: -6px; }
+.msg:hover > .msg-actions, .msg:focus-within > .msg-actions { opacity: 1; }
+.msg-actions .icon-btn { border-radius: 6px; } .msg-actions .icon-btn svg { width: 14px; height: 14px; }
+.msg-time { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.day-divider { display: flex; align-items: center; gap: 10px; margin: 18px 0 6px; font-size: 11.5px; color: var(--muted); }
+.day-divider::before, .day-divider::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+.compaction { margin: 18px 0 10px; }
+.compaction-rule { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+.compaction-rule::before, .compaction-rule::after { content: ''; flex: 1; border-top: 1px dashed var(--line); }
+.compaction-pill { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 80%; padding: 2px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font: inherit; font-size: 12px; }
+.compaction-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.compaction-pill:hover { background: var(--hover); color: var(--text); }
+.compaction-pill .chev { color: var(--muted); transition: transform .15s; } .compaction-pill .chev.open { transform: rotate(90deg); }
+.compaction-sep { opacity: .5; }
+.compaction-tokens { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.compaction.running .compaction-pill, .compaction.running .compaction-tokens { color: var(--work); }
+.compaction.running .compaction-rule::before, .compaction.running .compaction-rule::after { border-top-color: color-mix(in srgb, var(--work) 45%, var(--line)); }
+.compaction.failed .compaction-pill { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, var(--line)); }
+.compaction-summary { margin: 8px 0 0; border: 1px dashed var(--line); border-radius: 10px; padding: 6px 12px; color: var(--muted); }
+.earlier-turns { display: block; margin: 0 auto 8px; background: none; border: 0; padding: 4px 8px; color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; }
+.earlier-turns:hover { text-decoration: underline; }
+.tool { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); margin: 6px 0; overflow: hidden; }
+.tool-head { display: flex; gap: 8px; align-items: center; padding: 6px 10px; cursor: pointer; font-size: 13px; }
+.tool-head .name, .tool-body { border-top: 1px solid var(--line); padding: 8px 10px; }
+.fold > .tool-head { width: 100%; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; }
+.fold > .tool-head:hover { background: var(--hover); }
+.fold > .tool-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fold .chev { color: var(--muted); flex: none; transition: transform .15s; } .fold .chev.open { transform: rotate(90deg); }
+.thinking-text { white-space: pre-wrap; font-size: 13px; font-style: italic; color: var(--muted); }
+.tool-status { display: inline-flex; flex: none; } .tool-status.running { color: var(--work); } .tool-status.completed { color: var(--ok); } .tool-status.failed { color: var(--err); }
+.tool-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-label { display: flex; gap: 6px; align-items: center; font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 4px 0; }
+.tool-output { margin: 0 0 8px; max-height: 320px; overflow: auto; background: var(--code); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; word-break: break-word; }
+.tool-diff { margin: 0 0 8px; }
+.tool-diff-path { font-size: 12px; color: var(--muted); margin: 4px 0; overflow-wrap: anywhere; }
+.tool-diff .file-diff { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; max-height: 420px; overflow-y: auto; }
+/* A Subagent's card where its parent started it: opens the Subagent; Stop beside it while it runs. */
+.tool.subagent-card { display: flex; align-items: stretch; }
+.subagent-open { flex: 1; min-width: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; }
+.subagent-open:hover { background: var(--hover); }
+.subagent-open:focus-visible, .subagent-stop:focus-visible, .subagent-back:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.subagent-status { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--muted); }
+.subagent-status.running { color: var(--work); } .subagent-status.completed { color: var(--ok); } .subagent-status.failed { color: var(--err); }
+.subagent-stop { display: inline-flex; align-items: center; gap: 4px; flex: none; border: 0; border-radius: 6px; background: none; color: var(--muted); padding: 0 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.subagent-stop:hover { background: var(--hover); color: var(--err); }
+/* A Subagent opened in place of the conversation: readonly, its footer where the composer was. */
+.subagent-prompt { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--muted); border-radius: 8px; background: var(--panel); overflow-wrap: anywhere; line-height: 1.6; }
+.subagent-prompt-from { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; color: var(--muted); }
+.subagent-empty { text-align: center; }
+.subagent-footer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 var(--chat-pad) 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font-size: 13px; }
+.subagent-footer .subagent-stop { border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; }
+.subagent-back { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 40%; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--text); padding: 4px 10px; font: inherit; cursor: pointer; }
+.subagent-back:hover { background: var(--hover); }
+.subagent-back-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subagent-facts { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.subagent-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.subagent-list { list-style: none; margin: 0; padding: 4px; min-width: 260px; }
+.subagent-list button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; border-radius: 6px; background: none; color: var(--text); padding: 6px 8px; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.subagent-list button:hover, .subagent-list button:focus-visible { background: var(--hover); }
+/* The agent's plan: open, each step with where it is. */
+.plan-steps { list-style: none; margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.plan-step { display: flex; gap: 8px; align-items: flex-start; }
+.plan-status { display: inline-flex; flex: none; padding-top: 2px; color: var(--muted); }
+.plan-step.in_progress .plan-status { color: var(--work); } .plan-step.completed .plan-status { color: var(--ok); }
+.plan-step.completed, .plan-step.cancelled { color: var(--muted); } .plan-step.cancelled > span:last-child { text-decoration: line-through; }
+/* Babysit's feedback, in the same style: each item on one line. */
+.tool.feedback { border-color: color-mix(in srgb, var(--wait) 45%, var(--line)); }
+.tool.feedback.asked { border-color: var(--wait); box-shadow: 0 0 0 3px color-mix(in srgb, var(--wait) 15%, transparent); }
+.tool.feedback .tool-name { color: var(--wait); }
+.feedback-lines { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.feedback-lines li { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.feedback-lines li > svg { flex: none; }
+.feedback-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool.question { border-color: var(--wait); box-shadow: 0 0 0 3px color-mix(in srgb, var(--wait) 15%, transparent); }
+.tool.question .name { color: var(--wait); }
+.opts { display: flex; gap: 6px; flex-wrap: wrap; }
+.tool.ask .tool-head, .tool.plan .tool-head, .tool.feedback .tool-head { cursor: default; }
+.ask-message { margin: 0 0 8px; white-space: pre-wrap; }
+.ask-hint { font-size: 12px; margin: 4px 0 0; }
+.approval-detail { margin: 0 0 4px; padding: 6px 8px; white-space: pre-wrap; word-break: break-all; background: var(--panel2); border-radius: 4px; max-height: 10em; overflow: auto; }
+/* An Approval request's decisions: the approvals on a row, then the message to the agent beside Deny. */
+.approval-actions { margin-top: 10px; }
+.approval-actions button, .approval-deny button { white-space: nowrap; min-height: 30px; justify-content: center; }
+/* Wrapped, the approvals share the width evenly rather than leaving a ragged edge. */
+.approval-actions button { flex: 1 1 auto; }
+.approval-deny { display: flex; gap: 6px; align-items: stretch; margin-top: 6px; }
+.approval-message { flex: 1; min-width: 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+.approval-message::placeholder { color: var(--muted); }
+.approval-message:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+.approval-deny .deny { color: var(--err); border-color: color-mix(in srgb, var(--err) 55%, var(--line)); font-weight: 600; }
+.approval-deny .deny:hover { background: color-mix(in srgb, var(--err) 12%, var(--panel2)); }
+/* A button of an asked card or the question's panel that can't be pressed yet looks it. */
+.tool.ask button:not(.primary):disabled, .ask-panel button:not(.primary):disabled { opacity: .55; cursor: default; }
+.ask-step input[type='number']:focus-visible, .ask-choice input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ask-choices { display: grid; gap: 6px; }
+.ask-choice { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); cursor: pointer; }
+.ask-choice:hover { background: var(--hover); }
+.ask-choice.checked { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel2)); }
+.ask-choice input { margin: 3px 0 0; flex: none; accent-color: var(--accent); cursor: pointer; }
+.ask-choice-text { display: grid; gap: 2px; min-width: 0; font-size: 13px; }
+.ask-choice-label { font-weight: 600; }
+/* the asked question's panel, docked on the composer */
+.composer.docked { border-color: var(--wait); box-shadow: 0 0 0 3px color-mix(in srgb, var(--wait) 15%, transparent), 0 2px 12px var(--shadow); }
+/* The prompt box giving the question's answer of one's own: part of the panel, its buttons going on. */
+.composer.answering textarea { min-height: 44px; padding-bottom: 12px; }
+.composer.answering textarea:disabled { display: none; }
+.ask-panel { padding: 10px 14px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; max-height: 45vh; overflow: auto; }
+.ask-panel-head { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--wait); }
+.ask-panel-head .ask-message { margin: 0; color: var(--text); font-weight: 600; }
+.ask-step-title { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.ask-problem { margin: 0; font-size: 12.5px; color: var(--err); }
+.ask-own { display: flex; gap: 4px; align-items: center; }
+.ask-own .icon-btn { width: 22px; height: 22px; }
+.ask-step input[type='number'] { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; width: 12ch; }
+.ask-answer { margin: 0; display: grid; gap: 2px; font-size: 13px; }
+.ask-answer > div { display: flex; gap: 8px; } .ask-answer dt { color: var(--muted); } .ask-answer dd { margin: 0; white-space: pre-wrap; }
+
+/* composer */
+.composer-wrap { padding: 8px var(--chat-pad, 28px) 18px; }
+.composer { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 2px 12px var(--shadow); }
+.composer:focus-within { border-color: var(--accent); }
+.attachments { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 12px 0; }
+.att { display: inline-flex; align-items: center; gap: 6px; background: var(--panel2); border-radius: 8px; padding: 4px 6px 4px 8px; font-size: 12px; }
+.composer textarea { width: 100%; border: 0; outline: none; background: none; resize: none; padding: 12px 14px 4px; min-height: 52px; max-height: 200px; }
+.ctoolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; }
+.ctoolbar .sep { margin: 0 2px; }
+.setup-chat { display: flex; flex-direction: column; }
+.setup { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 16px; width: 100%; max-width: 640px; margin: auto auto 0; padding: 14px 16px; border: 1px dashed var(--line); border-radius: 12px; }
+.setup-key { color: var(--muted); font-size: 12.5px; }
+.setup-value { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.setup-note { grid-column: 2; font-size: 12.5px; }
+.setup .pick { border: 1px solid var(--line); background: var(--panel2); color: var(--text); max-width: 100%; }
+.setup .pick b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setup button.pick:not(:disabled):hover { border-color: var(--muted); background: var(--hover); }
+.setup label.pick:focus-within { border-color: var(--accent); }
+.ctoolbar .pick { white-space: nowrap; }
+/* Wrapped onto a line of their own, Stop and Send stay at the right. */
+.ctoolbar .grow ~ .send { margin-left: auto; }
+.ctoolbar .send ~ .send { margin-left: 0; }
+.pick { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 8px; color: var(--muted); font-size: 12.5px; cursor: pointer; }
+.pick:hover { background: var(--hover); color: var(--text); }
+.settings-fields { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+.field-row { display: grid; grid-template-columns: 160px minmax(170px, 260px); align-items: center; gap: 12px; }
+.approval-row { grid-template-columns: minmax(260px, 420px) 120px; }
+.approval-description { display: block; font-size: 12px; }
+.pick b { color: var(--text); font-weight: 500; }
+button.pick.full-access, button.pick.full-access b { color: var(--wait); }
+.pick input.branch { border: 0; background: transparent; color: var(--text); outline: none; width: 22ch; padding: 0; }
+.sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg span { padding: 2px 9px; font-size: 12px; cursor: pointer; color: var(--muted); display: inline-flex; gap: 4px; align-items: center; }
+.seg span.on { background: var(--panel2); color: var(--text); }
+.seg button { padding: 2px 9px; font-size: 12px; color: var(--muted); background: none; border: 0; border-radius: 0; }
+.seg button.on { background: var(--panel2); color: var(--text); }
+.seg button .n { padding: 0; margin-left: 4px; font: 11px var(--mono); color: var(--muted); }
+.seg button.on .n { color: var(--text); }
+.gauge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); padding: 0 6px; }
+.send { border-radius: 10px; padding: 6px 12px; }
+
+/* diff */
+.diff { width: min(44vw, 640px); border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+.diff header { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+.diff .scroll { flex: 1; overflow: auto; padding: 0 12px; }
+.diff-file { border: 1px solid var(--line); border-radius: 8px; margin: 10px 0; overflow: hidden; }
+.diff-file h4 { margin: 0; padding: 6px 10px; background: var(--panel2); font: 500 12px var(--mono); display: flex; gap: 8px; align-items: center; }
+.file-diff {
+  --diffs-font-family: var(--mono); --diffs-header-font-family: var(--font); --diffs-font-size: 12px;
+  --diffs-bg: var(--panel); background-color: var(--panel);
+  --diffs-bg-context-override: var(--panel); --diffs-bg-context-gutter-override: var(--panel);
+  --diffs-bg-separator-override: var(--panel2); --diffs-bg-buffer-override: var(--panel2);
+  --diffs-fg-number-override: var(--muted);
+  --diffs-addition-color-override: var(--ok); --diffs-deletion-color-override: var(--err); --diffs-modified-color-override: var(--accent);
+}
+.diff-stat { display: inline-flex; align-items: baseline; gap: 6px; font: 600 12px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.diff-stat .files { color: var(--text); }
+.diff-stat .add, .diff-counts .add { color: var(--ok); } .diff-stat .del, .diff-counts .del { color: var(--err); }
+.diff-search { display: block; width: calc(100% - 20px); margin: 4px 10px 6px; box-sizing: border-box; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: 12px var(--font); }
+.diff-tree { box-sizing: border-box; }
+.diff-tree ul { list-style: none; margin: 0; padding: 0; }
+.diff-tree-row { width: 100%; display: flex; align-items: center; gap: 6px; padding: 2px 10px; border: 0; background: transparent; color: var(--text); font: 12px var(--mono); cursor: pointer; text-align: left; }
+.diff-tree-row:hover { background: var(--panel2); }
+.diff-tree-row:disabled { cursor: default; background: transparent; color: var(--text); }
+.diff-tree-row svg, .diff-file-toggle svg { width: 13px; height: 13px; flex: none; color: var(--muted); }
+.diff-tree-row .name, .diff-file-toggle .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-file-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; padding: 0; text-align: left; }
+.diff-status { font: 500 10.5px var(--ui, inherit); padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.diff-status.modified { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.diff-status.untracked { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+.diff-status.deleted { color: var(--err); border-color: color-mix(in srgb, var(--err) 50%, transparent); }
+.diff-status.renamed { color: var(--wait); border-color: color-mix(in srgb, var(--wait) 50%, transparent); }
+/* Just a dot in the narrow file list: the word stays for screen readers, and in each file's header. */
+.diff-tree .diff-status { flex: none; font-size: 0; padding: 0; width: 7px; height: 7px; border: 0; background: currentColor; }
+.diff-counts { font: 11px var(--mono); color: var(--muted); white-space: nowrap; }
+.diff-note { padding: 8px 10px; font-size: 12px; color: var(--muted); }
+/* The note on a line or range, drawn by the diff library under its last line. */
+.diff-comment { margin: 6px 10px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); font: 13px var(--font); display: flex; flex-direction: column; gap: 6px; white-space: normal; }
+.diff-comment textarea { width: 100%; box-sizing: border-box; resize: vertical; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; outline: none; }
+.diff-comment textarea:focus { border-color: var(--accent); }
+.diff-comment .row { gap: 6px; font-size: 12px; }
+/* A comment added, until it is sent: dashed, as a draft of what goes with the next message. */
+.diff-comment.note { border-left: 3px solid var(--accent); border-style: dashed dashed dashed solid; gap: 4px; }
+.diff-comment.note .row > svg { color: var(--accent); flex: none; }
+.diff-comment.note b { font-weight: 600; white-space: nowrap; }
+.note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A review thread of the Merge request on its line, or above the diff when the diff no longer holds it. */
+.review-note { margin: 6px 10px; border: 1px solid var(--line); border-left: 3px solid var(--wait); border-radius: 8px; background: var(--panel2); font: 13px/1.5 var(--font); white-space: normal; min-width: 0; }
+.review-note .note-h { display: flex; align-items: center; gap: 6px; padding: 6px 10px 0; font-size: 12px; min-width: 0; }
+.review-note .note-h b { font-weight: 600; white-space: nowrap; }
+.review-note .note-h .chip { flex: none; }
+.review-note .note-b { padding: 2px 10px 8px; overflow-wrap: anywhere; }
+.review-note .note-b > :first-child { margin-top: 0; }
+.review-note .note-b > :last-child { margin-bottom: 0; }
+.review-note .note-reply { margin-left: 26px; border-top: 1px solid var(--line); }
+.review-note .note-a { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 8px; }
+.review-note .note-a button { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; }
+.review-note .note-reply-form { padding: 0 10px; }
+.review-note .note-reply-form textarea { width: 100%; box-sizing: border-box; resize: vertical; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; outline: none; font: inherit; }
+.review-note .note-reply-form textarea:focus { border-color: var(--accent); }
+.review-note .note-reply-form .note-a { padding: 6px 0 8px; }
+.review-note .err { margin: 0 10px 8px; }
+.review-notes { padding-top: 2px; }
+.thread-count { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--wait); flex: none; }
+.diff-loading { padding: 30px; color: var(--muted); text-align: center; display: flex; gap: 8px; justify-content: center; }
+
+/* dashboard (also the layout of other full pages, like Settings) */
+.dash { overflow: auto; padding: 20px 28px 90px; min-width: 0; }
+.dash h1 { font-size: 20px; margin: 0; }
+.dash-filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 12px 0 18px; }
+.dashboard { container-type: inline-size; }
+/* The six tiles in one row, or in two or three rows of the same length: never one left over. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+.tile .k { color: var(--muted); font-size: 12.5px; display: flex; gap: 6px; align-items: center; }
+.tile .v { font-size: 26px; font-weight: 650; letter-spacing: -.02em; margin: 2px 0; font-variant-numeric: tabular-nums; }
+.tile .d { font-size: 12px; color: var(--muted); }
+.tile-info { display: inline-flex; margin-left: auto; cursor: help; }
+.legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--muted); }
+.legend.wrap { flex-wrap: wrap; gap: 6px 14px; }
+.legend span { display: inline-flex; gap: 6px; align-items: center; }
+.sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart text { fill: var(--muted); font: 8.5px var(--mono); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .hit { fill: transparent; cursor: crosshair; }
+.chart .hit:hover { fill: color-mix(in srgb, var(--text) 6%, transparent); }
+.hbars { list-style: none; margin: 0; padding: 0; }
+.hbar { display: grid; grid-template-columns: minmax(0, 170px) 1fr 64px; gap: 10px; align-items: center; padding: 5px 0; font-size: 13px; }
+.hbar .track { height: 12px; display: block; }
+.hbar .fill { display: block; height: 100%; border-radius: 0 4px 4px 0; min-width: 2px; }
+.hbar .val { text-align: right; font-family: var(--mono); font-size: 12px; }
+.included { color: var(--muted); }
+.model-prices { display: grid; gap: 10px; margin-top: 12px; justify-items: start; }
+.model-price-table { display: grid; gap: 6px; width: 100%; }
+.money { position: relative; display: block; }
+.money > span { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--muted); font-family: var(--mono); font-size: 12px; pointer-events: none; }
+.model-price .money .text-setting { padding-left: 18px; }
+.model-price { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 84px) 104px; gap: 8px; align-items: center; }
+.model-price.head { font-size: 12px; color: var(--muted); }
+.model-price .n { text-align: right; }
+.model-price .text-setting { width: 100%; text-align: right; }
+.model-price-name { display: flex; flex-direction: column; min-width: 0; }
+.model-price-name .muted { font-size: 11.5px; }
+.model-price-actions { display: flex; align-items: center; gap: 4px; }
+@container (max-width: 560px) {
+  .model-price { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .model-price-name, .model-price-actions, .model-price.head > span:first-child, .model-price.head > span:last-child { grid-column: 1 / -1; }
+}
+.share { display: flex; height: 10px; border-radius: 5px; overflow: hidden; gap: 2px; margin: 8px 0 10px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+.card.wide { grid-column: 1 / -1; }
+.card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.card-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
+table.data { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.data th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.data td { padding: 7px 8px; border-bottom: 1px solid var(--line); }
+table.data td.n, table.data th.n { text-align: right; font-family: var(--mono); font-size: 12px; }
+table.data tr.click { cursor: pointer; } table.data tr.click:hover td { background: var(--hover); }
+
+/* ---- Loom additions (not in the prototype) ---- */
+#root { height: 100%; }
+/* Section heads are buttons here, for keyboard access. */
+button.section-head { width: 100%; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+button.section-head:hover { background: none; }
+button.search { border: 0; width: 100%; text-align: left; }
+.side-foot .icon-btn[aria-current="page"] { color: var(--accent); }
+/* "Restart to update", once a release is downloaded: there to be seen, not urgent. */
+.update-btn { color: var(--ok); font-size: 12px; white-space: nowrap; }
+.update-btn svg { width: 15px; height: 15px; flex: none; }
+.update-btn.updated { min-width: 0; border-color: transparent; background: none; color: var(--muted); }
+.update-btn.updated svg { color: var(--ok); }
+.update-btn.updated:hover { color: var(--text); }
+/* Empty states, styled like the prototype's diff loading line. */
+.empty { padding: 30px; color: var(--muted); text-align: center; display: flex; gap: 8px; justify-content: center; align-items: center; }
+.empty:has(> .error-details) { flex-direction: column; }
+.st-idle { color: var(--muted); } .st-connected { color: var(--ok); } .st-starting { color: var(--work); } .st-unresponsive { color: var(--wait); }
+.st-disconnected, .st-failed { color: var(--err); }
+.err { color: var(--err); font-size: 12px; }
+/* The raw output behind an error message, folded under "Details" (ErrorText). */
+.error-details { margin-top: 4px; color: var(--muted); font-size: 12px; text-align: left; }
+.error-details summary { cursor: pointer; width: max-content; }
+.error-details summary:hover { color: var(--text); }
+.error-details pre { margin: 4px 0 0; padding: 6px 8px; max-height: 14em; max-width: min(70ch, 100%); font-size: 11.5px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.warn { color: var(--wait); font-size: 12px; max-width: 46ch; margin-top: 2px; }
+.ag-ready { color: var(--ok); } .ag-checking, .ag-installing { color: var(--work); } .ag-signed-out, .ag-unsupported { color: var(--wait); }
+.ag-missing, .ag-error { color: var(--err); } .ag-unknown { color: var(--muted); }
+.fg-available { color: var(--ok); } .fg-checking { color: var(--work); } .fg-off { color: var(--wait); } .fg-unknown { color: var(--muted); } .fg-local { color: var(--muted); cursor: help; }
+.page-error, .page-note { gap: 6px; }
+.page-note { margin-top: 8px; }
+.settings-sections > .page-note, .settings-sections > .page-error { margin-top: 0; }
+.pick .issue-title { max-width: 28ch; }
+.popover.issue-popover { width: 360px; gap: 4px; }
+.st-waiting-error, .st-waiting-interrupted, .st-waiting-stopped { color: var(--err); }
+.st-waiting-approval, .st-waiting-feedback, .st-waiting-unsaved-work { color: var(--wait); }
+.tool.failed { border-color: var(--err); } .tool.failed .name { color: var(--err); }
+/* A disabled primary button (Send, Next, Add comment…) gives up its accent for
+   an outline with muted text, so it reads as neither primary nor pressable. */
+.primary:disabled, .primary:disabled:hover { background: transparent; border-color: var(--line); color: var(--muted); filter: none; cursor: default; }
+/* Inbox rows open their Session from a button, beside the hover actions. */
+.B-item { padding: 0; }
+.B-item > button.open { display: block; width: 100%; background: none; border: 0; border-radius: 0; padding: 7px 12px; text-align: left; }
+.B-item > button.open:hover { background: none; }
+.row-error { padding: 0 12px 7px; }
+/* A card's second line: the Project (outside the Inbox), the issue and the
+   Merge request keep their room; the branch gives way, with an ellipsis. */
+.B-item .l2 { min-width: 0; align-items: center; }
+.B-item .l2 .proj { font-weight: 600; font-size: 12px; white-space: nowrap; flex: 0 1 auto; max-width: 40%; color: var(--text); }
+.B-item .l2 .ref, .B-item .l2 .chip { flex: none; }
+.B-item.needs-you .title { font-weight: 700; }
+.B-item.needs-you .time { color: var(--wait); }
+/* The hover actions sit on the first line, at its end: the title gives them
+   their room (an .icon-btn.sm, 26px, for each of the --actions), and the time
+   steps aside for them. A card without actions keeps its time. */
+.B-item .hover-actions { top: 3px; transform: none; }
+.B-item:has(.hover-actions):is(:hover, .menu-open, :focus-within) .l1 { padding-right: calc(var(--actions) * 26px - 4px); }
+.B-item:has(.hover-actions):is(:hover, .menu-open, :focus-within) .l1 .time { display: none; }
+.scrim { position: fixed; inset: 0; background: var(--shadow); display: grid; place-items: center; z-index: 50; }
+.modal { width: min(440px, calc(100vw - 32px)); box-shadow: 0 12px 40px var(--shadow); }
+.modal p { margin: 0 0 12px; color: var(--muted); }
+.modal-actions { justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.environment-choice { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.environment-choice label { gap: 8px; }
+.merge-dialog input { width: 100%; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12.5px; }
+.merge-dialog .warnings { margin-top: 10px; }
+.merge-dialog .warnline { color: var(--wait); font-size: 12.5px; display: flex; gap: 6px; align-items: center; margin: 4px 0 0; }
+/* The feedback form: what it's about, then what the user writes. */
+.feedback-dialog { display: flex; flex-direction: column; gap: 10px; }
+.feedback-dialog .card-head { margin-bottom: 0; }
+.feedback-dialog .seg { align-self: flex-start; }
+.feedback-dialog .seg button { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; }
+.feedback-dialog textarea, .feedback-dialog input { width: 100%; box-sizing: border-box; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12.5px; outline: none; }
+.feedback-dialog textarea { resize: vertical; min-height: 96px; }
+.feedback-dialog p { margin: 0; font-size: 12px; }
+.feedback-dialog .modal-actions { margin-top: 0; }
+.danger { background: var(--err); color: var(--bg); border-color: var(--err); }
+.warn-icon, .flag-missing { color: var(--err); }
+
+.database-problem { max-width: 720px; margin: 60px auto; padding: 0 24px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.database-problem h1 { display: flex; gap: 8px; align-items: center; font-size: 18px; color: var(--err); }
+.database-problem ul { margin: 0; padding-left: 20px; }
+.database-problem code { word-break: break-all; }
+.database-problem .error { color: var(--err); }
+.popover.search-popover { width: max-content; min-width: 360px; gap: 4px; }
+.diff-base { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; font-size: 12px; }
+.diff-base .pick, .diff-base .pick b { min-width: 0; }
+.diff-base .err { font-size: 12px; }
+
+/* what the New Session's controls have to say, above the composer */
+.composer-remarks { margin: 0 8px 6px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.composer-remarks .link { background: none; border: 0; padding: 0 0 0 6px; color: var(--accent); cursor: pointer; font: inherit; }
+.composer-remarks .link:hover:not(:disabled) { text-decoration: underline; }
+.composer-remarks .link:disabled { opacity: .5; cursor: default; }
+/* the queue, above the composer, and where the user interrupted a run */
+.queue { list-style: none; margin: 0 8px 6px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.queue li { display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; border: 1px dashed var(--line); border-radius: 10px; background: var(--panel); color: var(--muted); }
+/* A queued message takes what the row has left, over two lines before it is cut. */
+.queue li .grow { color: var(--text); min-width: 0; }
+.queue li:not(.editing) .grow { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.queue li > :not(.grow) { flex: none; }
+.queue li button:not(.icon-btn) { border-radius: 8px; padding: 3px 9px; font-size: 12.5px; }
+.queue li.editing { align-items: flex-start; border-style: solid; }
+.queue li.editing:focus-within { border-color: var(--accent); }
+.queue li.editing textarea { field-sizing: content; max-height: 10lh; resize: none; font: inherit; color: var(--text); background: transparent; border: 0; outline: none; padding: 2px 0; }
+.interruption { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 4px 0; font-size: 12.5px; color: var(--muted); }
+
+/* Markdown in chat messages; highlighting takes the theme's own colours */
+.md { --md-gap: 10px; --md-item-gap: 6px; --md-heading-gap: 24px; }
+[data-density="compact"] .md { --md-gap: 6px; --md-item-gap: 3px; --md-heading-gap: 16px; }
+.md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md table, .md .code-block, .md .quote-block { margin: var(--md-gap) 0; }
+.md ul, .md ol { padding-left: 22px; }
+.md li + li { margin-top: var(--md-item-gap); }
+.md li > p, .md li > ul, .md li > ol { margin: var(--md-item-gap) 0; }
+.md li::marker { color: var(--muted); }
+.md .contains-task-list { list-style: none; padding-left: 4px; }
+.md .task-list-item > input[type="checkbox"] { margin: 0 6px 0 0; vertical-align: -1px; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: var(--md-heading-gap) 0 8px; line-height: 1.3; font-weight: 650; }
+.md :is(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6) { margin-top: 8px; }
+.md h1 { font-size: 1.6em; } .md h2 { font-size: 1.38em; } .md h3 { font-size: 1.18em; } .md h4, .md h5, .md h6 { font-size: 1.04em; }
+.md a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+.md :not(pre) > code { font-size: .9em; padding: 1px 5px; }
+.md table { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; }
+.md th, .md td { border: 1px solid var(--line); padding: 4px 10px; text-align: left; }
+.md th { background: var(--panel2); font-weight: 600; }
+.md .code-block { border: 1px solid var(--line); border-radius: 6px; background: var(--code); overflow: hidden; }
+.md .code-block figcaption { display: flex; align-items: center; gap: 8px; padding: 2px 4px 2px 10px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+/* the figure is the block's frame: its pre and code take none of the global code styles */
+.md .code-block pre { margin: 0; padding: 8px 10px; border: 0; border-radius: 0; background: none; overflow-x: auto; white-space: pre; overflow-wrap: normal; color: var(--text); }
+.md .code-block pre code { background: none; border: 0; padding: 0; border-radius: 0; }
+.md .quote-block { position: relative; }
+.md blockquote { margin: 0; padding: 2px 64px 2px 12px; border-left: 3px solid var(--line); color: var(--muted); }
+.md .quote-block > .copy-btn { position: absolute; top: 0; right: 0; }
+.copy-btn { padding: 1px 6px; font-size: 11.5px; background: transparent; border-color: transparent; color: var(--muted); }
+.copy-btn:hover { background: var(--hover); color: var(--text); }
+.copy-btn.failed { color: var(--err); }
+.hljs-comment, .hljs-quote { color: var(--muted); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-doctag, .hljs-meta .hljs-keyword { color: var(--accent); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute, .hljs-template-tag, .hljs-template-variable { color: var(--ok); }
+.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet, .hljs-variable.constant_ { color: var(--wait); }
+.hljs-title, .hljs-section, .hljs-function .hljs-title, .hljs-name, .hljs-selector-id, .hljs-selector-class { color: var(--work); }
+.hljs-type, .hljs-class .hljs-title, .hljs-params, .hljs-attr, .hljs-property { color: var(--text); }
+.hljs-deletion, .hljs-meta { color: var(--err); }
+.hljs-emphasis { font-style: italic; } .hljs-strong { font-weight: 600; }
+
+/* The composer's attachments, and the files and images a sent message has. */
+.attachments { list-style: none; margin: 0; padding: 8px 12px 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; }
+.bubble .attachments { padding: 6px 0 0; }
+.attachments .chip { max-width: 260px; gap: 5px; }
+.attachments .previewed { position: relative; flex-direction: column; align-items: stretch; width: 160px; padding: 4px; }
+.previewed .preview { display: block; width: 100%; padding: 0; border: 0; height: 90px; border-radius: 6px; overflow: hidden; background: var(--panel); }
+.previewed .preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
+button.preview { cursor: zoom-in; }
+button.preview::after { content: ''; position: absolute; inset: 0; border-radius: 10px; }
+.previewed .details .icon-btn { position: relative; z-index: 1; }
+.previewed .preview pre { margin: 0; border: 0; background: none; height: 100%; padding: 5px 6px; overflow: hidden; text-align: left; font-size: 7px; line-height: 1.35; color: var(--text); white-space: pre; }
+.attachment-viewer { display: flex; flex-direction: column; min-width: min(360px, calc(100vw - 32px)); max-width: calc(100vw - 64px); max-height: calc(100vh - 64px); box-shadow: 0 12px 40px var(--shadow); }
+.attachment-viewer .card-head h3 { flex: 1; min-width: 0; }
+.attachment-viewer img { align-self: center; min-height: 0; max-width: 100%; object-fit: contain; }
+.attachment-viewer:has(> .attached-text) { max-width: min(932px, calc(100vw - 64px)); }
+.attached-text { min-width: 0; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.attached-text pre { margin: 0; border: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.previewed .details { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 0 3px; }
+.previewed .details .ellipsis { flex: 1; }
+.attachments .icon-btn.sm { padding: 0; width: 16px; height: 16px; }
+/* A comment's chip: what it's on, then its note, which a click edits. */
+.attachments .comment-chip { max-width: min(340px, 100%); min-width: 0; }
+.comment-chip .chip-edit { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+.comment-chip button.chip-edit { cursor: pointer; }
+.comment-chip button.chip-edit:hover .note, .comment-chip button.chip-edit[aria-expanded="true"] .note { text-decoration: underline; }
+.comment-chip .what { flex: 0 0 auto; max-width: 60%; }
+.comment-chip .note { flex: 1 1 auto; min-width: 0; color: var(--text); }
+/* What `/` and `@` offer, over the prompt. */
+.composer-menu { margin: 6px 6px 0; max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; border-bottom: 1px solid var(--line); padding: 2px 0 6px; }
+/* Rows keep their height: they don't shrink to fit the list. */
+.composer-menu [role="option"] { flex-shrink: 0; display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; line-height: 1.4; white-space: nowrap; overflow: hidden; }
+.composer-menu [role="option"] > svg { flex-shrink: 0; color: var(--muted); }
+.composer-menu [role="option"][aria-selected="true"] > svg { color: var(--accent); }
+.composer-menu .cmd-name { flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.composer-menu .cmd-name .muted { font-weight: 400; margin-right: 1px; }
+.composer-menu .cmd-desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12.5px; }
+.composer-menu .chip { flex-shrink: 0; padding: 2px 8px; border: 1px solid var(--line); background: var(--panel); }
+.composer-menu [role="option"][aria-selected="true"] { background: var(--sel); }
+.composer-menu-empty { padding: 6px 10px; font-size: 13px; }
+/* Merge request: the timeline card's Open, the Link popover. */
+.merge-request .link, .info .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+.merge-request .link:hover, .info .link:hover { text-decoration: underline; }
+.interruption .card-action { flex: none; padding: 2px 8px; font-size: 12px; white-space: nowrap; color: var(--text); }
+.info .link { display: inline-flex; align-items: center; gap: 4px; }
+.icon-btn.mr-btn { width: auto; gap: 4px; padding: 0 10px; border-radius: 15px; font-size: 12px; }
+.link-mr { display: flex; flex-direction: column; gap: 8px; }
+.link-mr label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.link-mr .primary { align-self: flex-end; }
+/* The open Session's Panel areas (the Side area, the Dock): labelled tabs with badges, and the edge facing the conversation to resize the Panel shown. */
+.panel-area { position: relative; background: var(--panel); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.panel-area.side { border-left: 1px solid var(--line); }
+.panel-area.dock { flex: none; border-top: 1px solid var(--line); }
+.panel-tabs-bar { flex: none; display: flex; align-items: flex-end; gap: 4px; min-height: 37px; padding: 4px 6px 0; border-bottom: 1px solid var(--line); background: var(--bg); }
+.panel-tabs-bar > .icon-btn { margin-bottom: 4px; flex: none; }
+.panel-tabs { display: flex; gap: 2px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.panel-tab { flex-shrink: 0; display: inline-flex; align-items: center; gap: 2px; height: 32px; padding: 0 4px 0 0; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; color: var(--muted); font-size: 12.5px; white-space: nowrap; position: relative; top: 1px; }
+.panel-tab:hover { color: var(--text); background: var(--hover); }
+.panel-tab.on { color: var(--text); background: var(--panel); border-color: var(--line); }
+.panel-tab > [role="tab"] { display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0 2px 0 10px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.panel-tab > [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+.panel-tab > [role="tab"] > svg { flex-shrink: 0; }
+.panel-tab .close { visibility: hidden; flex-shrink: 0; }
+.panel-tab:hover .close, .panel-tab.on .close, .panel-tab .close:focus-visible { visibility: visible; }
+/* Tab overflow: the inactive tabs drop to icon and badge; those that still don't fit go into the ⌄ menu. */
+.panel-tabs.compact .panel-tab:not(.on) .label { display: none; }
+.panel-tabs.compact .panel-tab:not(.on) > [role="tab"] { padding-left: 8px; }
+.icon-btn.overflow { width: auto; gap: 2px; padding: 0 4px; border-radius: 8px; font: 600 11px var(--mono); }
+.badge { flex-shrink: 0; min-width: 16px; padding: 0 5px; border-radius: 8px; background: var(--panel2); color: var(--muted); font: 600 10.5px/16px var(--mono); text-align: center; }
+.panel-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.panel-view .scroll { flex: 1; overflow: auto; padding: 0 12px; }
+.panel-view:has(> .terminal-host) { background: var(--code); }
+.panel-empty { flex: 1; display: grid; place-items: center; padding: 20px; color: var(--muted); font-size: 13px; text-align: center; }
+.panel-error { margin: 8px 12px; color: var(--err); font-size: 13px; }
+/* An area's Panel stacks: one, or two split, the Side area's one above the other, the Dock's side by side; the second takes its Panel's size along the area. */
+.panel-area.dock { flex-direction: row; }
+.panel-stack { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.panel-area.two-stacks > .panel-stack.second { flex: none; }
+.panel-area.side.two-stacks > .panel-stack.first { min-height: 120px; }
+.panel-area.side.two-stacks > .panel-stack.second { max-height: calc(100% - 120px); border-top: 1px solid var(--line); }
+.panel-area.dock.two-stacks > .panel-stack.first { min-width: 280px; }
+.panel-area.dock.two-stacks > .panel-stack.second { max-width: calc(100% - 280px); border-left: 1px solid var(--line); }
+/* Dragging a tab: where it would go, among the tabs or into a stack, half of an unsplit area splitting it; a strip for an area that isn't shown. */
+.panel-tab[draggable="true"] { -webkit-user-drag: element; }
+.panel-tab.dragged { opacity: 0.5; }
+.panel-tab.drop-before::before, .panel-tab-drop-end { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--accent); }
+.panel-tab-drop-end { position: relative; left: 0; flex: none; height: 20px; align-self: center; }
+.panel-view { position: relative; }
+.panel-drop-zone { position: absolute; z-index: 4; pointer-events: none; border: 2px dashed var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 14%, transparent); inset: 4px; }
+.panel-area.side .panel-drop-zone.first { bottom: 50%; }
+.panel-area.side .panel-drop-zone.second { top: 50%; }
+.panel-area.dock .panel-drop-zone.first { right: 50%; }
+.panel-area.dock .panel-drop-zone.second { left: 50%; }
+.panel-drop-strip { position: absolute; z-index: 21; display: flex; align-items: center; justify-content: center; gap: 6px; border: 2px dashed var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--panel) 88%, var(--accent)); color: var(--muted); font-size: 12.5px; }
+.panel-drop-strip.over { color: var(--text); background: color-mix(in srgb, var(--panel) 70%, var(--accent)); }
+.panel-drop-strip.side { top: 8px; right: 8px; bottom: 8px; width: 96px; flex-direction: column; text-align: center; padding: 8px; }
+.panel-drop-strip.dock { left: 8px; right: 8px; bottom: 8px; height: 56px; }
+/* Review mode: the Panel takes the Side area's place and the room the conversation gives up, narrowed to a column. */
+.session-body.reviewing .convo { flex: 0 0 clamp(300px, 30%, 420px); }
+.panel-area.side.review { flex: 1; }
+.review-head { align-items: center; gap: 8px; padding: 4px 10px; font-size: 13px; white-space: nowrap; overflow: hidden; }
+.review-head > .icon-btn { margin-bottom: 0; }
+.review-head > svg { flex: none; }
+.review-head b { font-weight: 600; }
+.review-head .review-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.terminal-host { flex: 1; min-height: 0; padding: 4px 0 0 8px; }
+.terminal-screen { height: 100%; }
+/* The edges panes are resized by: the Side area's left, the Dock's top, the Inbox's right. */
+.resize-edge { position: absolute; z-index: 3; }
+.resize-edge.left { left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; }
+.resize-edge.right { right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; }
+.resize-edge.top { top: -3px; left: 0; right: 0; height: 6px; cursor: row-resize; }
+.resize-edge:hover, .resize-edge:focus-visible { background: color-mix(in srgb, var(--accent) 40%, transparent); outline: none; }
+body.resizing { cursor: col-resize; user-select: none; }
+body.resizing-rows { cursor: row-resize; user-select: none; }
+.state-toggle .on-hover, .state-toggle:hover .at-rest, .state-toggle:focus-visible .at-rest { display: none; }
+.state-toggle:hover .on-hover, .state-toggle:focus-visible .on-hover { display: block; }
+/* The Changes Panel: its toolbar, wrapping to a second row when the Panel is narrow, then the file tree above the diffs, or beside them once the Panel is wide. */
+.changes { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.changes-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); min-width: 0; }
+.changes-bar .icon-btn { flex: none; }
+.changes-bar .icon-btn[aria-pressed='true'] { color: var(--accent); }
+.changes-bar .seg { flex: none; }
+.compared { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; cursor: help; white-space: nowrap; }
+.compared b { color: var(--text); font-weight: 500; }
+.ch-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ch-body.wide { flex-direction: row; }
+.ch-tree { flex: none; display: flex; flex-direction: column; min-height: 0; border-bottom: 1px solid var(--line); }
+.ch-body.wide .ch-tree { width: 260px; border-bottom: 0; border-right: 1px solid var(--line); }
+.tree-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 10px; font-size: 12px; color: var(--muted); background: none; border: 0; border-radius: 0; text-align: left; cursor: pointer; }
+.tree-head:hover { background: var(--panel2); }
+.tree-list { max-height: 200px; overflow: auto; padding: 0 0 6px; }
+.ch-body.wide .tree-list { flex: 1; max-height: none; }
+.diff-sections { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 10px 12px; }
+.diff-sections .diff-file { margin: 0 0 10px; }
+/* The open Session: its one-line header and the Glance strip over the conversation and the
+   Side area beside it, the Dock under both (ADR 0009). */
+.session-body { flex: 1; min-height: 0; display: flex; position: relative; }
+.convo { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.session-head { padding: 10px 16px 10px 20px; border-bottom: 0; gap: 8px; container-type: inline-size; }
+.head-line { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.head-line h1 { flex: 0 1 auto; min-width: 0; margin-left: -4px; }
+.head-line > :not(h1) { flex: none; }
+.title-btn { display: block; max-width: 100%; border: 0; background: none; color: inherit; font: inherit; padding: 0 4px; border-radius: 6px; cursor: pointer; text-align: left; }
+.title-btn:hover, .title-btn[aria-expanded="true"] { background: var(--hover); }
+/* The title gives way first; then, on a narrow header, the Project's badge goes. */
+@container (max-width: 520px) { .head-line .proj-tag { display: none; } }
+/* The strip wraps rather than scroll, so every chip stays in sight at any width. */
+.glance { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 16px 8px 20px; border-bottom: 1px solid var(--line); flex: none; }
+.g-chip { display: inline-flex; align-items: stretch; height: 26px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 12.5px; overflow: hidden; flex: none; max-width: 100%; }
+.g-chip > button { display: inline-flex; align-items: center; min-width: 0; border: 0; border-radius: 0; background: none; padding: 0 9px; gap: 5px; color: var(--text); white-space: nowrap; cursor: pointer; font: inherit; }
+.g-chip > button:hover, .g-chip > button[aria-expanded="true"] { background: var(--hover); }
+.g-chip > .g-static { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; color: var(--muted); white-space: nowrap; }
+.g-chip > button + button { border-left: 1px solid var(--line); }
+.g-chip > button:first-child { padding-left: 10px; } .g-chip > button:last-child { padding-right: 10px; }
+.g-chip.quiet > button { color: var(--muted); }
+.g-chip .branch { min-width: 0; max-width: 26ch; overflow: hidden; text-overflow: ellipsis; }
+.g-chip .diff-stat { align-items: center; }
+.meter { display: inline-block; width: 44px; height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; }
+.meter > span { display: block; height: 100%; background: var(--accent); }
+/* Session details: three groups of facts, each with its actions at the end. */
+.popover.details { width: 430px; padding: 10px 12px; gap: 0; }
+.popover.details h4 { margin: 0 0 4px; font-size: 13px; display: flex; gap: 6px; align-items: center; outline: none; }
+.details-group { padding: 6px 0; border-top: 1px solid var(--line); }
+.details-group:first-of-type { border-top: 0; }
+.details-group dl { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.fact { display: grid; grid-template-columns: 104px 1fr; gap: 8px; align-items: center; min-height: 26px; font-size: 12.5px; }
+.fact dt { color: var(--muted); }
+.fact dd { margin: 0; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.fact .value { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fact .path { overflow-wrap: break-word; min-width: 0; }
+.fact-actions { display: flex; gap: 0; flex: none; }
+.fact .server-kind { display: flex; align-items: center; gap: 4px; }
+.fact .server-name { overflow-wrap: anywhere; min-width: 0; }
+.fact .port { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
+.fact .port:hover { text-decoration: underline; }
+.stop-servers { gap: 6px; align-items: center; font-size: 13px; }
+/* The Highlights Panel: how checking goes, then open Highlights by kind, and the resolved ones folded. */
+.highlights { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.hl-status { flex: none; display: flex; gap: 6px; align-items: flex-start; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.hl-status.err { color: var(--err); }
+.hl-group { padding: 10px 2px 4px; }
+.hl-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.hl-kind { margin: 0 0 6px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; display: flex; gap: 6px; align-items: center; color: var(--muted); }
+.hl-kind.for-you { color: var(--accent); }
+.hl-kind.not-done, .hl-kind.risk { color: var(--wait); }
+.hl { border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); padding: 8px 10px 4px; }
+.hl.resolved .hl-text { color: var(--muted); text-decoration: line-through; }
+.hl-text { margin: 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.hl-why { margin: 4px 0 0; font-size: 12px; }
+.hl-actions { display: flex; align-items: center; gap: 2px; margin-top: 2px; }
+.highlights .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; }
+.highlights .hl-text .link { font-size: 12.5px; }
+.highlights .link:hover { text-decoration: underline; }
+.hl-fold { display: flex; gap: 4px; align-items: center; border: 0; background: none; color: var(--muted); padding: 2px 0 6px; font-size: 12.5px; cursor: pointer; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* The Merge request Panel: its head, the Babysit and Auto-prompt switches, checks, reviews and comments, and its foot. */
+.mr-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.mr-scroll { flex: 1; min-height: 0; overflow: auto; }
+.mr-head { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; position: relative; }
+.mr-head > .mr-meta:first-child { padding-right: 26px; }
+.mr-head .refresh { position: absolute; top: 10px; right: 10px; }
+.mr-head h2 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.mr-head p { margin: 0; font-size: 12.5px; }
+.mr-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: var(--muted); align-items: center; }
+.mr-meta .row { gap: 4px; min-width: 0; }
+.mr-meta .branches { flex-wrap: wrap; overflow-wrap: anywhere; }
+.state-open { color: var(--ok); background: color-mix(in srgb, var(--ok) 15%, transparent); }
+.mr-panel .switches { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+@container (max-width: 360px) { .mr-panel .switches { grid-template-columns: 1fr; } }
+.mr-panel .switch { align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; background: var(--panel); }
+.mr-panel .switch .track { margin-top: 2px; }
+.switch .t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.switch .t b { display: flex; gap: 5px; align-items: center; font-size: 13px; font-weight: 600; }
+.switch .t > span { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+/* Overview and Diff: on the Diff tab, the head stays and the diff below scrolls on its own, as on Changes. */
+.mr-tabs { flex: none; display: flex; gap: 2px; padding: 6px 14px 0; border-bottom: 1px solid var(--line); }
+.mr-tabs button { border: 0; border-radius: 0; background: none; color: var(--muted); padding: 5px 8px 7px; font-size: 13px; border-bottom: 2px solid transparent; display: inline-flex; align-items: center; gap: 6px; }
+.mr-tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+.mr-scroll.on-diff { display: flex; flex-direction: column; overflow: hidden; }
+.mr-scroll.on-diff > :not(.mr-tab-view) { flex: none; }
+.mr-tab-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.mr-diff .more-files { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mr-diff-error { margin: 0; padding: 8px 12px; font-size: 12.5px; }
+.mr-sec { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.mr-sec h3 { margin: 0 0 6px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; display: flex; gap: 6px; align-items: center; outline: none; }
+.mr-sec h3 .summary { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; }
+.mr-sec > p { margin: 0; font-size: 12.5px; }
+.mr-sec p.checked { margin-top: 6px; font-size: 12px; }
+.mr-sec .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mr-sec .checks li { display: grid; grid-template-columns: auto 1fr auto 48px; gap: 8px; align-items: center; font-size: 13px; }
+.mr-sec .checks .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mr-panel .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 12.5px; text-align: right; }
+.mr-panel .link:hover { text-decoration: underline; }
+.discussion { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.review-card { border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); }
+.review-card .rh { display: flex; align-items: center; gap: 6px; padding: 7px 10px 6px; font-size: 12.5px; min-width: 0; }
+.review-card .rh time { font-size: 12px; white-space: nowrap; }
+.review-card .rb { padding: 0 10px 8px; font-size: 13px; overflow-wrap: anywhere; }
+.review-card .rb > :first-child, .review-card .qt > :first-child { margin-top: 0; }
+.review-card .rb > :last-child, .review-card .qt > :last-child { margin-bottom: 0; }
+.review-card .quote { margin: 0 10px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--code); overflow: hidden; }
+.review-card .quote .qh { font: 11.5px var(--mono); padding: 3px 8px; border-bottom: 1px solid var(--line); display: flex; gap: 6px; align-items: center; }
+.review-card .quote .qh .link { text-align: left; overflow-wrap: anywhere; font-size: 11.5px; }
+.review-card .quote .qt { padding: 6px 8px; font-size: 13px; overflow-wrap: anywhere; }
+.avatar { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; font: 700 9px var(--font, inherit); color: var(--accent-text); background: var(--accent); flex: none; }
+.mr-meta .reviewers { flex-wrap: wrap; gap: 4px 8px; }
+.mr-meta .avatar { width: 16px; height: 16px; font-size: 7.5px; }
+.mr-desc .md { font-size: 13px; overflow-wrap: anywhere; }
+/* The Issue Panel: the Merge request Panel's head, body and foot, its labels as chips. */
+.issue-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.issue-panel .labels { list-style: none; margin: 0; padding: 0; display: contents; }
+.issue-panel .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 12.5px; }
+.issue-panel .link:hover { text-decoration: underline; }
+.issue-panel .mr-sec { border-bottom: 0; }
+/* Pele's diagrams, in the theme's colours. */
+.md .diagram { margin: 6px 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--code); overflow-x: auto;
+  --pele-bg: var(--code); --pele-fg: var(--text); --pele-muted: var(--muted); --pele-line: var(--muted); --pele-surface: var(--panel2); --pele-surface-alt: var(--hover);
+  --pele-border: var(--line); --pele-accent: var(--accent); --pele-font: var(--font); --pele-series-1: var(--p1); --pele-series-2: var(--p2); --pele-series-3: var(--p3); }
+.md .diagram svg { display: block; margin: 0 auto; }
+.md .diagram-error { margin: -2px 0 6px; font-size: 12px; }
+.chip.verdict.approved { color: var(--ok); background: color-mix(in srgb, var(--ok) 15%, transparent); }
+.chip.verdict.changes { color: var(--wait); background: color-mix(in srgb, var(--wait) 15%, transparent); }
+.mr-foot { flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--panel); }
+.mr-foot button { white-space: nowrap; font-size: 12.5px; }
+.mr-foot .queued { flex-basis: 100%; margin: 0; font-size: 12px; }
+.mr-link { flex: none; padding: 0 14px 12px; background: var(--panel); }
+.mr-link .acts, .mr-none .acts { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+.mr-none { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px 20px; text-align: center; }
+.mr-none > svg { width: 28px; height: 28px; color: var(--muted); }
+.mr-none h2 { margin: 0; font-size: 15px; }
+.mr-none p { margin: 0; font-size: 13px; max-width: 320px; }
+.mr-none .link-mr { width: 100%; max-width: 320px; text-align: left; }
+.switch { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; color: var(--text); padding: 5px 4px; border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.switch:hover { background: var(--hover); }
+.switch:disabled { opacity: .5; cursor: default; }
+.switch:disabled:hover { background: none; }
+.switch .track { width: 26px; height: 14px; border-radius: 7px; background: var(--line); position: relative; flex: none; }
+.switch .track > span { position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: left .12s; }
+.switch[aria-checked="true"] .track { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.switch[aria-checked="true"] .track > span { left: 14px; background: var(--accent); }
+.chip.stale { color: var(--wait); }
+.tone-passed { color: var(--ok); } .tone-pending { color: var(--wait); } .tone-failed { color: var(--err); } .tone-accent { color: var(--accent); }
+.popover.ci-checks { width: 340px; padding: 10px 12px; gap: 4px; }
+.ci-checks h4 { margin: 0; font-size: 14px; outline: none; }
+.ci-checks p { margin: 0 0 4px; font-size: 12px; }
+.ci-checks p.checked { margin: 6px 0 0; }
+.ci-checks ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ci-checks li { display: grid; grid-template-columns: auto 1fr 56px 48px; gap: 8px; align-items: center; font-size: 13px; }
+.ci-checks .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ci-checks .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-align: right; }
+.ci-checks .link:hover { text-decoration: underline; }
+.feedback-link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+.feedback-link:hover { text-decoration: underline; }
+.context { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.context .bar { display: block; height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; }
+.context .bar > span { display: block; height: 100%; background: var(--accent); }
+.removed-tag { margin-left: 6px; font-size: 11px; padding: 0 6px; vertical-align: 1px; }
+
+/* The window's panes give way rather than scroll it sideways: the Inbox takes
+   the width the App works out (shared/window.ts), the conversation the rest. */
+.app { grid-template-columns: var(--inbox-width, 360px) minmax(0, 1fr) auto; position: relative; overflow: hidden; }
+.side { position: relative; min-width: 0; }
+.side-top .search { white-space: nowrap; } .side-top .search span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; } .side-top .search kbd { flex: none; white-space: nowrap; }
+/* The collapsed Inbox: a rail of its actions. */
+.side.rail { align-items: center; gap: 4px; padding: 10px 0 6px; }
+.side.rail > .icon-btn { position: relative; }
+.side.rail .badge { position: absolute; top: -4px; right: -8px; background: var(--accent); color: var(--accent-text); }
+.rail-foot { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--line); padding-top: 6px; }
+.rail-foot .icon-btn[aria-current="page"] { color: var(--accent); }
+/* In a narrow window the Side area is a drawer over the conversation, with a scrim over the rest of it. */
+.panel-area.side.drawer { position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; box-shadow: -14px 0 36px var(--shadow); }
+.drawer-scrim { position: absolute; inset: 0; z-index: 19; background: color-mix(in srgb, #000 28%, transparent); }
+/* The composer's tools shrink, their names cut short, before its buttons do. */
+.ctoolbar .pick { min-width: 0; }
+.ctoolbar .pick b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctoolbar > .send, .ctoolbar > .icon-btn, .ctoolbar > .gauge { flex: none; }
+/* At the conversation's least width, the pickers show only their icons, their names in their tooltips. */
+.ctoolbar { container-type: inline-size; }
+@container (max-width: 360px) { .ctoolbar .pick b { display: none; } }
+
+/* Scrollbars in the theme's colours rather than the OS's grey: a slim thumb
+   over no track, brighter under the pointer. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 35%, transparent); border: 2px solid transparent; border-radius: 999px; background-clip: padding-box; min-height: 24px; }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+::-webkit-scrollbar-thumb:active { background-color: var(--muted); }
+::-webkit-scrollbar-button { display: none; }
+
+/* Settings: a page per section, as a card, the list of them beside under the
+   title and a search over every setting. Only the page scrolls, its card's
+   head staying at its top. Each setting is one row: its name and what it does,
+   then its control, or under them for a wide one. */
+.settings { container-type: size; min-height: 0; height: 100%; }
+.settings-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); height: 100%; }
+.settings-side { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; padding: 20px 12px 20px 20px; border-right: 1px solid var(--line); }
+.settings-side h1 { font-size: 20px; margin: 0 0 2px 6px; }
+.settings-search { display: flex; align-items: center; gap: 6px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; color: var(--muted); }
+.settings-search:focus-within { border-color: var(--accent); }
+.settings-search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--text); }
+.settings-version { margin-top: auto; padding: 0 10px; font-size: 12px; }
+.settings-version .link { background: none; border: 0; padding: 0; color: var(--muted); cursor: pointer; font: inherit; }
+.settings-version .link:hover { color: var(--text); text-decoration: underline; }
+.settings-nav { display: flex; flex-direction: column; gap: 2px; }
+.settings-nav a { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: 13px; }
+.settings-nav a:hover { background: var(--hover); color: var(--text); }
+.settings-nav a[aria-current="page"] { background: var(--panel2); color: var(--text); }
+/* A list of things to pick, such as Projects, rather than sections to go to. */
+.settings-nav button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--muted); text-align: left; font-size: 13px; }
+.settings-nav button:hover { background: var(--hover); color: var(--text); }
+.settings-nav button[aria-current="page"] { background: var(--panel2); color: var(--text); font-weight: 600; }
+.settings-nav button > .ellipsis { flex: 1; min-width: 0; }
+/* The page leaves the close button its corner. */
+.settings-sections { display: flex; flex-direction: column; gap: 18px; min-width: 0; min-height: 0; overflow: auto; padding: 20px 64px 90px 28px; }
+.settings-sections > * { width: 100%; max-width: 780px; }
+.settings-section .card-head { position: sticky; top: -20px; z-index: 1; background: var(--panel); margin: -14px 0 10px; padding: 14px 0 6px; border-radius: 12px 12px 0 0; }
+.settings-section { padding-bottom: 4px; }
+.settings-section:focus { outline: none; }
+.settings-section .card-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.section-description { margin: 0 0 4px; font-size: 12.5px; max-width: 72ch; }
+.leftover-worktrees { padding: 6px 0 10px; }
+.leftover-list { list-style: none; margin: 0 0 10px; padding: 0; }
+.leftover { display: flex; align-items: flex-start; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.leftover .tech { overflow-wrap: anywhere; }
+.leftover .muted { font-size: 12px; }
+.leftover .warn { display: flex; align-items: center; gap: 4px; max-width: none; }
+.agent-settings .setting-title h3 { margin: 0; font-size: 13.5px; font-weight: 600; }
+.agent-settings .setting.wide { border-top: 0; padding: 0 0 12px 16px; }
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 24px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.card-head + .setting { border-top: 0; padding-top: 2px; }
+.setting-title { font-weight: 500; }
+.setting-description { color: var(--muted); font-size: 12.5px; margin-top: 2px; max-width: 64ch; }
+.setting-control, .setting-form { display: flex; flex-direction: column; align-items: flex-end; min-width: 0; }
+.setting-control .err { max-width: 36ch; text-align: right; margin-top: 4px; }
+.setting.wide { grid-template-columns: minmax(0, 1fr); }
+.setting.wide .setting-control, .setting.wide .setting-form { align-items: stretch; }
+.setting.wide .setting-control .err { max-width: none; text-align: left; }
+.keybinding { display: flex; align-items: center; gap: 4px; }
+.keybinding kbd { font-size: 12px; padding: 1px 6px; }
+.keybinding kbd.off { text-decoration: line-through; opacity: 0.6; }
+.keybinding-record { font-size: 12px; padding: 1px 8px; border-color: var(--accent); }
+.keybinding-taken { font-size: 12px; margin-top: 4px; max-width: 36ch; text-align: right; }
+.saved { display: inline-flex; align-items: center; gap: 4px; color: var(--ok); font-size: 12px; }
+.saved:not(:empty) { margin-top: 4px; }
+.setting.wide .saved { align-self: flex-start; }
+.text-setting { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; max-width: 100%; }
+.text-setting:focus { outline: none; border-color: var(--accent); }
+.text-setting[aria-invalid="true"] { border-color: var(--err); }
+.setting.wide .text-setting { width: 100%; }
+.setting-hint { font-size: 12px; margin-top: 4px; }
+textarea.text-setting { resize: vertical; field-sizing: content; min-height: 4.5em; max-height: 18em; line-height: 1.5; }
+input.toggle { width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--accent); cursor: pointer; }
+input.toggle:disabled { cursor: not-allowed; }
+.table-scroll { overflow-x: auto; }
+/* In a narrow page the list of sections goes above them, wrapped. */
+@container (max-width: 640px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .settings-side { border-right: 0; border-bottom: 1px solid var(--line); padding: 16px 56px 12px 20px; }
+  .settings-nav { flex-direction: row; flex-wrap: wrap; }
+  .settings-sections { padding: 16px 20px 90px; }
+  .setting { grid-template-columns: minmax(0, 1fr); }
+  .setting-control, .setting-form { align-items: flex-start; }
+  .setting-control .err { text-align: left; }
+}
+
+/* Projects, the Dashboard and Settings open in a window over the main pane,
+   beside the Inbox, the open Session dimmed beneath it as it was. A narrow
+   window gives it all the room beside the Inbox. */
+.page-window-scrim { position: absolute; top: 0; bottom: 0; left: var(--inbox-width, 360px); right: 0; z-index: 30; display: flex; padding: 24px; background: color-mix(in srgb, #000 28%, transparent); }
+.page-window-scrim.narrow { padding: 0; }
+.page-window { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px var(--shadow); overflow: hidden; }
+.page-window-scrim.narrow .page-window { border: 0; border-radius: 0; box-shadow: none; }
+.page-window:focus { outline: none; }
+/* Settings and Projects: no wider than their content, in the middle of the room. */
+.page-window-scrim:not(.narrow) .page-window.compact { max-width: 1080px; margin: 0 auto; }
+.page-window > .dash { flex: 1; min-height: 0; }
+.page-window-close { position: absolute; top: 16px; right: 18px; z-index: 2; }
+/* Each page's first row leaves the close button its corner. */
+.page-window > .dash > .row:first-child { padding-right: 40px; }
+.page-window > .settings { flex: 1; min-height: 0; }
+/* The main pane's wrapper, inert under a Page, leaves its panes in the window's grid. */
+.main-pane { display: contents; }
+
+/* The toast: a word on what an action just did, with Undo, at the foot of the window. */
+.toast-region { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 60; width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px var(--shadow); font-size: 13px; }
+.toast.failed > svg { color: var(--err); flex: none; }
+.toast .link { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 2px 4px; color: var(--accent); cursor: pointer; font: inherit; font-weight: 600; }
+/* What the focus is kept on while the agent waits on it, the composer disabled. */
+.tool.ask:focus-visible, .ask-panel:focus-visible, .chat[data-keyboard-focus]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tool.ask:focus:not(:focus-visible), .ask-panel:focus:not(:focus-visible), .chat:focus:not([data-keyboard-focus]:focus-visible) { outline: none; }
+
+/* The welcome, on first run with no Project. */
+.welcome { max-width: 620px; margin: 60px auto; padding: 0 24px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.welcome h1 { display: flex; gap: 8px; align-items: center; font-size: 20px; margin: 0; }
+.welcome h1 .logo { width: 24px; height: 24px; }
+.welcome p { margin: 0; line-height: 1.5; }
+.welcome h2 { font-size: 13px; font-weight: 650; margin: 18px 0 0; color: var(--muted); }
+.environment-check { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.environment-check .row { gap: 8px; flex-wrap: wrap; }
+.agent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+
+/* Settings' theme picker: a small window drawn in each theme, by its own
+   [data-theme] block; Match system draws its light and dark themes side by side. */
+.theme-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+.theme-option { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); cursor: pointer; font-size: 12.5px; }
+.theme-option:hover { background: var(--hover); }
+.theme-option:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.theme-option:has(input:focus-visible), .accent-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.theme-option:has(input:checked) .theme-name { font-weight: 600; }
+.theme-previews { display: flex; height: 64px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
+.theme-preview { flex: 1; min-width: 0; display: flex; background: var(--bg); }
+.theme-preview i { display: block; border-radius: 3px; }
+.theme-preview-side { width: 30%; display: flex; flex-direction: column; gap: 4px; padding: 6px 4px; background: var(--panel); border-right: 1px solid var(--line); }
+.theme-preview-side i { height: 5px; background: var(--muted); opacity: .5; }
+.theme-preview-side i:first-child { background: var(--accent); opacity: 1; }
+.theme-preview-main { flex: 1; display: flex; flex-direction: column; gap: 5px; padding: 8px 6px; }
+.theme-preview-line { height: 5px; background: var(--text); opacity: .7; }
+.theme-preview-line.short { width: 60%; background: var(--muted); }
+.theme-preview-button { margin-top: auto; align-self: flex-end; width: 34%; height: 9px; background: var(--accent); }
+.theme-system { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; font-size: 12.5px; }
+.accent-picker { display: flex; flex-wrap: wrap; gap: 6px; }
+.accent-option { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel2); cursor: pointer; font-size: 12.5px; }
+.accent-option:hover { background: var(--hover); }
+.accent-option:has(input:checked) { border-color: var(--text); font-weight: 600; }
+.accent-swatch { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); flex: none; }
+
+/* Compact density: the same layout with less room around rows, messages,
+   cards and settings. Comfortable is the stylesheet as it stands. */
+[data-density="compact"] body { line-height: 1.4; }
+[data-density="compact"] .side-top { padding: 8px 10px; gap: 6px; }
+[data-density="compact"] .search { padding: 5px 12px; }
+[data-density="compact"] .B-group-head { padding: 8px 12px 3px; }
+[data-density="compact"] .B-item { padding-top: 3px; padding-bottom: 3px; }
+[data-density="compact"] .section-head { padding: 6px 12px; }
+[data-density="compact"] .main-head { padding: 6px 16px; }
+[data-density="compact"] .convo, [data-density="compact"] .main { --gutter: 20px; }
+[data-density="compact"] .chat { padding-block: 12px; }
+[data-density="compact"] .msg { margin-block: 6px 2px; line-height: 1.5; }
+[data-density="compact"] .msg.user .bubble { padding: 5px 12px; }
+[data-density="compact"] .tool { margin: 4px 0; }
+[data-density="compact"] .tool-head { padding: 4px 10px; }
+[data-density="compact"] .tool-head .name, [data-density="compact"] .tool-body { padding: 6px 10px; }
+[data-density="compact"] .composer-wrap { padding-block: 6px 12px; }
+[data-density="compact"] .composer textarea { padding: 8px 12px 2px; min-height: 40px; }
+[data-density="compact"] .ctoolbar { padding: 4px 6px; }
+[data-density="compact"] .panel-tabs-bar { min-height: 31px; padding-top: 3px; }
+[data-density="compact"] .panel-tab { height: 27px; }
+[data-density="compact"] .panel-view .scroll { padding: 0 10px; }
+[data-density="compact"] .dash { padding: 14px 20px 60px; }
+[data-density="compact"] .cards { gap: 8px; }
+[data-density="compact"] .card { padding: 10px 12px; }
+[data-density="compact"] .card-head { margin-bottom: 6px; }
+[data-density="compact"] .settings-sections { gap: 12px; }
+[data-density="compact"] .setting { padding: 8px 0; }
+
+/* The Projects page, laid out as Settings is: the Projects listed beside,
+   the one picked on the page under its name, its settings in cards. */
+.projects-page .settings-layout { grid-template-columns: 220px minmax(0, 1fr); }
+.projects-page .settings-side > button { justify-content: center; }
+.project-nav-warn { flex: none; color: var(--wait); }
+.project-nav-none { padding: 6px 10px; font-size: 12.5px; }
+.project-header { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.project-header-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.project-header h2 { margin: 0; font-size: 18px; }
+.project-header .tech { font-size: 12px; }
+.project-path { overflow-wrap: anywhere; }
+.project-forge { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.project-forge-reason { text-align: right; }
+.project-model { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.projects-page .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font-size: 12.5px; }
+.projects-page .link:hover { background: none; text-decoration: underline; }
+.project-model-reset { margin-top: 4px; }
+@container (max-width: 640px) {
+  .projects-page .settings-layout { grid-template-columns: minmax(0, 1fr); }
+  .projects-page .settings-side > button { align-self: flex-start; }
+  .settings-nav button { width: auto; max-width: 220px; }
+  /* A long list scrolls, leaving the page below it the room. */
+  .projects-page .settings-nav { max-height: 30cqh; overflow: auto; }
+  .project-forge-reason { text-align: left; }
+  .project-forge, .project-model { align-items: flex-start; justify-content: flex-start; }
+}
+
+/* Loom: each Project's colour (shared/projects.ts), the validated categorical
+   palette's eight slots in order, its dark or light step (the first three are
+   --p1 to --p3), and its -ink: white or near-black, whichever reads better on it. */
+[data-theme="midnight"], [data-theme="nord"], [data-theme="mocha"] {
+  --proj-blue:#3987e5; --proj-blue-ink:#0b0b0b; --proj-orange:#d95926; --proj-orange-ink:#0b0b0b;
+  --proj-aqua:#199e70; --proj-aqua-ink:#0b0b0b; --proj-yellow:#c98500; --proj-yellow-ink:#0b0b0b;
+  --proj-magenta:#d55181; --proj-magenta-ink:#0b0b0b; --proj-green:#008300; --proj-green-ink:#ffffff;
+  --proj-violet:#9085e9; --proj-violet-ink:#0b0b0b; --proj-red:#e66767; --proj-red-ink:#0b0b0b; }
+[data-theme="paper"], [data-theme="daylight"] {
+  --proj-blue:#2a78d6; --proj-blue-ink:#0b0b0b; --proj-orange:#eb6834; --proj-orange-ink:#0b0b0b;
+  --proj-aqua:#1baf7a; --proj-aqua-ink:#0b0b0b; --proj-yellow:#eda100; --proj-yellow-ink:#0b0b0b;
+  --proj-magenta:#e87ba4; --proj-magenta-ink:#0b0b0b; --proj-green:#008300; --proj-green-ink:#ffffff;
+  --proj-violet:#6250d6; --proj-violet-ink:#ffffff; --proj-red:#e34948; --proj-red-ink:#0b0b0b; }
+/* Loom: a dot beside a Project's name, in its colour. */
+.proj-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; flex: none; }
+/* A run of tool calls: one line saying what it did, a row per call inside. */
+.tool-run-icons { display: inline-flex; gap: 2px; color: var(--muted); flex: none; }
+.tool-run-now, .tool-run-count { color: var(--muted); }
+.tool-run-count { font-size: 11.5px; flex: none; }
+.tool-run-failed { color: var(--err); font-size: 11.5px; flex: none; }
+.tool.tool-row { border: 0; border-radius: 0; margin: 0; background: none; }
+.tool.tool-row > .tool-head { padding: 2px 0; }
+.tool.tool-row > .tool-body { border-top: 0; padding: 4px 0 6px 22px; }
+.tool.tool-row.thought .tool-title { color: var(--muted); font-style: italic; }
+
+.tool.quiet { border: 0; border-radius: 6px; background: none; color: var(--muted); margin: 2px 0; overflow: visible; }
+.tool.quiet > .tool-head { padding: 3px 0; border-radius: 6px; }
+.tool.quiet > .tool-head:hover { background: none; color: var(--text); }
+.tool.quiet > .tool-body { border-top: 0; border-left: 1px solid var(--line); margin: 2px 0 6px 6px; padding: 2px 0 2px 14px; }
+[data-density="compact"] .tool.quiet:not(.turn-work) { margin: 1px 0; }
+[data-density="compact"] .tool.quiet > .tool-head { padding: 1px 0; }
+.tool.quiet.turn-work { margin: 4px 0 8px; } .tool.turn-work > .tool-head { width: auto; max-width: 100%; font-size: 12.5px; }
+.tool:is(.tool-run, .tool-call, .tool-row) .tool-status.completed, .subagent-card .subagent-status.completed { color: var(--muted); }
+.tool:is(.tool-run, .tool-call, .tool-row, .subagent-card) .tool-name { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
+.tool:is(.tool-call, .tool-row).failed .tool-name { color: var(--err); }
+.turn-work > .tool-body .msg { margin: 4px 0; }
+
+.g-limit { display: inline-flex; align-items: center; gap: 5px; margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--line); align-self: stretch; }
+.g-limit > .limit-tag { font-size: 10px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
+.limit-meter { position: relative; display: block; width: 44px; height: 6px; border-radius: 3px; background: var(--panel2); flex: none; }
+.limit-meter > .fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--accent); }
+.limit-meter > .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); opacity: .8; }
+.limit-meter.limit-hot > .fill { background: var(--wait); }
+.limit-meter.limit-out > .fill { background: var(--err); }
+.tech.limit-hot, span.limit-hot { color: var(--wait); }
+.tech.limit-out, span.limit-out { color: var(--err); }
+.popover.usage { width: 360px; }
+.popover.usage .usage-line { font-size: 12px; margin-top: 4px; }
+.limits { display: flex; flex-direction: column; gap: 12px; padding-top: 10px; }
+.limit { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.limit .limit-meter { width: 100%; }
+.limit-top, .limit-sub { display: flex; justify-content: space-between; gap: 8px; }
+.limit-sub { font-size: 11.5px; }
+
+.page-slot { margin: 12px 0; }
+.page-card { display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 12px; }
+.page-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px 5px 12px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.page-head .grow { min-width: 0; }
+.page-card iframe { display: block; width: 100%; border: 0; background: var(--bg); }
+.page-state { margin: 0; padding: 14px 16px; color: var(--muted); }
+.page-card.large { position: fixed; inset: 0; width: calc(100vw - 64px); height: calc(100vh - 64px); max-width: none; max-height: none; margin: auto; padding: 0; }
+.page-card.large::backdrop { background: var(--shadow); }
+.page-card.large iframe { flex: 1; min-height: 0; }
+.page-link { max-height: 160px; overflow: auto; overflow-wrap: anywhere; }
+
+/* ===== prototype additions ===== */
+body { overflow: hidden; }
+.app { grid-template-columns: 330px 1fr auto; }
+.main-head { border-bottom: 0; padding: 12px 20px 8px; }
+.head-line { display: flex; align-items: center; gap: 8px; }
+.status-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 1px 8px; border-radius: 6px; background: var(--panel2); }
+.lead-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 1px 7px; border-radius: 6px; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.sp { flex: 1; }
+.proj-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.side-panel { width: 400px; }
+.panel-head-row { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+.convo-col { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+
+/* sidebar: the Lead row and its Sessions */
+.lead-row .l1 .lead-ico { color: var(--accent); }
+.side .B-item { padding: 7px 12px 7px 16px; }
+.caret { display: inline-flex; color: var(--muted); transition: transform .15s; width: 14px; cursor: pointer; }
+.caret.open { transform: rotate(90deg); }
+.side .kid { padding-left: 40px; position: relative; }
+.kid::before { content: ''; position: absolute; left: 26px; top: 0; bottom: 0; border-left: 1px solid var(--line); }
+.kid .title { font-size: 13px; }
+.kid.surfaced { background: color-mix(in srgb, var(--wait) 8%, transparent); }
+.kid.surfaced::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--wait); }
+.more-kids { padding: 4px 12px 8px 40px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.more-kids:hover { color: var(--text); }
+.flat .B-item .l1 { gap: 10px; } .flat .B-item .l2 { padding-left: 36px; } .flat .side .B-item { padding-top: 9px; padding-bottom: 9px; }
+.flat .side .kid { padding-left: 52px; } .flat .side .kid .l2 { padding-left: 24px; } .flat .kid::before { left: 29px; } .flat .more-kids { padding-left: 52px; }
+.av-badged { position: relative; display: inline-flex; flex: none; }
+.av-st { position: absolute; right: -6px; bottom: -6px; display: inline-flex; border-radius: 50%; background: var(--panel); padding: 1px; }
+.av-st svg.lucide { width: 12px; height: 12px; }
+.item.sel .av-st { background: var(--sel); }
+.kids-toggle { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 4px 0 7px; border-radius: 10px; font-size: 11.5px; color: var(--muted); background: var(--panel2); border: 1px solid var(--line); }
+.kids-toggle:hover { color: var(--text); border-color: var(--muted); }
+.kids-toggle svg { transition: transform .15s; } .kids-toggle.open svg { transform: rotate(90deg); }
+.lead-row .l2 { white-space: nowrap; overflow: hidden; align-items: center; }
+.statbar { display: flex; gap: 2px; height: 4px; margin-top: 5px; max-width: 180px; }
+.statbar > span { flex: 1; border-radius: 2px; background: var(--panel2); }
+.statbar .w { background: var(--work); } .statbar .q { background: var(--wait); } .statbar .d { background: var(--ok); } .statbar .f { background: var(--err); }
+.dots { display: inline-flex; gap: 3px; }
+.dots > i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.c-work { color: var(--work); } .c-wait { color: var(--wait); } .c-ok { color: var(--ok); } .c-err { color: var(--err); } .c-muted { color: var(--muted); }
+.bg-work { background: var(--work); } .bg-wait { background: var(--wait); } .bg-ok { background: var(--ok); } .bg-err { background: var(--err); } .bg-muted { background: var(--muted); }
+
+/* Lead notification label (A): a quiet line on the turn it started */
+.notice { display: flex; align-items: center; gap: 6px; margin: 16px 0 2px; font-size: 12px; color: var(--muted); }
+.notice .who { color: var(--text); font-weight: 600; cursor: pointer; }
+.notice .who:hover { text-decoration: underline; }
+.notice + .notice { margin-top: 2px; }
+/* (B): a mark in the gutter of the turn */
+.gutter-turn { position: relative; border-left: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); padding-left: 12px; margin-left: -14px; }
+.gutter-turn .gnote { font-size: 11.5px; color: var(--accent); display: flex; gap: 6px; align-items: center; margin-bottom: 2px; }
+/* mirrored card header: which Session asks */
+.mirror-from { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); padding: 6px 10px 0; }
+.mirror-from b { color: var(--text); }
+.tool.mirror { margin: 10px 0; }
+.tool.mirror.approval { border-color: var(--wait); box-shadow: 0 0 0 3px color-mix(in srgb, var(--wait) 15%, transparent); }
+.tool.mirror .tool-body { border-top: 0; }
+.resolved { font-size: 12.5px; color: var(--muted); display: flex; gap: 6px; align-items: center; padding: 8px 10px; }
+.start-card .tool-head { cursor: default; flex-wrap: wrap; row-gap: 2px; }
+.start-card .sname { font-weight: 600; }
+
+/* Sessions Panel list (A) */
+.srow { display: grid; grid-template-columns: 18px 1fr auto; gap: 4px 8px; padding: 9px 14px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 13px; }
+.srow:hover { background: var(--hover); }
+.srow .sub { grid-column: 2 / 4; display: flex; gap: 10px; font-size: 12px; color: var(--muted); }
+.srow .what { font-size: 12px; }
+.srow.sel { background: var(--sel); }
+
+/* board (B) */
+.board { padding: 10px 12px; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
+.lane h5 { margin: 0 0 6px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.bcard { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 8px 10px; margin-bottom: 6px; cursor: pointer; font-size: 13px; }
+.bcard:hover { border-color: var(--muted); }
+.bcard .t { font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.bcard .m { font-size: 12px; color: var(--muted); margin-top: 3px; display: flex; gap: 8px; flex-wrap: wrap; }
+.bcard .last { font-size: 12.5px; margin-top: 6px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bcard.needs { border-color: var(--wait); }
+.tray-tabs { display: flex; gap: 4px; padding: 8px 12px 0; }
+.tray-tabs button { font-size: 12px; padding: 2px 8px; border-radius: 12px; }
+.tray-tabs button.on { border-color: var(--wait); color: var(--wait); }
+
+/* feed (C) */
+.feed { width: 300px; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+.feed-head { padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.feed-list { flex: 1; overflow: auto; padding: 8px 0; }
+.ev { display: grid; grid-template-columns: 16px 1fr; gap: 2px 8px; padding: 6px 14px; font-size: 12.5px; position: relative; cursor: pointer; }
+.ev:hover { background: var(--hover); }
+.ev .when { grid-column: 2; font-size: 11px; color: var(--muted); }
+.ev.needs { background: color-mix(in srgb, var(--wait) 8%, transparent); }
+.ev.needs:hover { background: color-mix(in srgb, var(--wait) 14%, transparent); }
+.ev .act { grid-column: 2; display: flex; gap: 6px; margin-top: 4px; }
+.ev .act button { font-size: 12px; padding: 2px 8px; }
+.peek-composer { margin: 8px 12px 12px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; color: var(--muted); font-size: 13px; background: var(--bg); }
+.peek .chat { padding: 12px 16px; }
+.peek .msg { font-size: 13px; }
+
+/* the prototype's own switcher: not part of the design */
+.proto-bar { position: fixed; bottom: 6px; left: 8px; z-index: 99; display: flex; align-items: center; gap: 4px; background: #111; color: #fff; border-radius: 999px; padding: 4px 6px; box-shadow: 0 6px 24px #0008; font: 600 12.5px system-ui, sans-serif; border: 2px solid #ff3d7f; }
+.proto-bar button { background: none; border: 0; color: #fff; padding: 4px 10px; border-radius: 999px; font: inherit; }
+.proto-bar button:hover { background: #333; }
+.proto-bar .label { padding: 0 8px; min-width: 190px; text-align: center; }
+.proto-bar select { background: #222; color: #fff; border: 1px solid #444; border-radius: 999px; padding: 2px 6px; font: inherit; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const I = {
+  chev: '<path d="m9 18 6-6-6-6"/>',
+  branch: '<line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+  ok: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  load: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  q: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  xc: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+  mr: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/>',
+  inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  lead: '<path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+  gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  send: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+  merge: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>',
+  hourglass: '<path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.17a2 2 0 0 0-.59-1.42L12 12l-4.41 4.41A2 2 0 0 0 7 17.83V22"/><path d="M7 2v4.17a2 2 0 0 0 .59 1.42L12 12l4.41-4.41A2 2 0 0 0 17 6.17V2"/>',
+};
+const ic = (n, cls = '') => `<svg class="lucide ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
+
+/* ---- fake data ---- */
+const S = {
+  approved: false, answered: null, expanded: false, sel: 'pay', theme: 'midnight',
+};
+const lead = { title: 'Checkout redesign', project: 'web-frontend', branch: 'loom/checkout-redesign', issue: '#88' };
+const kids = () => [
+  { id: 'spec', title: 'Spec: the checkout steps', st: 'done', branch: 'loom/checkout-spec', what: 'Merged into the Lead’s branch', last: 'The spec is in docs/checkout.md: four steps, guest checkout, saved addresses.' },
+  { id: 'cart', mr: '#41', title: 'Cart summary component', st: 'work', branch: 'loom/cart-summary', what: 'Working · 4m', last: 'Writing the tests for the discount line.' },
+  { id: 'pay', title: 'Payment step form', st: S.approved ? 'work' : 'appr', branch: 'loom/payment-step', what: S.approved ? 'Working · <1m' : 'Needs approval: pnpm add', last: 'Adding Stripe Elements for the card field.' },
+  { id: 'addr', mr: '#43', title: 'Address autocomplete', st: S.answered ? 'work' : 'ask', branch: 'loom/address-autocomplete', what: S.answered ? 'Working · <1m' : 'Asked a question', last: 'Which provider should the autocomplete use?' },
+  { id: 'rev', title: 'Review: cart summary', st: 'queued', branch: 'loom/cart-summary', what: 'Not started: waits for Cart summary', last: '' },
+];
+const stIcon = st => ({ done: ic('ok', 'c-ok'), work: `<span class="spin c-work">${ic('load')}</span>`, appr: ic('shield', 'c-wait'), ask: ic('q', 'c-wait'), queued: ic('hourglass', 'c-muted') })[st];
+const stDot = st => ({ done: 'bg-ok', work: 'bg-work', appr: 'bg-wait', ask: 'bg-wait', queued: 'bg-muted' })[st];
+const needsUser = () => kids().filter(k => k.st === 'appr');
+const counts = () => { const k = kids(); return { n: k.length, work: k.filter(x => x.st === 'work').length, wait: k.filter(x => x.st === 'appr' || x.st === 'ask').length }; };
+
+/* ---- shared pieces (the parts of Loom that don't change) ---- */
+const sideTop = () => `<div class="side-top"><div class="row"><div class="brand grow">${ic('lead')} Loom</div><button class="icon-btn">${ic('plus')}</button></div>
+  <div class="search">${ic('search')} Search... <kbd>Ctrl K</kbd></div></div>`;
+const projHead = (name, color, n) => `<div class="B-group-head"><div class="proj-avatar" style="width:24px;height:24px;background:${color};font-size:10px">${name.slice(0,2).toUpperCase()}</div><b class="grow">${name}</b><span class="badge">${n}</span></div>`;
+const row = (title, sub, icon, opts = {}) => `<div class="item B-item ${opts.unread ? 'unread' : ''} ${opts.sel ? 'sel' : ''} ${opts.cls || ''}" ${opts.on ? `onclick="${opts.on}"` : ''}>
+  <div class="l1">${opts.caret ?? ''}${icon}<span class="title grow ellipsis">${title}</span>${opts.right ?? (opts.unread ? '<span class="unread-dot"></span><span class="time">now</span>' : '<span class="time">2m</span>')}</div>
+  <div class="l2">${sub}</div></div>`;
+const otherProject = () => projHead('billing-api', 'var(--p1)', 2)
+  + row('Chart the wrong-currency invoices', `${ic('branch','sm')} <span class="tech">main</span>`, ic('ok', 'c-ok'), { unread: true })
+  + row('Rate-limit the webhook retries', `${ic('branch','sm')} <span class="tech">loom/rate-limit-webhook-retries</span>`, ic('shield', 'c-wait'), { unread: true });
+const sideBottom = () => `<div class="side-bottom">${['hourglass Pending approval 0', 'bell Snoozed 0', 'load Working 1'].map(s => { const [i, ...r] = s.split(' '); const n = r.pop(); return `<div class="section-head">${ic('chev','sm')} ${ic(i,'sm')} <span class="grow">${r.join(' ')}</span> ${n}</div>`; }).join('')}</div><div class="side-foot"><span class="grow"></span></div>`;
+const header = (extraChip = '') => `<div class="main-head"><div class="grow"><div class="head-line"><h1>${lead.title}</h1><span class="lead-tag">${ic('lead','sm')} Lead</span>
+  <span class="proj-tag" style="color:var(--p2)"><span class="proj-dot" style="background:var(--p2)"></span>${lead.project}</span><span class="status-tag c-work"><span class="spin">${ic('load','sm')}</span> Working</span></div></div></div>
+  <div class="glance"><span class="g-chip"><button>${ic('branch','sm')}<span class="branch tech">${lead.branch}</span></button></span>
+  ${extraChip}<span class="g-chip"><button>${ic('file','sm')}<b class="tech">6 files</b> <span class="c-ok tech">+412</span> <span class="c-err tech">-38</span></button></span>
+  <span class="g-chip"><button>${ic('gauge','sm')}<span class="meter"><span style="width:31%"></span></span> 31% <span class="muted">· Sessions 1.2M tok</span></button></span>
+  <span class="g-chip quiet"><button>${ic('q','sm')} ${lead.issue} Checkout redesign</button></span></div>`;
+const userMsg = t => `<div class="msg user"><div class="bubble">${t}</div></div>`;
+const agentMsg = t => `<div class="msg agent">${t}</div>`;
+const startCard = names => `<div class="tool start-card"><div class="tool-head">${ic('plus','sm c-muted')} <span>Started ${names.length} Sessions:</span> ${names.map(n => `<span class="sname">${n}</span>`).join(', ')}</div></div>`;
+const composer = (ph = 'Reply to the Lead… @ to mention a file or Session', docked = '') => `<div class="composer-wrap"><div class="composer ${docked ? 'docked' : ''}">${docked}<textarea placeholder="${ph}" rows="2"></textarea>
+  <div class="ctoolbar"><span class="pick">Claude Code</span><span class="pick">Opus 5.5 · Effort: high</span><span class="grow"></span><button class="send">${ic('send','sm')} Send</button></div></div></div>`;
+const approvalCard = (from = true) => S.approved
+  ? `<div class="tool mirror"><div class="resolved">${ic('ok','sm c-ok')} You approved <b>pnpm add @stripe/stripe-js</b> for <b>Payment step form</b></div></div>`
+  : `<div class="tool mirror approval">${from ? `<div class="mirror-from">${ic('shield','sm c-wait')} <b>Payment step form</b> asks you · <a class="muted" href="#" onclick="return false">open</a></div>` : ''}
+    <div class="tool-body"><pre class="approval-detail tech">pnpm add @stripe/stripe-js @stripe/react-stripe-js</pre>
+    <div class="row approval-actions"><button class="primary" onclick="act('approve')">Approve once</button><button onclick="act('approve')">Approve always</button></div>
+    <div class="approval-deny"><input class="approval-message" placeholder="Tell the agent why (optional)"><button class="deny">Deny</button></div></div></div>`;
+const questionCard = (from = true) => S.answered
+  ? `<div class="tool mirror"><div class="resolved">${ic('ok','sm c-ok')} You answered <b>Address autocomplete</b>: ${S.answered}</div></div>`
+  : `<div class="tool mirror question">${from ? `<div class="mirror-from">${ic('q','sm c-wait')} <b>Address autocomplete</b> asks you · <a class="muted" href="#" onclick="return false">open</a></div>` : ''}
+    <div class="tool-body"><p class="ask-message">Which provider should the address autocomplete use?</p><div class="ask-choices">
+    ${['Google Places|Best coverage; needs an API key and billing', 'Mapbox|Cheaper; weaker outside Europe and the US', 'None for now|Plain fields; autocomplete in a later task'].map(o => { const [l, d] = o.split('|'); return `<label class="ask-choice" onclick="act('answer','${l}')"><input type="radio" name="q"><span class="ask-choice-text"><span class="ask-choice-label">${l}</span><span class="muted">${d}</span></span></label>`; }).join('')}
+    </div></div></div>`;
+const earlyConversation = () => `<div class="day-divider">Today</div>
+  ${userMsg('Let’s redesign the checkout for #88. Spec first, then split it into tasks, and a review after each component.')}
+  ${agentMsg('I’ll start with a spec Session, then come back to you with the tasks.')}
+  <div class="tool start-card"><div class="tool-head">${ic('plus','sm c-muted')} Started <span class="sname">Spec: the checkout steps</span></div></div>`;
+const sessionsPanelHead = (title) => `<div class="panel-tabs-bar"><div class="panel-tabs"><div class="panel-tab on"><span role="tab">${ic('lead','sm')} <span class="label">${title}</span> <span class="badge">${counts().n}</span></span></div><div class="panel-tab"><span role="tab">${ic('file','sm')} <span class="label">Changes</span></span></div></div></div>`;
+
+/* ===== Variant A: Tree ===== */
+function VariantA() {
+  const k = kids(), c = counts();
+  const shown = S.expanded ? k : k.filter(x => x.st === 'appr');
+  const hidden = k.length - shown.length;
+  const kidRows = shown.map(x => row(x.title, `${ic('branch','sm')} <span class="tech ellipsis">${x.branch}</span>`, stIcon(x.st), { cls: 'kid' + (x.st === 'appr' ? ' surfaced unread' : ''), right: x.st === 'appr' ? '<span class="unread-dot"></span><span class="time">now</span>' : '' })).join('');
+  const side = `<aside class="side">${sideTop()}<div class="side-list"><div class="section-head">${ic('inbox','sm')} <span class="grow">Inbox</span> ${2 + 1 + needsUser().length}</div>
+    ${otherProject()}${projHead('web-frontend', 'var(--p2)', 1 + needsUser().length)}
+    ${row(lead.title, `${ic('lead','sm c-muted')} Lead · ${c.n} Sessions · ${c.work} Working · ${c.wait} waiting`, `<span class="lead-ico">${ic('lead')}</span>`, { sel: true, cls: 'lead-row', caret: `<span class="caret ${S.expanded ? 'open' : ''}" onclick="event.stopPropagation();S.expanded=!S.expanded;render()">${ic('chev','sm')}</span>`, right: '<span class="time">now</span>' })}
+    ${kidRows}${hidden ? `<div class="more-kids" onclick="S.expanded=true;render()">+ ${hidden} more Sessions</div>` : ''}
+    </div>${sideBottom()}</aside>`;
+  const chip = `<span class="g-chip"><button onclick="S.tab='sessions';render()">${ic('lead','sm')} ${c.n} Sessions · <span class="c-work">${c.work} Working</span>${c.wait ? ` · <span class="c-wait">${c.wait} need you</span>` : ''}</button></span>`;
+  const chat = `<div class="chat">${earlyConversation()}
+    <div class="notice">${ic('ok','sm c-ok')} <span class="who">Spec: the checkout steps</span> finished</div>
+    ${agentMsg('The spec is ready in <code>docs/checkout.md</code>: four steps, saved addresses. One choice is yours: <b>should guest checkout be in scope?</b> It adds a task and touches the order model.')}
+    ${userMsg('Yes, guest checkout is in.')}
+    ${agentMsg('I merged the spec into <code>loom/checkout-redesign</code> and split the work into four tasks.')}
+    ${startCard(['Cart summary component', 'Payment step form', 'Address autocomplete'])}
+    ${agentMsg('The review of the cart summary starts once it’s done. I’ll tell you when something needs you.')}
+    <div class="notice">${ic('shield','sm c-wait')} <span class="who">Payment step form</span> is held on an Approval request</div>
+    <div class="notice">${ic('q','sm c-wait')} <span class="who">Address autocomplete</span> asked a question</div>
+    ${agentMsg('Two things need you, neither of which I can settle:')}
+    ${approvalCard()}${questionCard()}
+    </div>`;
+  const panel = `<div class="panel-area side side-panel">${sessionsPanelHead('Sessions')}<div class="panel-view"><div class="panel-head-row"><span class="grow">${c.n} Sessions on <span class="tech">${lead.branch}</span></span><span>Running ${c.work}/4</span></div>
+    ${k.map(x => `<div class="srow ${S.sel === x.id ? 'sel' : ''}" onclick="S.sel='${x.id}';render()">${stIcon(x.st)}<span class="ellipsis"><b>${x.title}</b></span><span class="what ${x.st === 'appr' || x.st === 'ask' ? 'c-wait' : 'muted'}">${x.what}</span>
+      <div class="sub">${ic('branch','sm')}<span class="tech ellipsis">${x.branch}</span></div></div>`).join('')}</div></div>`;
+  return `<div class="app">${side}<main class="main">${header(chip)}<div class="convo-col">${chat}${composer()}</div></main>${panel}</div>`;
+}
+
+/* ===== Variant B: Board ===== */
+function VariantB() {
+  const k = kids(), c = counts();
+  const bar = `<div class="statbar">${k.map(x => `<span class="${({ work: 'w', appr: 'q', ask: 'q', done: 'd' })[x.st] || ''}"></span>`).join('')}</div>`;
+  const surfaced = needsUser().map(x => row(x.title, `${ic('lead','sm c-muted')} from ${lead.title}`, stIcon(x.st), { unread: true })).join('');
+  const side = `<aside class="side">${sideTop()}<div class="side-list"><div class="section-head">${ic('inbox','sm')} <span class="grow">Inbox</span> ${2 + 1 + needsUser().length}</div>
+    ${otherProject()}${projHead('web-frontend', 'var(--p2)', 1 + needsUser().length)}
+    <div class="item B-item sel"><div class="l1"><span class="lead-ico c-wait">${ic('lead')}</span><span class="title grow ellipsis"><b>${lead.title}</b></span><span class="time">now</span></div>
+      <div class="l2">${c.n} Sessions · ${c.work} Working · ${c.wait} waiting</div>${bar}</div>
+    ${surfaced}</div>${sideBottom()}</aside>`;
+  const lanes = [['Needs you', x => x.st === 'appr' || x.st === 'ask', 'c-wait'], ['Working', x => x.st === 'work', 'c-work'], ['Up next', x => x.st === 'queued', 'c-muted'], ['Done', x => x.st === 'done', 'c-ok']];
+  const board = `<div class="panel-area side side-panel">${sessionsPanelHead('Board')}<div class="panel-view"><div class="board">
+    ${lanes.map(([name, f, cls]) => { const xs = k.filter(f); return xs.length ? `<div class="lane"><h5 class="${cls}">${name} <span class="badge">${xs.length}</span></h5>${xs.map(x => `<div class="bcard ${f === lanes[0][1] ? 'needs' : ''}"><div class="t">${stIcon(x.st)} <span class="ellipsis">${x.title}</span></div><div class="m">${ic('branch','sm')}<span class="tech">${x.branch}</span></div>${x.last ? `<div class="last">${x.last}</div>` : ''}</div>`).join('')}</div>` : ''; }).join('')}
+    </div></div></div>`;
+  const gutter = (note, body) => `<div class="gutter-turn"><div class="gnote">${note}</div>${body}</div>`;
+  const chat = `<div class="chat">${earlyConversation()}
+    ${gutter(`${ic('ok','sm')} after Spec: the checkout steps finished`, agentMsg('The spec is ready in <code>docs/checkout.md</code>. One choice is yours: <b>should guest checkout be in scope?</b>'))}
+    ${userMsg('Yes, guest checkout is in.')}
+    ${agentMsg('Merged the spec, and split the work into four tasks.')}${startCard(['Cart summary component', 'Payment step form', 'Address autocomplete'])}
+    ${gutter(`${ic('shield','sm')} after Payment step form and Address autocomplete needed you`, agentMsg('Two Sessions are waiting on you: their requests are on the composer below.'))}
+    </div>`;
+  const pending = [!S.approved && 'appr', !S.answered && 'ask'].filter(Boolean);
+  S.trayTab = pending.includes(S.trayTab) ? S.trayTab : pending[0];
+  const tray = pending.length ? `<div class="ask-panel"><div class="ask-panel-head">${ic('bell','sm')} <span class="grow">${pending.length} of the Lead’s Sessions need you</span></div>
+    <div class="tray-tabs" style="padding:0">${pending.map(p => `<button class="${S.trayTab === p ? 'on' : ''}" onclick="S.trayTab='${p}';render()">${p === 'appr' ? ic('shield','sm') + ' Payment step form' : ic('q','sm') + ' Address autocomplete'}</button>`).join('')}</div>
+    ${S.trayTab === 'appr' ? approvalCard(false) : questionCard(false)}</div>` : '';
+  const chip = `<span class="g-chip"><button>${ic('lead','sm')} <span class="dots">${k.map(x => `<i class="${stDot(x.st)}"></i>`).join('')}</span> ${c.n} Sessions</button></span>`;
+  return `<div class="app">${side}<main class="main">${header(chip)}<div class="convo-col">${chat}${composer('Reply to the Lead…', tray)}</div></main>${board}</div>`;
+}
+
+/* ===== Variant C: Feed + peek ===== */
+function VariantC() {
+  const k = kids(), c = counts();
+  const side = `<aside class="side">${sideTop()}<div class="side-list"><div class="section-head">${ic('inbox','sm')} <span class="grow">Inbox</span> ${2 + 1 + needsUser().length}</div>
+    ${otherProject()}${projHead('web-frontend', 'var(--p2)', 1)}
+    ${row(lead.title, `<span class="dots">${k.map(x => `<i class="${stDot(x.st)}" title="${x.title}"></i>`).join('')}</span> ${c.n} Sessions`, `<span class="lead-ico">${ic('lead')}</span>`, { sel: true, right: c.wait ? `<span class="badge c-wait">${c.wait}</span>` : '' })}
+    ${needsUser().map(x => row(x.title, `↳ ${lead.title}`, stIcon(x.st), { cls: 'kid surfaced unread', right: '<span class="unread-dot"></span>' })).join('')}
+    </div>${sideBottom()}</aside>`;
+  const ev = (id, icon, text, when, extra = '', cls = '') => `<div class="ev ${cls}" onclick="S.sel='${id}';render()">${icon}<span>${text}</span><span class="when">${when}</span>${extra}</div>`;
+  const feed = `<div class="feed"><div class="feed-head">${ic('lead','sm')} <span class="grow">Sessions</span> <span class="c-work">${c.work}</span>/<span>4</span></div><div class="feed-list">
+    ${S.answered ? '' : ev('addr', ic('q','sm c-wait'), '<b>Address autocomplete</b> asks which provider to use', 'now', `<div class="act"><button onclick="event.stopPropagation();S.sel='addr';render()">Answer…</button></div>`, 'needs')}
+    ${S.approved ? ev('pay', ic('ok','sm c-ok'), 'You approved <b>pnpm add</b> for Payment step form', 'now') : ev('pay', ic('shield','sm c-wait'), '<b>Payment step form</b> wants to run <code>pnpm add @stripe/…</code>', '1m', `<div class="act"><button class="primary" onclick="event.stopPropagation();act('approve')">Approve once</button><button onclick="event.stopPropagation();S.sel='pay';render()">Review…</button></div>`, 'needs')}
+    ${ev('cart', `<span class="spin c-work">${ic('load','sm')}</span>`, '<b>Cart summary component</b> is writing tests', '4m')}
+    ${ev('cart', ic('plus','sm c-muted'), 'Lead started 3 Sessions', '6m')}
+    ${ev('spec', ic('merge','sm c-ok'), '<b>Spec: the checkout steps</b> merged into the Lead’s branch', '9m')}
+    ${ev('spec', ic('ok','sm c-ok'), '<b>Spec: the checkout steps</b> finished', '12m')}
+    </div></div>`;
+  const chat = `<div class="chat">${earlyConversation()}
+    ${agentMsg('The spec is ready in <code>docs/checkout.md</code>. One choice is yours: <b>should guest checkout be in scope?</b>')}
+    ${userMsg('Yes, guest checkout is in.')}
+    ${agentMsg('Merged the spec, and split the work into four tasks.')}${startCard(['Cart summary component', 'Payment step form', 'Address autocomplete'])}
+    ${agentMsg('Payment step form and Address autocomplete need you: they’re at the top of the feed.')}</div>`;
+  const x = k.find(s => s.id === S.sel) || k[0];
+  const peekBody = x.id === 'pay' ? approvalCard(false) : x.id === 'addr' ? questionCard(false) : agentMsg(x.last || 'Not started yet.');
+  const peek = `<div class="panel-area side side-panel peek"><div class="panel-tabs-bar"><div class="panel-tabs"><div class="panel-tab on"><span role="tab">${ic('eye','sm')} <span class="label">${x.title}</span></span><button class="icon-btn xs close">${ic('x')}</button></div></div></div>
+    <div class="panel-head-row">${stIcon(x.st)} <span class="grow">${x.what}</span>${ic('branch','sm')}<span class="tech ellipsis" style="max-width:150px">${x.branch}</span></div>
+    <div class="chat">${userMsg('<span class="muted">from the Lead:</span> Implement ' + x.title.toLowerCase() + ' per docs/checkout.md.')}${peekBody}</div>
+    <div class="peek-composer">Write to ${x.title} yourself… (the Lead is told)</div></div>`;
+  return `<div class="app">${side}<main class="main">${header('')}<div class="row" style="flex:1;min-height:0;align-items:stretch"><div class="convo-col">${chat}${composer()}</div>${feed}</div></main>${peek}</div>`;
+}
+
+/* ===== Variants D and E: A's sidebar (+ Merge requests on the Lead), B's Glance chip, A's conversation and Sessions Panel ===== */
+function Preferred(grouped) {
+  const k = kids(), c = counts();
+  const mrs = k.filter(x => x.mr).length;
+  const shown = S.expanded ? k : k.filter(x => x.st === 'appr');
+  const hidden = k.length - shown.length;
+  const projLine = (name, color) => `<span class="proj-tag" style="color:${color};padding:0"><span class="proj-dot" style="background:${color}"></span>${name}</span>`;
+  const avatar = (name, color, size = 20) => `<div class="proj-avatar" style="width:${size}px;height:${size}px;background:${color};font-size:${Math.round(size / 2.4)}px;border-radius:6px">${name.slice(0, 2).toUpperCase()}</div>`;
+  const kidRows = shown.map(x => row(x.title, `${ic('branch','sm')} <span class="tech ellipsis">${x.branch}</span>${x.mr ? ` ${ic('mr','sm')} ${x.mr}` : ''}`, stIcon(x.st), { cls: 'kid' + (x.st === 'appr' ? ' surfaced unread' : ''), right: x.st === 'appr' ? '<span class="unread-dot"></span><span class="time">now</span>' : '' })).join('');
+  const caret = `<span class="caret ${S.expanded ? 'open' : ''}" onclick="event.stopPropagation();S.expanded=!S.expanded;render()">${ic('chev','sm')}</span>`;
+  const badged = (name, color, st) => `<span class="av-badged">${avatar(name, color, 26)}<span class="av-st">${st}</span></span>`;
+  const toggle = `<button class="kids-toggle ${S.expanded ? 'open' : ''}" onclick="event.stopPropagation();S.expanded=!S.expanded;render()" title="${S.expanded ? 'Hide' : 'Show'} its Sessions"><span class="dots">${k.map(x => `<i class="${stDot(x.st)}"></i>`).join('')}</span>${c.n}${ic('chev','sm')}</button>`;
+  const leadSub = grouped
+    ? `${c.n} Sessions · <span class="c-work">${c.work} Working</span>${c.wait ? ` · <span class="c-wait">${c.wait} waiting</span>` : ''} · ${ic('mr','sm')} ${mrs}`
+    : `${ic('lead','sm')} Lead · ${ic('mr','sm')} ${mrs}<span class="grow"></span>${toggle}`;
+  const leadIcon = grouped ? `<span class="lead-ico">${ic('lead')}</span>` : badged(lead.project, 'var(--p2)', `<span class="spin c-work">${ic('load')}</span>`);
+  const leadRow = row(lead.title, leadSub, leadIcon, { sel: true, cls: 'lead-row', caret: grouped ? caret : '', right: '<span class="time">now</span>' })
+    + kidRows + (hidden ? `<div class="more-kids" onclick="S.expanded=true;render()">+ ${hidden} more Sessions</div>` : '');
+  const billing = [['Chart the wrong-currency invoices', 'main', 'ok', 'c-ok'], ['Rate-limit the webhook retries', 'loom/rate-limit-webhook-retries', 'shield', 'c-wait']];
+  const inboxCount = 2 + 1 + needsUser().length;
+  const list = grouped
+    ? otherProject() + projHead('web-frontend', 'var(--p2)', 1 + needsUser().length) + leadRow
+    : billing.map(([t, b, i, cl]) => row(t, `${ic('branch','sm')} <span class="tech ellipsis">${b}</span>`, badged('billing-api', 'var(--p1)', ic(i, cl)), { unread: true })).join('') + leadRow
+      + row('Add a dark mode toggle', `${ic('branch','sm')} <span class="tech ellipsis">loom/add-dark-mode-toggle</span>`, badged('web-frontend', 'var(--p2)', ic('q', 'c-wait')), { unread: true });
+  const side = `<aside class="side">${sideTop()}<div class="side-list"><div class="section-head">${ic('inbox','sm')} <span class="grow">Inbox</span> ${inboxCount + (grouped ? 0 : 1)}</div>${list}</div>${sideBottom()}</aside>`;
+  const chip = `<span class="g-chip"><button onclick="S.tab='sessions';render()">${ic('lead','sm')} <span class="dots">${k.map(x => `<i class="${stDot(x.st)}" title="${x.title}"></i>`).join('')}</span> ${c.n} Sessions</button></span>`;
+  const chat = `<div class="chat">${earlyConversation()}
+    <div class="notice">${ic('ok','sm c-ok')} <span class="who">Spec: the checkout steps</span> finished</div>
+    ${agentMsg('The spec is ready in <code>docs/checkout.md</code>: four steps, saved addresses. One choice is yours: <b>should guest checkout be in scope?</b> It adds a task and touches the order model.')}
+    ${userMsg('Yes, guest checkout is in.')}
+    ${agentMsg('I merged the spec into <code>loom/checkout-redesign</code> and split the work into four tasks.')}
+    ${startCard(['Cart summary component', 'Payment step form', 'Address autocomplete'])}
+    <div class="notice">${ic('shield','sm c-wait')} <span class="who">Payment step form</span> is held on an Approval request</div>
+    <div class="notice">${ic('q','sm c-wait')} <span class="who">Address autocomplete</span> asked a question</div>
+    ${agentMsg('Two things need you, neither of which I can settle:')}
+    ${approvalCard()}${questionCard()}</div>`;
+  const panel = `<div class="panel-area side side-panel">${sessionsPanelHead('Sessions')}<div class="panel-view"><div class="panel-head-row"><span class="grow">${c.n} Sessions on <span class="tech">${lead.branch}</span></span><span>${ic('mr','sm')} ${mrs} · Running ${c.work}/4</span></div>
+    ${k.map(x => `<div class="srow ${S.sel === x.id ? 'sel' : ''}" onclick="S.sel='${x.id}';render()">${stIcon(x.st)}<span class="ellipsis"><b>${x.title}</b></span><span class="what ${x.st === 'appr' || x.st === 'ask' ? 'c-wait' : 'muted'}">${x.what}</span>
+      <div class="sub">${ic('branch','sm')}<span class="tech ellipsis">${x.branch}</span>${x.mr ? `<span>${ic('mr','sm')} ${x.mr}</span>` : ''}</div></div>`).join('')}</div></div>`;
+  return `<div class="app ${grouped ? '' : 'flat'}">${side}<main class="main">${header(chip)}<div class="convo-col">${chat}${composer()}</div></main>${panel}</div>`;
+}
+const VariantD = () => Preferred(true);
+const VariantE = () => Preferred(false);
+
+/* ---- switcher (prototype only) ---- */
+const V = { D: ['Picked · by Project', VariantD], E: ['Picked · no Projects', VariantE], A: ['Tree', VariantA], B: ['Board', VariantB], C: ['Feed + peek', VariantC] };
+const keys = Object.keys(V);
+function current() { const v = new URLSearchParams(location.search).get('variant'); return V[v] ? v : 'D'; }
+function go(d) { const i = (keys.indexOf(current()) + d + keys.length) % keys.length; const u = new URL(location); u.searchParams.set('variant', keys[i]); history.replaceState(null, '', u); render(); }
+function act(what, val) { if (what === 'approve') S.approved = true; if (what === 'answer') S.answered = val; render(); }
+function reset() { Object.assign(S, { approved: false, answered: null, expanded: false }); render(); }
+function render() {
+  const v = current();
+  document.documentElement.dataset.theme = S.theme;
+  const root = document.getElementById('root');
+  root.innerHTML = V[v][1]() + `<div class="proto-bar"><button onclick="go(-1)">←</button><span class="label">${v} (${V[v][0]})</span><button onclick="go(1)">→</button>
+    <select onchange="S.theme=this.value;render()">${['midnight', 'paper', 'nord', 'mocha', 'daylight'].map(t => `<option ${t === S.theme ? 'selected' : ''}>${t}</option>`).join('')}</select><button onclick="reset()">reset</button></div>`;
+  root.querySelectorAll('.main .chat').forEach(c => c.scrollTop = c.scrollHeight);
+}
+addEventListener('keydown', e => { if (e.target.closest('input, textarea, select, [contenteditable]')) return; if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); });
+render();
+</script>
+</body>
+</html>
