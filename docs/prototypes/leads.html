@@ -12,11 +12,12 @@
   Try: approve or answer the mirrored cards (the surfaced Session goes back into hiding), expand the Lead in the sidebar,
   click a Session in the Sessions Panel / board / feed, switch the theme in the pill.
 -->
-<html lang="en" data-theme="midnight">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Loom Leads prototype</title>
+<meta name="claude:search" content="A clickable mock-up of Loom, a desktop app for AI coding agents, showing five layouts for a Lead: a conversation that starts and follows other coding Sessions. Flip between variants with the pill at the bottom, approve or answer the cards, and expand the Lead in the sidebar. Looks like a dark developer tool with a sidebar inbox, a chat and a side panel.">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 /* ===== verbatim: apps/client/src/renderer/styles.css ===== */
@@ -1151,6 +1152,8 @@ input.toggle:disabled { cursor: not-allowed; }
 
 /* ===== prototype additions ===== */
 body { overflow: hidden; }
+#root { height: 100%; background: var(--bg); color: var(--text); font: 14px/1.5 var(--font); }
+.proto-bar a { color: #ff9cc0; padding: 0 8px; text-decoration: none; } .proto-bar a:hover { text-decoration: underline; }
 .app { grid-template-columns: 330px 1fr auto; }
 .main-head { border-bottom: 0; padding: 12px 20px 8px; }
 .head-line { display: flex; align-items: center; gap: 8px; }
@@ -1482,10 +1485,10 @@ function act(what, val) { if (what === 'approve') S.approved = true; if (what ==
 function reset() { Object.assign(S, { approved: false, answered: null, expanded: false }); render(); }
 function render() {
   const v = current();
-  document.documentElement.dataset.theme = S.theme;
   const root = document.getElementById('root');
+  root.dataset.theme = S.theme;
   root.innerHTML = V[v][1]() + `<div class="proto-bar"><button onclick="go(-1)">←</button><span class="label">${v} (${V[v][0]})</span><button onclick="go(1)">→</button>
-    <select onchange="S.theme=this.value;render()">${['midnight', 'paper', 'nord', 'mocha', 'daylight'].map(t => `<option ${t === S.theme ? 'selected' : ''}>${t}</option>`).join('')}</select><button onclick="reset()">reset</button></div>`;
+    <select onchange="S.theme=this.value;render()">${['midnight', 'paper', 'nord', 'mocha', 'daylight'].map(t => `<option ${t === S.theme ? 'selected' : ''}>${t}</option>`).join('')}</select><button onclick="reset()">reset</button><a href="https://github.com/theholocoder/loom/blob/prototype/leads-ui/docs/prototypes/leads.html">branch ↗</a></div>`;
   root.querySelectorAll('.main .chat').forEach(c => c.scrollTop = c.scrollHeight);
 }
 addEventListener('keydown', e => { if (e.target.closest('input, textarea, select, [contenteditable]')) return; if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); });
