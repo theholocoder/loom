@@ -14,7 +14,7 @@ async function leftWaitingSession(userDataDir?: string) {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }, { chunks: ['Done.'] }] } });
   const checkout = machine.gitClone(machine.gitOrigin('billing-api'), 'billing-api');
-  const main = await startMain({ machine, userDataDir });
+  const main = await startMain({ machine, userDataDir, pingIntervalMs: HOUR });
   await waitFor(main.api, 'environments', ready);
   const project = await main.api.invoke('projects.link', { path: checkout });
   const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
@@ -94,7 +94,7 @@ describe('Auto-archive Sessions left Waiting', () => {
     await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).snoozedUntil === undefined);
     await main.close();
 
-    const again = await startMain({ machine, userDataDir, now: main.clock.now() });
+    const again = await startMain({ machine, userDataDir, now: main.clock.now(), pingIntervalMs: HOUR });
     await waitFor(again.api, 'environments', ready);
     await again.elapse(2 * HOUR);
     await settle();
