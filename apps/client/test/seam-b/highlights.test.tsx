@@ -64,8 +64,6 @@ function renderApp({ s = session, h = value, shown = 'highlights' as 'highlights
 }
 
 const panel = () => within(screen.getByRole('tabpanel', { name: /Highlights/ }));
-const calls = (main: FakeMain, command: string) => main.invoked.filter((c) => c.command === command).map((c) => c.params);
-
 describe('the Highlights Panel', () => {
   it('lists open Highlights by kind, For you first and newest first, the resolved ones folded', () => {
     renderApp();
@@ -84,10 +82,10 @@ describe('the Highlights Panel', () => {
     const main = renderApp({ shown: 'changes' });
     const tab = screen.getByRole('tab', { name: /Highlights/ });
     expect(tab.getAttribute('aria-description')).toBe('2 new highlights');
-    expect(calls(main, 'sessions.seeHighlights')).toEqual([]);
+    expect(main.calls('sessions.seeHighlights')).toEqual([]);
 
     fireEvent.click(tab);
-    await waitFor(() => expect(calls(main, 'sessions.seeHighlights')).toEqual([{ id: 7 }]));
+    await waitFor(() => expect(main.calls('sessions.seeHighlights')).toEqual([{ id: 7 }]));
   });
 
   it('resolves and reopens a Highlight by hand', () => {
@@ -96,7 +94,7 @@ describe('the Highlights Panel', () => {
     fireEvent.click(forYou.getByRole('button', { name: 'Resolve' }));
     fireEvent.click(within(panel().getByRole('region', { name: 'Resolved' })).getByRole('button', { name: 'Resolved (1)' }));
     fireEvent.click(within(panel().getByRole('region', { name: 'Resolved' })).getByRole('button', { name: 'Reopen' }));
-    expect(calls(main, 'sessions.resolveHighlight')).toEqual([
+    expect(main.calls('sessions.resolveHighlight')).toEqual([
       { id: 7, highlightId: 3, resolved: true },
       { id: 7, highlightId: 2, resolved: false },
     ]);
@@ -109,8 +107,8 @@ describe('the Highlights Panel', () => {
     expect(composer.getByRole('button', { name: /^Edit comment on “For you: Set REDIS_URL/ })).toBeTruthy();
 
     fireEvent.click(composer.getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(calls(main, 'sessions.send')).toHaveLength(1));
-    expect(calls(main, 'sessions.send')[0]).toEqual({ id: 7, prompt: '', comments: [{ quote: 'For you: Set REDIS_URL before deploying.', note: 'Can you look into this?' }] });
+    await waitFor(() => expect(main.calls('sessions.send')).toHaveLength(1));
+    expect(main.calls('sessions.send')[0]).toEqual({ id: 7, prompt: '', comments: [{ quote: 'For you: Set REDIS_URL before deploying.', note: 'Can you look into this?' }] });
   });
 
   it('takes the conversation to the turn a Highlight came from, and Changes to the file it names', async () => {
@@ -190,7 +188,7 @@ describe('the Session highlights setting', () => {
     main.publish('settings', { ...DEFAULT_SETTINGS, highlights: { on: false, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' } });
     await waitFor(() => expect(box.disabled).toBe(false));
     fireEvent.click(box);
-    expect(calls(main, 'settings.setHighlights')).toEqual([{ on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' }]);
+    expect(main.calls('settings.setHighlights')).toEqual([{ on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' }]);
   });
 
   it('picks the agent, then a model among that agent’s', async () => {
@@ -204,11 +202,11 @@ describe('the Session highlights setting', () => {
     fireEvent.click(agent);
     expect(within(screen.getByRole('listbox', { name: 'Highlights agent' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Pick an agent', 'OpenCode', 'Claude Code']);
     fireEvent.click(screen.getByRole('option', { name: 'Claude Code' }));
-    await waitFor(() => expect(calls(main, 'settings.setHighlights')).toEqual([{ on: false, agent: 'Claude Code' }]));
+    await waitFor(() => expect(main.calls('settings.setHighlights')).toEqual([{ on: false, agent: 'Claude Code' }]));
 
     fireEvent.click(await screen.findByRole('button', { name: 'Model' }));
     fireEvent.click(await screen.findByRole('option', { name: /Haiku/ }));
-    await waitFor(() => expect(calls(main, 'settings.setHighlights').at(-1)).toEqual({ on: false, agent: 'Claude Code', model: 'haiku' }));
+    await waitFor(() => expect(main.calls('settings.setHighlights').at(-1)).toEqual({ on: false, agent: 'Claude Code', model: 'haiku' }));
     expect(main.invoked.filter((i) => i.command === 'projects.models').map((i) => i.params)).toEqual([{ id: project.id, agent: 'Claude Code' }]);
   });
 
@@ -222,7 +220,7 @@ describe('the Session highlights setting', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Highlights agent' }));
     fireEvent.click(screen.getByRole('option', { name: 'Claude Code' }));
 
-    await waitFor(() => expect(calls(main, 'settings.setHighlights')).toEqual([{ on: false, agent: 'Claude Code' }]));
+    await waitFor(() => expect(main.calls('settings.setHighlights')).toEqual([{ on: false, agent: 'Claude Code' }]));
     expect((screen.getByRole('checkbox', { name: 'Note highlights after each turn' }) as HTMLInputElement).checked).toBe(false);
   });
 });

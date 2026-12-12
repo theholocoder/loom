@@ -1,6 +1,6 @@
 import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Sparkles, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { APPROVAL_CATEGORIES, APPROVAL_MODES, DEFAULT_SETTINGS, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
+import { APPROVAL_CATEGORIES, APPROVAL_MODES, DEFAULT_SETTINGS, LEAD_DESCRIPTION, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
 import { assignedBindings, checkShortcut, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
 import { ErrorText } from './ErrorText';
@@ -402,13 +402,12 @@ function Toggle({ label, on, disabled, change }: { label: string; on: boolean; d
   );
 }
 
-
 type OnOffCommand = 'settings.setAutoPromptDefault' | 'settings.setSingleKeyShortcuts' | 'settings.setAutoArchive' | 'settings.setLeads' | 'settings.setDeleteMergedBranches';
 
-function onOffSetting(on: (settings: SettingsValues) => boolean, command: OnOffCommand) {
+function onOffSetting(read: (settings: SettingsValues) => boolean, command: OnOffCommand) {
   return function OnOffSetting({ label }: { label: string }) {
     const settings = useTopic('settings') ?? DEFAULT_SETTINGS;
-    return <Toggle label={label} on={on(settings)} change={(api, next) => api.invoke(command, { on: next })} />;
+    return <Toggle label={label} on={read(settings)} change={(api, next) => api.invoke(command, { on: next })} />;
   };
 }
 
@@ -437,7 +436,6 @@ const NOTIFICATION_SETTINGS: { kind: NotificationKind; title: string; descriptio
   },
   { kind: 'stuck', title: 'When a Session is stuck', description: 'Its agent has said nothing for the minutes set in Stuck after.', keywords: 'timeout idle' },
 ];
-
 
 /**
  * One action's shortcut: its keys, Change to press new ones, Remove, and
@@ -558,7 +556,6 @@ const SINGLE_KEYS = REMAPPABLE_SHORTCUTS.map((name) => SHORTCUTS[name].shortcut 
   .filter((shortcut) => !shortcut.ctrl)
   .map(shortcutLabel);
 
-
 function AutoArchiveDays({ label }: { label: string }) {
   const days = useTopic('settings')?.autoArchive.days;
   return (
@@ -571,8 +568,6 @@ function AutoArchiveDays({ label }: { label: string }) {
     />
   );
 }
-
-
 
 /** Whether a model checks each turn for Session highlights; only once its agent and model are picked. */
 function HighlightsOn({ label }: { label: string }) {
@@ -1052,7 +1047,7 @@ const SECTIONS: SettingsSection[] = [
       {
         title: 'Leads',
         description:
-          'A Lead is a Session that starts and follows Sessions of its own for you, so you talk to one conversation about any number of pieces of work. On, the New Session composer can start one. Off, Leads already started keep working; only new ones are blocked.',
+          `${LEAD_DESCRIPTION} On, the New Session dialog can start one. Off, Leads already started keep working; only new ones are blocked.`,
         keywords: 'lead delegate',
         Control: Leads,
       },

@@ -122,8 +122,6 @@ function renderApp({ s = session, p = project, shown = 'changes' as 'changes' | 
 const changes = () => screen.getByRole('tabpanel', { name: 'Changes' });
 const composer = () => within(screen.getByRole('form', { name: 'Composer' }));
 const noteName = `Review comment by mlefevre on ${currency}:2`;
-const calls = (main: FakeMain, command: string) => main.invoked.filter((c) => c.command === command).map((c) => c.params);
-
 async function noteInChanges() {
   await within(await within(changes()).findByRole('region', { name: currency })).findByTestId('patch-diff');
   return within(changes()).getByRole('note', { name: noteName });
@@ -162,8 +160,8 @@ describe("the Merge request's review comments, as notes on the diff", () => {
     expect(within(within(changes()).getByRole('note', { name: noteName })).queryByRole('button', { name: 'Ask the agent' })).toBeNull();
 
     fireEvent.click(composer().getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(calls(main, 'sessions.send')).toHaveLength(1));
-    expect(calls(main, 'sessions.send')[0]).toEqual({
+    await waitFor(() => expect(main.calls('sessions.send')).toHaveLength(1));
+    expect(main.calls('sessions.send')[0]).toEqual({
       id: 7,
       prompt: '',
       comments: [
@@ -193,7 +191,7 @@ describe("the Merge request's review comments, as notes on the diff", () => {
     fireEvent.keyDown(within(note).getByRole('textbox', { name: 'Reply' }), { key: 'Enter', ctrlKey: true });
 
     await waitFor(() => expect(within(note).queryByRole('textbox', { name: 'Reply' })).toBeNull());
-    expect(calls(main, 'sessions.replyToReviewThread')).toEqual([{ id: 7, thread: 'PRRT_1', body: 'GBP for old accounts.' }]);
+    expect(main.calls('sessions.replyToReviewThread')).toEqual([{ id: 7, thread: 'PRRT_1', body: 'GBP for old accounts.' }]);
   });
 
   it('keeps the reply, saying why, when the Forge refuses it', async () => {
@@ -217,7 +215,7 @@ describe("the Merge request's review comments, as notes on the diff", () => {
     const main = renderApp();
     fireEvent.click(within(await noteInChanges()).getByRole('button', { name: 'Resolve' }));
     await waitFor(() => expect(within(changes()).queryByRole('note', { name: noteName })).toBeNull());
-    expect(calls(main, 'sessions.resolveReviewThread')).toEqual([{ id: 7, thread: 'PRRT_1' }]);
+    expect(main.calls('sessions.resolveReviewThread')).toEqual([{ id: 7, thread: 'PRRT_1' }]);
 
     // Unresolved on the Forge since: the next read has it again.
     act(() => {

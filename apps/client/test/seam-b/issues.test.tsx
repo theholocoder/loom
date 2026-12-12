@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Issue, IssueDetails, Project, Session } from '../../src/shared/api';
+import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -42,14 +43,6 @@ const fromIssue: Session = {
   createdAt: 1,
   updatedAt: 1,
 };
-
-function startNewSession() {
-  fireEvent.click(screen.getByRole('button', { name: 'New' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-  const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
-  if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
-  return screen.getByRole('main', { name: 'New Session' });
-}
 
 describe('starting a Session from an issue', () => {
   it('searches open issues, names the branch after the one picked, and starts with no prompt of its own', async () => {

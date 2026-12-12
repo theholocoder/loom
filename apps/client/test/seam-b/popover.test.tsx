@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Issue, Project } from '../../src/shared/api';
+import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 
 const project: Project = {
@@ -34,18 +35,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function startNewSession() {
+function renderNewSession() {
   render(
     <ApiProvider api={new FakeMain({ projects: [project] }, { 'projects.issues': () => issues })}>
       <App />
     </ApiProvider>,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'New' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-  // With Projects, the Project picker comes first: take the highlighted one.
-  const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
-  if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
-  return screen.getByRole('main', { name: 'New Session' });
+  return startNewSession();
 }
 
 const px = (value: string) => Number(value.replace('px', ''));
@@ -56,7 +52,7 @@ describe.each([
 ])('%s', (_, trigger, role, name) => {
   it('opens upward with its height capped when the trigger is near the bottom of the window', () => {
     triggerTop = 260;
-    const pane = startNewSession();
+    const pane = renderNewSession();
     fireEvent.click(within(pane).getByRole('button', { name: trigger }));
     const popover = screen.getByRole(role, { name });
     expect(popover.classList).toContain('popover');
@@ -68,7 +64,7 @@ describe.each([
 
   it('opens downward when the trigger is near the top', () => {
     triggerTop = 20;
-    const pane = startNewSession();
+    const pane = renderNewSession();
     fireEvent.click(within(pane).getByRole('button', { name: trigger }));
     const popover = screen.getByRole(role, { name });
     expect(popover.dataset.side).toBe('down');
@@ -77,7 +73,7 @@ describe.each([
   });
 
   it('closes on Escape, returning focus to its trigger', () => {
-    const pane = startNewSession();
+    const pane = renderNewSession();
     const button = within(pane).getByRole('button', { name: trigger });
     fireEvent.click(button);
     expect(button.getAttribute('aria-expanded')).toBe('true');
@@ -88,7 +84,7 @@ describe.each([
   });
 
   it('closes on a click outside', () => {
-    const pane = startNewSession();
+    const pane = renderNewSession();
     fireEvent.click(within(pane).getByRole('button', { name: trigger }));
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole(role, { name })).toBeNull();
@@ -97,7 +93,7 @@ describe.each([
 
 describe('keyboard', () => {
   it('moves through the approval modes with the arrows and picks with Enter', () => {
-    const pane = startNewSession();
+    const pane = renderNewSession();
     const button = within(pane).getByRole('button', { name: 'Approvals' });
     expect(button.getAttribute('aria-haspopup')).toBe('listbox');
     fireEvent.click(button);
@@ -115,7 +111,7 @@ describe('keyboard', () => {
   });
 
   it('goes from the issue search into the list with ArrowDown and picks with Enter', async () => {
-    const pane = startNewSession();
+    const pane = renderNewSession();
     fireEvent.click(within(pane).getByRole('button', { name: 'Issue' }));
     const search = screen.getByRole('textbox', { name: 'Search issues' });
     expect(document.activeElement).toBe(search);

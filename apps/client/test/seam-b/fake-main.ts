@@ -293,6 +293,10 @@ export class FakeMain implements LoomApi {
     return servedPanels(value as SessionPanels, this.value('settings').layout, (id) => !running.has(id)) as Topics[T];
   }
 
+  calls(command: CommandName): unknown[] {
+    return this.invoked.filter((i) => i.command === command).map((i) => i.params);
+  }
+
   private changeSettings(change: Partial<Settings>): Settings {
     const settings = { ...this.value('settings'), ...change };
     this.publish('settings', settings);

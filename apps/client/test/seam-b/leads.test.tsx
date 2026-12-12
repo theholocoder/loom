@@ -3,8 +3,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS, type Project, type Session } from '../../src/shared/api';
+import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
+import { openFromSidebar } from './sidebar';
 
 afterEach(cleanup);
 
@@ -42,18 +44,8 @@ const lead: Session = {
   updatedAt: 1,
 };
 
-const calls = (main: FakeMain, command: string) => main.invoked.filter((i) => i.command === command).map((i) => i.params);
-
-function startNewSession() {
-  fireEvent.click(screen.getByRole('button', { name: 'New' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-  const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
-  if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
-  return screen.getByRole('main', { name: 'New Session' });
-}
-
 function openSession(session: Session) {
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: session.title }));
+  openFromSidebar(session.title);
   return screen.getByRole('region', { name: 'Session header' });
 }
 
@@ -67,7 +59,7 @@ describe('Settings: Experimental', () => {
 
     fireEvent.click(box);
 
-    expect(calls(main, 'settings.setLeads')).toEqual([{ on: true }]);
+    expect(main.calls('settings.setLeads')).toEqual([{ on: true }]);
   });
 });
 
@@ -91,7 +83,7 @@ describe('starting a Lead', () => {
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() =>
-      expect(calls(main, 'sessions.create')).toEqual([{ projectId: 1, workingCopy: 'checkout', agent: 'OpenCode', approvalMode: 'supervised', lead: true, prompt: 'Follow the billing issues' }]),
+      expect(main.calls('sessions.create')).toEqual([{ projectId: 1, workingCopy: 'checkout', agent: 'OpenCode', approvalMode: 'supervised', lead: true, prompt: 'Follow the billing issues' }]),
     );
   });
 });

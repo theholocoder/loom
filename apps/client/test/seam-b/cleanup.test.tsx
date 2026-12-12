@@ -49,8 +49,6 @@ function openArchived(handlers: ConstructorParameters<typeof FakeMain>[1] = {}):
   return main;
 }
 
-const calls = (main: FakeMain, command: string) => main.invoked.filter((i) => i.command === command).map((i) => i.params);
-
 function reopenFromMenu() {
   fireEvent.click(within(screen.getByRole('region', { name: 'Session header' })).getByRole('button', { name: 'More actions' }));
   fireEvent.click(within(screen.getByRole('menu', { name: 'Session actions' })).getByRole('menuitem', { name: 'Reopen' }));
@@ -69,7 +67,7 @@ describe('reopening a Session whose branch is gone', () => {
     expect(dialog.textContent).toContain('loom/fix-login is gone, here and on origin');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start fresh' }));
 
-    await waitFor(() => expect(calls(main, 'sessions.unarchive')).toEqual([{ id: 7 }, { id: 7, startFresh: true }]));
+    await waitFor(() => expect(main.calls('sessions.unarchive')).toEqual([{ id: 7 }, { id: 7, startFresh: true }]));
     expect(screen.queryByRole('alertdialog', { name: 'Start fresh?' })).toBeNull();
   });
 
@@ -80,7 +78,7 @@ describe('reopening a Session whose branch is gone', () => {
     fireEvent.click(within(await startFresh()).getByRole('button', { name: 'Cancel' }));
 
     expect(screen.queryByRole('alertdialog', { name: 'Start fresh?' })).toBeNull();
-    expect(calls(main, 'sessions.unarchive')).toEqual([{ id: 7 }]);
+    expect(main.calls('sessions.unarchive')).toEqual([{ id: 7 }]);
   });
 
   it('asks the same of a reply, keeping it in the prompt when cancelled', async () => {
@@ -92,7 +90,7 @@ describe('reopening a Session whose branch is gone', () => {
     fireEvent.click(within(await startFresh()).getByRole('button', { name: 'Cancel' }));
 
     await waitFor(() => expect(prompt.value).toBe('One more thing'));
-    expect(calls(main, 'sessions.send')).toEqual([{ id: 7, prompt: 'One more thing' }]);
+    expect(main.calls('sessions.send')).toEqual([{ id: 7, prompt: 'One more thing' }]);
   });
 
   it('sends the reply once told to start fresh', async () => {
@@ -103,7 +101,7 @@ describe('reopening a Session whose branch is gone', () => {
     fireEvent.keyDown(prompt, { key: 'Enter' });
     fireEvent.click(within(await startFresh()).getByRole('button', { name: 'Start fresh' }));
 
-    await waitFor(() => expect(calls(main, 'sessions.send')).toEqual([{ id: 7, prompt: 'One more thing' }, { id: 7, prompt: 'One more thing', startFresh: true }]));
+    await waitFor(() => expect(main.calls('sessions.send')).toEqual([{ id: 7, prompt: 'One more thing' }, { id: 7, prompt: 'One more thing', startFresh: true }]));
     expect(prompt.value).toBe('');
   });
 });
@@ -124,7 +122,7 @@ describe('what the conversation says of the cleanup', () => {
     const note = screen.getByRole('note');
     fireEvent.click(await within(note).findByRole('button', { name: 'Delete branch' }));
     expect(note.textContent).toContain('Loom archived this Session and kept its branch loom/fix-login.');
-    await waitFor(() => expect(calls(main, 'sessions.deleteEndedBranch')).toEqual([{ id: 7, itemId: 1 }]));
+    await waitFor(() => expect(main.calls('sessions.deleteEndedBranch')).toEqual([{ id: 7, itemId: 1 }]));
 
     act(() => main.publish('transcript', [{ ...ended, branchDeleted: 'loom/fix-login' }], { sessionId: 7 }));
     expect(within(screen.getByRole('note')).queryByRole('button', { name: 'Delete branch' })).toBeNull();
@@ -142,7 +140,7 @@ describe('what the conversation says of the cleanup', () => {
     const main = openArchived({ 'sessions.endedBranch': () => ({ state: 'gone' }) });
     act(() => main.publish('transcript', [{ kind: 'merge-request-ended', id: 1, number: 12, url: 'https://github.com/acme/billing-api/pull/12', state: 'merged', archived: true, branch: 'loom/fix-login' }], { sessionId: 7 }));
 
-    await waitFor(() => expect(calls(main, 'sessions.endedBranch')).toHaveLength(1));
+    await waitFor(() => expect(main.calls('sessions.endedBranch')).toHaveLength(1));
     await waitFor(() => expect(screen.getByRole('note').textContent).toBe('Merge request #12 was merged. Loom archived this Session.'));
     expect(within(screen.getByRole('note')).queryByRole('button', { name: 'Delete branch' })).toBeNull();
   });
@@ -159,7 +157,7 @@ describe('what the conversation says of the cleanup', () => {
     const main = openArchived();
     act(() => main.publish('transcript', [{ kind: 'merge-request-ended', id: 1, number: 9, url: 'https://github.com/acme/billing-api/pull/9', state: 'merged', archived: true, branch: 'loom/fix-login' }], { sessionId: 7 }));
 
-    expect(calls(main, 'sessions.endedBranch')).toEqual([]);
+    expect(main.calls('sessions.endedBranch')).toEqual([]);
     expect(within(screen.getByRole('note')).queryByRole('button', { name: 'Delete branch' })).toBeNull();
   });
 
@@ -225,13 +223,13 @@ describe('Settings: Sessions', () => {
     expect(screen.queryByRole('textbox', { name: 'Days of inactivity before auto-archive' })).toBeNull();
 
     fireEvent.click(box);
-    expect(calls(main, 'settings.setAutoArchive')).toEqual([{ on: true }]);
+    expect(main.calls('settings.setAutoArchive')).toEqual([{ on: true }]);
     const days = (await screen.findByRole('textbox', { name: 'Days of inactivity before auto-archive' })) as HTMLInputElement;
     expect(days.value).toBe('7');
 
     fireEvent.change(days, { target: { value: '14' } });
     fireEvent.submit(days);
-    await waitFor(() => expect(calls(main, 'settings.setAutoArchive')).toEqual([{ on: true }, { days: 14 }]));
+    await waitFor(() => expect(main.calls('settings.setAutoArchive')).toEqual([{ on: true }, { days: 14 }]));
   });
 });
 
@@ -252,7 +250,7 @@ describe('Settings: Git', () => {
     expect(box.checked).toBe(false);
 
     fireEvent.click(box);
-    expect(calls(main, 'settings.setDeleteMergedBranches')).toEqual([{ on: true }]);
+    expect(main.calls('settings.setDeleteMergedBranches')).toEqual([{ on: true }]);
   });
 
   it('removes a leftover worktree when told to', async () => {
@@ -263,7 +261,7 @@ describe('Settings: Git', () => {
     expect(row.getByText('billing-api · loom/old-experiment')).toBeTruthy();
 
     fireEvent.click(row.getByRole('button', { name: 'Remove' }));
-    await waitFor(() => expect(calls(main, 'worktrees.removeLeftover')).toEqual([{ projectId: 1, path: leftover.path }]));
+    await waitFor(() => expect(main.calls('worktrees.removeLeftover')).toEqual([{ projectId: 1, path: leftover.path }]));
   });
 
   it('asks before discarding unsaved work', async () => {
@@ -277,7 +275,7 @@ describe('Settings: Git', () => {
     expect((await row.findByRole('alert')).textContent).toContain('It has uncommitted changes, lost if it is removed.');
     fireEvent.click(row.getByRole('button', { name: 'Discard and remove' }));
 
-    await waitFor(() => expect(calls(main, 'worktrees.removeLeftover')).toEqual([{ projectId: 1, path: leftover.path }, { projectId: 1, path: leftover.path, discard: true }]));
+    await waitFor(() => expect(main.calls('worktrees.removeLeftover')).toEqual([{ projectId: 1, path: leftover.path }, { projectId: 1, path: leftover.path, discard: true }]));
   });
 
   it('says once that Loom found some, Review opening them in Settings', async () => {

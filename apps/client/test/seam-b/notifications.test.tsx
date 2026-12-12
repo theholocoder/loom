@@ -25,8 +25,6 @@ function session(id: number, title: string): Session {
   return { id, projectId: 1, title, workingCopy: { kind: 'checkout', path: '/home/dev/loom' }, agent: 'OpenCode', status: 'waiting', waitingReason: 'finished', unread: true, createdAt: id, updatedAt: id };
 }
 
-const calls = (main: FakeMain, command: string) => main.invoked.filter((i) => i.command === command).map((i) => i.params);
-
 function renderApp(main: FakeMain) {
   render(
     <ApiProvider api={main}>
@@ -47,7 +45,7 @@ describe('notifications in Settings', () => {
     expect(boxes.map((box) => box.checked)).toEqual([false, false, false, false, false]);
 
     fireEvent.click(boxes[1]!);
-    await waitFor(() => expect(calls(main, 'settings.setNotification')).toEqual([{ kind: 'question', on: true }]));
+    await waitFor(() => expect(main.calls('settings.setNotification')).toEqual([{ kind: 'question', on: true }]));
     await waitFor(() => expect(boxes[1]!.checked).toBe(true));
   });
 
@@ -66,14 +64,14 @@ describe('the Session shown', () => {
   it('is told to main as it changes, and none while a Page covers it', async () => {
     const main = new FakeMain({ projects: [project], sessions: [session(1, 'Fix login'), session(2, 'Add tests')] });
     renderApp(main);
-    await waitFor(() => expect(calls(main, 'window.showing').at(-1)).toEqual({ sessionId: null }));
+    await waitFor(() => expect(main.calls('window.showing').at(-1)).toEqual({ sessionId: null }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Fix login' }));
-    await waitFor(() => expect(calls(main, 'window.showing').at(-1)).toEqual({ sessionId: 1 }));
+    await waitFor(() => expect(main.calls('window.showing').at(-1)).toEqual({ sessionId: 1 }));
     fireEvent.click(screen.getByRole('button', { name: 'Add tests' }));
-    await waitFor(() => expect(calls(main, 'window.showing').at(-1)).toEqual({ sessionId: 2 }));
+    await waitFor(() => expect(main.calls('window.showing').at(-1)).toEqual({ sessionId: 2 }));
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    await waitFor(() => expect(calls(main, 'window.showing').at(-1)).toEqual({ sessionId: null }));
+    await waitFor(() => expect(main.calls('window.showing').at(-1)).toEqual({ sessionId: null }));
   });
 });
 
@@ -84,13 +82,13 @@ describe('a click on a notification', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
 
     act(() => main.publish('openSession', { sessionId: 2, click: 1 }));
-    await waitFor(() => expect(calls(main, 'window.showing').at(-1)).toEqual({ sessionId: 2 }));
+    await waitFor(() => expect(main.calls('window.showing').at(-1)).toEqual({ sessionId: 2 }));
     expect(screen.queryByRole('heading', { name: 'Settings' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Fix login' }));
-    await waitFor(() => expect(calls(main, 'window.showing').at(-1)).toEqual({ sessionId: 1 }));
+    await waitFor(() => expect(main.calls('window.showing').at(-1)).toEqual({ sessionId: 1 }));
     act(() => main.publish('openSession', { sessionId: 2, click: 2 }));
-    await waitFor(() => expect(calls(main, 'window.showing').at(-1)).toEqual({ sessionId: 2 }));
+    await waitFor(() => expect(main.calls('window.showing').at(-1)).toEqual({ sessionId: 2 }));
   });
 
   it('closes the command palette to open its Session', async () => {
@@ -100,14 +98,14 @@ describe('a click on a notification', () => {
     expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeTruthy();
 
     act(() => main.publish('openSession', { sessionId: 1, click: 1 }));
-    await waitFor(() => expect(calls(main, 'window.showing').at(-1)).toEqual({ sessionId: 1 }));
+    await waitFor(() => expect(main.calls('window.showing').at(-1)).toEqual({ sessionId: 1 }));
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull();
   });
 
   it('made before the window loaded opens nothing', async () => {
     const main = new FakeMain({ projects: [project], sessions: [session(1, 'Fix login')], openSession: { sessionId: 1, click: 3 } });
     renderApp(main);
-    await waitFor(() => expect(calls(main, 'window.showing')).not.toEqual([]));
-    expect(calls(main, 'window.showing')).toEqual([{ sessionId: null }]);
+    await waitFor(() => expect(main.calls('window.showing')).not.toEqual([]));
+    expect(main.calls('window.showing')).toEqual([{ sessionId: null }]);
   });
 });

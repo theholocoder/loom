@@ -4,6 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS, type Project, type SendResult, type Session, type TranscriptItem } from '../../src/shared/api';
 import { withDetails } from '../../src/shared/errors';
+import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { fakeScrolling } from './scrolling';
 
@@ -47,14 +48,6 @@ const inWorktree: Session = {
   workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/login' },
   branch: 'loom/login',
 };
-
-function startNewSession() {
-  fireEvent.click(screen.getByRole('button', { name: 'New' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-  const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
-  if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
-  return screen.getByRole('main', { name: 'New Session' });
-}
 
 function open(main: FakeMain, session: Session) {
   if (session.status === 'working') fireEvent.click(screen.getByRole('button', { name: 'Working' }));
