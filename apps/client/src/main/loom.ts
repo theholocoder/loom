@@ -47,6 +47,7 @@ export interface LoomOptions {
   appVersion: string;
   bridgePath: string;
   clock: Clock;
+  pingIntervalMs?: number;
   maxUntrackedCounted?: number;
   spawnBridge?: SpawnBridge;
   chooseFolder?: (defaultPath?: string) => Promise<string | null>;
@@ -180,6 +181,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     launch: async () => ({ command: options.bridgePath, args: [] }),
     appVersion: options.appVersion,
     clock: options.clock,
+    pingIntervalMs: options.pingIntervalMs,
     agents: agents.all(),
     spawnBridge,
     onChange: watchEnvironment(),
@@ -211,6 +213,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       },
       appVersion: options.appVersion,
       clock: options.clock,
+      pingIntervalMs: options.pingIntervalMs,
       agents: agents.all(),
       spawnBridge,
       onChange: watchEnvironment(),
@@ -618,6 +621,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'settings.setStuckAfterMinutes': ({ minutes }) => settingsService.setStuckAfterMinutes(minutes),
     'settings.setAutoPromptDefault': ({ on }) => settingsService.setAutoPromptDefault(on),
     'settings.setDeleteMergedBranches': ({ on }) => settingsService.setDeleteMergedBranches(on),
+    'settings.setLeads': ({ on }) => settingsService.setLeads(on),
     'settings.setAutoArchive': async (params) => {
       const settings = await settingsService.setAutoArchive(params);
       void sessionService.archiveLeftWaiting();
@@ -663,6 +667,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.list': () => sessions.value,
     'sessions.create': (params) => {
       if (params.agent !== undefined && !agentOn(params.agent)) throw new UserError(`${params.agent} is turned off in Settings.`);
+      if (params.lead && !settingsService.value.leads) throw new UserError('Leads are turned off in Settings.');
       return sessionService.create(params);
     },
     'sessions.diffBases': ({ id }) => sessionService.diffBases(id),

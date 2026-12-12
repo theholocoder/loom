@@ -49,7 +49,6 @@ function renderApp(keybindings?: KeybindingSettings) {
 
 const press = (key: string, more: { ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean; code?: string } = {}, target: Element = document.activeElement ?? document.body) =>
   fireEvent.keyDown(target, { key, ...more });
-const calls = (main: FakeMain, command: string) => main.invoked.filter((i) => i.command === command).map((i) => i.params);
 const openSessionTitle = () => within(screen.getByRole('region', { name: 'Session header' })).getByRole('heading').textContent;
 const openSettings = () => {
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -91,7 +90,7 @@ describe('the Keybindings section of Settings', () => {
     press('Control', { ctrlKey: true, shiftKey: true });
     press('X', { ctrlKey: true, shiftKey: true });
 
-    await waitFor(() => expect(calls(main, 'settings.setKeybinding')).toEqual([{ name: 'archive', shortcut: { key: 'x', ctrl: true, shift: true } }]));
+    await waitFor(() => expect(main.calls('settings.setKeybinding')).toEqual([{ name: 'archive', shortcut: { key: 'x', ctrl: true, shift: true } }]));
     await waitFor(() => expect(shownKeys('Archive this Session')).toBe('Ctrl Shift X'));
     expect(document.activeElement).toBe(within(keybindings()).getByRole('button', { name: 'Change the shortcut for Archive this Session' }));
     expect(within(keybindings()).getByRole('button', { name: 'Reset the shortcut for Archive this Session to E' })).toBeTruthy();
@@ -99,8 +98,8 @@ describe('the Keybindings section of Settings', () => {
 
     press('e', {}, document.body);
     press('X', { ctrlKey: true, shiftKey: true }, document.body);
-    await waitFor(() => expect(calls(main, 'sessions.archive')).toEqual([{ id: 1 }]));
-    expect(calls(main, 'sessions.worktreeServers')).toEqual([{ id: 1 }]);
+    await waitFor(() => expect(main.calls('sessions.archive')).toEqual([{ id: 1 }]));
+    expect(main.calls('sessions.worktreeServers')).toEqual([{ id: 1 }]);
   });
 
   it('says which action a shortcut was taken from, which is left with none', async () => {
@@ -116,7 +115,7 @@ describe('the Keybindings section of Settings', () => {
     expect(shownKeys('Archive this Session')).toBe('Ctrl N');
     closeSettings();
     press('n', { ctrlKey: true }, document.body);
-    await waitFor(() => expect(calls(main, 'sessions.archive')).toEqual([{ id: 1 }]));
+    await waitFor(() => expect(main.calls('sessions.archive')).toEqual([{ id: 1 }]));
   });
 
   it('leaves the shortcut as it was on Escape, keeping Settings open, and says why it refuses keys', async () => {
@@ -138,7 +137,7 @@ describe('the Keybindings section of Settings', () => {
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
     expect(within(keybindings()).queryByRole('button', { name: 'New shortcut for Reply to this Session: press it' })).toBeNull();
     expect(shownKeys('Reply to this Session')).toBe('R');
-    expect(calls(main, 'settings.setKeybinding')).toEqual([]);
+    expect(main.calls('settings.setKeybinding')).toEqual([]);
   });
 
   it('takes a shortcut off, and resets it to Loom’s own', async () => {
@@ -147,7 +146,7 @@ describe('the Keybindings section of Settings', () => {
 
     fireEvent.click(within(keybindings()).getByRole('button', { name: 'Remove the shortcut for Toggle diff' }));
     await waitFor(() => expect(shownKeys('Toggle diff')).toBe('None'));
-    expect(calls(main, 'settings.setKeybinding')).toEqual([{ name: 'toggleDiff', shortcut: null }]);
+    expect(main.calls('settings.setKeybinding')).toEqual([{ name: 'toggleDiff', shortcut: null }]);
 
     fireEvent.click(within(keybindings()).getByRole('button', { name: 'Reset the shortcut for Toggle diff to D' }));
     await waitFor(() => expect(shownKeys('Toggle diff')).toBe('D'));
@@ -162,14 +161,14 @@ describe('the Keybindings section of Settings', () => {
 
     fireEvent.click(singleKeys);
     await waitFor(() => expect(singleKeys.checked).toBe(false));
-    expect(calls(main, 'settings.setSingleKeyShortcuts')).toEqual([{ on: false }]);
+    expect(main.calls('settings.setSingleKeyShortcuts')).toEqual([{ on: false }]);
     expect(within(keybindings()).getByLabelText('J, off')).toBeTruthy();
     closeSettings();
 
     press('j', {}, document.body);
     press('e', {}, document.body);
     expect(screen.queryByRole('region', { name: 'Session header' })).toBeNull();
-    expect(calls(main, 'sessions.archive')).toEqual([]);
+    expect(main.calls('sessions.archive')).toEqual([]);
 
     openSettings();
     fireEvent.click(within(keybindings()).getByRole('button', { name: 'Reset all shortcuts' }));

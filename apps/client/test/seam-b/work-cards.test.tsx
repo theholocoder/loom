@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TranscriptItem } from '../../src/shared/api';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
 // The library draws in a shadow DOM; these tests stop at the texts Loom hands it.
@@ -47,7 +48,7 @@ function openSession(session: Session = working) {
     </ApiProvider>,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Working' }));
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: working.title }));
+  openFromSidebar(session.title);
   const chat = () => screen.getByRole('log', { name: 'Conversation' });
   const show = (...items: TranscriptItem[]) => act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Fix the tests' }, ...items], { sessionId: 7 }));
   return { chat, show };

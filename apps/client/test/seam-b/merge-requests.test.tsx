@@ -93,8 +93,6 @@ function details(fields: Partial<MergeRequestDetails> = {}): MergeRequestDetails
   };
 }
 
-const calls = (main: FakeMain, command: string) => main.invoked.filter((i) => i.command === command).map((i) => i.params);
-
 describe("the Session's Merge request", () => {
   it('shows a timeline card "Merge request !12 opened · Open" that opens it', async () => {
     const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url } })] });
@@ -108,7 +106,7 @@ describe("the Session's Merge request", () => {
     const card = within(log).getByRole('note');
     expect(card.textContent).toBe('Merge request !12 opened·Open');
     fireEvent.click(within(card).getByRole('button', { name: 'Open' }));
-    await waitFor(() => expect(calls(main, 'links.open')).toEqual([{ url }]));
+    await waitFor(() => expect(main.calls('links.open')).toEqual([{ url }]));
   });
 
   it("shows why the agent's tool couldn't link one", () => {
@@ -128,11 +126,11 @@ describe("the Session's Merge request", () => {
     expect(within(shown).queryByRole('button', { name: 'Create Merge request' })).toBeNull();
 
     fireEvent.click(within(shown).getByRole('button', { name: 'Open on GitLab' }));
-    await waitFor(() => expect(calls(main, 'links.open')).toEqual([{ url }]));
+    await waitFor(() => expect(main.calls('links.open')).toEqual([{ url }]));
     fireEvent.click(within(shown).getByRole('button', { name: 'Link Merge request…' }));
     expect(within(shown).getByRole('form', { name: 'Link Merge request' })).toBeTruthy();
     fireEvent.click(within(shown).getByRole('button', { name: 'Update Merge request' }));
-    await waitFor(() => expect(calls(main, 'sessions.requestMergeRequest')).toEqual([{ id: 1 }]));
+    await waitFor(() => expect(main.calls('sessions.requestMergeRequest')).toEqual([{ id: 1 }]));
   });
 
   it('shows its state, branches, title, author, commits and changes, its checks, and its reviews and comments', async () => {
@@ -140,7 +138,7 @@ describe("the Session's Merge request", () => {
     open(main);
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
-    expect(calls(main, 'sessions.mergeRequest')).toEqual([{ id: 1 }]);
+    expect(main.calls('sessions.mergeRequest')).toEqual([{ id: 1 }]);
 
     const head = shown.querySelector('.mr-head')!;
     expect(head.querySelector('.mr-meta')!.textContent).toBe('Open!12loom/fix-login→main');
@@ -149,7 +147,7 @@ describe("the Session's Merge request", () => {
     expect(within(checks).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['testFailedDetails', 'lintPassed']);
     expect(checks.textContent).toContain('1 failed, 1 passed');
     fireEvent.click(within(checks).getByRole('button', { name: 'Details of test' }));
-    await waitFor(() => expect(calls(main, 'links.open')).toEqual([{ url: 'https://ci/1' }]));
+    await waitFor(() => expect(main.calls('links.open')).toEqual([{ url: 'https://ci/1' }]));
 
     const reviews = within(shown).getByRole('region', { name: 'Reviews and comments' });
     const entries = within(reviews).getAllByRole('listitem');
@@ -161,7 +159,7 @@ describe("the Session's Merge request", () => {
     // Markdown, rendered.
     expect(within(entries[1]!).getByText('Ship it').tagName).toBe('STRONG');
     fireEvent.click(within(entries[1]!).getByRole('button', { name: 'Open the comment by carol' }));
-    await waitFor(() => expect(calls(main, 'links.open')).toContainEqual({ url: `${url}#note_2` }));
+    await waitFor(() => expect(main.calls('links.open')).toContainEqual({ url: `${url}#note_2` }));
   });
 
   it('shows its reviewers, and its description as the Forge renders it: Markdown, its mermaid diagrams drawn, its HTML comments hidden, as in its comments', async () => {
@@ -213,7 +211,7 @@ describe("the Session's Merge request", () => {
     expect(within(within(shown).getByRole('region', { name: /^Checks/ })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['rspecPassed']);
 
     act(() => main.publish('sessions', [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit: { ci: { status: 'passed', checks: [] }, lastPollAt: 6, stale: false } })]));
-    await waitFor(() => expect(calls(main, 'sessions.mergeRequest')).toHaveLength(2));
+    await waitFor(() => expect(main.calls('sessions.mergeRequest')).toHaveLength(2));
   });
 
   it("says when the checks couldn't be read, showing the rest of it, and warns of it before merging", async () => {
@@ -302,7 +300,7 @@ describe("the Session's Merge request", () => {
     for (const name of ['Update Merge request', 'Link Merge request…']) expect(within(shown).queryByRole('button', { name })).toBeNull();
     expect(within(shown).queryAllByRole('switch')).toEqual([]);
     fireEvent.click(within(shown).getByRole('button', { name: 'Open on GitLab' }));
-    await waitFor(() => expect(calls(main, 'links.open')).toEqual([{ url }]));
+    await waitFor(() => expect(main.calls('links.open')).toEqual([{ url }]));
   });
 
   it('asks the agent to create one when none is linked, and offers nothing with the Forge off', () => {
@@ -310,8 +308,8 @@ describe("the Session's Merge request", () => {
     open(main);
     expect(within(glance()).getByRole('button', { name: 'No Merge request yet' }).textContent).toBe('Merge request');
     fireEvent.click(within(panel('No Merge request yet')).getByRole('button', { name: 'Create Merge request' }));
-    expect(calls(main, 'sessions.requestMergeRequest')).toEqual([{ id: 1 }]);
-    expect(calls(main, 'sessions.mergeRequest')).toEqual([]);
+    expect(main.calls('sessions.requestMergeRequest')).toEqual([{ id: 1 }]);
+    expect(main.calls('sessions.mergeRequest')).toEqual([]);
     // The + menu offers it only with one linked.
     fireEvent.click(screen.getByRole('button', { name: 'Add a Panel to the Side area' }));
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Changes', 'Highlights', 'Terminal']);
@@ -342,7 +340,7 @@ describe("the Session's Merge request", () => {
     fireEvent.change(within(form).getByRole('textbox', { name: 'Merge request number or URL' }), { target: { value: url } });
     fireEvent.click(within(form).getByRole('button', { name: 'Link' }));
     await waitFor(() => expect(within(panel()).queryByRole('form', { name: 'Link Merge request' })).toBeNull());
-    expect(calls(main, 'sessions.linkMergeRequest')).toEqual([
+    expect(main.calls('sessions.linkMergeRequest')).toEqual([
       { id: 1, mergeRequest: '!41' },
       { id: 1, mergeRequest: url },
     ]);
@@ -393,14 +391,14 @@ describe('Squash and merge, from the Merge request Panel', () => {
     expect(title.value).toBe('Fix the login bug');
     expect([...asked.querySelectorAll('.warnline')].map((line) => line.textContent)).toEqual(['CI failed on test.', 'erin asked for changes.', 'Merge anyway?']);
     expect(document.activeElement).toBe(within(asked).getByRole('button', { name: 'Cancel' }));
-    expect(calls(main, 'sessions.squashAndMerge')).toEqual([]);
+    expect(main.calls('sessions.squashAndMerge')).toEqual([]);
 
     fireEvent.change(title, { target: { value: 'fix(login): Fix the login bug' } });
     fireEvent.click(within(asked).getByRole('button', { name: 'Squash and merge' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(calls(main, 'sessions.squashAndMerge')).toEqual([{ id: 1, title: 'fix(login): Fix the login bug', head: 'abc123' }]);
+    expect(main.calls('sessions.squashAndMerge')).toEqual([{ id: 1, title: 'fix(login): Fix the login bug', head: 'abc123' }]);
     // Read again, to show it merged.
-    await waitFor(() => expect(calls(main, 'sessions.mergeRequest')).toHaveLength(2));
+    await waitFor(() => expect(main.calls('sessions.mergeRequest')).toHaveLength(2));
   });
 
   it("gives GitHub's title with the number, warns of nothing once checks pass and the reviewer approved since, and closes on Cancel or Esc", async () => {
@@ -427,7 +425,7 @@ describe('Squash and merge, from the Merge request Panel', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
     // Esc closed the dialog only, not the Panel.
     expect(screen.getByRole('tabpanel', { name: 'Merge request' })).toBeTruthy();
-    expect(calls(main, 'sessions.squashAndMerge')).toEqual([]);
+    expect(main.calls('sessions.squashAndMerge')).toEqual([]);
   });
 
   it('shows why the Forge refused, keeping the dialog open, and says when the Forge will merge it later', async () => {

@@ -442,4 +442,8 @@ export const migrations: Migration[] = [
   async (db) => {
     await db.schema.alterTable('sessions').addColumn('woke_at', 'integer').execute();
   },
+  async (db) => {
+    await db.schema.alterTable('sessions').addColumn('kind', 'text', (c) => c.notNull().defaultTo('session')).execute();
+    await db.schema.alterTable('sessions').addColumn('lead_id', 'integer').execute();
+  },
 ];

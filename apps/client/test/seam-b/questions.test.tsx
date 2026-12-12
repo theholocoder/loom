@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, QuestionField, Session, TranscriptItem } from '../../src/shared/api';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -48,7 +49,7 @@ function openSession(items: TranscriptItem[], handlers: ConstructorParameters<ty
       <App />
     </ApiProvider>,
   );
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: session.title }));
+  openFromSidebar(session.title);
   const composer = () => screen.getByRole('form', { name: 'Composer' });
   const panel = () => within(composer()).getByRole('group', { name: 'Question' });
   const prompt = () => within(composer()).getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
@@ -66,7 +67,7 @@ function openSession(items: TranscriptItem[], handlers: ConstructorParameters<ty
     fireEvent.change(prompt(), { target: { value: text } });
     await act(async () => fireEvent.keyDown(prompt(), { key: 'Enter' }));
   };
-  const answers = () => main.invoked.filter((i) => i.command === 'sessions.answer').map((i) => i.params);
+  const answers = () => main.calls('sessions.answer');
   return { main, composer, panel, prompt, step, click, pick, choice, type, answers };
 }
 

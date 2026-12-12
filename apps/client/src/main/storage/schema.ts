@@ -101,7 +101,11 @@ export interface SessionsTable {
   stuck_count: number;
   /** Its Merge request's state as Loom last saw it; null with none linked. */
   merge_request_state: MergeRequestState | null;
+  kind: SessionKind;
+  lead_id: number | null;
 }
+
+export type SessionKind = 'session' | 'lead';
 
 /** The usage of one Session's turns on one day with one model: what they add up to. */
 export interface UsageBucketsTable {

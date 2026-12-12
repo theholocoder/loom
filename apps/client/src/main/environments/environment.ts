@@ -42,6 +42,7 @@ export interface EnvironmentOptions {
   agentPath: (agent: string) => string | undefined;
   appVersion: string;
   clock: Clock;
+  pingIntervalMs?: number;
   spawnBridge: SpawnBridge;
   onChange: (status: EnvironmentStatus) => void;
 }
@@ -352,7 +353,7 @@ export class Environment {
         this.update({ state: 'unresponsive' });
         this.child?.kill('SIGKILL');
       }
-    }, PING_INTERVAL_MS);
+    }, this.options.pingIntervalMs ?? PING_INTERVAL_MS);
   }
 
   private cancelPing(): void {

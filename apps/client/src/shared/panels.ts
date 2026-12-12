@@ -5,6 +5,8 @@
 // are open, the one shown and whether each area is shown belong to each
 // Session, in the database.
 
+import { checkTrueOrFalse } from './checks';
+
 /** The two Panel areas: the Side area, right of the conversation, and the Dock, under it. */
 export const PANEL_AREAS = ['side', 'dock'] as const;
 /** One of the two Panel areas. */
@@ -270,7 +272,7 @@ export function checkSessionPanels(value: unknown): SessionPanels {
     if (typeof state !== 'object' || state === null) throw new Error(`The ${area} area is missing from the Session's Panels.`);
     const { open, second } = state as Record<string, unknown>;
     const first = checkStack(state as Record<string, unknown>, area, seen);
-    if (typeof open !== 'boolean') throw new Error(`Whether the ${area} area is shown must be true or false.`);
+    checkTrueOrFalse(open, `Whether the ${area} area is shown`);
     if (second !== undefined && (typeof second !== 'object' || second === null)) throw new Error(`The ${area} area's second stack must be an object.`);
     areas[area] = withStack({ ...first, open }, 'second', second ? checkStack(second as Record<string, unknown>, area, seen) : NO_STACK);
   }

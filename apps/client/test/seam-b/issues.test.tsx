@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Issue, IssueDetails, Project, Session } from '../../src/shared/api';
+import { startNewSession } from './new-session';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -42,14 +44,6 @@ const fromIssue: Session = {
   createdAt: 1,
   updatedAt: 1,
 };
-
-function startNewSession() {
-  fireEvent.click(screen.getByRole('button', { name: 'New' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-  const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
-  if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
-  return screen.getByRole('main', { name: 'New Session' });
-}
 
 describe('starting a Session from an issue', () => {
   it('searches open issues, names the branch after the one picked, and starts with no prompt of its own', async () => {
@@ -152,7 +146,7 @@ describe('starting a Session from an issue', () => {
 
 describe("a Session's linked issue", () => {
   const glance = () => screen.getByRole('group', { name: 'Session at a glance' });
-  const openSession = (title: string) => fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: title }));
+  const openSession = (title: string) => openFromSidebar(title);
   const plain: Session = { ...fromIssue, title: 'Fix SSO', issue: undefined };
 
   it('is linked from the Link issue chip, searching the open issues', async () => {
@@ -223,7 +217,7 @@ describe("a Session's linked issue", () => {
     cleanup();
 
     renderApp(new FakeMain({ projects: [project], sessions: [{ ...plain, status: 'archived', waitingReason: undefined }] }));
-    fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: 'Archived' }));
+    openFromSidebar('Archived');
     openSession('Fix SSO');
     expect(within(glance()).queryByRole('button', { name: 'Link issue' })).toBeNull();
   });
@@ -231,7 +225,7 @@ describe("a Session's linked issue", () => {
 
 describe('the Issue Panel', () => {
   const glance = () => screen.getByRole('group', { name: 'Session at a glance' });
-  const openSession = (title: string) => fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: title }));
+  const openSession = (title: string) => openFromSidebar(title);
   const details: IssueDetails = {
     number: 31,
     url: loginBug.url,

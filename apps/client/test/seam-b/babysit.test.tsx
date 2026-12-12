@@ -52,8 +52,6 @@ const feedback: Extract<TranscriptItem, { kind: 'feedback' }> = {
   ],
 };
 
-const calls = (main: FakeMain, command: string) => main.invoked.filter((i) => i.command === command).map((i) => i.params);
-
 describe('the feedback card', () => {
   it('lists each item on one line, sends them to the agent and opens the Merge request', async () => {
     const main = new FakeMain({ projects: [project], sessions: [session()] });
@@ -70,11 +68,11 @@ describe('the feedback card', () => {
     ]);
 
     fireEvent.click(within(card).getByRole('button', { name: 'unit' }));
-    await waitFor(() => expect(calls(main, 'links.open')).toEqual([{ url: 'https://ci/1' }]));
+    await waitFor(() => expect(main.calls('links.open')).toEqual([{ url: 'https://ci/1' }]));
     fireEvent.click(within(card).getByRole('button', { name: 'Send to agent' }));
-    await waitFor(() => expect(calls(main, 'sessions.sendFeedback')).toEqual([{ id: 1, itemId: 0 }]));
+    await waitFor(() => expect(main.calls('sessions.sendFeedback')).toEqual([{ id: 1, itemId: 0 }]));
     fireEvent.click(within(card).getByRole('button', { name: 'Open on GitHub' }));
-    await waitFor(() => expect(calls(main, 'links.open')).toEqual([{ url: 'https://ci/1' }, { url }]));
+    await waitFor(() => expect(main.calls('links.open')).toEqual([{ url: 'https://ci/1' }, { url }]));
   });
 
   it('names the Forge it opens on: GitLab for a GitLab Project', () => {
@@ -97,7 +95,7 @@ describe('the feedback card', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'src/a.ts:10' }));
     expect(screen.getByRole('tab', { name: /Changes/ }).getAttribute('aria-selected')).toBe('true');
     await waitFor(() => expect(scrolled.some((el) => el.id.includes(encodeURIComponent('src/a.ts')))).toBe(true));
-    expect(calls(main, 'links.open')).toEqual([]);
+    expect(main.calls('links.open')).toEqual([]);
   });
 
   it('says it was sent once it has been, with nothing left to send', () => {
@@ -116,7 +114,7 @@ describe('the feedback card', () => {
 
     expect(card.textContent).toContain('paused after 3 attempts');
     fireEvent.click(within(card).getByRole('button', { name: 'Send to agent' }));
-    await waitFor(() => expect(calls(main, 'sessions.sendFeedback')).toEqual([{ id: 1, itemId: 0 }]));
+    await waitFor(() => expect(main.calls('sessions.sendFeedback')).toEqual([{ id: 1, itemId: 0 }]));
   });
 
   it('has nothing to send once the Session is archived, but still opens on the Forge', () => {
@@ -216,7 +214,7 @@ describe("the Glance strip's Merge request", () => {
     expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['unitFailedDetails', 'lintPassedDetails', 'e2ePending', 'oldNot run']);
 
     fireEvent.click(within(within(list).getAllByRole('listitem')[1]!).getByRole('button', { name: 'Details' }));
-    await waitFor(() => expect(calls(main, 'links.open')).toEqual([{ url: 'https://ci/2' }]));
+    await waitFor(() => expect(main.calls('links.open')).toEqual([{ url: 'https://ci/2' }]));
 
     fireEvent.click(ciButton('CI failed'));
     expect(screen.queryByRole('dialog', { name: 'CI checks' })).toBeNull();
@@ -247,13 +245,13 @@ describe("the Glance strip's Merge request", () => {
     // Labelled: what it means shows under its name.
     expect(watch()!.textContent).toBe('BabysitNew reviews, failed checks and conflicts put the Session in the Inbox.');
     fireEvent.click(watch()!);
-    await waitFor(() => expect(calls(main, 'sessions.setBabysitting')).toEqual([{ id: 1, on: false }]));
+    await waitFor(() => expect(main.calls('sessions.setBabysitting')).toEqual([{ id: 1, on: false }]));
 
     act(() => main.publish('sessions', [session({ babysitOff: true })]));
     expect(watch()!.getAttribute('aria-checked')).toBe('false');
     expect(watch()!.getAttribute('aria-description')).toBe('Babysit is off for #12.');
     fireEvent.click(watch()!);
-    await waitFor(() => expect(calls(main, 'sessions.setBabysitting')).toEqual([{ id: 1, on: false }, { id: 1, on: true }]));
+    await waitFor(() => expect(main.calls('sessions.setBabysitting')).toEqual([{ id: 1, on: false }, { id: 1, on: true }]));
   });
 
   it('has no Babysit switch for what cannot be watched', () => {
@@ -284,13 +282,13 @@ describe("the Glance strip's Merge request", () => {
     expect(autoPrompt()!.getAttribute('aria-description')).toBe('New feedback waits for you.');
 
     fireEvent.click(autoPrompt()!);
-    await waitFor(() => expect(calls(main, 'sessions.setAutoPrompt')).toEqual([{ id: 1, on: true }]));
+    await waitFor(() => expect(main.calls('sessions.setAutoPrompt')).toEqual([{ id: 1, on: true }]));
 
     act(() => main.publish('sessions', [session({ autoPrompt: true })]));
     expect(autoPrompt()!.getAttribute('aria-checked')).toBe('true');
     expect(autoPrompt()!.getAttribute('aria-description')).toBe('New feedback goes straight to the agent, up to 3 times in a row.');
     fireEvent.click(autoPrompt()!);
-    await waitFor(() => expect(calls(main, 'sessions.setAutoPrompt')).toEqual([{ id: 1, on: true }, { id: 1, on: false }]));
+    await waitFor(() => expect(main.calls('sessions.setAutoPrompt')).toEqual([{ id: 1, on: true }, { id: 1, on: false }]));
   });
 
   it('has no Auto-prompt switch on an archived Session', () => {
@@ -317,7 +315,7 @@ describe('the auto-prompt default in Settings', () => {
     expect(box.checked).toBe(false);
 
     fireEvent.click(box);
-    await waitFor(() => expect(calls(main, 'settings.setAutoPromptDefault')).toEqual([{ on: true }]));
+    await waitFor(() => expect(main.calls('settings.setAutoPromptDefault')).toEqual([{ on: true }]));
     await waitFor(() => expect(box.checked).toBe(true));
   });
 });
@@ -355,7 +353,7 @@ describe('a Merge request merged or closed', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Archive' }));
 
     expect(await screen.findByRole('alertdialog', { name: 'Archive with unsaved work?' })).toBeTruthy();
-    expect(calls(main, 'sessions.archive')).toEqual([{ id: 1 }]);
+    expect(main.calls('sessions.archive')).toEqual([{ id: 1 }]);
   });
 
   it('badges one closed without merging as closed', () => {

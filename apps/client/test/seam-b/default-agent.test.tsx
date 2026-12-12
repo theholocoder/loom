@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS, type AgentState, type Commands, type EnvironmentStatus, type ModelChoice, type Project, type Session } from '../../src/shared/api';
+import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
 
@@ -73,11 +74,7 @@ function newSession(environment: EnvironmentStatus, projects: Project[] = [proje
       },
     ),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'New' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-  const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
-  if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
-  return { pane: screen.getByRole('main', { name: 'New Session' }), created, main };
+  return { pane: startNewSession(), created, main };
 }
 
 const send = (pane: HTMLElement) => {
@@ -129,8 +126,6 @@ describe("a Project's default agent, in its settings", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
     return within(within(screen.getByRole('dialog', { name: 'Projects' })).getByRole('region', { name: 'New Sessions' }));
   };
-  const edits = (main: FakeMain) => main.invoked.filter((i) => i.command === 'projects.edit').map((i) => i.params);
-
   it("is picked among the agents Loom runs, then the default model among that agent's models", async () => {
     const main = new FakeMain({ projects: [{ ...project, defaultAgent: 'OpenCode', defaultModel: undefined }], environments: [native({ OpenCode: 'ready', 'Claude Code': 'missing' })] }, { 'projects.models': ({ agent }) => MODELS[agent ?? 'OpenCode'] ?? [] });
     const card = openProjects(main);
@@ -140,11 +135,11 @@ describe("a Project's default agent, in its settings", () => {
     fireEvent.click(agent);
     expect(within(screen.getByRole('listbox', { name: 'Default agent' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['OpenCode', 'Claude Code']);
     fireEvent.click(screen.getByRole('option', { name: 'Claude Code' }));
-    await waitFor(() => expect(edits(main)).toEqual([{ id: 1, defaultAgent: 'Claude Code' }]));
+    await waitFor(() => expect(main.calls('projects.edit')).toEqual([{ id: 1, defaultAgent: 'Claude Code' }]));
 
     fireEvent.click(card.getByRole('button', { name: 'Model' }));
     fireEvent.click(await screen.findByRole('option', { name: /claude-fable-5-2/ }));
-    await waitFor(() => expect(edits(main)).toContainEqual({ id: 1, defaultModel: { model: 'claude-fable-5-2' } }));
+    await waitFor(() => expect(main.calls('projects.edit')).toContainEqual({ id: 1, defaultModel: { model: 'claude-fable-5-2' } }));
     expect(main.invoked).toContainEqual({ command: 'projects.models', params: { id: 1, agent: 'Claude Code' } });
     expect(card.getByRole('button', { name: "Use Claude Code's own" })).toBeTruthy();
   });

@@ -5,6 +5,7 @@
 // refuses one that can't be run; the renderer matches keys (see
 // renderer/shortcuts.ts). (Reloading and the developer tools in development
 // are the main process's: see main/window-menu.ts.)
+import { checkTrueOrFalse } from './checks';
 import { UserError } from './errors';
 
 /**
@@ -150,7 +151,8 @@ export function checkShortcut(name: ShortcutName, shortcut: unknown): Shortcut {
   if (typeof shortcut !== 'object' || shortcut === null) throw new Error(`${JSON.stringify(shortcut)} is not a key and its modifiers.`);
   const { key, ctrl, shift, code } = shortcut as Record<string, unknown>;
   if (typeof key !== 'string' || !key || key !== key.toLowerCase()) throw new Error(`${JSON.stringify(key)} is not a key, lower-cased.`);
-  if ((ctrl !== undefined && typeof ctrl !== 'boolean') || (shift !== undefined && typeof shift !== 'boolean')) throw new Error('Whether Ctrl or Shift is held must be true or false.');
+  if (ctrl !== undefined) checkTrueOrFalse(ctrl, 'Whether Ctrl is held');
+  if (shift !== undefined) checkTrueOrFalse(shift, 'Whether Shift is held');
   if (code !== undefined && typeof code !== 'string') throw new Error("A key's place must be text.");
   if (MODIFIER_KEYS.has(key)) throw new UserError('A shortcut needs a key besides Ctrl, Shift, Alt or Cmd.');
   if (key === 'escape') throw new UserError('Escape closes what is open: it is no shortcut.');

@@ -4,6 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS, type Project, type Session } from '../../src/shared/api';
 import { DEFAULT_SESSION_PANELS, type LayoutSettings, type PanelAreaState, type SessionPanels } from '../../src/shared/panels';
+import { openFromSidebar } from './sidebar';
 import { FakeMain, HIDDEN_PANELS, SHOWN_PANELS } from './fake-main';
 
 afterEach(cleanup);
@@ -48,7 +49,7 @@ function renderApp(main: FakeMain) {
   return main;
 }
 
-const openSession = (title = session.title) => fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: title }));
+const openSession = (title = session.title) => openFromSidebar(title);
 const header = () => screen.getByRole('region', { name: 'Session header' });
 const sideArea = () => screen.queryByRole('complementary', { name: 'Side area' });
 /** What the renderer asked main to keep of Session `id`'s Side area. */

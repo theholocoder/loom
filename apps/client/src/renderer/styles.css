@@ -242,6 +242,7 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .setup-key { color: var(--muted); font-size: 12.5px; }
 .setup-value { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .setup-note { grid-column: 2; font-size: 12.5px; }
+.setup .switch { grid-column: 1 / -1; }
 .setup .pick { border: 1px solid var(--line); background: var(--panel2); color: var(--text); max-width: 100%; }
 .setup .pick b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .setup button.pick:not(:disabled):hover { border-color: var(--muted); background: var(--hover); }
@@ -685,6 +686,7 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .title-btn:hover, .title-btn[aria-expanded="true"] { background: var(--hover); }
 /* The title gives way first; then, on a narrow header, the Project's badge goes. */
 @container (max-width: 520px) { .head-line .proj-tag { display: none; } }
+.lead-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 1px 7px; border-radius: 6px; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line)); }
 /* The strip wraps rather than scroll, so every chip stays in sight at any width. */
 .glance { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 16px 8px 20px; border-bottom: 1px solid var(--line); flex: none; }
 .g-chip { display: inline-flex; align-items: stretch; height: 26px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 12.5px; overflow: hidden; flex: none; max-width: 100%; }
