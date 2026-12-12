@@ -408,7 +408,7 @@ export class AcpAdapter implements AgentAdapter {
       });
       images = initialized?.agentCapabilities?.promptCapabilities?.image === true;
       if (subagents?.stop && (subagents.canStop?.(initialized?.agentCapabilities) ?? true)) stopSubagent = subagents.stop;
-      const mcpServers = loomTools ? [{ name: LOOM_MCP_SERVER, command: loomTools.command, args: loomTools.args, env: [] }] : [];
+      const mcpServers = loomTools ? [{ name: LOOM_MCP_SERVER, command: loomTools.command, args: loomTools.args, env: loomTools.env ?? [] }] : [];
       const extra = profile.sessionParams?.(settings) ?? {};
       let reported: unknown;
       if (resume === undefined) {

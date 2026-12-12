@@ -24,7 +24,7 @@ func main() {
 	report.Init()
 	defer report.Recover()
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
-		if err := mcp.Serve(os.Stdin, os.Stdout, version); err != nil {
+		if err := mcp.Serve(os.Stdin, os.Stdout, version, os.Getenv(mcp.InstructionsEnv)); err != nil {
 			fmt.Fprintln(os.Stderr, "loom-bridge mcp:", err)
 			os.Exit(1)
 		}

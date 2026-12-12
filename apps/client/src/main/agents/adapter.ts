@@ -90,7 +90,7 @@ export interface OpenOptions {
   approvals: ApprovalPolicy;
   toolsOff?: boolean;
   primaryAgent?: string;
-  loomTools?: { command: string; args: string[] };
+  loomTools?: { command: string; args: string[]; env?: Array<{ name: string; value: string }> };
   resume?: string;
   onEvent: (event: AgentEvent) => void;
 }

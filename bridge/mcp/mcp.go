@@ -96,12 +96,15 @@ var linked = map[string]struct{ what, then string }{
 	LinkIssue:        {"issue", "Loom checks issue %s on the Forge and links it to this Session if it is one of this repository's issues; the user sees if it isn't."},
 }
 
+const InstructionsEnv = "LOOM_MCP_INSTRUCTIONS"
+
 // Serve answers MCP requests read from r on w until r ends, returning nil
-// then; version is the Client's.
-func Serve(r io.Reader, w io.Writer, version string) error {
+// then; version is the Client's, and instructions, if any, what initialize
+// gives the agent.
+func Serve(r io.Reader, w io.Writer, version, instructions string) error {
 	out := json.NewEncoder(w)
 	reader := bufio.NewReader(r)
-	s := &server{out: out, version: version}
+	s := &server{out: out, version: version, instructions: instructions}
 	for {
 		line, err := reader.ReadBytes('\n')
 		if len(strings.TrimSpace(string(line))) > 0 {
@@ -119,9 +122,10 @@ func Serve(r io.Reader, w io.Writer, version string) error {
 }
 
 type server struct {
-	out     *json.Encoder
-	version string
-	client  string
+	out          *json.Encoder
+	version      string
+	instructions string
+	client       string
 }
 
 func (s *server) handle(line []byte) error {
@@ -156,11 +160,15 @@ func (s *server) handle(line []byte) error {
 		if agreed == "" {
 			agreed = defaultProtocolVersion
 		}
-		return reply(map[string]any{
+		result := map[string]any{
 			"protocolVersion": agreed,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "loom", "version": s.version},
-		}, nil)
+		}
+		if s.instructions != "" {
+			result["instructions"] = s.instructions
+		}
+		return reply(result, nil)
 	case "ping":
 		return reply(map[string]any{}, nil)
 	case "tools/list":
