@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
   PROTOTYPE — throwaway. Leads (#365): what should a Lead and its Sessions look like in Loom?
-  Three structurally different variants, switched with ?variant=D|E|A|B|C, the ← → keys or the pill at the bottom.
+  Three structurally different variants, switched with #E|#D|#A|#B|#C (or ?variant=), the ← → keys or the pill at the bottom.
     D  Picked, by Project — A's sidebar (+ the Merge requests of its Sessions on the Lead), B's Glance chip, A's conversation and Sessions Panel; Projects grouped as today.
     E  Picked, no Projects — the same without the Project grouping: the Project's avatar is the Lead's icon, every top-level Session wears its Project's avatar, its status as a badge on it; no Project names in the list; the Lead expands from the Sessions pill on its second line.
     A  Tree      — the Lead's Sessions nested under it in the sidebar; news and mirrored cards inline in the conversation; a Sessions Panel list.
@@ -1477,10 +1477,11 @@ const VariantD = () => Preferred(true);
 const VariantE = () => Preferred(false);
 
 /* ---- switcher (prototype only) ---- */
-const V = { D: ['Picked · by Project', VariantD], E: ['Picked · no Projects', VariantE], A: ['Tree', VariantA], B: ['Board', VariantB], C: ['Feed + peek', VariantC] };
+const V = { E: ['Picked · no Projects', VariantE], D: ['Picked · by Project', VariantD], A: ['Tree', VariantA], B: ['Board', VariantB], C: ['Feed + peek', VariantC] };
 const keys = Object.keys(V);
-function current() { const v = new URLSearchParams(location.search).get('variant'); return V[v] ? v : 'D'; }
-function go(d) { const i = (keys.indexOf(current()) + d + keys.length) % keys.length; const u = new URL(location); u.searchParams.set('variant', keys[i]); history.replaceState(null, '', u); render(); }
+function current() { const v = location.hash.slice(1) || new URLSearchParams(location.search).get('variant'); return V[v] ? v : 'E'; }
+function go(d) { const i = (keys.indexOf(current()) + d + keys.length) % keys.length; try { history.replaceState(null, '', '#' + keys[i]); } catch { location.hash = keys[i]; } render(); }
+addEventListener('hashchange', render);
 function act(what, val) { if (what === 'approve') S.approved = true; if (what === 'answer') S.answered = val; render(); }
 function reset() { Object.assign(S, { approved: false, answered: null, expanded: false }); render(); }
 function render() {
