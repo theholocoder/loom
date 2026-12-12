@@ -336,6 +336,7 @@ export class Sessions {
     if (issue) checkIssue(issue);
     checkPick(params);
     if (params.approvalMode !== undefined && !isApprovalMode(params.approvalMode)) throw new Error(`"${String(params.approvalMode)}" is not an Approval mode`);
+    if (params.lead !== undefined && typeof params.lead !== 'boolean') throw new Error('Whether a Session is a Lead must be true or false.');
     const { existing } = params;
     if (existing !== undefined) {
       checkExisting(existing);
@@ -414,6 +415,8 @@ export class Sessions {
       auto_prompts_in_a_row: 0,
       babysit_off: 0,
       approval_mode: params.approvalMode ?? this.options.approvalModeDefault(),
+      kind: params.lead ? ('lead' as const) : ('session' as const),
+      lead_id: null,
     };
     let id: number;
     try {
@@ -2785,6 +2788,8 @@ function fromRow(row: Omit<SessionsTable, 'id'> & { id: number }): Session {
     autoPrompt: row.auto_prompt !== 0 || undefined,
     babysitOff: row.babysit_off !== 0 || undefined,
     fullAccess: row.approval_mode === 'full' || undefined,
+    lead: row.kind === 'lead' || undefined,
+    leadId: row.lead_id ?? undefined,
   });
 }
 

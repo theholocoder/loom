@@ -20,6 +20,7 @@ import {
   GitPullRequest,
   GitPullRequestCreate,
   Info,
+  Layers,
   MessageSquare,
   PanelBottom,
   PanelRight,
@@ -158,6 +159,12 @@ export function SessionHeader({
               {session.title}
             </button>
           </h1>
+          {session.lead && (
+            <span className="lead-tag">
+              <Layers className="sm" />
+              Lead
+            </span>
+          )}
           {shownProject && (
             <span className="proj-tag" title="Project" style={{ background: `color-mix(in srgb, ${projectColor(shownProject)} 16%, transparent)` }}>
               <span className="proj-dot" aria-hidden style={{ background: projectColor(shownProject) }} />

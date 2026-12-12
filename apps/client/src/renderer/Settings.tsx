@@ -1,4 +1,4 @@
-import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Sparkles, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Sparkles, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
 import { assignedBindings, checkShortcut, DEFAULT_KEYBINDINGS, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
@@ -571,6 +571,11 @@ function AutoArchiveDays({ label }: { label: string }) {
   );
 }
 
+function Leads({ label }: { label: string }) {
+  const on = useTopic('settings')?.leads ?? false;
+  return <Toggle label={label} on={on} change={(api, next) => api.invoke('settings.setLeads', { on: next })} />;
+}
+
 function DeleteMergedBranches({ label }: { label: string }) {
   const on = useTopic('settings')?.deleteMergedBranches ?? false;
   return <Toggle label={label} on={on} change={(api, next) => api.invoke('settings.setDeleteMergedBranches', { on: next })} />;
@@ -1043,6 +1048,22 @@ const SECTIONS: SettingsSection[] = [
     keywords: 'bridge agent opencode reload shell',
     settings: [],
     Body: EnvironmentsTable,
+  },
+  {
+    id: 'experimental',
+    title: 'Experimental',
+    icon: FlaskConical,
+    description: 'Features still taking shape, off until you turn them on. They may change, or go, from one version to the next.',
+    keywords: 'experiment preview beta',
+    settings: [
+      {
+        title: 'Leads',
+        description:
+          'A Lead is a Session that starts and follows Sessions of its own for you, so you talk to one conversation about any number of pieces of work. On, the New Session composer can start one. Off, Leads already started keep working; only new ones are blocked.',
+        keywords: 'lead delegate',
+        Control: Leads,
+      },
+    ],
   },
 ];
 

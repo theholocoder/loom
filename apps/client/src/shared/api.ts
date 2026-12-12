@@ -457,6 +457,8 @@ export interface Session {
   babysitOff?: boolean;
   autoPrompt?: boolean;
   fullAccess?: boolean;
+  lead?: true;
+  leadId?: number;
   status: SessionStatus;
   worktreeMissing?: boolean;
   diffStat?: DiffStat;
@@ -718,6 +720,7 @@ export interface Settings extends Appearance, DateSettings {
   keybindings: KeybindingSettings;
   modelPrices: Record<string, ModelPrice>;
   usageChipLimit: UsageChipLimit;
+  leads: boolean;
 }
 
 export interface AutoArchiveSettings {
@@ -807,6 +810,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keybindings: DEFAULT_KEYBINDINGS,
   modelPrices: {},
   usageChipLimit: 'auto',
+  leads: false,
   ...DEFAULT_APPEARANCE,
   ...DEFAULT_DATE_SETTINGS,
 };
@@ -1117,6 +1121,7 @@ export interface Commands {
   'settings.setAutoPromptDefault': { params: { on: boolean }; result: Settings };
   'settings.setAutoArchive': { params: Partial<AutoArchiveSettings>; result: Settings };
   'settings.setDeleteMergedBranches': { params: { on: boolean }; result: Settings };
+  'settings.setLeads': { params: { on: boolean }; result: Settings };
   'settings.setApprovalModeDefault': { params: { mode: ApprovalMode }; result: Settings };
   'settings.setDefaultAgent': { params: { agent: string }; result: Settings };
   'settings.setAgentOn': { params: { agent: string; on: boolean }; result: Settings };
@@ -1152,6 +1157,7 @@ export interface Commands {
       attachments?: NewAttachment[];
       approvalMode?: ApprovalMode;
       agent?: string;
+      lead?: boolean;
     } & AgentPick;
     result: Session;
   };

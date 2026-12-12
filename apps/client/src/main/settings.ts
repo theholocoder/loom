@@ -41,6 +41,7 @@ export class Settings {
     if (typeof stored.autoPromptDefault === 'boolean') current.autoPromptDefault = stored.autoPromptDefault;
     current.autoArchive = readAutoArchive(stored.autoArchive);
     if (typeof stored.deleteMergedBranches === 'boolean') current.deleteMergedBranches = stored.deleteMergedBranches;
+    if (typeof stored.leads === 'boolean') current.leads = stored.leads;
     if (isApprovalMode(stored.approvalModeDefault)) current.approvalModeDefault = stored.approvalModeDefault;
     if (isUsageChipLimit(stored.usageChipLimit)) current.usageChipLimit = stored.usageChipLimit;
     if (typeof stored.defaultAgent === 'string' && options.agents.find(stored.defaultAgent)) current.defaultAgent = stored.defaultAgent;
@@ -131,6 +132,11 @@ export class Settings {
   async setDeleteMergedBranches(on: boolean): Promise<SettingsValues> {
     checkTrueOrFalse(on, 'Whether merged branches are deleted');
     return this.set('deleteMergedBranches', on);
+  }
+
+  async setLeads(on: boolean): Promise<SettingsValues> {
+    checkTrueOrFalse(on, 'Whether Leads are on');
+    return this.set('leads', on);
   }
 
   async setApprovalModeDefault(mode: ApprovalMode): Promise<SettingsValues> {

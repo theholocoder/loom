@@ -1,4 +1,4 @@
-import { AlarmClock, AlarmClockOff, Archive, Bot, CircleCheckBig, CirclePause, FolderOpen, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageCircleQuestionMark, MessageSquareQuote, MessageSquareWarning, Navigation, OctagonX, Paperclip, Pause, Pencil, Play, RotateCw, SendHorizontal, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, Bot, CircleCheckBig, CirclePause, FolderOpen, FolderTree, GitBranch, GitPullRequest, Layers, ListPlus, LoaderCircle, MessageCircleQuestionMark, MessageSquareQuote, MessageSquareWarning, Navigation, OctagonX, Paperclip, Pause, Pencil, Play, RotateCw, SendHorizontal, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { APPROVAL_MODES, branchToOffer, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
 import { goingOn } from '../shared/going-on';
@@ -18,6 +18,7 @@ import { PanelArea, PanelDropStrips, usePanels } from './Panels';
 import { canRunTerminals } from './panel-kinds';
 import { SessionPanelProvider, useSessionPanelStore, type PanelRequests } from './panel-context';
 import { Select } from './Popover';
+import { Switch } from './Switch';
 import { codeRightClicked } from './Markdown';
 import { AutoArchivedCard, useArchive, useRemovedProject } from './Archive';
 import { useReopen } from './Reopen';
@@ -193,6 +194,9 @@ export function NewSession({
   const approvalModeDefault = useTopic('settings')?.approvalModeDefault ?? 'supervised';
   const [pickedMode, setApprovalMode] = useState<ApprovalMode>();
   const approvalMode = pickedMode ?? approvalModeDefault;
+  const leadsOn = useTopic('settings')?.leads ?? false;
+  const [pickedLead, setLead] = useState(false);
+  const lead = leadsOn && pickedLead;
   const forgetDraft = useForgetDraft();
   const escape = useRef<() => void>(undefined);
   escape.current = () => !draft.trim() && editedBranch === undefined && onCancel();
@@ -214,7 +218,7 @@ export function NewSession({
     try {
       const taken = effortTaken(models.listed, model, effort);
       const pick = { ...(model !== undefined && { model }), ...(taken !== undefined && { effort: taken }), ...(primaryAgent !== undefined && { primaryAgent }) };
-      onStarted(await api.invoke('sessions.create', { projectId: chosen.id, ...params, ...(issue ? { issue } : {}), agent, ...pick, approvalMode, prompt, ...(attachments.length ? { attachments } : {}) }));
+      onStarted(await api.invoke('sessions.create', { projectId: chosen.id, ...params, ...(issue ? { issue } : {}), agent, ...pick, approvalMode, ...(lead && { lead }), prompt, ...(attachments.length ? { attachments } : {}) }));
       return true;
     } catch (e) {
       setError((e as Error).message);
@@ -343,6 +347,15 @@ export function NewSession({
                   />
                 </div>
               </>
+            )}
+            {leadsOn && (
+              <Switch
+                label="Lead"
+                icon={<Layers className="sm" />}
+                on={lead}
+                hint="Starts and follows Sessions of its own for you, so you talk to one conversation about the work."
+                onSwitch={setLead}
+              />
             )}
           </section>
         )}

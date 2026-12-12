@@ -175,6 +175,11 @@ export class FakeMain implements LoomApi {
         this.publish('settings', settings);
         return settings;
       },
+      'settings.setLeads': ({ on }) => {
+        const settings = { ...this.value('settings'), leads: on };
+        this.publish('settings', settings);
+        return settings;
+      },
       'settings.setDeleteMergedBranches': ({ on }) => {
         const settings = { ...this.value('settings'), deleteMergedBranches: on };
         this.publish('settings', settings);
