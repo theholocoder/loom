@@ -157,11 +157,7 @@ describe('starting a Session', () => {
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.create')).toHaveLength(1));
 
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-    const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
-    if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
-    const again = screen.getByRole('main', { name: 'New Session' });
+    const again = startNewSession();
     fireEvent.click(within(again).getByRole('radio', { name: 'Existing worktree' }));
     fireEvent.click(within(again).getByRole('button', { name: 'Worktree' }));
     fireEvent.change(await screen.findByRole('textbox', { name: 'Search worktrees' }), { target: { value: 'login' } });

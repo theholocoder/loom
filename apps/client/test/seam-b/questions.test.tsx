@@ -66,7 +66,7 @@ function openSession(items: TranscriptItem[], handlers: ConstructorParameters<ty
     fireEvent.change(prompt(), { target: { value: text } });
     await act(async () => fireEvent.keyDown(prompt(), { key: 'Enter' }));
   };
-  const answers = () => main.invoked.filter((i) => i.command === 'sessions.answer').map((i) => i.params);
+  const answers = () => main.calls('sessions.answer');
   return { main, composer, panel, prompt, step, click, pick, choice, type, answers };
 }
 

@@ -4,6 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS, type DiffSummary, type EnvironmentStatus, type Highlight, type HighlightsSettings, type ModelChoice, type Project, type Session, type SessionHighlights, type TranscriptItem } from '../../src/shared/api';
 import { settingsPage } from './settings-page';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { recordScrollsIntoView } from './scrolling';
 
@@ -59,7 +60,7 @@ function renderApp({ s = session, h = value, shown = 'highlights' as 'highlights
       <App />
     </ApiProvider>,
   );
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: s.title }));
+  openFromSidebar(s.title);
   return main;
 }
 

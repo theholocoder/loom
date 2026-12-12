@@ -4,6 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { AgentConfig, Commands, ModelChoice, Project, Session, TranscriptItem } from '../../src/shared/api';
 import { startNewSession } from './new-session';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -58,7 +59,7 @@ const finished: Session = {
 
 function open(session: Session) {
   if (session.status === 'working') fireEvent.click(screen.getByRole('button', { name: 'Working' }));
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: session.title }));
+  openFromSidebar(session.title);
   return screen.getByRole('form', { name: 'Composer' });
 }
 

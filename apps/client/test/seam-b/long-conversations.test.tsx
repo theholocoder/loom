@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS, type Project, type Session, type SessionHighlights, type TranscriptItem } from '../../src/shared/api';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { recordScrollsIntoView } from './scrolling';
 
@@ -82,7 +83,7 @@ function renderLoom(transcript: TranscriptItem[], { highlights, handlers }: { hi
 
 function openSession(transcript: TranscriptItem[], options?: Parameters<typeof renderLoom>[1]) {
   const main = renderLoom(transcript, options);
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: session.title }));
+  openFromSidebar(session.title);
   return main;
 }
 

@@ -4,6 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TerminalInfo } from '../../src/shared/api';
 import type { SessionPanels } from '../../src/shared/panels';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
 // jsdom has no layout for xterm: each screen is a stand-in that keeps what it
@@ -114,7 +115,7 @@ function renderApp(main: FakeMain) {
   return main;
 }
 
-const openSession = (title: string) => fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: title }));
+const openSession = (title: string) => openFromSidebar(title);
 const sideArea = () => screen.queryByRole('complementary', { name: 'Side area' });
 const dock = () => screen.queryByRole('region', { name: 'Dock' });
 const tabNames = (area: HTMLElement | null) => within(area!).queryAllByRole('tab').map((t) => t.getAttribute('aria-label'));

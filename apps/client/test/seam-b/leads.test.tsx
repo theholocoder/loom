@@ -89,7 +89,7 @@ describe('starting a Lead', () => {
 });
 
 describe("a Lead's header", () => {
-  it('says it is a Lead, whether Leads are on or not', () => {
+  it('says it is a Lead, with Leads turned off too', () => {
     const plain: Session = { ...lead, id: 8, title: 'Fix the login bug', lead: undefined };
     renderApp(new FakeMain({ projects: [project], sessions: [lead, plain] }));
 

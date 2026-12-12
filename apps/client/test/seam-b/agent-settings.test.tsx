@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS, type AgentStatus, type EnvironmentStatus, type Project } from '../../src/shared/api';
+import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
 
@@ -102,23 +103,14 @@ describe('an agent turned off', () => {
 
   it('is not offered to a new Session, even as the default agent', () => {
     renderApp(new FakeMain({ projects: [project], environments: [ready], settings }));
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-    const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
-    if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
-
-    const pane = within(screen.getByRole('main', { name: 'New Session' }));
+    const pane = within(startNewSession());
     expect(pane.queryByRole('button', { name: 'Agent' })).toBeNull();
     expect(pane.getByRole('textbox', { name: 'Prompt' }).getAttribute('placeholder')).toMatch(/^Tell OpenCode what to do…/);
   });
 
   it('leaves main to pick the agent while no other is ready yet', async () => {
     const main = renderApp(new FakeMain({ projects: [project], environments: [environment([{ ...openCode, state: 'unknown', checking: true }, claudeCode])], settings }));
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-    const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
-    if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
-    const pane = within(screen.getByRole('main', { name: 'New Session' }));
+    const pane = within(startNewSession());
     fireEvent.change(pane.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Hi' } });
     fireEvent.click(pane.getByRole('button', { name: 'Send' }));
 

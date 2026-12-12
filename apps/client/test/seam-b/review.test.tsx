@@ -5,6 +5,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS, type DiffSummary, type Project, type Session } from '../../src/shared/api';
 import { type LayoutSettings, type SessionPanels } from '../../src/shared/panels';
+import { openFromSidebar } from './sidebar';
 import { FakeMain, HIDDEN_PANELS, SHOWN_PANELS } from './fake-main';
 
 type DiffProps = { patch: string; options: { onGutterUtilityClick?: (range: SelectedLineRange) => void } };
@@ -70,7 +71,7 @@ function renderApp({ panels = SHOWN_PANELS, layout = DEFAULT_SETTINGS.layout }: 
       <App />
     </ApiProvider>,
   );
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: session.title }));
+  openFromSidebar(session.title);
   return main;
 }
 
@@ -236,8 +237,8 @@ describe('Review mode', () => {
   it("isn't kept when another Session is opened", () => {
     renderApp();
     enter();
-    fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: other.title }));
-    fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: session.title }));
+    openFromSidebar(other.title);
+    openFromSidebar(session.title);
     expect(review()).toBeNull();
     expect(sideArea()).toBeTruthy();
   });

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { AgentState, Commands, EnvironmentStatus, ModelChoice, PrimaryAgent, Project, Session } from '../../src/shared/api';
+import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -61,11 +62,7 @@ function renderNewSession(environment: EnvironmentStatus, primaryAgents: Record<
       <App />
     </ApiProvider>,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'New' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-  const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
-  if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
-  return { pane: screen.getByRole('main', { name: 'New Session' }), created, main };
+  return { pane: startNewSession(), created, main };
 }
 
 describe('the agent of a new Session', () => {
