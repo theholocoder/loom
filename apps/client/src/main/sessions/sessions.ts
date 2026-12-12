@@ -5,7 +5,7 @@ import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PR
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { countText } from '../../shared/counted';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
-import { checkTrueOrFalse } from '../checks';
+import { checkTrueOrFalse } from '../../shared/checks';
 import type { Clock, TimerHandle } from '../clock';
 import { exec, type ExecResult } from '../environments/exec';
 import { GIT_TIMEOUT_MS } from '../projects/forge';

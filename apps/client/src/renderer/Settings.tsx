@@ -1,7 +1,7 @@
 import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Sparkles, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
-import { assignedBindings, checkShortcut, DEFAULT_KEYBINDINGS, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
+import { APPROVAL_CATEGORIES, APPROVAL_MODES, DEFAULT_SETTINGS, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
+import { assignedBindings, checkShortcut, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
@@ -402,11 +402,21 @@ function Toggle({ label, on, disabled, change }: { label: string; on: boolean; d
   );
 }
 
-/** Whether new Sessions send their Merge request's feedback straight to the agent. */
-function AutoPromptDefault({ label }: { label: string }) {
-  const on = useTopic('settings')?.autoPromptDefault ?? false;
-  return <Toggle label={label} on={on} change={(api, next) => api.invoke('settings.setAutoPromptDefault', { on: next })} />;
+
+type OnOffCommand = 'settings.setAutoPromptDefault' | 'settings.setSingleKeyShortcuts' | 'settings.setAutoArchive' | 'settings.setLeads' | 'settings.setDeleteMergedBranches';
+
+function onOffSetting(on: (settings: SettingsValues) => boolean, command: OnOffCommand) {
+  return function OnOffSetting({ label }: { label: string }) {
+    const settings = useTopic('settings') ?? DEFAULT_SETTINGS;
+    return <Toggle label={label} on={on(settings)} change={(api, next) => api.invoke(command, { on: next })} />;
+  };
 }
+
+const AutoPromptDefault = onOffSetting((s) => s.autoPromptDefault, 'settings.setAutoPromptDefault');
+const SingleKeyShortcuts = onOffSetting((s) => s.keybindings.singleKeys, 'settings.setSingleKeyShortcuts');
+const AutoArchiveOn = onOffSetting((s) => s.autoArchive.on, 'settings.setAutoArchive');
+const Leads = onOffSetting((s) => s.leads, 'settings.setLeads');
+const DeleteMergedBranches = onOffSetting((s) => s.deleteMergedBranches, 'settings.setDeleteMergedBranches');
 
 /** Whether one kind of news shows a desktop notification. */
 function NotificationToggle({ label, kind }: { label: string; kind: NotificationKind }) {
@@ -428,11 +438,6 @@ const NOTIFICATION_SETTINGS: { kind: NotificationKind; title: string; descriptio
   { kind: 'stuck', title: 'When a Session is stuck', description: 'Its agent has said nothing for the minutes set in Stuck after.', keywords: 'timeout idle' },
 ];
 
-/** Whether the shortcuts without Ctrl run. */
-function SingleKeyShortcuts({ label }: { label: string }) {
-  const on = useTopic('settings')?.keybindings.singleKeys ?? DEFAULT_KEYBINDINGS.singleKeys;
-  return <Toggle label={label} on={on} change={(api, next) => api.invoke('settings.setSingleKeyShortcuts', { on: next })} />;
-}
 
 /**
  * One action's shortcut: its keys, Change to press new ones, Remove, and
@@ -553,10 +558,6 @@ const SINGLE_KEYS = REMAPPABLE_SHORTCUTS.map((name) => SHORTCUTS[name].shortcut 
   .filter((shortcut) => !shortcut.ctrl)
   .map(shortcutLabel);
 
-function AutoArchiveOn({ label }: { label: string }) {
-  const on = useTopic('settings')?.autoArchive.on ?? false;
-  return <Toggle label={label} on={on} change={(api, next) => api.invoke('settings.setAutoArchive', { on: next })} />;
-}
 
 function AutoArchiveDays({ label }: { label: string }) {
   const days = useTopic('settings')?.autoArchive.days;
@@ -571,15 +572,7 @@ function AutoArchiveDays({ label }: { label: string }) {
   );
 }
 
-function Leads({ label }: { label: string }) {
-  const on = useTopic('settings')?.leads ?? false;
-  return <Toggle label={label} on={on} change={(api, next) => api.invoke('settings.setLeads', { on: next })} />;
-}
 
-function DeleteMergedBranches({ label }: { label: string }) {
-  const on = useTopic('settings')?.deleteMergedBranches ?? false;
-  return <Toggle label={label} on={on} change={(api, next) => api.invoke('settings.setDeleteMergedBranches', { on: next })} />;
-}
 
 /** Whether a model checks each turn for Session highlights; only once its agent and model are picked. */
 function HighlightsOn({ label }: { label: string }) {
