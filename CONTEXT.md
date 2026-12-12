@@ -115,7 +115,7 @@ A **Session** the user did away with for good, whatever its status: its agent st
 _Avoid_: Remove (a **Project** is Removed)
 
 **Inbox**:
-The Client's list of a user's **Waiting** Sessions, grouped by **Project**: what needs the user's attention now. A Session leaves the Inbox when the user replies (it becomes **Working**), archives it, deletes it or **Snoozes** it, or once it is **Pending approval**.
+The Client's list of a user's **Waiting** Sessions, one list whatever their **Project**, each showing its Project's avatar: what needs the user's attention now. A Session leaves the Inbox when the user replies (it becomes **Working**), archives it, deletes it or **Snoozes** it, or once it is **Pending approval**.
 _Avoid_: Queue, notifications
 
 **Notification**:
