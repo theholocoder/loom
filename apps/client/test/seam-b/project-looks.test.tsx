@@ -55,10 +55,10 @@ const inbox = () => within(screen.getByRole('complementary', { name: 'Inbox' }))
 const MAGENTA = 'var(--proj-magenta)';
 
 describe("a Project's colour and avatar", () => {
-  it('show on its Inbox group: the avatar the user set, on its colour', () => {
+  it('show on its Sessions’ Inbox cards: the avatar the user set, on its colour', () => {
     renderApp();
 
-    const avatar = within(inbox().getByRole('group', { name: 'web-frontend' })).getByText('🦊');
+    const avatar = within(inbox().getByTitle('web-frontend')).getByText('🦊');
     expect(avatar.className).toBe('proj-avatar');
     expect(avatar.getAttribute('style')).toContain(MAGENTA);
   });
@@ -66,7 +66,7 @@ describe("a Project's colour and avatar", () => {
   it('show its initials when it has no avatar, in the ink that reads on its colour', () => {
     renderApp([{ ...web, avatar: undefined, color: 'yellow' }]);
 
-    const avatar = within(inbox().getByRole('group', { name: 'web-frontend' })).getByText('WE');
+    const avatar = within(inbox().getByTitle('web-frontend')).getByText('WE');
     expect(avatar.getAttribute('style')).toContain('var(--proj-yellow)');
     expect(avatar.getAttribute('style')).toContain('color: var(--proj-yellow-ink)');
   });

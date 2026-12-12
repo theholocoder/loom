@@ -1,17 +1,17 @@
-// The sidebar's Inbox, following docs/prototypes/ui-layout.html (variant B):
-// Waiting Sessions grouped by Project, with Pending approval, Snoozed,
+// The sidebar's Inbox: Waiting Sessions as one list, each card wearing its
+// Project's avatar with its status on it, with Pending approval, Snoozed,
 // Working and Archived Sessions in collapsed sections together at the bottom, as
 // docs/prototypes/side-panels.html draws it. Every section shows the same cards.
 import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleDot, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, Reply, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { mergeRequestRef, type ForgeKind, type Project, type Session } from '../shared/api';
+import { mergeRequestRef, type Project, type Session } from '../shared/api';
 import { PROJECT_COLOR_NAMES } from '../shared/projects';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { useDates } from './dates';
 import { useNow } from './now';
 import { ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
-import { ProjectAvatar, projectColor } from './ProjectAvatar';
+import { ProjectAvatar } from './ProjectAvatar';
 import { StatusIcon } from './Sessions';
 import { isSnoozed, SnoozeButton } from './Snooze';
 import { useSessionMenu } from './SessionMenu';
@@ -31,20 +31,17 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
   const now = useNow();
   const removed = useTopic('removedProjects');
   const removedIds = useRemovedProjectIds();
-  // Projects by id, the removed ones too: their archived Sessions' cards still show their name.
+  // Projects by id, the removed ones too: their archived Sessions' cards still show their avatar.
   const named = [...projects, ...(removed ?? []).map((p) => ({ ...unknownProject(p.id), name: p.name, color: p.color }))];
-  const waiting = sessions.filter(inInbox);
-  const groups = groupByProject(waiting, named);
-  const pending = [...sessions.filter(isPendingApproval)].sort((a, b) => b.updatedAt - a.updatedAt);
+  const waiting = latestFirst(sessions.filter(inInbox));
+  const pending = latestFirst(sessions.filter(isPendingApproval));
   const snoozed = [...sessions.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
   const working = sessions.filter((s) => s.status === 'working');
-  const archived = [...sessions.filter((s) => s.status === 'archived')].sort((a, b) => b.updatedAt - a.updatedAt);
-  const cards = { now, selectedId, onSelect, onReply };
-  /** A section's cards, each saying its Project since they aren't grouped by one. */
+  const archived = latestFirst(sessions.filter((s) => s.status === 'archived'));
   const sectionCards = (label: string, list: Session[]) => (
     <div role="list" aria-label={label}>
       {list.map((session) => (
-        <SessionCard key={session.id} session={session} project={projectOf(session.projectId, named)} showProject projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} onReply={onReply} />
+        <SessionCard key={session.id} session={session} project={projectOf(session.projectId, named)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} onReply={onReply} />
       ))}
     </div>
   );
@@ -58,8 +55,7 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
           <InboxIcon className="sm" /> Inbox<span className="grow" />
           {waiting.length}
         </div>
-        {groups.length === 0 && <div className="empty">Nothing needs you right now.</div>}
-        <ProjectGroups groups={groups} {...cards} />
+        {waiting.length === 0 ? <div className="empty">Nothing needs you right now.</div> : sectionCards('Inbox', waiting)}
       </div>
       <div className="side-bottom">
         <Section label="Pending approval" icon={Hourglass} sessions={pending} opensOn={holdsViewed(pending)}>
@@ -76,36 +72,6 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
           {sectionCards('Archived', archived)}
         </Section>
       </div>
-    </>
-  );
-}
-
-/** Waiting Sessions as Inbox cards, under their Project's head saying how many there are. */
-function ProjectGroups({ groups, now, selectedId, onSelect, onReply }: { groups: ProjectGroup[]; now: number } & Omit<InboxProps, 'sessions' | 'projects'>) {
-  return (
-    <>
-      {groups.map(({ project, sessions }) => (
-        <section key={project.id} role="group" aria-label={project.name}>
-          <div className="B-group-head">
-            <ProjectAvatar project={project} size={26} />
-            <b>{project.name}</b>
-            {project.forge.kind && (
-              <span className="muted">
-                <ForgeMark kind={project.forge.kind} />
-              </span>
-            )}
-            <span className="grow" />
-            <span className="chip" aria-label="Waiting">
-              {sessions.length}
-            </span>
-          </div>
-          <div role="list">
-            {sessions.map((session) => (
-              <SessionCard key={session.id} session={session} project={project} now={now} selected={session.id === selectedId} onSelect={onSelect} onReply={onReply} />
-            ))}
-          </div>
-        </section>
-      ))}
     </>
   );
 }
@@ -138,28 +104,13 @@ function isPendingApproval(session: Session): boolean {
 }
 
 /** The Waiting Sessions in the order the Inbox lists them: what `j` and `k` step through, and Ctrl+1 to Ctrl+9 count. */
-export function inboxOrder(sessions: Session[], projects: Project[]): Session[] {
-  return groupByProject(
-    sessions.filter(inInbox),
-    projects,
-  ).flatMap((group) => group.sessions);
+export function inboxOrder(sessions: Session[]): Session[] {
+  return latestFirst(sessions.filter(inInbox));
 }
 
-/** A Project's Sessions, as the sidebar groups them. */
-type ProjectGroup = { project: Project; sessions: Session[] };
-
-/**
- * The Waiting Sessions of each Project that has some, Projects by name and
- * Sessions most recently Waiting first.
- */
-function groupByProject(waiting: Session[], projects: Project[]): ProjectGroup[] {
-  const groups = new Map<number, Session[]>();
-  for (const session of [...waiting].sort((a, b) => b.updatedAt - a.updatedAt)) {
-    groups.set(session.projectId, [...(groups.get(session.projectId) ?? []), session]);
-  }
-  return [...groups.entries()]
-    .map(([id, sessions]) => ({ project: projectOf(id, projects), sessions }))
-    .sort((a, b) => a.project.name.localeCompare(b.project.name));
+/** Sessions most recently updated first. */
+function latestFirst(sessions: Session[]): Session[] {
+  return [...sessions].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 /** The Project with this id, or a stand-in until the projects topic reports it. */
@@ -175,8 +126,6 @@ function unknownProject(id: number): Project {
 interface SessionCardProps {
   session: Session;
   project: Project;
-  /** Whether the card starts its second line with the Project's name: outside the Inbox, where cards aren't grouped by Project. */
-  showProject?: boolean;
   /** Whether the user removed its Project. */
   projectRemoved?: boolean;
   now: number;
@@ -188,8 +137,8 @@ interface SessionCardProps {
 /** Waiting reasons the agent can't go on from without the user (an Approval request, a question), which their cards make stand out. */
 const NEEDS_YOU = new Set<Session['waitingReason']>(['question', 'approval']);
 
-/** A Session's card, the same in every section: status, title, unread and time, then its Project (outside the Inbox), issue, Merge request and branch. */
-function SessionCard({ session, project, showProject = false, projectRemoved = false, now, selected, onSelect, onReply }: SessionCardProps) {
+/** A Session's card, the same in every section: its Project's avatar wearing its status, title, unread and time, then its issue, Merge request and branch. */
+function SessionCard({ session, project, projectRemoved = false, now, selected, onSelect, onReply }: SessionCardProps) {
   const api = useApi();
   const [error, setError] = useState<string>();
   // A failure is about the Session as it was; once its status changes, it's stale.
@@ -236,20 +185,19 @@ function SessionCard({ session, project, showProject = false, projectRemoved = f
     <div ref={card} role="listitem" aria-label={session.title} className={className} style={{ '--actions': actions.length } as CSSProperties} onContextMenu={menu.onContextMenu}>
       <button type="button" className="open" aria-label={session.title} aria-current={selected ? 'true' : undefined} onClick={() => onSelect(session)}>
         <div className="l1">
-          <StatusIcon session={session} />
+          <span className="av-badged" title={project.name}>
+            <ProjectAvatar project={project} size={26} />
+            <span className="av-status">
+              <StatusIcon session={session} />
+            </span>
+          </span>
           <span className="title grow ellipsis">{session.title}</span>
           {session.worktreeMissing && <WorktreeMissing />}
           {session.unread && <UnreadDot />}
           <CardTime session={session} now={now} />
         </div>
-        {(showProject || issue || mergeRequest || branch) && (
+        {(projectRemoved || issue || mergeRequest || branch) && (
           <div className="l2">
-            {showProject && (
-              <span className="proj ellipsis" title="Project">
-                <span className="proj-dot" aria-hidden style={{ background: projectColor(project) }} />
-                {project.name}
-              </span>
-            )}
             {projectRemoved && <ProjectRemoved />}
             {issue && <Ref title="Issue" icon={CircleDot} text={`#${issue.number}`} />}
             {mergeRequestNumber && <Ref title="Merge request" icon={GitPullRequest} text={mergeRequestNumber} />}
@@ -319,25 +267,6 @@ function elapsed(ms: number): string {
   const minutes = Math.floor(ms / MINUTE);
   if (minutes < 60) return `${minutes}m`;
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
-
-const FORGE_MARK: Record<ForgeKind, { name: string; path: string }> = {
-  github: {
-    name: 'GitHub',
-    path: 'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z',
-  },
-  gitlab: { name: 'GitLab', path: 'M8 15.2 1 10.1l1.6-8.3 2.2 5.4h6.4l2.2-5.4 1.6 8.3z' },
-};
-
-/** The Forge's logo; Lucide has no brand icons. */
-function ForgeMark({ kind }: { kind: ForgeKind }) {
-  const { name, path } = FORGE_MARK[kind];
-  return (
-    <svg className="lucide sm" viewBox="0 0 16 16" role="img" aria-label={name}>
-      <title>{name}</title>
-      <path d={path} fill="currentColor" />
-    </svg>
-  );
 }
 
 /** The mark of news the user hasn't opened yet. */

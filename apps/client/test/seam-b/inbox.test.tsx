@@ -65,27 +65,25 @@ function session(change: Partial<Session>): Session {
 }
 
 describe('the Inbox', () => {
-  it('lists Waiting Sessions grouped by Project, with each Project’s avatar, name, Forge and count', () => {
+  it('lists Waiting Sessions as one list, most recently Waiting first, each wearing its Project’s avatar with its status on it and no Project name', () => {
     const sessions = [
-      session({ title: 'Add Merge request button', projectId: loom.id }),
-      session({ title: 'Rate-limit webhook retries', projectId: billing.id }),
-      session({ title: 'Fix flaky cleanup test', projectId: loom.id }),
+      session({ title: 'Add Merge request button', projectId: loom.id, updatedAt: NOW - 3 * 60_000 }),
+      session({ title: 'Rate-limit webhook retries', projectId: billing.id, waitingReason: 'question', updatedAt: NOW - 2 * 60_000 }),
+      session({ title: 'Fix flaky cleanup test', projectId: loom.id, updatedAt: NOW - 60_000 }),
       session({ title: 'Persist Inbox sections', projectId: billing.id, status: 'working', waitingReason: undefined }),
       session({ title: 'Old work', projectId: loom.id, status: 'archived', waitingReason: undefined }),
     ];
     renderApp(new FakeMain({ projects: [billing, loom], sessions }));
 
-    const groups = within(inbox()).getAllByRole('group');
-    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['billing-api', 'loom']);
-    const [billingGroup, loomGroup] = groups as [HTMLElement, HTMLElement];
-    expect(within(billingGroup).getByText('BI')).toBeTruthy();
-    expect(within(billingGroup).getByRole('img', { name: 'GitLab' })).toBeTruthy();
-    expect(within(billingGroup).getByLabelText('Waiting').textContent).toBe('1');
-    expect(within(billingGroup).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual(['Rate-limit webhook retries']);
-    expect(within(loomGroup).getByText('LO')).toBeTruthy();
-    expect(within(loomGroup).getByRole('img', { name: 'GitHub' })).toBeTruthy();
-    expect(within(loomGroup).getByLabelText('Waiting').textContent).toBe('2');
-    expect(within(loomGroup).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual(['Add Merge request button', 'Fix flaky cleanup test']);
+    expect(within(inbox()).queryByRole('group')).toBeNull();
+    const list = within(inbox()).getByRole('list', { name: 'Inbox' });
+    expect(within(list).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual(['Fix flaky cleanup test', 'Rate-limit webhook retries', 'Add Merge request button']);
+    const card = within(within(list).getByRole('listitem', { name: 'Rate-limit webhook retries' }));
+    const avatar = within(card.getByTitle('billing-api'));
+    expect(avatar.getByText('BI')).toBeTruthy();
+    expect(avatar.getByRole('img', { name: 'Asked a question' })).toBeTruthy();
+    expect(card.queryByText('billing-api')).toBeNull();
+    expect(within(within(list).getByRole('listitem', { name: 'Fix flaky cleanup test' })).getByTitle('loom').textContent).toContain('LO');
   });
 
   it('animates the logo while a Session is Working, and only then', () => {
@@ -170,11 +168,11 @@ describe('the Inbox', () => {
     expect(head.getAttribute('aria-expanded')).toBe('false');
     expect(head.textContent).toContain('1');
     expect(within(inbox()).queryByRole('button', { name: 'In review' })).toBeNull();
-    expect(within(inbox()).getByRole('group', { name: 'loom' }).textContent).not.toContain('In review');
+    expect(within(inbox()).getByRole('list', { name: 'Inbox' }).textContent).not.toContain('In review');
     fireEvent.click(head);
     const card = within(within(inbox()).getByRole('list', { name: 'Pending approval' })).getByRole('listitem', { name: 'In review' });
     expect(within(card).getByTitle('Merge request').textContent).toBe('#38');
-    expect(within(card).getByTitle('Project').textContent).toBe('loom');
+    expect(within(card).getByTitle('loom').textContent).toContain('LO');
   });
 
   it('keeps in the Inbox a Session with a Merge request that still needs the user: unread, with feedback, a question, Babysit stopped, interrupted, or merged', () => {
@@ -192,8 +190,8 @@ describe('the Inbox', () => {
       }),
     );
 
-    const group = within(inbox()).getByRole('group', { name: 'loom' });
-    for (const title of ['Unread', 'Feedback', 'Asks', 'Not watched', 'Cut off', 'Merged']) expect(within(group).getByRole('listitem', { name: title })).toBeTruthy();
+    const list = within(inbox()).getByRole('list', { name: 'Inbox' });
+    for (const title of ['Unread', 'Feedback', 'Asks', 'Not watched', 'Cut off', 'Merged']) expect(within(list).getByRole('listitem', { name: title })).toBeTruthy();
     expect(within(inbox()).getByRole('button', { name: 'Pending approval' }).textContent).toContain('0');
   });
 
@@ -207,13 +205,13 @@ describe('the Inbox', () => {
     act(() => main.publish('sessions', [{ ...fresh, unread: false }]));
 
     // Read now, it leaves the Inbox; its section opens, its card still selected.
-    expect(within(inbox()).queryByRole('group', { name: 'loom' })).toBeNull();
+    expect(within(inbox()).queryByRole('list', { name: 'Inbox' })).toBeNull();
     expect(pendingHead().getAttribute('aria-expanded')).toBe('true');
     expect(within(within(inbox()).getByRole('list', { name: 'Pending approval' })).getByRole('button', { name: 'In review' }).getAttribute('aria-current')).toBe('true');
 
     act(() => main.publish('sessions', [{ ...main.value('sessions')[0]!, waitingReason: 'feedback', unread: true, updatedAt: fresh.updatedAt + 1 }]));
 
-    expect(within(within(inbox()).getByRole('group', { name: 'loom' })).getByRole('listitem', { name: 'In review' })).toBeTruthy();
+    expect(within(within(inbox()).getByRole('list', { name: 'Inbox' })).getByRole('listitem', { name: 'In review' })).toBeTruthy();
     expect(pendingHead().textContent).toContain('0');
   });
 
@@ -261,7 +259,7 @@ describe('the Inbox', () => {
     expect(within(bottom as HTMLElement).getByRole('listitem', { name: 'Later' })).toBeTruthy();
   });
 
-  it('shows Snoozed, Working and Archived cards with their Project, issue, Merge request and branch, and when each wakes, how long it has run, or when it was archived', () => {
+  it('shows Snoozed, Working and Archived cards with their Project’s avatar, issue, Merge request and branch, and when each wakes, how long it has run, or when it was archived', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
     const refs = { branch: 'billing/21-pdf-renderer-v4', issue: { number: 21, url: 'https://gitlab.com/acme/billing-api/-/issues/21' }, mergeRequest: { number: 38, url: 'https://gitlab.com/acme/billing-api/-/merge_requests/38' } };
     renderApp(
@@ -278,7 +276,8 @@ describe('the Inbox', () => {
     const card = (title: string) => within(within(inbox()).getByRole('listitem', { name: title }));
 
     for (const title of ['Later', 'Busy', 'Done long ago']) {
-      expect(card(title).getByTitle('Project').textContent).toBe('billing-api');
+      expect(card(title).getByTitle('billing-api').textContent).toContain('BI');
+      expect(card(title).queryByText('billing-api')).toBeNull();
       expect(['Issue', 'Merge request', 'Branch'].map((what) => card(title).getByTitle(what).textContent)).toEqual(['#21', '!38', 'billing/21-pdf-renderer-v4']);
     }
     expect(card('Later').getByRole('time').textContent).toMatch(/^until 0?4:00|^until 16:00/);
@@ -470,7 +469,7 @@ describe('the Inbox', () => {
     fireEvent.change(prompt, { target: { value: 'Yes, go ahead' } });
     fireEvent.keyDown(prompt, { key: 'Enter' });
 
-    await waitFor(() => expect(within(inbox()).queryByRole('group')).toBeNull());
+    await waitFor(() => expect(within(inbox()).queryByRole('list', { name: 'Inbox' })).toBeNull());
     expect(within(inbox()).getByRole('button', { name: 'Working' }).textContent).toContain('1');
     // Still viewed, it stays in sight, under Working.
     expect(within(within(inbox()).getByRole('list', { name: 'Working' })).getByRole('button', { name: 'Asked me something' }).getAttribute('aria-current')).toBe('true');
