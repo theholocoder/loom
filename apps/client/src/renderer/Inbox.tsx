@@ -31,9 +31,8 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
   const now = useNow();
   const removed = useTopic('removedProjects');
   const removedIds = useRemovedProjectIds();
-  // Projects by id, the removed ones too: their archived Sessions' cards still show their avatar.
-  const named = [...projects, ...(removed ?? []).map((p) => ({ ...unknownProject(p.id), name: p.name, color: p.color }))];
-  const waiting = latestFirst(sessions.filter(inInbox));
+  const projectsWithRemoved = [...projects, ...(removed ?? []).map((p) => ({ ...unknownProject(p.id), name: p.name, color: p.color }))];
+  const waiting = inboxOrder(sessions);
   const pending = latestFirst(sessions.filter(isPendingApproval));
   const snoozed = [...sessions.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
   const working = sessions.filter((s) => s.status === 'working');
@@ -41,7 +40,7 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
   const sectionCards = (label: string, list: Session[]) => (
     <div role="list" aria-label={label}>
       {list.map((session) => (
-        <SessionCard key={session.id} session={session} project={projectOf(session.projectId, named)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} onReply={onReply} />
+        <SessionCard key={session.id} session={session} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} onReply={onReply} />
       ))}
     </div>
   );
@@ -108,7 +107,6 @@ export function inboxOrder(sessions: Session[]): Session[] {
   return latestFirst(sessions.filter(inInbox));
 }
 
-/** Sessions most recently updated first. */
 function latestFirst(sessions: Session[]): Session[] {
   return [...sessions].sort((a, b) => b.updatedAt - a.updatedAt);
 }
