@@ -102,7 +102,6 @@ export interface SessionsTable {
   /** Its Merge request's state as Loom last saw it; null with none linked. */
   merge_request_state: MergeRequestState | null;
   kind: SessionKind;
-  /** The Lead it belongs to, for good; null for a Session of no Lead. */
   lead_id: number | null;
 }
 

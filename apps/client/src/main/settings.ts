@@ -4,6 +4,7 @@ import { DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, type AutoArchiveSettings, DEFA
 import { clampPanelSize, isPanelArea, isPanelDimension, isPanelKind, isPanelStack, readLayout, withPanelPlace, type LayoutSettings, type PanelArea, type PanelDimension, type PanelKind, type PanelStack } from '../shared/panels';
 import { DEFAULT_KEYBINDINGS, readKeybindings, remap, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { clampInboxWidth, readInbox, type InboxSettings } from '../shared/window';
+import { checkTrueOrFalse } from './checks';
 import { splitCommandLine } from './command-line';
 import { isDateFormat, isHourCycle, type DateSettings } from '../shared/dates';
 import { isAccent, isDarkTheme, isDensity, isFontSize, isLightTheme, isMonoFont, isThemeChoice, isUiFont, type Appearance } from '../shared/appearance';
@@ -341,10 +342,6 @@ function readAutoArchive(stored: unknown): AutoArchiveSettings {
 
 function isWholeAtLeastOne(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1;
-}
-
-function checkTrueOrFalse(value: unknown, what: string): asserts value is boolean {
-  if (typeof value !== 'boolean') throw new Error(`${what} must be true or false.`);
 }
 
 /** Session highlights as Loom keeps them: the model and Effort trimmed, a blank one left out. */

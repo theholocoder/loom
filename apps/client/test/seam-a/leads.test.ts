@@ -9,7 +9,6 @@ const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'a
 
 const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => sessions.some((s) => s.id === id && check(s));
 
-/** A machine with OpenCode playing `turns`, and a clone of a Forge repository whose default branch is `main`. */
 function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
   const machine = tempMachine();
   const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');

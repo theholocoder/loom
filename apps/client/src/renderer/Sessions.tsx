@@ -174,7 +174,8 @@ export function NewSession({
   const branchErrorId = useId();
   const suggested = !chosen ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const environments = useTopic('environments');
-  const agentsOff = useTopic('settings')?.agentsOff ?? [];
+  const settings = useTopic('settings');
+  const agentsOff = settings?.agentsOff ?? [];
   const readyAgents = (environments?.find((e) => e.id === chosen?.checkout.environmentId)?.agents ?? []).filter((a) => a.state === 'ready' && !agentsOff.includes(a.name)).map((a) => a.name);
   const [pickedAgent, setPickedAgent] = useState<string>();
   const agent = agentAmong(readyAgents, pickedAgent, agentsOff.includes(chosen?.defaultAgent ?? '') ? undefined : chosen?.defaultAgent);
@@ -191,10 +192,10 @@ export function NewSession({
   const effort = pickedEffort ?? defaultEffort;
   const efforts = effortsOf(models.listed, model);
   const { commands, refresh: refreshCommands } = useAgentCommands(chosen?.id, undefined, agent);
-  const approvalModeDefault = useTopic('settings')?.approvalModeDefault ?? 'supervised';
+  const approvalModeDefault = settings?.approvalModeDefault ?? 'supervised';
   const [pickedMode, setApprovalMode] = useState<ApprovalMode>();
   const approvalMode = pickedMode ?? approvalModeDefault;
-  const leadsOn = useTopic('settings')?.leads ?? false;
+  const leadsOn = settings?.leads ?? false;
   const [pickedLead, setLead] = useState(false);
   const lead = leadsOn && pickedLead;
   const forgetDraft = useForgetDraft();

@@ -5,6 +5,7 @@ import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PR
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { countText } from '../../shared/counted';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
+import { checkTrueOrFalse } from '../checks';
 import type { Clock, TimerHandle } from '../clock';
 import { exec, type ExecResult } from '../environments/exec';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
@@ -13,7 +14,7 @@ import { diffCommentBlocks } from './diff-comment-prompt';
 import { feedbackPrompt } from './feedback-prompt';
 import { findMergeRequest, isPageOf, mergeRequestForge, mergeRequestNamed, viewMergeRequest, type FoundMergeRequest } from '../projects/merge-requests';
 import type { LoomDatabase } from '../storage/database';
-import type { EventsTable, Schema, SessionsTable } from '../storage/schema';
+import type { EventsTable, Schema, SessionKind, SessionsTable } from '../storage/schema';
 import { Topic } from '../topic';
 import { WorkingCopyDiff } from './diff';
 import { branchWhere, commitWork, createWorktree, deleteBranch, keptBranch, expandRoot, worktreesUnder, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment } from './working-copies';
@@ -336,7 +337,7 @@ export class Sessions {
     if (issue) checkIssue(issue);
     checkPick(params);
     if (params.approvalMode !== undefined && !isApprovalMode(params.approvalMode)) throw new Error(`"${String(params.approvalMode)}" is not an Approval mode`);
-    if (params.lead !== undefined && typeof params.lead !== 'boolean') throw new Error('Whether a Session is a Lead must be true or false.');
+    if (params.lead !== undefined) checkTrueOrFalse(params.lead, 'Whether a Session is a Lead');
     const { existing } = params;
     if (existing !== undefined) {
       checkExisting(existing);
@@ -379,6 +380,7 @@ export class Sessions {
       }));
     }
     const now = this.options.clock.now();
+    const kind: SessionKind = params.lead ? 'lead' : 'session';
     const values = {
       project_id: projectId,
       title: titleOf(text || newAttachments[0]!.name),
@@ -415,7 +417,7 @@ export class Sessions {
       auto_prompts_in_a_row: 0,
       babysit_off: 0,
       approval_mode: params.approvalMode ?? this.options.approvalModeDefault(),
-      kind: params.lead ? ('lead' as const) : ('session' as const),
+      kind,
       lead_id: null,
     };
     let id: number;
@@ -1435,14 +1437,14 @@ export class Sessions {
   }
 
   setBabysitting({ id, on }: Commands['sessions.setBabysitting']['params']): void {
-    if (typeof on !== 'boolean') throw new Error('Whether the Merge request is watched must be true or false.');
+    checkTrueOrFalse(on, 'Whether the Merge request is watched');
     if (this.get(id).status === 'archived') throw new UserError('This Session is archived.');
     this.update(id, { babysitOff: on ? undefined : true });
     this.save(id, { babysit_off: on ? 0 : 1 });
   }
 
   setAutoPrompt({ id, on }: Commands['sessions.setAutoPrompt']['params']): void {
-    if (typeof on !== 'boolean') throw new Error('Whether auto-prompt is on must be true or false.');
+    checkTrueOrFalse(on, 'Whether auto-prompt is on');
     this.assertCanPrompt(id);
     this.update(id, { autoPrompt: on || undefined });
     this.save(id, { auto_prompt: on ? 1 : 0 });
