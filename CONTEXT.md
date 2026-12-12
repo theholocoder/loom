@@ -15,6 +15,17 @@ A **Project** the user took out of Loom: hidden everywhere but the history, its 
 A unit of work on a **Project**: one agent conversation in a working copy, either a git worktree of the **Project**'s checkout (a *worktree Session*: a new one Loom makes, or one that already exists) or the **Project**'s checkout itself (a *checkout Session*), optionally linked to an issue and a merge request. The Session's branch is whatever its working copy has checked out at the moment; it may change during the Session. Several checkout Sessions may share the checkout, and several worktree Sessions one worktree: archiving or deleting one of them leaves a shared worktree to the others, and only the last one removes it. A Session is private to its user and lives only on the machine where it was created.
 _Avoid_: Discussion, chat, thread
 
+**Lead**:
+A **Session** that starts and follows other Sessions of its **Project** for the user, so the user talks to one conversation about any number of pieces of work. It works in its own worktree (one feature split into tasks, its Sessions on new branches from its branch and merged back into it, or working in its worktree on its branch) or in the checkout (unrelated issues side by side). A Session that isn't a Lead and doesn't belong to one can become a Lead, for good, keeping its working copy, branch and conversation. It starts, messages, stops and archives its Sessions on its own, but never decides for the user: what to build, and every choice its instructions and the user's messages don't settle, comes back to the user. It sees only the Sessions it started; none of them is a Lead. They are hidden under it, out of the **Inbox**, except while one holds an **Approval request**; their questions and Approval requests show in the Lead's conversation too, for the user alone to answer. Archiving or deleting a Lead archives or deletes its Sessions with it. It runs on Loom's instructions for Leads, followed by the user's own **Lead instructions**. Experimental: off until turned on in Settings.
+_Avoid_: Pilot, orchestrator, conductor, Epic (a Forge's own), Session group; child session, piloted Session (a Lead's Sessions are just Sessions)
+
+**Lead instructions**:
+What the user tells every **Lead** of a **Project** about how to steer work in their workflow (write the spec first, then the tasks, implement each, review…): the Project's own, or else the default set in Settings.
+
+**Lead notification**:
+What Loom tells a **Lead** about its **Sessions** (one finished, failed, asked a question or for an **Approval request**, had news from **Babysit**, or was written to by the user), as if it had noticed on its own: not a message, not in the queue, and not in the conversation beyond a small label on the turn it started. Those arriving while the Lead is **Working** wait for its run to end and go together; it never interrupts a run. After 10 turns in a row started by them without a message from the user, the Lead goes **Waiting** instead.
+_Avoid_: System message, event, auto-prompt (that is **Babysit**'s, and a message)
+
 **Client**:
 The desktop application on a developer's machine, where Sessions, codebases and agents live. It is all of Loom: there is no server.
 
@@ -104,7 +115,7 @@ A **Session** the user did away with for good, whatever its status: its agent st
 _Avoid_: Remove (a **Project** is Removed)
 
 **Inbox**:
-The Client's list of a user's **Waiting** Sessions, grouped by **Project**: what needs the user's attention now. A Session leaves the Inbox when the user replies (it becomes **Working**), archives it, deletes it or **Snoozes** it, or once it is **Pending approval**.
+The Client's list of a user's **Waiting** Sessions, one list whatever their **Project**, each showing its Project's avatar: what needs the user's attention now. A Session leaves the Inbox when the user replies (it becomes **Working**), archives it, deletes it or **Snoozes** it, or once it is **Pending approval**.
 _Avoid_: Queue, notifications
 
 **Notification**:
