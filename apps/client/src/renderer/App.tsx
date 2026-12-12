@@ -199,7 +199,7 @@ function Workspace() {
   const windowSize = useWindowSize();
   const layout = { ...windowLayout(windowSize.width, inbox.value), height: windowSize.height };
 
-  const waiting = inboxOrder(sessions, projects);
+  const waiting = inboxOrder(sessions);
   const bindings = useBindings();
   const actions = paletteActions({
     bindings,

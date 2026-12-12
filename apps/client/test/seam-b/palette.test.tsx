@@ -199,13 +199,13 @@ describe('running palette actions', () => {
     );
 
     runAction('Go to next Waiting Session');
-    expect(openSessionTitle()).toBe('Billing');
-    runAction('Go to next Waiting Session');
     expect(openSessionTitle()).toBe('Web newer');
+    runAction('Go to next Waiting Session');
+    expect(openSessionTitle()).toBe('Billing');
     runAction('Go to next Waiting Session');
     expect(openSessionTitle()).toBe('Web older');
     runAction('Go to next Waiting Session');
-    expect(openSessionTitle()).toBe('Billing');
+    expect(openSessionTitle()).toBe('Web newer');
   });
 
   it('archives the open Session, warning first about unsaved work', async () => {

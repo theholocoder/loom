@@ -142,13 +142,12 @@ describe('a snoozed Session', () => {
     const section = within(inbox()).getByRole('button', { name: 'Snoozed' });
     expect(section.textContent).toContain('2');
     fireEvent.click(section);
-    expect(within(inbox()).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['loom']);
-    expect(within(within(inbox()).getByRole('group')).getAllByRole('listitem').map((item) => item.getAttribute('aria-label'))).toEqual(['Now']);
+    expect(within(within(inbox()).getByRole('list', { name: 'Inbox' })).getAllByRole('listitem').map((item) => item.getAttribute('aria-label'))).toEqual(['Now']);
     const list = within(inbox()).getByRole('list', { name: 'Snoozed' });
     expect(within(list).getAllByRole('listitem').map((item) => item.getAttribute('aria-label'))).toEqual(['Later', 'Next week']);
     const later = within(row('Later'));
     expect(later.getByRole('time').textContent).toBe(`until Tomorrow ${clock(9, 0)}`);
-    expect(later.getByTitle('Project').textContent).toBe('loom');
+    expect(later.getByTitle('loom').textContent).toContain('LO');
     expect(later.getByTitle('Branch').textContent).toBe('loom/later');
   });
 
