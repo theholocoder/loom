@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TranscriptItem } from '../../src/shared/api';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -38,7 +39,7 @@ function openSession() {
     </ApiProvider>,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Working' }));
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: working.title }));
+  openFromSidebar(working.title);
   const chat = () => screen.getByRole('log', { name: 'Conversation' });
   const show = (compaction: Omit<Compaction, 'kind' | 'id' | 'compactionId'>) =>
     act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: '/compact' }, { kind: 'compaction', id: 1, compactionId: 'cmp_1', ...compaction }], { sessionId: 7 }));

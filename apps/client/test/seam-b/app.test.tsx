@@ -666,7 +666,6 @@ describe('Projects', () => {
   });
 
   describe('its settings, each saved as it changes', () => {
-    const edits = (main: FakeMain) => main.invoked.filter((i) => i.command === 'projects.edit').map((i) => i.params);
 
     it('saves a new name, and shows it in the list', async () => {
       const main = openProjects(new FakeMain({ projects: [project('loom')] }));
@@ -674,7 +673,7 @@ describe('Projects', () => {
       fireEvent.change(field('Name'), { target: { value: 'Loom app' } });
       fireEvent.submit(field('Name'));
 
-      await waitFor(() => expect(edits(main)).toEqual([{ id: 1, name: 'Loom app' }]));
+      await waitFor(() => expect(main.calls('projects.edit')).toEqual([{ id: 1, name: 'Loom app' }]));
       expect(within(list()).getByText('Loom app')).toBeTruthy();
       expect(await within(card('General')).findByText('Saved')).toBeTruthy();
     });
@@ -691,7 +690,7 @@ describe('Projects', () => {
       fireEvent.change(field('Avatar'), { target: { value: 'ABC' } });
       fireEvent.blur(field('Avatar'));
       expect(within(card('General')).getByRole('alert').textContent).toMatch('at most 2 characters');
-      expect(edits(main)).toEqual([]);
+      expect(main.calls('projects.edit')).toEqual([]);
     });
 
     it('saves a colour as soon as it is picked', async () => {
@@ -699,7 +698,7 @@ describe('Projects', () => {
 
       fireEvent.click(within(card('General')).getByRole('radio', { name: 'Violet' }));
 
-      await waitFor(() => expect(edits(main)).toEqual([{ id: 1, color: 'violet' }]));
+      await waitFor(() => expect(main.calls('projects.edit')).toEqual([{ id: 1, color: 'violet' }]));
       expect((within(card('General')).getByRole('radio', { name: 'Violet' }) as HTMLInputElement).checked).toBe(true);
     });
 
@@ -709,11 +708,11 @@ describe('Projects', () => {
 
       fireEvent.change(field('Avatar'), { target: { value: '🦊' } });
       fireEvent.submit(field('Avatar'));
-      await waitFor(() => expect(edits(main)).toEqual([{ id: 1, avatar: '🦊' }]));
+      await waitFor(() => expect(main.calls('projects.edit')).toEqual([{ id: 1, avatar: '🦊' }]));
 
       fireEvent.change(field('Avatar'), { target: { value: '' } });
       fireEvent.submit(field('Avatar'));
-      await waitFor(() => expect(edits(main)).toEqual([{ id: 1, avatar: '🦊' }, { id: 1, avatar: null }]));
+      await waitFor(() => expect(main.calls('projects.edit')).toEqual([{ id: 1, avatar: '🦊' }, { id: 1, avatar: null }]));
     });
 
     it("saves a default model and its Effort level, and goes back to OpenCode's own", async () => {
@@ -723,13 +722,13 @@ describe('Projects', () => {
 
       fireEvent.click(within(sessions).getByRole('button', { name: 'Model' }));
       fireEvent.click(await screen.findByRole('option', { name: /claude-haiku-5-5/ }));
-      await waitFor(() => expect(edits(main)).toEqual([{ id: 1, defaultModel: { model: 'anthropic/claude-haiku-5-5' } }]));
+      await waitFor(() => expect(main.calls('projects.edit')).toEqual([{ id: 1, defaultModel: { model: 'anthropic/claude-haiku-5-5' } }]));
       fireEvent.click(within(sessions).getByRole('button', { name: 'Effort' }));
       fireEvent.click(screen.getByRole('option', { name: 'Effort: high' }));
-      await waitFor(() => expect(edits(main)).toContainEqual({ id: 1, defaultModel: { model: 'anthropic/claude-haiku-5-5', effort: 'high' } }));
+      await waitFor(() => expect(main.calls('projects.edit')).toContainEqual({ id: 1, defaultModel: { model: 'anthropic/claude-haiku-5-5', effort: 'high' } }));
 
       fireEvent.click(within(sessions).getByRole('button', { name: "Use OpenCode's own" }));
-      await waitFor(() => expect(edits(main)).toContainEqual({ id: 1, defaultModel: null }));
+      await waitFor(() => expect(main.calls('projects.edit')).toContainEqual({ id: 1, defaultModel: null }));
       expect(within(sessions).queryByRole('button', { name: "Use OpenCode's own" })).toBeNull();
     });
 
@@ -740,16 +739,16 @@ describe('Projects', () => {
       fireEvent.change(field('Default branch'), { target: { value: 'feat..x' } });
       fireEvent.blur(field('Default branch'));
       expect(within(card('New Sessions')).getByRole('alert').textContent).toMatch("can't be a default branch");
-      expect(edits(main)).toEqual([]);
+      expect(main.calls('projects.edit')).toEqual([]);
 
       fireEvent.change(field('Default branch'), { target: { value: ' origin/develop ' } });
       fireEvent.submit(field('Default branch'));
-      await waitFor(() => expect(edits(main)).toEqual([{ id: 1, defaultBranch: 'develop' }]));
+      await waitFor(() => expect(main.calls('projects.edit')).toEqual([{ id: 1, defaultBranch: 'develop' }]));
       await waitFor(() => expect(field('Default branch').value).toBe('develop'));
 
       fireEvent.change(field('Default branch'), { target: { value: '' } });
       fireEvent.submit(field('Default branch'));
-      await waitFor(() => expect(edits(main)).toContainEqual({ id: 1, defaultBranch: null }));
+      await waitFor(() => expect(main.calls('projects.edit')).toContainEqual({ id: 1, defaultBranch: null }));
     });
 
     it("shows main's error, keeping what was typed", async () => {
@@ -780,7 +779,7 @@ describe('Projects', () => {
       expect(field('Name').value).toBe('loom');
       expect(screen.getByRole('dialog', { name: 'Projects' })).toBeTruthy();
       fireEvent.blur(field('Name'));
-      expect(edits(main)).toEqual([]);
+      expect(main.calls('projects.edit')).toEqual([]);
     });
   });
 

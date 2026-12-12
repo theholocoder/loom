@@ -126,7 +126,7 @@ describe('a page in the conversation', () => {
 
   it("asks, showing a link's URL, before opening it in the browser", () => {
     const main = open();
-    const opened = () => main.invoked.filter((i) => i.command === 'links.open').map((i) => i.params);
+    const opened = () => main.calls('links.open');
     report({ loom: 'link', url: 'https://example.com/' });
     expect(screen.queryByRole('alertdialog')).toBeNull();
 

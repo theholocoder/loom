@@ -48,7 +48,7 @@ function openSession(session: Session = working) {
     </ApiProvider>,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Working' }));
-  openFromSidebar(working.title);
+  openFromSidebar(session.title);
   const chat = () => screen.getByRole('log', { name: 'Conversation' });
   const show = (...items: TranscriptItem[]) => act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Fix the tests' }, ...items], { sessionId: 7 }));
   return { chat, show };

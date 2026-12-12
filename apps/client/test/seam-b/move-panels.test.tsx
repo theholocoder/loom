@@ -115,7 +115,6 @@ function renderApp(main: FakeMain) {
   return main;
 }
 
-const openSession = (title: string) => openFromSidebar(title);
 const sideArea = () => screen.queryByRole('complementary', { name: 'Side area' });
 const dock = () => screen.queryByRole('region', { name: 'Dock' });
 const tabNames = (area: HTMLElement | null) => within(area!).queryAllByRole('tab').map((t) => t.getAttribute('aria-label'));
@@ -139,7 +138,7 @@ const rightClick = (element: HTMLElement) => {
 describe('moving a Panel', () => {
   it("takes Changes to the Dock from its tab's right-click menu, kept in the Layout, the Side area it leaves empty hidden", () => {
     const main = renderApp(fakeMain());
-    openSession('Fix login');
+    openFromSidebar('Fix login');
     const menu = rightClick(tab(sideArea(), 'Changes'));
     expect(menuItems(menu)).toEqual(['Move to the Dock', 'Review mode', 'Close']);
 
@@ -156,7 +155,7 @@ describe('moving a Panel', () => {
     const main = fakeMain();
     main.publish('settings', { ...main.value('settings'), layout: { ...main.value('settings').layout, area: { changes: 'dock' } } });
     renderApp(main);
-    openSession('Fix login');
+    openFromSidebar('Fix login');
     // Where the Layout has it, though the Session left it in the Side area: main serves it there, with nothing to keep.
     expect(sideArea()).toBeNull();
     expect(tabNames(dock())).toEqual(['Changes']);
@@ -175,10 +174,10 @@ describe('moving a Panel', () => {
 
   it('takes it there in the other Sessions too, a new one opening with it there', () => {
     const main = renderApp(fakeMain());
-    openSession('Fix login');
+    openFromSidebar('Fix login');
     fireEvent.click(within(rightClick(tab(sideArea(), 'Changes'))).getByRole('menuitem', { name: 'Move to the Dock' }));
 
-    openSession('Fix billing');
+    openFromSidebar('Fix billing');
     expect(sideArea()).toBeNull();
     expect(tabNames(dock())).toEqual(['Changes']);
     // Main serves it there: the renderer has nothing to keep.
@@ -194,7 +193,7 @@ describe('moving a Panel', () => {
         },
       }),
     );
-    openSession('Fix login');
+    openFromSidebar('Fix login');
     fireEvent.click(within(rightClick(tab(sideArea(), 'Changes'))).getByRole('menuitem', { name: 'Move to the Dock' }));
     await waitFor(() => expect(tabNames(sideArea())).toEqual(['Changes']));
     expect(dock()).toBeNull();
@@ -204,7 +203,7 @@ describe('moving a Panel', () => {
 
   it('takes every Terminal with the one moved, and Ctrl+` and the + menu then work in the Side area', async () => {
     const main = renderApp(fakeMain());
-    openSession('Fix login');
+    openFromSidebar('Fix login');
     toggleTerminal();
     await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));
     fireEvent.click(within(dock()!).getByRole('button', { name: 'Add a Panel to the Dock' }));
@@ -242,7 +241,7 @@ describe('moving a Panel', () => {
 
   it('leaves Review mode for a Panel brought into the Side area', async () => {
     renderApp(fakeMain());
-    openSession('Fix login');
+    openFromSidebar('Fix login');
     toggleTerminal();
     await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));
     fireEvent.click(within(sideArea()!).getByRole('button', { name: 'Review Changes' }));
@@ -279,7 +278,7 @@ const tabsOf = (area: HTMLElement | null, list: string) => within(within(area!).
 /** Opens Fix login with a Terminal moved into the Side area beside Changes. */
 async function withTerminalInSide(main: FakeMain) {
   renderApp(main);
-  openSession('Fix login');
+  openFromSidebar('Fix login');
   toggleTerminal();
   await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));
   fireEvent.click(within(rightClick(tab(dock(), 'Terminal 1'))).getByRole('menuitem', { name: 'Move to the Side area' }));
@@ -323,7 +322,7 @@ describe('splitting an area', () => {
     await withTerminalInSide(main);
     fireEvent.click(within(rightClick(tab(sideArea(), 'Terminal 1'))).getByRole('menuitem', { name: 'Split down' }));
 
-    openSession('Fix billing');
+    openFromSidebar('Fix billing');
     expect(tabLists(sideArea())).toEqual(['Side area Panels']);
     toggleTerminal();
     await waitFor(() => expect(tabLists(sideArea())).toEqual(['Side area Panels, top', 'Side area Panels, bottom']));
@@ -355,7 +354,7 @@ describe('splitting an area', () => {
 
   it('offers no split for a stack of one kind', async () => {
     renderApp(fakeMain());
-    openSession('Fix login');
+    openFromSidebar('Fix login');
     toggleTerminal();
     await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));
     fireEvent.click(within(dock()!).getByRole('button', { name: 'Add a Panel to the Dock' }));
@@ -368,7 +367,7 @@ describe('splitting an area', () => {
 describe('dragging a tab', () => {
   it('takes it to the Dock, not shown, through the strip shown for it while dragging', () => {
     const main = renderApp(fakeMain());
-    openSession('Fix login');
+    openFromSidebar('Fix login');
     expect(screen.queryByText('Move to the Dock')).toBeNull();
     fireEvent.dragStart(tab(sideArea(), 'Changes'));
     const strip = screen.getByText('Move to the Dock').parentElement!;
@@ -385,7 +384,7 @@ describe('dragging a tab', () => {
 
   it("puts it among the other area's tabs where it is dropped", async () => {
     const main = renderApp(fakeMain());
-    openSession('Fix login');
+    openFromSidebar('Fix login');
     toggleTerminal();
     await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));
     fireEvent.click(within(dock()!).getByRole('button', { name: 'Add a Panel to the Dock' }));
@@ -409,7 +408,7 @@ describe('dragging a tab', () => {
 
   it("splits an area dropped on the far half of its Panel, and joins a stack dropped on the near half", async () => {
     const main = renderApp(fakeMain());
-    openSession('Fix login');
+    openFromSidebar('Fix login');
     toggleTerminal();
     await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));
     const view = within(sideArea()!).getByRole('tabpanel');
@@ -432,7 +431,7 @@ describe('dragging a tab', () => {
 
   it('splits the Dock side by side', async () => {
     const main = renderApp(fakeMain());
-    openSession('Fix login');
+    openFromSidebar('Fix login');
     toggleTerminal();
     await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));
     const view = within(dock()!).getByRole('tabpanel');
@@ -450,7 +449,7 @@ describe('dragging a tab', () => {
 describe('dragging a tab in Review mode', () => {
   it('offers no strip over the Panel in review', async () => {
     renderApp(fakeMain());
-    openSession('Fix login');
+    openFromSidebar('Fix login');
     toggleTerminal();
     await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));
     fireEvent.click(within(sideArea()!).getByRole('button', { name: 'Review Changes' }));

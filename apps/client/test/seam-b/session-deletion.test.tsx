@@ -50,7 +50,6 @@ const deleteFromMenu = () => {
   fireEvent.click(within(screen.getByRole('region', { name: 'Session header' })).getByRole('button', { name: 'More actions' }));
   fireEvent.click(within(screen.getByRole('menu', { name: 'Session actions' })).getByRole('menuitem', { name: 'Delete…' }));
 };
-const deleteCalls = (main: FakeMain) => main.invoked.filter((i) => i.command === 'sessions.delete').map((i) => i.params);
 
 describe('deleting a Session', () => {
   it('asks first, saying the worktree goes and its branch stays, and deletes once confirmed', async () => {
@@ -67,11 +66,11 @@ describe('deleting a Session', () => {
     expect(dialog.textContent).toMatch(/can't be undone/);
     expect(dialog.textContent).toMatch(/worktree is removed/);
     expect(dialog.textContent).toContain('loom/fix-login');
-    expect(deleteCalls(main)).toEqual([]);
+    expect(main.calls('sessions.delete')).toEqual([]);
 
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Delete' }));
 
-    await waitFor(() => expect(deleteCalls(main)).toEqual([{ id: 7 }]));
+    await waitFor(() => expect(main.calls('sessions.delete')).toEqual([{ id: 7 }]));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(screen.getByText('No Session selected.')).toBeTruthy();
   });
@@ -83,7 +82,7 @@ describe('deleting a Session', () => {
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
 
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(deleteCalls(main)).toEqual([]);
+    expect(main.calls('sessions.delete')).toEqual([]);
   });
 
   it('asks once, saying up front what unsaved work the worktree has, and deletes once told to discard it', async () => {
@@ -101,7 +100,7 @@ describe('deleting a Session', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Discard and delete' }));
 
-    await waitFor(() => expect(deleteCalls(main)).toEqual([{ id: 7, discard: true }]));
+    await waitFor(() => expect(main.calls('sessions.delete')).toEqual([{ id: 7, discard: true }]));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
@@ -115,7 +114,7 @@ describe('deleting a Session', () => {
     expect(dialog.textContent).toContain('keep them on its branch loom/fix-login as a WIP commit, or discard them');
     expect(dialog.textContent).not.toMatch(/reopens/);
 
-    await waitFor(() => expect(deleteCalls(main)).toEqual([{ id: 7, commitWork: true }]));
+    await waitFor(() => expect(main.calls('sessions.delete')).toEqual([{ id: 7, commitWork: true }]));
   });
 
   it("can't keep the work of a worktree on no branch, whose commits are lost", async () => {
@@ -137,7 +136,7 @@ describe('deleting a Session', () => {
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Delete' }));
 
     fireEvent.click(await within(screen.getByRole('alertdialog', { name: 'Delete “Fix login”?' })).findByRole('button', { name: 'Discard and delete' }));
-    await waitFor(() => expect(deleteCalls(main)).toEqual([{ id: 7 }, { id: 7, discard: true }]));
+    await waitFor(() => expect(main.calls('sessions.delete')).toEqual([{ id: 7 }, { id: 7, discard: true }]));
   });
 
   it('shows why the deletion failed, in the dialog', async () => {
@@ -166,7 +165,7 @@ describe('deleting a Session', () => {
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Command palette' })).getByRole('option', { name: 'Delete this Session…' }));
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
 
-    await waitFor(() => expect(deleteCalls(main)).toEqual([{ id: 7 }]));
+    await waitFor(() => expect(main.calls('sessions.delete')).toEqual([{ id: 7 }]));
   });
 
   it("says a checkout Session's checkout is left as it is", () => {

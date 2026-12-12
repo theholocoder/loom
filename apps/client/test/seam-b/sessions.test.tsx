@@ -5,6 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS, type Project, type SendResult, type Session, type TranscriptItem } from '../../src/shared/api';
 import { withDetails } from '../../src/shared/errors';
 import { startNewSession } from './new-session';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { fakeScrolling } from './scrolling';
 
@@ -52,7 +53,7 @@ const inWorktree: Session = {
 function open(main: FakeMain, session: Session) {
   if (session.status === 'working') fireEvent.click(screen.getByRole('button', { name: 'Working' }));
   if (session.status === 'archived') fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: session.title }));
+  openFromSidebar(session.title);
   return main;
 }
 

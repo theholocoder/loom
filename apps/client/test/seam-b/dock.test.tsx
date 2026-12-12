@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TerminalInfo } from '../../src/shared/api';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
 // jsdom has no layout for xterm: each screen is a stand-in that keeps what it
@@ -112,7 +113,7 @@ function renderApp(main: FakeMain) {
   return main;
 }
 
-const openSession = (title: string) => fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: title }));
+const openSession = (title: string) => openFromSidebar(title);
 const dock = () => screen.queryByRole('region', { name: 'Dock' });
 const terminalTabs = () => within(dock()!).getAllByRole('tab', { name: /^Terminal \d$/ });
 const toggleTerminal = (target: Element = document.body) => fireEvent.keyDown(target, { key: '`', code: 'Backquote', ctrlKey: true });
