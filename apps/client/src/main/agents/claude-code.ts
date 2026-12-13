@@ -1,7 +1,7 @@
 import { UserError } from '../../shared/errors';
 import { CLAUDE_CODE_NAME, type AgentStatus, type ApprovalPolicy, type BridgeInfo, type SubscriptionLimitReport, type SubagentStatus } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
-import type { AcpAdapter, AcpProfile, AcpSteering, AcpSubagents, BackgroundCommandNews, SessionUpdate, SubagentNews } from './acp-adapter';
+import { CLAUDE_CODE_LOOM_TOOLS, type AcpAdapter, type AcpProfile, type AcpSteering, type AcpSubagents, type BackgroundCommandNews, type SessionUpdate, type SubagentNews } from './acp-adapter';
 import { askedCommands } from './asked-commands';
 import { claudeCodeSubagentTypes } from './claude-code-subagent-types';
 import { claudeCodeUsage, unifiedWindowsReport } from './claude-code-usage';
@@ -76,7 +76,7 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
         claudeCode: {
           options: {
             allowDangerouslySkipPermissions: false,
-            settings: { permissions: { ask: askRules(approvals) } },
+            settings: { permissions: { allow: [CLAUDE_CODE_LOOM_TOOLS], ask: askRules(approvals) } },
             ...(toolsOff ? { tools: [], strictMcpConfig: true } : {}),
             ...(primaryAgent ? { agent: primaryAgent } : {}),
           },

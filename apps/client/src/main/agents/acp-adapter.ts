@@ -105,10 +105,11 @@ const EXIT_GRACE_MS = 5_000;
 const PROBE_COMMANDS_MS = 5_000;
 
 export const LOOM_MCP_SERVER = 'loom';
+export const CLAUDE_CODE_LOOM_TOOLS = `mcp__${LOOM_MCP_SERVER}`;
 
 const mcpServerEnv = ({ env = [], instructions }: LoomTools): EnvVariable[] => [...env, ...(instructions ? [{ name: 'LOOM_MCP_INSTRUCTIONS', value: instructions }] : [])];
 
-const LOOM_TOOL = new RegExp(`^(?:mcp__${LOOM_MCP_SERVER}__|${LOOM_MCP_SERVER}_)`);
+const LOOM_TOOL = new RegExp(`^(?:${CLAUDE_CODE_LOOM_TOOLS}__|${LOOM_MCP_SERVER}_)`);
 
 export interface SessionUpdate {
   sessionUpdate: string;

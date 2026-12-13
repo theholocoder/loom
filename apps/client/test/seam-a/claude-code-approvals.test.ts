@@ -48,8 +48,9 @@ const permissionAnswers = ({ machine }: Pick<Started, 'machine'>) =>
     .map(({ message }) => (message.result as { outcome?: { optionId?: string } } | undefined)?.outcome?.optionId);
 
 const sessionNew = ({ machine }: Pick<Started, 'machine'>) => machine.claudeAcpMessages().find((m) => m.message.method === 'session/new')!.message.params!;
-const claudeOptions = (started: Pick<Started, 'machine'>) => (sessionNew(started)._meta as { claudeCode: { options: { allowDangerouslySkipPermissions?: boolean; permissionMode?: string; settings: { permissions: { ask: string[] } } } } }).claudeCode.options;
+const claudeOptions = (started: Pick<Started, 'machine'>) => (sessionNew(started)._meta as { claudeCode: { options: { allowDangerouslySkipPermissions?: boolean; permissionMode?: string; settings: { permissions: { allow?: string[]; ask: string[] } } } } }).claudeCode.options;
 const askRules = (started: Pick<Started, 'machine'>) => claudeOptions(started).settings.permissions.ask;
+const allowRules = (started: Pick<Started, 'machine'>) => claudeOptions(started).settings.permissions.allow;
 
 describe.skipIf(windows)("a Claude Code Session follows Loom's approval policy", () => {
   it("starts Claude Code in acceptEdits, with Loom's ask rules and bypassPermissions taken away", async () => {
@@ -61,6 +62,14 @@ describe.skipIf(windows)("a Claude Code Session follows Loom's approval policy",
     expect(askRules(started).filter((rule) => rule.startsWith('mcp__'))).toEqual([]);
     const modes = started.machine.claudeAcpMessages().filter((m) => m.message.method === 'session/set_config_option' && m.message.params?.configId === 'mode');
     expect(modes.map((m) => m.message.params!.value)).toEqual(['acceptEdits']);
+  });
+
+  it("allows Loom's own tools outright, so Claude Code never asks before them", async () => {
+    const started = await startSession({ turns: [{ chunks: [mcp('mcp__loom__render_html', 'toolu_1'), mcp('mcp__loom__link_merge_request', 'toolu_2'), 'Done.'] }] });
+
+    expect(allowRules(started)).toEqual(['mcp__loom']);
+    expect(permissionAnswers(started)).toEqual([]);
+    expect(approvals(started.items)).toEqual([]);
   });
 
   it('asks before what the categories set to Ask cover, naming the category, and runs the tool once approved', async () => {
