@@ -2,7 +2,7 @@ import { withoutUndefined } from '../../shared/objects';
 import { randomBytes } from 'node:crypto';
 import { UserError } from '../../shared/errors';
 import type { Transaction } from 'kysely';
-import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, branchToOffer, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type Highlight, type HighlightCounts, type Issue, type LeadAction, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
+import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, branchToOffer, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type Highlight, type HighlightCounts, type Issue, type LeadAction, type LeadNotification, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { countText } from '../../shared/counted';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
@@ -31,6 +31,8 @@ import { recordSpan, recordTurn } from '../usage/usage';
 import { Subagents } from './subagents';
 import { LeadTools, type LeadsSessionRequest, type MessageDelivery, type StartedSession } from './lead-tools';
 import { leadInstructions } from './lead-instructions';
+import { messageNotification, notificationOf, notificationsPrompt, promptTextOf } from './lead-notifications';
+import { LEAD_NOTIFIED_TURNS_MAX } from '../../shared/leads';
 import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
 import type { AskingSubagent, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
 import type { Agents } from '../agents/registry';
@@ -181,6 +183,8 @@ export class Sessions {
   private readonly reportedCosts = this.perSession<number>();
   private readonly costReportedThisTurn = this.perSession<true>();
   private readonly autoPromptsInARow = this.perSession<number>();
+  private readonly heldNotifications = this.perSession<LeadNotification[]>();
+  private readonly notifiedTurnsInARow = this.perSession<number>();
   private readonly runModels = this.perSession<string>();
   private readonly spans = this.perSession<OpenSpan>();
   private readonly wakes = this.perSessionTimers();
@@ -214,6 +218,8 @@ export class Sessions {
       if (row.reported_cost !== null) sessions.reportedCosts.set(row.id, row.reported_cost);
       if (row.woke_at !== null) sessions.wokeAt.set(row.id, row.woke_at);
       if (row.auto_prompts_in_a_row > 0) sessions.autoPromptsInARow.set(row.id, row.auto_prompts_in_a_row);
+      if (row.held_notifications !== null) sessions.heldNotifications.set(row.id, JSON.parse(row.held_notifications) as LeadNotification[]);
+      if (row.notified_turns_in_a_row > 0) sessions.notifiedTurnsInARow.set(row.id, row.notified_turns_in_a_row);
     }
     await sessions.loadUsage();
     await sessions.subagents.load();
@@ -442,6 +448,8 @@ export class Sessions {
       approval_mode: params.approvalMode ?? this.options.approvalModeDefault(),
       kind,
       lead_id: leadId ?? null,
+      held_notifications: null,
+      notified_turns_in_a_row: 0,
     };
     let id: number;
     try {
@@ -544,6 +552,7 @@ export class Sessions {
     await this.loadTranscript(id);
     if (this.get(id).status !== 'archived') {
       await this.prompt(id, text, newAttachments);
+      this.tellLead(this.get(id), messageNotification(this.get(id), text));
       return { sent: true };
     }
     const running = this.reopening.get(id);
@@ -552,7 +561,9 @@ export class Sessions {
       return this.send(params);
     }
     const gone = await this.reopen(id, startFresh, () => this.prompt(id, text, newAttachments, { reopening: true }));
-    return gone ? { sent: false, branchGone: gone } : { sent: true };
+    if (gone) return { sent: false, branchGone: gone };
+    this.tellLead(this.get(id), messageNotification(this.get(id), text));
+    return { sent: true };
   }
 
   private async reopen(id: number, startFresh: boolean, then: () => Promise<unknown> | void): Promise<string | undefined> {
@@ -596,6 +607,7 @@ export class Sessions {
     const attachments = newAttachments.length ? await this.options.attachments.store(id, newAttachments) : undefined;
     const message = messageOf({ text, attachments });
     this.resetAutoPrompts(id);
+    if (!byLead) this.resetNotifiedTurns(id);
     if (reopening) {
       this.assertCanReopen(id);
       this.reply(id, message, { reopening });
@@ -669,9 +681,7 @@ export class Sessions {
 
   private reply(id: number, message: Message, { reopening = false } = {}): void {
     if (!reopening) this.assertCanReply(id);
-    this.addItem(id, { kind: 'user', ...message });
-    this.setStatus(id, { status: 'working' });
-    void this.run(id, message);
+    this.sendNext(id, message);
   }
 
   removeQueued({ id, queuedId }: { id: number; queuedId: number }): void {
@@ -947,7 +957,7 @@ export class Sessions {
     const environment = this.environmentOf(session);
     this.setStatus(id, { status: 'working' });
     environment.restart().catch(() => {});
-    void this.run(id, messageOf(prompt));
+    void this.run(id, messageOf({ text: promptTextOf(prompt), attachments: prompt.attachments }));
   }
 
   async continue({ id }: { id: number }): Promise<void> {
@@ -1347,6 +1357,7 @@ export class Sessions {
     this.archivedFrom.set(id, inRunOrAsking(was) ? 'stopped' : (was.waitingReason ?? 'finished'));
     this.endRun(id);
     this.denyMessages.delete(id);
+    this.holdNotifications(id, []);
     this.setStatus(id, { status: 'archived' });
     this.update(id, { worktreeMissing: undefined, diffStat: undefined });
     if (!this.deleting.has(id)) void this.lookUpMergeRequestState(id);
@@ -1474,7 +1485,7 @@ export class Sessions {
     if (session.waitingReason === 'error' || session.waitingReason === 'interrupted') {
       this.endSnooze(id);
       this.writeUnread(id, true);
-      this.options.onNews?.(id, 'feedback');
+      this.news(id, 'feedback');
     } else {
       this.setStatus(id, { status: 'waiting', waitingReason: 'feedback' });
     }
@@ -2057,9 +2068,78 @@ export class Sessions {
   }
 
   private sendNext(id: number, message: Message): void {
-    this.addItem(id, { kind: 'user', ...message });
+    const notifications = this.takeNotifications(id);
+    this.addItem(id, { kind: 'user', ...message, ...(notifications.length > 0 && { notifications }) });
     this.setStatus(id, { status: 'working' });
-    void this.run(id, message);
+    void this.run(id, notifications.length > 0 ? { ...message, text: notificationsPrompt(notifications, message.text) } : message);
+  }
+
+  private news(id: number, reason: WaitingReason): void {
+    this.options.onNews?.(id, reason);
+    const session = this.get(id);
+    this.tellLead(session, notificationOf(session, reason, this.transcripts.get(id)?.value ?? []));
+  }
+
+  private tellLead({ leadId }: Session, notification: LeadNotification | undefined): void {
+    const lead = leadId === undefined ? undefined : this.sessions.get(leadId);
+    if (!notification || !lead?.lead || lead.status === 'archived') return;
+    this.holdNotifications(lead.id, [...(this.heldNotifications.get(lead.id) ?? []), notification]);
+    this.scheduleNotifications(lead.id);
+  }
+
+  private holdNotifications(id: number, notifications: LeadNotification[]): void {
+    if (notifications.length === 0 && !this.heldNotifications.has(id)) return;
+    if (notifications.length > 0) this.heldNotifications.set(id, notifications);
+    else this.heldNotifications.delete(id);
+    this.save(id, { held_notifications: notifications.length > 0 ? JSON.stringify(notifications) : null });
+  }
+
+  private takeNotifications(id: number): LeadNotification[] {
+    const held = this.heldNotifications.get(id) ?? [];
+    this.holdNotifications(id, []);
+    return held;
+  }
+
+  private scheduleNotifications(id: number): void {
+    void Promise.resolve()
+      .then(() => this.deliverNotifications(id))
+      .catch((error: unknown) => console.error(`could not tell Lead ${id} what happened to its Sessions:`, error));
+  }
+
+  private async deliverNotifications(id: number): Promise<void> {
+    if (!this.sessions.has(id)) return;
+    await this.loadTranscript(id);
+    await this.switched(id);
+    if (this.shuttingDown || !this.heldNotifications.has(id) || !this.takesNotifications(id)) return;
+    if (this.notifiedTurns(id) >= LEAD_NOTIFIED_TURNS_MAX) return this.pauseNotifications(id);
+    this.setNotifiedTurns(id, this.notifiedTurns(id) + 1);
+    this.sendNext(id, { text: '' });
+  }
+
+  private takesNotifications(id: number): boolean {
+    const lead = this.sessions.get(id);
+    if (!lead || lead.status !== 'waiting' || lead.worktreeMissing || endedEarly(lead)) return false;
+    return !this.inRun(id) && !this.archiving.has(id) && !this.deleting.has(id) && !this.removing.has(lead.projectId);
+  }
+
+  private pauseNotifications(id: number): void {
+    const said = this.transcript(id).value.findLast((item) => item.kind === 'user' || item.kind === 'notifications-paused');
+    if (said?.kind === 'notifications-paused') return;
+    this.addItem(id, { kind: 'notifications-paused', turns: LEAD_NOTIFIED_TURNS_MAX });
+    this.writeUnread(id, true);
+  }
+
+  private notifiedTurns(id: number): number {
+    return this.notifiedTurnsInARow.get(id) ?? 0;
+  }
+
+  private setNotifiedTurns(id: number, count: number): void {
+    this.notifiedTurnsInARow.set(id, count);
+    this.save(id, { notified_turns_in_a_row: count });
+  }
+
+  private resetNotifiedTurns(id: number): void {
+    if (this.notifiedTurns(id) > 0) this.setNotifiedTurns(id, 0);
   }
 
   private ask(id: number, requestId: string, card: NewItem, reason: Extract<WaitingReason, 'question' | 'approval'> = 'question'): void {
@@ -2634,7 +2714,8 @@ export class Sessions {
     this.watchStuck(id);
     const reason = waitingReason ?? 'finished';
     const again = was.status === 'waiting' && was.waitingReason === reason && reason !== 'feedback';
-    if (status === 'waiting' && was.status !== 'archived' && !again) this.options.onNews?.(id, reason);
+    if (status === 'waiting' && was.status !== 'archived' && !again) this.news(id, reason);
+    if (status === 'waiting' && this.heldNotifications.has(id)) this.scheduleNotifications(id);
   }
 
   private watchStuck(id: number): void {
@@ -2823,8 +2904,12 @@ function mergeRequestPrompt(cli: string): string {
   return `Open a Merge request for this branch with ${cli}, or update it if one is already open: push the branch, then write its title and description from our conversation.`;
 }
 
-function canAutoPrompt({ autoPrompt, worktreeMissing, waitingReason }: Session): boolean {
-  return !!autoPrompt && !worktreeMissing && waitingReason !== 'stopped' && waitingReason !== 'error' && waitingReason !== 'interrupted';
+function canAutoPrompt(session: Session): boolean {
+  return !!session.autoPrompt && !session.worktreeMissing && !endedEarly(session);
+}
+
+function endedEarly({ waitingReason }: Pick<Session, 'waitingReason'>): boolean {
+  return waitingReason === 'stopped' || waitingReason === 'error' || waitingReason === 'interrupted';
 }
 
 function baseNamed(name: string): ExistingBranch {

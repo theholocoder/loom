@@ -1,0 +1,78 @@
+import type { FeedbackItem, LeadNotification, LeadNotificationKind, Session, TranscriptItem, WaitingReason } from '../../shared/api';
+import { withoutUndefined } from '../../shared/objects';
+
+export const NOTIFICATION_HEADING = 'Lead notification from Loom, not a message from the user:';
+
+export const USERS_MESSAGE = "The user's message to you:";
+
+const FEEDBACK: Record<FeedbackItem['kind'], string> = {
+  review: 'a review',
+  comment: 'a comment',
+  'ci-failed': 'failed checks',
+  conflicts: 'conflicts with its target branch',
+  behind: 'its target branch moved on',
+};
+
+const UNSAVED_WORK = "its Merge request ended, but Loom didn't archive it: its worktree has unsaved work";
+
+const HAPPENED: Record<Exclude<LeadNotificationKind, 'message'>, string> = {
+  finished: 'finished',
+  failed: 'failed',
+  question: 'asked a question, which only the user answers',
+  approval: 'is held on an Approval request, which only the user answers',
+  babysit: 'has news from Babysit on its Merge request',
+};
+
+type Prompt = Extract<TranscriptItem, { kind: 'user' }>;
+
+function notificationAbout(session: Session, kind: LeadNotificationKind, detail?: string): LeadNotification {
+  return withoutUndefined({ sessionId: session.id, title: session.title, kind, detail });
+}
+
+function asked<K extends 'question' | 'approval'>(items: TranscriptItem[], kind: K): Extract<TranscriptItem, { kind: K }> | undefined {
+  return items.findLast((item): item is Extract<TranscriptItem, { kind: K }> => item.kind === kind && item.state === 'asked');
+}
+
+function feedbackNews(items: TranscriptItem[]): string | undefined {
+  const card = items.findLast((item) => item.kind === 'feedback');
+  if (card?.kind !== 'feedback') return undefined;
+  return [...new Set(card.items.map((item) => FEEDBACK[item.kind]))].join(', ');
+}
+
+export function notificationOf(session: Session, reason: WaitingReason, items: TranscriptItem[]): LeadNotification | undefined {
+  switch (reason) {
+    case 'finished':
+      return notificationAbout(session, 'finished');
+    case 'error':
+      return notificationAbout(session, 'failed', session.error);
+    case 'question':
+      return notificationAbout(session, 'question', asked(items, 'question')?.message);
+    case 'approval':
+      return notificationAbout(session, 'approval', asked(items, 'approval')?.title);
+    case 'feedback':
+      return notificationAbout(session, 'babysit', feedbackNews(items));
+    case 'unsaved-work':
+      return notificationAbout(session, 'babysit', UNSAVED_WORK);
+    default:
+      return undefined;
+  }
+}
+
+export function messageNotification(session: Session, text: string): LeadNotification {
+  return notificationAbout(session, 'message', text);
+}
+
+function lineOf({ sessionId, title, kind, detail }: LeadNotification): string {
+  const session = `Session ${sessionId} “${title}”`;
+  const said = kind === 'message' ? `The user wrote to your ${session}` : `Your ${session} ${HAPPENED[kind]}`;
+  return detail ? `${said}: ${detail}` : `${said}.`;
+}
+
+export function notificationsPrompt(notifications: LeadNotification[], text: string): string {
+  const told = [NOTIFICATION_HEADING, ...notifications.map((notification) => `- ${lineOf(notification)}`)].join('\n');
+  return text ? `${told}\n\n${USERS_MESSAGE}\n\n${text}` : told;
+}
+
+export function promptTextOf({ text, notifications }: Prompt): string {
+  return notifications ? notificationsPrompt(notifications, text) : text;
+}

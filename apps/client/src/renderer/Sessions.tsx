@@ -1,8 +1,9 @@
-import { AlarmClock, AlarmClockOff, Archive, Bot, CircleCheckBig, CirclePause, FolderOpen, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageCircleQuestionMark, MessageSquareQuote, MessageSquareWarning, Navigation, OctagonX, Paperclip, Pause, Pencil, Play, RotateCw, SendHorizontal, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, Bot, CirclePause, FolderOpen, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { APPROVAL_MODES, branchToOffer, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
 import { LEAD_DESCRIPTION } from '../shared/leads';
-import { LeadIcon } from './Leads';
+import { LeadIcon, NotificationsPaused } from './Leads';
+import { WAITING } from './status-looks';
 import { goingOn } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, suggestBranch } from '../shared/branches';
 import { splitDetails, withDetails } from '../shared/errors';
@@ -53,17 +54,6 @@ import { ErrorAlert } from './action';
 
 const NEW_SESSION_DRAFT = 'new-session';
 const sessionDraft = (id: number) => `session:${id}`;
-
-const WAITING: Record<Exclude<WaitingReason, 'unsaved-work'>, { label: string; icon: LucideIcon }> = {
-  finished: { label: 'Finished', icon: CircleCheckBig },
-  stopped: { label: 'Stopped', icon: Pause },
-  question: { label: 'Asked a question', icon: MessageCircleQuestionMark },
-  approval: { label: 'Needs approval', icon: ShieldAlert },
-  stuck: { label: 'Stuck', icon: TriangleAlert },
-  error: { label: 'Error', icon: OctagonX },
-  interrupted: { label: 'Interrupted', icon: CirclePause },
-  feedback: { label: 'Feedback', icon: MessageSquareWarning },
-};
 
 export function statusOf(session: Session): { label: string; icon: LucideIcon; className: string } {
   if (session.status === 'working') return { label: 'Working', icon: LoaderCircle, className: 'st-working' };
@@ -502,6 +492,7 @@ export function SessionView({
   command,
   onCommandDone,
   onRetryableChange,
+  onOpenSession,
 }: {
   session: Session;
   replyRequest?: number;
@@ -509,6 +500,7 @@ export function SessionView({
   command?: SessionCommand;
   onCommandDone?: () => void;
   onRetryableChange?: (retryable: boolean) => void;
+  onOpenSession?: (session: Session) => void;
 }) {
   const api = useApi();
   const items = useTopic('transcript', { sessionId: session.id }) ?? [];
@@ -768,7 +760,7 @@ export function SessionView({
         {item.work.map((part) => showPart(part, false))}
       </TurnWorkFold>
     ) : item.kind === 'user' ? (
-      <UserMessage key={item.id} sessionId={session.id} item={item} />
+      <UserMessage key={item.id} sessionId={session.id} item={item} onOpenSession={onOpenSession} />
     ) : item.kind === 'tool' ? (
       startsSubagent(item, subagents) ? (
         <SubagentCard
@@ -837,6 +829,8 @@ export function SessionView({
       />
     ) : item.kind === 'auto-archived' ? (
       <AutoArchivedCard key={item.id} days={item.days} />
+    ) : item.kind === 'notifications-paused' ? (
+      <NotificationsPaused key={item.id} turns={item.turns} />
     ) : (
       <ErrorCard key={item.id} message={item.message} onRetry={offeredOn(item) === 'retry' ? retry : undefined} onContinue={offeredOn(item) === 'continue' ? goOn : undefined} />
     );

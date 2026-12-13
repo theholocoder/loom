@@ -400,6 +400,7 @@ function Workspace() {
             command={command}
             onCommandDone={() => setCommand(undefined)}
             onRetryableChange={setRetryable}
+            onOpenSession={select}
           />
         ) : loadedProjects?.length === 0 ? (
           <Welcome onAddProject={addProject} />
