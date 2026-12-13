@@ -10,6 +10,7 @@ import { matchesShortcut, SHORTCUTS, useBindings, type Bindings, type ShortcutEn
 
 const FIRST_HEIGHT = 320;
 const MIN_HEIGHT = 40;
+const TRANSIENT_ACTIVATION_MS = 5000;
 export const MAX_PAGE_HEIGHT = 600;
 
 type PageItem = Extract<TranscriptItem, { kind: 'html' }>;
@@ -106,7 +107,7 @@ function PageFrame({ title, src, large, onLink, onEscape }: { title: string; src
     }
     if (document.activeElement !== frame.current) return;
     if (report.loom === 'key' && report.key === 'Escape') return onEscape();
-    if (!navigator.userActivation.isActive) return;
+    if (!navigator.userActivation.isActive || typingInLoom()) return;
     if (report.loom === 'link') {
       if (isWebLink(report.url)) onLink(new URL(report.url).href);
       return;
@@ -117,6 +118,7 @@ function PageFrame({ title, src, large, onLink, onEscape }: { title: string; src
   };
   const latest = useRef(onReport);
   latest.current = onReport;
+  const typingInLoom = useTypingInLoom();
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!event.source || event.source !== frame.current?.contentWindow) return;
@@ -127,6 +129,27 @@ function PageFrame({ title, src, large, onLink, onEscape }: { title: string; src
     return () => window.removeEventListener('message', onMessage);
   }, []);
   return <iframe ref={frame} title={title} src={src} name={firstTheme} sandbox={PAGE_SANDBOX} referrerPolicy="no-referrer" loading="lazy" style={large ? undefined : { height }} />;
+}
+
+function useTypingInLoom(): () => boolean {
+  const last = useRef({ key: -Infinity, pointer: -Infinity });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isTrusted && event.key !== 'Tab') last.current.key = event.timeStamp;
+    };
+    const onPointer = (event: PointerEvent) => {
+      if (event.isTrusted) last.current.pointer = event.timeStamp;
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('pointermove', onPointer, true);
+    window.addEventListener('pointerdown', onPointer, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('pointermove', onPointer, true);
+      window.removeEventListener('pointerdown', onPointer, true);
+    };
+  }, []);
+  return () => last.current.key > last.current.pointer && performance.now() - last.current.key < TRANSIENT_ACTIVATION_MS;
 }
 
 function isPageShortcut(event: KeyboardEvent, bindings: Bindings): boolean {
