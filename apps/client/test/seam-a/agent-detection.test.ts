@@ -21,7 +21,7 @@ const signedOut = [
 ];
 
 async function detectedAtStartup(machine: Machine) {
-  const main = await startMain({ machine });
+  const main = await startMain({ readUsage: true, machine });
   const envs = await waitFor(main.api, 'environments', checked);
   return { main, agent: openCode(envs)! };
 }

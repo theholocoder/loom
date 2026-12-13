@@ -556,6 +556,8 @@ test('a page cannot take the keyboard, and any kind of link in it asks first', a
     expect(await window.evaluate(() => document.activeElement?.tagName)).not.toBe('IFRAME');
     await window.keyboard.type('Still mine');
     await expect(page.locator('#field')).toHaveValue('');
+    await window.evaluate(() => document.querySelector('iframe')!.focus());
+    await window.waitForTimeout(500);
     await expect(asked).toHaveCount(0);
     await expect(window.getByRole('dialog')).toHaveCount(0);
   } finally {

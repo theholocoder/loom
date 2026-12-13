@@ -27,7 +27,7 @@ function claudeMachine(turns: AcpTurn[] = [], highlightTurns: AcpTurn[] = [], bi
 }
 
 async function start(machine: Machine, checkout: string, options: { userDataDir?: string } = {}) {
-  const main = await startMain({ machine, now: Date.now(), ...options });
+  const main = await startMain({ readUsage: true, machine, now: Date.now(), ...options });
   await waitFor(main.api, 'environments', ready('Claude Code'));
   const project = await main.api.invoke('projects.link', { path: checkout });
   return { main, project };
@@ -111,7 +111,7 @@ describe.skipIf(windows)("usage from Claude Code's transcripts", () => {
     expect(await waitFor(main.api, 'subagents', () => true, { sessionId: id })).toMatchObject([kept]);
 
     await main.close();
-    const later = await startMain({ machine, userDataDir, now: Date.now() });
+    const later = await startMain({ readUsage: true, machine, userDataDir, now: Date.now() });
     expect(await waitFor(later.api, 'subagents', () => true, { sessionId: id })).toMatchObject([kept]);
   });
 
@@ -139,7 +139,7 @@ describe.skipIf(windows)("usage from Claude Code's transcripts", () => {
 
     machine.useClaudeCodeOutsideLoom('mine', { inputTokens: 100, outputTokens: 10 }, 'claude-sonnet-5-5', { directory: checkout });
     await main.close();
-    const later = await startMain({ machine, userDataDir, now: Date.now() });
+    const later = await startMain({ readUsage: true, machine, userDataDir, now: Date.now() });
     await waitFor(later.api, 'environments', ready('Claude Code'));
 
     expect((await settled(later, 90)).tokens).toBe(9900 + 3421 + 110);
@@ -180,7 +180,7 @@ describe.skipIf(windows)('the same model through both agents', () => {
     machine.useOpencodeOutsideLoom('ses_mine', { inputTokens: 1000, outputTokens: 100 }, { providerID: 'anthropic', id: 'claude-sonnet-5-5' }, { at: now - DAY_MS });
     machine.useClaudeCodeOutsideLoom('mine', { inputTokens: 300, outputTokens: 30 }, 'claude-sonnet-5-5', { at: now - DAY_MS });
     machine.useClaudeCodeOutsideLoom('dated', { inputTokens: 50, outputTokens: 5 }, 'claude-sonnet-5-5-20261101', { at: now - DAY_MS });
-    const main = await startMain({ machine, now });
+    const main = await startMain({ readUsage: true, machine, now });
     await waitFor(main.api, 'environments', (envs) => ready('OpenCode')(envs) && ready('Claude Code')(envs));
     await main.api.invoke('projects.link', { path: checkout });
 
@@ -247,14 +247,14 @@ describe.skipIf(windows)('pricing what Claude Code reports no cost for', () => {
     machine.useClaudeCodeOutsideLoom('early', { inputTokens: 1000, outputTokens: 0 }, 'claude-sonnet-5-5', { at: now - 5 * DAY_MS, directory: checkout });
     machine.useClaudeCodeOutsideLoom('before', { inputTokens: 2000, outputTokens: 0 }, 'claude-sonnet-5-5', { at: now - 2 * DAY_MS, directory: checkout });
     const userDataDir = tempDir('loom-claude-billing-');
-    const first = await startMain({ machine, userDataDir, now: now - 3 * DAY_MS });
+    const first = await startMain({ readUsage: true, machine, userDataDir, now: now - 3 * DAY_MS });
     await waitFor(first.api, 'environments', ready('Claude Code'));
     await settled(first);
     await first.close();
 
     machine.installClaude({ version: '2.1.332', signedIn: true, billing: { subscriptionType: 'pro' }, acp: { models: MODELS } });
     machine.useClaudeCodeOutsideLoom('after', { inputTokens: 4000, outputTokens: 0 }, 'claude-sonnet-5-5', { at: now, directory: checkout });
-    const later = await startMain({ machine, userDataDir, now });
+    const later = await startMain({ readUsage: true, machine, userDataDir, now });
     await waitFor(later.api, 'environments', ready('Claude Code'));
 
     const dashboard = await settled(later);
