@@ -1,6 +1,7 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
 import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Highlight, type HighlightCounts, type Issue, type LeadAction, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { unsavedWorkTogether } from '../../shared/leads';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type Steered } from '../agents/adapter';
 import { checkTrueOrFalse } from '../../shared/checks';
@@ -2042,11 +2043,7 @@ function endedEarly({ waitingReason }: Pick<Session, 'waitingReason'>): boolean 
 type HeldBack = { unsavedWork: UnsavedWork; heldBack: UnsavedSession[] };
 
 function heldBackTogether(heldBack: UnsavedSession[]): HeldBack {
-  const works = heldBack.map((held) => held.unsavedWork);
-  return {
-    unsavedWork: { uncommitted: works.some((w) => w.uncommitted), unpushedCommits: works.reduce((sum, w) => sum + w.unpushedCommits, 0), detached: works.some((w) => w.detached) },
-    heldBack,
-  };
+  return { unsavedWork: unsavedWorkTogether(heldBack.map((held) => held.unsavedWork)), heldBack };
 }
 
 function beingRemoved(project: Pick<Project, 'name'>): Error {

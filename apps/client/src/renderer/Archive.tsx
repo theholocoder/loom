@@ -5,7 +5,8 @@
 // Delete shares, and the flags of archived and removed Sessions.
 import { Archive, FolderX, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { CloseSessionParams, RemovedProject, Server, Session, UnsavedWork } from '../shared/api';
+import type { CloseSessionParams, RemovedProject, Server, Session, UnsavedSession, UnsavedWork } from '../shared/api';
+import { unsavedWorkTogether } from '../shared/leads';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { worktreeServers } from './Servers';
@@ -23,54 +24,92 @@ export interface Archiver {
 export function useArchive(): Archiver {
   const api = useApi();
   const toast = useToast();
-  const [held, setHeld] = useState<{ session: Session; unsavedWork?: UnsavedWork; servers?: Server[] }>();
+  const sessions = useTopic('sessions');
+  const [held, setHeld] = useState<{ session: Session; unsavedWork?: UnsavedWork; heldBack?: UnsavedSession[]; servers?: Server[]; asked?: true }>();
   const archiving = useRef(new Set<number>());
+  const theirs = held?.session.lead ? leadSessions(held.session, sessions).filter((s) => s.status !== 'archived') : [];
+  const found = useUnsavedWorkOf(held?.asked && [held.session, ...theirs]);
   const archive = async (session: Session) => {
     if (archiving.current.has(session.id)) return;
     archiving.current.add(session.id);
     try {
       const servers = await worktreeServers(api, session.id);
+      if (session.lead && leadSessions(session, sessions).some((s) => s.status !== 'archived')) return setHeld({ session, servers, asked: true });
       if (servers.length) return setHeld({ session, servers });
       const result = await api.invoke('sessions.archive', { id: session.id });
-      if (!result.archived) return setHeld({ session, unsavedWork: result.unsavedWork });
-      archived(session);
+      if (!result.archived) return setHeld({ session, unsavedWork: result.unsavedWork, heldBack: result.heldBack });
+      archived(session, 0);
     } finally {
       archiving.current.delete(session.id);
     }
   };
-  /** Says the Session was archived, in a toast whose Undo reopens it. */
-  const archived = (session: Session) => {
+  /** Says the Session was archived, with `withIt` Sessions of its own, in a toast whose Undo reopens it. */
+  const archived = (session: Session, withIt: number) => {
     const queued = session.queue?.length ?? 0;
     const kept = queued === 0 ? '' : queued === 1 ? '; its queued message is kept for when it reopens' : `; its ${queued} queued messages are kept for when it reopens`;
     const undo = async () => {
       const result = await api.invoke('sessions.unarchive', { id: session.id });
       if (!result.reopened) throw new Error(`its branch ${result.branchGone} is gone; reopen the Session to start fresh.`);
     };
-    toast.show({ message: `Archived “${session.title}”${kept}`, undo });
+    toast.show({ message: `Archived “${session.title}”${withIt ? ` and its ${countText(withIt, 'Session')}` : ''}${kept}`, undo });
   };
+  const heldBack = held?.heldBack ?? found;
+  const unsavedWork = held?.unsavedWork ?? (heldBack?.length ? unsavedWorkTogether(heldBack.map((h) => h.unsavedWork)) : undefined);
   const dialog = held && (
     <CloseSessionDialog
       key={held.session.id}
       id="archive-warning"
-      title={held.unsavedWork ? 'Archive with unsaved work?' : 'Archive with servers running?'}
+      title={held.asked ? `Archive “${held.session.title}” and its ${countText(theirs.length, 'Session')}?` : unsavedWork ? 'Archive with unsaved work?' : 'Archive with servers running?'}
       icon={<TriangleAlert className="sm warn-icon" />}
+      text={held.asked ? 'Its Sessions are archived with it, the running ones stopped:' : undefined}
+      sessions={held.asked && theirs}
+      note={held.asked ? 'Reopening the Lead leaves them archived.' : undefined}
       verb="archive"
       plain="Archive"
       branch={held.session.branch}
-      unsavedWork={held.unsavedWork}
+      unsavedWork={unsavedWork}
+      heldBack={heldBack}
       servers={held.servers}
       onClose={async (choice) => {
+        const withIt = theirs.length;
         const result = await api.invoke('sessions.archive', { id: held.session.id, ...choice });
         // More came meanwhile, to ask about again.
-        if (!result.archived) return setHeld({ ...held, unsavedWork: result.unsavedWork, servers: await worktreeServers(api, held.session.id) });
+        if (!result.archived) return setHeld({ ...held, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, held.session.id) });
         setHeld(undefined);
         // Kept, the work comes back with Undo; discarded, it wouldn't.
-        if (!choice.discard) archived(held.session);
+        if (!choice.discard) archived(held.session, withIt);
       }}
       onCancel={() => setHeld(undefined)}
     />
   );
   return { archive, dialog };
+}
+
+/** The Sessions `lead` started, which archiving or deleting it closes too. */
+export function leadSessions(lead: Session, sessions: Session[] | undefined): Session[] {
+  return (sessions ?? []).filter((s) => s.leadId === lead.id);
+}
+
+/** Which of `sessions` have unsaved work in their worktrees, asked once each time the list changes; undefined until known. */
+export function useUnsavedWorkOf(sessions: Session[] | false | undefined): UnsavedSession[] | undefined {
+  const api = useApi();
+  const [found, setFound] = useState<UnsavedSession[]>();
+  const ids = sessions ? sessions.map((s) => s.id).join(',') : '';
+  useEffect(() => {
+    setFound(undefined);
+    if (!sessions || !sessions.length) return;
+    let current = true;
+    void Promise.all(
+      sessions.map(async ({ id, title }) => {
+        const work = await api.invoke('sessions.unsavedWork', { id }).catch(() => null);
+        return work ? [{ sessionId: id, title, unsavedWork: work }] : [];
+      }),
+    ).then((each) => current && setFound(each.flat()));
+    return () => {
+      current = false;
+    };
+  }, [api, ids]);
+  return found;
 }
 
 const daysText = (days: number) => (days === 1 ? 'a day' : `${days} days`);
@@ -171,6 +210,13 @@ function unsavedChoices(work: UnsavedWork, verb: CloseVerb): Array<{ label: stri
   ];
 }
 
+/** What happens to the unsaved work several worktrees have, together `work`, in words. */
+function heldBackText(work: UnsavedWork, verb: CloseVerb): string {
+  if (work.detached) return 'One is on no branch, so nothing can keep its work: removing its worktree loses it all.';
+  if (!work.uncommitted) return 'The commits stay on their branches when the worktrees are removed.';
+  return `Commit it to keep it on their branches as WIP commits${verb === 'archive' ? ', there when they reopen,' : ','} or discard it with the worktrees.`;
+}
+
 function serversText(servers: Server[]): string {
   const named = servers.map((s) => (s.ports.length ? `${s.name} (${s.ports.map((p) => `:${p}`).join(', ')})` : s.name)).join(', ');
   const count = servers.length === 1 ? 'A server runs' : `${servers.length} servers run`;
@@ -187,10 +233,13 @@ export function CloseSessionDialog({
   title,
   icon,
   text,
+  sessions,
+  note,
   verb,
   plain,
   branch,
   unsavedWork,
+  heldBack,
   servers,
   onClose,
   onCancel,
@@ -199,10 +248,13 @@ export function CloseSessionDialog({
   title: string;
   icon: ReactNode;
   text?: string;
+  sessions?: Session[] | false;
+  note?: string;
   verb: CloseVerb;
   plain?: string;
   branch: string | undefined;
   unsavedWork?: UnsavedWork;
+  heldBack?: UnsavedSession[];
   servers?: Server[];
   onClose: (choice: CloseChoice) => Promise<void>;
   onCancel: () => void;
@@ -222,7 +274,32 @@ export function CloseSessionDialog({
         </div>
         <div id={`${id}-text`}>
           {text && <p>{text}</p>}
-          {unsavedWork && <p>{unsavedWorkText(unsavedWork, branch, verb === 'archive')}</p>}
+          {sessions && sessions.length > 0 && (
+            <ul aria-label="Its Sessions">
+              {sessions.map((s) => (
+                <li key={s.id}>
+                  {s.title}
+                  {s.status === 'working' && ' (Working, stopped first)'}
+                </li>
+              ))}
+            </ul>
+          )}
+          {note && <p>{note}</p>}
+          {unsavedWork && heldBack?.length ? (
+            <>
+              <p>These worktrees have unsaved work:</p>
+              <ul aria-label="Unsaved work">
+                {heldBack.map((h) => (
+                  <li key={h.sessionId}>
+                    {h.title}: {unsavedWorkSummary(h.unsavedWork)}
+                  </li>
+                ))}
+              </ul>
+              <p>{heldBackText(unsavedWork, verb)}</p>
+            </>
+          ) : (
+            unsavedWork && <p>{unsavedWorkText(unsavedWork, branch, verb === 'archive')}</p>
+          )}
           {servers?.length ? <p>{serversText(servers)}</p> : null}
         </div>
         {servers?.length ? (
