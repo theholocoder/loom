@@ -459,6 +459,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     maxUntrackedCounted: options.maxUntrackedCounted,
     projectTrust: { get: (id) => projectService.trusted(id), set: (id, trusted) => projectService.setTrusted(id, trusted) },
     approvals: () => settingsService.value.approvals,
+    leadInstructions: () => settingsService.value.leadInstructions,
     stuckAfterMs: () => settingsService.value.stuckAfterMinutes * 60_000,
     autoPromptDefault: () => settingsService.value.autoPromptDefault,
     deleteMergedBranches: () => settingsService.value.deleteMergedBranches,
@@ -627,6 +628,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'settings.setAutoPromptDefault': ({ on }) => settingsService.setAutoPromptDefault(on),
     'settings.setDeleteMergedBranches': ({ on }) => settingsService.setDeleteMergedBranches(on),
     'settings.setLeads': ({ on }) => settingsService.setLeads(on),
+    'settings.setLeadInstructions': ({ instructions }) => settingsService.setLeadInstructions(instructions),
     'settings.setAutoArchive': async (params) => {
       const settings = await settingsService.setAutoArchive(params);
       void sessionService.archiveLeftWaiting();

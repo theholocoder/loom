@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS, type Project, type Session } from '../../src/shared/api';
+import { LEAD_INSTRUCTIONS_MAX } from '../../src/shared/leads';
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
@@ -60,6 +61,62 @@ describe('Settings: Experimental', () => {
     fireEvent.click(box);
 
     expect(main.calls('settings.setLeads')).toEqual([{ on: true }]);
+  });
+
+  it('offers the default Lead instructions only while Leads are on, and saves them', async () => {
+    const main = renderApp(new FakeMain());
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    settingsPage('Experimental');
+    expect(screen.queryByRole('textbox', { name: 'Lead instructions' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Leads' }));
+    const field = await screen.findByRole('textbox', { name: 'Lead instructions' });
+    fireEvent.change(field, { target: { value: 'Write the spec first, then the tasks.' } });
+    fireEvent.blur(field);
+
+    await waitFor(() => expect(main.calls('settings.setLeadInstructions')).toEqual([{ instructions: 'Write the spec first, then the tasks.' }]));
+  });
+
+  it('refuses default Lead instructions past their longest, unsent', () => {
+    const main = renderApp(new FakeMain({ settings: { ...DEFAULT_SETTINGS, leads: true } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    settingsPage('Experimental');
+    const field = screen.getByRole('textbox', { name: 'Lead instructions' });
+
+    fireEvent.change(field, { target: { value: 'x'.repeat(LEAD_INSTRUCTIONS_MAX + 1) } });
+    fireEvent.blur(field);
+
+    expect(screen.getByRole('alert').textContent).toContain(`at most ${LEAD_INSTRUCTIONS_MAX.toLocaleString('en')} characters`);
+    expect(main.calls('settings.setLeadInstructions')).toEqual([]);
+  });
+});
+
+describe("a Project's Lead instructions", () => {
+  function openProject(main: FakeMain) {
+    renderApp(main);
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
+    return screen.getByRole('dialog', { name: 'Projects' });
+  }
+
+  it('are offered only while Leads are on', () => {
+    const page = openProject(new FakeMain({ projects: [project] }));
+
+    expect(within(page).queryByRole('textbox', { name: 'Lead instructions' })).toBeNull();
+  });
+
+  it("fall back to the default in Settings, shown until the Project has its own, and go back to it when emptied", async () => {
+    const main = new FakeMain({ projects: [project], settings: { ...DEFAULT_SETTINGS, leads: true, leadInstructions: 'Write the spec first.' } });
+    const field = within(openProject(main)).getByRole('textbox', { name: 'Lead instructions' }) as HTMLTextAreaElement;
+    expect(field.value).toBe('');
+    expect(field.placeholder).toBe('Write the spec first.');
+
+    fireEvent.change(field, { target: { value: 'Review each Merge request before telling me.' } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(main.calls('projects.edit')).toEqual([{ id: 1, leadInstructions: 'Review each Merge request before telling me.' }]));
+
+    fireEvent.change(field, { target: { value: ' ' } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(main.calls('projects.edit')).toContainEqual({ id: 1, leadInstructions: null }));
   });
 });
 

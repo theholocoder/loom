@@ -4,7 +4,7 @@ import type { Transaction } from 'kysely';
 import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, branchToOffer, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { countText } from '../../shared/counted';
-import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
+import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
 import { checkTrueOrFalse } from '../../shared/checks';
 import type { Clock, TimerHandle } from '../clock';
 import { exec, type ExecResult } from '../environments/exec';
@@ -29,6 +29,7 @@ import { checkAttachments, type Attachments } from './attachments';
 import { recordSpan, recordTurn } from '../usage/usage';
 import { Subagents } from './subagents';
 import { LeadTools } from './lead-tools';
+import { leadInstructions } from './lead-instructions';
 import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
 import type { AskingSubagent, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
 import type { Agents } from '../agents/registry';
@@ -54,6 +55,7 @@ export interface SessionsOptions {
   autoArchive: () => AutoArchiveSettings;
   approvalModeDefault: () => ApprovalMode;
   approvals: () => ApprovalPolicy;
+  leadInstructions: () => string;
   stuckAfterMs: () => number;
   offered: (projectId: number, agent: string) => Promise<{ models: ModelChoice[]; primaryAgents: PrimaryAgent[] }>;
   attachments: Attachments;
@@ -1736,6 +1738,11 @@ export class Sessions {
     return this.leadTools.answer(call);
   }
 
+  private leadsLoomToolsOf(lead: Session, bridgeAddress: string | undefined): Pick<LoomTools, 'env' | 'instructions'> {
+    const usersInstructions = this.options.project(lead.projectId)?.leadInstructions || this.options.leadInstructions() || undefined;
+    return { ...(bridgeAddress && { env: this.leadTools.env(lead.id, bridgeAddress) }), instructions: leadInstructions(usersInstructions) };
+  }
+
   private async open(id: number): Promise<AgentSession> {
     const session = this.get(id);
     const environment = this.environmentOf(session);
@@ -1743,15 +1750,14 @@ export class Sessions {
     await this.closing.get(id);
     let opened: AgentSession | undefined;
     const executable = environment.bridgeExecutable();
-    const address = environment.bridgeAddress();
-    const leadEnv = session.lead && address ? { env: this.leadTools.env(id, address) } : {};
+    const leadsLoomTools = session.lead ? this.leadsLoomToolsOf(session, environment.bridgeAddress()) : {};
     const agent = await this.adapterOf(session).open({
       environment,
       workingCopy: session.workingCopy.path,
       tempDir: environment.tempDir(),
       attachmentsDir: environment.attachmentsDir(),
       approvals: this.options.approvals(),
-      ...(executable ? { loomTools: { command: executable, args: ['mcp'], ...leadEnv } } : {}),
+      ...(executable ? { loomTools: { command: executable, args: ['mcp'], ...leadsLoomTools } } : {}),
       ...(session.primaryAgent ? { primaryAgent: session.primaryAgent } : {}),
       ...(session.agentSessionId ? { resume: session.agentSessionId } : {}),
       onEvent: (event) => {

@@ -20,7 +20,6 @@ import {
   GitPullRequest,
   GitPullRequestCreate,
   Info,
-  Layers,
   MessageSquare,
   PanelBottom,
   PanelRight,
@@ -28,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { ciErrorOf, mergeRequestRef, readCiOf, type BabysitCi, type DiffStat, type ForgeLink, type Project, type RemovedProject, type Session } from '../shared/api';
+import { LeadIcon } from './Leads';
 import { useApi } from './api';
 import { useDates } from './dates';
 import { ProjectRemoved, WorktreeMissing } from './Archive';
@@ -161,7 +161,7 @@ export function SessionHeader({
           </h1>
           {session.lead && (
             <span className="lead-tag">
-              <Layers className="sm" />
+              <LeadIcon className="sm" />
               Lead
             </span>
           )}

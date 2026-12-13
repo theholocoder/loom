@@ -180,7 +180,7 @@ const lines = createInterface({ input: process.stdin });
 lines.on('line', async (line) => {
   if (!line.trim()) return;
   const message = JSON.parse(line);
-  appendFileSync(`${scriptPath}.acp.log`, JSON.stringify({ pid: process.pid, cwd: process.cwd(), executable, message }) + '\n');
+  appendFileSync(`${scriptPath}.acp.log`, JSON.stringify({ pid: process.pid, cwd: process.cwd(), executable, maxMcpDescriptionLength: process.env.CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH, message }) + '\n');
   const { id, method, params } = message;
   if (method === undefined && responses.has(id)) {
     const resolve = responses.get(id);

@@ -6,6 +6,7 @@ import { DEFAULT_KEYBINDINGS, readKeybindings, remap, type Shortcut, type Shortc
 import { clampInboxWidth, readInbox, type InboxSettings } from '../shared/window';
 import { checkTrueOrFalse } from '../shared/checks';
 import { splitCommandLine } from './command-line';
+import { checkLeadInstructions } from './sessions/lead-instructions';
 import { isDateFormat, isHourCycle, type DateSettings } from '../shared/dates';
 import { isAccent, isDarkTheme, isDensity, isFontSize, isLightTheme, isMonoFont, isThemeChoice, isUiFont, type Appearance } from '../shared/appearance';
 import type { Agents } from './agents/registry';
@@ -43,6 +44,7 @@ export class Settings {
     current.autoArchive = readAutoArchive(stored.autoArchive);
     if (typeof stored.deleteMergedBranches === 'boolean') current.deleteMergedBranches = stored.deleteMergedBranches;
     if (typeof stored.leads === 'boolean') current.leads = stored.leads;
+    if (typeof stored.leadInstructions === 'string') current.leadInstructions = stored.leadInstructions;
     if (isApprovalMode(stored.approvalModeDefault)) current.approvalModeDefault = stored.approvalModeDefault;
     if (isUsageChipLimit(stored.usageChipLimit)) current.usageChipLimit = stored.usageChipLimit;
     if (typeof stored.defaultAgent === 'string' && options.agents.find(stored.defaultAgent)) current.defaultAgent = stored.defaultAgent;
@@ -138,6 +140,10 @@ export class Settings {
   async setLeads(on: boolean): Promise<SettingsValues> {
     checkTrueOrFalse(on, 'Whether Leads are on');
     return this.set('leads', on);
+  }
+
+  async setLeadInstructions(instructions: string): Promise<SettingsValues> {
+    return this.set('leadInstructions', checkLeadInstructions(instructions));
   }
 
   async setApprovalModeDefault(mode: ApprovalMode): Promise<SettingsValues> {

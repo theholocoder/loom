@@ -1,11 +1,9 @@
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import type { AgentEvent, AgentSession, LoomTools, OpenOptions } from '../src/main/agents/adapter';
+import type { AgentEvent } from '../src/main/agents/adapter';
 import type { LeadCall } from '../src/main/environments/bridge-connection';
-import { conversation, loomTools } from './agent-contract';
-
-type OpenWithLoomTools = (dir: string, tools: LoomTools, onEvent: OpenOptions['onEvent']) => Promise<AgentSession>;
+import { conversation, loomTools, type OpenWithLoomTools } from './agent-contract';
 
 const TOKEN = 'contract-lead';
 const SESSIONS = [{ id: 7, title: 'Spec the checkout steps', status: 'working' }];

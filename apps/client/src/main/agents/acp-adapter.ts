@@ -1,7 +1,7 @@
 import { UserError } from '../../shared/errors';
 import { attachmentReference, DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type AgentPick, type Answer, type CompactionStatus, type SubscriptionLimitReport, type ModelChoice, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
 import { slashed, within } from '../../shared/paths';
-import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
+import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type EnvVariable, type LoomTools, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
 import { systemClock, type Clock, type TimerHandle } from '../clock';
 import { isNotFound } from '../environments/exec';
 import { tempDirOf } from '../environments/folders';
@@ -44,7 +44,7 @@ export interface BackgroundCommandNews {
   running: boolean;
 }
 
-export type SessionSettings = Pick<OpenOptions, 'approvals' | 'workingCopy' | 'tempDir' | 'attachmentsDir' | 'toolsOff' | 'primaryAgent'>;
+export type SessionSettings = Pick<OpenOptions, 'approvals' | 'workingCopy' | 'tempDir' | 'attachmentsDir' | 'toolsOff' | 'primaryAgent' | 'loomTools'>;
 
 export interface PermissionOptionIds {
   allowOnce: string;
@@ -105,6 +105,8 @@ const PROBE_COMMANDS_MS = 5_000;
 
 export const LOOM_MCP_SERVER = 'loom';
 
+const mcpServerEnv = ({ env = [], instructions }: LoomTools): EnvVariable[] => [...env, ...(instructions ? [{ name: 'LOOM_MCP_INSTRUCTIONS', value: instructions }] : [])];
+
 const LOOM_TOOL = new RegExp(`^(?:mcp__${LOOM_MCP_SERVER}__|${LOOM_MCP_SERVER}_)`);
 
 export interface SessionUpdate {
@@ -163,7 +165,7 @@ export class AcpAdapter implements AgentAdapter {
   }
 
   async open({ environment, workingCopy, tempDir, attachmentsDir, approvals, toolsOff, primaryAgent, loomTools, resume, onEvent }: OpenOptions): Promise<AgentSession> {
-    const settings: SessionSettings = { approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}), ...(primaryAgent ? { primaryAgent } : {}) };
+    const settings: SessionSettings = { approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}), ...(primaryAgent ? { primaryAgent } : {}), ...(loomTools ? { loomTools } : {}) };
     const launch = this.profile.launch?.(environment);
     const env = { ...this.profile.env?.(settings), ...launch?.env };
     const channel = await environment.openChannel({ command: launch?.command ?? this.profile.command, args: this.profile.args, cwd: workingCopy, ...(Object.keys(env).length ? { env } : {}) }).catch((error: unknown) => {
@@ -408,7 +410,7 @@ export class AcpAdapter implements AgentAdapter {
       });
       images = initialized?.agentCapabilities?.promptCapabilities?.image === true;
       if (subagents?.stop && (subagents.canStop?.(initialized?.agentCapabilities) ?? true)) stopSubagent = subagents.stop;
-      const mcpServers = loomTools ? [{ name: LOOM_MCP_SERVER, command: loomTools.command, args: loomTools.args, env: loomTools.env ?? [] }] : [];
+      const mcpServers = loomTools ? [{ name: LOOM_MCP_SERVER, command: loomTools.command, args: loomTools.args, env: mcpServerEnv(loomTools) }] : [];
       const extra = profile.sessionParams?.(settings) ?? {};
       let reported: unknown;
       if (resume === undefined) {

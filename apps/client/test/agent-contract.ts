@@ -46,17 +46,22 @@ export function gitRepository(prefix: string): string {
 
 export type Open = (dir: string, onEvent: OpenOptions['onEvent']) => Promise<AgentSession>;
 
+export type OpenWithLoomTools = (dir: string, tools: LoomTools, onEvent: OpenOptions['onEvent'], resume?: string) => Promise<AgentSession>;
+
 export interface Turn {
   ended: AgentEvent['type'];
   events: AgentEvent[];
 }
 
 export interface Conversation {
+  id: string;
   say(text: string): Promise<Turn>;
+  close(): Promise<void>;
 }
 
-export async function conversation(prefix: string, open: Open): Promise<Conversation> {
-  const dir = gitRepository(prefix);
+export const conversation = (prefix: string, open: Open): Promise<Conversation> => conversationIn(gitRepository(prefix), open);
+
+export async function conversationIn(dir: string, open: Open): Promise<Conversation> {
   let events: AgentEvent[] = [];
   let settle: (event: AgentEvent) => void = () => {};
   const agent = await open(dir, (event) => {
@@ -66,6 +71,8 @@ export async function conversation(prefix: string, open: Open): Promise<Conversa
   });
   onTestFinished(() => agent.close());
   return {
+    id: agent.id,
+    close: () => agent.close(),
     async say(text) {
       events = [];
       const ended = new Promise<AgentEvent>((resolve) => (settle = resolve));

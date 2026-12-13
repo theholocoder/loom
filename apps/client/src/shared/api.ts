@@ -182,6 +182,7 @@ export interface Project {
   defaultModel?: ModelPick;
   branchPrefix: string;
   defaultBranch?: string;
+  leadInstructions?: string;
   checkout: Checkout;
   forge: ForgeStatus;
 }
@@ -194,6 +195,7 @@ export interface ProjectEdit {
   defaultAgent?: string;
   defaultModel?: ModelPick | null;
   defaultBranch?: string | null;
+  leadInstructions?: string | null;
 }
 
 export interface RemovedProject {
@@ -722,6 +724,7 @@ export interface Settings extends Appearance, DateSettings {
   modelPrices: Record<string, ModelPrice>;
   usageChipLimit: UsageChipLimit;
   leads: boolean;
+  leadInstructions: string;
 }
 
 export interface AutoArchiveSettings {
@@ -749,8 +752,6 @@ export const APPROVAL_MODES: Record<ApprovalMode, { label: string; description: 
   supervised: { label: 'Supervised', description: 'Asks you before what the approval settings say Ask.' },
   full: { label: 'Full access', description: 'Approves everything the agent asks, a push to the default branch included.' },
 };
-
-export const LEAD_DESCRIPTION = 'A Lead is a Session that starts and follows Sessions of its own for you, so you talk to one conversation about any number of pieces of work.';
 
 export function isApprovalMode(value: unknown): value is ApprovalMode {
   return typeof value === 'string' && Object.hasOwn(APPROVAL_MODES, value);
@@ -814,6 +815,7 @@ export const DEFAULT_SETTINGS: Settings = {
   modelPrices: {},
   usageChipLimit: 'auto',
   leads: false,
+  leadInstructions: '',
   ...DEFAULT_APPEARANCE,
   ...DEFAULT_DATE_SETTINGS,
 };
@@ -1125,6 +1127,7 @@ export interface Commands {
   'settings.setAutoArchive': { params: Partial<AutoArchiveSettings>; result: Settings };
   'settings.setDeleteMergedBranches': { params: { on: boolean }; result: Settings };
   'settings.setLeads': { params: { on: boolean }; result: Settings };
+  'settings.setLeadInstructions': { params: { instructions: string }; result: Settings };
   'settings.setApprovalModeDefault': { params: { mode: ApprovalMode }; result: Settings };
   'settings.setDefaultAgent': { params: { agent: string }; result: Settings };
   'settings.setAgentOn': { params: { agent: string; on: boolean }; result: Settings };

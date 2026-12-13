@@ -1,18 +1,26 @@
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { startMain, tempDir, tempMachine, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type Machine, type OpencodeScript } from './harness';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+import { LEAD_INSTRUCTIONS_MAX } from '../../src/shared/leads';
+import { LEAD_INSTRUCTIONS } from '../../src/main/sessions/lead-instructions';
+
+const windows = process.platform === 'win32';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
+const mcpEnv = (m: AcpMessage | ClaudeAcpMessage) => (m.message.params!.mcpServers as Array<{ env: Array<{ name: string; value: string }> }>)[0]!.env;
+
+const instructionsOf = (m: AcpMessage | ClaudeAcpMessage) => mcpEnv(m).find((v) => v.name === 'LOOM_MCP_INSTRUCTIONS')?.value;
+
 const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => sessions.some((s) => s.id === id && check(s));
 
-function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
+function machineWith(turns: AcpTurn[], acp: Omit<NonNullable<OpencodeScript['acp']>, 'turns'> = {}): { machine: Machine; checkout: string } {
   const machine = tempMachine();
   const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns, ...acp } });
   return { machine, checkout };
 }
 
@@ -119,12 +127,87 @@ describe("a Lead's tools", () => {
     const envs = machine
       .acpMessages()
       .filter((m) => m.message.method === 'session/new')
-      .map((m) => ({ lead: m.cwd === checkout.replaceAll('\\', '/'), env: (m.message.params!.mcpServers as Array<{ env: unknown }>)[0]!.env }));
-    expect(envs.find((e) => !e.lead)?.env).toEqual([]);
-    expect(envs.find((e) => e.lead)?.env).toEqual([
-      { name: 'LOOM_BRIDGE_ADDRESS', value: expect.stringMatching(/^127\.0\.0\.1:\d+$/) },
-      { name: 'LOOM_LEAD_TOKEN', value: expect.stringMatching(/^[0-9a-f]{32,}$/) },
+      .map(mcpEnv)
+      .sort((a, b) => a.length - b.length);
+    expect(envs).toEqual([
+      [],
+      [
+        { name: 'LOOM_BRIDGE_ADDRESS', value: expect.stringMatching(/^127\.0\.0\.1:\d+$/) },
+        { name: 'LOOM_LEAD_TOKEN', value: expect.stringMatching(/^[0-9a-f]{32,}$/) },
+        { name: 'LOOM_MCP_INSTRUCTIONS', value: LEAD_INSTRUCTIONS },
+      ],
     ]);
+  });
+});
+
+describe("a Lead's instructions", () => {
+  const withUsers = (users: string) => `${LEAD_INSTRUCTIONS}\n\n## The user's Lead instructions\n\nThe user wrote these for every Lead of this Project, on how to steer work in their workflow. Follow them.\n\n${users}`;
+
+  it("follow Loom's own with the user's: the Project's own, or else the default set in Settings", async () => {
+    const { machine, checkout } = machineWith([{ chunks: ['On it.'] }, { chunks: ['On it.'] }]);
+    const main = await started(machine, tempDir('loom-user-data-'));
+    await main.api.invoke('settings.setLeads', { on: true });
+    expect((await main.api.invoke('settings.setLeadInstructions', { instructions: '  Write the spec first, then the tasks.\n' })).leadInstructions).toBe('Write the spec first, then the tasks.');
+    const project = await main.api.invoke('projects.link', { path: checkout });
+    const tooLong = 'x'.repeat(LEAD_INSTRUCTIONS_MAX + 1);
+    await expect(main.api.invoke('settings.setLeadInstructions', { instructions: tooLong })).rejects.toThrow(`at most ${LEAD_INSTRUCTIONS_MAX.toLocaleString('en')} characters`);
+    await expect(main.api.invoke('projects.edit', { id: project.id, leadInstructions: tooLong })).rejects.toThrow(`at most ${LEAD_INSTRUCTIONS_MAX.toLocaleString('en')} characters`);
+    expect(await main.api.invoke('projects.edit', { id: project.id, leadInstructions: '  ' })).not.toHaveProperty('leadInstructions');
+
+    const byDefault = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Follow the billing issues', lead: true });
+    await waitFor(main.api, 'sessions', session(byDefault.id, (s) => s.status === 'waiting'));
+    expect((await main.api.invoke('projects.edit', { id: project.id, leadInstructions: 'Review each Merge request before telling me.' })).leadInstructions).toBe('Review each Merge request before telling me.');
+    const own = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Lead the checkout redesign', lead: true });
+    await waitFor(main.api, 'sessions', session(own.id, (s) => s.status === 'waiting'));
+
+    const opened = machine.acpMessages().filter((m) => m.message.method === 'session/new');
+    expect(opened.map(instructionsOf)).toEqual([withUsers('Write the spec first, then the tasks.'), withUsers('Review each Merge request before telling me.')]);
+  });
+
+  it("reach a Lead restarted on its conversation, with the user's as they are at its start", async () => {
+    const { machine, checkout } = machineWith([{ chunks: ['On it.'] }], { resumedTurns: [{ chunks: ['Still on it.'] }], refuse: ['session/resume'] });
+    const userDataDir = tempDir('loom-user-data-');
+    const main = await started(machine, userDataDir);
+    await main.api.invoke('settings.setLeads', { on: true });
+    const project = await main.api.invoke('projects.link', { path: checkout });
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Lead the checkout redesign', lead: true });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+    await main.close();
+
+    const again = await started(machine, userDataDir);
+    await again.api.invoke('projects.edit', { id: project.id, leadInstructions: 'Merge nothing without asking me.' });
+    await again.api.invoke('sessions.send', { id, prompt: 'And the cart too' });
+    await waitFor(again.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Still on it.'), { sessionId: id });
+
+    const opened = machine.acpMessages().filter((m) => ['session/new', 'session/resume', 'session/load'].includes(m.message.method!));
+    expect(opened.map((m) => [m.message.method, instructionsOf(m)])).toEqual([
+      ['session/new', LEAD_INSTRUCTIONS],
+      ['session/resume', withUsers('Merge nothing without asking me.')],
+      ['session/load', withUsers('Merge nothing without asking me.')],
+    ]);
+  });
+});
+
+describe.skipIf(windows)("a Lead on Claude Code", () => {
+  it("has Claude Code take its instructions whole, past its cap on an MCP server's, and leaves a plain Session's cap alone", async () => {
+    const machine = tempMachine();
+    const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
+    machine.installClaude({ version: '2.1.332', signedIn: true, acp: { turns: [{ chunks: ['On it.'] }, { chunks: ['On it.'] }] } });
+    const main = await startMain({ machine, userDataDir: tempDir('loom-user-data-') });
+    await waitFor(main.api, 'environments', (envs) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready');
+    await main.api.invoke('settings.setLeads', { on: true });
+    await main.api.invoke('settings.setLeadInstructions', { instructions: 'Écris la spécification d’abord.' });
+    const project = await main.api.invoke('projects.link', { path: checkout });
+
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Lead the checkout redesign', lead: true });
+    const plain = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', agent: 'Claude Code', prompt: 'Fix the login bug' });
+    for (const { id } of [lead, plain]) await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+
+    const opened = machine.claudeAcpMessages().filter((m) => m.message.method === 'session/new');
+    expect(opened).toHaveLength(2);
+    const [leads, plains] = [opened.filter((m) => instructionsOf(m) !== undefined), opened.filter((m) => instructionsOf(m) === undefined)];
+    expect(leads).toHaveLength(1);
+    expect([leads[0]!.maxMcpDescriptionLength, plains[0]!.maxMcpDescriptionLength]).toEqual([String(Buffer.byteLength(instructionsOf(leads[0]!)!)), undefined]);
   });
 });
 

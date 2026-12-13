@@ -18,6 +18,8 @@ import { filterProjects } from './ProjectPicker';
 import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
 import { SHORTCUTS } from './shortcuts';
 import { ErrorAlert, useAction } from './action';
+import { LEAD_INSTRUCTIONS_EXAMPLE } from '../shared/leads';
+import { LeadIcon, LeadInstructionsSetting, TAKEN_AT_NEXT_START } from './Leads';
 import { countText } from '../shared/counted';
 
 /** A Project the user just added, or restored, which a Session can start in next. */
@@ -339,6 +341,8 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
   const id = `project-${project.id}`;
   const reason = forgeOffReason(project.forge, environmentLabel);
   const edit: EditProject = (change) => api.invoke('projects.edit', { id: project.id, ...change });
+  const settings = useTopic('settings');
+  const leads = settings?.leads ?? false;
   return (
     <>
       <header className="project-header">
@@ -405,6 +409,18 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
           <DefaultModelPicker project={project} edit={edit} />
         </Setting>
       </SettingsCard>
+
+      {leads && (
+        <SettingsCard id={`${id}-leads`} icon={LeadIcon} title="Leads">
+          <Setting title="Lead instructions" description={`What ${project.name}'s Leads are told about steering work your way, after Loom's own instructions. Empty, the default in Settings. ${TAKEN_AT_NEXT_START}`} wide>
+            <LeadInstructionsSetting
+              stored={project.leadInstructions ?? ''}
+              placeholder={settings?.leadInstructions || LEAD_INSTRUCTIONS_EXAMPLE}
+              save={(_, instructions) => edit({ leadInstructions: instructions.trim() || null }).then((p) => p.leadInstructions ?? '')}
+            />
+          </Setting>
+        </SettingsCard>
+      )}
 
       <SettingsCard id={`${id}-checkout`} icon={FolderGit2} title="Checkout">
         <Setting title="Folder" description="The git checkout the Project's Sessions work in, or branch their worktrees from." wide>

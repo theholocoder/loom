@@ -49,6 +49,7 @@ export interface ClaudeAcpMessage {
   pid: number;
   cwd: string;
   executable: string;
+  maxMcpDescriptionLength?: string;
   message: { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown> };
 }
 
@@ -306,7 +307,7 @@ exec "$@"
   }
 
   claudeAcpMessages(): ClaudeAcpMessage[] {
-    return this.scripts.filter((script) => basename(script) === 'claude.json').flatMap((script) => readLines(`${script}.acp.log`).map((line) => JSON.parse(line) as ClaudeAcpMessage));
+    return this.acpLog<ClaudeAcpMessage>('claude.json');
   }
 
   useOpencodeOutsideLoom(
@@ -366,9 +367,13 @@ exec "$@"
   }
 
   acpMessages(): AcpMessage[] {
+    return this.acpLog<AcpMessage>('opencode.json');
+  }
+
+  private acpLog<M extends { cwd: string }>(scriptName: string): M[] {
     return this.scripts
-      .filter((script) => basename(script) === 'opencode.json')
-      .flatMap((script) => readLines(`${script}.acp.log`).map((line) => JSON.parse(line) as AcpMessage))
+      .filter((script) => basename(script) === scriptName)
+      .flatMap((script) => readLines(`${script}.acp.log`).map((line) => JSON.parse(line) as M))
       .map((m) => (process.platform === 'win32' ? { ...m, cwd: m.cwd.replaceAll('\\', '/') } : m));
   }
 
