@@ -17,6 +17,7 @@ import { windowsPath } from '../shared/environment-paths';
 import { bridgeBinaryPath } from './environments/bridge-path';
 import { attachmentsDirOf, tempDirOf } from './environments/folders';
 import { BridgeNotInstalled, Environment, type SpawnBridge } from './environments/environment';
+import type { LeadCall } from './environments/bridge-connection';
 import { Projects } from './projects/projects';
 import { Attachments } from './sessions/attachments';
 import { Babysit } from './sessions/babysit';
@@ -174,6 +175,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   };
   const agentPathIn = (environmentId: string) => (agent: string) => settingsService.value.agentPaths[environmentId]?.[agent];
   const agentOn = (agent: string) => !settingsService.value.agentsOff.includes(agent);
+  const answerLeadCall = (call: LeadCall) => sessionService.answerLeadCall(call);
   const native = new Environment({
     id: NATIVE_ENVIRONMENT_ID,
     label: 'Native',
@@ -184,6 +186,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     pingIntervalMs: options.pingIntervalMs,
     agents: agents.all(),
     spawnBridge,
+    answerLeadCall,
     onChange: watchEnvironment(),
   });
   environmentsById.set(NATIVE_ENVIRONMENT_ID, native);
@@ -216,6 +219,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       pingIntervalMs: options.pingIntervalMs,
       agents: agents.all(),
       spawnBridge,
+      answerLeadCall,
       onChange: watchEnvironment(),
     });
     environmentsById.set(id, environment);
@@ -296,6 +300,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       attachmentsDir: () => attachmentsDirOf(environment.status.bridge ?? {}),
       local: environment === native,
       bridgeExecutable: () => environment.status.bridge?.executable || undefined,
+      bridgeAddress: () => environment.status.bridge?.address || undefined,
     };
     sessionEnvironments.set(environment, made);
     return made;

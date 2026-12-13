@@ -4,6 +4,8 @@ A **Lead** (#365) needs tools that return what Loom knows: the Sessions it start
 
 `loom-bridge mcp` runs inside the **Environment**, started by the agent. Loom passes it, in the MCP server's env, the address of a local socket its Environment's bridge listens on and a token naming the Lead's Session. It relays each call of a Lead tool over that socket to the bridge, which relays it to the Client over the channel it already holds (ADR 0008); the Client answers, and the answer goes back the same way. Without a token, or for a Session that isn't a Lead, the Lead's tools aren't listed.
 
+The socket is TCP on the loopback address (`127.0.0.1`, a port the system picks), which the bridge reports in its handshake and Loom passes as `LOOM_BRIDGE_ADDRESS`; the token is a random one Loom makes each time it starts the Lead's agent, passed as `LOOM_LEAD_TOKEN`. A call is one connection: the call as a line of JSON, then the answer as one. The bridge sends it to the Client as a `lead.call` event, and the Client answers with a `lead.answer` request. TCP works the same on Linux, in WSL and on native Windows with Go's standard library alone: a Unix socket needs a short path Windows' temp folders don't promise, and a named pipe exists only on Windows and needs a library. A loopback port is open to every local user's processes, which the token guards against as the consequences below say.
+
 This amends ADR 0006: Loom's tools now hold no knowledge of their own still, but some answer with Loom's own state.
 
 ## Considered options

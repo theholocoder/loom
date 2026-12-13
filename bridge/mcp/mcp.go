@@ -4,6 +4,8 @@
 // themselves: Loom sees the agent call them, as it sees every tool call, and
 // links the Merge request or issue the call names to the Session once it has
 // checked it on the Forge, or shows the page in the Session's conversation.
+// A Lead's tools, listed only when Loom names a Lead in the env, are answered
+// by the Client instead, through the Environment's bridge (package leadcall).
 package mcp
 
 import (
@@ -12,7 +14,10 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"unicode/utf16"
+
+	"github.com/theholocoder/loom/bridge/leadcall"
 )
 
 // LinkMergeRequest, LinkIssue and RenderHTML are the tools' names; agents prefix them
@@ -21,6 +26,7 @@ const (
 	LinkMergeRequest = "link_merge_request"
 	LinkIssue        = "link_issue"
 	RenderHTML       = "render_html"
+	ListSessions     = "list_sessions"
 )
 
 const maxHTML = 1 << 20
@@ -90,6 +96,16 @@ var tools = []map[string]any{{
 	},
 }}
 
+var leadTools = []map[string]any{{
+	"name":  ListSessions,
+	"title": "List Sessions",
+	"description": "List the Sessions you started as this Lead, each with its id, title, status, branch and Merge request. " +
+		"You see only your own Sessions, never the user's others.",
+	"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+}}
+
+var leadToolNames = map[string]bool{ListSessions: true}
+
 // What each tool links, as its results name it, and what Loom does with it.
 var linked = map[string]struct{ what, then string }{
 	LinkMergeRequest: {"Merge request", "Loom checks Merge request %s on the Forge and links it to this Session if it is open; the user sees if it isn't."},
@@ -99,18 +115,31 @@ var linked = map[string]struct{ what, then string }{
 type Config struct {
 	Version      string
 	Instructions string
+	Lead         Lead
+}
+
+type Lead struct {
+	Address string
+	Token   string
+}
+
+func (l Lead) named() bool {
+	return l.Address != "" && l.Token != ""
 }
 
 func ConfigFromEnv(version string, getenv func(string) string) Config {
-	return Config{Version: version, Instructions: getenv("LOOM_MCP_INSTRUCTIONS")}
+	return Config{
+		Version:      version,
+		Instructions: getenv("LOOM_MCP_INSTRUCTIONS"),
+		Lead:         Lead{Address: getenv("LOOM_BRIDGE_ADDRESS"), Token: getenv("LOOM_LEAD_TOKEN")},
+	}
 }
 
 // Serve answers MCP requests read from r on w until r ends, returning nil
 // then; config.Version is the Client's.
 func Serve(r io.Reader, w io.Writer, config Config) error {
-	out := json.NewEncoder(w)
 	reader := bufio.NewReader(r)
-	s := &server{out: out, config: config}
+	s := &server{out: json.NewEncoder(w), config: config}
 	for {
 		line, err := reader.ReadBytes('\n')
 		if len(strings.TrimSpace(string(line))) > 0 {
@@ -128,15 +157,22 @@ func Serve(r io.Reader, w io.Writer, config Config) error {
 }
 
 type server struct {
-	out    *json.Encoder
-	config Config
-	client string
+	writing sync.Mutex
+	out     *json.Encoder
+	config  Config
+	client  string
+}
+
+func (s *server) write(message any) error {
+	s.writing.Lock()
+	defer s.writing.Unlock()
+	return s.out.Encode(message)
 }
 
 func (s *server) handle(line []byte) error {
 	var m message
 	if err := json.Unmarshal(line, &m); err != nil {
-		return s.out.Encode(map[string]any{"jsonrpc": "2.0", "id": nil, "error": rpcError{-32700, "parse error"}})
+		return s.write(map[string]any{"jsonrpc": "2.0", "id": nil, "error": rpcError{-32700, "parse error"}})
 	}
 	// A notification (no id) is never answered.
 	if len(m.ID) == 0 || string(m.ID) == "null" {
@@ -149,7 +185,7 @@ func (s *server) handle(line []byte) error {
 		} else {
 			response["result"] = result
 		}
-		return s.out.Encode(response)
+		return s.write(response)
 	}
 	switch m.Method {
 	case "initialize":
@@ -177,8 +213,26 @@ func (s *server) handle(line []byte) error {
 	case "ping":
 		return reply(map[string]any{}, nil)
 	case "tools/list":
-		return reply(map[string]any{"tools": tools}, nil)
+		listed := tools
+		if s.config.Lead.named() {
+			listed = append(append([]map[string]any{}, tools...), leadTools...)
+		}
+		return reply(map[string]any{"tools": listed}, nil)
 	case "tools/call":
+		var call struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		if err := json.Unmarshal(m.Params, &call); err != nil {
+			return reply(nil, &rpcError{-32602, "invalid params: " + err.Error()})
+		}
+		if s.config.Lead.named() && leadToolNames[call.Name] {
+			go func() {
+				answer := leadcall.Ask(s.config.Lead.Address, leadcall.Call{Token: s.config.Lead.Token, Tool: call.Name, Arguments: call.Arguments})
+				_ = reply(toolResult(answer.Text, answer.IsError), nil)
+			}()
+			return nil
+		}
 		var params struct {
 			Name      string `json:"name"`
 			Arguments struct {

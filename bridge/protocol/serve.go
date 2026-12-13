@@ -23,7 +23,7 @@ import (
 
 // ProtocolVersion is bumped whenever the frames or messages change in a way
 // an older peer would not understand.
-const ProtocolVersion = 6
+const ProtocolVersion = 7
 
 // MaxFrameSize bounds a single frame so a corrupt length can't make the
 // bridge allocate without limit.
@@ -83,6 +83,7 @@ type handshakeResult struct {
 	Arch            string `json:"arch"`
 	Home            string `json:"home"`
 	Executable      string `json:"executable,omitempty"`
+	Address         string `json:"address,omitempty"`
 }
 
 // Serve answers requests read from r on w until r reaches EOF, which is how
@@ -97,7 +98,7 @@ func Serve(r io.Reader, w io.Writer, info Info, machine Machine) error {
 	if machine.ClaudeUsageURL == "" {
 		machine.ClaudeUsageURL = claudeUsageURL
 	}
-	s := &server{info: info, home: machine.Home, wsl: machine.WSL, claudeUsageURL: machine.ClaudeUsageURL, environ: machine.Environ, env: newEnvironment(ctx, machine), channels: newChannels(ctx, out, machine.StopGrace, machine.Shell), uploads: newUploads()}
+	s := &server{info: info, home: machine.Home, wsl: machine.WSL, claudeUsageURL: machine.ClaudeUsageURL, environ: machine.Environ, env: newEnvironment(ctx, machine), channels: newChannels(ctx, out, machine.StopGrace, machine.Shell), uploads: newUploads(), leads: newLeadCalls(ctx, out)}
 	var inFlight sync.WaitGroup
 	defer s.channels.wait()
 	defer s.uploads.abortAll()
@@ -135,6 +136,7 @@ type server struct {
 	env            *environment
 	channels       *channels
 	uploads        *uploads
+	leads          *leadCalls
 	wsl            string
 	environ        []string
 	claudeUsageURL string
@@ -156,6 +158,7 @@ func (s *server) handle(ctx context.Context, req request) response {
 			Arch:            runtime.GOARCH,
 			Home:            s.home,
 			Executable:      s.info.Executable,
+			Address:         s.leads.address(),
 		}, nil)
 	case "ping":
 		return reply(struct{}{}, nil)
@@ -323,6 +326,12 @@ func (s *server) handle(ctx context.Context, req request) response {
 			return reply(nil, err)
 		}
 		return reply(s.channels.resize(params))
+	case "lead.answer":
+		var params leadAnswerParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(s.leads.answer(params))
 	case "listeners.list":
 		return reply(s.listListeners())
 	case "listeners.stop":
