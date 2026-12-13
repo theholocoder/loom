@@ -180,6 +180,10 @@ export class Highlights {
     for (const session of sessions) if (!session.highlights) this.count(session.id);
   }
 
+  open(id: number): Highlight[] {
+    return this.states.get(id)?.highlights.filter((h) => !h.resolved) ?? [];
+  }
+
   /** Resolves a Highlight by hand, or reopens it. */
   async resolve({ id, highlightId, resolved }: { id: number; highlightId: number; resolved: boolean }): Promise<void> {
     this.sessionOf(id);

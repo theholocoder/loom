@@ -31,7 +31,7 @@ func TestListsTheLeadToolsOnlyWhenTheEnvNamesALead(t *testing.T) {
 		{mcp.Lead{}, "[link_merge_request link_issue render_html]"},
 		{mcp.Lead{Address: "127.0.0.1:1"}, "[link_merge_request link_issue render_html]"},
 		{mcp.Lead{Token: "lead-token"}, "[link_merge_request link_issue render_html]"},
-		{mcp.Lead{Address: "127.0.0.1:1", Token: "lead-token"}, "[link_merge_request link_issue render_html list_sessions start_session]"},
+		{mcp.Lead{Address: "127.0.0.1:1", Token: "lead-token"}, "[link_merge_request link_issue render_html list_sessions start_session read_session send_message stop_session archive_session]"},
 	} {
 		c := startWith(t, mcp.Config{Version: "1.2.3", Lead: tc.lead})
 		if names := fmt.Sprint(toolNames(c)); names != tc.want {
@@ -60,16 +60,53 @@ func TestListsStartSessionTakingAPromptAndATitleAndOptionallyWhereAndOnWhatItRun
 	if required := fmt.Sprint(schema["required"]); required != "[prompt title]" {
 		t.Errorf("required = %v", required)
 	}
-	var names []string
-	for name := range properties {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	if fmt.Sprint(names) != "[agent base branch effort issue model prompt title]" {
+	if names := propertyNames(schema); names != "[agent base branch effort issue model prompt title]" {
 		t.Errorf("properties = %v", names)
 	}
 	if branch := properties["branch"].(map[string]any); fmt.Sprint(branch["enum"]) != "[new lead]" || branch["default"] != "new" {
 		t.Errorf("branch = %v, want new or lead, new by default", branch)
+	}
+}
+
+func propertyNames(schema map[string]any) string {
+	var names []string
+	for name := range schema["properties"].(map[string]any) {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return fmt.Sprint(names)
+}
+
+func TestListsTheToolsThatDriveOneOfItsSessionsTakingTheSessionsID(t *testing.T) {
+	for _, tc := range []struct{ tool, properties, required string }{
+		{"read_session", "[before session]", "[session]"},
+		{"send_message", "[message session]", "[session message]"},
+		{"stop_session", "[session]", "[session]"},
+		{"archive_session", "[session]", "[session]"},
+	} {
+		schema := leadTool(t, tc.tool)["inputSchema"].(map[string]any)
+		if names := propertyNames(schema); names != tc.properties {
+			t.Errorf("%s: properties = %v, want %v", tc.tool, names, tc.properties)
+		}
+		if required := fmt.Sprint(schema["required"]); required != tc.required {
+			t.Errorf("%s: required = %v, want %v", tc.tool, required, tc.required)
+		}
+		if session := schema["properties"].(map[string]any)["session"].(map[string]any); session["type"] != "integer" {
+			t.Errorf("%s: session = %v, want an integer", tc.tool, session)
+		}
+	}
+}
+
+func TestASendMessageCallIsRelayedWithItsArguments(t *testing.T) {
+	address, calls := listenAsTheBridge(t, `{"text":"{\"id\":7}","isError":false}`)
+	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "lead-token"}})
+
+	callText(t, c, "send_message", map[string]any{"session": 7, "message": "Fix the failing test."})
+
+	call := <-calls
+	var arguments map[string]any
+	if err := json.Unmarshal(call.Arguments, &arguments); err != nil || call.Tool != "send_message" || arguments["session"] != float64(7) || arguments["message"] != "Fix the failing test." {
+		t.Errorf("relayed %+v", call)
 	}
 }
 

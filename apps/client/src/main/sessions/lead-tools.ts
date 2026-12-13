@@ -1,18 +1,28 @@
 import { randomBytes } from 'node:crypto';
-import type { Session } from '../../shared/api';
+import type { ArchiveResult, DiffFile, DiffSummary, Highlight, LeadAction, Session, TranscriptItem, UnsavedWork } from '../../shared/api';
 import { withoutUndefined } from '../../shared/objects';
 import { samePath } from '../../shared/paths';
 import type { EnvVariable } from '../agents/adapter';
 import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
+import { WorkingCopyDiff } from './diff';
+import { turnsOf } from './highlight-check';
 import { FETCH_TIMEOUT_MS } from './working-copies';
 
 export const LEAD_CALL_TIMEOUT_MS = 4 * FETCH_TIMEOUT_MS;
+
+const MAX_PAGE_TEXT = 8_000;
+
+const MAX_LISTED_CHANGES = 50;
 
 function erred(text: string): LeadAnswer {
   return { text, isError: true };
 }
 
 const NOT_A_LEAD = erred("Loom refused this call: its token names no Lead. Only a Lead's own agent can use a Lead's tools.");
+
+const NO_SESSION_NAMED = erred('Loom refused this call: name the Session by its id, as list_sessions gives it.');
+
+const notYours = (id: number) => erred(`Loom refused this call: Session ${id} isn't one of yours. You see and drive only the Sessions you started.`);
 
 const UNCOMMITTED_WARNING = "Your working copy has uncommitted changes, which this Session's new branch doesn't have: commit them before you start a Session that needs them, or start it on lead.";
 
@@ -34,10 +44,19 @@ export interface StartedSession {
   uncommitted: boolean;
 }
 
+export type MessageDelivery = 'sent' | 'queued';
+
 export interface LeadToolsOptions {
   sessions: () => Iterable<Session>;
   runningLimit: () => number;
   start: (lead: Session, request: LeadsSessionRequest) => Promise<StartedSession>;
+  transcript: (id: number) => Promise<TranscriptItem[]>;
+  changes: (id: number) => Promise<DiffSummary>;
+  openHighlights: (id: number) => Highlight[];
+  send: (id: number, text: string) => Promise<MessageDelivery>;
+  stop: (id: number) => Promise<void>;
+  archive: (id: number) => Promise<ArchiveResult>;
+  onAction: (action: LeadAction) => void;
 }
 
 class Refusal extends Error {}
@@ -58,10 +77,19 @@ function answered(value: unknown): LeadAnswer {
   return { text: JSON.stringify(value), isError: false };
 }
 
+function argumentsOf(args: unknown): Record<string, unknown> {
+  return typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {};
+}
+
 function optionalText(value: unknown, what: string): string | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'string') throw new Refusal(`${what} must be text.`);
   return value.trim() || undefined;
+}
+
+function wholeNumberIn(value: unknown): number | undefined {
+  const number = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
+  return typeof number === 'number' && Number.isSafeInteger(number) && number >= 0 ? number : undefined;
 }
 
 function issueOf(value: unknown): string | undefined {
@@ -69,7 +97,7 @@ function issueOf(value: unknown): string | undefined {
 }
 
 function requestOf(args: unknown): LeadsSessionRequest {
-  const given = typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {};
+  const given = argumentsOf(args);
   const prompt = optionalText(given.prompt, 'its prompt');
   const title = optionalText(given.title, 'its title');
   if (!prompt) throw new Refusal('give it a prompt: what it is to do.');
@@ -84,6 +112,42 @@ function requestOf(args: unknown): LeadsSessionRequest {
 
 function sessionsCount(count: number): string {
   return count === 1 ? '1 of your Sessions is' : `${count} of your Sessions are`;
+}
+
+function lastMessageOf(items: TranscriptItem[]): string | undefined {
+  return items.findLast((item): item is Extract<TranscriptItem, { kind: 'agent' }> => item.kind === 'agent' && item.text.trim() !== '')?.text;
+}
+
+function changeOf({ path, status, added, removed, binary }: DiffFile): string {
+  const counts = binary ? 'binary' : `+${added} -${removed}`;
+  return `${path} ${counts}${status === 'committed' ? '' : ` (${status})`}`;
+}
+
+function changesOf(summary: DiffSummary) {
+  if (!summary.available) return { unavailable: summary.reason };
+  const listed = summary.files.slice(0, MAX_LISTED_CHANGES).map(changeOf);
+  const unlisted = summary.files.length - listed.length;
+  return { base: summary.base, ...WorkingCopyDiff.stat(summary.files), list: listed, ...(unlisted > 0 && { unlisted }) };
+}
+
+function pageOf(items: TranscriptItem[], before: number) {
+  const turns = turnsOf(items, -1).filter((turn) => turn.itemId < before);
+  const page: string[] = [];
+  let size = 0;
+  let first = turns.length;
+  while (first > 0) {
+    const text = turns[first - 1]!.lines.join('\n');
+    if (page.length > 0 && size + text.length > MAX_PAGE_TEXT) break;
+    page.unshift(text);
+    size += text.length;
+    first--;
+  }
+  return { turns: page, ...(first > 0 && { before: turns[first]!.itemId }) };
+}
+
+function unsavedText({ uncommitted, unpushedCommits }: UnsavedWork): string {
+  const commits = unpushedCommits === 1 ? '1 commit on no remote' : `${unpushedCommits} commits on no remote`;
+  return [uncommitted && 'uncommitted changes', unpushedCommits > 0 && commits].filter(Boolean).join(' and ');
 }
 
 export class LeadTools {
@@ -112,8 +176,21 @@ export class LeadTools {
     if (!lead) return NOT_A_LEAD;
     if (tool === 'list_sessions') return answered(this.sessionsOf(lead).map(summaryOf));
     if (tool === 'start_session') return this.startSession(lead, args);
-    return erred(`Loom has no Lead tool named ${tool}.`);
+    const drive = this.drives[tool];
+    if (!drive) return erred(`Loom has no Lead tool named ${tool}.`);
+    const id = wholeNumberIn(argumentsOf(args).session);
+    if (id === undefined) return NO_SESSION_NAMED;
+    const session = this.sessionsOf(lead).find((s) => s.id === id);
+    if (!session) return notYours(id);
+    return drive(lead, session, argumentsOf(args));
   }
+
+  private readonly drives: Record<string, (lead: Session, session: Session, args: Record<string, unknown>) => Promise<LeadAnswer>> = {
+    read_session: (_lead, session, args) => this.attempt('read this Session', () => this.readSession(session, args.before)),
+    send_message: (_lead, session, args) => this.attempt('send this message', () => this.sendMessage(session, args.message)),
+    stop_session: (lead, session) => this.attempt('stop this Session', () => this.stopSession(lead, session)),
+    archive_session: (lead, session) => this.attempt('archive this Session', () => this.archiveSession(lead, session)),
+  };
 
   private lead(leadId: number | undefined): Session | undefined {
     return [...this.options.sessions()].find((session) => session.id === leadId && session.lead);
@@ -123,17 +200,69 @@ export class LeadTools {
     return [...this.options.sessions()].filter((session) => session.leadId === lead.id);
   }
 
+  private now(session: Session): Session {
+    return [...this.options.sessions()].find((s) => s.id === session.id) ?? session;
+  }
+
+  private async attempt(what: string, act: () => Promise<LeadAnswer>): Promise<LeadAnswer> {
+    try {
+      return await act();
+    } catch (error) {
+      const why = (error as Error).message;
+      return erred(error instanceof Refusal ? `Loom refused to ${what}: ${why}` : `Loom couldn't ${what}: ${why}`);
+    }
+  }
+
+  private async readSession(session: Session, before: unknown): Promise<LeadAnswer> {
+    const items = await this.options.transcript(session.id);
+    if (before !== undefined && before !== null) {
+      const from = wholeNumberIn(before);
+      if (from === undefined) throw new Refusal('before is a point in its conversation, as conversationBefore or a page gives it.');
+      return answered({ id: session.id, ...pageOf(items, from) });
+    }
+    const changes = await this.options.changes(session.id).catch((error: unknown): DiffSummary => ({ available: false, reason: (error as Error).message }));
+    const highlights = this.options.openHighlights(session.id).map(({ kind, text }) => ({ kind, text }));
+    const lastMessage = lastMessageOf(items);
+    const end = items.at(-1);
+    return answered({
+      ...summaryOf(this.now(session)),
+      ...(lastMessage !== undefined && { lastMessage }),
+      ...(highlights.length > 0 && { highlights }),
+      changes: changesOf(changes),
+      ...(end && { conversationBefore: end.id + 1 }),
+    });
+  }
+
+  private async sendMessage(session: Session, message: unknown): Promise<LeadAnswer> {
+    const text = optionalText(message, 'its message');
+    if (!text) throw new Refusal('give it a message: what to tell the Session.');
+    const delivery = await this.options.send(session.id, text);
+    return answered({ ...summaryOf(this.now(session)), message: delivery });
+  }
+
+  private async stopSession(lead: Session, session: Session): Promise<LeadAnswer> {
+    await this.options.stop(session.id);
+    this.options.onAction({ kind: 'stopped', leadId: lead.id, sessionId: session.id });
+    return answered(summaryOf(this.now(session)));
+  }
+
+  private async archiveSession(lead: Session, session: Session): Promise<LeadAnswer> {
+    const result = await this.options.archive(session.id);
+    if (!result.archived) throw new Refusal(`its worktree has ${unsavedText(result.unsavedWork)}, which archiving would lose. Commit or push what you need, or ask the user.`);
+    this.options.onAction({ kind: 'archived', leadId: lead.id, sessionId: session.id });
+    return answered(summaryOf(this.now(session)));
+  }
+
   private async startSession(lead: Session, args: unknown): Promise<LeadAnswer> {
     let request: LeadsSessionRequest | undefined;
     try {
-      request = requestOf(args);
-      this.checkCanStart(lead, request);
-      this.starting.set(lead.id, [...this.startingFor(lead), request]);
-      const { session, uncommitted } = await this.options.start(lead, request);
-      return answered({ ...summaryOf(session), ...(uncommitted && { warning: UNCOMMITTED_WARNING }) });
-    } catch (error) {
-      const why = (error as Error).message;
-      return erred(error instanceof Refusal ? `Loom refused to start this Session: ${why}` : `Loom couldn't start this Session: ${why}`);
+      return await this.attempt('start this Session', async () => {
+        request = requestOf(args);
+        this.checkCanStart(lead, request);
+        this.starting.set(lead.id, [...this.startingFor(lead), request]);
+        const { session, uncommitted } = await this.options.start(lead, request);
+        return answered({ ...summaryOf(session), ...(uncommitted && { warning: UNCOMMITTED_WARNING }) });
+      });
     } finally {
       this.doneStarting(lead, request);
     }
