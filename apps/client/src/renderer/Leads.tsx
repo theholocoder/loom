@@ -1,7 +1,7 @@
 import { CirclePause, Layers, MessageSquareText, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import type { LeadAction, LeadNotice, LeadNoticeEvent, LoomApi, Session } from '../shared/api';
-import { leadInstructionsError } from '../shared/leads';
+import type { LeadAction, LeadNotification, LeadNotificationKind, LoomApi, Session } from '../shared/api';
+import { LEAD_NOTIFICATION_HAPPENED, leadInstructionsError } from '../shared/leads';
 import { useTopic } from './api';
 import { WAITING } from './status-looks';
 import { TextSetting } from './SettingControls';
@@ -60,25 +60,25 @@ function useStartedByLeads(open: (session: Session) => void) {
 
 const waitingLook = (reason: 'finished' | 'error' | 'question' | 'approval' | 'feedback') => ({ icon: WAITING[reason].icon, className: `st-waiting-${reason}` });
 
-const NOTICE_LOOKS: Record<LeadNoticeEvent, { icon: LucideIcon; className: string; happened: string }> = {
-  finished: { ...waitingLook('finished'), happened: 'finished' },
-  failed: { ...waitingLook('error'), happened: 'failed' },
-  question: { ...waitingLook('question'), happened: 'asked a question' },
-  approval: { ...waitingLook('approval'), happened: 'is held on an Approval request' },
-  babysit: { ...waitingLook('feedback'), happened: 'has news on its Merge request' },
-  message: { icon: MessageSquareText, className: 'muted', happened: 'got a message from you' },
+const NOTIFICATION_LOOKS: Record<LeadNotificationKind, { icon: LucideIcon; className: string }> = {
+  finished: waitingLook('finished'),
+  failed: waitingLook('error'),
+  question: waitingLook('question'),
+  approval: waitingLook('approval'),
+  babysit: waitingLook('feedback'),
+  message: { icon: MessageSquareText, className: 'muted' },
 };
 
-export function LeadNotices({ notices, onOpen }: { notices: LeadNotice[]; onOpen?: (session: Session) => void }) {
+export function LeadNotificationLabels({ notifications, onOpen }: { notifications: LeadNotification[]; onOpen?: (session: Session) => void }) {
   const sessions = useTopic('sessions');
   return (
-    <div className="lead-notices">
-      {notices.map((notice, at) => {
-        const { icon: Icon, className, happened } = NOTICE_LOOKS[notice.event];
-        const session = sessions?.find((s) => s.id === notice.sessionId);
-        const name = session?.title ?? notice.title;
+    <div className="lead-notifications">
+      {notifications.map((notification, at) => {
+        const { icon: Icon, className } = NOTIFICATION_LOOKS[notification.kind];
+        const session = sessions?.find((s) => s.id === notification.sessionId);
+        const name = session?.title ?? notification.title;
         return (
-          <p key={at} className="lead-notice">
+          <p key={at} className="lead-notification">
             <span className={className}>
               <Icon className="sm" aria-hidden="true" />
             </span>
@@ -89,7 +89,7 @@ export function LeadNotices({ notices, onOpen }: { notices: LeadNotice[]; onOpen
             ) : (
               <span className="who">{name}</span>
             )}
-            <span>{happened}</span>
+            <span>{LEAD_NOTIFICATION_HAPPENED[notification.kind]}</span>
           </p>
         );
       })}
@@ -97,7 +97,7 @@ export function LeadNotices({ notices, onOpen }: { notices: LeadNotice[]; onOpen
   );
 }
 
-export function NoticesPaused({ turns }: { turns: number }) {
+export function NotificationsPaused({ turns }: { turns: number }) {
   return (
     <div className="interruption" role="note">
       <CirclePause className="sm" />

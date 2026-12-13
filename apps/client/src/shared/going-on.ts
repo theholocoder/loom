@@ -32,7 +32,7 @@ const PARTWAY: Record<TranscriptItem['kind'], boolean> = {
   'issue-refused': false,
   'merge-request-ended': false,
   'auto-archived': false,
-  'notices-paused': false,
+  'notifications-paused': false,
   feedback: false,
   'feedback-info': false,
 };

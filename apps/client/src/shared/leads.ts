@@ -1,3 +1,5 @@
+import type { LeadNotificationKind } from './api';
+
 export const LEAD_INSTRUCTIONS_MAX = 10_000;
 
 export function leadInstructionsError(instructions: string): string | undefined {
@@ -8,4 +10,13 @@ export const LEAD_INSTRUCTIONS_EXAMPLE = 'For example: write the spec first, the
 
 export const LEAD_DESCRIPTION = 'A Lead is a Session that starts and follows Sessions of its own for you, so you talk to one conversation about any number of pieces of work.';
 
-export const LEAD_NOTICE_TURNS_MAX = 10;
+export const LEAD_NOTIFIED_TURNS_MAX = 10;
+
+export const LEAD_NOTIFICATION_HAPPENED: Record<LeadNotificationKind, string> = {
+  finished: 'finished',
+  failed: 'failed',
+  question: 'asked a question',
+  approval: 'is held on an Approval request',
+  babysit: 'has news on its Merge request',
+  message: 'got a message from you',
+};

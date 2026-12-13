@@ -902,17 +902,17 @@ export interface AskingSubagent {
   description: string;
 }
 
-export type LeadNoticeEvent = 'finished' | 'failed' | 'question' | 'approval' | 'babysit' | 'message';
+export type LeadNotificationKind = 'finished' | 'failed' | 'question' | 'approval' | 'babysit' | 'message';
 
-export interface LeadNotice {
+export interface LeadNotification {
   sessionId: number;
   title: string;
-  event: LeadNoticeEvent;
+  kind: LeadNotificationKind;
   detail?: string;
 }
 
 export type TranscriptItem =
-  | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; at?: number; notices?: LeadNotice[] }
+  | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; at?: number; notifications?: LeadNotification[] }
   | { kind: 'agent'; id: number; text: string; streaming: boolean; model?: string; primaryAgent?: string; at?: number; endedRun?: { at: number; lastItem: number } }
   | { kind: 'plan'; id: number; entries: PlanEntry[] }
   | { kind: 'compaction'; id: number; compactionId: string; status: CompactionStatus; manual?: true; before?: number; after?: number; summary?: string; error?: string }
@@ -959,7 +959,7 @@ export type TranscriptItem =
   | { kind: 'feedback'; id: number; number: number; url: string; items: FeedbackItem[]; ci?: BabysitCi; state: 'new' | 'sent'; paused?: boolean }
   | ({ kind: 'feedback-info'; id: number } & FeedbackInfo)
   | { kind: 'auto-archived'; id: number; days: number }
-  | { kind: 'notices-paused'; id: number; turns: number }
+  | { kind: 'notifications-paused'; id: number; turns: number }
   | { kind: 'merge-request-ended'; id: number; number: number; url: string; state: EndedMergeRequestState; archived: boolean; unsavedWork?: UnsavedWork; archivedByUser?: boolean; branch?: string; mergedHead?: string; branchDeleted?: string };
 
 export type MergeRequestEnded = Extract<TranscriptItem, { kind: 'merge-request-ended' }>;

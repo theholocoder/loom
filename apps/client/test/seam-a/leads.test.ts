@@ -609,7 +609,7 @@ describe('Lead notifications', () => {
     return prompts.filter((m) => m.pid === pid).map(textOf);
   };
   const said = (main: MainHarness, id: number, text: string) => waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === text), { sessionId: id });
-  const prompted = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'user' ? [{ text: i.text, ...(i.notices && { notices: i.notices }) }] : []));
+  const prompted = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'user' ? [{ text: i.text, ...(i.notifications && { notifications: i.notifications }) }] : []));
   const HEADING = 'Lead notification from Loom, not a message from the user:';
 
   it("are held while the Lead works and sent together once its run ends, as Loom's prompt, out of its conversation and queue but for a label", async () => {
@@ -636,9 +636,9 @@ describe('Lead notifications', () => {
       { text: 'Lead the checkout redesign' },
       {
         text: '',
-        notices: [
-          { sessionId: 2, title: 'Cart', event: 'finished' },
-          { sessionId: 3, title: 'Totals', event: 'finished' },
+        notifications: [
+          { sessionId: 2, title: 'Cart', kind: 'finished' },
+          { sessionId: 3, title: 'Totals', kind: 'finished' },
         ],
       },
     ]);
@@ -688,13 +688,13 @@ describe('Lead notifications', () => {
     expect(failed.error).toContain('Model overloaded');
     expect(prompted(items)[1]).toEqual({
       text: '',
-      notices: [
-        { sessionId: 2, title: 'Cart', event: 'finished' },
-        { sessionId: 3, title: 'Totals', event: 'failed', detail: failed.error },
-        { sessionId: 4, title: 'Payment', event: 'question', detail: 'Which currency?' },
-        { sessionId: 5, title: 'Address', event: 'approval', detail: '/etc/hosts' },
-        { sessionId: 2, title: 'Cart', event: 'message', detail: 'Use euros.' },
-        { sessionId: 2, title: 'Cart', event: 'finished' },
+      notifications: [
+        { sessionId: 2, title: 'Cart', kind: 'finished' },
+        { sessionId: 3, title: 'Totals', kind: 'failed', detail: failed.error },
+        { sessionId: 4, title: 'Payment', kind: 'question', detail: 'Which currency?' },
+        { sessionId: 5, title: 'Address', kind: 'approval', detail: '/etc/hosts' },
+        { sessionId: 2, title: 'Cart', kind: 'message', detail: 'Use euros.' },
+        { sessionId: 2, title: 'Cart', kind: 'finished' },
       ],
     });
     expect(promptsTo(machine, 'Lead the checkout redesign')[1]).toBe(
@@ -724,19 +724,19 @@ describe('Lead notifications', () => {
 
     const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
 
-    const paused = await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'notices-paused'), { sessionId: lead.id });
+    const paused = await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'notifications-paused'), { sessionId: lead.id });
     await waitFor(main.api, 'sessions', session(lead.id, (s) => s.status === 'waiting' && s.unread));
     await waitFor(main.api, 'transcript', (items) => items.filter((i) => i.kind === 'user').length === 11, { sessionId: 2 });
-    expect(paused.at(-1)).toMatchObject({ kind: 'notices-paused', turns: 10 });
+    expect(paused.at(-1)).toMatchObject({ kind: 'notifications-paused', turns: 10 });
     const told = prompted(paused).slice(1);
     expect(told).toHaveLength(10);
-    expect(told.every((p) => p.text === '' && p.notices?.every((n) => n.sessionId === 2 && n.event === 'finished'))).toBe(true);
+    expect(told.every((p) => p.text === '' && p.notifications?.every((n) => n.sessionId === 2 && n.kind === 'finished'))).toBe(true);
     expect(promptsTo(machine, 'Lead the checkout redesign')).toHaveLength(11);
 
     await main.api.invoke('sessions.send', { id: lead.id, prompt: 'Carry on.' });
 
     const items = await said(main, lead.id, 'Resumed.');
-    expect(prompted(items).at(-1)).toEqual({ text: 'Carry on.', notices: [{ sessionId: 2, title: 'Cart', event: 'finished' }] });
+    expect(prompted(items).at(-1)).toEqual({ text: 'Carry on.', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] });
     expect(promptsTo(machine, 'Lead the checkout redesign')).toHaveLength(12);
   });
 
@@ -782,7 +782,7 @@ describe('Lead notifications', () => {
 
       const items = await said(main, lead.id, 'Reading the review.');
       expect((await main.api.invoke('sessions.list')).find((s) => s.id === 2)).toMatchObject({ waitingReason: 'feedback' });
-      expect(prompted(items).at(-1)).toEqual({ text: '', notices: [{ sessionId: 2, title: 'Login bug', event: 'babysit', detail: 'a comment' }] });
+      expect(prompted(items).at(-1)).toEqual({ text: '', notifications: [{ sessionId: 2, title: 'Login bug', kind: 'babysit', detail: 'a comment' }] });
       expect(promptsTo(machine, 'Follow the billing issues').at(-1)).toBe(`${HEADING}\n- Your Session 2 “Login bug” has news from Babysit on its Merge request: a comment`);
     });
 
@@ -794,9 +794,30 @@ describe('Lead notifications', () => {
 
       await said(main, 2, 'Test added.');
       const items = await said(main, lead.id, 'Good.');
-      expect(prompted(items).at(-1)).toEqual({ text: '', notices: [{ sessionId: 2, title: 'Login bug', event: 'finished' }] });
+      expect(prompted(items).at(-1)).toEqual({ text: '', notifications: [{ sessionId: 2, title: 'Login bug', kind: 'finished' }] });
       expect(promptsTo(machine, 'Fix it.').at(-1)).toContain('Please add a test');
     });
+  });
+
+  it("wait for the user's next message once the user stopped the Lead, rather than start it again", async () => {
+    const { machine, checkout } = leadMachine(
+      { prompt: 'Lead the checkout redesign', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), { hold: 'lead' }, 'Done.'], then: [{ chunks: ['Going on.'] }] },
+      { 'Write the cart': [{ chunks: [{ hold: 'cart' }, 'Cart written.'] }] },
+    );
+    const { main, project } = await withLeads(machine, checkout);
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'working'));
+    await main.api.invoke('sessions.stop', { id: lead.id });
+    await waitFor(main.api, 'sessions', session(lead.id, (s) => s.waitingReason === 'stopped'));
+
+    machine.release('cart');
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'));
+    expect(prompted(await waitFor(main.api, 'transcript', () => true, { sessionId: lead.id }))).toEqual([{ text: 'Lead the checkout redesign' }]);
+    await main.api.invoke('sessions.send', { id: lead.id, prompt: 'Go on.' });
+
+    const items = await said(main, lead.id, 'Going on.');
+    expect(prompted(items).at(-1)).toEqual({ text: 'Go on.', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] });
+    machine.release('lead');
   });
 
   it("go with a message the user sends the Lead while they are held, in the one turn", async () => {
@@ -813,7 +834,7 @@ describe('Lead notifications', () => {
 
     const items = await said(main, lead.id, 'Both noted.');
     await waitFor(main.api, 'sessions', session(lead.id, (s) => s.status === 'waiting'));
-    expect(prompted(items).slice(1)).toEqual([{ text: 'Then the payment step.', notices: [{ sessionId: 2, title: 'Cart', event: 'finished' }] }]);
+    expect(prompted(items).slice(1)).toEqual([{ text: 'Then the payment step.', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] }]);
     expect(promptsTo(machine, 'Lead the checkout redesign').slice(1)).toEqual([`${HEADING}\n- Your Session 2 “Cart” finished.\n\nThe user's message to you:\n\nThen the payment step.`]);
   });
 });

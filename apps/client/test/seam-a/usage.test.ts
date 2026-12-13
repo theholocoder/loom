@@ -781,8 +781,8 @@ describe("usage from OpenCode's own records", () => {
     db.prepare('alter table sessions drop column kind').run();
     db.prepare('alter table sessions drop column lead_id').run();
     db.prepare('alter table projects drop column lead_instructions').run();
-    db.prepare('alter table sessions drop column held_notices').run();
-    db.prepare('alter table sessions drop column notice_turns_in_a_row').run();
+    db.prepare('alter table sessions drop column held_notifications').run();
+    db.prepare('alter table sessions drop column notified_turns_in_a_row').run();
     db.pragma(`user_version = ${REPOSITORIES_MIGRATION - 1}`);
     db.close();
 

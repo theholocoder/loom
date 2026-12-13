@@ -57,7 +57,7 @@ function lineOf(item: TranscriptItem): string | undefined {
   switch (item.kind) {
     case 'user': {
       const files = item.attachments?.length ? ` [${item.attachments.length} attached]` : '';
-      const told = item.notices?.map((notice) => `Loom told the agent: Session “${oneLine(notice.title)}” ${notice.event}`) ?? [];
+      const told = item.notifications ? [`Loom told the agent what happened to its Sessions: ${[...new Set(item.notifications.map(({ title }) => `“${oneLine(title)}”`))].join(', ')}`] : [];
       const wrote = item.text || files || told.length === 0 ? [`User: ${capped(item.text) || '(no text)'}${files}`] : [];
       return [...told, ...wrote].join('\n');
     }

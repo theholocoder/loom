@@ -2,7 +2,7 @@ import { AlarmClock, AlarmClockOff, Archive, Bot, CirclePause, FolderOpen, Folde
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { APPROVAL_MODES, branchToOffer, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
 import { LEAD_DESCRIPTION } from '../shared/leads';
-import { LeadIcon, NoticesPaused } from './Leads';
+import { LeadIcon, NotificationsPaused } from './Leads';
 import { WAITING } from './status-looks';
 import { goingOn } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, suggestBranch } from '../shared/branches';
@@ -829,8 +829,8 @@ export function SessionView({
       />
     ) : item.kind === 'auto-archived' ? (
       <AutoArchivedCard key={item.id} days={item.days} />
-    ) : item.kind === 'notices-paused' ? (
-      <NoticesPaused key={item.id} turns={item.turns} />
+    ) : item.kind === 'notifications-paused' ? (
+      <NotificationsPaused key={item.id} turns={item.turns} />
     ) : (
       <ErrorCard key={item.id} message={item.message} onRetry={offeredOn(item) === 'retry' ? retry : undefined} onContinue={offeredOn(item) === 'continue' ? goOn : undefined} />
     );
