@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf16"
 
 	"github.com/theholocoder/loom/bridge/leadcall"
@@ -144,8 +146,9 @@ type Config struct {
 }
 
 type Lead struct {
-	Address string
-	Token   string
+	Address       string
+	Token         string
+	AnswerTimeout time.Duration
 }
 
 func (c Config) isLead() bool {
@@ -156,8 +159,16 @@ func ConfigFromEnv(version string, getenv func(string) string) Config {
 	return Config{
 		Version:      version,
 		Instructions: getenv("LOOM_MCP_INSTRUCTIONS"),
-		Lead:         Lead{Address: getenv("LOOM_BRIDGE_ADDRESS"), Token: getenv("LOOM_LEAD_TOKEN")},
+		Lead:         Lead{Address: getenv("LOOM_BRIDGE_ADDRESS"), Token: getenv("LOOM_LEAD_TOKEN"), AnswerTimeout: millisecondsIn(getenv("LOOM_LEAD_CALL_TIMEOUT_MS"))},
 	}
+}
+
+func millisecondsIn(value string) time.Duration {
+	ms, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || ms <= 0 {
+		return 0
+	}
+	return time.Duration(ms) * time.Millisecond
 }
 
 // Serve answers MCP requests read from r on w until r ends, returning nil
@@ -253,7 +264,7 @@ func (s *server) handle(line []byte) error {
 		}
 		if s.config.isLead() && isLeadTool(call.Name) {
 			go func() {
-				answer := leadcall.Ask(s.config.Lead.Address, leadcall.Call{Token: s.config.Lead.Token, Tool: call.Name, Arguments: call.Arguments})
+				answer := leadcall.Ask(s.config.Lead.Address, leadcall.Call{Token: s.config.Lead.Token, Tool: call.Name, Arguments: call.Arguments, TimeoutMs: s.config.Lead.AnswerTimeout.Milliseconds()})
 				_ = reply(toolResult(answer.Text, answer.IsError), nil)
 			}()
 			return nil

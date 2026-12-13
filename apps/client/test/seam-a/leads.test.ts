@@ -6,6 +6,7 @@ import { git, startMain, tempDir, tempMachine, waitFor, type AcpMessage, type Ac
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 import { LEAD_INSTRUCTIONS_MAX } from '../../src/shared/leads';
 import { LEAD_INSTRUCTIONS } from '../../src/main/sessions/lead-instructions';
+import { LEAD_CALL_TIMEOUT_MS } from '../../src/main/sessions/lead-tools';
 
 const windows = process.platform === 'win32';
 
@@ -135,6 +136,7 @@ describe("a Lead's tools", () => {
       [
         { name: 'LOOM_BRIDGE_ADDRESS', value: expect.stringMatching(/^127\.0\.0\.1:\d+$/) },
         { name: 'LOOM_LEAD_TOKEN', value: expect.stringMatching(/^[0-9a-f]{32,}$/) },
+        { name: 'LOOM_LEAD_CALL_TIMEOUT_MS', value: String(LEAD_CALL_TIMEOUT_MS) },
         { name: 'LOOM_MCP_INSTRUCTIONS', value: LEAD_INSTRUCTIONS },
       ],
     ]);

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/theholocoder/loom/bridge/leadcall"
-	"github.com/theholocoder/loom/bridge/protocol"
 )
 
 func leadAddress(t *testing.T, p *peer) string {
@@ -55,10 +54,21 @@ func TestRelaysALeadsToolCallToMainAndMainsAnswerBack(t *testing.T) {
 	}
 }
 
-func TestAnswersACallMainLeavesUnansweredWithAnError(t *testing.T) {
-	defer protocol.SetLeadAnswerTimeout(50 * time.Millisecond)()
+func TestWaitsForMainsAnswerAsLongAsTheCallAllows(t *testing.T) {
 	p := startBridge(t)
-	answered := ask(leadAddress(t, p), leadcall.Call{Token: "lead-token", Tool: "list_sessions"})
+	answered := ask(leadAddress(t, p), leadcall.Call{Token: "lead-token", Tool: "start_session", TimeoutMs: 2000})
+	call := p.nextEvent()["params"].(map[string]any)["call"]
+	time.Sleep(300 * time.Millisecond)
+	p.call(2, "lead.answer", map[string]any{"call": call, "text": "{}", "isError": false})
+
+	if answer := answerOf(t, answered); answer != (leadcall.Answer{Text: "{}"}) {
+		t.Errorf("answer = %+v", answer)
+	}
+}
+
+func TestAnswersACallMainLeavesUnansweredPastItsTimeoutWithAnError(t *testing.T) {
+	p := startBridge(t)
+	answered := ask(leadAddress(t, p), leadcall.Call{Token: "lead-token", Tool: "list_sessions", TimeoutMs: 50})
 	call := p.nextEvent()["params"].(map[string]any)["call"]
 
 	answer := answerOf(t, answered)

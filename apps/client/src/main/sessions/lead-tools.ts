@@ -4,6 +4,9 @@ import { withoutUndefined } from '../../shared/objects';
 import { samePath } from '../../shared/paths';
 import type { EnvVariable } from '../agents/adapter';
 import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
+import { FETCH_TIMEOUT_MS } from './working-copies';
+
+export const LEAD_CALL_TIMEOUT_MS = 4 * FETCH_TIMEOUT_MS;
 
 function erred(text: string): LeadAnswer {
   return { text, isError: true };
@@ -86,7 +89,7 @@ function sessionsCount(count: number): string {
 export class LeadTools {
   private readonly leadOfToken = new Map<string, number>();
   private readonly tokenOfLead = new Map<number, string>();
-  private readonly starting = new Map<number, Promise<unknown>>();
+  private readonly starting = new Map<number, LeadsSessionRequest[]>();
 
   constructor(private readonly options: LeadToolsOptions) {}
 
@@ -99,6 +102,7 @@ export class LeadTools {
     return [
       { name: 'LOOM_BRIDGE_ADDRESS', value: bridgeAddress },
       { name: 'LOOM_LEAD_TOKEN', value: token },
+      { name: 'LOOM_LEAD_CALL_TIMEOUT_MS', value: String(LEAD_CALL_TIMEOUT_MS) },
     ];
   }
 
@@ -107,7 +111,7 @@ export class LeadTools {
     const lead = this.lead(leadId);
     if (!lead) return NOT_A_LEAD;
     if (tool === 'list_sessions') return answered(this.sessionsOf(lead).map(summaryOf));
-    if (tool === 'start_session') return this.inTurn(lead.id, () => this.startSession(lead.id, args));
+    if (tool === 'start_session') return this.startSession(lead, args);
     return erred(`Loom has no Lead tool named ${tool}.`);
   }
 
@@ -119,36 +123,41 @@ export class LeadTools {
     return [...this.options.sessions()].filter((session) => session.leadId === lead.id);
   }
 
-  private inTurn<T>(leadId: number, run: () => Promise<T>): Promise<T> {
-    const ran = (this.starting.get(leadId) ?? Promise.resolve()).then(run, run);
-    const forget = (): void => {
-      if (this.starting.get(leadId) === settled) this.starting.delete(leadId);
-    };
-    const settled: Promise<void> = ran.then(forget, forget);
-    this.starting.set(leadId, settled);
-    return ran;
-  }
-
-  private async startSession(leadId: number, args: unknown): Promise<LeadAnswer> {
-    const lead = this.lead(leadId);
-    if (!lead) return NOT_A_LEAD;
+  private async startSession(lead: Session, args: unknown): Promise<LeadAnswer> {
+    let request: LeadsSessionRequest | undefined;
     try {
-      const request = requestOf(args);
+      request = requestOf(args);
       this.checkCanStart(lead, request);
+      this.starting.set(lead.id, [...this.startingFor(lead), request]);
       const { session, uncommitted } = await this.options.start(lead, request);
       return answered({ ...summaryOf(session), ...(uncommitted && { warning: UNCOMMITTED_WARNING }) });
     } catch (error) {
       const why = (error as Error).message;
       return erred(error instanceof Refusal ? `Loom refused to start this Session: ${why}` : `Loom couldn't start this Session: ${why}`);
+    } finally {
+      this.doneStarting(lead, request);
     }
+  }
+
+  private startingFor(lead: Session): LeadsSessionRequest[] {
+    return this.starting.get(lead.id) ?? [];
+  }
+
+  private doneStarting(lead: Session, request: LeadsSessionRequest | undefined): void {
+    const left = this.startingFor(lead).filter((started) => started !== request);
+    if (left.length > 0) this.starting.set(lead.id, left);
+    else this.starting.delete(lead.id);
   }
 
   private checkCanStart(lead: Session, request: LeadsSessionRequest): void {
     const working = this.sessionsOf(lead).filter((session) => session.status === 'working');
-    const limit = this.options.runningLimit();
-    if (working.length >= limit) throw new Refusal(`${sessionsCount(working.length)} running, as many as Settings allow at once. Start it once one of them is done.`);
+    const starting = this.startingFor(lead);
+    const running = working.length + starting.length;
+    if (running >= this.options.runningLimit()) throw new Refusal(`${sessionsCount(running)} running, as many as Settings allow at once. Start it once one of them is done.`);
     if (request.branch !== 'lead') return;
     const there = working.find((session) => samePath(session.workingCopy.path, lead.workingCopy.path));
     if (there) throw new Refusal(`your Session ${there.id} (“${there.title}”) is Working in your working copy. Start it on a new branch, or once that one is done.`);
+    const startingThere = starting.find((started) => started.branch === 'lead');
+    if (startingThere) throw new Refusal(`your Session “${startingThere.title}” is starting in your working copy. Start it on a new branch, or once that one is done.`);
   }
 }

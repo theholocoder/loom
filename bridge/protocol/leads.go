@@ -13,8 +13,6 @@ import (
 	"github.com/theholocoder/loom/bridge/report"
 )
 
-var leadAnswerTimeout = leadcall.AnswerTimeout
-
 type leadCallEvent struct {
 	ID int `json:"call"`
 	leadcall.Call
@@ -71,11 +69,12 @@ func (l *leadCalls) accept() {
 func (l *leadCalls) serve(conn net.Conn) {
 	defer conn.Close()
 	defer report.Recover()
-	_ = conn.SetDeadline(time.Now().Add(leadcall.CallTimeout))
+	_ = conn.SetDeadline(time.Now().Add(leadcall.ReadTimeout))
 	var call leadcall.Call
 	if err := json.NewDecoder(io.LimitReader(conn, leadcall.MaxCall)).Decode(&call); err != nil {
 		return
 	}
+	_ = conn.SetDeadline(time.Now().Add(call.ConnectionTimeout()))
 	_ = json.NewEncoder(conn).Encode(l.relay(call))
 }
 
@@ -85,7 +84,7 @@ func (l *leadCalls) relay(call leadcall.Call) leadcall.Answer {
 	if err := l.out.write(event{Event: "lead.call", Params: leadCallEvent{ID: id, Call: call}}); err != nil {
 		return leadcall.Disconnected(call.Tool)
 	}
-	timeout := time.NewTimer(leadAnswerTimeout)
+	timeout := time.NewTimer(call.AnswerTimeout())
 	defer timeout.Stop()
 	select {
 	case answer := <-answered:
