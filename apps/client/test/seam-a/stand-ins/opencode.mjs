@@ -46,9 +46,6 @@
 // or `{ elicit }` chunk with `from` asks as that subagent, the way OpenCode
 // 2.4.2 does (under the session's own id: see asChild); in `after`, its
 // answer ends nothing.
-// A `{ loomTool }` chunk calls that tool of Loom's MCP server, started as
-// the session's `mcpServers` say (`token` in place of its LOOM_LEAD_TOKEN),
-// and reports the call as a `loom_<name>` tool call, its answer the output.
 // Every message it receives is appended to
 // <script.json>.acp.log as {pid, cwd, config, message}, `config` being its
 // OPENCODE_CONFIG_CONTENT. It exits when its stdin closes.

@@ -20,12 +20,22 @@ type Answer struct {
 
 const AnswerTimeout = time.Minute
 
+const CallTimeout = AnswerTimeout + 5*time.Second
+
 const MaxCall = 1 << 20
 
 const dialTimeout = 5 * time.Second
 
 func Disconnected(tool string) Answer {
-	return Answer{Text: fmt.Sprintf("Loom isn't connected to this Environment's bridge, so it can't answer %s now. Try again in a moment; if it keeps failing, tell the user.", tool), IsError: true}
+	return failed(fmt.Sprintf("Loom isn't connected to this Environment's bridge, so it can't answer %s now.", tool))
+}
+
+func Late(tool string) Answer {
+	return failed(fmt.Sprintf("Loom didn't answer %s in time.", tool))
+}
+
+func failed(why string) Answer {
+	return Answer{Text: why + " Try again in a moment; if it keeps failing, tell the user.", IsError: true}
 }
 
 func Ask(address string, call Call) Answer {
@@ -34,7 +44,7 @@ func Ask(address string, call Call) Answer {
 		return Disconnected(call.Tool)
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(AnswerTimeout + dialTimeout))
+	_ = conn.SetDeadline(time.Now().Add(CallTimeout))
 	if err := json.NewEncoder(conn).Encode(call); err != nil {
 		return Disconnected(call.Tool)
 	}

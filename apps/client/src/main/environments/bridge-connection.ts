@@ -21,11 +21,13 @@ export interface LeadAnswer {
   isError: boolean;
 }
 
-export type AnswerLeadCall = (call: LeadCall) => Promise<LeadAnswer> | LeadAnswer;
+export type AnswerLeadCall = (call: LeadCall) => LeadAnswer;
+
+type LeadCallEvent = LeadCall & { call: number };
 
 type ChannelEvent = { event: 'channel.data'; params: { channel: number; data: string } } | { event: 'channel.exit'; params: { channel: number; exitCode: number; stderr: string } };
 
-type BridgeEvent = ChannelEvent | { event: 'lead.call'; params: LeadCall & { call: number } };
+type BridgeEvent = ChannelEvent | { event: 'lead.call'; params: LeadCallEvent };
 
 const SHUTDOWN_SIGNALS = new Set<NodeJS.Signals>(['SIGTERM', 'SIGINT', 'SIGHUP']);
 const STDERR_KEPT = 500;
@@ -76,7 +78,7 @@ export class BridgeConnection {
   constructor(
     private readonly child: ChildProcess,
     private readonly clock: Clock,
-    private readonly answerLeadCall?: AnswerLeadCall,
+    private readonly answerLeadCall: AnswerLeadCall,
   ) {
     const decoder = new FrameDecoder();
     child.stdout!.on('data', (chunk: Buffer) => {
@@ -161,7 +163,7 @@ export class BridgeConnection {
   }
 
   private dispatch(event: BridgeEvent): void {
-    if (event.event === 'lead.call') return void this.answerLead(event.params);
+    if (event.event === 'lead.call') return this.answerLead(event.params);
     const channel = this.channels.get(event.params.channel);
     if (!channel) {
       const waiting = this.unclaimed.get(event.params.channel) ?? [];
@@ -177,14 +179,14 @@ export class BridgeConnection {
     }
   }
 
-  private async answerLead({ call, ...asked }: LeadCall & { call: number }): Promise<void> {
+  private answerLead({ call, ...asked }: LeadCallEvent): void {
     let answer: LeadAnswer;
     try {
-      answer = this.answerLeadCall ? await this.answerLeadCall(asked) : { text: 'Loom answers no Lead tools here.', isError: true };
+      answer = this.answerLeadCall(asked);
     } catch (error) {
       answer = { text: (error as Error).message, isError: true };
     }
-    await this.request('lead.answer', LEAD_ANSWER_TIMEOUT_MS, { call, ...answer }).catch(() => {});
+    this.request('lead.answer', LEAD_ANSWER_TIMEOUT_MS, { call, ...answer }).catch(() => {});
   }
 
   private receive(response: Response): void {

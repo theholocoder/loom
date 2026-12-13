@@ -5,7 +5,7 @@ import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
 
 const NOT_A_LEAD: LeadAnswer = { text: "Loom refused this call: its token names no Lead. Only a Lead's own agent can use a Lead's tools.", isError: true };
 
-function listed(session: Session) {
+function summaryOf(session: Session) {
   return {
     id: session.id,
     title: session.title,
@@ -40,7 +40,7 @@ export class LeadTools {
     const sessions = [...this.sessions()];
     const lead = sessions.find((session) => session.id === leadId && session.lead);
     if (!lead) return NOT_A_LEAD;
-    if (tool === 'list_sessions') return { text: JSON.stringify(sessions.filter((session) => session.leadId === lead.id).map(listed)), isError: false };
+    if (tool === 'list_sessions') return { text: JSON.stringify(sessions.filter((session) => session.leadId === lead.id).map(summaryOf)), isError: false };
     return { text: `Loom has no Lead tool named ${tool}.`, isError: true };
   }
 }

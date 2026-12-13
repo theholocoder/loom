@@ -16,14 +16,12 @@ import (
 var leadAnswerTimeout = leadcall.AnswerTimeout
 
 type leadCallEvent struct {
-	Call      int             `json:"call"`
-	Token     string          `json:"token"`
-	Tool      string          `json:"tool"`
-	Arguments json.RawMessage `json:"arguments,omitempty"`
+	ID int `json:"call"`
+	leadcall.Call
 }
 
 type leadAnswerParams struct {
-	Call int `json:"call"`
+	ID int `json:"call"`
 	leadcall.Answer
 }
 
@@ -73,7 +71,7 @@ func (l *leadCalls) accept() {
 func (l *leadCalls) serve(conn net.Conn) {
 	defer conn.Close()
 	defer report.Recover()
-	_ = conn.SetDeadline(time.Now().Add(leadAnswerTimeout + 5*time.Second))
+	_ = conn.SetDeadline(time.Now().Add(leadcall.CallTimeout))
 	var call leadcall.Call
 	if err := json.NewDecoder(io.LimitReader(conn, leadcall.MaxCall)).Decode(&call); err != nil {
 		return
@@ -84,7 +82,7 @@ func (l *leadCalls) serve(conn net.Conn) {
 func (l *leadCalls) relay(call leadcall.Call) leadcall.Answer {
 	id, answered := l.open()
 	defer l.forget(id)
-	if err := l.out.write(event{Event: "lead.call", Params: leadCallEvent{Call: id, Token: call.Token, Tool: call.Tool, Arguments: call.Arguments}}); err != nil {
+	if err := l.out.write(event{Event: "lead.call", Params: leadCallEvent{ID: id, Call: call}}); err != nil {
 		return leadcall.Disconnected(call.Tool)
 	}
 	timeout := time.NewTimer(leadAnswerTimeout)
@@ -93,7 +91,7 @@ func (l *leadCalls) relay(call leadcall.Call) leadcall.Answer {
 	case answer := <-answered:
 		return answer
 	case <-timeout.C:
-		return leadcall.Answer{Text: fmt.Sprintf("Loom didn't answer %s in time. Try again in a moment; if it keeps failing, tell the user.", call.Tool), IsError: true}
+		return leadcall.Late(call.Tool)
 	case <-l.ctx.Done():
 		return leadcall.Disconnected(call.Tool)
 	}
@@ -116,11 +114,11 @@ func (l *leadCalls) forget(id int) {
 
 func (l *leadCalls) answer(params leadAnswerParams) (any, *Error) {
 	l.mu.Lock()
-	answered, ok := l.pending[params.Call]
-	delete(l.pending, params.Call)
+	answered, ok := l.pending[params.ID]
+	delete(l.pending, params.ID)
 	l.mu.Unlock()
 	if !ok {
-		return nil, &Error{Code: "not_found", Message: fmt.Sprintf("no Lead tool call %d is waiting for an answer", params.Call)}
+		return nil, &Error{Code: "not_found", Message: fmt.Sprintf("no Lead tool call %d is waiting for an answer", params.ID)}
 	}
 	answered <- params.Answer
 	return struct{}{}, nil

@@ -1,11 +1,3 @@
-// Package mcp is Loom's own MCP server, which agents run over stdio as
-// `loom-bridge mcp`: newline-delimited JSON-RPC 2.0, as MCP's stdio transport
-// is. Its tools, link_merge_request, link_issue and render_html, do nothing
-// themselves: Loom sees the agent call them, as it sees every tool call, and
-// links the Merge request or issue the call names to the Session once it has
-// checked it on the Forge, or shows the page in the Session's conversation.
-// A Lead's tools, listed only when Loom names a Lead in the env, are answered
-// by the Client instead, through the Environment's bridge (package leadcall).
 package mcp
 
 import (
@@ -104,7 +96,14 @@ var leadTools = []map[string]any{{
 	"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 }}
 
-var leadToolNames = map[string]bool{ListSessions: true}
+func isLeadTool(name string) bool {
+	for _, tool := range leadTools {
+		if tool["name"] == name {
+			return true
+		}
+	}
+	return false
+}
 
 // What each tool links, as its results name it, and what Loom does with it.
 var linked = map[string]struct{ what, then string }{
@@ -123,8 +122,8 @@ type Lead struct {
 	Token   string
 }
 
-func (l Lead) named() bool {
-	return l.Address != "" && l.Token != ""
+func (c Config) isLead() bool {
+	return c.Lead.Address != "" && c.Lead.Token != ""
 }
 
 func ConfigFromEnv(version string, getenv func(string) string) Config {
@@ -214,7 +213,7 @@ func (s *server) handle(line []byte) error {
 		return reply(map[string]any{}, nil)
 	case "tools/list":
 		listed := tools
-		if s.config.Lead.named() {
+		if s.config.isLead() {
 			listed = append(append([]map[string]any{}, tools...), leadTools...)
 		}
 		return reply(map[string]any{"tools": listed}, nil)
@@ -226,35 +225,34 @@ func (s *server) handle(line []byte) error {
 		if err := json.Unmarshal(m.Params, &call); err != nil {
 			return reply(nil, &rpcError{-32602, "invalid params: " + err.Error()})
 		}
-		if s.config.Lead.named() && leadToolNames[call.Name] {
+		if s.config.isLead() && isLeadTool(call.Name) {
 			go func() {
 				answer := leadcall.Ask(s.config.Lead.Address, leadcall.Call{Token: s.config.Lead.Token, Tool: call.Name, Arguments: call.Arguments})
 				_ = reply(toolResult(answer.Text, answer.IsError), nil)
 			}()
 			return nil
 		}
-		var params struct {
-			Name      string `json:"name"`
-			Arguments struct {
-				Number json.Number `json:"number"`
-				URL    string      `json:"url"`
-				Title  string      `json:"title"`
-				HTML   string      `json:"html"`
-			} `json:"arguments"`
+		var arguments struct {
+			Number json.Number `json:"number"`
+			URL    string      `json:"url"`
+			Title  string      `json:"title"`
+			HTML   string      `json:"html"`
 		}
-		if err := json.Unmarshal(m.Params, &params); err != nil {
-			return reply(nil, &rpcError{-32602, "invalid params: " + err.Error()})
+		if len(call.Arguments) > 0 {
+			if err := json.Unmarshal(call.Arguments, &arguments); err != nil {
+				return reply(nil, &rpcError{-32602, "invalid params: " + err.Error()})
+			}
 		}
-		if params.Name == RenderHTML {
-			return reply(s.renderHTML(params.Arguments.Title, params.Arguments.HTML), nil)
+		if call.Name == RenderHTML {
+			return reply(s.renderHTML(arguments.Title, arguments.HTML), nil)
 		}
-		tool, known := linked[params.Name]
+		tool, known := linked[call.Name]
 		if !known {
-			return reply(nil, &rpcError{-32602, fmt.Sprintf("unknown tool %q", params.Name)})
+			return reply(nil, &rpcError{-32602, fmt.Sprintf("unknown tool %q", call.Name)})
 		}
-		which := params.Arguments.Number.String()
+		which := arguments.Number.String()
 		if which == "" {
-			which = strings.TrimSpace(params.Arguments.URL)
+			which = strings.TrimSpace(arguments.URL)
 		}
 		if which == "" {
 			return reply(toolResult(fmt.Sprintf("Give the %s's number, or its URL.", tool.what), true), nil)
