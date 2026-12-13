@@ -447,7 +447,6 @@ describe("a Lead's Sessions in the sidebar", () => {
   });
 });
 
-
 describe("a Lead's Sessions chip and Panel", () => {
   const mergeRequest = (number: number) => ({ number, url: `https://github.com/acme/billing-api/pull/${number}` });
   const task = (id: number, title: string, change: Partial<Session> = {}): Session => ({ ...lead, id, title, lead: undefined, leadId: lead.id, branch: `loom/task-${id}`, status: 'working', waitingReason: undefined, unread: false, createdAt: id, updatedAt: id, ...change });
@@ -501,6 +500,6 @@ describe("a Lead's Sessions chip and Panel", () => {
 
     fireEvent.click(glance().getByRole('button', { name: /^Context/ }));
 
-    expect(screen.getByRole('dialog', { name: 'Usage' }).textContent).toContain('1.0M tokens by its 3 Sessions · 1.2M in all');
+    expect(screen.getByRole('dialog', { name: 'Usage' }).textContent).toContain('1.0M tokens by its Sessions · 1.2M in all');
   });
 });

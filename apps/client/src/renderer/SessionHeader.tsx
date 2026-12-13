@@ -110,7 +110,6 @@ export function SessionHeader({
   onShowMergeRequest: (at?: 'reviews') => void;
   /** Shows the Issue Panel. */
   onShowIssue: () => void;
-  /** Shows a Lead's Sessions Panel. */
   onShowSessions: () => void;
   /** Opens one of the Session's Subagents, in place of its conversation. */
   onOpenSubagent: (subagentId: string) => void;

@@ -1,7 +1,6 @@
 import { Check, Gauge } from 'lucide-react';
 import { useRef, type MouseEvent } from 'react';
 import { SUBSCRIPTION_LIMIT_KEYS, type Project, type Session, type SubscriptionLimit, type SubscriptionLimitKey, type SubscriptionLimits, type UsageChipLimit } from '../shared/api';
-import { countText } from '../shared/counted';
 import { DAY, HOUR, MINUTE } from '../shared/dates';
 import { useApi, useTopic } from './api';
 import { addToContextMenu, type ContextMenuItem } from './ContextMenu';
@@ -166,7 +165,7 @@ function LeadSessionsUsageLine({ lead }: { lead: Session }) {
   if (sessions.length === 0) return null;
   const tokens = sessions.reduce((sum, s) => sum + (s.usage?.tokens ?? 0), 0);
   const all = tokens + (lead.usage?.tokens ?? 0);
-  return <div className="muted usage-line">{`${formatTokens(tokens)} tokens by its ${countText(sessions.length, 'Session')} · ${formatTokens(all)} in all`}</div>;
+  return <div className="muted usage-line">{`${formatTokens(tokens)} tokens by its Sessions · ${formatTokens(all)} in all`}</div>;
 }
 
 function sessionUsageText(session: Session, now: number, subagentTokens = 0): string {

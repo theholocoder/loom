@@ -6,8 +6,7 @@ import { LeadIcon, leadSessionsOf } from './Leads';
 import { StatusIcon, statusOf } from './Sessions';
 
 export function useLeadSessions(lead: Session): Session[] {
-  const sessions = useTopic('sessions') ?? [];
-  return lead.lead ? leadSessionsOf(lead, sessions) : [];
+  return leadSessionsOf(lead, useTopic('sessions') ?? []);
 }
 
 export function SessionDots({ sessions }: { sessions: Session[] }) {

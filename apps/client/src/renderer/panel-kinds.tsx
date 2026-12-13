@@ -63,7 +63,7 @@ export const PANELS: Record<PanelKind, PanelKindView> = {
     label: 'Sessions',
     icon: LeadIcon,
     offered: (session) => !!session.lead,
-    render: (props) => <LeadSessions {...props} />,
+    render: (props) => <SessionsPanel {...props} />,
   },
   changes: {
     ...PANEL_SPECS.changes,
@@ -116,7 +116,7 @@ export const PANELS: Record<PanelKind, PanelKindView> = {
   },
 };
 
-function LeadSessions({ session, project }: PanelProps) {
+function SessionsPanel({ session, project }: PanelProps) {
   const { openSession } = useSessionPanels();
   return <LeadSessionsPanel lead={session} project={project} onOpen={openSession} />;
 }

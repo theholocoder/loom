@@ -29,7 +29,6 @@ export interface SessionPanelShared {
   showTurn(itemId: number): void;
   /** Puts `highlight` to the agent, as a comment in the composer; absent while the composer takes none. */
   askAboutHighlight?: (highlight: Highlight) => void;
-  /** Opens another Session, in place of this one: one of a Lead's own. */
   openSession?: (session: Session) => void;
 }
 
