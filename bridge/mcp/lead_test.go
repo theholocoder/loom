@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/theholocoder/loom/bridge/leadcall"
 	"github.com/theholocoder/loom/bridge/mcp"
 )
 
@@ -46,27 +47,21 @@ func TestConfigFromEnvTakesTheBridgesAddressAndTheLeadsToken(t *testing.T) {
 	}
 }
 
-type relayed struct {
-	Token     string         `json:"token"`
-	Tool      string         `json:"tool"`
-	Arguments map[string]any `json:"arguments"`
-}
-
-func listenAsTheBridge(t *testing.T, answer string) (string, chan relayed) {
+func listenAsTheBridge(t *testing.T, answer string) (string, chan leadcall.Call) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { listener.Close() })
-	calls := make(chan relayed, 4)
+	calls := make(chan leadcall.Call, 4)
 	go func() {
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
 				return
 			}
-			var call relayed
+			var call leadcall.Call
 			if err := json.NewDecoder(conn).Decode(&call); err == nil {
 				calls <- call
 				fmt.Fprintln(conn, answer)

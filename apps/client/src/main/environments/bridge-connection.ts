@@ -36,7 +36,7 @@ const STDERR_WAIT_MS = 200;
 /** The bridge answers channel.open once the process has started. */
 const CHANNEL_OPEN_TIMEOUT_MS = 30_000;
 
-const LEAD_ANSWER_TIMEOUT_MS = 10_000;
+const LEAD_ANSWER_REQUEST_TIMEOUT_MS = 10_000;
 
 interface Pending {
   resolve: (result: unknown) => void;
@@ -60,7 +60,6 @@ export class BridgeRequestError extends Error {
   }
 }
 
-/** Request/response, and channels, over one bridge process's stdio. */
 export class BridgeConnection {
   private nextId = 1;
   private pending = new Map<number, Pending>();
@@ -186,7 +185,7 @@ export class BridgeConnection {
     } catch (error) {
       answer = { text: (error as Error).message, isError: true };
     }
-    this.request('lead.answer', LEAD_ANSWER_TIMEOUT_MS, { call, ...answer }).catch(() => {});
+    this.request('lead.answer', LEAD_ANSWER_REQUEST_TIMEOUT_MS, { call, ...answer }).catch(() => {});
   }
 
   private receive(response: Response): void {
