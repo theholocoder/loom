@@ -1,6 +1,6 @@
 import { Layers } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import type { LoomApi, Session } from '../shared/api';
+import type { LeadAction, LoomApi, Session } from '../shared/api';
 import { leadInstructionsError } from '../shared/leads';
 import { useTopic } from './api';
 import { TextSetting } from './SettingControls';
@@ -16,14 +16,16 @@ export function LeadInstructionsSetting({ stored, placeholder, save }: { stored:
 
 const quoted = (session: Session) => `“${session.title}”`;
 
+const DONE: Record<LeadAction['kind'], string> = { messaged: 'sent a message to', stopped: 'stopped', archived: 'archived' };
+
 const openAction = (session: Session | undefined, open: (session: Session) => void) => session && { action: { label: 'Open', run: () => open(session) } };
 
 export function useLeadToasts(open: (session: Session) => void) {
   useStartedByLeads(open);
-  useStoppedOrArchivedByLeads(open);
+  useDoneByLeads(open);
 }
 
-function useStoppedOrArchivedByLeads(open: (session: Session) => void) {
+function useDoneByLeads(open: (session: Session) => void) {
   const action = useTopic('leadAction');
   const sessions = useTopic('sessions');
   const toast = useToast();
@@ -32,7 +34,7 @@ function useStoppedOrArchivedByLeads(open: (session: Session) => void) {
     const lead = sessions?.find((s) => s.id === action.leadId);
     const session = sessions?.find((s) => s.id === action.sessionId);
     if (!session) return;
-    toast.show({ message: `${lead ? quoted(lead) : 'A Lead'} ${action.kind} ${quoted(session)}.`, ...openAction(session, open) });
+    toast.show({ message: `${lead ? quoted(lead) : 'A Lead'} ${DONE[action.kind]} ${quoted(session)}.`, ...openAction(session, open) });
   }, [action]);
 }
 

@@ -8,6 +8,7 @@ import { approvalAsked, conversation, loomTools, type OpenWithLoomTools } from '
 const TOKEN = 'contract-lead';
 const SESSIONS = [{ id: 7, title: 'Spec the checkout steps', status: 'working' }];
 const STARTED = { id: 8, title: 'Checkout spec', status: 'working', branch: 'loom/checkout-spec' };
+const ANSWERS: Record<string, unknown> = { start_session: STARTED, send_message: { ...SESSIONS[0], message: 'queued' } };
 
 async function standInBridge(): Promise<{ address: string; calls: LeadCall[] }> {
   const calls: LeadCall[] = [];
@@ -15,7 +16,7 @@ async function standInBridge(): Promise<{ address: string; calls: LeadCall[] }> 
     createInterface({ input: socket }).once('line', (line) => {
       const call = JSON.parse(line) as LeadCall;
       calls.push(call);
-      socket.end(JSON.stringify({ text: JSON.stringify(call.tool === 'start_session' ? STARTED : SESSIONS), isError: false }) + '\n');
+      socket.end(JSON.stringify({ text: JSON.stringify(ANSWERS[call.tool] ?? SESSIONS), isError: false }) + '\n');
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -61,6 +62,20 @@ export function describeLeadTools(agent: string, enabled: boolean, open: OpenWit
       expect(called(events, 'start_session')).toBe(true);
       expect(bridge.calls).toMatchObject([{ token: TOKEN, tool: 'start_session', arguments: { prompt: 'Write the checkout spec.', title: 'Checkout spec', branch: 'lead' } }]);
       expect(said(events)).toContain('loom/checkout-spec');
+      expect(approvalAsked(events)).toBe(false);
+    });
+
+    it("passes send_message a Session's id as a number and the message, and gives the model what the Client answered", async () => {
+      const { bridge, loom } = await leadConversation('loom-lead-send-', open);
+
+      const { ended, events } = await loom.say(
+        "Call Loom's send_message tool once, for the Session 7, with the message \"Add the totals too.\". Do nothing else, then reply with whether the message was sent or queued, in one word.",
+      );
+
+      expect(ended).toBe('run-settled');
+      expect(called(events, 'send_message')).toBe(true);
+      expect(bridge.calls).toMatchObject([{ token: TOKEN, tool: 'send_message', arguments: { session: 7, message: 'Add the totals too.' } }]);
+      expect(said(events).toLowerCase()).toContain('queued');
       expect(approvalAsked(events)).toBe(false);
     });
   });

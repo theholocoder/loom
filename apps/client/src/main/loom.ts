@@ -458,7 +458,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     onLimits: reportLimits,
     onCleanup: (notice) => cleanupNotice.set(notice),
     openHighlights: (id) => highlights?.open(id) ?? [],
-    stopWorktreeServers: (id) => servers.stopWorktreeServers(id),
     onLeadAction: (action) => leadAction.set(action),
     maxUntrackedCounted: options.maxUntrackedCounted,
     projectTrust: { get: (id) => projectService.trusted(id), set: (id, trusted) => projectService.setTrusted(id, trusted) },

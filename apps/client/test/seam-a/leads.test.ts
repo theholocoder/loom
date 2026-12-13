@@ -465,7 +465,7 @@ describe('a Lead driving its Sessions', () => {
     expect(badPage).toEqual({ status: 'failed', output: 'Loom refused to read this Session: before is a point in its conversation, as conversationBefore or a page gives it.' });
   });
 
-  it('queues a message for one of its Sessions that is running, never interrupting it, and sends it once its run settles', async () => {
+  it('queues a message for one of its Sessions that is running, never interrupting it, sends it once its run settles, and tells the user', async () => {
     const { machine, checkout } = leadMachine(
       {
         prompt: 'Lead the checkout redesign',
@@ -480,6 +480,7 @@ describe('a Lead driving its Sessions', () => {
     const [, queued, empty] = toolOutputs(await leadDone(main, lead.id));
     expect(parsed(queued!)).toMatchObject({ id: 2, status: 'working', message: 'queued' });
     expect(empty).toEqual({ status: 'failed', output: 'Loom refused to send this message: give it a message: what to tell the Session.' });
+    expect(await waitFor(main.api, 'leadAction', (action) => action !== null)).toEqual({ kind: 'messaged', leadId: lead.id, sessionId: 2 });
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === 2)!.queue).toEqual([expect.objectContaining({ text: 'Add the totals too.' })]);
     machine.release('cart');
     const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent' && i.text === 'Totals added.'), { sessionId: 2 });
@@ -491,29 +492,11 @@ describe('a Lead driving its Sessions', () => {
     ]);
   });
 
-  it("stops one of its Sessions' run as the user's Stop does, telling the user", async () => {
-    const { machine, checkout } = leadMachine(
-      { prompt: 'Lead the checkout redesign', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), loomTool('stop_session', { session: 2 }), { hold: 'stopped' }, loomTool('stop_session', { session: 2 }), 'Done.'] },
-      { 'Write the cart': [{ chunks: [{ hold: 'never' }, 'Cart written.'] }] },
-    );
-    const { main, project } = await withLeads(machine, checkout);
-
-    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
-    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting' && s.waitingReason === 'stopped'));
-    expect(await waitFor(main.api, 'leadAction', (action) => action !== null)).toEqual({ kind: 'stopped', leadId: lead.id, sessionId: 2 });
-    machine.release('stopped');
-
-    const [, stopped, again] = toolOutputs(await leadDone(main, lead.id));
-    expect(parsed(stopped!)).toMatchObject({ id: 2, title: 'Cart' });
-    expect(again).toEqual({ status: 'failed', output: "Loom couldn't stop this Session: The agent is not working on this Session." });
-    expect((await waitFor(main.api, 'transcript', () => true, { sessionId: 2 })).filter((i) => i.kind === 'interruption')).toEqual([expect.objectContaining({ by: 'stop' })]);
-  });
-
-  it("archives one of its Sessions as the user's Archive does, holding it back while its worktree has unsaved work, and tells the user", async () => {
+  it("archives one of its Sessions as the user's Archive does, holding it back while its worktree has unsaved work, and tells the user, then sends it no message", async () => {
     const { machine, checkout } = leadMachine(
       {
         prompt: 'Lead the checkout redesign',
-        chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), { hold: 'written' }, loomTool('archive_session', { session: 2 }), { hold: 'cleaned' }, loomTool('archive_session', { session: 2 }), 'Done.'],
+        chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), { hold: 'written' }, loomTool('archive_session', { session: 2 }), { hold: 'cleaned' }, loomTool('archive_session', { session: 2 }), loomTool('send_message', { session: 2, message: 'Add the totals too.' }), 'Done.'],
       },
       { 'Write the cart': [{ chunks: ['Cart written.'] }] },
     );
@@ -529,11 +512,69 @@ describe('a Lead driving its Sessions', () => {
     rmSync(scratch);
     machine.release('cleaned');
 
-    const [, held, archived] = toolOutputs(await leadDone(main, lead.id));
+    const [, held, archived, toArchived] = toolOutputs(await leadDone(main, lead.id));
     expect(held).toEqual({ status: 'failed', output: 'Loom refused to archive this Session: its worktree has uncommitted changes, which archiving would lose. Commit or push what you need, or ask the user.' });
     expect(parsed(archived!)).toMatchObject({ id: 2, status: 'archived' });
     expect(existsSync(task.workingCopy.path)).toBe(false);
+    expect(toArchived).toEqual({ status: 'failed', output: "Loom couldn't send this message: This Session is archived." });
     expect(await waitFor(main.api, 'leadAction', (action) => action !== null)).toEqual({ kind: 'archived', leadId: lead.id, sessionId: 2 });
+  });
+
+  it("queues a message behind a question one of its Sessions asked, which only the user answers, and sends it once its run settles", async () => {
+    const question = { elicit: { message: 'Which currency?', toolCallId: 'call_q', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Currency' } }, required: [] } } };
+    const { machine, checkout } = leadMachine(
+      { prompt: 'Lead the checkout redesign', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), { hold: 'asked' }, loomTool('send_message', { session: 2, message: 'Add the totals too.' }), 'Done.'] },
+      { 'Write the cart': [{ chunks: [question, 'Cart written in euros.'] }, { chunks: ['Totals added.'] }] },
+    );
+    const { main, project } = await withLeads(machine, checkout);
+
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting' && s.waitingReason === 'question'));
+    machine.release('asked');
+
+    const [, queued] = toolOutputs(await leadDone(main, lead.id));
+    expect(parsed(queued!)).toMatchObject({ id: 2, status: 'waiting', waitingReason: 'question', message: 'queued' });
+    const card = (await waitFor(main.api, 'transcript', () => true, { sessionId: 2 })).find((i) => i.kind === 'question')!;
+    await main.api.invoke('sessions.answer', { id: 2, itemId: card.id, answer: { q0: 'euros' } });
+    const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent' && i.text === 'Totals added.'), { sessionId: 2 });
+    expect(items.flatMap((i) => (i.kind === 'user' || i.kind === 'agent' ? [i.text] : []))).toEqual(['Write the cart', 'Cart written in euros.', 'Add the totals too.', 'Totals added.']);
+  });
+
+  it("stops one of its Sessions' run as the user's Stop does, telling the user, its last turn then saying nothing", async () => {
+    const { machine, checkout } = leadMachine(
+      {
+        prompt: 'Lead the checkout redesign',
+        chunks: [
+          startSession({ prompt: 'Write the cart', title: 'Cart' }),
+          { hold: 'written' },
+          loomTool('send_message', { session: 2, message: 'Add the totals too.' }),
+          { hold: 'totalling' },
+          loomTool('stop_session', { session: 2 }),
+          { hold: 'stopped' },
+          loomTool('stop_session', { session: 2 }),
+          loomTool('read_session', { session: 2 }),
+          'Done.',
+        ],
+      },
+      { 'Write the cart': [{ chunks: ['Cart written.'] }, { chunks: [{ hold: 'never' }, 'Totals added.'] }] },
+    );
+    const { main, project } = await withLeads(machine, checkout);
+
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting' && s.waitingReason === 'finished'));
+    machine.release('written');
+    await waitFor(main.api, 'transcript', (items) => items.filter((i) => i.kind === 'user').length === 2, { sessionId: 2 });
+    machine.release('totalling');
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting' && s.waitingReason === 'stopped'));
+    expect(await waitFor(main.api, 'leadAction', (action) => action?.kind === 'stopped')).toEqual({ kind: 'stopped', leadId: lead.id, sessionId: 2 });
+    machine.release('stopped');
+
+    const [, , stopped, again, read] = toolOutputs(await leadDone(main, lead.id));
+    expect(parsed(stopped!)).toMatchObject({ id: 2, title: 'Cart' });
+    expect(again).toEqual({ status: 'failed', output: "Loom couldn't stop this Session: The agent is not working on this Session." });
+    expect(parsed(read!)).toMatchObject({ status: 'waiting', waitingReason: 'stopped', highlights: [] });
+    expect(parsed(read!)).not.toHaveProperty('lastMessage');
+    expect((await waitFor(main.api, 'transcript', () => true, { sessionId: 2 })).filter((i) => i.kind === 'interruption')).toEqual([expect.objectContaining({ by: 'stop' })]);
   });
 
   it("refuses every tool for a Session that isn't its own, saying so", async () => {

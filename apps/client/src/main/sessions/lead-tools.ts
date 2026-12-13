@@ -87,7 +87,7 @@ function optionalText(value: unknown, what: string): string | undefined {
   return value.trim() || undefined;
 }
 
-function wholeNumberIn(value: unknown): number | undefined {
+function parsedWholeNumber(value: unknown): number | undefined {
   const number = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
   return typeof number === 'number' && Number.isSafeInteger(number) && number >= 0 ? number : undefined;
 }
@@ -114,8 +114,9 @@ function sessionsCount(count: number): string {
   return count === 1 ? '1 of your Sessions is' : `${count} of your Sessions are`;
 }
 
-function lastMessageOf(items: TranscriptItem[]): string | undefined {
-  return items.findLast((item): item is Extract<TranscriptItem, { kind: 'agent' }> => item.kind === 'agent' && item.text.trim() !== '')?.text;
+function lastTurnsMessage(items: TranscriptItem[]): string | undefined {
+  const lastTurn = items.slice(items.findLastIndex((item) => item.kind === 'user'));
+  return lastTurn.findLast((item): item is Extract<TranscriptItem, { kind: 'agent' }> => item.kind === 'agent' && item.text.trim() !== '')?.text;
 }
 
 function changeOf({ path, status, added, removed, binary }: DiffFile): string {
@@ -172,36 +173,36 @@ export class LeadTools {
 
   async answer({ token, tool, arguments: args }: LeadCall): Promise<LeadAnswer> {
     const leadId = this.leadOfToken.get(token);
-    const lead = this.lead(leadId);
-    if (!lead) return NOT_A_LEAD;
+    const lead = leadId === undefined ? undefined : this.sessionNamed(leadId);
+    if (!lead?.lead) return NOT_A_LEAD;
     if (tool === 'list_sessions') return answered(this.sessionsOf(lead).map(summaryOf));
     if (tool === 'start_session') return this.startSession(lead, args);
-    const drive = this.drives[tool];
-    if (!drive) return erred(`Loom has no Lead tool named ${tool}.`);
-    const id = wholeNumberIn(argumentsOf(args).session);
+    const sessionTool = this.sessionTools[tool];
+    if (!sessionTool) return erred(`Loom has no Lead tool named ${tool}.`);
+    const id = parsedWholeNumber(argumentsOf(args).session);
     if (id === undefined) return NO_SESSION_NAMED;
-    const session = this.sessionsOf(lead).find((s) => s.id === id);
-    if (!session) return notYours(id);
-    return drive(lead, session, argumentsOf(args));
+    const session = this.sessionNamed(id);
+    if (session?.leadId !== lead.id) return notYours(id);
+    return sessionTool(lead, session, argumentsOf(args));
   }
 
-  private readonly drives: Record<string, (lead: Session, session: Session, args: Record<string, unknown>) => Promise<LeadAnswer>> = {
+  private readonly sessionTools: Record<string, (lead: Session, session: Session, args: Record<string, unknown>) => Promise<LeadAnswer>> = {
     read_session: (_lead, session, args) => this.attempt('read this Session', () => this.readSession(session, args.before)),
-    send_message: (_lead, session, args) => this.attempt('send this message', () => this.sendMessage(session, args.message)),
+    send_message: (lead, session, args) => this.attempt('send this message', () => this.sendMessage(lead, session, args.message)),
     stop_session: (lead, session) => this.attempt('stop this Session', () => this.stopSession(lead, session)),
     archive_session: (lead, session) => this.attempt('archive this Session', () => this.archiveSession(lead, session)),
   };
-
-  private lead(leadId: number | undefined): Session | undefined {
-    return [...this.options.sessions()].find((session) => session.id === leadId && session.lead);
-  }
 
   private sessionsOf(lead: Session): Session[] {
     return [...this.options.sessions()].filter((session) => session.leadId === lead.id);
   }
 
-  private now(session: Session): Session {
-    return [...this.options.sessions()].find((s) => s.id === session.id) ?? session;
+  private sessionNamed(id: number): Session | undefined {
+    return [...this.options.sessions()].find((session) => session.id === id);
+  }
+
+  private latest(session: Session): Session {
+    return this.sessionNamed(session.id) ?? session;
   }
 
   private async attempt(what: string, act: () => Promise<LeadAnswer>): Promise<LeadAnswer> {
@@ -216,41 +217,42 @@ export class LeadTools {
   private async readSession(session: Session, before: unknown): Promise<LeadAnswer> {
     const items = await this.options.transcript(session.id);
     if (before !== undefined && before !== null) {
-      const from = wholeNumberIn(before);
+      const from = parsedWholeNumber(before);
       if (from === undefined) throw new Refusal('before is a point in its conversation, as conversationBefore or a page gives it.');
       return answered({ id: session.id, ...pageOf(items, from) });
     }
     const changes = await this.options.changes(session.id).catch((error: unknown): DiffSummary => ({ available: false, reason: (error as Error).message }));
     const highlights = this.options.openHighlights(session.id).map(({ kind, text }) => ({ kind, text }));
-    const lastMessage = lastMessageOf(items);
+    const lastMessage = lastTurnsMessage(items);
     const end = items.at(-1);
     return answered({
-      ...summaryOf(this.now(session)),
+      ...summaryOf(this.latest(session)),
       ...(lastMessage !== undefined && { lastMessage }),
-      ...(highlights.length > 0 && { highlights }),
+      highlights,
       changes: changesOf(changes),
       ...(end && { conversationBefore: end.id + 1 }),
     });
   }
 
-  private async sendMessage(session: Session, message: unknown): Promise<LeadAnswer> {
+  private async sendMessage(lead: Session, session: Session, message: unknown): Promise<LeadAnswer> {
     const text = optionalText(message, 'its message');
     if (!text) throw new Refusal('give it a message: what to tell the Session.');
     const delivery = await this.options.send(session.id, text);
-    return answered({ ...summaryOf(this.now(session)), message: delivery });
+    this.options.onAction({ kind: 'messaged', leadId: lead.id, sessionId: session.id });
+    return answered({ ...summaryOf(this.latest(session)), message: delivery });
   }
 
   private async stopSession(lead: Session, session: Session): Promise<LeadAnswer> {
     await this.options.stop(session.id);
     this.options.onAction({ kind: 'stopped', leadId: lead.id, sessionId: session.id });
-    return answered(summaryOf(this.now(session)));
+    return answered(summaryOf(this.latest(session)));
   }
 
   private async archiveSession(lead: Session, session: Session): Promise<LeadAnswer> {
     const result = await this.options.archive(session.id);
     if (!result.archived) throw new Refusal(`its worktree has ${unsavedText(result.unsavedWork)}, which archiving would lose. Commit or push what you need, or ask the user.`);
     this.options.onAction({ kind: 'archived', leadId: lead.id, sessionId: session.id });
-    return answered(summaryOf(this.now(session)));
+    return answered(summaryOf(this.latest(session)));
   }
 
   private async startSession(lead: Session, args: unknown): Promise<LeadAnswer> {
