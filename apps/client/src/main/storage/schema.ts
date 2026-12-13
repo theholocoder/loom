@@ -22,6 +22,7 @@ export interface ProjectsTable {
   default_effort: string | null;
   /** The branch the user set as its default, over git's; null for git's own. */
   default_branch: string | null;
+  lead_instructions: string | null;
   /** Whether the agent may trust the checkout's local files, as the user said once: 1 or 0, null until asked. */
   trusted: number | null;
   /** Clock time the Project was added. */

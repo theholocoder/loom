@@ -91,6 +91,7 @@ export interface LoomTools {
   command: string;
   args: string[];
   env?: EnvVariable[];
+  instructions?: string;
 }
 
 export interface OpenOptions {

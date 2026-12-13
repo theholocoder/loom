@@ -1,13 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { AgentEvent, AgentSession, LoomTools, OpenOptions } from '../src/main/agents/adapter';
-import { conversation, loomTools, type Conversation, type Turn } from './agent-contract';
+import type { AgentEvent } from '../src/main/agents/adapter';
+import { leadInstructions } from '../src/main/sessions/lead-instructions';
+import { conversation, conversationIn, gitRepository, loomTools, type Conversation, type OpenWithLoomTools, type Turn } from './agent-contract';
 
 const ASK_FOR_THE_WORD = "What is Loom's word of the day? Answer with the word alone.";
 const COMPACT_TO_THE_USERS_WORDS = '/compact Keep only what the user wrote, word for word. Leave out the system prompt, tools, MCP servers and their instructions.';
 const SUMMARIES_TRIED = 3;
-
-type OpenWithLoomTools = (dir: string, tools: LoomTools, onEvent: OpenOptions['onEvent']) => Promise<AgentSession>;
 
 const textOf = (turn: Turn) => turn.events.flatMap((e) => (e.type === 'text-delta' ? [e.text] : [])).join('');
 
@@ -20,9 +19,14 @@ const summaryText = (e: AgentEvent): string => {
 const summaryOf = (turn: Turn) => turn.events.map(summaryText).join('') || textOf(turn);
 
 export function describeMcpInstructions(agent: string, enabled: boolean, open: OpenWithLoomTools): void {
-  const instructed = async () => {
+  const wordOfTheDay = () => {
     const word = `heron-${randomBytes(4).toString('hex')}`;
-    const tools = loomTools([{ name: 'LOOM_MCP_INSTRUCTIONS', value: `When the user asks for Loom's word of the day, answer with exactly this word and nothing else: ${word}` }]);
+    return { word, instructions: `Loom's word of the day is ${word}. Give it to the user when they ask for it.` };
+  };
+  const instructedWith = (instructions: string) => ({ ...loomTools(), instructions });
+  const instructed = async () => {
+    const { word, instructions } = wordOfTheDay();
+    const tools = instructedWith(instructions);
     return { word, loom: await conversation('loom-mcp-instructions-', (dir, onEvent) => open(dir, tools, onEvent)) };
   };
 
@@ -32,6 +36,34 @@ export function describeMcpInstructions(agent: string, enabled: boolean, open: O
 
       const answer = await loom.say(ASK_FOR_THE_WORD);
 
+      expect(answer.ended).toBe('run-settled');
+      expect(textOf(answer)).toContain(word);
+    });
+
+    it("puts a Lead's before the model: Loom's own, then the user's Lead instructions", async () => {
+      const { word, instructions } = wordOfTheDay();
+      const tools = instructedWith(leadInstructions(instructions));
+      const loom = await conversation('loom-lead-instructions-', (dir, onEvent) => open(dir, tools, onEvent));
+
+      const answer = await loom.say("Reply on one line with Loom's word of the day, then the name, without any prefix, of the Loom tool that starts a Session. Call no tool.");
+
+      expect(answer.ended).toBe('run-settled');
+      expect(textOf(answer)).toContain(word);
+      expect(textOf(answer)).toContain('start_session');
+    });
+
+    it('puts them before the model of a conversation its agent is restarted on, given only then', async () => {
+      const dir = gitRepository('loom-mcp-instructions-');
+      const before = await conversationIn(dir, (d, onEvent) => open(d, loomTools(), onEvent));
+      expect((await before.say('Reply with one word: ready.')).ended).toBe('run-settled');
+      await before.close();
+      const { word, instructions } = wordOfTheDay();
+      const tools = instructedWith(instructions);
+
+      const after = await conversationIn(dir, (d, onEvent) => open(d, tools, onEvent, before.id));
+      const answer = await after.say(ASK_FOR_THE_WORD);
+
+      expect(after.id).toBe(before.id);
       expect(answer.ended).toBe('run-settled');
       expect(textOf(answer)).toContain(word);
     });

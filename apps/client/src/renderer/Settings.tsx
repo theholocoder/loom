@@ -1,6 +1,6 @@
 import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Sparkles, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { APPROVAL_CATEGORIES, APPROVAL_MODES, DEFAULT_SETTINGS, LEAD_DESCRIPTION, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
+import { APPROVAL_CATEGORIES, APPROVAL_MODES, DEFAULT_SETTINGS, LEAD_DESCRIPTION, LEAD_INSTRUCTIONS_EXAMPLE, leadInstructionsError, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
 import { assignedBindings, checkShortcut, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
 import { ErrorText } from './ErrorText';
@@ -682,6 +682,20 @@ function DiffCollapsedPatterns({ label }: { label: string }) {
   );
 }
 
+function DefaultLeadInstructions({ label }: { label: string }) {
+  const stored = useTopic('settings')?.leadInstructions ?? '';
+  return (
+    <TextSetting
+      label={label}
+      stored={stored}
+      multiline
+      placeholder={LEAD_INSTRUCTIONS_EXAMPLE}
+      check={leadInstructionsError}
+      save={(api, instructions) => api.invoke('settings.setLeadInstructions', { instructions }).then((s) => s.leadInstructions)}
+    />
+  );
+}
+
 /** Each Environment, its bridge and agent, and a way to read the shell's environment again. */
 function EnvironmentsTable() {
   const environments = useTopic('environments') ?? [];
@@ -1050,6 +1064,14 @@ const SECTIONS: SettingsSection[] = [
           `${LEAD_DESCRIPTION} On, the New Session dialog can start one. Off, Leads already started keep working; only new ones are blocked.`,
         keywords: 'lead delegate',
         Control: Leads,
+      },
+      {
+        title: 'Lead instructions',
+        description: "What every Lead is told about steering work your way, after Loom's own instructions. A Project's own Lead instructions, in its settings, replace these. A Lead takes a change when Loom next starts its agent.",
+        keywords: 'lead workflow prompt',
+        wide: true,
+        shownWhen: (settings) => settings.leads,
+        Control: DefaultLeadInstructions,
       },
     ],
   },

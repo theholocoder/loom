@@ -49,6 +49,7 @@ export interface ClaudeAcpMessage {
   pid: number;
   cwd: string;
   executable: string;
+  maxMcpDescriptionLength?: string;
   message: { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown> };
 }
 

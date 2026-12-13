@@ -1,6 +1,6 @@
-import { ArchiveRestore, CircleCheckBig, CircleX, FolderGit2, FolderOpen, GitBranch, LoaderCircle, MessageSquarePlus, Palette, Search, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { ArchiveRestore, CircleCheckBig, CircleX, FolderGit2, FolderOpen, GitBranch, LoaderCircle, MessageSquarePlus, Network, Palette, Search, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { FORGE_CLI, FORGE_NAMES, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession } from '../shared/api';
+import { FORGE_CLI, FORGE_NAMES, LEAD_INSTRUCTIONS_EXAMPLE, leadInstructionsError, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession } from '../shared/api';
 import { distroOf, NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { isSlowCheckout } from '../shared/environment-paths';
 import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf } from '../shared/branches';
@@ -339,6 +339,8 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
   const id = `project-${project.id}`;
   const reason = forgeOffReason(project.forge, environmentLabel);
   const edit: EditProject = (change) => api.invoke('projects.edit', { id: project.id, ...change });
+  const settings = useTopic('settings');
+  const leads = settings?.leads ?? false;
   return (
     <>
       <header className="project-header">
@@ -405,6 +407,21 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
           <DefaultModelPicker project={project} edit={edit} />
         </Setting>
       </SettingsCard>
+
+      {leads && (
+        <SettingsCard id={`${id}-leads`} icon={Network} title="Leads">
+          <Setting title="Lead instructions" description={`What ${project.name}'s Leads are told about steering work your way, after Loom's own instructions. Empty, the default in Settings. A Lead takes a change when Loom next starts its agent.`} wide>
+            <TextSetting
+              label="Lead instructions"
+              stored={project.leadInstructions ?? ''}
+              multiline
+              placeholder={settings?.leadInstructions || LEAD_INSTRUCTIONS_EXAMPLE}
+              check={leadInstructionsError}
+              save={(_, instructions) => edit({ leadInstructions: instructions.trim() || null }).then((p) => p.leadInstructions ?? '')}
+            />
+          </Setting>
+        </SettingsCard>
+      )}
 
       <SettingsCard id={`${id}-checkout`} icon={FolderGit2} title="Checkout">
         <Setting title="Folder" description="The git checkout the Project's Sessions work in, or branch their worktrees from." wide>
