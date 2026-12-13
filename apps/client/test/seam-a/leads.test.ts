@@ -2,13 +2,16 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, tempMachine, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type Machine, type OpencodeScript } from './harness';
-import { LEAD_INSTRUCTIONS_MAX, type EnvironmentStatus, type Session, type TranscriptItem } from '../../src/shared/api';
+import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+import { LEAD_INSTRUCTIONS_MAX } from '../../src/shared/leads';
 import { LEAD_INSTRUCTIONS } from '../../src/main/sessions/lead-instructions';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 const mcpEnv = (m: AcpMessage | ClaudeAcpMessage) => (m.message.params!.mcpServers as Array<{ env: Array<{ name: string; value: string }> }>)[0]!.env;
+
+const instructionsOf = (m: AcpMessage | ClaudeAcpMessage) => mcpEnv(m).find((v) => v.name === 'LOOM_MCP_INSTRUCTIONS')?.value;
 
 const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => sessions.some((s) => s.id === id && check(s));
 
@@ -133,7 +136,6 @@ describe("a Lead's tools", () => {
 });
 
 describe("a Lead's instructions", () => {
-  const instructionsOf = (m: AcpMessage) => mcpEnv(m).find((v) => v.name === 'LOOM_MCP_INSTRUCTIONS')?.value;
   const withUsers = (users: string) => `${LEAD_INSTRUCTIONS}\n\n## The user's Lead instructions\n\nThe user wrote these for every Lead of this Project, on how to steer work in their workflow. Follow them.\n\n${users}`;
 
   it("follow Loom's own with the user's: the Project's own, or else the default set in Settings", async () => {
@@ -196,9 +198,9 @@ describe("a Lead on Claude Code", () => {
     const plain = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', agent: 'Claude Code', prompt: 'Fix the login bug' });
     for (const { id } of [lead, plain]) await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
 
-    const started = machine.claudeAcpMessages().filter((m) => m.message.method === 'session/new');
-    const instructions = mcpEnv(started.find((m) => m.cwd === checkout.replaceAll('\\', '/'))!).find((v) => v.name === 'LOOM_MCP_INSTRUCTIONS')!.value;
-    expect(started.map((m) => m.maxMcpDescriptionLength).sort()).toEqual([String(Buffer.byteLength(instructions)), undefined]);
+    const opened = machine.claudeAcpMessages().filter((m) => m.message.method === 'session/new');
+    const instructions = instructionsOf(opened.find((m) => m.cwd === checkout.replaceAll('\\', '/'))!)!;
+    expect(opened.map((m) => m.maxMcpDescriptionLength).sort()).toEqual([String(Buffer.byteLength(instructions)), undefined]);
   });
 });
 

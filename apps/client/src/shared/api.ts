@@ -753,16 +753,6 @@ export const APPROVAL_MODES: Record<ApprovalMode, { label: string; description: 
   full: { label: 'Full access', description: 'Approves everything the agent asks, a push to the default branch included.' },
 };
 
-export const LEAD_INSTRUCTIONS_MAX = 10_000;
-
-export function leadInstructionsError(instructions: string): string | undefined {
-  if (instructions.trim().length > LEAD_INSTRUCTIONS_MAX) return `Lead instructions are at most ${LEAD_INSTRUCTIONS_MAX.toLocaleString('en')} characters.`;
-}
-
-export const LEAD_INSTRUCTIONS_EXAMPLE = 'For example: write the spec first, then the tasks; implement each in its own Session, then review it before telling me.';
-
-export const LEAD_DESCRIPTION = 'A Lead is a Session that starts and follows Sessions of its own for you, so you talk to one conversation about any number of pieces of work.';
-
 export function isApprovalMode(value: unknown): value is ApprovalMode {
   return typeof value === 'string' && Object.hasOwn(APPROVAL_MODES, value);
 }

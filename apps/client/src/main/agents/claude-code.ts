@@ -56,7 +56,7 @@ function claudeCodeMeta(update: object): ClaudeCodeMeta | undefined {
   return (update as { _meta?: ClaudeCodeMeta })._meta;
 }
 
-const MCP_DESCRIPTION_CAP = 2048;
+const DEFAULT_MAX_MCP_DESCRIPTION_LENGTH = 2048;
 
 export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpProfile {
   return {
@@ -69,7 +69,7 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
       if (!bridge || claude?.state !== 'ready' || !claude.path) throw new UserError(`Claude Code isn't ready in ${environment.label}.`);
       return { command: wrapperPath(bridge), env: { CLAUDE_CODE_EXECUTABLE: claude.path } };
     },
-    env: ({ loomTools }): Record<string, string> => (loomTools?.instructions ? { CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: String(Math.max(MCP_DESCRIPTION_CAP, Buffer.byteLength(loomTools.instructions))) } : {}),
+    env: ({ loomTools }): Record<string, string> => (loomTools?.instructions ? { CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: String(Math.max(DEFAULT_MAX_MCP_DESCRIPTION_LENGTH, Buffer.byteLength(loomTools.instructions))) } : {}),
     sessionParams: ({ approvals, tempDir, attachmentsDir, toolsOff, primaryAgent }) => ({
       additionalDirectories: [tempDir, ...(attachmentsDir ? [attachmentsDir] : [])],
       _meta: {

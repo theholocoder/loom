@@ -1738,9 +1738,9 @@ export class Sessions {
     return this.leadTools.answer(call);
   }
 
-  private leadToolsOf(lead: Session, bridgeAddress: string | undefined): Pick<LoomTools, 'env' | 'instructions'> {
-    const users = this.options.project(lead.projectId)?.leadInstructions || this.options.leadInstructions() || undefined;
-    return { ...(bridgeAddress && { env: this.leadTools.env(lead.id, bridgeAddress) }), instructions: leadInstructions(users) };
+  private leadsLoomToolsOf(lead: Session, bridgeAddress: string | undefined): Pick<LoomTools, 'env' | 'instructions'> {
+    const usersInstructions = this.options.project(lead.projectId)?.leadInstructions || this.options.leadInstructions() || undefined;
+    return { ...(bridgeAddress && { env: this.leadTools.env(lead.id, bridgeAddress) }), instructions: leadInstructions(usersInstructions) };
   }
 
   private async open(id: number): Promise<AgentSession> {
@@ -1750,14 +1750,14 @@ export class Sessions {
     await this.closing.get(id);
     let opened: AgentSession | undefined;
     const executable = environment.bridgeExecutable();
-    const lead = session.lead ? this.leadToolsOf(session, environment.bridgeAddress()) : {};
+    const leadsLoomTools = session.lead ? this.leadsLoomToolsOf(session, environment.bridgeAddress()) : {};
     const agent = await this.adapterOf(session).open({
       environment,
       workingCopy: session.workingCopy.path,
       tempDir: environment.tempDir(),
       attachmentsDir: environment.attachmentsDir(),
       approvals: this.options.approvals(),
-      ...(executable ? { loomTools: { command: executable, args: ['mcp'], ...lead } } : {}),
+      ...(executable ? { loomTools: { command: executable, args: ['mcp'], ...leadsLoomTools } } : {}),
       ...(session.primaryAgent ? { primaryAgent: session.primaryAgent } : {}),
       ...(session.agentSessionId ? { resume: session.agentSessionId } : {}),
       onEvent: (event) => {

@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, LEAD_INSTRUCTIONS_MAX, type Project, type Session } from '../../src/shared/api';
+import { DEFAULT_SETTINGS, type Project, type Session } from '../../src/shared/api';
+import { LEAD_INSTRUCTIONS_MAX } from '../../src/shared/leads';
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
