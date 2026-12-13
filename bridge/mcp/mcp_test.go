@@ -96,21 +96,21 @@ func TestInitializeGivesTheInstructionsItWasStartedWith(t *testing.T) {
 	}
 }
 
-func TestConfigFromEnvTakesTheInstructionsLoomSets(t *testing.T) {
-	env := map[string]string{"LOOM_MCP_INSTRUCTIONS": "You are a Lead."}
-	config := mcp.ConfigFromEnv("1.2.3", func(name string) string { return env[name] })
-
-	if config != (mcp.Config{Version: "1.2.3", Instructions: "You are a Lead."}) {
-		t.Errorf("config = %+v", config)
-	}
-}
-
 func TestInitializeGivesNoInstructionsWithoutAny(t *testing.T) {
 	c := start(t)
 	c.send(map[string]any{"id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": "2025-06-18"}})
 
 	if result := c.receive()["result"].(map[string]any); result["instructions"] != nil {
 		t.Errorf("instructions = %v, want none", result["instructions"])
+	}
+}
+
+func TestConfigFromEnvTakesTheInstructionsLoomSets(t *testing.T) {
+	env := map[string]string{"LOOM_MCP_INSTRUCTIONS": "You are a Lead."}
+	config := mcp.ConfigFromEnv("1.2.3", func(name string) string { return env[name] })
+
+	if config != (mcp.Config{Version: "1.2.3", Instructions: "You are a Lead."}) {
+		t.Errorf("config = %+v", config)
 	}
 }
 

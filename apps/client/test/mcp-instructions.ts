@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { AgentSession, LoomTools, OpenOptions } from '../src/main/agents/adapter';
+import type { AgentEvent, AgentSession, LoomTools, OpenOptions } from '../src/main/agents/adapter';
 import { conversation, loomTools, type Conversation, type Turn } from './agent-contract';
 
 const ASK_FOR_THE_WORD = "What is Loom's word of the day? Answer with the word alone.";
@@ -11,8 +11,13 @@ type OpenWithLoomTools = (dir: string, tools: LoomTools, onEvent: OpenOptions['o
 
 const textOf = (turn: Turn) => turn.events.flatMap((e) => (e.type === 'text-delta' ? [e.text] : [])).join('');
 
-const summaryOf = (turn: Turn) =>
-  turn.events.flatMap((e) => (e.type === 'compaction' && e.summary ? [e.summary] : e.type === 'compaction-summary' ? [e.text] : [])).join('') || textOf(turn);
+const summaryText = (e: AgentEvent): string => {
+  if (e.type === 'compaction') return e.summary ?? '';
+  if (e.type === 'compaction-summary') return e.text;
+  return '';
+};
+
+const summaryOf = (turn: Turn) => turn.events.map(summaryText).join('') || textOf(turn);
 
 export function describeMcpInstructions(agent: string, enabled: boolean, open: OpenWithLoomTools): void {
   const instructed = async () => {
