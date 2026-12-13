@@ -225,3 +225,43 @@ describe('a Session a Lead messaged, stopped or archived', () => {
     expect(toast().getByText('“Checkout redesign” archived “Cart”.')).toBeTruthy();
   });
 });
+
+describe('Lead notifications in the Lead’s conversation', () => {
+  const cart: Session = { ...lead, id: 8, title: 'Cart', lead: undefined, leadId: lead.id };
+
+  it('show only as a label on the turn they started, a line per Session naming what happened, its name opening it', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [lead, cart], settings: DEFAULT_SETTINGS }));
+    openSession(lead);
+    const notices = [
+      { sessionId: 8, title: 'Cart', event: 'finished' as const },
+      { sessionId: 9, title: 'Payment', event: 'question' as const, detail: 'Which currency?' },
+      { sessionId: 8, title: 'Cart', event: 'message' as const, detail: 'Use euros.' },
+    ];
+    act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Lead the checkout redesign' }, { kind: 'user', id: 1, text: '', notices }, { kind: 'agent', id: 2, text: 'The cart is done.', streaming: false }], { sessionId: lead.id }));
+
+    const conversation = within(screen.getByRole('main', { name: 'Session' }));
+    expect(conversation.getAllByText(/^(finished|asked a question|got a message from you)$/).map((line) => line.parentElement!.textContent)).toEqual(['Cartfinished', 'Paymentasked a question', 'Cartgot a message from you']);
+    expect(conversation.queryByText('Which currency?')).toBeNull();
+    expect(conversation.queryByText(/Lead notification/)).toBeNull();
+    fireEvent.click(conversation.getAllByRole('button', { name: 'Cart' })[0]!);
+    expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Cart')).toBeTruthy();
+  });
+
+  it('sit above the message the user sent with them', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [lead, cart], settings: DEFAULT_SETTINGS }));
+    openSession(lead);
+    act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Then the payment step.', notices: [{ sessionId: 8, title: 'Cart', event: 'failed', detail: 'Model overloaded' }] }], { sessionId: lead.id }));
+
+    const conversation = within(screen.getByRole('main', { name: 'Session' }));
+    expect(conversation.getByText('failed').parentElement!.textContent).toBe('Cartfailed');
+    expect(conversation.getByText('Then the payment step.')).toBeTruthy();
+  });
+
+  it('say when they paused, and how to resume them', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [lead], settings: DEFAULT_SETTINGS }));
+    openSession(lead);
+    act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Lead the checkout redesign' }, { kind: 'notices-paused', id: 1, turns: 10 }], { sessionId: lead.id }));
+
+    expect(screen.getByRole('note').textContent).toBe('Lead notifications paused after 10 turns in a row without a message from you. Your next message resumes them.');
+  });
+});

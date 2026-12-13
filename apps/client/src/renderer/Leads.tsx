@@ -1,8 +1,9 @@
-import { Layers } from 'lucide-react';
+import { CirclePause, Layers, MessageSquareText, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import type { LeadAction, LoomApi, Session } from '../shared/api';
+import type { LeadAction, LeadNotice, LeadNoticeEvent, LoomApi, Session } from '../shared/api';
 import { leadInstructionsError } from '../shared/leads';
 import { useTopic } from './api';
+import { WAITING } from './status-looks';
 import { TextSetting } from './SettingControls';
 import { useToast } from './Toast';
 
@@ -55,4 +56,52 @@ function useStartedByLeads(open: (session: Session) => void) {
     const only = started.length === 1 ? started[0] : undefined;
     toast.show({ message: `${who} started ${only ? quoted(only) : `${started.length} Sessions`}.`, ...openAction(only, open) });
   }, [sessions]);
+}
+
+const waitingLook = (reason: 'finished' | 'error' | 'question' | 'approval' | 'feedback') => ({ icon: WAITING[reason].icon, className: `st-waiting-${reason}` });
+
+const NOTICE_LOOKS: Record<LeadNoticeEvent, { icon: LucideIcon; className: string; happened: string }> = {
+  finished: { ...waitingLook('finished'), happened: 'finished' },
+  failed: { ...waitingLook('error'), happened: 'failed' },
+  question: { ...waitingLook('question'), happened: 'asked a question' },
+  approval: { ...waitingLook('approval'), happened: 'is held on an Approval request' },
+  babysit: { ...waitingLook('feedback'), happened: 'has news on its Merge request' },
+  message: { icon: MessageSquareText, className: 'muted', happened: 'got a message from you' },
+};
+
+export function LeadNotices({ notices, onOpen }: { notices: LeadNotice[]; onOpen?: (session: Session) => void }) {
+  const sessions = useTopic('sessions');
+  return (
+    <div className="lead-notices">
+      {notices.map((notice, at) => {
+        const { icon: Icon, className, happened } = NOTICE_LOOKS[notice.event];
+        const session = sessions?.find((s) => s.id === notice.sessionId);
+        const name = session?.title ?? notice.title;
+        return (
+          <p key={at} className="lead-notice">
+            <span className={className}>
+              <Icon className="sm" aria-hidden="true" />
+            </span>
+            {session && onOpen ? (
+              <button type="button" className="link who" onClick={() => onOpen(session)}>
+                {name}
+              </button>
+            ) : (
+              <span className="who">{name}</span>
+            )}
+            <span>{happened}</span>
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+export function NoticesPaused({ turns }: { turns: number }) {
+  return (
+    <div className="interruption" role="note">
+      <CirclePause className="sm" />
+      <span>Lead notifications paused after {turns} turns in a row without a message from you. Your next message resumes them.</span>
+    </div>
+  );
 }

@@ -104,6 +104,8 @@ export interface SessionsTable {
   merge_request_state: MergeRequestState | null;
   kind: SessionKind;
   lead_id: number | null;
+  held_notices: string | null;
+  notice_turns_in_a_row: number;
 }
 
 export type SessionKind = 'session' | 'lead';
