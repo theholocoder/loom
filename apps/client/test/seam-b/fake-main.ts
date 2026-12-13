@@ -153,6 +153,7 @@ export class FakeMain implements LoomApi {
       'settings.setAutoArchive': (change) => this.changeSettings({ autoArchive: { ...this.value('settings').autoArchive, ...change } }),
       'settings.setLeads': ({ on }) => this.changeSettings({ leads: on }),
       'settings.setLeadInstructions': ({ instructions }) => this.changeSettings({ leadInstructions: instructions.trim() }),
+      'settings.setLeadRunningLimit': ({ limit }) => this.changeSettings({ leadRunningLimit: limit }),
       'settings.setDeleteMergedBranches': ({ on }) => this.changeSettings({ deleteMergedBranches: on }),
       'settings.setApprovalModeDefault': ({ mode }) => this.changeSettings({ approvalModeDefault: mode }),
       'settings.setDefaultAgent': ({ agent }) => this.changeSettings({ defaultAgent: agent }),

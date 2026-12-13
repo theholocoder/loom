@@ -241,7 +241,8 @@ function apiModel({ providerID, id, name, variants = [], context, enabled = true
 function acp() {
   const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
   let resumed = false;
-  const turns = () => (resumed && script.acp?.resumedTurns) || script.acp?.turns || [];
+  let prompted;
+  const turns = () => (resumed && script.acp?.resumedTurns) || prompted || script.acp?.turns || [];
   let prompts = 0;
   const checksHighlights = (() => {
     try {
@@ -396,6 +397,10 @@ function acp() {
       }
     } else if (method === 'session/prompt') {
       if (running) return send({ id, error: { code: -32603, message: 'session is busy' } });
+      if (prompts === 0) {
+        const text = (params?.prompt ?? []).map((block) => block.text ?? '').join('');
+        prompted = Object.entries(script.acp?.promptTurns ?? {}).find(([start]) => text.includes(start))?.[1];
+      }
       const turn = checksHighlights ? nextHighlightTurn(scriptPath, script.acp?.highlightTurns) : (turns()[prompts++] ?? { chunks: [] });
       const current = { cancelled: false };
       current.stopped = new Promise((resolve) => (current.stop = resolve));

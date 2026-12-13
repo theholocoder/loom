@@ -7,13 +7,15 @@ import { conversation, loomTools, type OpenWithLoomTools } from './agent-contrac
 
 const TOKEN = 'contract-lead';
 const SESSIONS = [{ id: 7, title: 'Spec the checkout steps', status: 'working' }];
+const STARTED = { id: 8, title: 'Checkout spec', status: 'working', branch: 'loom/checkout-spec' };
 
 async function standInBridge(): Promise<{ address: string; calls: LeadCall[] }> {
   const calls: LeadCall[] = [];
   const server = createServer((socket) => {
     createInterface({ input: socket }).once('line', (line) => {
-      calls.push(JSON.parse(line) as LeadCall);
-      socket.end(JSON.stringify({ text: JSON.stringify(SESSIONS), isError: false }) + '\n');
+      const call = JSON.parse(line) as LeadCall;
+      calls.push(call);
+      socket.end(JSON.stringify({ text: JSON.stringify(call.tool === 'start_session' ? STARTED : SESSIONS), isError: false }) + '\n');
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -22,22 +24,42 @@ async function standInBridge(): Promise<{ address: string; calls: LeadCall[] }> 
   return { address: `127.0.0.1:${port}`, calls };
 }
 
-export function describeLeadTools(agent: string, enabled: boolean, open: OpenWithLoomTools, calledListSessions: (events: AgentEvent[]) => boolean): void {
+async function leadConversation(prefix: string, open: OpenWithLoomTools) {
+  const bridge = await standInBridge();
+  const tools = loomTools([
+    { name: 'LOOM_BRIDGE_ADDRESS', value: bridge.address },
+    { name: 'LOOM_LEAD_TOKEN', value: TOKEN },
+  ]);
+  const loom = await conversation(prefix, (dir, onEvent) => open(dir, tools, onEvent));
+  return { bridge, loom };
+}
+
+const said = (events: AgentEvent[]) => events.flatMap((e) => (e.type === 'text-delta' ? [e.text] : [])).join('');
+
+export function describeLeadTools(agent: string, enabled: boolean, open: OpenWithLoomTools, called: (events: AgentEvent[], tool: string) => boolean): void {
   describe.skipIf(!enabled)(`real ${agent}: a Lead's tools`, () => {
     it('names its call of list_sessions, and gives the model what the Client answered', async () => {
-      const bridge = await standInBridge();
-      const tools = loomTools([
-        { name: 'LOOM_BRIDGE_ADDRESS', value: bridge.address },
-        { name: 'LOOM_LEAD_TOKEN', value: TOKEN },
-      ]);
-      const loom = await conversation('loom-lead-tools-', (dir, onEvent) => open(dir, tools, onEvent));
+      const { bridge, loom } = await leadConversation('loom-lead-tools-', open);
 
       const { ended, events } = await loom.say("Call Loom's list_sessions tool once. Do nothing else, then reply with the title of the Session it lists, alone.");
 
       expect(ended).toBe('run-settled');
-      expect(calledListSessions(events)).toBe(true);
+      expect(called(events, 'list_sessions')).toBe(true);
       expect(bridge.calls).toMatchObject([{ token: TOKEN, tool: 'list_sessions' }]);
-      expect(events.flatMap((e) => (e.type === 'text-delta' ? [e.text] : [])).join('')).toContain('Spec the checkout steps');
+      expect(said(events)).toContain('Spec the checkout steps');
+    });
+
+    it('passes start_session the arguments its schema names, and gives the model what the Client answered', async () => {
+      const { bridge, loom } = await leadConversation('loom-lead-start-', open);
+
+      const { ended, events } = await loom.say(
+        "Call Loom's start_session tool once, with the prompt \"Write the checkout spec.\", the title \"Checkout spec\", and its branch lead. Do nothing else, then reply with the branch of the Session it started, alone.",
+      );
+
+      expect(ended).toBe('run-settled');
+      expect(called(events, 'start_session')).toBe(true);
+      expect(bridge.calls).toMatchObject([{ token: TOKEN, tool: 'start_session', arguments: { prompt: 'Write the checkout spec.', title: 'Checkout spec', branch: 'lead' } }]);
+      expect(said(events)).toContain('loom/checkout-spec');
     });
   });
 }

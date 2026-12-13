@@ -15,7 +15,7 @@ import { claudeCode, enabled, sessionIn } from './local';
 
 function bridge(): BridgeCall {
   const child = spawn(bridgeBinary, [], { stdio: ['pipe', 'pipe', 'pipe'] });
-  const connection = new BridgeConnection(child, systemClock, () => ({ text: 'No Lead here.', isError: true }));
+  const connection = new BridgeConnection(child, systemClock, async () => ({ text: 'No Lead here.', isError: true }));
   onTestFinished(() => connection.close());
   return (method, timeoutMs, params) => connection.request(method, timeoutMs, params);
 }

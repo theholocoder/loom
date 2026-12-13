@@ -11,6 +11,18 @@ type Call struct {
 	Token     string          `json:"token"`
 	Tool      string          `json:"tool"`
 	Arguments json.RawMessage `json:"arguments,omitempty"`
+	TimeoutMs int64           `json:"timeoutMs,omitempty"`
+}
+
+func (c Call) AnswerTimeout() time.Duration {
+	if c.TimeoutMs > 0 {
+		return time.Duration(c.TimeoutMs) * time.Millisecond
+	}
+	return DefaultAnswerTimeout
+}
+
+func (c Call) ConnectionTimeout() time.Duration {
+	return c.AnswerTimeout() + connectionMargin
 }
 
 type Answer struct {
@@ -18,11 +30,13 @@ type Answer struct {
 	IsError bool   `json:"isError"`
 }
 
-const AnswerTimeout = time.Minute
+const DefaultAnswerTimeout = time.Minute
 
-const CallTimeout = AnswerTimeout + 5*time.Second
+const connectionMargin = 5 * time.Second
 
 const MaxCall = 1 << 20
+
+const ReadTimeout = 5 * time.Second
 
 const dialTimeout = 5 * time.Second
 
@@ -44,7 +58,7 @@ func Ask(address string, call Call) Answer {
 		return Disconnected(call.Tool)
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(CallTimeout))
+	_ = conn.SetDeadline(time.Now().Add(call.ConnectionTimeout()))
 	if err := json.NewEncoder(conn).Encode(call); err != nil {
 		return Disconnected(call.Tool)
 	}

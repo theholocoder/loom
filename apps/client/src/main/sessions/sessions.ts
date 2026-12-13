@@ -1,3 +1,4 @@
+import { withoutUndefined } from '../../shared/objects';
 import { randomBytes } from 'node:crypto';
 import { UserError } from '../../shared/errors';
 import type { Transaction } from 'kysely';
@@ -28,7 +29,7 @@ import { samePath } from '../../shared/paths';
 import { checkAttachments, type Attachments } from './attachments';
 import { recordSpan, recordTurn } from '../usage/usage';
 import { Subagents } from './subagents';
-import { LeadTools } from './lead-tools';
+import { LeadTools, type LeadsSessionRequest, type StartedSession } from './lead-tools';
 import { leadInstructions } from './lead-instructions';
 import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
 import type { AskingSubagent, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
@@ -56,6 +57,9 @@ export interface SessionsOptions {
   approvalModeDefault: () => ApprovalMode;
   approvals: () => ApprovalPolicy;
   leadInstructions: () => string;
+  leadRunningLimit: () => number;
+  agentOn: (agent: string) => boolean;
+  namedIssue: (projectId: number, issue: string) => Promise<Issue>;
   stuckAfterMs: () => number;
   offered: (projectId: number, agent: string) => Promise<{ models: ModelChoice[]; primaryAgents: PrimaryAgent[] }>;
   attachments: Attachments;
@@ -122,7 +126,11 @@ export class Sessions {
   private readonly perSessionMaps: Array<Map<number, unknown>> = [];
   private readonly perSessionTimerMaps: Array<Map<number, TimerHandle>> = [];
   private readonly sessions = this.perSession<Session>();
-  private readonly leadTools = new LeadTools(() => this.sessions.values());
+  private readonly leadTools = new LeadTools({
+    sessions: () => this.sessions.values(),
+    runningLimit: () => this.options.leadRunningLimit(),
+    start: (lead, request) => this.startLeadsSession(lead, request),
+  });
   private readonly transcripts = this.perSession<Topic<TranscriptItem[]>>();
   private readonly loading = this.perSession<Promise<Topic<TranscriptItem[]>>>();
   private readonly checkpoints = this.perSessionTimers();
@@ -334,7 +342,7 @@ export class Sessions {
     return [...this.sessions.values()].sort((a, b) => b.createdAt - a.createdAt || b.id - a.id);
   }
 
-  async create(params: Commands['sessions.create']['params']): Promise<Session> {
+  async create(params: Commands['sessions.create']['params'], { title, leadId }: { title?: string; leadId?: number } = {}): Promise<Session> {
     const { projectId, workingCopy, issue } = params;
     const project = this.options.project(projectId);
     if (!project) throw new Error(`unknown Project ${projectId}`);
@@ -389,7 +397,7 @@ export class Sessions {
     const kind: SessionKind = params.lead ? 'lead' : 'session';
     const values = {
       project_id: projectId,
-      title: titleOf(text || newAttachments[0]!.name),
+      title: titleOf(title ?? (text || newAttachments[0]!.name)),
       working_copy_kind: workingCopy,
       working_copy_path: path,
       agent,
@@ -424,7 +432,7 @@ export class Sessions {
       babysit_off: 0,
       approval_mode: params.approvalMode ?? this.options.approvalModeDefault(),
       kind,
-      lead_id: null,
+      lead_id: leadId ?? null,
     };
     let id: number;
     try {
@@ -459,7 +467,34 @@ export class Sessions {
     return this.sessions.get(id)!;
   }
 
+  private async startLeadsSession(lead: Session, request: LeadsSessionRequest): Promise<StartedSession> {
+    const project = this.options.project(lead.projectId);
+    if (!project) throw new UserError('Your Project was removed.');
+    const issue = request.issue === undefined ? undefined : await this.options.namedIssue(project.id, request.issue);
+    const agent = await this.agentFor(project.id, request.agent);
+    const projectsModel = agent === project.defaultAgent && request.model === undefined ? project.defaultModel : undefined;
+    const modelPick = withoutUndefined({ model: request.model ?? projectsModel?.model, effort: request.effort ?? projectsModel?.effort });
+    const uncommitted = request.branch === 'new' && lead.workingCopy.kind === 'worktree' && (await this.hasUncommittedChanges(lead));
+    const session = await this.create(
+      { projectId: project.id, prompt: request.prompt, agent, ...modelPick, ...this.leadsSessionPlace(lead, request), ...(issue && { issue }), approvalMode: lead.fullAccess ? 'full' : 'supervised' },
+      { title: request.title, leadId: lead.id },
+    );
+    return { session, uncommitted };
+  }
+
+  private leadsSessionPlace(lead: Session, { branch, base }: LeadsSessionRequest): Pick<Commands['sessions.create']['params'], 'workingCopy' | 'existing' | 'base'> {
+    const inWorktree = lead.workingCopy.kind === 'worktree';
+    if (branch === 'lead') return inWorktree ? { workingCopy: 'worktree', existing: { worktree: lead.workingCopy.path } } : { workingCopy: 'checkout' };
+    const from = base ?? (inWorktree ? lead.branch : undefined);
+    return { workingCopy: 'worktree', ...(from && { base: baseNamed(from) }) };
+  }
+
+  private async hasUncommittedChanges(session: Session): Promise<boolean> {
+    return (await unsavedWork(this.environmentOf(session), session.workingCopy.path))?.uncommitted === true;
+  }
+
   private async agentFor(projectId: number, name: unknown): Promise<string> {
+    if (name !== undefined && !this.options.agentOn(String(name))) throw new UserError(`${String(name)} is turned off in Settings.`);
     const agent = name === undefined ? await this.options.newSessionAgent(projectId) : this.options.agents.get(String(name)).name;
     const environment = this.environmentOf({ projectId });
     const state = environment.agentStatus?.(agent)?.state ?? 'unknown';
@@ -1734,7 +1769,7 @@ export class Sessions {
     }
   }
 
-  answerLeadCall(call: LeadCall): LeadAnswer {
+  answerLeadCall(call: LeadCall): Promise<LeadAnswer> {
     return this.leadTools.answer(call);
   }
 
@@ -2775,6 +2810,10 @@ function canAutoPrompt({ autoPrompt, worktreeMissing, waitingReason }: Session):
   return !!autoPrompt && !worktreeMissing && waitingReason !== 'stopped' && waitingReason !== 'error' && waitingReason !== 'interrupted';
 }
 
+function baseNamed(name: string): ExistingBranch {
+  return name.startsWith('origin/') ? { name: name.slice('origin/'.length), remote: true } : { name, remote: false };
+}
+
 function titleOf(prompt: string): string {
   const line = prompt.split('\n', 1)[0]!.trim();
   return line.length > MAX_TITLE_LENGTH ? `${line.slice(0, MAX_TITLE_LENGTH - 1).trimEnd()}…` : line;
@@ -2846,10 +2885,6 @@ function itemOf(row: EventsTable): TranscriptItem {
 
 function linkOf(number: number | null, url: string | null): ForgeLink | undefined {
   return number === null || url === null ? undefined : { number, url };
-}
-
-function withoutUndefined<T extends object>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 }
 
 function summaryKey(id: number, scope: DiffScope): string {

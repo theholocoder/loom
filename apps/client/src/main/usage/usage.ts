@@ -1,6 +1,7 @@
 // The Usage service: writes usage buckets and the stretches of Session time
 // the dashboard measures, and computes the dashboard from them and the
 // Sessions' facts. Usage is kept indefinitely; nothing here deletes any.
+import { withoutUndefined } from '../../shared/objects';
 import type { Kysely, Transaction } from 'kysely';
 import { modelKey, TOP_SESSIONS, totalTokens, USAGE_RANGES, type ModelPrice, type MergeRequestState, type PricedModel, type SessionOutcome, type SessionStatus, type TokenCounts, type TopSession, type UsageCost, type UsageDashboard, type UsagePlace, type UsageRange } from '../../shared/api';
 import { builtInPrice, costOf, priceOf } from '../../shared/model-prices';
@@ -407,8 +408,4 @@ function median(values: number[]): number | undefined {
 
 function linkOf(number: number | null, url: string | null) {
   return number === null || url === null ? undefined : { number, url };
-}
-
-function withoutUndefined<T extends object>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 }

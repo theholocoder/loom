@@ -725,6 +725,7 @@ export interface Settings extends Appearance, DateSettings {
   usageChipLimit: UsageChipLimit;
   leads: boolean;
   leadInstructions: string;
+  leadRunningLimit: number;
 }
 
 export interface AutoArchiveSettings {
@@ -816,6 +817,7 @@ export const DEFAULT_SETTINGS: Settings = {
   usageChipLimit: 'auto',
   leads: false,
   leadInstructions: '',
+  leadRunningLimit: 4,
   ...DEFAULT_APPEARANCE,
   ...DEFAULT_DATE_SETTINGS,
 };
@@ -1128,6 +1130,7 @@ export interface Commands {
   'settings.setDeleteMergedBranches': { params: { on: boolean }; result: Settings };
   'settings.setLeads': { params: { on: boolean }; result: Settings };
   'settings.setLeadInstructions': { params: { instructions: string }; result: Settings };
+  'settings.setLeadRunningLimit': { params: { limit: number }; result: Settings };
   'settings.setApprovalModeDefault': { params: { mode: ApprovalMode }; result: Settings };
   'settings.setDefaultAgent': { params: { agent: string }; result: Settings };
   'settings.setAgentOn': { params: { agent: string; on: boolean }; result: Settings };

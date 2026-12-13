@@ -6,10 +6,10 @@ describeLeadTools(
   'OpenCode',
   enabled,
   (dir, loomTools, onEvent) => openCode().open({ ...sessionIn(dir, onEvent), loomTools }),
-  (events) =>
+  (events, tool) =>
     events.some(
       (e) =>
         (e.type === 'tool-started' || e.type === 'tool-updated') &&
-        (/^loom[_.]list_sessions$/.test(e.title ?? '') || (e.scriptCalls ?? []).some((c) => c.name === 'loom.list_sessions' && c.status === 'completed')),
+        ([`loom_${tool}`, `loom.${tool}`].includes(e.title ?? '') || (e.scriptCalls ?? []).some((c) => c.name === `loom.${tool}` && c.status === 'completed')),
     ),
 );

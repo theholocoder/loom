@@ -45,6 +45,7 @@ export class Settings {
     if (typeof stored.deleteMergedBranches === 'boolean') current.deleteMergedBranches = stored.deleteMergedBranches;
     if (typeof stored.leads === 'boolean') current.leads = stored.leads;
     if (typeof stored.leadInstructions === 'string') current.leadInstructions = stored.leadInstructions;
+    if (isWholeAtLeastOne(stored.leadRunningLimit)) current.leadRunningLimit = stored.leadRunningLimit;
     if (isApprovalMode(stored.approvalModeDefault)) current.approvalModeDefault = stored.approvalModeDefault;
     if (isUsageChipLimit(stored.usageChipLimit)) current.usageChipLimit = stored.usageChipLimit;
     if (typeof stored.defaultAgent === 'string' && options.agents.find(stored.defaultAgent)) current.defaultAgent = stored.defaultAgent;
@@ -144,6 +145,11 @@ export class Settings {
 
   async setLeadInstructions(instructions: string): Promise<SettingsValues> {
     return this.set('leadInstructions', checkLeadInstructions(instructions));
+  }
+
+  async setLeadRunningLimit(limit: number): Promise<SettingsValues> {
+    if (!isWholeAtLeastOne(limit)) throw new UserError('A Lead runs a whole number of Sessions at once, at least 1.');
+    return this.set('leadRunningLimit', limit);
   }
 
   async setApprovalModeDefault(mode: ApprovalMode): Promise<SettingsValues> {
