@@ -13,7 +13,7 @@ import { commandFailure, describeFailure, NOT_A_REPOSITORY } from '../environmen
 import type { LoomDatabase } from '../storage/database';
 import { detectForge, GIT_TIMEOUT_MS } from './forge';
 import { originOf } from './git-repositories';
-import { searchIssues } from './issues';
+import { issueNamedOrRefused, pickable, readNamedIssue, searchIssues } from './issues';
 import { checkLeadInstructions } from '../sessions/lead-instructions';
 
 /** What the Projects service needs from an Environment. */
@@ -332,6 +332,15 @@ export class Projects {
     const environment = this.environment(project.checkout.environmentId);
     if (!environment.connected()) throw new UserError(`${environment.label} isn't connected.`);
     return searchIssues(environment.request, project.forge, project.checkout.path, search);
+  }
+
+  async namedIssue(id: number, issue: string): Promise<Issue> {
+    const named = issueNamedOrRefused(issue);
+    const project = this.projects.get(id);
+    if (!project) throw new Error(`unknown Project ${id}`);
+    const environment = this.environment(project.checkout.environmentId);
+    if (!environment.connected()) throw new UserError(`${environment.label} isn't connected.`);
+    return pickable(await readNamedIssue(environment.request, project.forge, project.checkout.path, named));
   }
 
   /** Checks the Forge of every Project, or of those in the Environment `environmentId`. */

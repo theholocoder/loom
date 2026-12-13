@@ -17,6 +17,7 @@ const (
 	LinkIssue        = "link_issue"
 	RenderHTML       = "render_html"
 	ListSessions     = "list_sessions"
+	StartSession     = "start_session"
 )
 
 const maxHTML = 1 << 20
@@ -89,9 +90,36 @@ var tools = []map[string]any{{
 var leadTools = []map[string]any{{
 	"name":  ListSessions,
 	"title": "List Sessions",
-	"description": "List the Sessions you started as this Lead, each with its id, title, status, branch and Merge request. " +
+	"description": "List the Sessions you started as this Lead, each with its id, title, status, what it is waiting on, branch, issue and Merge request. " +
 		"You see only your own Sessions, never the user's others.",
 	"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+}, {
+	"name":  StartSession,
+	"title": "Start Session",
+	"description": "Start a Session of your own on a piece of work, with a prompt and a title. It starts at once, and Loom tells you what happens to it. " +
+		"Its prompt is all it knows: it doesn't see your conversation with the user. " +
+		"It runs in your Approval mode, and is refused, saying why, while as many of your Sessions run as Settings allow at once. " +
+		"Its result is the Session as list_sessions shows it, with a warning when your working copy holds uncommitted changes the new Session won't have.",
+	"inputSchema": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"prompt": map[string]any{"type": "string", "description": "What the Session is to do: its first message."},
+			"title":  map[string]any{"type": "string", "description": "The Session's title: the work in a few words."},
+			"issue":  map[string]any{"type": "string", "description": "An issue of this Project's repository the work is for, by its number (such as 12) or its URL. The Session is linked to it and given its text."},
+			"branch": map[string]any{
+				"type":    "string",
+				"enum":    []string{"new", "lead"},
+				"default": "new",
+				"description": "Where it works. new: a worktree on a new branch from the base. " +
+					"lead: your own working copy, on the branch it has checked out, refused while another of your Sessions is Working there.",
+			},
+			"base":   map[string]any{"type": "string", "description": "For a new branch, the branch it starts from: your branch if you work in a worktree, else the Project's default branch, unless you name another (origin/<name> for origin's)."},
+			"agent":  map[string]any{"type": "string", "description": "The Agent it runs on, such as Claude Code or OpenCode: the Project's unless you pick another."},
+			"model":  map[string]any{"type": "string", "description": "The model it runs on, as its Agent names it: the Project's unless you pick another."},
+			"effort": map[string]any{"type": "string", "description": "The model's Effort, as its Agent names it: the Project's unless you pick another."},
+		},
+		"required": []string{"prompt", "title"},
+	},
 }}
 
 func isLeadTool(name string) bool {

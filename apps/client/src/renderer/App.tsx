@@ -67,6 +67,7 @@ import { ContextMenuHost } from './ContextMenu';
 import { GIT_PAGE_ID, Settings } from './Settings';
 import { useLeftoverNotice } from './LeftoverWorktrees';
 import { useCleanupNotice } from './Archive';
+import { useStartedByLeads } from './Leads';
 import { canSnooze, isSnoozed } from './Snooze';
 import { ShortcutHelp } from './ShortcutHelp';
 import { BindingsProvider, isTerminalShortcut, matchesShortcut, shortcutLabel, SHORTCUTS, typingGuard, useBindings, type Bindings, type ShortcutName } from './shortcuts';
@@ -172,6 +173,7 @@ function Workspace() {
     setPage(undefined);
   };
   useCleanupNotice(select);
+  useStartedByLeads(select);
   const reply = (session: Session) => {
     select(session);
     setReplyRequest((n) => n + 1);

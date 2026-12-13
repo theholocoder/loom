@@ -5,5 +5,5 @@ describeLeadTools(
   'Claude Code',
   enabled,
   (dir, loomTools, onEvent) => claudeCode().open({ ...sessionIn(dir, onEvent), loomTools }),
-  (events) => events.some((e) => e.type === 'tool-started' && e.name === 'mcp__loom__list_sessions'),
+  (events, tool) => events.some((e) => e.type === 'tool-started' && e.name === `mcp__loom__${tool}`),
 );

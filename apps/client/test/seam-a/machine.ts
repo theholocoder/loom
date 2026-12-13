@@ -21,6 +21,7 @@ export interface OpencodeScript {
     holdConfig?: string;
     images?: boolean;
     resumedTurns?: AcpTurn[];
+    promptTurns?: Record<string, AcpTurn[]>;
     highlightTurns?: AcpTurn[];
     refuse?: Array<'session/resume' | 'session/load'>;
   };

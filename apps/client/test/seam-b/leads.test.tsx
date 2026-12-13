@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
@@ -77,6 +77,21 @@ describe('Settings: Experimental', () => {
     await waitFor(() => expect(main.calls('settings.setLeadInstructions')).toEqual([{ instructions: 'Write the spec first, then the tasks.' }]));
   });
 
+  it("offers how many of a Lead's Sessions run at once only while Leads are on, 4 until changed, and saves it", async () => {
+    const main = renderApp(new FakeMain());
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    settingsPage('Experimental');
+    expect(screen.queryByRole('textbox', { name: 'Sessions a Lead runs at once' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Leads' }));
+    const field = (await screen.findByRole('textbox', { name: 'Sessions a Lead runs at once' })) as HTMLInputElement;
+    expect(field.value).toBe('4');
+    fireEvent.change(field, { target: { value: '2' } });
+    fireEvent.blur(field);
+
+    await waitFor(() => expect(main.calls('settings.setLeadRunningLimit')).toEqual([{ limit: 2 }]));
+  });
+
   it('refuses default Lead instructions past their longest, unsent', () => {
     const main = renderApp(new FakeMain({ settings: { ...DEFAULT_SETTINGS, leads: true } }));
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -152,5 +167,30 @@ describe("a Lead's header", () => {
 
     expect(within(openSession(lead)).getByText('Lead')).toBeTruthy();
     expect(within(openSession(plain)).queryByText('Lead')).toBeNull();
+  });
+});
+
+describe('a Session a Lead started', () => {
+  const task = (id: number, title: string): Session => ({ ...lead, id, title, lead: undefined, leadId: lead.id, status: 'working', waitingReason: undefined, createdAt: id });
+  const toast = () => within(screen.getByRole('group', { name: 'What was done' }));
+
+  it('is told in a toast, Open showing it', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [lead, task(8, 'Spec the checkout steps')], settings: DEFAULT_SETTINGS }));
+    expect(screen.queryByRole('group', { name: 'What was done' })).toBeNull();
+
+    act(() => main.publish('sessions', [lead, task(8, 'Spec the checkout steps'), task(9, 'Checkout spec')]));
+
+    expect(toast().getByText('“Checkout redesign” started “Checkout spec”.')).toBeTruthy();
+    fireEvent.click(toast().getByRole('button', { name: 'Open' }));
+    expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Checkout spec')).toBeTruthy();
+  });
+
+  it('counts them when the Lead started several at once', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [lead], settings: DEFAULT_SETTINGS }));
+
+    act(() => main.publish('sessions', [lead, task(8, 'Cart'), task(9, 'Payment')]));
+
+    expect(toast().getByText('“Checkout redesign” started 2 Sessions.')).toBeTruthy();
+    expect(toast().queryByRole('button', { name: 'Open' })).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"sort"
 	"strings"
 	"testing"
 
@@ -29,12 +30,61 @@ func TestListsTheLeadToolsOnlyWhenTheEnvNamesALead(t *testing.T) {
 		{mcp.Lead{}, "[link_merge_request link_issue render_html]"},
 		{mcp.Lead{Address: "127.0.0.1:1"}, "[link_merge_request link_issue render_html]"},
 		{mcp.Lead{Token: "lead-token"}, "[link_merge_request link_issue render_html]"},
-		{mcp.Lead{Address: "127.0.0.1:1", Token: "lead-token"}, "[link_merge_request link_issue render_html list_sessions]"},
+		{mcp.Lead{Address: "127.0.0.1:1", Token: "lead-token"}, "[link_merge_request link_issue render_html list_sessions start_session]"},
 	} {
 		c := startWith(t, mcp.Config{Version: "1.2.3", Lead: tc.lead})
 		if names := fmt.Sprint(toolNames(c)); names != tc.want {
 			t.Errorf("%+v: tools = %v, want %v", tc.lead, names, tc.want)
 		}
+	}
+}
+
+func leadTool(t *testing.T, name string) map[string]any {
+	t.Helper()
+	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: "127.0.0.1:1", Token: "lead-token"}})
+	c.send(map[string]any{"id": "list", "method": "tools/list"})
+	for _, tool := range c.receive()["result"].(map[string]any)["tools"].([]any) {
+		if tool.(map[string]any)["name"] == name {
+			return tool.(map[string]any)
+		}
+	}
+	t.Fatalf("no %s listed", name)
+	return nil
+}
+
+func TestListsStartSessionTakingAPromptAndATitleAndOptionallyWhereAndOnWhatItRuns(t *testing.T) {
+	schema := leadTool(t, "start_session")["inputSchema"].(map[string]any)
+	properties := schema["properties"].(map[string]any)
+
+	if required := fmt.Sprint(schema["required"]); required != "[prompt title]" {
+		t.Errorf("required = %v", required)
+	}
+	var names []string
+	for name := range properties {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	if fmt.Sprint(names) != "[agent base branch effort issue model prompt title]" {
+		t.Errorf("properties = %v", names)
+	}
+	if branch := properties["branch"].(map[string]any); fmt.Sprint(branch["enum"]) != "[new lead]" || branch["default"] != "new" {
+		t.Errorf("branch = %v, want new or lead, new by default", branch)
+	}
+}
+
+func TestAStartSessionCallIsRelayedWithItsArguments(t *testing.T) {
+	address, calls := listenAsTheBridge(t, `{"text":"{\"id\":7}","isError":false}`)
+	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "lead-token"}})
+
+	text, isError := callText(t, c, "start_session", map[string]any{"prompt": "Spec the checkout steps", "title": "Checkout spec", "branch": "lead"})
+
+	if text != `{"id":7}` || isError {
+		t.Errorf("result = %q (isError %v)", text, isError)
+	}
+	call := <-calls
+	var arguments map[string]any
+	if err := json.Unmarshal(call.Arguments, &arguments); err != nil || call.Tool != "start_session" || arguments["branch"] != "lead" || arguments["title"] != "Checkout spec" {
+		t.Errorf("relayed %+v", call)
 	}
 }
 

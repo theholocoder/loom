@@ -460,6 +460,9 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     projectTrust: { get: (id) => projectService.trusted(id), set: (id, trusted) => projectService.setTrusted(id, trusted) },
     approvals: () => settingsService.value.approvals,
     leadInstructions: () => settingsService.value.leadInstructions,
+    leadRunningLimit: () => settingsService.value.leadRunningLimit,
+    agentOn,
+    namedIssue: (projectId, issue) => projectService.namedIssue(projectId, issue),
     stuckAfterMs: () => settingsService.value.stuckAfterMinutes * 60_000,
     autoPromptDefault: () => settingsService.value.autoPromptDefault,
     deleteMergedBranches: () => settingsService.value.deleteMergedBranches,
@@ -629,6 +632,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'settings.setDeleteMergedBranches': ({ on }) => settingsService.setDeleteMergedBranches(on),
     'settings.setLeads': ({ on }) => settingsService.setLeads(on),
     'settings.setLeadInstructions': ({ instructions }) => settingsService.setLeadInstructions(instructions),
+    'settings.setLeadRunningLimit': ({ limit }) => settingsService.setLeadRunningLimit(limit),
     'settings.setAutoArchive': async (params) => {
       const settings = await settingsService.setAutoArchive(params);
       void sessionService.archiveLeftWaiting();
@@ -673,7 +677,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     'sessions.list': () => sessions.value,
     'sessions.create': (params) => {
-      if (params.agent !== undefined && !agentOn(params.agent)) throw new UserError(`${params.agent} is turned off in Settings.`);
       if (params.lead && !settingsService.value.leads) throw new UserError('Leads are turned off in Settings.');
       return sessionService.create(params);
     },

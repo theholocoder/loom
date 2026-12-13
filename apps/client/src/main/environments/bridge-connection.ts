@@ -21,7 +21,7 @@ export interface LeadAnswer {
   isError: boolean;
 }
 
-export type AnswerLeadCall = (call: LeadCall) => LeadAnswer;
+export type AnswerLeadCall = (call: LeadCall) => Promise<LeadAnswer>;
 
 type LeadCallEvent = LeadCall & { call: number };
 
@@ -179,13 +179,11 @@ export class BridgeConnection {
   }
 
   private answerLead({ call, ...asked }: LeadCallEvent): void {
-    let answer: LeadAnswer;
-    try {
-      answer = this.answerLeadCall(asked);
-    } catch (error) {
-      answer = { text: (error as Error).message, isError: true };
-    }
-    this.request('lead.answer', LEAD_ANSWER_REQUEST_TIMEOUT_MS, { call, ...answer }).catch(() => {});
+    void Promise.resolve()
+      .then(() => this.answerLeadCall(asked))
+      .catch((error: unknown): LeadAnswer => ({ text: (error as Error).message, isError: true }))
+      .then((answer) => this.request('lead.answer', LEAD_ANSWER_REQUEST_TIMEOUT_MS, { call, ...answer }))
+      .catch(() => {});
   }
 
   private receive(response: Response): void {

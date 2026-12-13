@@ -378,19 +378,24 @@ function ApprovalCategorySetting({ label, category }: { label: string; category:
   return <SelectSetting label={label} value={setting} options={APPROVAL_OPTIONS} change={(api, next) => api.invoke('settings.setApproval', { category, setting: next })} />;
 }
 
-/** How long a Working Session's agent may say nothing before the Session is stuck. */
-function StuckAfter({ label }: { label: string }) {
-  const stored = useTopic('settings')?.stuckAfterMinutes;
-  return (
-    <TextSetting
-      label={label}
-      stored={stored === undefined ? '' : String(stored)}
-      width="8ch"
-      inputMode="numeric"
-      save={(api, value) => api.invoke('settings.setStuckAfterMinutes', { minutes: Number(value.trim()) }).then((s) => String(s.stuckAfterMinutes))}
-    />
-  );
+function wholeNumberSetting(read: (settings: SettingsValues) => number, save: (api: LoomApi, value: number) => Promise<SettingsValues>) {
+  return function WholeNumberSetting({ label }: { label: string }) {
+    const settings = useTopic('settings');
+    return (
+      <TextSetting
+        label={label}
+        stored={settings ? String(read(settings)) : ''}
+        width="8ch"
+        inputMode="numeric"
+        save={(api, value) => save(api, Number(value.trim())).then((saved) => String(read(saved)))}
+      />
+    );
+  };
 }
+
+const StuckAfter = wholeNumberSetting((s) => s.stuckAfterMinutes, (api, minutes) => api.invoke('settings.setStuckAfterMinutes', { minutes }));
+const AutoArchiveDays = wholeNumberSetting((s) => s.autoArchive.days, (api, days) => api.invoke('settings.setAutoArchive', { days }));
+const LeadRunningLimit = wholeNumberSetting((s) => s.leadRunningLimit, (api, limit) => api.invoke('settings.setLeadRunningLimit', { limit }));
 
 /** A checkbox setting, saved as soon as it is ticked or unticked. */
 function Toggle({ label, on, disabled, change }: { label: string; on: boolean; disabled?: boolean; change: (api: LoomApi, on: boolean) => Promise<unknown> }) {
@@ -557,19 +562,6 @@ function ResetKeybindings({ label }: { label: string }) {
 const SINGLE_KEYS = REMAPPABLE_SHORTCUTS.map((name) => SHORTCUTS[name].shortcut as Shortcut)
   .filter((shortcut) => !shortcut.ctrl)
   .map(shortcutLabel);
-
-function AutoArchiveDays({ label }: { label: string }) {
-  const days = useTopic('settings')?.autoArchive.days;
-  return (
-    <TextSetting
-      label={label}
-      stored={days === undefined ? '' : String(days)}
-      width="8ch"
-      inputMode="numeric"
-      save={(api, value) => api.invoke('settings.setAutoArchive', { days: Number(value.trim()) }).then((s) => String(s.autoArchive.days))}
-    />
-  );
-}
 
 /** Whether a model checks each turn for Session highlights; only once its agent and model are picked. */
 function HighlightsOn({ label }: { label: string }) {
@@ -1065,6 +1057,13 @@ const SECTIONS: SettingsSection[] = [
         wide: true,
         shownWhen: (settings) => settings.leads,
         Control: DefaultLeadInstructions,
+      },
+      {
+        title: 'Sessions a Lead runs at once',
+        description: 'How many of its Sessions a Lead can have Working at once. Past it, the Lead is told to wait for one to finish before it starts another, so that a Lead doesn’t burn a Subscription limit in minutes.',
+        keywords: 'lead limit running concurrent parallel',
+        shownWhen: (settings) => settings.leads,
+        Control: LeadRunningLimit,
       },
     ],
   },

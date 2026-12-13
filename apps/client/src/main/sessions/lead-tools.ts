@@ -1,9 +1,38 @@
 import { randomBytes } from 'node:crypto';
 import type { Session } from '../../shared/api';
+import { samePath } from '../../shared/paths';
 import type { EnvVariable } from '../agents/adapter';
 import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
 
 const NOT_A_LEAD: LeadAnswer = { text: "Loom refused this call: its token names no Lead. Only a Lead's own agent can use a Lead's tools.", isError: true };
+
+const UNCOMMITTED_WARNING = "Your working copy has uncommitted changes, which this Session's new branch doesn't have: commit them before you start a Session that needs them, or start it on lead.";
+
+export type LeadsSessionBranch = 'new' | 'lead';
+
+export interface LeadsSessionRequest {
+  prompt: string;
+  title: string;
+  issue?: string;
+  branch: LeadsSessionBranch;
+  base?: string;
+  agent?: string;
+  model?: string;
+  effort?: string;
+}
+
+export interface StartedSession {
+  session: Session;
+  uncommitted: boolean;
+}
+
+export interface LeadToolsOptions {
+  sessions: () => Iterable<Session>;
+  runningLimit: () => number;
+  start: (lead: Session, request: LeadsSessionRequest) => Promise<StartedSession>;
+}
+
+class Refusal extends Error {}
 
 function summaryOf(session: Session) {
   return {
@@ -17,11 +46,42 @@ function summaryOf(session: Session) {
   };
 }
 
+function answered(value: unknown): LeadAnswer {
+  return { text: JSON.stringify(value), isError: false };
+}
+
+function text(args: Record<string, unknown>, name: string, what: string): string | undefined {
+  const value = args[name];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === 'number' && name === 'issue') return String(value);
+  if (typeof value !== 'string') throw new Refusal(`${what} must be text.`);
+  return value.trim() || undefined;
+}
+
+function requestOf(args: unknown): LeadsSessionRequest {
+  const given = typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {};
+  const prompt = text(given, 'prompt', 'its prompt');
+  const title = text(given, 'title', 'its title');
+  if (!prompt) throw new Refusal('give it a prompt: what it is to do.');
+  if (!title) throw new Refusal('give it a title: the work in a few words.');
+  const branch = text(given, 'branch', 'its branch') ?? 'new';
+  if (branch !== 'new' && branch !== 'lead') throw new Refusal(`its branch is new or lead, not "${branch}".`);
+  const base = text(given, 'base', 'its base');
+  if (branch === 'lead' && base !== undefined) throw new Refusal('a Session on lead works on your branch: name no base.');
+  const optional = { issue: text(given, 'issue', 'its issue'), base, agent: text(given, 'agent', 'its Agent'), model: text(given, 'model', 'its model'), effort: text(given, 'effort', 'its Effort') };
+  return { prompt, title, branch, ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined)) };
+}
+
+function sessionsCount(count: number): string {
+  return count === 1 ? '1 of your Sessions is' : `${count} of your Sessions are`;
+}
+
 export class LeadTools {
   private readonly leadOfToken = new Map<string, number>();
   private readonly tokenOfLead = new Map<number, string>();
+  private readonly starting = new Map<number, Promise<unknown>>();
 
-  constructor(private readonly sessions: () => Iterable<Session>) {}
+  constructor(private readonly options: LeadToolsOptions) {}
 
   env(leadId: number, bridgeAddress: string): EnvVariable[] {
     const stale = this.tokenOfLead.get(leadId);
@@ -35,12 +95,49 @@ export class LeadTools {
     ];
   }
 
-  answer({ token, tool }: LeadCall): LeadAnswer {
-    const leadId = this.leadOfToken.get(token);
-    const sessions = [...this.sessions()];
-    const lead = sessions.find((session) => session.id === leadId && session.lead);
+  async answer({ token, tool, arguments: args }: LeadCall): Promise<LeadAnswer> {
+    const lead = this.lead(token);
     if (!lead) return NOT_A_LEAD;
-    if (tool === 'list_sessions') return { text: JSON.stringify(sessions.filter((session) => session.leadId === lead.id).map(summaryOf)), isError: false };
+    if (tool === 'list_sessions') return answered(this.sessionsOf(lead).map(summaryOf));
+    if (tool === 'start_session') return this.inTurn(lead.id, () => this.startSession(lead.id, args));
     return { text: `Loom has no Lead tool named ${tool}.`, isError: true };
+  }
+
+  private lead(token: string): Session | undefined {
+    const leadId = this.leadOfToken.get(token);
+    return [...this.options.sessions()].find((session) => session.id === leadId && session.lead);
+  }
+
+  private sessionsOf(lead: Session): Session[] {
+    return [...this.options.sessions()].filter((session) => session.leadId === lead.id);
+  }
+
+  private inTurn<T>(leadId: number, run: () => Promise<T>): Promise<T> {
+    const ran = (this.starting.get(leadId) ?? Promise.resolve()).then(run, run);
+    this.starting.set(leadId, ran.catch(() => {}));
+    return ran;
+  }
+
+  private async startSession(leadId: number, args: unknown): Promise<LeadAnswer> {
+    const lead = [...this.options.sessions()].find((session) => session.id === leadId);
+    if (!lead) return NOT_A_LEAD;
+    try {
+      const request = requestOf(args);
+      this.checkCanStart(lead, request);
+      const { session, uncommitted } = await this.options.start(lead, request);
+      return answered({ ...summaryOf(session), ...(uncommitted && { warning: UNCOMMITTED_WARNING }) });
+    } catch (error) {
+      const why = (error as Error).message;
+      return { text: error instanceof Refusal ? `Loom refused to start this Session: ${why}` : `Loom couldn't start this Session: ${why}`, isError: true };
+    }
+  }
+
+  private checkCanStart(lead: Session, request: LeadsSessionRequest): void {
+    const working = this.sessionsOf(lead).filter((session) => session.status === 'working');
+    const limit = this.options.runningLimit();
+    if (working.length >= limit) throw new Refusal(`${sessionsCount(working.length)} running, as many as Settings allow at once. Start it once one of them is done.`);
+    if (request.branch !== 'lead') return;
+    const there = working.find((session) => samePath(session.workingCopy.path, lead.workingCopy.path));
+    if (there) throw new Refusal(`your Session ${there.id} (“${there.title}”) is Working in your working copy. Start it on a new branch, or once that one is done.`);
   }
 }
