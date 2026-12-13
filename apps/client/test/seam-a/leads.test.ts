@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { git, startMain, tempDir, tempMachine, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type MainHarness, type Machine, type OpencodeScript } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+import type { EnvironmentStatus, Session, SessionAskItem, TranscriptItem } from '../../src/shared/api';
 import { LEAD_INSTRUCTIONS_MAX } from '../../src/shared/leads';
 import { LEAD_INSTRUCTIONS } from '../../src/main/sessions/lead-instructions';
 import { LEAD_CALL_TIMEOUT_MS } from '../../src/main/sessions/lead-tools';
@@ -293,8 +293,7 @@ describe("a Lead's Sessions' desktop Notifications", () => {
 });
 
 describe("a Lead's Sessions' questions and Approval requests", () => {
-  type SessionAsk = Extract<TranscriptItem, { kind: 'session-ask' }>;
-  const asksIn = (items: TranscriptItem[]) => items.filter((i): i is SessionAsk => i.kind === 'session-ask');
+  const asksIn = (items: TranscriptItem[]) => items.filter((i): i is SessionAskItem => i.kind === 'session-ask');
   const askOf = (items: TranscriptItem[], sessionId: number) => asksIn(items).find((i) => i.sessionId === sessionId);
 
   it("show in the Lead's conversation too, naming the Session, answered once from either place, never by the Lead's tools", async () => {

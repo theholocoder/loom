@@ -15,6 +15,7 @@ import type { AgentConversation, AgentUsageSource, UsageStep, UsageTotal } from 
 import type { Clock } from '../clock';
 import { isNotFound, type BridgeCall } from '../environments/exec';
 import { mainWorktreeOf, originOf } from '../projects/git-repositories';
+import { queue } from '../queue';
 import { isExpected } from '../../shared/errors';
 import type { LoomDatabase } from '../storage/database';
 import type { AgentConversationsTable, ConversationOwner, OutsideUsageTable, Schema } from '../storage/schema';
@@ -278,16 +279,11 @@ export class UsageSync {
   private placeFolders(environmentId: string): void {
     if (this.stopped) return;
     const failureKey = keyOf(REPOSITORY_LOOKUP, environmentId);
-    const before = this.repositoryLookups.get(environmentId) ?? Promise.resolve();
-    const lookup: Promise<void> = before
-      .then(() => this.lookUpRepositories(environmentId))
-      .then(() => void this.failures.delete(failureKey))
-      .catch((error: unknown) => this.failed(failureKey, `could not look up the git repositories of folders in Environment "${environmentId}":`, error))
-      .finally(() => {
-        if (this.repositoryLookups.get(environmentId) === lookup) this.repositoryLookups.delete(environmentId);
-        this.publish();
-      });
-    this.repositoryLookups.set(environmentId, lookup);
+    void queue(this.repositoryLookups, environmentId, () =>
+      this.lookUpRepositories(environmentId)
+        .then(() => void this.failures.delete(failureKey))
+        .catch((error: unknown) => this.failed(failureKey, `could not look up the git repositories of folders in Environment "${environmentId}":`, error)),
+    ).finally(() => this.publish());
     this.publish();
   }
 

@@ -1,6 +1,6 @@
 import { CirclePause, Layers, MessageSquareText, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import type { LeadAction, LeadNotification, LeadNotificationKind, LoomApi, Session, TranscriptItem } from '../shared/api';
+import type { LeadAction, LeadNotification, LeadNotificationKind, LoomApi, Session, SessionAskItem } from '../shared/api';
 import { LEAD_NOTIFICATION_HAPPENED, leadInstructionsError } from '../shared/leads';
 import { useApi, useTopic } from './api';
 import { ApprovalCard } from './Approvals';
@@ -108,7 +108,7 @@ export function NotificationsPaused({ turns }: { turns: number }) {
   );
 }
 
-export function SessionAskCard({ item, onOpen }: { item: Extract<TranscriptItem, { kind: 'session-ask' }>; onOpen?: (session: Session) => void }) {
+export function SessionAskCard({ item, onOpen }: { item: SessionAskItem; onOpen?: (session: Session) => void }) {
   const api = useApi();
   const session = useTopic('sessions')?.find((s) => s.id === item.sessionId);
   const { sessionId, ask } = item;

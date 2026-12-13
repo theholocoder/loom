@@ -928,6 +928,10 @@ export type ApprovalItem = {
   subagent?: AskingSubagent;
 };
 
+export type Ask = QuestionItem | ApprovalItem;
+
+export type SessionAskItem = { kind: 'session-ask'; id: number; sessionId: number; title: string; ask: Ask };
+
 export type TranscriptItem =
   | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; at?: number; notifications?: LeadNotification[] }
   | { kind: 'agent'; id: number; text: string; streaming: boolean; model?: string; primaryAgent?: string; at?: number; endedRun?: { at: number; lastItem: number } }
@@ -953,7 +957,7 @@ export type TranscriptItem =
   | QuestionItem
   | { kind: 'trust'; id: number; message: string; state: TrustState }
   | ApprovalItem
-  | { kind: 'session-ask'; id: number; sessionId: number; title: string; ask: QuestionItem | ApprovalItem }
+  | SessionAskItem
   | { kind: 'error'; id: number; message: string; betweenRuns?: true }
   | { kind: 'interruption'; id: number; by: 'stop' | 'send-now' | 'quit' }
   | { kind: 'model'; id: number; model?: string; effort?: string; primaryAgent?: string }

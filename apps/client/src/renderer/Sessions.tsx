@@ -536,7 +536,7 @@ export function SessionView({
   };
   const focusAsked = () => {
     const main = conversation.current?.closest('main');
-    const own = (selector: string) => [...(main?.querySelectorAll<HTMLElement>(selector) ?? [])].find((element) => !element.closest('.session-ask'));
+    const own = (selector: string) => [...(main?.querySelectorAll<HTMLElement>(selector) ?? [])].find((element) => !element.closest('[data-sessions-ask]'));
     const asked = own('.ask-panel[data-asked]') ?? own('[data-asked]');
     if (asked) asked.focus();
     else focusConversation();

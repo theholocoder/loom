@@ -1,5 +1,5 @@
 import { withoutUndefined } from '../../shared/objects';
-import { keepsWhenSaid, type ApprovalItem, type QuestionItem, type TranscriptItem } from '../../shared/api';
+import { keepsWhenSaid, type Ask, type TranscriptItem } from '../../shared/api';
 import type { AgentEvent } from '../agents/adapter';
 import type { Clock } from '../clock';
 import type { LoomDatabase } from '../storage/database';
@@ -30,7 +30,7 @@ export class Transcripts {
       clock: Clock;
       perSession: PerSession;
       store: Pick<SessionStore, 'write' | 'isDeleted'>;
-      onAsk: (id: number, ask: QuestionItem | ApprovalItem) => void;
+      onAsk: (id: number, ask: Ask) => void;
     },
   ) {
     this.topics = deps.perSession.map();

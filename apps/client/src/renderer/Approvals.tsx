@@ -6,7 +6,7 @@
 import { ShieldAlert } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { APPROVAL_CATEGORIES, type ApprovalDecision, type ApprovalState, type TranscriptItem } from '../shared/api';
-import { AskCard } from './Questions';
+import { AskCard, SubagentHint } from './Questions';
 import { ErrorAlert, useAction } from './action';
 
 type Approval = Extract<TranscriptItem, { kind: 'approval' }>;
@@ -29,7 +29,7 @@ export function ApprovalCard({ item, label = 'Approval request', from, onDecide 
   const decide = (decision: ApprovalDecision) => run(() => onDecide(decision, decision === 'deny' && message.trim() ? message.trim() : undefined));
   return (
     <AskCard label={label} icon={<ShieldAlert className="sm" />} name={item.tool} asked={asked} state={STATES[item.state]} from={from}>
-      {item.subagent && <p className="muted ask-hint">{`From Subagent ${item.subagent.description}`}</p>}
+      <SubagentHint subagent={item.subagent} />
       <pre className="tech approval-detail">{item.detail}</pre>
       {category && <p className="muted ask-hint">{category.label}</p>}
       {item.defaultBranch && asked && <p className="muted ask-hint">{`A push to ${item.defaultBranch}, the default branch, always asks.`}</p>}

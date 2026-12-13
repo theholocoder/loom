@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, type ApprovalItem, type Project, type QuestionItem, type Session } from '../../src/shared/api';
+import { DEFAULT_SETTINGS, type ApprovalItem, type Ask, type Project, type QuestionItem, type Session } from '../../src/shared/api';
 import { LEAD_INSTRUCTIONS_MAX } from '../../src/shared/leads';
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
@@ -274,7 +274,7 @@ describe("a Lead's Sessions' questions and Approval requests in the Lead's conve
   const hosts: ApprovalItem = { kind: 'approval', id: 4, title: '/etc/hosts', tool: 'write', detail: '/etc/hosts', category: 'writeElsewhere', state: 'asked' };
   const conversation = () => within(screen.getByRole('log', { name: 'Conversation' }));
 
-  function showAsks(asks: Array<{ session: Session; ask: QuestionItem | ApprovalItem }>) {
+  function showAsks(asks: Array<{ session: Session; ask: Ask }>) {
     const main = renderApp(new FakeMain({ projects: [project], sessions: [lead, payment, address], settings: DEFAULT_SETTINGS }));
     openSession(lead);
     act(() =>
@@ -313,13 +313,16 @@ describe("a Lead's Sessions' questions and Approval requests in the Lead's conve
     expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: currency.id, answer: { q0: 'eur' } }]);
   });
 
-  it('take a written answer in the card itself', async () => {
-    const main = showAsks([{ session: payment, ask: name }]);
+  it('take a written answer in the card itself, sent with Enter or Answer', async () => {
+    for (const send of ['Enter', 'Answer']) {
+      const main = showAsks([{ session: payment, ask: name }]);
 
-    const card = within(conversation().getByRole('group', { name: 'Question from Payment' }));
-    fireEvent.change(card.getByRole('textbox', { name: 'Your answer' }), { target: { value: 'Payment step' } });
-    await act(async () => fireEvent.submit(card.getByRole('textbox', { name: 'Your answer' })));
-    expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: name.id, answer: { q0: 'Payment step' } }]);
+      const card = within(conversation().getByRole('group', { name: 'Question from Payment' }));
+      fireEvent.change(card.getByRole('textbox', { name: 'Your answer' }), { target: { value: 'Payment step' } });
+      await act(async () => (send === 'Enter' ? fireEvent.submit(card.getByRole('textbox', { name: 'Your answer' })) : fireEvent.click(card.getByRole('button', { name: 'Answer' }))));
+      expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: name.id, answer: { q0: 'Payment step' } }]);
+      cleanup();
+    }
   });
 
   it('show them answered once they are, with nothing left to decide', () => {
