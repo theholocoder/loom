@@ -1,0 +1,97 @@
+import type { LeadNotification, Session } from '../../shared/api';
+import { LEAD_NOTIFIED_TURNS_MAX } from '../../shared/leads';
+import type { PerSession } from './per-session';
+import type { SessionStore } from './session-store';
+import type { Transcripts } from './transcripts';
+
+export class LeadInbox {
+  private readonly held: Map<number, LeadNotification[]>;
+  private readonly notifiedTurnsInARow: Map<number, number>;
+
+  constructor(
+    private readonly deps: {
+      perSession: PerSession;
+      store: Pick<SessionStore, 'has' | 'find' | 'save'>;
+      transcripts: Pick<Transcripts, 'load' | 'of' | 'add'>;
+      shuttingDown: () => boolean;
+      settled: (id: number) => Promise<void>;
+      takesNotifications: (id: number) => boolean;
+      sendNotifications: (id: number) => void;
+      markUnread: (id: number) => void;
+    },
+  ) {
+    this.held = deps.perSession.map();
+    this.notifiedTurnsInARow = deps.perSession.map();
+  }
+
+  load(rows: Array<{ id: number; held_notifications: string | null; notified_turns_in_a_row: number }>): void {
+    for (const row of rows) {
+      if (row.held_notifications !== null) this.held.set(row.id, JSON.parse(row.held_notifications) as LeadNotification[]);
+      if (row.notified_turns_in_a_row > 0) this.notifiedTurnsInARow.set(row.id, row.notified_turns_in_a_row);
+    }
+  }
+
+  tell({ leadId }: Session, notification: LeadNotification | undefined): void {
+    const lead = leadId === undefined ? undefined : this.deps.store.find(leadId);
+    if (!notification || !lead?.lead || lead.status === 'archived') return;
+    this.hold(lead.id, [...(this.held.get(lead.id) ?? []), notification]);
+    this.schedule(lead.id);
+  }
+
+  waiting(id: number): void {
+    if (this.held.has(id)) this.schedule(id);
+  }
+
+  take(id: number): LeadNotification[] {
+    const held = this.held.get(id) ?? [];
+    this.hold(id, []);
+    return held;
+  }
+
+  drop(id: number): void {
+    this.hold(id, []);
+  }
+
+  resetTurns(id: number): void {
+    if (this.notifiedTurns(id) > 0) this.setNotifiedTurns(id, 0);
+  }
+
+  private hold(id: number, notifications: LeadNotification[]): void {
+    if (notifications.length === 0 && !this.held.has(id)) return;
+    if (notifications.length > 0) this.held.set(id, notifications);
+    else this.held.delete(id);
+    this.deps.store.save(id, { held_notifications: notifications.length > 0 ? JSON.stringify(notifications) : null });
+  }
+
+  private schedule(id: number): void {
+    void Promise.resolve()
+      .then(() => this.deliver(id))
+      .catch((error: unknown) => console.error(`could not tell Lead ${id} what happened to its Sessions:`, error));
+  }
+
+  private async deliver(id: number): Promise<void> {
+    if (!this.deps.store.has(id)) return;
+    await this.deps.transcripts.load(id);
+    await this.deps.settled(id);
+    if (this.deps.shuttingDown() || !this.held.has(id) || !this.deps.takesNotifications(id)) return;
+    if (this.notifiedTurns(id) >= LEAD_NOTIFIED_TURNS_MAX) return this.pause(id);
+    this.setNotifiedTurns(id, this.notifiedTurns(id) + 1);
+    this.deps.sendNotifications(id);
+  }
+
+  private pause(id: number): void {
+    const said = this.deps.transcripts.of(id).value.findLast((item) => item.kind === 'user' || item.kind === 'notifications-paused');
+    if (said?.kind === 'notifications-paused') return;
+    this.deps.transcripts.add(id, { kind: 'notifications-paused', turns: LEAD_NOTIFIED_TURNS_MAX });
+    this.deps.markUnread(id);
+  }
+
+  private notifiedTurns(id: number): number {
+    return this.notifiedTurnsInARow.get(id) ?? 0;
+  }
+
+  private setNotifiedTurns(id: number, count: number): void {
+    this.notifiedTurnsInARow.set(id, count);
+    this.deps.store.save(id, { notified_turns_in_a_row: count });
+  }
+}
