@@ -114,6 +114,12 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--line); 
 .lead-notification .who { font-weight: 600; color: var(--text); }
 .lead-notification .link.who { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; font-weight: 600; color: var(--text); }
 .lead-notification .link.who:hover { text-decoration: underline; }
+.session-ask-from { display: flex; align-items: center; gap: 6px; margin: 0; padding: 6px 10px 0; font-size: 12px; color: var(--muted); }
+.session-ask-from b { color: var(--text); }
+.session-ask-from .link { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: var(--muted); }
+.session-ask-from .link:hover { color: var(--text); text-decoration: underline; }
+.session-ask .ask-panel { padding: 0; border-bottom: 0; max-height: none; overflow: visible; }
+.ask-free-answer { width: 100%; margin-top: 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
 .msg.user .bubble { max-width: 85%; background: var(--user); padding: 8px 14px; border-radius: 14px; }
 .msg-actions { display: flex; align-items: center; gap: 6px; height: 26px; margin-top: 2px; font-size: 11.5px; color: var(--muted); opacity: 0; user-select: none; transition: opacity .12s; }
 .msg.agent > .msg-actions { margin-left: -6px; }

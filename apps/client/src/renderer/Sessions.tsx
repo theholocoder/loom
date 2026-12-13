@@ -2,7 +2,7 @@ import { AlarmClock, AlarmClockOff, Archive, Bot, CirclePause, FolderOpen, Folde
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { APPROVAL_MODES, branchToOffer, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
 import { LEAD_DESCRIPTION } from '../shared/leads';
-import { LeadIcon, NotificationsPaused } from './Leads';
+import { LeadIcon, NotificationsPaused, SessionAskCard } from './Leads';
 import { WAITING } from './status-looks';
 import { goingOn } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, suggestBranch } from '../shared/branches';
@@ -536,7 +536,8 @@ export function SessionView({
   };
   const focusAsked = () => {
     const main = conversation.current?.closest('main');
-    const asked = main?.querySelector<HTMLElement>('.ask-panel[data-asked]') ?? main?.querySelector<HTMLElement>('[data-asked]');
+    const own = (selector: string) => [...(main?.querySelectorAll<HTMLElement>(selector) ?? [])].find((element) => !element.closest('.session-ask'));
+    const asked = own('.ask-panel[data-asked]') ?? own('[data-asked]');
     if (asked) asked.focus();
     else focusConversation();
   };
@@ -831,6 +832,8 @@ export function SessionView({
       <AutoArchivedCard key={item.id} days={item.days} />
     ) : item.kind === 'notifications-paused' ? (
       <NotificationsPaused key={item.id} turns={item.turns} />
+    ) : item.kind === 'session-ask' ? (
+      <SessionAskCard key={item.id} item={item} onOpen={onOpenSession} />
     ) : (
       <ErrorCard key={item.id} message={item.message} onRetry={offeredOn(item) === 'retry' ? retry : undefined} onContinue={offeredOn(item) === 'continue' ? goOn : undefined} />
     );

@@ -292,6 +292,61 @@ describe("a Lead's Sessions' desktop Notifications", () => {
   });
 });
 
+describe("a Lead's Sessions' questions and Approval requests", () => {
+  type SessionAsk = Extract<TranscriptItem, { kind: 'session-ask' }>;
+  const asksIn = (items: TranscriptItem[]) => items.filter((i): i is SessionAsk => i.kind === 'session-ask');
+  const askOf = (items: TranscriptItem[], sessionId: number) => asksIn(items).find((i) => i.sessionId === sessionId);
+
+  it("show in the Lead's conversation too, naming the Session, answered once from either place, never by the Lead's tools", async () => {
+    const question = { elicit: { message: 'Which currency?', toolCallId: 'call_q', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Currency' } }, required: [] } } };
+    const elsewhere = { permission: { toolCallId: 'call_w', name: 'write', title: '/etc/hosts', kind: 'edit', locations: [{ path: '/etc/hosts' }], rawInput: { path: '/etc/hosts', content: 'hi\n' } } };
+    const { machine, checkout } = leadMachine(
+      {
+        prompt: 'Lead the checkout redesign',
+        chunks: [
+          startSession({ prompt: 'Write the payment step', title: 'Payment' }),
+          startSession({ prompt: 'Write the address form', title: 'Address' }),
+          { hold: 'asked' },
+          loomTool('answer_question', { session: 2, answer: 'euros' }),
+          'Done.',
+        ],
+        then: [{ chunks: ['Noted.'] }],
+      },
+      {
+        'Write the payment step': [{ chunks: [question, 'Payment written.'] }],
+        'Write the address form': [{ chunks: [elsewhere, 'Address written.'] }],
+      },
+    );
+    const { main, project } = await withLeads(machine, checkout);
+
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
+    await waitFor(main.api, 'sessions', session(2, (s) => s.waitingReason === 'question'));
+    await waitFor(main.api, 'sessions', session(3, (s) => s.waitingReason === 'approval'));
+    const mirrored = await waitFor(main.api, 'transcript', (items) => asksIn(items).length === 2, { sessionId: lead.id });
+    machine.release('asked');
+    const [refused] = toolOutputs((await leadDone(main, lead.id)).filter((i) => i.kind !== 'tool' || i.title === 'loom_answer_question'));
+
+    expect(refused!.status).toBe('failed');
+    expect(askOf(mirrored, 2)).toMatchObject({ title: 'Payment', ask: { kind: 'question', message: 'Which currency?', state: 'asked' } });
+    expect(askOf(mirrored, 3)).toMatchObject({ title: 'Address', ask: { kind: 'approval', detail: '/etc/hosts', state: 'asked' } });
+    const own = (id: number, kind: 'question' | 'approval') => waitFor(main.api, 'transcript', () => true, { sessionId: id }).then((list) => list.find((i) => i.kind === kind)!);
+    expect(askOf(mirrored, 2)!.ask).toEqual(await own(2, 'question'));
+    expect(askOf(mirrored, 3)!.ask).toEqual(await own(3, 'approval'));
+
+    await main.api.invoke('sessions.answer', { id: 2, itemId: askOf(mirrored, 2)!.ask.id, answer: { q0: 'euros' } });
+    await expect(main.api.invoke('sessions.answer', { id: 2, itemId: (await own(2, 'question')).id, answer: { q0: 'dollars' } })).rejects.toThrow('no longer asking');
+    await main.api.invoke('sessions.approve', { id: 3, itemId: (await own(3, 'approval')).id, decision: 'deny' });
+    await expect(main.api.invoke('sessions.approve', { id: 3, itemId: askOf(mirrored, 3)!.ask.id, decision: 'once' })).rejects.toThrow('no longer asking');
+
+    const settled = await waitFor(main.api, 'transcript', (items) => asksIn(items).every((i) => i.ask.state !== 'asked'), { sessionId: lead.id });
+    expect(asksIn(settled)).toHaveLength(2);
+    expect(askOf(settled, 2)!.ask).toEqual(await own(2, 'question'));
+    expect(askOf(settled, 2)!.ask).toMatchObject({ state: 'answered', answer: { q0: 'euros' } });
+    expect(askOf(settled, 3)!.ask).toMatchObject({ state: 'denied' });
+    expect(askOf(settled, 3)!.ask).toEqual(await own(3, 'approval'));
+  });
+});
+
 describe('a Lead starting Sessions', () => {
   it("starts one belonging to the Lead, on a new branch from a worktree Lead's, with the Project's Agent, model and Effort and the Lead's Approval mode, never a Lead and with no Lead tools", async () => {
     const { machine, checkout } = leadMachine({

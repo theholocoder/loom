@@ -4,7 +4,7 @@
 // Approve always (the agent's own option, where Loom has no category), or
 // Deny with an optional message to the agent. Kept, read-only, once decided.
 import { ShieldAlert } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { APPROVAL_CATEGORIES, type ApprovalDecision, type ApprovalState, type TranscriptItem } from '../shared/api';
 import { AskCard } from './Questions';
 import { ErrorAlert, useAction } from './action';
@@ -21,14 +21,14 @@ const STATES: Record<ApprovalState, string | undefined> = {
 };
 
 /** An Approval request's card: its decisions while asked, what was decided once settled. */
-export function ApprovalCard({ item, onDecide }: { item: Approval; onDecide: (decision: ApprovalDecision, message?: string) => Promise<void> }) {
+export function ApprovalCard({ item, label = 'Approval request', from, onDecide }: { item: Approval; label?: string; from?: ReactNode; onDecide: (decision: ApprovalDecision, message?: string) => Promise<void> }) {
   const asked = item.state === 'asked';
   const { busy, error, run } = useAction();
   const [message, setMessage] = useState('');
   const category = item.category ? APPROVAL_CATEGORIES[item.category] : undefined;
   const decide = (decision: ApprovalDecision) => run(() => onDecide(decision, decision === 'deny' && message.trim() ? message.trim() : undefined));
   return (
-    <AskCard label="Approval request" icon={<ShieldAlert className="sm" />} name={item.tool} asked={asked} state={STATES[item.state]}>
+    <AskCard label={label} icon={<ShieldAlert className="sm" />} name={item.tool} asked={asked} state={STATES[item.state]} from={from}>
       {item.subagent && <p className="muted ask-hint">{`From Subagent ${item.subagent.description}`}</p>}
       <pre className="tech approval-detail">{item.detail}</pre>
       {category && <p className="muted ask-hint">{category.label}</p>}

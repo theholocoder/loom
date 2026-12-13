@@ -1,8 +1,10 @@
 import { CirclePause, Layers, MessageSquareText, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import type { LeadAction, LeadNotification, LeadNotificationKind, LoomApi, Session } from '../shared/api';
+import type { LeadAction, LeadNotification, LeadNotificationKind, LoomApi, Session, TranscriptItem } from '../shared/api';
 import { LEAD_NOTIFICATION_HAPPENED, leadInstructionsError } from '../shared/leads';
-import { useTopic } from './api';
+import { useApi, useTopic } from './api';
+import { ApprovalCard } from './Approvals';
+import { QuestionCardInPlace } from './Questions';
 import { WAITING } from './status-looks';
 import { TextSetting } from './SettingControls';
 import { useToast } from './Toast';
@@ -104,4 +106,42 @@ export function NotificationsPaused({ turns }: { turns: number }) {
       <span>Lead notifications paused after {turns} turns in a row without a message from you. Your next message resumes them.</span>
     </div>
   );
+}
+
+export function SessionAskCard({ item, onOpen }: { item: Extract<TranscriptItem, { kind: 'session-ask' }>; onOpen?: (session: Session) => void }) {
+  const api = useApi();
+  const session = useTopic('sessions')?.find((s) => s.id === item.sessionId);
+  const { sessionId, ask } = item;
+  const name = session?.title ?? item.title;
+  const { icon: Icon, className } = NOTIFICATION_LOOKS[ask.kind];
+  const from = (
+    <p className="session-ask-from">
+      <span className={className}>
+        <Icon className="sm" aria-hidden="true" />
+      </span>
+      <b>{name}</b>
+      <span className="muted">{ask.state === 'asked' ? 'asks you' : 'asked you'}</span>
+      {session && onOpen && (
+        <>
+          <span className="muted" aria-hidden="true">
+            ·
+          </span>
+          <button type="button" className="link" aria-label={`Open ${name}`} onClick={() => onOpen(session)}>
+            open
+          </button>
+        </>
+      )}
+    </p>
+  );
+  if (ask.kind === 'approval') {
+    return (
+      <ApprovalCard
+        item={ask}
+        label={`Approval request from ${name}`}
+        from={from}
+        onDecide={(decision, message) => api.invoke('sessions.approve', { id: sessionId, itemId: ask.id, decision, ...(message ? { message } : {}) })}
+      />
+    );
+  }
+  return <QuestionCardInPlace item={ask} label={`Question from ${name}`} from={from} onAnswer={(itemId, answer) => api.invoke('sessions.answer', { id: sessionId, itemId, answer })} />;
 }

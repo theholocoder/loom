@@ -34,6 +34,7 @@ import { SessionGit } from './session-git';
 import { SessionMergeRequests, worktreeBranch } from './merge-requests';
 import { MessageQueue } from './message-queue';
 import { Snoozes } from './snoozes';
+import { LeadAsks } from './lead-asks';
 import { LeadInbox } from './lead-inbox';
 import { RenderedPages } from './rendered-pages';
 import { LinkCalls, type LinkTool } from './link-calls';
@@ -124,6 +125,7 @@ export class Sessions {
   private readonly queue: MessageQueue;
   private readonly snoozes: Snoozes;
   private readonly leadInbox: LeadInbox;
+  private readonly leadAsks: LeadAsks;
   private readonly pages: RenderedPages;
   private readonly linkCalls: LinkCalls;
   private readonly runCards: RunCards;
@@ -157,7 +159,8 @@ export class Sessions {
     const shuttingDown = () => this.shuttingDown;
     const environmentOf = (session: Pick<Session, 'projectId'>) => this.environmentOf(session);
     const store = (this.store = new SessionStore(db, perSession, options.onChange));
-    const transcripts = (this.transcripts = new Transcripts({ db, clock, perSession, store }));
+    const transcripts = (this.transcripts = new Transcripts({ db, clock, perSession, store, onAsk: (id, ask) => this.leadAsks.changed(id, ask) }));
+    this.leadAsks = new LeadAsks({ perSession, store, transcripts });
     this.subagents = new Subagents({ db, clock, write: (write) => store.write(write), checkpointMs: CHECKPOINT_MS });
     this.usage = new SessionUsageMeter({ db, clock, perSession, store, subagents: this.subagents, project: options.project, runModel: (id) => this.runModels.get(id) ?? this.modelOf(id), usage: options.usage, onLimits: options.onLimits });
     this.diffs = new SessionDiffs({ store, project: options.project, environmentOf, maxUntrackedCounted: options.maxUntrackedCounted, shuttingDown });

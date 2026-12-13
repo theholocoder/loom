@@ -16,11 +16,31 @@ const QUESTION_STATES: Record<QuestionState, string | undefined> = { asked: unde
 const TRUST_STATES: Record<TrustState, string | undefined> = { asked: undefined, trusted: 'Trusted', untrusted: 'Not trusted', expired: 'No longer asked' };
 
 /** The frame both cards share: highlighted while the agent waits on the user. */
-export function AskCard({ label, icon, name, asked, hint = 'The agent is asking you', state, children }: { label: string; icon: ReactNode; name: string; asked: boolean; hint?: string; state?: string; children: ReactNode }) {
+export function AskCard({
+  label,
+  icon,
+  name,
+  asked,
+  hint = 'The agent is asking you',
+  state,
+  from,
+  children,
+}: {
+  label: string;
+  icon: ReactNode;
+  name: string;
+  asked: boolean;
+  hint?: string;
+  state?: string;
+  from?: ReactNode;
+  children: ReactNode;
+}) {
+  const own = asked && !from;
   return (
     <div className="tools">
       {/* While asked, the focus can be kept on it (see SessionView): the composer is disabled. */}
-      <div className={`tool ask${asked ? ' question' : ''}`} role="group" aria-label={label} tabIndex={asked ? -1 : undefined} data-asked={asked || undefined}>
+      <div className={`tool ask${asked ? ' question' : ''}${from ? ' session-ask' : ''}`} role="group" aria-label={label} tabIndex={own ? -1 : undefined} data-asked={own || undefined}>
+        {from}
         <div className="tool-head">
           {icon}
           <span className="name">{name}</span>
@@ -40,13 +60,36 @@ type TextField = Extract<QuestionField, { type: 'text' }>;
  * question being asked shows in its panel on the composer instead (see
  * useQuestionPanel); one asked after it points there.
  */
-export function QuestionCard({ item }: { item: Question }) {
+export function QuestionCard({ item, label = 'Question', from }: { item: Question; label?: string; from?: ReactNode }) {
   const asked = item.state === 'asked';
   return (
-    <AskCard label="Question" icon={<MessageCircleQuestionMark className="sm" />} name="question" asked={asked} state={QUESTION_STATES[item.state]}>
+    <AskCard label={label} icon={<MessageCircleQuestionMark className="sm" />} name="question" asked={asked} state={QUESTION_STATES[item.state]} from={from}>
       {item.subagent && <p className="muted ask-hint">{`From Subagent ${item.subagent.description}`}</p>}
       {item.message && <p className="ask-message">{item.message}</p>}
       {asked ? <p className="muted ask-hint">Answer below.</p> : item.answer && <AnswerSummary fields={item.fields} answer={item.answer} />}
+    </AskCard>
+  );
+}
+
+export function QuestionCardInPlace({ item, label, from, onAnswer }: { item: Question; label: string; from: ReactNode; onAnswer: (itemId: number, answer: Answer | null) => Promise<void> }) {
+  const { panel, freeAnswer } = useQuestionPanel(item.state === 'asked' ? item : undefined, onAnswer);
+  const [text, setText] = useState('');
+  if (!panel) return <QuestionCard item={item} label={label} from={from} />;
+  const send = async () => {
+    if (freeAnswer && text.trim() && (await freeAnswer.send(text.trim()))) setText('');
+  };
+  return (
+    <AskCard label={label} icon={<MessageCircleQuestionMark className="sm" />} name="question" asked from={from}>
+      {item.subagent && <p className="muted ask-hint">{`From Subagent ${item.subagent.description}`}</p>}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        {panel}
+        {freeAnswer && <input className="ask-free-answer" type="text" aria-label="Your answer" placeholder={freeAnswer.placeholder} value={text} onChange={(event) => setText(event.target.value)} />}
+      </form>
     </AskCard>
   );
 }
