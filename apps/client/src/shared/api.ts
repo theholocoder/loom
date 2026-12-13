@@ -911,6 +911,27 @@ export interface LeadNotification {
   detail?: string;
 }
 
+export type QuestionItem = { kind: 'question'; id: number; message: string; fields: QuestionField[]; state: QuestionState; answer?: Answer; subagent?: AskingSubagent };
+
+export type ApprovalItem = {
+  kind: 'approval';
+  id: number;
+  toolCallId?: string;
+  title: string;
+  tool: string;
+  detail: string;
+  category?: ApprovalCategory;
+  defaultBranch?: string;
+  always?: true;
+  state: ApprovalState;
+  message?: string;
+  subagent?: AskingSubagent;
+};
+
+export type Ask = QuestionItem | ApprovalItem;
+
+export type SessionAskItem = { kind: 'session-ask'; id: number; sessionId: number; title: string; ask: Ask };
+
 export type TranscriptItem =
   | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; at?: number; notifications?: LeadNotification[] }
   | { kind: 'agent'; id: number; text: string; streaming: boolean; model?: string; primaryAgent?: string; at?: number; endedRun?: { at: number; lastItem: number } }
@@ -933,22 +954,10 @@ export type TranscriptItem =
       truncated?: boolean;
       subagentId?: string;
     }
-  | { kind: 'question'; id: number; message: string; fields: QuestionField[]; state: QuestionState; answer?: Answer; subagent?: AskingSubagent }
+  | QuestionItem
   | { kind: 'trust'; id: number; message: string; state: TrustState }
-  | {
-      kind: 'approval';
-      id: number;
-      toolCallId?: string;
-      title: string;
-      tool: string;
-      detail: string;
-      category?: ApprovalCategory;
-      defaultBranch?: string;
-      always?: true;
-      state: ApprovalState;
-      message?: string;
-      subagent?: AskingSubagent;
-    }
+  | ApprovalItem
+  | SessionAskItem
   | { kind: 'error'; id: number; message: string; betweenRuns?: true }
   | { kind: 'interruption'; id: number; by: 'stop' | 'send-now' | 'quit' }
   | { kind: 'model'; id: number; model?: string; effort?: string; primaryAgent?: string }

@@ -1,5 +1,5 @@
 import { withoutUndefined } from '../../shared/objects';
-import { keepsWhenSaid, type TranscriptItem } from '../../shared/api';
+import { keepsWhenSaid, type Ask, type TranscriptItem } from '../../shared/api';
 import type { AgentEvent } from '../agents/adapter';
 import type { Clock } from '../clock';
 import type { LoomDatabase } from '../storage/database';
@@ -30,6 +30,7 @@ export class Transcripts {
       clock: Clock;
       perSession: PerSession;
       store: Pick<SessionStore, 'write' | 'isDeleted'>;
+      onAsk: (id: number, ask: Ask) => void;
     },
   ) {
     this.topics = deps.perSession.map();
@@ -78,11 +79,17 @@ export class Transcripts {
     const added = { ...item, ...(keepsWhenSaid(item) ? { at: this.deps.clock.now() } : {}), id: items.length } as TranscriptItem;
     this.of(id).set([...items, added]);
     this.save(id, added);
+    this.changed(id, added);
   }
 
   replace(id: number, item: TranscriptItem): void {
     this.of(id).set(this.of(id).value.map((i) => (i.id === item.id ? item : i)));
     this.save(id, item);
+    this.changed(id, item);
+  }
+
+  private changed(id: number, item: TranscriptItem): void {
+    if (item.kind === 'question' || item.kind === 'approval') this.deps.onAsk(id, item);
   }
 
   appendText(id: number, kind: StreamedKind, text: string, labels: () => Pick<Extract<TranscriptItem, { kind: StreamedKind }>, 'primaryAgent' | 'model'>): void {
@@ -113,7 +120,11 @@ export class Transcripts {
     if (!items.some(ends)) return;
     const ended = items.map((i) => (ends(i) ? endedItem(i) : i));
     this.of(id).set(ended);
-    for (const [seq, item] of ended.entries()) if (item !== items[seq]) this.save(id, item);
+    for (const [seq, item] of ended.entries()) {
+      if (item === items[seq]) continue;
+      this.save(id, item);
+      this.changed(id, item);
+    }
   }
 
   markRunEnd(id: number): void {

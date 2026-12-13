@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, type Project, type Session } from '../../src/shared/api';
+import { DEFAULT_SETTINGS, type ApprovalItem, type Ask, type Project, type QuestionItem, type Session } from '../../src/shared/api';
 import { LEAD_INSTRUCTIONS_MAX } from '../../src/shared/leads';
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
@@ -263,6 +263,81 @@ describe('Lead notifications in the Lead’s conversation', () => {
     act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Lead the checkout redesign' }, { kind: 'notifications-paused', id: 1, turns: 10 }], { sessionId: lead.id }));
 
     expect(screen.getByRole('note').textContent).toBe('Lead notifications paused after 10 turns in a row without a message from you. Your next message resumes them.');
+  });
+});
+
+describe("a Lead's Sessions' questions and Approval requests in the Lead's conversation", () => {
+  const payment: Session = { ...lead, id: 9, title: 'Payment', lead: undefined, leadId: lead.id, waitingReason: 'question' };
+  const address: Session = { ...lead, id: 10, title: 'Address', lead: undefined, leadId: lead.id, waitingReason: 'approval' };
+  const currency: QuestionItem = { kind: 'question', id: 3, message: 'Which currency?', fields: [{ key: 'q0', type: 'select', title: 'Currency', required: false, options: [{ value: 'eur', label: 'Euros' }, { value: 'usd', label: 'Dollars' }] }], state: 'asked' };
+  const name: QuestionItem = { kind: 'question', id: 5, message: 'What should the form be called?', fields: [{ key: 'q0', type: 'text', title: 'Name', required: false }], state: 'asked' };
+  const hosts: ApprovalItem = { kind: 'approval', id: 4, title: '/etc/hosts', tool: 'write', detail: '/etc/hosts', category: 'writeElsewhere', state: 'asked' };
+  const conversation = () => within(screen.getByRole('log', { name: 'Conversation' }));
+
+  function showAsks(asks: Array<{ session: Session; ask: Ask }>) {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [lead, payment, address], settings: DEFAULT_SETTINGS }));
+    openSession(lead);
+    act(() =>
+      main.publish(
+        'transcript',
+        [{ kind: 'user', id: 0, text: 'Lead the checkout redesign' }, ...asks.map(({ session, ask }, at) => ({ kind: 'session-ask' as const, id: at + 1, sessionId: session.id, title: session.title, ask }))],
+        { sessionId: lead.id },
+      ),
+    );
+    return main;
+  }
+
+  it("show an Approval request as a card headed by the Session that asks, a link opening it, its decision going to the Session's own", async () => {
+    const main = showAsks([{ session: address, ask: hosts }]);
+
+    const card = within(conversation().getByRole('group', { name: 'Approval request from Address' }));
+    expect(card.getByText('/etc/hosts')).toBeTruthy();
+    fireEvent.change(card.getByRole('textbox', { name: 'Message to the agent if you deny it' }), { target: { value: 'Not there.' } });
+    await act(async () => fireEvent.click(card.getByRole('button', { name: 'Deny' })));
+    expect(main.calls('sessions.approve')).toEqual([{ id: address.id, itemId: hosts.id, decision: 'deny', message: 'Not there.' }]);
+
+    fireEvent.click(card.getByRole('button', { name: 'Open Address' }));
+    expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Address')).toBeTruthy();
+  });
+
+  it("show a question as a card answered in place, its answer going to the Session's own, leaving the Lead's composer to the Lead", async () => {
+    const main = showAsks([{ session: payment, ask: currency }]);
+
+    const card = within(conversation().getByRole('group', { name: 'Question from Payment' }));
+    expect(card.getByText('Which currency?')).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement).placeholder).not.toMatch(/answer/i);
+    await act(async () => {
+      fireEvent.pointerDown(card.getByRole('radio', { name: 'Euros' }));
+      fireEvent.click(card.getByRole('radio', { name: 'Euros' }));
+    });
+    expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: currency.id, answer: { q0: 'eur' } }]);
+  });
+
+  it('take a written answer in the card itself, sent with Enter or Answer', async () => {
+    for (const send of ['Enter', 'Answer']) {
+      const main = showAsks([{ session: payment, ask: name }]);
+
+      const card = within(conversation().getByRole('group', { name: 'Question from Payment' }));
+      fireEvent.change(card.getByRole('textbox', { name: 'Your answer' }), { target: { value: 'Payment step' } });
+      await act(async () => (send === 'Enter' ? fireEvent.submit(card.getByRole('textbox', { name: 'Your answer' })) : fireEvent.click(card.getByRole('button', { name: 'Answer' }))));
+      expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: name.id, answer: { q0: 'Payment step' } }]);
+      cleanup();
+    }
+  });
+
+  it('show them answered once they are, with nothing left to decide', () => {
+    showAsks([
+      { session: payment, ask: { ...currency, state: 'answered', answer: { q0: 'eur' } } },
+      { session: address, ask: { ...hosts, state: 'denied' } },
+    ]);
+
+    const question = within(conversation().getByRole('group', { name: 'Question from Payment' }));
+    expect(question.getByText('Answered')).toBeTruthy();
+    expect(question.getByText('Euros')).toBeTruthy();
+    expect(question.queryByRole('radio')).toBeNull();
+    const approval = within(conversation().getByRole('group', { name: 'Approval request from Address' }));
+    expect(approval.getByText('Denied')).toBeTruthy();
+    expect(approval.queryByRole('button', { name: 'Deny' })).toBeNull();
   });
 });
 
