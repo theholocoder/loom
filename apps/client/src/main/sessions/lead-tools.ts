@@ -18,17 +18,17 @@ function summaryOf(session: Session) {
 }
 
 export class LeadTools {
-  private readonly leads = new Map<string, number>();
-  private readonly tokens = new Map<number, string>();
+  private readonly leadOfToken = new Map<string, number>();
+  private readonly tokenOfLead = new Map<number, string>();
 
   constructor(private readonly sessions: () => Iterable<Session>) {}
 
   env(leadId: number, bridgeAddress: string): EnvVariable[] {
-    const stale = this.tokens.get(leadId);
-    if (stale !== undefined) this.leads.delete(stale);
+    const stale = this.tokenOfLead.get(leadId);
+    if (stale !== undefined) this.leadOfToken.delete(stale);
     const token = randomBytes(16).toString('hex');
-    this.leads.set(token, leadId);
-    this.tokens.set(leadId, token);
+    this.leadOfToken.set(token, leadId);
+    this.tokenOfLead.set(leadId, token);
     return [
       { name: 'LOOM_BRIDGE_ADDRESS', value: bridgeAddress },
       { name: 'LOOM_LEAD_TOKEN', value: token },
@@ -36,7 +36,7 @@ export class LeadTools {
   }
 
   answer({ token, tool }: LeadCall): LeadAnswer {
-    const leadId = this.leads.get(token);
+    const leadId = this.leadOfToken.get(token);
     const sessions = [...this.sessions()];
     const lead = sessions.find((session) => session.id === leadId && session.lead);
     if (!lead) return NOT_A_LEAD;

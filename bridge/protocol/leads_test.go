@@ -38,14 +38,14 @@ func answerOf(t *testing.T, answered chan leadcall.Answer) leadcall.Answer {
 
 func TestRelaysALeadsToolCallToMainAndMainsAnswerBack(t *testing.T) {
 	p := startBridge(t)
-	answered := ask(leadAddress(t, p), leadcall.Call{Token: "lead-token", Tool: "list_sessions", Arguments: json.RawMessage(`{"status":"working"}`)})
+	answered := ask(leadAddress(t, p), leadcall.Call{Token: "lead-token", Tool: "list_sessions", Arguments: json.RawMessage(`{"passed":"on"}`)})
 
 	event := p.nextEvent()
 	if event["event"] != "lead.call" {
 		t.Fatalf("event = %v, want lead.call", event)
 	}
 	params := event["params"].(map[string]any)
-	if params["token"] != "lead-token" || params["tool"] != "list_sessions" || params["arguments"].(map[string]any)["status"] != "working" {
+	if params["token"] != "lead-token" || params["tool"] != "list_sessions" || params["arguments"].(map[string]any)["passed"] != "on" {
 		t.Errorf("lead.call params = %v", params)
 	}
 	p.call(2, "lead.answer", map[string]any{"call": params["call"], "text": "[]", "isError": false})

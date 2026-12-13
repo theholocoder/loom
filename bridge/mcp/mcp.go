@@ -12,8 +12,6 @@ import (
 	"github.com/theholocoder/loom/bridge/leadcall"
 )
 
-// LinkMergeRequest, LinkIssue and RenderHTML are the tools' names; agents prefix them
-// with the server's (`loom`), as OpenCode does: `loom_link_merge_request`.
 const (
 	LinkMergeRequest = "link_merge_request"
 	LinkIssue        = "link_issue"
