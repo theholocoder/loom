@@ -725,7 +725,7 @@ export function SessionView({
   };
   const askAboutHighlight = (highlight: Highlight) =>
     setPending((list) => [...list, { comment: { quote: highlightLine(highlight), note: 'Can you look into this?' } }]);
-  const panelContext = useSessionPanelStore({ diffComments, reviewNotes, showTurn, askAboutHighlight: composerDisabled || freeAnswer ? undefined : askAboutHighlight }, panels.show);
+  const panelContext = useSessionPanelStore({ diffComments, reviewNotes, showTurn, askAboutHighlight: composerDisabled || freeAnswer ? undefined : askAboutHighlight, openSession: onOpenSession }, panels.show);
   const showFile = (path: string) => panelContext.show('changes', path);
   const showMergeRequest = (to?: PanelRequests['merge-request']) => panelContext.show('merge-request', to);
 
@@ -856,6 +856,7 @@ export function SessionView({
         onShowChanges={() => panels.show('changes')}
         onShowMergeRequest={showMergeRequest}
         onShowIssue={() => panels.show('issue')}
+        onShowSessions={() => panels.show('sessions')}
         onOpenSubagent={setViewing}
         onError={actionFailed}
       >

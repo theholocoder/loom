@@ -143,7 +143,7 @@ A merged Session's conversation offers what is left to clean up: Archive, while 
 _Avoid_: Watch, monitor
 
 **Panel**:
-One tool shown in a tab beside an open **Session**'s conversation: Changes, the **Merge request**, the issue, **Highlights**, a **Terminal**. Each kind has its own size, wherever it sits, and every Terminal shares one.
+One tool shown in a tab beside an open **Session**'s conversation: a **Lead**'s Sessions, Changes, the **Merge request**, the issue, **Highlights**, a **Terminal**. Each kind has its own size, wherever it sits, and every Terminal shares one.
 _Avoid_: Applet, widget, view, tab (the tab is only its handle)
 
 **Panel area**:
@@ -165,7 +165,7 @@ _Avoid_: Bottom bar, bottom area
 Which kind of **Panel** sits in which **Panel area** and **Panel stack**, and each kind's size. One for the whole app, kept when Loom quits. Which Panels are open, which one is shown and whether each Panel area is shown belong to each **Session**.
 
 **Glance strip**:
-The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, its usage, its issue, its **Subagents**), each opening its detail, and how many **Background commands** run. The usage chip shows the context used and, on a Claude Code Session, what is left of a **Subscription limit**: the one closest to running out, or the one the user picks from its right-click menu; its detail adds up the tokens the Session's Subagents used, which are no part of its context. They wrap onto a second row when the header is narrow.
+The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, its usage, its issue, its **Subagents**, a **Lead**'s Sessions), each opening its detail, and how many **Background commands** run. The usage chip shows the context used and, on a Claude Code Session, what is left of a **Subscription limit**: the one closest to running out, or the one the user picks from its right-click menu; its detail adds up the tokens the Session's Subagents used, which are no part of its context, and on a **Lead** the tokens its Sessions used. They wrap onto a second row when the header is narrow.
 _Avoid_: Status bar, Session info
 
 **Subscription limit**:

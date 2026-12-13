@@ -17,6 +17,11 @@ export function LeadInstructionsSetting({ stored, placeholder, save }: { stored:
   return <TextSetting label="Lead instructions" stored={stored} multiline placeholder={placeholder} check={leadInstructionsError} save={save} />;
 }
 
+export function leadSessionsOf(lead: Session, sessions: Session[], viewedId?: number): Session[] {
+  const listed = (s: Session) => lead.status === 'archived' || s.status !== 'archived' || s.id === viewedId;
+  return sessions.filter((s) => s.leadId === lead.id && listed(s)).sort((a, b) => a.createdAt - b.createdAt);
+}
+
 const quoted = (session: Session) => `“${session.title}”`;
 
 const DONE: Record<LeadAction['kind'], string> = { messaged: 'sent a message to', stopped: 'stopped', archived: 'archived' };

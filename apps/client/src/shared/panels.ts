@@ -38,7 +38,7 @@ export function samePlace(a: PanelPlace, b: PanelPlace): boolean {
 }
 
 /** The kinds of Panel Loom has. */
-export const PANEL_KINDS = ['changes', 'merge-request', 'issue', 'highlights', 'terminal'] as const;
+export const PANEL_KINDS = ['sessions', 'changes', 'merge-request', 'issue', 'highlights', 'terminal'] as const;
 /** One kind of Panel. */
 export type PanelKind = (typeof PANEL_KINDS)[number];
 
@@ -66,8 +66,9 @@ export interface PanelKindSpec {
   several: boolean;
 }
 
-/** Each Panel kind's area and sizes: Changes, the Merge request, the issue and Highlights open in the Side area, Terminals in the Dock. */
+/** Each Panel kind's area and sizes: a Lead's Sessions, Changes, the Merge request, the issue and Highlights open in the Side area, Terminals in the Dock. */
 export const PANEL_SPECS: Record<PanelKind, PanelKindSpec> = {
+  sessions: { area: 'side', width: { min: 280, preferred: 380 }, height: { min: 120, preferred: 280 }, several: false },
   changes: { area: 'side', width: { min: 280, preferred: 640 }, height: { min: 120, preferred: 340 }, several: false },
   'merge-request': { area: 'side', width: { min: 320, preferred: 400 }, height: { min: 160, preferred: 320 }, several: false },
   issue: { area: 'side', width: { min: 300, preferred: 380 }, height: { min: 120, preferred: 260 }, several: false },

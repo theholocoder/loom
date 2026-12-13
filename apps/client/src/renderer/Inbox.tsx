@@ -13,8 +13,9 @@ import { useDates } from './dates';
 import { useNow } from './now';
 import { ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
 import { ProjectAvatar } from './ProjectAvatar';
-import { StatusIcon, statusOf } from './Sessions';
-import { LeadIcon } from './Leads';
+import { StatusIcon } from './Sessions';
+import { LeadIcon, leadSessionsOf } from './Leads';
+import { SessionDots } from './LeadSessions';
 import { isSnoozed, SnoozeButton } from './Snooze';
 import { useSessionMenu } from './SessionMenu';
 import { copyable } from './ContextMenu';
@@ -53,7 +54,7 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
     <SessionCard key={session.id} session={session} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} onReply={onReply} {...props} />
   );
   const leadEntry = (lead: Session) => {
-    const own = sessionsOf(lead, sessions, selectedId);
+    const own = leadSessionsOf(lead, sessions, selectedId);
     const open = expanded.has(lead.id);
     const shown = open ? own : own.filter((s) => inInbox(s) || s.id === selectedId);
     const hidden = own.length - shown.length;
@@ -116,11 +117,6 @@ function inInbox(session: Session): boolean {
   return session.status === 'waiting' && !isSnoozed(session) && !isPendingApproval(session) && (session.leadId === undefined || session.waitingReason === 'approval');
 }
 
-function sessionsOf(lead: Session, sessions: Session[], viewedId?: number): Session[] {
-  const listed = (s: Session) => lead.status === 'archived' || s.status !== 'archived' || s.id === viewedId;
-  return sessions.filter((s) => s.leadId === lead.id && listed(s)).sort((a, b) => a.createdAt - b.createdAt);
-}
-
 function inboxEntries(sessions: Session[]): Session[] {
   const waiting = sessions.filter(inInbox);
   const underWaitingLead = (s: Session) => waiting.some((lead) => lead.id === s.leadId);
@@ -151,7 +147,7 @@ function isPendingApproval(session: Session): boolean {
 
 /** The Waiting Sessions in the order the Inbox lists them: what `j` and `k` step through, and Ctrl+1 to Ctrl+9 count. */
 export function inboxOrder(sessions: Session[]): Session[] {
-  return inboxEntries(sessions).flatMap((s) => [s, ...sessionsOf(s, sessions).filter(inInbox)]);
+  return inboxEntries(sessions).flatMap((s) => [s, ...leadSessionsOf(s, sessions).filter(inInbox)]);
 }
 
 function latestFirst(sessions: Session[]): Session[] {
@@ -300,11 +296,7 @@ function SessionsPill({ sessions, expanded, onToggle }: SessionsPillProps) {
   const label = `${expanded ? 'Hide' : 'Show'} its Sessions`;
   return (
     <button type="button" className={expanded ? 'sessions-pill expanded' : 'sessions-pill'} title={label} aria-label={label} aria-expanded={expanded} onClick={onToggle}>
-      <span className="dots" aria-hidden="true">
-        {sessions.map((s) => (
-          <i key={s.id} className={statusOf(s).className} />
-        ))}
-      </span>
+      <SessionDots sessions={sessions} />
       {sessions.length}
       <ChevronRight className="sm" aria-hidden="true" />
     </button>
