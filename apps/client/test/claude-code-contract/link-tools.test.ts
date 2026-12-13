@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentEvent } from '../../src/main/agents/adapter';
 import { renderedPage } from '../../src/main/sessions/pages';
-import { conversation, loomTools } from '../agent-contract';
+import { approvalAsked, conversation, loomTools } from '../agent-contract';
 import { claudeCode, enabled, sessionIn } from './local';
 
 const withLoomTools = (prefix: string) => conversation(prefix, (dir, onEvent) => claudeCode().open({ ...sessionIn(dir, onEvent), loomTools: loomTools() }));
@@ -21,6 +21,7 @@ describe.skipIf(!enabled)("real Claude Code: Loom's link tools", () => {
 
     const input = lastInputOf(events, 'mcp__loom__link_merge_request');
     expect(input).toMatch(/"number":\s*12/);
+    expect(approvalAsked(events)).toBe(false);
   });
 
   it('names a call of render_html mcp__loom__render_html, its HTML whole', async () => {
@@ -31,6 +32,6 @@ describe.skipIf(!enabled)("real Claude Code: Loom's link tools", () => {
 
     const input = lastInputOf(events, 'mcp__loom__render_html');
     expect(renderedPage(input)).toEqual({ title: 'Numbers', html: expect.stringMatching(/One[^]*Two[^]*END/) });
-    expect(events.some((e) => e.type === 'approval-asked')).toBe(false);
+    expect(approvalAsked(events)).toBe(false);
   });
 });

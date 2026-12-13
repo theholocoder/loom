@@ -44,6 +44,8 @@ export function gitRepository(prefix: string): string {
   return dir;
 }
 
+export const approvalAsked = (events: AgentEvent[]) => events.some((e) => e.type === 'approval-asked');
+
 export type Open = (dir: string, onEvent: OpenOptions['onEvent']) => Promise<AgentSession>;
 
 export type OpenWithLoomTools = (dir: string, tools: LoomTools, onEvent: OpenOptions['onEvent'], resume?: string) => Promise<AgentSession>;

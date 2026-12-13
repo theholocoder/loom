@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentEvent } from '../../src/main/agents/adapter';
 import { isRenderTool, renderedPage } from '../../src/main/sessions/pages';
-import { conversation, loomTools, sessionIn } from '../agent-contract';
+import { approvalAsked, conversation, loomTools, sessionIn } from '../agent-contract';
 import { enabled, openCode } from './local';
 
 const withLoomTools = (prefix: string) => conversation(prefix, (dir, onEvent) => openCode().open({ ...sessionIn(dir, onEvent), loomTools: loomTools() }));
@@ -29,7 +29,7 @@ describe.skipIf(!enabled)('real OpenCode: link tools', () => {
     const direct = tools.some((e) => /^loom[_.]link_merge_request$/.test(e.title ?? '') && /"number":\s*12/.test(e.input ?? ''));
     const scripted = tools.flatMap((e) => e.scriptCalls ?? []).some((c) => c.name === 'loom.link_merge_request' && c.status === 'completed' && /"number":\s*12/.test(c.input ?? ''));
     expect(direct || scripted).toBe(true);
-    expect(events.some((e) => e.type === 'approval-asked')).toBe(false);
+    expect(approvalAsked(events)).toBe(false);
   });
 
   it('reports a call of render_html whole, directly or from a Code Mode script', async () => {
@@ -44,6 +44,6 @@ describe.skipIf(!enabled)('real OpenCode: link tools', () => {
     const page = [...direct, ...scripted].find((p) => p !== undefined);
     expect(page?.title).toBe('Numbers');
     expect(page?.html).toMatch(/Item 1\b[^]*Item 400\b[^]*END/);
-    expect(events.some((e) => e.type === 'approval-asked')).toBe(false);
+    expect(approvalAsked(events)).toBe(false);
   });
 });

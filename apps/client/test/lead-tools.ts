@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import type { AgentEvent } from '../src/main/agents/adapter';
 import type { LeadCall } from '../src/main/environments/bridge-connection';
-import { conversation, loomTools, type OpenWithLoomTools } from './agent-contract';
+import { approvalAsked, conversation, loomTools, type OpenWithLoomTools } from './agent-contract';
 
 const TOKEN = 'contract-lead';
 const SESSIONS = [{ id: 7, title: 'Spec the checkout steps', status: 'working' }];
@@ -47,6 +47,7 @@ export function describeLeadTools(agent: string, enabled: boolean, open: OpenWit
       expect(called(events, 'list_sessions')).toBe(true);
       expect(bridge.calls).toMatchObject([{ token: TOKEN, tool: 'list_sessions' }]);
       expect(said(events)).toContain('Spec the checkout steps');
+      expect(approvalAsked(events)).toBe(false);
     });
 
     it('passes start_session the arguments its schema names, and gives the model what the Client answered', async () => {
@@ -60,6 +61,7 @@ export function describeLeadTools(agent: string, enabled: boolean, open: OpenWit
       expect(called(events, 'start_session')).toBe(true);
       expect(bridge.calls).toMatchObject([{ token: TOKEN, tool: 'start_session', arguments: { prompt: 'Write the checkout spec.', title: 'Checkout spec', branch: 'lead' } }]);
       expect(said(events)).toContain('loom/checkout-spec');
+      expect(approvalAsked(events)).toBe(false);
     });
   });
 }
