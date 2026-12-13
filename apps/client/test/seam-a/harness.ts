@@ -159,6 +159,8 @@ export async function startMain(
     sendFeedback?: (feedback: Feedback) => void;
     /** The folder picker, given the folder it opens in; main has none without it. */
     chooseFolder?: (defaultPath?: string) => Promise<string | null>;
+    /** Whether main reads the agents' own usage records when an Environment connects: off unless a test counts usage from them. */
+    readUsage?: boolean;
   } = {},
 ): Promise<MainHarness> {
   const ownDir = !options.userDataDir;
@@ -184,6 +186,7 @@ export async function startMain(
     sqliteDriver: options.sqliteDriver,
     sendFeedback: options.sendFeedback,
     chooseFolder: options.chooseFolder,
+    readUsage: options.readUsage ?? false,
     bridgePath: options.bridgePath ?? realBridgePath,
     spawnBridge: (command, args, env) => {
       if (command !== (options.bridgePath ?? realBridgePath)) return spawn(command, args, { stdio: 'pipe', env: { ...machine.bridgeEnv(), ...env } });

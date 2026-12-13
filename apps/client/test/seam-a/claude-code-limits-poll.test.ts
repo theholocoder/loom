@@ -45,14 +45,14 @@ async function withClaudeCode(billing: { subscriptionType?: string }) {
   machine.signInClaudeAi('sk-ant-oat-team', url);
   const checkout = machine.gitRepo('billing-api');
   const userDataDir = tempDir('loom-limits-poll-');
-  const first = await startMain({ machine, userDataDir, now: NOW });
+  const first = await startMain({ readUsage: true, machine, userDataDir, now: NOW });
   await waitFor(first.api, 'environments', ready);
   const project = await first.api.invoke('projects.link', { path: checkout });
   const { id } = await first.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the total' });
   await waitFor(first.api, 'sessions', finished(id));
   await first.close();
   endpoint.asked = 0;
-  const main = await startMain({ machine, userDataDir, now: NOW });
+  const main = await startMain({ readUsage: true, machine, userDataDir, now: NOW });
   await waitFor(main.api, 'environments', ready);
   return { main, id, endpoint };
 }
