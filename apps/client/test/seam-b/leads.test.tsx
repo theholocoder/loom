@@ -555,3 +555,96 @@ describe("a Lead's Sessions chip and Panel", () => {
     expect(screen.getByRole('dialog', { name: 'Usage' }).textContent).toContain('1.0M tokens by its Sessions · 1.2M in all');
   });
 });
+
+describe('archiving or deleting a Lead', () => {
+  const task = (id: number, title: string, change: Partial<Session> = {}): Session => ({ ...lead, id, title, lead: undefined, leadId: lead.id, workingCopy: { kind: 'worktree', path: `/home/dev/loom/worktrees/billing-api/task-${id}` }, branch: `loom/task-${id}`, status: 'working', waitingReason: undefined, createdAt: id, updatedAt: id, ...change });
+  const sessions = [lead, task(8, 'Spec', { status: 'archived' }), task(9, 'Cart'), task(10, 'Totals', { status: 'waiting', waitingReason: 'finished' })];
+  const uncommitted = { uncommitted: true, unpushedCommits: 0, detached: false };
+  const fromMenu = (item: string) => {
+    openSession(lead);
+    fireEvent.click(within(screen.getByRole('region', { name: 'Session header' })).getByRole('button', { name: 'More actions' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Session actions' })).getByRole('menuitem', { name: item }));
+  };
+  const listed = (dialog: HTMLElement) => within(within(dialog).getByRole('list', { name: 'Its Sessions' })).getAllByRole('listitem').map((i) => i.textContent);
+
+  it('asks first, listing its unarchived Sessions, and archives it with them once confirmed', async () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+
+    fromMenu('Archive');
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Archive “Checkout redesign” and its 2 Sessions?' });
+    expect(listed(dialog)).toEqual(['Cart (Working, stopped first)', 'Totals']);
+    expect(dialog.textContent).toContain('Reopening the Lead leaves them archived.');
+    expect(main.calls('sessions.archive')).toEqual([]);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive' }));
+
+    await waitFor(() => expect(main.calls('sessions.archive')).toEqual([{ id: lead.id }]));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(await screen.findByText('Archived “Checkout redesign” and its 2 Sessions')).toBeTruthy();
+  });
+
+  it('archives a Lead with no unarchived Sessions without asking', async () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [lead, task(8, 'Spec', { status: 'archived' })], settings: DEFAULT_SETTINGS }));
+
+    fromMenu('Archive');
+
+    await waitFor(() => expect(main.calls('sessions.archive')).toEqual([{ id: lead.id }]));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it("says which worktrees have unsaved work, up front or once held back, and archives them all as the user chooses", async () => {
+    const main = renderApp(
+      new FakeMain(
+        { projects: [project], sessions, settings: DEFAULT_SETTINGS },
+        {
+          'sessions.unsavedWork': ({ id }) => (id === 9 ? uncommitted : null),
+          'sessions.archive': ({ commitWork }) =>
+            commitWork
+              ? { archived: true }
+              : { archived: false, unsavedWork: { uncommitted: true, unpushedCommits: 2, detached: false }, heldBack: [{ sessionId: 9, title: 'Cart', unsavedWork: uncommitted }, { sessionId: lead.id, title: lead.title, unsavedWork: { uncommitted: false, unpushedCommits: 2, detached: false } }] },
+        },
+      ),
+    );
+
+    fromMenu('Archive');
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Archive “Checkout redesign” and its 2 Sessions?' });
+    const unsaved = () => within(within(dialog).getByRole('list', { name: 'Unsaved work' })).getAllByRole('listitem').map((i) => i.textContent);
+    await waitFor(() => expect(unsaved()).toEqual(['Cart: uncommitted changes']));
+    expect(within(dialog).queryByRole('button', { name: 'Archive' })).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Commit and archive' }));
+
+    await waitFor(() => expect(main.calls('sessions.archive')).toEqual([{ id: lead.id, commitWork: true }]));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('shows what was held back when archiving found unsaved work it did not know of', async () => {
+    const heldBack = [{ sessionId: 9, title: 'Cart', unsavedWork: uncommitted }, { sessionId: lead.id, title: lead.title, unsavedWork: { uncommitted: false, unpushedCommits: 2, detached: false } }];
+    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }, { 'sessions.archive': () => ({ archived: false, unsavedWork: { uncommitted: true, unpushedCommits: 2, detached: false }, heldBack }) }));
+
+    fromMenu('Archive');
+    const dialog = await screen.findByRole('alertdialog', { name: 'Archive “Checkout redesign” and its 2 Sessions?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive' }));
+
+    const held = await screen.findByRole('alertdialog', { name: 'Archive “Checkout redesign” and its 2 Sessions?' });
+    await waitFor(() => expect(within(within(held).getByRole('list', { name: 'Unsaved work' })).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Cart: uncommitted changes', 'Checkout redesign: 2 unpushed commits']));
+    expect(within(held).getByRole('button', { name: 'Discard and archive' })).toBeTruthy();
+  });
+
+  it('asks before deleting it, listing its unarchived Sessions and saying its archived ones go too', async () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+
+    fromMenu('Delete…');
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete “Checkout redesign” and its 3 Sessions?' });
+    expect(listed(dialog)).toEqual(['Cart (Working, stopped first)', 'Totals']);
+    expect(dialog.textContent).toContain('Its 1 archived Session is deleted too.');
+    expect(dialog.textContent).toMatch(/can't be undone/);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(main.calls('sessions.delete')).toEqual([{ id: lead.id }]));
+  });
+});

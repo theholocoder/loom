@@ -1,6 +1,7 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
 import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Highlight, type HighlightCounts, type Issue, type LeadAction, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { heldBackTogether, type HeldBack } from '../../shared/leads';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type Steered } from '../agents/adapter';
 import { checkTrueOrFalse } from '../../shared/checks';
@@ -137,6 +138,7 @@ export class Sessions {
   private readonly becomingLead = new Set<number>();
   private readonly archiving = new Map<number, Promise<unknown>>();
   private readonly deleting = new Map<number, Promise<unknown>>();
+  private readonly leadStarts = new Map<number, Set<Promise<unknown>>>();
   private readonly reopening = new Map<number, Promise<void>>();
   private readonly archivedFrom: Map<number, WaitingReason>;
   private readonly removing = new Set<number>();
@@ -459,6 +461,23 @@ export class Sessions {
   }
 
   private async startLeadsSession(lead: Session, request: LeadsSessionRequest): Promise<StartedSession> {
+    this.assertLeadStays(lead.id);
+    const starting = this.startForLead(lead, request);
+    const starts = this.leadStarts.get(lead.id) ?? new Set();
+    this.leadStarts.set(lead.id, starts.add(starting));
+    try {
+      return await starting;
+    } finally {
+      starts.delete(starting);
+      if (starts.size === 0 && this.leadStarts.get(lead.id) === starts) this.leadStarts.delete(lead.id);
+    }
+  }
+
+  private assertLeadStays(id: number): void {
+    if (this.archiving.has(id) || this.deleting.has(id)) throw new UserError('you are being archived or deleted, with your Sessions.');
+  }
+
+  private async startForLead(lead: Session, request: LeadsSessionRequest): Promise<StartedSession> {
     const project = this.options.project(lead.projectId);
     if (!project) throw new UserError('Your Project was removed.');
     const issue = request.issue === undefined ? undefined : await this.options.namedIssue(project.id, request.issue);
@@ -466,6 +485,7 @@ export class Sessions {
     const projectsModel = agent === project.defaultAgent && request.model === undefined ? project.defaultModel : undefined;
     const modelPick = withoutUndefined({ model: request.model ?? projectsModel?.model, effort: request.effort ?? projectsModel?.effort });
     const uncommitted = request.branch === 'new' && lead.workingCopy.kind === 'worktree' && (await this.hasUncommittedChanges(lead));
+    this.assertLeadStays(lead.id);
     const session = await this.create(
       { projectId: project.id, prompt: request.prompt, agent, ...modelPick, ...this.leadsSessionPlace(lead, request), ...(issue && { issue }), approvalMode: lead.fullAccess ? 'full' : 'supervised' },
       { title: request.title, leadId: lead.id },
@@ -1087,7 +1107,7 @@ export class Sessions {
   }
 
   private async archiveTracked(id: number, unsaved: UnsavedHandling): Promise<ArchiveResult> {
-    const archiving = this.archiveSession(id, unsaved);
+    const archiving = this.store.get(id).lead ? this.archiveLead(id, unsaved) : this.archiveSession(id, unsaved);
     this.archiving.set(id, archiving);
     try {
       return await archiving;
@@ -1120,13 +1140,81 @@ export class Sessions {
     return (await unsavedWork(environment, session.workingCopy.path)) ?? null;
   }
 
+  private async archiveLead(id: number, unsaved: UnsavedHandling): Promise<ArchiveResult> {
+    const found = await this.unsavedBeforeClosingLead(id, unsaved);
+    if (found.length) return { archived: false, ...heldBackTogether(found) };
+    const sessionsHeldBack = await this.closeLeadSessions(
+      id,
+      (session) => session.status !== 'archived',
+      async (sessionId) => {
+        const result = await this.archiveTracked(sessionId, unsaved);
+        return result.archived ? undefined : result.unsavedWork;
+      },
+    );
+    if (sessionsHeldBack.length) return { archived: false, ...(await this.leadHeldBack(id, sessionsHeldBack)) };
+    const result = await this.archiveSession(id, unsaved);
+    return result.archived ? result : { archived: false, ...heldBackTogether([this.heldBackSession(id, result.unsavedWork)]) };
+  }
+
+  private async deleteLeadSessions(id: number, unsaved: UnsavedHandling): Promise<DeleteResult | undefined> {
+    const found = await this.unsavedBeforeClosingLead(id, unsaved);
+    if (found.length) return { deleted: false, ...heldBackTogether(found) };
+    const sessionsHeldBack = await this.closeLeadSessions(
+      id,
+      () => true,
+      async (sessionId) => {
+        const result = await this.delete({ id: sessionId, ...unsaved });
+        return result.deleted ? undefined : result.unsavedWork;
+      },
+    );
+    return sessionsHeldBack.length ? { deleted: false, ...(await this.leadHeldBack(id, sessionsHeldBack)) } : undefined;
+  }
+
+  private async unsavedBeforeClosingLead(id: number, { discard, commitWork }: UnsavedHandling): Promise<UnsavedSession[]> {
+    if (discard || commitWork) return [];
+    const unarchived = this.list().filter((s) => s.leadId === id && s.status !== 'archived');
+    const found = await Promise.all(
+      [...unarchived, this.store.get(id)].map(async ({ id: sessionId, title }) => {
+        const work = await this.unsavedWork({ id: sessionId });
+        return work ? [{ sessionId, title, unsavedWork: work }] : [];
+      }),
+    );
+    return found.flat();
+  }
+
+  private async closeLeadSessions(leadId: number, which: (session: Session) => boolean, close: (id: number) => Promise<UnsavedWork | undefined>): Promise<UnsavedSession[]> {
+    await Promise.allSettled(this.leadStarts.get(leadId) ?? []);
+    const tried = new Set<number>();
+    const heldBack: UnsavedSession[] = [];
+    const next = () => this.list().find((s) => s.leadId === leadId && which(s) && !tried.has(s.id));
+    for (let session = next(); session; session = next()) {
+      tried.add(session.id);
+      const work = await close(session.id);
+      if (work) heldBack.push({ sessionId: session.id, title: session.title, unsavedWork: work });
+    }
+    return heldBack;
+  }
+
+  private async leadHeldBack(id: number, sessionsHeldBack: UnsavedSession[]): Promise<HeldBack> {
+    const own = await this.unsavedWork({ id });
+    return heldBackTogether(own ? [...sessionsHeldBack, this.heldBackSession(id, own)] : sessionsHeldBack);
+  }
+
+  private heldBackSession(id: number, unsavedWork: UnsavedWork): UnsavedSession {
+    return { sessionId: id, title: this.store.get(id).title, unsavedWork };
+  }
+
   private async deleteSession(id: number, unsaved: UnsavedHandling): Promise<DeleteResult> {
+    if (this.store.get(id).lead) {
+      const held = await this.deleteLeadSessions(id, unsaved);
+      if (held) return held;
+    }
     const session = this.store.get(id);
     if (session.status === 'archived' && session.workingCopy.kind === 'worktree' && this.options.project(session.projectId)) {
       await pathExists(this.environmentOf(session), session.workingCopy.path);
     }
     const result = await this.archiveTracked(id, unsaved);
-    if (!result.archived) return { deleted: false, unsavedWork: result.unsavedWork };
+    if (!result.archived) return { deleted: false, unsavedWork: result.unsavedWork, ...(result.heldBack && { heldBack: result.heldBack }) };
     await this.afterTurns.get(id)?.catch(() => {});
     await this.removeCopies(id);
     await this.forget(id);

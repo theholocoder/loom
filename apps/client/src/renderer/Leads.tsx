@@ -1,7 +1,7 @@
 import { CirclePause, Layers, MessageSquareText, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { LeadAction, LeadNotification, LeadNotificationKind, LoomApi, Session, SessionAskItem } from '../shared/api';
-import { LEAD_NOTIFICATION_HAPPENED, leadInstructionsError } from '../shared/leads';
+import type { LeadAction, LeadNotification, LeadNotificationKind, LoomApi, Session, SessionAskItem, UnsavedSession, UnsavedWork } from '../shared/api';
+import { heldBackTogether, LEAD_NOTIFICATION_HAPPENED, leadInstructionsError } from '../shared/leads';
 import { useApi, useTopic } from './api';
 import { useAction } from './action';
 import { ApprovalCard } from './Approvals';
@@ -22,6 +22,37 @@ export function LeadInstructionsSetting({ stored, placeholder, save }: { stored:
 export function leadSessionsOf(lead: Session, sessions: Session[], viewedId?: number): Session[] {
   const listed = (s: Session) => lead.status === 'archived' || s.status !== 'archived' || s.id === viewedId;
   return sessions.filter((s) => s.leadId === lead.id && listed(s)).sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export function leadSessions(lead: Session, sessions: Session[] | undefined): Session[] {
+  return (sessions ?? []).filter((s) => s.leadId === lead.id);
+}
+
+interface UnsavedWorkTold {
+  unsavedWork?: UnsavedWork;
+  heldBack?: UnsavedSession[];
+}
+
+export function useUnsavedWork(sessions: Session[] | false | undefined, told: UnsavedWorkTold | undefined): UnsavedWorkTold {
+  const api = useApi();
+  const [found, setFound] = useState<UnsavedSession[]>();
+  const ids = sessions ? sessions.map((s) => s.id).join(',') : '';
+  useEffect(() => {
+    setFound(undefined);
+    if (!sessions || !sessions.length) return;
+    let current = true;
+    void Promise.all(
+      sessions.map(async ({ id, title }) => {
+        const work = await api.invoke('sessions.unsavedWork', { id }).catch(() => null);
+        return work ? [{ sessionId: id, title, unsavedWork: work }] : [];
+      }),
+    ).then((each) => current && setFound(each.flat()));
+    return () => {
+      current = false;
+    };
+  }, [api, ids]);
+  if (told?.unsavedWork) return told;
+  return found?.length ? heldBackTogether(found) : {};
 }
 
 const quoted = (session: Session) => `“${session.title}”`;
