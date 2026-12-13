@@ -260,6 +260,38 @@ async function withLeads(machine: Machine, checkout: string) {
   return { main, project };
 }
 
+describe("a Lead's Sessions' desktop Notifications", () => {
+  it("are left to the Lead's, but for an Approval request", async () => {
+    const question = { elicit: { message: 'Which currency?', toolCallId: 'call_q', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Currency' } }, required: [] } } };
+    const elsewhere = { permission: { toolCallId: 'call_w', name: 'write', title: '/etc/hosts', kind: 'edit', locations: [{ path: '/etc/hosts' }], rawInput: { path: '/etc/hosts', content: 'hi\n' } } };
+    const { machine, checkout } = leadMachine(
+      {
+        prompt: 'Lead the checkout redesign',
+        chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), startSession({ prompt: 'Write the totals', title: 'Totals' }), startSession({ prompt: 'Write the payment step', title: 'Payment' }), startSession({ prompt: 'Write the address form', title: 'Address' }), { hold: 'lead' }, 'Done.'],
+      },
+      {
+        'Write the cart': [{ chunks: ['Cart written.'] }],
+        'Write the totals': [{ chunks: [], error: 'Model overloaded' }],
+        'Write the payment step': [{ chunks: [question, 'Payment written.'] }],
+        'Write the address form': [{ chunks: [elsewhere, 'Address written.'] }],
+      },
+    );
+    const { main, project } = await withLeads(machine, checkout);
+    for (const kind of ['finished', 'question', 'approval', 'feedback', 'stuck'] as const) await main.api.invoke('settings.setNotification', { kind, on: true });
+
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
+    for (const [id, reason] of [[2, 'finished'], [3, 'error'], [4, 'question'], [5, 'approval']] as const) await waitFor(main.api, 'sessions', session(id, (s) => s.waitingReason === reason));
+    machine.release('lead');
+    await leadDone(main, lead.id);
+    await waitFor(main.api, 'sessions', session(lead.id, (s) => s.status === 'waiting'));
+
+    expect(main.notifications.map(({ title, body }) => ({ title, body }))).toEqual([
+      { title: 'Address', body: 'billing-api: Needs your approval' },
+      { title: 'Lead the checkout redesign', body: 'billing-api: Finished' },
+    ]);
+  });
+});
+
 describe('a Lead starting Sessions', () => {
   it("starts one belonging to the Lead, on a new branch from a worktree Lead's, with the Project's Agent, model and Effort and the Lead's Approval mode, never a Lead and with no Lead tools", async () => {
     const { machine, checkout } = leadMachine({

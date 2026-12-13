@@ -119,7 +119,7 @@ The Client's list of a user's **Waiting** Sessions, one list whatever their **Pr
 _Avoid_: Queue, notifications
 
 **Notification**:
-A desktop notification that a **Session** went **Waiting**: its run finished or failed, its agent asked a question or for an **Approval request**, **Babysit** brought news of its **Merge request**, or it got stuck. Each kind is turned on in Settings (all are off until then); none comes while the window has the focus on that Session, nor for what the user did themselves (Stop, reopening). A click opens the Session.
+A desktop notification that a **Session** went **Waiting**: its run finished or failed, its agent asked a question or for an **Approval request**, **Babysit** brought news of its **Merge request**, or it got stuck. Each kind is turned on in Settings (all are off until then); none comes while the window has the focus on that Session, nor for what the user did themselves (Stop, reopening). A **Lead**'s Sessions send only their Approval requests' (the Lead hears of the rest through **Lead notifications**). A click opens the Session.
 _Avoid_: Alert, Inbox (the Inbox is the list, not the notification)
 
 **Pending approval**:
