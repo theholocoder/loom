@@ -2,7 +2,7 @@ import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempDir, tempMachine, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type MainHarness, type Machine, type OpencodeScript } from './harness';
+import { git, processEnded, startMain, tempDir, tempMachine, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type MainHarness, type Machine, type OpencodeScript } from './harness';
 import type { EnvironmentStatus, Session, SessionAskItem, TranscriptItem } from '../../src/shared/api';
 import { LEAD_INSTRUCTIONS_MAX } from '../../src/shared/leads';
 import { LEAD_INSTRUCTIONS } from '../../src/main/sessions/lead-instructions';
@@ -922,5 +922,101 @@ describe('Lead notifications', () => {
     await waitFor(main.api, 'sessions', session(lead.id, (s) => s.status === 'waiting'));
     expect(prompted(items).slice(1)).toEqual([{ text: 'Then the payment step.', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] }]);
     expect(promptsTo(machine, 'Lead the checkout redesign').slice(1)).toEqual([`${HEADING}\n- Your Session 2 “Cart” finished.\n\nThe user's message to you:\n\nThen the payment step.`]);
+  });
+});
+
+describe('making a Session a Lead', () => {
+  const pids = (machine: Machine) => [...new Set(machine.acpMessages().map((m) => m.pid))];
+  const opened = (machine: Machine) => machine.acpMessages().filter((m) => ['session/new', 'session/resume', 'session/load'].includes(m.message.method!));
+
+  it("restarts its idle agent at once on the same conversation, with the Lead tools and instructions, keeping its working copy, branch and Approval mode, for good", async () => {
+    const { machine, checkout } = machineWith([{ chunks: ['On it.'] }], { resumedTurns: [{ chunks: [{ loomTool: { name: 'list_sessions' } }, 'Leading now.'] }] });
+    const userDataDir = tempDir('loom-user-data-');
+    const main = await started(machine, userDataDir);
+    await main.api.invoke('settings.setLeads', { on: true });
+    const project = await main.api.invoke('projects.link', { path: checkout });
+    const plain = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout', prompt: 'Build the checkout', approvalMode: 'full' });
+    await waitFor(main.api, 'sessions', session(plain.id, (s) => s.status === 'waiting'));
+    const [first] = pids(machine);
+
+    expect(await main.api.invoke('sessions.makeLead', { id: plain.id })).toMatchObject({ id: plain.id, lead: true, workingCopy: plain.workingCopy, branch: 'loom/checkout', fullAccess: true });
+    await processEnded(first!);
+    await main.api.invoke('sessions.send', { id: plain.id, prompt: 'Split it into tasks' });
+
+    const items = await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Leading now.'), { sessionId: plain.id });
+    expect(items.map((i) => i.kind)).toEqual(['user', 'agent', 'became-lead', 'user', 'tool', 'agent']);
+    expect(items.find((i) => i.kind === 'tool')).toMatchObject({ title: 'loom_list_sessions', status: 'completed', output: '[]' });
+    expect(opened(machine).map((m) => [m.message.method, instructionsOf(m), mcpEnv(m).some((v) => v.name === 'LOOM_LEAD_TOKEN')])).toEqual([
+      ['session/new', undefined, false],
+      ['session/resume', LEAD_INSTRUCTIONS, true],
+    ]);
+    await expect(main.api.invoke('sessions.makeLead', { id: plain.id })).rejects.toThrow('This Session is a Lead already.');
+    await main.close();
+
+    expect((await (await started(machine, userDataDir)).api.invoke('sessions.list')).find((s) => s.id === plain.id)).toMatchObject({ lead: true });
+  });
+
+  it("stores it at once while its agent runs, and restarts the agent with the Lead tools only once its run ends, before the message queued behind it", async () => {
+    const { machine, checkout } = machineWith([{ chunks: [{ hold: 'busy' }, 'Done.'] }], { resumedTurns: [{ chunks: ['Leading now.'] }] });
+    const main = await started(machine, tempDir('loom-user-data-'));
+    await main.api.invoke('settings.setLeads', { on: true });
+    const project = await main.api.invoke('projects.link', { path: checkout });
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Build the checkout' });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working'));
+    await waitFor(main.api, 'transcript', (items) => items.length > 0, { sessionId: id });
+
+    expect(await main.api.invoke('sessions.makeLead', { id })).toMatchObject({ lead: true, status: 'working' });
+    await main.api.invoke('sessions.send', { id, prompt: 'Split it into tasks' });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(machine.acpMessages().some((m) => m.message.method === 'session/cancel')).toBe(false);
+    const [first, ...others] = pids(machine);
+    expect(others).toEqual([]);
+    machine.release('busy');
+
+    const items = await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Leading now.'), { sessionId: id });
+    await processEnded(first!);
+    expect(items.map((i) => i.kind)).toEqual(['user', 'became-lead', 'agent', 'user', 'agent']);
+    expect(opened(machine).map((m) => [m.message.method, instructionsOf(m)])).toEqual([
+      ['session/new', undefined],
+      ['session/resume', LEAD_INSTRUCTIONS],
+    ]);
+  });
+
+  it("makes one Loom hasn't opened since it started, its divider kept", async () => {
+    const { machine, checkout } = machineWith([{ chunks: ['On it.'] }]);
+    const userDataDir = tempDir('loom-user-data-');
+    const main = await started(machine, userDataDir);
+    await main.api.invoke('settings.setLeads', { on: true });
+    const project = await main.api.invoke('projects.link', { path: checkout });
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Build the checkout' });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+    await main.close();
+
+    const again = await started(machine, userDataDir);
+    expect(await again.api.invoke('sessions.makeLead', { id })).toMatchObject({ lead: true });
+
+    expect((await waitFor(again.api, 'transcript', (items) => items.length === 3, { sessionId: id })).map((i) => i.kind)).toEqual(['user', 'agent', 'became-lead']);
+  });
+
+  it("is refused on an Archived Session, a Lead, a Lead's Session, or while the experiment is off, saying why", async () => {
+    const { machine, checkout } = leadMachine({ prompt: 'Lead the checkout redesign', chunks: [startSession({ prompt: 'Spec the checkout steps', title: 'Checkout spec' }), 'Done.'] });
+    const { main, project } = await withLeads(machine, checkout);
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Lead the checkout redesign', lead: true });
+    await leadDone(main, lead.id);
+    const task = (await main.api.invoke('sessions.list')).find((s) => s.leadId === lead.id)!;
+    const archived = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
+    const plain = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the logout bug' });
+    for (const { id } of [task, archived, plain]) await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+    await main.api.invoke('sessions.archive', { id: archived.id });
+
+    await expect(main.api.invoke('sessions.makeLead', { id: archived.id })).rejects.toThrow('This Session is archived.');
+    await expect(main.api.invoke('sessions.makeLead', { id: lead.id })).rejects.toThrow('This Session is a Lead already.');
+    await expect(main.api.invoke('sessions.makeLead', { id: task.id })).rejects.toThrow("This Session belongs to a Lead, so it can't be made one.");
+    await main.api.invoke('settings.setLeads', { on: false });
+    await expect(main.api.invoke('sessions.makeLead', { id: plain.id })).rejects.toThrow('Leads are turned off in Settings.');
+
+    const listed = await main.api.invoke('sessions.list');
+    expect(listed.filter((s) => s.lead).map((s) => s.id)).toEqual([lead.id]);
+    for (const { id } of [task, plain]) expect((await waitFor(main.api, 'transcript', () => true, { sessionId: id })).some((i) => i.kind === 'became-lead')).toBe(false);
   });
 });

@@ -170,6 +170,58 @@ describe("a Lead's header", () => {
   });
 });
 
+describe('making a Session a Lead', () => {
+  const plain: Session = { ...lead, id: 8, title: 'Fix the login bug', lead: undefined };
+  const menuItems = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.textContent);
+
+  it("is offered in a Session's menu while Leads are on, and makes it one after a confirmation saying it can't be undone", async () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [plain], settings: { ...DEFAULT_SETTINGS, leads: true } }));
+    fireEvent.contextMenu(openSession(plain));
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Make Lead…' }));
+
+    const dialog = within(screen.getByRole('alertdialog', { name: 'Make “Fix the login bug” a Lead?' }));
+    expect(dialog.getByText(/keeps its conversation, working copy, branch and Approval mode/).textContent).toContain("can't be undone");
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(main.calls('sessions.makeLead')).toEqual([]);
+
+    fireEvent.contextMenu(screen.getByRole('region', { name: 'Session header' }));
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Make Lead…' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Make Lead' }));
+
+    await waitFor(() => expect(main.calls('sessions.makeLead')).toEqual([{ id: plain.id }]));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Lead')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'What was done' })).getByText('“Fix the login bug” is a Lead now.')).toBeTruthy();
+  });
+
+  it("isn't offered on a Lead, a Lead's Session, an archived Session, or while Leads are off", () => {
+    const task: Session = { ...plain, id: 9, title: 'Spec the cart', leadId: lead.id };
+    const archived: Session = { ...plain, id: 10, title: 'Old work', status: 'archived', waitingReason: undefined };
+    const on = renderApp(new FakeMain({ projects: [project], sessions: [lead, task, archived], settings: { ...DEFAULT_SETTINGS, leads: true } }));
+    for (const session of [lead, archived]) {
+      fireEvent.contextMenu(openSession(session));
+      expect(menuItems()).not.toContain('Make Lead…');
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    }
+    act(() => on.publish('sessions', [lead, { ...task, status: 'waiting', waitingReason: 'approval' }, archived]));
+    fireEvent.contextMenu(openSession(task));
+    expect(menuItems()).not.toContain('Make Lead…');
+    cleanup();
+
+    renderApp(new FakeMain({ projects: [project], sessions: [plain], settings: DEFAULT_SETTINGS }));
+    fireEvent.contextMenu(openSession(plain));
+    expect(menuItems()).not.toContain('Make Lead…');
+  });
+
+  it('shows a "Became a Lead" divider in the conversation', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [lead], settings: DEFAULT_SETTINGS }));
+    openSession(lead);
+    act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Build the checkout' }, { kind: 'agent', id: 1, text: 'Done.', streaming: false }, { kind: 'became-lead', id: 2 }], { sessionId: lead.id }));
+
+    expect(screen.getByRole('separator', { name: 'Became a Lead' }).textContent).toBe('Became a Lead');
+  });
+});
+
 describe('a Session a Lead started', () => {
   const task = (id: number, title: string): Session => ({ ...lead, id, title, lead: undefined, leadId: lead.id, status: 'working', waitingReason: undefined, createdAt: id });
   const toast = () => within(screen.getByRole('group', { name: 'What was done' }));

@@ -134,6 +134,7 @@ export class Sessions {
   private readonly idleStops: Map<number, TimerHandle>;
   private readonly stuckWatches: Map<number, TimerHandle>;
   private readonly closing: Map<number, Promise<void>>;
+  private readonly becomingLead = new Set<number>();
   private readonly archiving = new Map<number, Promise<unknown>>();
   private readonly deleting = new Map<number, Promise<unknown>>();
   private readonly reopening = new Map<number, Promise<void>>();
@@ -1435,6 +1436,31 @@ export class Sessions {
     this.store.save(id, { title: trimmed });
   }
 
+  async makeLead({ id }: Commands['sessions.makeLead']['params']): Promise<Session> {
+    this.store.get(id);
+    await this.transcripts.load(id);
+    const session = this.store.get(id);
+    if (session.status === 'archived' || this.archiving.has(id) || this.deleting.has(id)) throw new UserError('This Session is archived.');
+    if (session.lead) throw new UserError('This Session is a Lead already.');
+    if (session.leadId !== undefined) throw new UserError("This Session belongs to a Lead, so it can't be made one.");
+    this.store.update(id, { lead: true });
+    this.store.save(id, { kind: 'lead' });
+    this.transcripts.endStreaming(id);
+    this.transcripts.add(id, { kind: 'became-lead' });
+    if (this.live.has(id)) this.becomingLead.add(id);
+    this.restartAsLead(id);
+    return this.store.get(id);
+  }
+
+  private restartAsLead(id: number, { startingRun = false } = {}): void {
+    if (!this.becomingLead.has(id)) return;
+    if (!this.live.has(id)) return void this.becomingLead.delete(id);
+    if (!startingRun && (this.inRun(id) || this.betweenRuns.has(id))) return;
+    if (this.switching.has(id) || this.runningInBackground(id) > 0) return;
+    this.becomingLead.delete(id);
+    this.closeAgent(id, 'restart its agent as a Lead');
+  }
+
   linkIssue({ id, issue }: Commands['sessions.linkIssue']['params']): void {
     const session = this.store.get(id);
     if (!this.options.project(session.projectId)) throw new UserError("This Session's Project was removed, so it can't be linked to an issue.");
@@ -1516,6 +1542,7 @@ export class Sessions {
 
   private async run(id: number, { text, attachments }: Message): Promise<void> {
     this.leaveBetweenRuns(id);
+    this.restartAsLead(id, { startingRun: true });
     let agent = this.live.get(id);
     if (!agent) {
       try {
@@ -1608,6 +1635,7 @@ export class Sessions {
       throw new UserError('This Session is archived.');
     }
     this.live.set(id, agent);
+    if (!session.lead && this.store.get(id).lead) this.becomingLead.add(id);
     if (agent.id !== this.store.get(id).agentSessionId) this.usage.newConversation(id);
     this.store.update(id, { agentSessionId: agent.id, canStopSubagents: agent.stopSubagent ? true : undefined });
     this.store.save(id, { agent_session_id: agent.id });
@@ -1920,6 +1948,7 @@ export class Sessions {
     const handle = this.idleStops.get(id);
     if (handle !== undefined) this.options.clock.clearTimeout(handle);
     this.idleStops.delete(id);
+    if (!this.shuttingDown) this.restartAsLead(id);
     if (this.shuttingDown || this.store.get(id).status !== 'waiting' || this.inRun(id) || !this.live.has(id) || this.runningInBackground(id) > 0) return;
     this.idleStops.set(id, this.options.clock.setTimeout(() => this.stopIdle(id), IDLE_STOP_MS));
   }

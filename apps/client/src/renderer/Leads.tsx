@@ -1,9 +1,11 @@
 import { CirclePause, Layers, MessageSquareText, type LucideIcon } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { LeadAction, LeadNotification, LeadNotificationKind, LoomApi, Session, SessionAskItem } from '../shared/api';
 import { LEAD_NOTIFICATION_HAPPENED, leadInstructionsError } from '../shared/leads';
 import { useApi, useTopic } from './api';
+import { useAction } from './action';
 import { ApprovalCard } from './Approvals';
+import { ConfirmDialog } from './ConfirmDialog';
 import { QuestionCardInPlace } from './Questions';
 import { WAITING } from './status-looks';
 import { TextSetting } from './SettingControls';
@@ -100,6 +102,51 @@ export function LeadNotificationLabels({ notifications, onOpen }: { notification
           </p>
         );
       })}
+    </div>
+  );
+}
+
+export function canMakeLead(session: Session, leadsOn: boolean): boolean {
+  return leadsOn && !session.lead && session.leadId === undefined && session.status !== 'archived';
+}
+
+export function useMakeLead(): { ask: (session: Session) => void; dialog: ReactNode } {
+  const [asked, setAsked] = useState<Session>();
+  const dialog = asked && <MakeLeadDialog key={asked.id} session={asked} onClose={() => setAsked(undefined)} />;
+  return { ask: setAsked, dialog };
+}
+
+function MakeLeadDialog({ session, onClose }: { session: Session; onClose: () => void }) {
+  const api = useApi();
+  const toast = useToast();
+  const { busy, error, run } = useAction();
+  const make = () =>
+    run(async () => {
+      const made = await api.invoke('sessions.makeLead', { id: session.id });
+      onClose();
+      toast.show({ message: made.status === 'working' ? `${quoted(made)} is a Lead now; its agent gets the Lead tools once its run ends.` : `${quoted(made)} is a Lead now.` });
+    });
+  return (
+    <ConfirmDialog
+      id="make-lead"
+      icon={<LeadIcon className="sm" />}
+      title={`Make ${quoted(session)} a Lead?`}
+      text="It keeps its conversation, working copy, branch and Approval mode, and gets Loom's Lead tools and instructions to start Sessions of its own: at once if its agent is idle, or once its run ends. This can't be undone."
+      error={error}
+      onCancel={onClose}
+    >
+      <button type="button" className="primary" disabled={busy} onClick={make}>
+        Make Lead
+      </button>
+    </ConfirmDialog>
+  );
+}
+
+export function BecameLead() {
+  return (
+    <div className="day-divider lead-divider" role="separator" aria-label="Became a Lead">
+      <LeadIcon className="sm" aria-hidden="true" />
+      <span>Became a Lead</span>
     </div>
   );
 }

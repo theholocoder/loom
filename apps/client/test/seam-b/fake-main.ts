@@ -248,6 +248,11 @@ export class FakeMain implements LoomApi {
       'sessions.setUnread': () => true,
       'sessions.snooze': () => {},
       'sessions.rename': () => {},
+      'sessions.makeLead': ({ id }) => {
+        const made = { ...this.value('sessions').find((s) => s.id === id)!, lead: true as const };
+        this.publish('sessions', this.value('sessions').map((s) => (s.id === id ? made : s)));
+        return made;
+      },
       'sessions.searchConversations': () => [],
       'sessions.setPanels': ({ id, panels }) => this.publish('panels', panels, { sessionId: id }),
       'sessions.resolveHighlight': () => {},
