@@ -221,7 +221,7 @@ func (s *server) handle(line []byte) error {
 			Arguments json.RawMessage `json:"arguments"`
 		}
 		if err := json.Unmarshal(m.Params, &call); err != nil {
-			return reply(nil, &rpcError{-32602, "invalid params: " + err.Error()})
+			return reply(nil, invalidParams(err))
 		}
 		if s.config.isLead() && isLeadTool(call.Name) {
 			go func() {
@@ -238,7 +238,7 @@ func (s *server) handle(line []byte) error {
 		}
 		if len(call.Arguments) > 0 {
 			if err := json.Unmarshal(call.Arguments, &arguments); err != nil {
-				return reply(nil, &rpcError{-32602, "invalid params: " + err.Error()})
+				return reply(nil, invalidParams(err))
 			}
 		}
 		if call.Name == RenderHTML {
@@ -259,6 +259,10 @@ func (s *server) handle(line []byte) error {
 	default:
 		return reply(nil, &rpcError{-32601, fmt.Sprintf("method not found: %s", m.Method)})
 	}
+}
+
+func invalidParams(err error) *rpcError {
+	return &rpcError{-32602, "invalid params: " + err.Error()}
 }
 
 func toolResult(text string, isError bool) map[string]any {
