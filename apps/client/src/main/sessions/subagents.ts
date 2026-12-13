@@ -3,16 +3,15 @@
 // is, but readonly: a Subagent asks nothing of the user in it. Both are kept in
 // the database with the Session, and go with it.
 import { withoutUndefined } from '../../shared/objects';
-import type { Transaction } from 'kysely';
 import { keepsWhenSaid, type PlanEntry, type Subagent, type TranscriptItem } from '../../shared/api';
 import type { SubagentEvent, SubagentReport } from '../agents/adapter';
 import type { Clock, TimerHandle } from '../clock';
 import type { LoomDatabase } from '../storage/database';
-import type { Schema, SubagentEventsTable, SubagentsTable } from '../storage/schema';
+import type { SubagentEventsTable, SubagentsTable } from '../storage/schema';
 import { Topic } from '../topic';
 import { capToolDiffs, capToolOutput } from './tool-output';
+import type { Write } from './session-store';
 
-type Write = (trx: Transaction<Schema>) => Promise<unknown>;
 type NewItem = TranscriptItem extends infer I ? (I extends TranscriptItem ? Omit<I, 'id'> : never) : never;
 
 export interface SubagentsOptions {
