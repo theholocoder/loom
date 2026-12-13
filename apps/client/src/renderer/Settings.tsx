@@ -19,7 +19,7 @@ import { ModelPrices } from './ModelPrices';
 import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
 import { useAction } from './action';
 import { LEAD_DESCRIPTION, LEAD_INSTRUCTIONS_EXAMPLE } from '../shared/leads';
-import { LeadInstructionsSetting, TAKEN_AT_NEXT_START } from './LeadInstructions';
+import { LeadInstructionsSetting, TAKEN_AT_NEXT_START } from './Leads';
 
 /** One setting: its name and what it does on the left, its control on the right, or under them for a wide one. */
 interface SettingEntry {

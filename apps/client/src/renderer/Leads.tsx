@@ -1,6 +1,9 @@
+import { Layers } from 'lucide-react';
 import type { LoomApi } from '../shared/api';
 import { leadInstructionsError } from '../shared/leads';
 import { TextSetting } from './SettingControls';
+
+export const LeadIcon = Layers;
 
 export const TAKEN_AT_NEXT_START = 'A Lead takes a change when Loom next starts its agent.';
 

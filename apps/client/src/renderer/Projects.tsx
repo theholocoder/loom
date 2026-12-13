@@ -1,4 +1,4 @@
-import { ArchiveRestore, CircleCheckBig, CircleX, FolderGit2, FolderOpen, GitBranch, LoaderCircle, MessageSquarePlus, Network, Palette, Search, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { ArchiveRestore, CircleCheckBig, CircleX, FolderGit2, FolderOpen, GitBranch, LoaderCircle, MessageSquarePlus, Palette, Search, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FORGE_CLI, FORGE_NAMES, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession } from '../shared/api';
 import { distroOf, NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
@@ -19,7 +19,7 @@ import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls
 import { SHORTCUTS } from './shortcuts';
 import { ErrorAlert, useAction } from './action';
 import { LEAD_INSTRUCTIONS_EXAMPLE } from '../shared/leads';
-import { LeadInstructionsSetting, TAKEN_AT_NEXT_START } from './LeadInstructions';
+import { LeadIcon, LeadInstructionsSetting, TAKEN_AT_NEXT_START } from './Leads';
 import { countText } from '../shared/counted';
 
 /** A Project the user just added, or restored, which a Session can start in next. */
@@ -411,7 +411,7 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
       </SettingsCard>
 
       {leads && (
-        <SettingsCard id={`${id}-leads`} icon={Network} title="Leads">
+        <SettingsCard id={`${id}-leads`} icon={LeadIcon} title="Leads">
           <Setting title="Lead instructions" description={`What ${project.name}'s Leads are told about steering work your way, after Loom's own instructions. Empty, the default in Settings. ${TAKEN_AT_NEXT_START}`} wide>
             <LeadInstructionsSetting
               stored={project.leadInstructions ?? ''}
