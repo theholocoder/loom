@@ -67,6 +67,7 @@ import { ContextMenuHost } from './ContextMenu';
 import { GIT_PAGE_ID, Settings } from './Settings';
 import { useLeftoverNotice } from './LeftoverWorktrees';
 import { useCleanupNotice } from './Archive';
+import { useLeadToasts } from './Leads';
 import { canSnooze, isSnoozed } from './Snooze';
 import { ShortcutHelp } from './ShortcutHelp';
 import { BindingsProvider, isTerminalShortcut, matchesShortcut, shortcutLabel, SHORTCUTS, typingGuard, useBindings, type Bindings, type ShortcutName } from './shortcuts';
@@ -172,6 +173,7 @@ function Workspace() {
     setPage(undefined);
   };
   useCleanupNotice(select);
+  useLeadToasts(select);
   const reply = (session: Session) => {
     select(session);
     setReplyRequest((n) => n + 1);
@@ -398,6 +400,7 @@ function Workspace() {
             command={command}
             onCommandDone={() => setCommand(undefined)}
             onRetryableChange={setRetryable}
+            onOpenSession={select}
           />
         ) : loadedProjects?.length === 0 ? (
           <Welcome onAddProject={addProject} />

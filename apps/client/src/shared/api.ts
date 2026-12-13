@@ -12,6 +12,7 @@ export interface BridgeInfo {
   arch: string;
   home: string;
   executable?: string;
+  address?: string;
 }
 
 export type EnvironmentState = 'idle' | 'starting' | 'connected' | 'unresponsive' | 'disconnected' | 'failed';
@@ -181,6 +182,7 @@ export interface Project {
   defaultModel?: ModelPick;
   branchPrefix: string;
   defaultBranch?: string;
+  leadInstructions?: string;
   checkout: Checkout;
   forge: ForgeStatus;
 }
@@ -193,6 +195,7 @@ export interface ProjectEdit {
   defaultAgent?: string;
   defaultModel?: ModelPick | null;
   defaultBranch?: string | null;
+  leadInstructions?: string | null;
 }
 
 export interface RemovedProject {
@@ -418,7 +421,7 @@ export type Server =
 
 /** What became of the branch a merged Session kept: gone, checked out in a worktree still, or kept with its commits on no remote branch. */
 export type EndedBranch = { state: 'gone' } | { state: 'checked-out' } | { state: 'kept'; unpushedCommits: number };
-export type ArchiveResult = { archived: true } | { archived: false; unsavedWork: UnsavedWork };
+export type ArchiveResult = { archived: true } | { archived: false; unsavedWork: UnsavedWork; heldBack?: UnsavedSession[] };
 
 export interface LeftoverWorktree {
   projectId: number;
@@ -433,7 +436,7 @@ export type ReopenResult = { reopened: true } | { reopened: false; branchGone: s
 
 export type SendResult = { sent: true } | { sent: false; branchGone: string };
 
-export type DeleteResult = { deleted: true } | { deleted: false; unsavedWork: UnsavedWork };
+export type DeleteResult = { deleted: true } | { deleted: false; unsavedWork: UnsavedWork; heldBack?: UnsavedSession[] };
 
 export interface ConversationMatch {
   id: number;
@@ -457,6 +460,8 @@ export interface Session {
   babysitOff?: boolean;
   autoPrompt?: boolean;
   fullAccess?: boolean;
+  lead?: true;
+  leadId?: number;
   status: SessionStatus;
   worktreeMissing?: boolean;
   diffStat?: DiffStat;
@@ -718,6 +723,9 @@ export interface Settings extends Appearance, DateSettings {
   keybindings: KeybindingSettings;
   modelPrices: Record<string, ModelPrice>;
   usageChipLimit: UsageChipLimit;
+  leads: boolean;
+  leadInstructions: string;
+  leadRunningLimit: number;
 }
 
 export interface AutoArchiveSettings {
@@ -807,6 +815,9 @@ export const DEFAULT_SETTINGS: Settings = {
   keybindings: DEFAULT_KEYBINDINGS,
   modelPrices: {},
   usageChipLimit: 'auto',
+  leads: false,
+  leadInstructions: '',
+  leadRunningLimit: 4,
   ...DEFAULT_APPEARANCE,
   ...DEFAULT_DATE_SETTINGS,
 };
@@ -891,8 +902,38 @@ export interface AskingSubagent {
   description: string;
 }
 
+export type LeadNotificationKind = 'finished' | 'failed' | 'question' | 'approval' | 'babysit' | 'message';
+
+export interface LeadNotification {
+  sessionId: number;
+  title: string;
+  kind: LeadNotificationKind;
+  detail?: string;
+}
+
+export type QuestionItem = { kind: 'question'; id: number; message: string; fields: QuestionField[]; state: QuestionState; answer?: Answer; subagent?: AskingSubagent };
+
+export type ApprovalItem = {
+  kind: 'approval';
+  id: number;
+  toolCallId?: string;
+  title: string;
+  tool: string;
+  detail: string;
+  category?: ApprovalCategory;
+  defaultBranch?: string;
+  always?: true;
+  state: ApprovalState;
+  message?: string;
+  subagent?: AskingSubagent;
+};
+
+export type Ask = QuestionItem | ApprovalItem;
+
+export type SessionAskItem = { kind: 'session-ask'; id: number; sessionId: number; title: string; ask: Ask };
+
 export type TranscriptItem =
-  | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; at?: number }
+  | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; at?: number; notifications?: LeadNotification[] }
   | { kind: 'agent'; id: number; text: string; streaming: boolean; model?: string; primaryAgent?: string; at?: number; endedRun?: { at: number; lastItem: number } }
   | { kind: 'plan'; id: number; entries: PlanEntry[] }
   | { kind: 'compaction'; id: number; compactionId: string; status: CompactionStatus; manual?: true; before?: number; after?: number; summary?: string; error?: string }
@@ -913,22 +954,10 @@ export type TranscriptItem =
       truncated?: boolean;
       subagentId?: string;
     }
-  | { kind: 'question'; id: number; message: string; fields: QuestionField[]; state: QuestionState; answer?: Answer; subagent?: AskingSubagent }
+  | QuestionItem
   | { kind: 'trust'; id: number; message: string; state: TrustState }
-  | {
-      kind: 'approval';
-      id: number;
-      toolCallId?: string;
-      title: string;
-      tool: string;
-      detail: string;
-      category?: ApprovalCategory;
-      defaultBranch?: string;
-      always?: true;
-      state: ApprovalState;
-      message?: string;
-      subagent?: AskingSubagent;
-    }
+  | ApprovalItem
+  | SessionAskItem
   | { kind: 'error'; id: number; message: string; betweenRuns?: true }
   | { kind: 'interruption'; id: number; by: 'stop' | 'send-now' | 'quit' }
   | { kind: 'model'; id: number; model?: string; effort?: string; primaryAgent?: string }
@@ -939,6 +968,8 @@ export type TranscriptItem =
   | { kind: 'feedback'; id: number; number: number; url: string; items: FeedbackItem[]; ci?: BabysitCi; state: 'new' | 'sent'; paused?: boolean }
   | ({ kind: 'feedback-info'; id: number } & FeedbackInfo)
   | { kind: 'auto-archived'; id: number; days: number }
+  | { kind: 'notifications-paused'; id: number; turns: number }
+  | { kind: 'became-lead'; id: number }
   | { kind: 'merge-request-ended'; id: number; number: number; url: string; state: EndedMergeRequestState; archived: boolean; unsavedWork?: UnsavedWork; archivedByUser?: boolean; branch?: string; mergedHead?: string; branchDeleted?: string };
 
 export type MergeRequestEnded = Extract<TranscriptItem, { kind: 'merge-request-ended' }>;
@@ -1117,6 +1148,9 @@ export interface Commands {
   'settings.setAutoPromptDefault': { params: { on: boolean }; result: Settings };
   'settings.setAutoArchive': { params: Partial<AutoArchiveSettings>; result: Settings };
   'settings.setDeleteMergedBranches': { params: { on: boolean }; result: Settings };
+  'settings.setLeads': { params: { on: boolean }; result: Settings };
+  'settings.setLeadInstructions': { params: { instructions: string }; result: Settings };
+  'settings.setLeadRunningLimit': { params: { limit: number }; result: Settings };
   'settings.setApprovalModeDefault': { params: { mode: ApprovalMode }; result: Settings };
   'settings.setDefaultAgent': { params: { agent: string }; result: Settings };
   'settings.setAgentOn': { params: { agent: string; on: boolean }; result: Settings };
@@ -1152,6 +1186,7 @@ export interface Commands {
       attachments?: NewAttachment[];
       approvalMode?: ApprovalMode;
       agent?: string;
+      lead?: boolean;
     } & AgentPick;
     result: Session;
   };
@@ -1204,6 +1239,7 @@ export interface Commands {
   'terminals.ack': { params: { id: number; bytes: number }; result: void };
   'terminals.close': { params: { id: number }; result: void };
   'sessions.rename': { params: { id: number; title: string }; result: void };
+  'sessions.makeLead': { params: { id: number }; result: Session };
   'sessions.linkIssue': { params: { id: number; issue: ForgeLink }; result: void };
   'sessions.unlinkIssue': { params: { id: number }; result: void };
   'sessions.issue': { params: { id: number }; result: IssueDetails };
@@ -1247,9 +1283,16 @@ export interface Topics {
   subscriptionLimits: SubscriptionLimits[];
   leftoverWorktrees: LeftoverWorktree[];
   cleanupNotice: CleanupNotice | null;
+  leadAction: LeadAction | null;
 }
 
 export type CleanupNotice = { kind: 'auto-archived'; sessionIds: number[]; days: number } | { kind: 'branch-deleted'; sessionId: number; branch: string };
+
+export interface LeadAction {
+  kind: 'messaged' | 'stopped' | 'archived';
+  leadId: number;
+  sessionId: number;
+}
 
 export interface OpenSessionRequest {
   sessionId: number;

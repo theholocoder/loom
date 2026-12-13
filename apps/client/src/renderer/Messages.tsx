@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { modelNameIn, type ModelChoice, type TranscriptItem } from '../shared/api';
+import { modelNameIn, type ModelChoice, type Session, type TranscriptItem } from '../shared/api';
 import { AttachmentList } from './Attachments';
 import { formatDuration } from './Dashboard';
+import { LeadNotificationLabels } from './Leads';
 import { Markdown } from './Markdown';
 import { MessageTime } from './MessageTimes';
 import { ModelName } from './ModelPicker';
@@ -9,9 +10,12 @@ import { CopyAction } from './SessionDetails';
 import type { Said, TurnWork } from './turns';
 import { FoldLine, ThinkingBlock } from './WorkCards';
 
-export function UserMessage({ sessionId, item }: { sessionId: number; item: Extract<TranscriptItem, { kind: 'user' }> }) {
+export function UserMessage({ sessionId, item, onOpenSession }: { sessionId: number; item: Extract<TranscriptItem, { kind: 'user' }>; onOpenSession?: (session: Session) => void }) {
+  const notifications = item.notifications && <LeadNotificationLabels notifications={item.notifications} onOpen={onOpenSession} />;
+  if (notifications && !item.text && !item.attachments) return <div data-item-id={item.id}>{notifications}</div>;
   return (
     <div className="msg user" data-item-id={item.id}>
+      {notifications}
       <div className="bubble">
         {item.text && <Markdown text={item.text} flavour="user" />}
         {item.attachments && <AttachmentList sessionId={sessionId} attachments={item.attachments} />}

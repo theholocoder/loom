@@ -18,6 +18,9 @@ import { filterProjects } from './ProjectPicker';
 import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
 import { SHORTCUTS } from './shortcuts';
 import { ErrorAlert, useAction } from './action';
+import { ConfirmDialog } from './ConfirmDialog';
+import { LEAD_INSTRUCTIONS_EXAMPLE } from '../shared/leads';
+import { LeadIcon, LeadInstructionsSetting, TAKEN_AT_NEXT_START } from './Leads';
 import { countText } from '../shared/counted';
 
 /** A Project the user just added, or restored, which a Session can start in next. */
@@ -163,34 +166,25 @@ function SlowCheckout({ project }: { project: Project }) {
 }
 
 function RestoreOffer({ project, onRestore, onNew, onCancel }: { project: RestorableProject; onRestore: () => void; onNew: () => void; onCancel: () => void }) {
-  const restore = useRef<HTMLButtonElement>(null);
-  useEffect(() => restore.current?.focus(), []);
   const archived = countText(project.sessions, 'archived Session');
   // A Project removed before it had a Session has none to bring back: saying "its 0" would read as a loss.
   const restoredWith = project.sessions === 0 ? 'its usage history' : `its ${archived} and usage history`;
   return (
-    <div className="scrim" onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
-      <div className="card modal" role="alertdialog" aria-modal="true" aria-labelledby="restore-title" aria-describedby="restore-text">
-        <div className="card-head">
-          <ArchiveRestore className="sm" />
-          <h3 id="restore-title">Restore {project.name}?</h3>
-        </div>
-        <p id="restore-text">
-          This checkout is of a Project you removed. Restore {project.name} with {restoredWith}, or start a new Project?
-        </p>
-        <div className="row modal-actions">
-          <button type="button" onClick={onCancel}>
-            Cancel
-          </button>
-          <button type="button" onClick={onNew}>
-            New Project
-          </button>
-          <button ref={restore} type="button" className="primary" onClick={onRestore}>
-            Restore
-          </button>
-        </div>
-      </div>
-    </div>
+    <ConfirmDialog
+      id="restore"
+      icon={<ArchiveRestore className="sm" />}
+      title={`Restore ${project.name}?`}
+      text={`This checkout is of a Project you removed. Restore ${project.name} with ${restoredWith}, or start a new Project?`}
+      focusCancel={false}
+      onCancel={onCancel}
+    >
+      <button type="button" onClick={onNew}>
+        New Project
+      </button>
+      <button autoFocus type="button" className="primary" onClick={onRestore}>
+        Restore
+      </button>
+    </ConfirmDialog>
   );
 }
 
@@ -339,6 +333,8 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
   const id = `project-${project.id}`;
   const reason = forgeOffReason(project.forge, environmentLabel);
   const edit: EditProject = (change) => api.invoke('projects.edit', { id: project.id, ...change });
+  const settings = useTopic('settings');
+  const leads = settings?.leads ?? false;
   return (
     <>
       <header className="project-header">
@@ -405,6 +401,18 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
           <DefaultModelPicker project={project} edit={edit} />
         </Setting>
       </SettingsCard>
+
+      {leads && (
+        <SettingsCard id={`${id}-leads`} icon={LeadIcon} title="Leads">
+          <Setting title="Lead instructions" description={`What ${project.name}'s Leads are told about steering work your way, after Loom's own instructions. Empty, the default in Settings. ${TAKEN_AT_NEXT_START}`} wide>
+            <LeadInstructionsSetting
+              stored={project.leadInstructions ?? ''}
+              placeholder={settings?.leadInstructions || LEAD_INSTRUCTIONS_EXAMPLE}
+              save={(_, instructions) => edit({ leadInstructions: instructions.trim() || null }).then((p) => p.leadInstructions ?? '')}
+            />
+          </Setting>
+        </SettingsCard>
+      )}
 
       <SettingsCard id={`${id}-checkout`} icon={FolderGit2} title="Checkout">
         <Setting title="Folder" description="The git checkout the Project's Sessions work in, or branch their worktrees from." wide>

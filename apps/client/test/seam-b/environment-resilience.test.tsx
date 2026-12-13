@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { EnvironmentStatus, Project, Session, TranscriptItem } from '../../src/shared/api';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -39,7 +40,7 @@ function openSession(main: FakeMain, session: Session, transcript: TranscriptIte
     </ApiProvider>,
   );
   if (session.status === 'working') fireEvent.click(screen.getByRole('button', { name: 'Working' }));
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: session.title }));
+  openFromSidebar(session.title);
   act(() => main.publish('transcript', transcript, { sessionId: session.id }));
   return within(screen.getByRole('log', { name: 'Conversation' }));
 }

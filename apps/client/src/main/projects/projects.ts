@@ -13,7 +13,8 @@ import { commandFailure, describeFailure, NOT_A_REPOSITORY } from '../environmen
 import type { LoomDatabase } from '../storage/database';
 import { detectForge, GIT_TIMEOUT_MS } from './forge';
 import { originOf } from './git-repositories';
-import { searchIssues } from './issues';
+import { issueNamedOrRefused, pickable, readNamedIssue, searchIssues } from './issues';
+import { checkLeadInstructions } from '../sessions/lead-instructions';
 
 /** What the Projects service needs from an Environment. */
 export interface ProjectEnvironment {
@@ -35,7 +36,7 @@ export interface ProjectsOptions {
 const UNCHECKED: ForgeStatus = { state: 'unknown', checking: false };
 
 /** The columns a Project is read from. */
-const PROJECT_COLUMNS = ['id', 'name', 'color', 'avatar', 'default_agent', 'default_model', 'default_effort', 'default_branch', 'branch_prefix', 'trusted'] as const;
+const PROJECT_COLUMNS = ['id', 'name', 'color', 'avatar', 'default_agent', 'default_model', 'default_effort', 'default_branch', 'lead_instructions', 'branch_prefix', 'trusted'] as const;
 
 interface ProjectRow {
   id: number;
@@ -46,6 +47,7 @@ interface ProjectRow {
   default_model: string | null;
   default_effort: string | null;
   default_branch: string | null;
+  lead_instructions: string | null;
   branch_prefix: string;
 }
 
@@ -60,6 +62,7 @@ function projectOf(row: ProjectRow, checkout: Project['checkout'], forge: ForgeS
     ...(defaultModel && { defaultModel }),
     branchPrefix: row.branch_prefix,
     ...(row.default_branch !== null && { defaultBranch: row.default_branch }),
+    ...(row.lead_instructions !== null && { leadInstructions: row.lead_instructions }),
     checkout,
     forge,
   };
@@ -212,7 +215,7 @@ export class Projects {
     return this.projects.get(id)!;
   }
 
-  async edit({ id, name, color, avatar, defaultAgent, defaultModel, defaultBranch }: ProjectEdit): Promise<Project> {
+  async edit({ id, name, color, avatar, defaultAgent, defaultModel, defaultBranch, leadInstructions }: ProjectEdit): Promise<Project> {
     const project = this.projects.get(id);
     if (!project) throw new Error(`unknown Project ${id}`);
     const change: Partial<ProjectRow> = {};
@@ -256,6 +259,7 @@ export class Projects {
       // An empty default branch is git's own again.
       change.default_branch = branch || null;
     }
+    if (leadInstructions !== undefined) change.lead_instructions = checkLeadInstructions(leadInstructions ?? '') || null;
     if (Object.keys(change).length > 0) await this.options.db.updateTable('projects').set(change).where('id', '=', id).execute();
     const row = await this.options.db.selectFrom('projects').select(PROJECT_COLUMNS).where('id', '=', id).executeTakeFirstOrThrow();
     // Read again for the Forge, which a check may have changed meanwhile.
@@ -328,6 +332,15 @@ export class Projects {
     const environment = this.environment(project.checkout.environmentId);
     if (!environment.connected()) throw new UserError(`${environment.label} isn't connected.`);
     return searchIssues(environment.request, project.forge, project.checkout.path, search);
+  }
+
+  async namedIssue(id: number, issue: string): Promise<Issue> {
+    const named = issueNamedOrRefused(issue);
+    const project = this.projects.get(id);
+    if (!project) throw new Error(`unknown Project ${id}`);
+    const environment = this.environment(project.checkout.environmentId);
+    if (!environment.connected()) throw new UserError(`${environment.label} isn't connected.`);
+    return pickable(await readNamedIssue(environment.request, project.forge, project.checkout.path, named));
   }
 
   /** Checks the Forge of every Project, or of those in the Environment `environmentId`. */

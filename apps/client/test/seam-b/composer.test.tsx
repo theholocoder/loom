@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { AgentCommand, Attachment, Project, SendResult, Session, SubagentType } from '../../src/shared/api';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
 vi.mock('@pierre/diffs/react', () => ({
@@ -49,7 +50,7 @@ const finished: Session = {
 
 function openSession(main: FakeMain, session: Session = finished) {
   renderApp(main);
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: session.title }));
+  openFromSidebar(session.title);
   const composer = within(screen.getByRole('form', { name: 'Composer' }));
   const prompt = composer.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
   return { composer, prompt };
@@ -201,7 +202,7 @@ describe('attachments in the composer', () => {
     main.publish('transcript', [{ kind: 'user', id: 0, text: 'Why?', attachments: [attachment] }], { sessionId: working.id });
     renderApp(main);
     fireEvent.click(screen.getByRole('button', { name: 'Working' }));
-    fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: working.title }));
+    openFromSidebar(working.title);
 
     const conversation = within(screen.getByRole('log', { name: 'Conversation' }));
     expect(within(conversation.getByRole('list', { name: 'Attachments' })).getByRole('listitem').textContent).toBe('crash.log2 KB');
@@ -220,7 +221,6 @@ describe('attachment previews', () => {
     return { main, chips };
   }
 
-  const reads = (main: FakeMain) => main.invoked.filter((i) => i.command === 'sessions.attachment').map((i) => i.params);
 
   it('shows an image sent with a message, and no preview of any other file', async () => {
     const { main, chips } = openSent([sent, { ...sent, name: 'logs.zip', mimeType: 'application/zip' }], () => new Uint8Array([1, 2, 3]));
@@ -229,14 +229,14 @@ describe('attachment previews', () => {
     expect(image.src).toMatch(/^blob:/);
     expect(chips.getAllByRole('img')).toHaveLength(1);
     expect(chips.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['screenshot.png3 B', 'logs.zip3 B']);
-    expect(reads(main)).toEqual([{ id: finished.id, name: 'screenshot.png', hash: sent.hash }]);
+    expect(main.calls('sessions.attachment')).toEqual([{ id: finished.id, name: 'screenshot.png', hash: sent.hash }]);
   });
 
   it('leaves an image too big to preview as a plain chip', () => {
     const { main, chips } = openSent([{ ...sent, size: 10 * 1024 * 1024 + 1 }], () => new Uint8Array([1]));
 
     expect(chips.queryByLabelText('Preview of screenshot.png')).toBeNull();
-    expect(reads(main)).toEqual([]);
+    expect(main.calls('sessions.attachment')).toEqual([]);
   });
 
   it('goes back to a plain chip when the image is gone', async () => {

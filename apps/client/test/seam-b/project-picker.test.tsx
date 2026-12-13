@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -85,7 +86,7 @@ describe('the Project picker for a new Session', () => {
         <App />
       </ApiProvider>,
     );
-    fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: 'Session 1' }));
+    openFromSidebar('Session 1');
     fireEvent.click(screen.getByRole('button', { name: 'New' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
     expect(highlighted()).toBe('web-shop');

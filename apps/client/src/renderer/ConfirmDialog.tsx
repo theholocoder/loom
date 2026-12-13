@@ -1,0 +1,45 @@
+import { useEffect, useRef, type ReactNode } from 'react';
+import { ErrorAlert } from './action';
+
+export function ConfirmDialog({
+  id,
+  icon,
+  title,
+  text,
+  error,
+  focusCancel = true,
+  onCancel,
+  children,
+}: {
+  id: string;
+  icon: ReactNode;
+  title: ReactNode;
+  text: ReactNode;
+  error?: string;
+  focusCancel?: boolean;
+  onCancel: () => void;
+  children: ReactNode;
+}) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusCancel) cancel.current?.focus();
+  }, [focusCancel]);
+  return (
+    <div className="scrim" onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
+      <div className="card modal" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-text`}>
+        <div className="card-head">
+          {icon}
+          <h3 id={`${id}-title`}>{title}</h3>
+        </div>
+        <p id={`${id}-text`}>{text}</p>
+        <ErrorAlert error={error} />
+        <div className="row modal-actions">
+          <button ref={cancel} type="button" onClick={onCancel}>
+            Cancel
+          </button>
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TranscriptItem } from '../../src/shared/api';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
 let userActive = true;
@@ -48,7 +49,7 @@ function open(items = turn) {
       <App />
     </ApiProvider>,
   );
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: session.title }));
+  openFromSidebar(session.title);
   act(() => main.publish('transcript', items, { sessionId: 7 }));
   return main;
 }
@@ -125,7 +126,7 @@ describe('a page in the conversation', () => {
 
   it("asks, showing a link's URL, before opening it in the browser", () => {
     const main = open();
-    const opened = () => main.invoked.filter((i) => i.command === 'links.open').map((i) => i.params);
+    const opened = () => main.calls('links.open');
     report({ loom: 'link', url: 'https://example.com/' });
     expect(screen.queryByRole('alertdialog')).toBeNull();
 

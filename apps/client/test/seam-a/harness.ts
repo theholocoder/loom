@@ -16,7 +16,7 @@ import type { Updater } from '../../src/main/updates';
 import type { SqliteDriver } from '../../src/main/storage/sqlite';
 import type { Feedback, LoomApi, TopicArgs, TopicName, Topics } from '../../src/shared/api';
 import { bridgeBinaryPath } from '../../src/main/environments/bridge-path';
-import { PING_INTERVAL_MS } from '../../src/main/environments/environment';
+import { FrameDecoder } from '../../src/main/environments/frames';
 import clientPackage from '../../package.json';
 import { standInWrapper, type StandInWrapper } from './wrapper';
 
@@ -44,6 +44,11 @@ export class ManualClock implements Clock {
 
   clearTimeout(handle: TimerHandle): void {
     this.timers.delete(handle as number);
+  }
+
+  nextDue(): number | undefined {
+    const times = [...this.timers.values()].map((t) => t.at);
+    return times.length ? Math.min(...times) : undefined;
   }
 
   /** Moves time forward, firing every timer that falls due on the way. */
@@ -149,6 +154,7 @@ export async function startMain(
     claudeWrapper?: Pick<StandInWrapper, 'release' | 'source'>;
     /** The clock time main starts at. */
     now?: number;
+    pingIntervalMs?: number;
     /** The system's regional format, as Electron reports it. */
     systemLocale?: string;
     /** What stands in for electron-updater; main looks for no updates without one. */
@@ -173,10 +179,29 @@ export async function startMain(
   const opened: string[] = [];
   const notifications: ShownNotification[] = [];
   let windowFocused = false;
+  const unanswered = new Set<number>();
+  const trackRequests = (child: ChildProcess) => {
+    const sent = new FrameDecoder();
+    const received = new FrameDecoder();
+    const stdin = child.stdin!;
+    const write = stdin.write.bind(stdin) as (chunk: Buffer) => boolean;
+    stdin.write = ((chunk: Buffer, ...rest: unknown[]) => {
+      for (const message of sent.push(chunk) as Array<{ id?: number; method?: string }>) if (message.id !== undefined && message.method !== undefined) unanswered.add(message.id);
+      return (write as (...args: unknown[]) => boolean)(chunk, ...rest);
+    }) as typeof stdin.write;
+    child.stdout!.on('data', (chunk: Buffer) => {
+      for (const message of received.push(chunk) as Array<{ id?: number; event?: unknown }>) if (message.event === undefined && message.id !== undefined) unanswered.delete(message.id);
+    });
+    child.on('exit', () => unanswered.clear());
+  };
+  const bridgeAnswered = async () => {
+    for (let quiet = 0; quiet < 3; quiet = unanswered.size ? 0 : quiet + 1) await new Promise((resolve) => setImmediate(resolve));
+  };
   const loom: Loom = await createLoom({
     userDataDir,
     appVersion: options.appVersion ?? appVersion,
     clock,
+    pingIntervalMs: options.pingIntervalMs,
     maxUntrackedCounted: options.maxUntrackedCounted,
     openCodeStandIns: options.adapters ?? (options.adapter && [options.adapter]),
     otherAgents: options.otherAgents,
@@ -191,7 +216,9 @@ export async function startMain(
     spawnBridge: (command, args, env) => {
       if (command !== (options.bridgePath ?? realBridgePath)) return spawn(command, args, { stdio: 'pipe', env: { ...machine.bridgeEnv(), ...env } });
       bridgeStarts++;
-      return (bridge = spawn(bridgePath ?? command, args, { stdio: 'pipe', env: { ...machine.bridgeEnv(), ...env } }));
+      bridge = spawn(bridgePath ?? command, args, { stdio: 'pipe', env: { ...machine.bridgeEnv(), ...env } });
+      trackRequests(bridge);
+      return bridge;
     },
     openExternal: async (url) => {
       opened.push(url);
@@ -223,20 +250,16 @@ export async function startMain(
     bridgeStarts: () => bridgeStarts,
     setBridgePath: (path) => (bridgePath = path),
     elapse: async (ms) => {
-      // Bridge requests still going (such as the ack of a write to an agent,
-      // which may come after the agent's answer to it) time out on this clock:
-      // they land first, as they would long before that much time had passed.
-      await new Promise((resolve) => setTimeout(resolve, 100));
       const end = clock.now() + ms;
-      while (clock.now() < end) {
-        const native = (await loom.api.invoke('environments.list')).find((e) => e.id === 'native');
-        // A ping goes PING_INTERVAL_MS after the last one answered: the clock stops there until it is answered.
-        if (native && native.state !== 'connected') throw new Error(`elapse: the native Environment is ${native.state}`);
-        const ping = native?.lastSeenAt !== undefined ? native.lastSeenAt + PING_INTERVAL_MS : Infinity;
-        const to = Math.min(end, ping);
-        clock.advance(to - clock.now());
-        if (to === ping) await waitFor(loom.api, 'environments', (envs) => envs.some((e) => e.id === 'native' && e.lastSeenAt === ping));
+      for (;;) {
+        await bridgeAnswered();
+        const due = clock.nextDue();
+        if (due === undefined || due > end) break;
+        clock.advance(due - clock.now());
       }
+      clock.advance(end - clock.now());
+      const native = (await loom.api.invoke('environments.list')).find((e) => e.id === 'native');
+      if (native && native.state !== 'connected') throw new Error(`elapse: the native Environment is ${native.state}`);
     },
     close,
   };

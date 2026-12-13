@@ -1,7 +1,7 @@
 import { UserError } from '../../shared/errors';
 import { CLAUDE_CODE_NAME, type AgentStatus, type ApprovalPolicy, type BridgeInfo, type SubscriptionLimitReport, type SubagentStatus } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
-import type { AcpAdapter, AcpProfile, AcpSteering, AcpSubagents, BackgroundCommandNews, SessionUpdate, SubagentNews } from './acp-adapter';
+import { CLAUDE_CODE_LOOM_TOOLS, type AcpAdapter, type AcpProfile, type AcpSteering, type AcpSubagents, type BackgroundCommandNews, type SessionUpdate, type SubagentNews } from './acp-adapter';
 import { askedCommands } from './asked-commands';
 import { claudeCodeSubagentTypes } from './claude-code-subagent-types';
 import { claudeCodeUsage, unifiedWindowsReport } from './claude-code-usage';
@@ -56,6 +56,8 @@ function claudeCodeMeta(update: object): ClaudeCodeMeta | undefined {
   return (update as { _meta?: ClaudeCodeMeta })._meta;
 }
 
+const DEFAULT_MAX_MCP_DESCRIPTION_LENGTH = 2048;
+
 export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpProfile {
   return {
     name: CLAUDE_CODE_NAME,
@@ -67,13 +69,14 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
       if (!bridge || claude?.state !== 'ready' || !claude.path) throw new UserError(`Claude Code isn't ready in ${environment.label}.`);
       return { command: wrapperPath(bridge), env: { CLAUDE_CODE_EXECUTABLE: claude.path } };
     },
+    env: ({ loomTools }): Record<string, string> => (loomTools?.instructions ? { CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: String(Math.max(DEFAULT_MAX_MCP_DESCRIPTION_LENGTH, Buffer.byteLength(loomTools.instructions))) } : {}),
     sessionParams: ({ approvals, tempDir, attachmentsDir, toolsOff, primaryAgent }) => ({
       additionalDirectories: [tempDir, ...(attachmentsDir ? [attachmentsDir] : [])],
       _meta: {
         claudeCode: {
           options: {
             allowDangerouslySkipPermissions: false,
-            settings: { permissions: { ask: askRules(approvals) } },
+            settings: { permissions: { allow: [CLAUDE_CODE_LOOM_TOOLS], ask: askRules(approvals) } },
             ...(toolsOff ? { tools: [], strictMcpConfig: true } : {}),
             ...(primaryAgent ? { agent: primaryAgent } : {}),
           },

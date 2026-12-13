@@ -46,7 +46,7 @@ export interface NewWorktree extends WorktreePlace {
   at?: string;
 }
 
-const FETCH_TIMEOUT_MS = 120_000;
+export const FETCH_TIMEOUT_MS = 120_000;
 const FILES_TIMEOUT_MS = 60_000;
 /** How many paths one `git ls-files` is given, to stay under command-line limits. */
 const IGNORED_BATCH = 500;

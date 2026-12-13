@@ -2,7 +2,7 @@
 // layer A). The header is one line: its title (opening Session details), its
 // Project, its status, then the Side area and Dock icons and the ⋯ menu. The
 // Glance strip under it shows what is changing right now, each chip opening
-// its detail: the branch, the changes, the issue, the Merge request and its
+// its detail: the branch, a Lead's Sessions, the changes, the issue, the Merge request and its
 // checks, the usage (the context used and any subscription limits), then the
 // chips that come and go, steadiest first: Subagents, servers and background
 // commands.
@@ -27,6 +27,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { ciErrorOf, mergeRequestRef, readCiOf, type BabysitCi, type DiffStat, type ForgeLink, type Project, type RemovedProject, type Session } from '../shared/api';
+import { LeadIcon } from './Leads';
+import { LeadSessionsChip } from './LeadSessions';
 import { useApi } from './api';
 import { useDates } from './dates';
 import { ProjectRemoved, WorktreeMissing } from './Archive';
@@ -88,6 +90,7 @@ export function SessionHeader({
   onShowChanges,
   onShowMergeRequest,
   onShowIssue,
+  onShowSessions,
   onOpenSubagent,
   onError,
   children,
@@ -107,6 +110,7 @@ export function SessionHeader({
   onShowMergeRequest: (at?: 'reviews') => void;
   /** Shows the Issue Panel. */
   onShowIssue: () => void;
+  onShowSessions: () => void;
   /** Opens one of the Session's Subagents, in place of its conversation. */
   onOpenSubagent: (subagentId: string) => void;
   onError: (message: string | undefined) => void;
@@ -158,6 +162,12 @@ export function SessionHeader({
               {session.title}
             </button>
           </h1>
+          {session.lead && (
+            <span className="lead-tag">
+              <LeadIcon className="sm" />
+              Lead
+            </span>
+          )}
           {shownProject && (
             <span className="proj-tag" title="Project" style={{ background: `color-mix(in srgb, ${projectColor(shownProject)} 16%, transparent)` }}>
               <span className="proj-dot" aria-hidden style={{ background: projectColor(shownProject) }} />
@@ -229,6 +239,7 @@ export function SessionHeader({
             {session.branch ? <span className="tech branch">{session.branch}</span> : <span className="muted">No branch yet</span>}
           </button>
         </span>
+        <LeadSessionsChip lead={session} onShow={onShowSessions} />
         <ChangesChip stat={session.diffStat} onClick={onShowChanges} />
         <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
         <MergeRequestChip session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />

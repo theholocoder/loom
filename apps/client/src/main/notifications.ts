@@ -34,9 +34,13 @@ export class Notifications {
     const kind = notificationKindOf(reason);
     if (!kind || !this.options.settings()[kind]) return;
     const session = this.options.session(id);
-    if (!session || this.options.inView(id)) return;
+    if (!session || this.options.inView(id) || leftToItsLead(session, reason)) return;
     this.options.show({ title: session.title, body: `${this.options.projectName(session.projectId)}: ${newsOf(session, reason)}`, onClick: () => this.options.open(id) });
   }
+}
+
+function leftToItsLead(session: Session, reason: WaitingReason): boolean {
+  return session.leadId !== undefined && reason !== 'approval';
 }
 
 /** What the news is, in words. */

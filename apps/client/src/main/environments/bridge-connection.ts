@@ -10,10 +10,24 @@ interface Response {
   error?: { code: string; message: string; retryAfterMs?: number };
 }
 
-/** A frame with no id: what a channel's process printed, or its exit. */
-type BridgeEvent =
-  | { event: 'channel.data'; params: { channel: number; data: string } }
-  | { event: 'channel.exit'; params: { channel: number; exitCode: number; stderr: string } };
+export interface LeadCall {
+  token: string;
+  tool: string;
+  arguments?: unknown;
+}
+
+export interface LeadAnswer {
+  text: string;
+  isError: boolean;
+}
+
+export type AnswerLeadCall = (call: LeadCall) => Promise<LeadAnswer>;
+
+type LeadCallEvent = LeadCall & { call: number };
+
+type ChannelEvent = { event: 'channel.data'; params: { channel: number; data: string } } | { event: 'channel.exit'; params: { channel: number; exitCode: number; stderr: string } };
+
+type BridgeEvent = ChannelEvent | { event: 'lead.call'; params: LeadCallEvent };
 
 const SHUTDOWN_SIGNALS = new Set<NodeJS.Signals>(['SIGTERM', 'SIGINT', 'SIGHUP']);
 const STDERR_KEPT = 500;
@@ -21,6 +35,8 @@ const STDERR_WAIT_MS = 200;
 
 /** The bridge answers channel.open once the process has started. */
 const CHANNEL_OPEN_TIMEOUT_MS = 30_000;
+
+const LEAD_ANSWER_REQUEST_TIMEOUT_MS = 10_000;
 
 interface Pending {
   resolve: (result: unknown) => void;
@@ -44,7 +60,6 @@ export class BridgeRequestError extends Error {
   }
 }
 
-/** Request/response, and channels, over one bridge process's stdio. */
 export class BridgeConnection {
   private nextId = 1;
   private pending = new Map<number, Pending>();
@@ -53,7 +68,7 @@ export class BridgeConnection {
    * Events for channels whose channel.open answer hasn't been handled yet:
    * the bridge may send a process's first output before that answer.
    */
-  private unclaimed = new Map<number, BridgeEvent[]>();
+  private unclaimed = new Map<number, ChannelEvent[]>();
   private closedReason: Error | undefined;
   private closing = false;
   private stderrTail = '';
@@ -62,6 +77,7 @@ export class BridgeConnection {
   constructor(
     private readonly child: ChildProcess,
     private readonly clock: Clock,
+    private readonly answerLeadCall: AnswerLeadCall,
   ) {
     const decoder = new FrameDecoder();
     child.stdout!.on('data', (chunk: Buffer) => {
@@ -146,6 +162,7 @@ export class BridgeConnection {
   }
 
   private dispatch(event: BridgeEvent): void {
+    if (event.event === 'lead.call') return this.answerLead(event.params);
     const channel = this.channels.get(event.params.channel);
     if (!channel) {
       const waiting = this.unclaimed.get(event.params.channel) ?? [];
@@ -159,6 +176,14 @@ export class BridgeConnection {
       this.channels.delete(event.params.channel);
       channel.receiveExit({ exitCode: event.params.exitCode, stderr: event.params.stderr });
     }
+  }
+
+  private answerLead({ call, ...asked }: LeadCallEvent): void {
+    void Promise.resolve()
+      .then(() => this.answerLeadCall(asked))
+      .catch((error: unknown): LeadAnswer => ({ text: (error as Error).message, isError: true }))
+      .then((answer) => this.request('lead.answer', LEAD_ANSWER_REQUEST_TIMEOUT_MS, { call, ...answer }))
+      .catch(() => {});
   }
 
   private receive(response: Response): void {

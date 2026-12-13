@@ -16,7 +16,7 @@ A unit of work on a **Project**: one agent conversation in a working copy, eithe
 _Avoid_: Discussion, chat, thread
 
 **Lead**:
-A **Session** that starts and follows other Sessions of its **Project** for the user, so the user talks to one conversation about any number of pieces of work. It works in its own worktree (one feature split into tasks, its Sessions on new branches from its branch and merged back into it, or working in its worktree on its branch) or in the checkout (unrelated issues side by side). A Session that isn't a Lead and doesn't belong to one can become a Lead, for good, keeping its working copy, branch and conversation. It starts, messages, stops and archives its Sessions on its own, but never decides for the user: what to build, and every choice its instructions and the user's messages don't settle, comes back to the user. It sees only the Sessions it started; none of them is a Lead. They are hidden under it, out of the **Inbox**, except while one holds an **Approval request**; their questions and Approval requests show in the Lead's conversation too, for the user alone to answer. Archiving or deleting a Lead archives or deletes its Sessions with it. It runs on Loom's instructions for Leads, followed by the user's own **Lead instructions**. Experimental: off until turned on in Settings.
+A **Session** that starts and follows other Sessions of its **Project** for the user, so the user talks to one conversation about any number of pieces of work. It works in its own worktree (one feature split into tasks, its Sessions on new branches from its branch and merged back into it, or working in its worktree on its branch) or in the checkout (unrelated issues side by side). A Session that isn't a Lead and doesn't belong to one can become a Lead, for good, keeping its working copy, branch and conversation. It starts, messages, stops and archives its Sessions on its own, with no more of them running at once than Settings allow, but never decides for the user: what to build, and every choice its instructions and the user's messages don't settle, comes back to the user. It sees only the Sessions it started; none of them is a Lead. They are hidden under it, out of the **Inbox**, except while one holds an **Approval request**; their questions and Approval requests show in the Lead's conversation too, for the user alone to answer. Archiving or deleting a Lead archives or deletes its Sessions with it. It runs on Loom's instructions for Leads, followed by the user's own **Lead instructions**. Experimental: off until turned on in Settings.
 _Avoid_: Pilot, orchestrator, conductor, Epic (a Forge's own), Session group; child session, piloted Session (a Lead's Sessions are just Sessions)
 
 **Lead instructions**:
@@ -119,7 +119,7 @@ The Client's list of a user's **Waiting** Sessions, one list whatever their **Pr
 _Avoid_: Queue, notifications
 
 **Notification**:
-A desktop notification that a **Session** went **Waiting**: its run finished or failed, its agent asked a question or for an **Approval request**, **Babysit** brought news of its **Merge request**, or it got stuck. Each kind is turned on in Settings (all are off until then); none comes while the window has the focus on that Session, nor for what the user did themselves (Stop, reopening). A click opens the Session.
+A desktop notification that a **Session** went **Waiting**: its run finished or failed, its agent asked a question or for an **Approval request**, **Babysit** brought news of its **Merge request**, or it got stuck. Each kind is turned on in Settings (all are off until then); none comes while the window has the focus on that Session, nor for what the user did themselves (Stop, reopening). A **Lead**'s Sessions send only their Approval requests' (the Lead hears of the rest through **Lead notifications**). A click opens the Session.
 _Avoid_: Alert, Inbox (the Inbox is the list, not the notification)
 
 **Pending approval**:
@@ -143,7 +143,7 @@ A merged Session's conversation offers what is left to clean up: Archive, while 
 _Avoid_: Watch, monitor
 
 **Panel**:
-One tool shown in a tab beside an open **Session**'s conversation: Changes, the **Merge request**, the issue, **Highlights**, a **Terminal**. Each kind has its own size, wherever it sits, and every Terminal shares one.
+One tool shown in a tab beside an open **Session**'s conversation: a **Lead**'s Sessions, Changes, the **Merge request**, the issue, **Highlights**, a **Terminal**. Each kind has its own size, wherever it sits, and every Terminal shares one.
 _Avoid_: Applet, widget, view, tab (the tab is only its handle)
 
 **Panel area**:
@@ -165,7 +165,7 @@ _Avoid_: Bottom bar, bottom area
 Which kind of **Panel** sits in which **Panel area** and **Panel stack**, and each kind's size. One for the whole app, kept when Loom quits. Which Panels are open, which one is shown and whether each Panel area is shown belong to each **Session**.
 
 **Glance strip**:
-The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, its usage, its issue, its **Subagents**), each opening its detail, and how many **Background commands** run. The usage chip shows the context used and, on a Claude Code Session, what is left of a **Subscription limit**: the one closest to running out, or the one the user picks from its right-click menu; its detail adds up the tokens the Session's Subagents used, which are no part of its context. They wrap onto a second row when the header is narrow.
+The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, its usage, its issue, its **Subagents**, a **Lead**'s Sessions), each opening its detail, and how many **Background commands** run. The usage chip shows the context used and, on a Claude Code Session, what is left of a **Subscription limit**: the one closest to running out, or the one the user picks from its right-click menu; its detail adds up the tokens the Session's Subagents used, which are no part of its context, and on a **Lead** the tokens its Sessions used. They wrap onto a second row when the header is narrow.
 _Avoid_: Status bar, Session info
 
 **Subscription limit**:

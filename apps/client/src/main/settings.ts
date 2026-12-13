@@ -4,7 +4,9 @@ import { DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, type AutoArchiveSettings, DEFA
 import { clampPanelSize, isPanelArea, isPanelDimension, isPanelKind, isPanelStack, readLayout, withPanelPlace, type LayoutSettings, type PanelArea, type PanelDimension, type PanelKind, type PanelStack } from '../shared/panels';
 import { DEFAULT_KEYBINDINGS, readKeybindings, remap, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { clampInboxWidth, readInbox, type InboxSettings } from '../shared/window';
+import { checkTrueOrFalse } from '../shared/checks';
 import { splitCommandLine } from './command-line';
+import { checkLeadInstructions } from './sessions/lead-instructions';
 import { isDateFormat, isHourCycle, type DateSettings } from '../shared/dates';
 import { isAccent, isDarkTheme, isDensity, isFontSize, isLightTheme, isMonoFont, isThemeChoice, isUiFont, type Appearance } from '../shared/appearance';
 import type { Agents } from './agents/registry';
@@ -41,6 +43,9 @@ export class Settings {
     if (typeof stored.autoPromptDefault === 'boolean') current.autoPromptDefault = stored.autoPromptDefault;
     current.autoArchive = readAutoArchive(stored.autoArchive);
     if (typeof stored.deleteMergedBranches === 'boolean') current.deleteMergedBranches = stored.deleteMergedBranches;
+    if (typeof stored.leads === 'boolean') current.leads = stored.leads;
+    if (typeof stored.leadInstructions === 'string') current.leadInstructions = stored.leadInstructions;
+    if (isWholeAtLeastOne(stored.leadRunningLimit)) current.leadRunningLimit = stored.leadRunningLimit;
     if (isApprovalMode(stored.approvalModeDefault)) current.approvalModeDefault = stored.approvalModeDefault;
     if (isUsageChipLimit(stored.usageChipLimit)) current.usageChipLimit = stored.usageChipLimit;
     if (typeof stored.defaultAgent === 'string' && options.agents.find(stored.defaultAgent)) current.defaultAgent = stored.defaultAgent;
@@ -131,6 +136,20 @@ export class Settings {
   async setDeleteMergedBranches(on: boolean): Promise<SettingsValues> {
     checkTrueOrFalse(on, 'Whether merged branches are deleted');
     return this.set('deleteMergedBranches', on);
+  }
+
+  async setLeads(on: boolean): Promise<SettingsValues> {
+    checkTrueOrFalse(on, 'Whether Leads are on');
+    return this.set('leads', on);
+  }
+
+  async setLeadInstructions(instructions: string): Promise<SettingsValues> {
+    return this.set('leadInstructions', checkLeadInstructions(instructions));
+  }
+
+  async setLeadRunningLimit(limit: number): Promise<SettingsValues> {
+    if (!isWholeAtLeastOne(limit)) throw new UserError('A Lead runs a whole number of Sessions at once, at least 1.');
+    return this.set('leadRunningLimit', limit);
   }
 
   async setApprovalModeDefault(mode: ApprovalMode): Promise<SettingsValues> {
@@ -335,10 +354,6 @@ function readAutoArchive(stored: unknown): AutoArchiveSettings {
 
 function isWholeAtLeastOne(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1;
-}
-
-function checkTrueOrFalse(value: unknown, what: string): asserts value is boolean {
-  if (typeof value !== 'boolean') throw new Error(`${what} must be true or false.`);
 }
 
 /** Session highlights as Loom keeps them: the model and Effort trimmed, a blank one left out. */

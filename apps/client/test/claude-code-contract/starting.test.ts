@@ -1,27 +1,14 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { AgentConfig } from '../../src/shared/api';
 import { claudeCodeSubagentTypes } from '../../src/main/agents/claude-code-subagent-types';
+import { gitRepository } from '../agent-contract';
 import { claudeCode, enabled, local, sessionIn } from './local';
-
-const cleanups: Array<() => unknown> = [];
-afterEach(async () => {
-  while (cleanups.length) await cleanups.pop()!();
-});
-
-function checkout(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'loom-claude-code-'));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  execFileSync('git', ['init', '--quiet', dir]);
-  return dir;
-}
 
 describe.skipIf(!enabled)('real Claude Code: starting a session', () => {
   it("offers its models with their Effort levels, and its commands with the Project's own, before any prompt", async () => {
-    const dir = checkout();
+    const dir = gitRepository('loom-claude-code-');
     mkdirSync(join(dir, '.claude', 'commands'), { recursive: true });
     writeFileSync(join(dir, '.claude', 'commands', 'loom-contract.md'), '---\ndescription: A contract command\n---\nSay hi $ARGUMENTS\n');
 
@@ -35,7 +22,7 @@ describe.skipIf(!enabled)('real Claude Code: starting a session', () => {
   });
 
   it("lists the Subagents a message can mention, its own and the Project's", async () => {
-    const dir = checkout();
+    const dir = gitRepository('loom-claude-code-');
     mkdirSync(join(dir, '.claude', 'agents'), { recursive: true });
     writeFileSync(join(dir, '.claude', 'agents', 'loom-contract.md'), '---\nname: loom-contract\ndescription: A contract agent\n---\nSay hi\n');
 
@@ -47,8 +34,8 @@ describe.skipIf(!enabled)('real Claude Code: starting a session', () => {
 
   it('switches the model, then one of its Effort levels', async () => {
     const configs: AgentConfig[] = [];
-    const agent = await claudeCode().open(sessionIn(checkout(), (event) => void (event.type === 'config' && configs.push(event.config))));
-    cleanups.push(() => agent.close());
+    const agent = await claudeCode().open(sessionIn(gitRepository('loom-claude-code-'), (event) => void (event.type === 'config' && configs.push(event.config))));
+    onTestFinished(() => agent.close());
 
     let switched: AgentConfig | undefined;
     for (const { id } of configs.at(-1)!.models.filter((m) => m.id !== configs.at(-1)!.model)) {

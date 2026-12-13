@@ -1,7 +1,8 @@
+import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
 import { attachmentReference, DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type AgentPick, type Answer, type CompactionStatus, type SubscriptionLimitReport, type ModelChoice, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
 import { slashed, within } from '../../shared/paths';
-import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
+import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type EnvVariable, type LoomTools, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
 import { systemClock, type Clock, type TimerHandle } from '../clock';
 import { isNotFound } from '../environments/exec';
 import { tempDirOf } from '../environments/folders';
@@ -44,7 +45,7 @@ export interface BackgroundCommandNews {
   running: boolean;
 }
 
-export type SessionSettings = Pick<OpenOptions, 'approvals' | 'workingCopy' | 'tempDir' | 'attachmentsDir' | 'toolsOff' | 'primaryAgent'>;
+export type SessionSettings = Pick<OpenOptions, 'approvals' | 'workingCopy' | 'tempDir' | 'attachmentsDir' | 'toolsOff' | 'primaryAgent' | 'loomTools'>;
 
 export interface PermissionOptionIds {
   allowOnce: string;
@@ -104,8 +105,11 @@ const EXIT_GRACE_MS = 5_000;
 const PROBE_COMMANDS_MS = 5_000;
 
 export const LOOM_MCP_SERVER = 'loom';
+export const CLAUDE_CODE_LOOM_TOOLS = `mcp__${LOOM_MCP_SERVER}`;
 
-const LOOM_TOOL = new RegExp(`^(?:mcp__${LOOM_MCP_SERVER}__|${LOOM_MCP_SERVER}_)`);
+const mcpServerEnv = ({ env = [], instructions }: LoomTools): EnvVariable[] => [...env, ...(instructions ? [{ name: 'LOOM_MCP_INSTRUCTIONS', value: instructions }] : [])];
+
+const LOOM_TOOL = new RegExp(`^(?:${CLAUDE_CODE_LOOM_TOOLS}__|${LOOM_MCP_SERVER}_)`);
 
 export interface SessionUpdate {
   sessionUpdate: string;
@@ -163,7 +167,7 @@ export class AcpAdapter implements AgentAdapter {
   }
 
   async open({ environment, workingCopy, tempDir, attachmentsDir, approvals, toolsOff, primaryAgent, loomTools, resume, onEvent }: OpenOptions): Promise<AgentSession> {
-    const settings: SessionSettings = { approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}), ...(primaryAgent ? { primaryAgent } : {}) };
+    const settings: SessionSettings = { approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}), ...(primaryAgent ? { primaryAgent } : {}), ...(loomTools ? { loomTools } : {}) };
     const launch = this.profile.launch?.(environment);
     const env = { ...this.profile.env?.(settings), ...launch?.env };
     const channel = await environment.openChannel({ command: launch?.command ?? this.profile.command, args: this.profile.args, cwd: workingCopy, ...(Object.keys(env).length ? { env } : {}) }).catch((error: unknown) => {
@@ -408,7 +412,7 @@ export class AcpAdapter implements AgentAdapter {
       });
       images = initialized?.agentCapabilities?.promptCapabilities?.image === true;
       if (subagents?.stop && (subagents.canStop?.(initialized?.agentCapabilities) ?? true)) stopSubagent = subagents.stop;
-      const mcpServers = loomTools ? [{ name: LOOM_MCP_SERVER, command: loomTools.command, args: loomTools.args, env: [] }] : [];
+      const mcpServers = loomTools ? [{ name: LOOM_MCP_SERVER, command: loomTools.command, args: loomTools.args, env: mcpServerEnv(loomTools) }] : [];
       const extra = profile.sessionParams?.(settings) ?? {};
       let reported: unknown;
       if (resume === undefined) {
@@ -608,7 +612,7 @@ const BACKGROUND_WORK = new Set(['agent_message_chunk', 'agent_thought_chunk', '
 const SUBAGENT_EVENTS = new Set<AgentEvent['type']>(['text-delta', 'thinking-delta', 'plan', 'tool-started', 'tool-updated']);
 
 function childReport({ id, parentId, depth, status, title, toolCallId, description, prompt, agent, model }: Child, error?: string): SubagentReport {
-  return defined({ subagentId: id, parentId, depth, status, description: description ?? title, prompt, toolCallId, agent, model, error: status === 'failed' ? error : undefined });
+  return withoutUndefined({ subagentId: id, parentId, depth, status, description: description ?? title, prompt, toolCallId, agent, model, error: status === 'failed' ? error : undefined });
 }
 
 function translate(update: SessionUpdate, { calls, workingCopy, profile }: UpdateContext): AgentEvent | undefined {
@@ -677,7 +681,7 @@ function translate(update: SessionUpdate, { calls, workingCopy, profile }: Updat
         subagentId: name !== undefined && subagents?.startsSubagent?.(name) ? subagents.startedId?.(call) : undefined,
       };
       const title = typeof call.title === 'string' && call.title.trim() ? call.title : undefined;
-      const defined = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as typeof fields;
+      const defined = withoutUndefined(fields);
       if (update.sessionUpdate === 'tool_call') return { type: 'tool-started', title: title ?? 'Tool call', ...defined };
       return { type: 'tool-updated', ...(title ? { title } : {}), ...defined };
     }
@@ -874,7 +878,7 @@ function approvalActionOf(call: NonNullable<PermissionRequest['toolCall']>, { ow
   const command = typeof input.command === 'string' ? input.command : undefined;
   const cwd = typeof input.workdir === 'string' ? input.workdir : typeof input.cwd === 'string' ? input.cwd : undefined;
   const paths = Array.isArray(call.locations) ? call.locations.flatMap((l: { path?: unknown }) => (typeof l?.path === 'string' ? [l.path] : [])) : [];
-  return defined({
+  return withoutUndefined({
     toolCallId: typeof call.toolCallId === 'string' ? call.toolCallId : undefined,
     tool,
     toolKind: typeof call.kind === 'string' ? call.kind : undefined,
@@ -948,25 +952,25 @@ function fieldsOf(schema: ElicitationRequest['requestedSchema']): QuestionField[
 }
 
 function fieldOf(key: string, p: PropertySchema, required: boolean): QuestionField | undefined {
-  const base = defined({ key, title: text(p.title), description: text(p.description), required });
+  const base = withoutUndefined({ key, title: text(p.title), description: text(p.description), required });
   switch (p.type) {
     case 'string': {
       const options = optionsOf(p.oneOf, p.enum, p.enumNames);
-      if (options) return defined({ ...base, type: 'select' as const, options, default: text(p.default) });
+      if (options) return withoutUndefined({ ...base, type: 'select' as const, options, default: text(p.default) });
       const format = typeof p.format === 'string' && FORMATS.has(p.format) ? (p.format as 'email') : undefined;
-      return defined({ ...base, type: 'text' as const, default: text(p.default), minLength: count(p.minLength), maxLength: count(p.maxLength), pattern: text(p.pattern), format });
+      return withoutUndefined({ ...base, type: 'text' as const, default: text(p.default), minLength: count(p.minLength), maxLength: count(p.maxLength), pattern: text(p.pattern), format });
     }
     case 'array': {
       const options = optionsOf(p.items?.anyOf, p.items?.enum);
       if (!options) return undefined;
       const values = Array.isArray(p.default) ? p.default.filter((v): v is string => typeof v === 'string') : undefined;
-      return defined({ ...base, type: 'multiselect' as const, options, default: values, minItems: count(p.minItems), maxItems: count(p.maxItems) });
+      return withoutUndefined({ ...base, type: 'multiselect' as const, options, default: values, minItems: count(p.minItems), maxItems: count(p.maxItems) });
     }
     case 'number':
     case 'integer':
-      return defined({ ...base, type: 'number' as const, integer: p.type === 'integer', default: num(p.default), minimum: num(p.minimum), maximum: num(p.maximum) });
+      return withoutUndefined({ ...base, type: 'number' as const, integer: p.type === 'integer', default: num(p.default), minimum: num(p.minimum), maximum: num(p.maximum) });
     case 'boolean':
-      return defined({ ...base, type: 'boolean' as const, default: typeof p.default === 'boolean' ? p.default : undefined });
+      return withoutUndefined({ ...base, type: 'boolean' as const, default: typeof p.default === 'boolean' ? p.default : undefined });
   }
   return undefined;
 }
@@ -975,7 +979,7 @@ function optionsOf(titled: unknown, values?: unknown, names?: unknown): Question
   if (Array.isArray(titled)) {
     const options = titled
       .filter((o): o is { const: string; title?: unknown; description?: unknown } => typeof (o as { const?: unknown })?.const === 'string')
-      .map((o) => defined({ value: o.const, label: text(o.title) ?? o.const, description: text(o.description) }));
+      .map((o) => withoutUndefined({ value: o.const, label: text(o.title) ?? o.const, description: text(o.description) }));
     return options.length ? options : undefined;
   }
   if (Array.isArray(values)) {
@@ -996,8 +1000,4 @@ function num(value: unknown): number | undefined {
 
 function count(value: unknown): number | undefined {
   return Number.isInteger(value) && (value as number) >= 0 ? (value as number) : undefined;
-}
-
-function defined<T extends object>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 }

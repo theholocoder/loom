@@ -1,6 +1,9 @@
-import { AlarmClock, AlarmClockOff, Archive, Bot, CircleCheckBig, CirclePause, FolderOpen, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageCircleQuestionMark, MessageSquareQuote, MessageSquareWarning, Navigation, OctagonX, Paperclip, Pause, Pencil, Play, RotateCw, SendHorizontal, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, Bot, CirclePause, FolderOpen, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { APPROVAL_MODES, branchToOffer, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
+import { LEAD_DESCRIPTION } from '../shared/leads';
+import { BecameLead, LeadIcon, NotificationsPaused, SessionAskCard } from './Leads';
+import { WAITING } from './status-looks';
 import { goingOn } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, suggestBranch } from '../shared/branches';
 import { splitDetails, withDetails } from '../shared/errors';
@@ -18,6 +21,7 @@ import { PanelArea, PanelDropStrips, usePanels } from './Panels';
 import { canRunTerminals } from './panel-kinds';
 import { SessionPanelProvider, useSessionPanelStore, type PanelRequests } from './panel-context';
 import { Select } from './Popover';
+import { Switch } from './Switch';
 import { codeRightClicked } from './Markdown';
 import { AutoArchivedCard, useArchive, useRemovedProject } from './Archive';
 import { useReopen } from './Reopen';
@@ -50,17 +54,6 @@ import { ErrorAlert } from './action';
 
 const NEW_SESSION_DRAFT = 'new-session';
 const sessionDraft = (id: number) => `session:${id}`;
-
-const WAITING: Record<Exclude<WaitingReason, 'unsaved-work'>, { label: string; icon: LucideIcon }> = {
-  finished: { label: 'Finished', icon: CircleCheckBig },
-  stopped: { label: 'Stopped', icon: Pause },
-  question: { label: 'Asked a question', icon: MessageCircleQuestionMark },
-  approval: { label: 'Needs approval', icon: ShieldAlert },
-  stuck: { label: 'Stuck', icon: TriangleAlert },
-  error: { label: 'Error', icon: OctagonX },
-  interrupted: { label: 'Interrupted', icon: CirclePause },
-  feedback: { label: 'Feedback', icon: MessageSquareWarning },
-};
 
 export function statusOf(session: Session): { label: string; icon: LucideIcon; className: string } {
   if (session.status === 'working') return { label: 'Working', icon: LoaderCircle, className: 'st-working' };
@@ -173,7 +166,8 @@ export function NewSession({
   const branchErrorId = useId();
   const suggested = !chosen ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const environments = useTopic('environments');
-  const agentsOff = useTopic('settings')?.agentsOff ?? [];
+  const settings = useTopic('settings');
+  const agentsOff = settings?.agentsOff ?? [];
   const readyAgents = (environments?.find((e) => e.id === chosen?.checkout.environmentId)?.agents ?? []).filter((a) => a.state === 'ready' && !agentsOff.includes(a.name)).map((a) => a.name);
   const [pickedAgent, setPickedAgent] = useState<string>();
   const agent = agentAmong(readyAgents, pickedAgent, agentsOff.includes(chosen?.defaultAgent ?? '') ? undefined : chosen?.defaultAgent);
@@ -190,9 +184,12 @@ export function NewSession({
   const effort = pickedEffort ?? defaultEffort;
   const efforts = effortsOf(models.listed, model);
   const { commands, refresh: refreshCommands } = useAgentCommands(chosen?.id, undefined, agent);
-  const approvalModeDefault = useTopic('settings')?.approvalModeDefault ?? 'supervised';
+  const approvalModeDefault = settings?.approvalModeDefault ?? 'supervised';
   const [pickedMode, setApprovalMode] = useState<ApprovalMode>();
   const approvalMode = pickedMode ?? approvalModeDefault;
+  const leadsOn = settings?.leads ?? false;
+  const [pickedLead, setLead] = useState(false);
+  const lead = leadsOn && pickedLead;
   const forgetDraft = useForgetDraft();
   const escape = useRef<() => void>(undefined);
   escape.current = () => !draft.trim() && editedBranch === undefined && onCancel();
@@ -214,7 +211,7 @@ export function NewSession({
     try {
       const taken = effortTaken(models.listed, model, effort);
       const pick = { ...(model !== undefined && { model }), ...(taken !== undefined && { effort: taken }), ...(primaryAgent !== undefined && { primaryAgent }) };
-      onStarted(await api.invoke('sessions.create', { projectId: chosen.id, ...params, ...(issue ? { issue } : {}), agent, ...pick, approvalMode, prompt, ...(attachments.length ? { attachments } : {}) }));
+      onStarted(await api.invoke('sessions.create', { projectId: chosen.id, ...params, ...(issue ? { issue } : {}), agent, ...pick, approvalMode, ...(lead && { lead }), prompt, ...(attachments.length ? { attachments } : {}) }));
       return true;
     } catch (e) {
       setError((e as Error).message);
@@ -343,6 +340,15 @@ export function NewSession({
                   />
                 </div>
               </>
+            )}
+            {leadsOn && (
+              <Switch
+                label="Lead"
+                icon={<LeadIcon className="sm" />}
+                on={lead}
+                hint={LEAD_DESCRIPTION}
+                onSwitch={setLead}
+              />
             )}
           </section>
         )}
@@ -486,6 +492,7 @@ export function SessionView({
   command,
   onCommandDone,
   onRetryableChange,
+  onOpenSession,
 }: {
   session: Session;
   replyRequest?: number;
@@ -493,6 +500,7 @@ export function SessionView({
   command?: SessionCommand;
   onCommandDone?: () => void;
   onRetryableChange?: (retryable: boolean) => void;
+  onOpenSession?: (session: Session) => void;
 }) {
   const api = useApi();
   const items = useTopic('transcript', { sessionId: session.id }) ?? [];
@@ -528,7 +536,8 @@ export function SessionView({
   };
   const focusAsked = () => {
     const main = conversation.current?.closest('main');
-    const asked = main?.querySelector<HTMLElement>('.ask-panel[data-asked]') ?? main?.querySelector<HTMLElement>('[data-asked]');
+    const own = (selector: string) => [...(main?.querySelectorAll<HTMLElement>(selector) ?? [])].find((element) => !element.closest('[data-sessions-ask]'));
+    const asked = own('.ask-panel[data-asked]') ?? own('[data-asked]');
     if (asked) asked.focus();
     else focusConversation();
   };
@@ -716,7 +725,7 @@ export function SessionView({
   };
   const askAboutHighlight = (highlight: Highlight) =>
     setPending((list) => [...list, { comment: { quote: highlightLine(highlight), note: 'Can you look into this?' } }]);
-  const panelContext = useSessionPanelStore({ diffComments, reviewNotes, showTurn, askAboutHighlight: composerDisabled || freeAnswer ? undefined : askAboutHighlight }, panels.show);
+  const panelContext = useSessionPanelStore({ diffComments, reviewNotes, showTurn, askAboutHighlight: composerDisabled || freeAnswer ? undefined : askAboutHighlight, openSession: onOpenSession }, panels.show);
   const showFile = (path: string) => panelContext.show('changes', path);
   const showMergeRequest = (to?: PanelRequests['merge-request']) => panelContext.show('merge-request', to);
 
@@ -752,7 +761,7 @@ export function SessionView({
         {item.work.map((part) => showPart(part, false))}
       </TurnWorkFold>
     ) : item.kind === 'user' ? (
-      <UserMessage key={item.id} sessionId={session.id} item={item} />
+      <UserMessage key={item.id} sessionId={session.id} item={item} onOpenSession={onOpenSession} />
     ) : item.kind === 'tool' ? (
       startsSubagent(item, subagents) ? (
         <SubagentCard
@@ -821,6 +830,12 @@ export function SessionView({
       />
     ) : item.kind === 'auto-archived' ? (
       <AutoArchivedCard key={item.id} days={item.days} />
+    ) : item.kind === 'became-lead' ? (
+      <BecameLead key={item.id} />
+    ) : item.kind === 'notifications-paused' ? (
+      <NotificationsPaused key={item.id} turns={item.turns} />
+    ) : item.kind === 'session-ask' ? (
+      <SessionAskCard key={item.id} item={item} onOpen={onOpenSession} />
     ) : (
       <ErrorCard key={item.id} message={item.message} onRetry={offeredOn(item) === 'retry' ? retry : undefined} onContinue={offeredOn(item) === 'continue' ? goOn : undefined} />
     );
@@ -843,6 +858,7 @@ export function SessionView({
         onShowChanges={() => panels.show('changes')}
         onShowMergeRequest={showMergeRequest}
         onShowIssue={() => panels.show('issue')}
+        onShowSessions={() => panels.show('sessions')}
         onOpenSubagent={setViewing}
         onError={actionFailed}
       >

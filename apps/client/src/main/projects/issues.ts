@@ -48,6 +48,12 @@ export function issueNamed(text: unknown): ForgeItemName | undefined {
   return forgeItemNamed(text, '#', ['issues', 'work_items']);
 }
 
+export function issueNamedOrRefused(text: unknown): ForgeItemName {
+  const named = issueNamed(text);
+  if (!named) throw new UserError('Name an issue by its number, such as 12, or by its URL.');
+  return named;
+}
+
 /** Reads the issue `named` names, in any state; rejects a URL that isn't one of the repository's issues. */
 export async function readNamedIssue(call: BridgeCall, status: ForgeStatus | undefined, workingCopy: string, named: ForgeItemName): Promise<IssueDetails> {
   const elsewhere = () => new UserError(`${named.url} isn't an issue of this Project's repository.`);
@@ -69,7 +75,7 @@ function inRepository(url: string, repository: string): boolean {
 }
 
 /** An issue read, as the picker lists it. */
-function pickable({ number, title, body, url }: IssueDetails): Issue {
+export function pickable({ number, title, body, url }: IssueDetails): Issue {
   return { number, title, body, url };
 }
 

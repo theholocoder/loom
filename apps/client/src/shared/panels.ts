@@ -5,6 +5,8 @@
 // are open, the one shown and whether each area is shown belong to each
 // Session, in the database.
 
+import { checkTrueOrFalse } from './checks';
+
 /** The two Panel areas: the Side area, right of the conversation, and the Dock, under it. */
 export const PANEL_AREAS = ['side', 'dock'] as const;
 /** One of the two Panel areas. */
@@ -36,7 +38,7 @@ export function samePlace(a: PanelPlace, b: PanelPlace): boolean {
 }
 
 /** The kinds of Panel Loom has. */
-export const PANEL_KINDS = ['changes', 'merge-request', 'issue', 'highlights', 'terminal'] as const;
+export const PANEL_KINDS = ['sessions', 'changes', 'merge-request', 'issue', 'highlights', 'terminal'] as const;
 /** One kind of Panel. */
 export type PanelKind = (typeof PANEL_KINDS)[number];
 
@@ -64,8 +66,9 @@ export interface PanelKindSpec {
   several: boolean;
 }
 
-/** Each Panel kind's area and sizes: Changes, the Merge request, the issue and Highlights open in the Side area, Terminals in the Dock. */
+/** Each Panel kind's area and sizes: a Lead's Sessions, Changes, the Merge request, the issue and Highlights open in the Side area, Terminals in the Dock. */
 export const PANEL_SPECS: Record<PanelKind, PanelKindSpec> = {
+  sessions: { area: 'side', width: { min: 280, preferred: 380 }, height: { min: 120, preferred: 280 }, several: false },
   changes: { area: 'side', width: { min: 280, preferred: 640 }, height: { min: 120, preferred: 340 }, several: false },
   'merge-request': { area: 'side', width: { min: 320, preferred: 400 }, height: { min: 160, preferred: 320 }, several: false },
   issue: { area: 'side', width: { min: 300, preferred: 380 }, height: { min: 120, preferred: 260 }, several: false },
@@ -270,7 +273,7 @@ export function checkSessionPanels(value: unknown): SessionPanels {
     if (typeof state !== 'object' || state === null) throw new Error(`The ${area} area is missing from the Session's Panels.`);
     const { open, second } = state as Record<string, unknown>;
     const first = checkStack(state as Record<string, unknown>, area, seen);
-    if (typeof open !== 'boolean') throw new Error(`Whether the ${area} area is shown must be true or false.`);
+    checkTrueOrFalse(open, `Whether the ${area} area is shown`);
     if (second !== undefined && (typeof second !== 'object' || second === null)) throw new Error(`The ${area} area's second stack must be an object.`);
     areas[area] = withStack({ ...first, open }, 'second', second ? checkStack(second as Record<string, unknown>, area, seen) : NO_STACK);
   }

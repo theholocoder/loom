@@ -58,7 +58,6 @@ function renderApp(sessions: Session[]) {
 
 const inbox = () => screen.getByRole('complementary', { name: 'Inbox' });
 const row = (title: string) => within(inbox()).getByRole('listitem', { name: title });
-const snoozes = (main: FakeMain) => main.invoked.filter((i) => i.command === 'sessions.snooze').map((i) => i.params);
 const openMenu = (title: string) => {
   fireEvent.click(within(row(title)).getByRole('button', { name: 'Snooze' }));
   return screen.getByRole('menu', { name: 'Snooze' });
@@ -80,7 +79,7 @@ describe('snoozing a Session from its Inbox row', () => {
     const later = session({ title: 'Later' });
     const main = renderApp([later]);
     fireEvent.click(within(openMenu('Later')).getByRole('menuitem', { name: label }));
-    await waitFor(() => expect(snoozes(main)).toEqual([{ id: later.id, until }]));
+    await waitFor(() => expect(main.calls('sessions.snooze')).toEqual([{ id: later.id, until }]));
     expect(screen.queryByRole('menu', { name: 'Snooze' })).toBeNull();
   });
 
@@ -89,7 +88,7 @@ describe('snoozing a Session from its Inbox row', () => {
     const later = session({ title: 'Later' });
     const main = renderApp([later]);
     fireEvent.click(within(openMenu('Later')).getByRole('menuitem', { name: 'Next week' }));
-    await waitFor(() => expect(snoozes(main)).toEqual([{ id: later.id, until: new Date(2026, 10, 23, 9, 0).getTime() }]));
+    await waitFor(() => expect(main.calls('sessions.snooze')).toEqual([{ id: later.id, until: new Date(2026, 10, 23, 9, 0).getTime() }]));
   });
 
   it('snoozes until a date and time picked', async () => {
@@ -100,7 +99,7 @@ describe('snoozing a Session from its Inbox row', () => {
     fireEvent.change(within(custom).getByLabelText('Date'), { target: { value: '2026-11-20' } });
     fireEvent.change(within(custom).getByLabelText('Time'), { target: { value: '14:30' } });
     fireEvent.click(within(custom).getByRole('button', { name: 'Snooze' }));
-    await waitFor(() => expect(snoozes(main)).toEqual([{ id: later.id, until: new Date(2026, 10, 20, 14, 30).getTime() }]));
+    await waitFor(() => expect(main.calls('sessions.snooze')).toEqual([{ id: later.id, until: new Date(2026, 10, 20, 14, 30).getTime() }]));
     expect(screen.queryByRole('dialog', { name: 'Snooze' })).toBeNull();
   });
 
@@ -113,7 +112,7 @@ describe('snoozing a Session from its Inbox row', () => {
     fireEvent.change(within(custom).getByLabelText('Hours'), { target: { value: '2' } });
     fireEvent.change(within(custom).getByLabelText('Minutes'), { target: { value: '15' } });
     fireEvent.click(within(custom).getByRole('button', { name: 'Snooze' }));
-    await waitFor(() => expect(snoozes(main)).toEqual([{ id: later.id, until: NOW + 2 * HOUR + 15 * 60_000 }]));
+    await waitFor(() => expect(main.calls('sessions.snooze')).toEqual([{ id: later.id, until: NOW + 2 * HOUR + 15 * 60_000 }]));
   });
 
   it('will not snooze until a time that has passed, nor for no time at all', () => {
@@ -127,7 +126,7 @@ describe('snoozing a Session from its Inbox row', () => {
     fireEvent.change(within(custom).getByLabelText('Hours'), { target: { value: '0' } });
     fireEvent.change(within(custom).getByLabelText('Minutes'), { target: { value: '0' } });
     expect((within(custom).getByRole('button', { name: 'Snooze' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(snoozes(main)).toEqual([]);
+    expect(main.calls('sessions.snooze')).toEqual([]);
   });
 });
 
@@ -158,7 +157,7 @@ describe('a snoozed Session', () => {
     const card = within(row('Later'));
     expect(card.queryByRole('button', { name: 'Snooze' })).toBeNull();
     fireEvent.click(card.getByRole('button', { name: 'Wake' }));
-    await waitFor(() => expect(snoozes(main)).toEqual([{ id: later.id, until: null }]));
+    await waitFor(() => expect(main.calls('sessions.snooze')).toEqual([{ id: later.id, until: null }]));
   });
 
   it('is skipped by j and k', () => {
@@ -176,7 +175,7 @@ describe('a snoozed Session', () => {
     const header = within(screen.getByRole('region', { name: 'Session header' }));
     expect(header.getByRole('status', { name: 'Snoozed' }).textContent).toBe(`Snoozed until ${clock(11, 42)}`);
     fireEvent.click(header.getByRole('button', { name: 'Wake' }));
-    await waitFor(() => expect(snoozes(main)).toEqual([{ id: later.id, until: null }]));
+    await waitFor(() => expect(main.calls('sessions.snooze')).toEqual([{ id: later.id, until: null }]));
   });
 
   it('keeps its header up to date as time passes', () => {

@@ -1,21 +1,12 @@
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { AgentEvent, AgentSession } from '../../src/main/agents/adapter';
+import { gitRepository } from '../agent-contract';
 import { claudeCode, enabled, sessionIn } from './local';
-
-const cleanups: Array<() => unknown> = [];
-afterEach(async () => {
-  while (cleanups.length) await cleanups.pop()!();
-});
 
 describe.skipIf(!enabled)('real Claude Code: steering', () => {
   it('takes a message into the run going with _session/steering, and turns one down when no run is going', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'loom-claude-code-steering-'));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    execFileSync('git', ['init', '--quiet', dir]);
+    const dir = gitRepository('loom-claude-code-steering-');
     const events: AgentEvent[] = [];
     const waiters: Array<() => void> = [];
     let agent: AgentSession | undefined;
@@ -26,7 +17,7 @@ describe.skipIf(!enabled)('real Claude Code: steering', () => {
         for (const wake of waiters.splice(0)) wake();
       }),
     );
-    cleanups.push(() => agent!.close());
+    onTestFinished(() => agent!.close());
     const until = async (check: () => boolean) => {
       while (!check()) await new Promise<void>((resolve) => waiters.push(resolve));
     };

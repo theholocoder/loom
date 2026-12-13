@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TerminalInfo } from '../../src/shared/api';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
 // jsdom has no layout for xterm: each screen is a stand-in that keeps what it
@@ -112,11 +113,10 @@ function renderApp(main: FakeMain) {
   return main;
 }
 
-const openSession = (title: string) => fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: title }));
+const openSession = (title: string) => openFromSidebar(title);
 const dock = () => screen.queryByRole('region', { name: 'Dock' });
 const terminalTabs = () => within(dock()!).getAllByRole('tab', { name: /^Terminal \d$/ });
 const toggleTerminal = (target: Element = document.body) => fireEvent.keyDown(target, { key: '`', code: 'Backquote', ctrlKey: true });
-const calls = (main: FakeMain, command: string) => main.invoked.filter((c) => c.command === command).map((c) => c.params);
 const focusedInput = () => screen.getByRole('textbox', { name: 'Terminal input' });
 
 describe('the dock', () => {
@@ -128,10 +128,10 @@ describe('the dock', () => {
     toggleTerminal();
 
     await waitFor(() => expect(terminalTabs().map((t) => t.textContent)).toEqual(['Terminal 1']));
-    expect(calls(main, 'terminals.open')).toEqual([{ sessionId: 7, cols: 80, rows: 24 }]);
+    expect(main.calls('terminals.open')).toEqual([{ sessionId: 7, cols: 80, rows: 24 }]);
     await waitFor(() => expect(document.activeElement).toBe(focusedInput()));
     // Fitted to the dock once shown.
-    expect(calls(main, 'terminals.resize')).toEqual([{ id: 1, cols: 100, rows: 20 }]);
+    expect(main.calls('terminals.resize')).toEqual([{ id: 1, cols: 100, rows: 20 }]);
   });
 
   it('is shown and hidden by a button in the Session header too', async () => {
@@ -158,8 +158,8 @@ describe('the dock', () => {
 
     expect(screens[0]!.shown).toBe('$ héllo');
     // What main replays was never held back; 'é' is two bytes.
-    expect(calls(main, 'terminals.ack')).toEqual([{ id: 1, bytes: 6 }]);
-    expect(calls(main, 'terminals.write')).toEqual([{ id: 1, data: 'ls\r' }]);
+    expect(main.calls('terminals.ack')).toEqual([{ id: 1, bytes: 6 }]);
+    expect(main.calls('terminals.write')).toEqual([{ id: 1, data: 'ls\r' }]);
   });
 
   it('opens more terminals as tabs, closes one with its ×, and hides once the last is gone', async () => {
@@ -177,16 +177,16 @@ describe('the dock', () => {
     expect(terminalTabs()[0]!.getAttribute('aria-selected')).toBe('true');
     expect(within(dock()!).getByRole('tabpanel').contains(screens[0]!.element)).toBe(true);
 
-    const kept = calls(main, 'sessions.setPanels').length;
+    const kept = main.calls('sessions.setPanels').length;
     fireEvent.click(within(dock()!).getByRole('button', { name: 'Close Terminal 1' }));
     await waitFor(() => expect(terminalTabs().map((t) => t.textContent)).toEqual(['Terminal 2']));
     // Main drops the Panel of a Terminal that ends: nothing for the renderer to keep.
-    expect(calls(main, 'sessions.setPanels')).toHaveLength(kept);
+    expect(main.calls('sessions.setPanels')).toHaveLength(kept);
     expect(screens[0]!.disposed).toBe(true);
     fireEvent.click(within(dock()!).getByRole('button', { name: 'Close Terminal 2' }));
 
     await waitFor(() => expect(dock()).toBeNull());
-    expect(calls(main, 'terminals.close')).toEqual([{ id: 1 }, { id: 2 }]);
+    expect(main.calls('terminals.close')).toEqual([{ id: 1 }, { id: 2 }]);
   });
 
   it('has its tabs as one Tab stop, the arrow keys moving between them', async () => {
@@ -276,7 +276,7 @@ describe('the dock', () => {
     expect(Number(edge.getAttribute('aria-valuenow'))).toBe(height + 24);
     expect(dock()!.style.height).toBe(`${height + 24}px`);
     // One height for every Terminal, kept in the Layout.
-    expect(calls(main, 'settings.setPanelSize')).toEqual([{ kind: 'terminal', dimension: 'height', size: height + 24 }]);
+    expect(main.calls('settings.setPanelSize')).toEqual([{ kind: 'terminal', dimension: 'height', size: height + 24 }]);
   });
 
   it('opens at the height the Layout has for Terminals', async () => {
@@ -308,7 +308,7 @@ describe('the dock', () => {
     fireEvent.click(within(screen.getByRole('menu', { name: 'Add a Panel to the Dock' })).getByRole('menuitem', { name: 'Changes' }));
     expect(within(dock()!).getAllByRole('tab').map((t) => t.getAttribute('aria-label'))).toEqual(['Terminal 1', 'Changes']);
     expect(within(dock()!).getByRole('tab', { name: 'Changes' }).getAttribute('aria-selected')).toBe('true');
-    expect(calls(main, 'settings.setPanelPlace')).toEqual([{ kind: 'changes', area: 'dock', stack: 'first' }]);
+    expect(main.calls('settings.setPanelPlace')).toEqual([{ kind: 'changes', area: 'dock', stack: 'first' }]);
     await waitFor(() => expect(main.value('panels', { sessionId: 7 }).dock).toEqual({ panels: ['terminal:1', 'changes'], shown: 'changes', open: true }));
   });
 

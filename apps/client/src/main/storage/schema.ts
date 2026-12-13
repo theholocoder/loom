@@ -22,6 +22,7 @@ export interface ProjectsTable {
   default_effort: string | null;
   /** The branch the user set as its default, over git's; null for git's own. */
   default_branch: string | null;
+  lead_instructions: string | null;
   /** Whether the agent may trust the checkout's local files, as the user said once: 1 or 0, null until asked. */
   trusted: number | null;
   /** Clock time the Project was added. */
@@ -101,7 +102,13 @@ export interface SessionsTable {
   stuck_count: number;
   /** Its Merge request's state as Loom last saw it; null with none linked. */
   merge_request_state: MergeRequestState | null;
+  kind: SessionKind;
+  lead_id: number | null;
+  held_notifications: string | null;
+  notified_turns_in_a_row: number;
 }
+
+export type SessionKind = 'session' | 'lead';
 
 /** The usage of one Session's turns on one day with one model: what they add up to. */
 export interface UsageBucketsTable {

@@ -57,6 +57,7 @@
 // `sessionList`, `opencode api --standalone session.list` lists them as
 // OpenCode 2.4.2 does: newest change first, paged by `limit` and `cursor`.
 // Without it, it fails as an OpenCode without that command would.
+import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
@@ -240,7 +241,8 @@ function apiModel({ providerID, id, name, variants = [], context, enabled = true
 function acp() {
   const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
   let resumed = false;
-  const turns = () => (resumed && script.acp?.resumedTurns) || script.acp?.turns || [];
+  let prompted;
+  const turns = () => (resumed && script.acp?.resumedTurns) || prompted || script.acp?.turns || [];
   let prompts = 0;
   const checksHighlights = (() => {
     try {
@@ -250,6 +252,8 @@ function acp() {
     }
   })();
   let sessionId;
+  let mcpServers = [];
+  let loomToolCalls = 0;
   // The model and variant the session runs with, as OpenCode's ACP bridge keeps them.
   const models = (script.models ?? []).filter((m) => m.enabled !== false);
   let selection = { model: models[0], variant: undefined };
@@ -336,6 +340,7 @@ function acp() {
     const message = JSON.parse(line);
     appendFileSync(`${scriptPath}.acp.log`, JSON.stringify({ pid: process.pid, cwd: process.cwd(), config: process.env.OPENCODE_CONFIG_CONTENT, message }) + '\n');
     const { id, method, params } = message;
+    if (params?.mcpServers) mcpServers = params.mcpServers;
     if (method === undefined && responses.has(id)) {
       const resolve = responses.get(id);
       responses.delete(id);
@@ -392,6 +397,10 @@ function acp() {
       }
     } else if (method === 'session/prompt') {
       if (running) return send({ id, error: { code: -32603, message: 'session is busy' } });
+      if (prompts === 0) {
+        const text = (params?.prompt ?? []).map((block) => block.text ?? '').join('');
+        prompted = Object.entries(script.acp?.promptTurns ?? {}).find(([start]) => text.includes(start))?.[1];
+      }
       const turn = checksHighlights ? nextHighlightTurn(scriptPath, script.acp?.highlightTurns) : (turns()[prompts++] ?? { chunks: [] });
       const current = { cancelled: false };
       current.stopped = new Promise((resolve) => (current.stop = resolve));
@@ -408,6 +417,12 @@ function acp() {
           // A permission request, with OpenCode's options; a reject cancels the rest of the turn.
           if (text.permission && !(await askPermission(text.permission, text.from, text.options))) rejected = true;
           if (text.update) send({ method: 'session/update', params: { sessionId, update: text.update } });
+          if (text.loomTool) {
+            const toolCallId = `call_loom_${++loomToolCalls}`;
+            send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', toolCallId, title: `loom_${text.loomTool.name}`, kind: 'other', status: 'pending', rawInput: text.loomTool.arguments ?? {} } } });
+            const answer = await callLoomTool(mcpServers, text.loomTool);
+            send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId, status: answer.isError ? 'failed' : 'completed', content: [{ type: 'content', content: { type: 'text', text: answer.text } }] } } });
+          }
           if (text.notify) notifyOf(text.notify);
           if (text.switchMode) {
             selection = { ...selection, mode: text.switchMode };
@@ -449,6 +464,25 @@ function acp() {
     // An agent that writes in its last moment, as Loom stops it.
     if (script.acp?.writeOnExit) writeFileSync(join(process.cwd(), script.acp.writeOnExit), 'written on the way out\n');
     process.exit(0);
+  });
+}
+
+function callLoomTool(servers, { name, arguments: args = {}, token }) {
+  const server = servers.find((s) => s.name === 'loom');
+  if (!server) return Promise.resolve({ text: 'no Loom MCP server', isError: true });
+  const env = { ...process.env, ...Object.fromEntries((server.env ?? []).map((v) => [v.name, v.value])), ...(token ? { LOOM_LEAD_TOKEN: token } : {}) };
+  const child = spawn(server.command, server.args, { env, stdio: ['pipe', 'pipe', 'inherit'] });
+  const write = (message) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+  return new Promise((resolve) => {
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      const reply = JSON.parse(line);
+      if (reply.id !== 2) return;
+      child.stdin.end();
+      resolve(reply.error ? { text: reply.error.message, isError: true } : { text: reply.result.content.map((c) => c.text).join(''), isError: reply.result.isError === true });
+    });
+    write({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'opencode' } } });
+    write({ method: 'notifications/initialized' });
+    write({ id: 2, method: 'tools/call', params: { name, arguments: args } });
   });
 }
 

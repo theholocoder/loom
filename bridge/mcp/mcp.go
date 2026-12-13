@@ -1,9 +1,3 @@
-// Package mcp is Loom's own MCP server, which agents run over stdio as
-// `loom-bridge mcp`: newline-delimited JSON-RPC 2.0, as MCP's stdio transport
-// is. Its tools, link_merge_request, link_issue and render_html, do nothing
-// themselves: Loom sees the agent call them, as it sees every tool call, and
-// links the Merge request or issue the call names to the Session once it has
-// checked it on the Forge, or shows the page in the Session's conversation.
 package mcp
 
 import (
@@ -11,16 +5,25 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf16"
+
+	"github.com/theholocoder/loom/bridge/leadcall"
 )
 
-// LinkMergeRequest, LinkIssue and RenderHTML are the tools' names; agents prefix them
-// with the server's (`loom`), as OpenCode does: `loom_link_merge_request`.
 const (
 	LinkMergeRequest = "link_merge_request"
 	LinkIssue        = "link_issue"
 	RenderHTML       = "render_html"
+	ListSessions     = "list_sessions"
+	StartSession     = "start_session"
+	ReadSession      = "read_session"
+	SendMessage      = "send_message"
+	StopSession      = "stop_session"
+	ArchiveSession   = "archive_session"
 )
 
 const maxHTML = 1 << 20
@@ -90,18 +93,138 @@ var tools = []map[string]any{{
 	},
 }}
 
+var leadTools = []map[string]any{{
+	"name":  ListSessions,
+	"title": "List Sessions",
+	"description": "List the Sessions you started as this Lead, each with its id, title, status, what it is waiting on, branch, issue and Merge request. " +
+		"You see only your own Sessions, never the user's others.",
+	"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+}, {
+	"name":  StartSession,
+	"title": "Start Session",
+	"description": "Start a Session of your own on a piece of work, with a prompt and a title. It starts at once, and Loom tells you what happens to it. " +
+		"Its prompt is all it knows: it doesn't see your conversation with the user. " +
+		"It runs in your Approval mode, and is refused, saying why, while as many of your Sessions run as Settings allow at once. " +
+		"Its result is the Session as list_sessions shows it, with a warning when your working copy holds uncommitted changes the new Session won't have.",
+	"inputSchema": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"prompt": map[string]any{"type": "string", "description": "What the Session is to do: its first message."},
+			"title":  map[string]any{"type": "string", "description": "The Session's title: the work in a few words."},
+			"issue":  map[string]any{"type": "string", "description": "An issue of this Project's repository the work is for, by its number (such as 12) or its URL. The Session is linked to it and given its text."},
+			"branch": map[string]any{
+				"type":    "string",
+				"enum":    []string{"new", "lead"},
+				"default": "new",
+				"description": "Where it works. new: a worktree on a new branch from the base. " +
+					"lead: your own working copy, on the branch it has checked out, refused while another of your Sessions is Working there.",
+			},
+			"base":   map[string]any{"type": "string", "description": "For a new branch, the branch it starts from: your branch if you work in a worktree, else the Project's default branch, unless you name another (origin/<name> for origin's)."},
+			"agent":  map[string]any{"type": "string", "description": "The Agent it runs on, such as Claude Code or OpenCode: the Project's unless you pick another."},
+			"model":  map[string]any{"type": "string", "description": "The model it runs on, as its Agent names it: the Project's unless you pick another."},
+			"effort": map[string]any{"type": "string", "description": "The model's Effort, as its Agent names it: the Project's unless you pick another."},
+		},
+		"required": []string{"prompt", "title"},
+	},
+}, {
+	"name":  ReadSession,
+	"title": "Read Session",
+	"description": "Read what one of your Sessions did. By default, a summary: the Session as list_sessions shows it, its last message, its open Highlights, a summary of its changes and its Merge request's state. " +
+		"The summary names where its conversation ends, as conversationBefore: pass it as before for the latest turns of its conversation, then each page's own before for older ones.",
+	"inputSchema": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"session": sessionProperty,
+			"before":  map[string]any{"type": "integer", "description": "Read the turns of its conversation before this point, newest last, as conversationBefore or a page's before gives it. Leave it out for the summary."},
+		},
+		"required": []string{"session"},
+	},
+}, {
+	"name":  SendMessage,
+	"title": "Send Message",
+	"description": "Send one of your Sessions a message, queued as the user's are: it never interrupts a run, and the Session reads it once its run ends, or at once if it is not running. " +
+		"Use it to pass on review feedback or ask for fixes. Its result is the Session as list_sessions shows it, and whether the message was sent or queued.",
+	"inputSchema": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"session": sessionProperty,
+			"message": map[string]any{"type": "string", "description": "What to tell the Session."},
+		},
+		"required": []string{"session", "message"},
+	},
+}, {
+	"name":        StopSession,
+	"title":       "Stop Session",
+	"description": "Stop one of your Sessions' run, as the user's Stop does, for work gone astray. Its result is the Session as list_sessions shows it: a run being stopped may still show working for a moment.",
+	"inputSchema": sessionOnly,
+}, {
+	"name":  ArchiveSession,
+	"title": "Archive Session",
+	"description": "Archive one of your Sessions whose work is done or no longer wanted, as the user's Archive does. " +
+		"Loom holds it back while its worktree has unsaved work (uncommitted changes, or commits on no remote), saying so: commit or push what you need, or ask the user.",
+	"inputSchema": sessionOnly,
+}}
+
+var sessionProperty = map[string]any{"type": "integer", "description": "The Session's id, as list_sessions gives it."}
+
+var sessionOnly = map[string]any{
+	"type":       "object",
+	"properties": map[string]any{"session": sessionProperty},
+	"required":   []string{"session"},
+}
+
+func isLeadTool(name string) bool {
+	for _, tool := range leadTools {
+		if tool["name"] == name {
+			return true
+		}
+	}
+	return false
+}
+
 // What each tool links, as its results name it, and what Loom does with it.
 var linked = map[string]struct{ what, then string }{
 	LinkMergeRequest: {"Merge request", "Loom checks Merge request %s on the Forge and links it to this Session if it is open; the user sees if it isn't."},
 	LinkIssue:        {"issue", "Loom checks issue %s on the Forge and links it to this Session if it is one of this repository's issues; the user sees if it isn't."},
 }
 
+type Config struct {
+	Version      string
+	Instructions string
+	Lead         Lead
+}
+
+type Lead struct {
+	Address       string
+	Token         string
+	AnswerTimeout time.Duration
+}
+
+func (c Config) isLead() bool {
+	return c.Lead.Address != "" && c.Lead.Token != ""
+}
+
+func ConfigFromEnv(version string, getenv func(string) string) Config {
+	return Config{
+		Version:      version,
+		Instructions: getenv("LOOM_MCP_INSTRUCTIONS"),
+		Lead:         Lead{Address: getenv("LOOM_BRIDGE_ADDRESS"), Token: getenv("LOOM_LEAD_TOKEN"), AnswerTimeout: millisecondsIn(getenv("LOOM_LEAD_CALL_TIMEOUT_MS"))},
+	}
+}
+
+func millisecondsIn(value string) time.Duration {
+	ms, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || ms <= 0 {
+		return 0
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
 // Serve answers MCP requests read from r on w until r ends, returning nil
-// then; version is the Client's.
-func Serve(r io.Reader, w io.Writer, version string) error {
-	out := json.NewEncoder(w)
+// then; config.Version is the Client's.
+func Serve(r io.Reader, w io.Writer, config Config) error {
 	reader := bufio.NewReader(r)
-	s := &server{out: out, version: version}
+	s := &server{out: json.NewEncoder(w), config: config}
 	for {
 		line, err := reader.ReadBytes('\n')
 		if len(strings.TrimSpace(string(line))) > 0 {
@@ -119,15 +242,22 @@ func Serve(r io.Reader, w io.Writer, version string) error {
 }
 
 type server struct {
+	writing sync.Mutex
 	out     *json.Encoder
-	version string
+	config  Config
 	client  string
+}
+
+func (s *server) write(message any) error {
+	s.writing.Lock()
+	defer s.writing.Unlock()
+	return s.out.Encode(message)
 }
 
 func (s *server) handle(line []byte) error {
 	var m message
 	if err := json.Unmarshal(line, &m); err != nil {
-		return s.out.Encode(map[string]any{"jsonrpc": "2.0", "id": nil, "error": rpcError{-32700, "parse error"}})
+		return s.write(map[string]any{"jsonrpc": "2.0", "id": nil, "error": rpcError{-32700, "parse error"}})
 	}
 	// A notification (no id) is never answered.
 	if len(m.ID) == 0 || string(m.ID) == "null" {
@@ -140,7 +270,7 @@ func (s *server) handle(line []byte) error {
 		} else {
 			response["result"] = result
 		}
-		return s.out.Encode(response)
+		return s.write(response)
 	}
 	switch m.Method {
 	case "initialize":
@@ -156,38 +286,59 @@ func (s *server) handle(line []byte) error {
 		if agreed == "" {
 			agreed = defaultProtocolVersion
 		}
-		return reply(map[string]any{
+		result := map[string]any{
 			"protocolVersion": agreed,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "loom", "version": s.version},
-		}, nil)
+			"serverInfo":      map[string]any{"name": "loom", "version": s.config.Version},
+		}
+		if s.config.Instructions != "" {
+			result["instructions"] = s.config.Instructions
+		}
+		return reply(result, nil)
 	case "ping":
 		return reply(map[string]any{}, nil)
 	case "tools/list":
-		return reply(map[string]any{"tools": tools}, nil)
+		listed := tools
+		if s.config.isLead() {
+			listed = append(append([]map[string]any{}, tools...), leadTools...)
+		}
+		return reply(map[string]any{"tools": listed}, nil)
 	case "tools/call":
-		var params struct {
-			Name      string `json:"name"`
-			Arguments struct {
-				Number json.Number `json:"number"`
-				URL    string      `json:"url"`
-				Title  string      `json:"title"`
-				HTML   string      `json:"html"`
-			} `json:"arguments"`
+		var call struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
 		}
-		if err := json.Unmarshal(m.Params, &params); err != nil {
-			return reply(nil, &rpcError{-32602, "invalid params: " + err.Error()})
+		if err := json.Unmarshal(m.Params, &call); err != nil {
+			return reply(nil, invalidParams(err))
 		}
-		if params.Name == RenderHTML {
-			return reply(s.renderHTML(params.Arguments.Title, params.Arguments.HTML), nil)
+		if s.config.isLead() && isLeadTool(call.Name) {
+			go func() {
+				answer := leadcall.Ask(s.config.Lead.Address, leadcall.Call{Token: s.config.Lead.Token, Tool: call.Name, Arguments: call.Arguments, TimeoutMs: s.config.Lead.AnswerTimeout.Milliseconds()})
+				_ = reply(toolResult(answer.Text, answer.IsError), nil)
+			}()
+			return nil
 		}
-		tool, known := linked[params.Name]
+		var arguments struct {
+			Number json.Number `json:"number"`
+			URL    string      `json:"url"`
+			Title  string      `json:"title"`
+			HTML   string      `json:"html"`
+		}
+		if len(call.Arguments) > 0 {
+			if err := json.Unmarshal(call.Arguments, &arguments); err != nil {
+				return reply(nil, invalidParams(err))
+			}
+		}
+		if call.Name == RenderHTML {
+			return reply(s.renderHTML(arguments.Title, arguments.HTML), nil)
+		}
+		tool, known := linked[call.Name]
 		if !known {
-			return reply(nil, &rpcError{-32602, fmt.Sprintf("unknown tool %q", params.Name)})
+			return reply(nil, &rpcError{-32602, fmt.Sprintf("unknown tool %q", call.Name)})
 		}
-		which := params.Arguments.Number.String()
+		which := arguments.Number.String()
 		if which == "" {
-			which = strings.TrimSpace(params.Arguments.URL)
+			which = strings.TrimSpace(arguments.URL)
 		}
 		if which == "" {
 			return reply(toolResult(fmt.Sprintf("Give the %s's number, or its URL.", tool.what), true), nil)
@@ -196,6 +347,10 @@ func (s *server) handle(line []byte) error {
 	default:
 		return reply(nil, &rpcError{-32601, fmt.Sprintf("method not found: %s", m.Method)})
 	}
+}
+
+func invalidParams(err error) *rpcError {
+	return &rpcError{-32602, "invalid params: " + err.Error()}
 }
 
 func toolResult(text string, isError bool) map[string]any {

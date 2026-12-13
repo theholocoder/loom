@@ -4,7 +4,7 @@
 import { UserError } from '../../shared/errors';
 import type { ForgeLink, ForgeStatus, IssueDetails, MergeRequestDetails, MergeRequestDiff, MergeRequestState, Project, Session } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
-import { issueNamed, readIssue, readNamedIssue } from '../projects/issues';
+import { issueNamedOrRefused, readIssue, readNamedIssue } from '../projects/issues';
 import { readMergeRequestDetails } from '../projects/merge-request-details';
 import { readMergeRequestDiff } from '../projects/merge-request-diff';
 import { replyToReviewThread, resolveReviewThread, squashAndMerge, viewMergeRequest } from '../projects/merge-requests';
@@ -94,8 +94,7 @@ export class SessionForge {
 
   /** Links the issue `issue` names (its number, `#12`, or its URL) to the Session, once the Forge has it. */
   async linkNamedIssue(id: number, issue: string): Promise<void> {
-    const named = issueNamed(issue);
-    if (!named) throw new UserError('Name an issue by its number, such as 12, or by its URL.');
+    const named = issueNamedOrRefused(issue);
     const { call, forge, workingCopy } = this.forgeRead(this.get(id));
     const found = await readNamedIssue(call, forge, workingCopy, named);
     if (this.stopped || this.get(id).status === 'archived') return;

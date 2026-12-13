@@ -1,0 +1,226 @@
+package mcp_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/theholocoder/loom/bridge/leadcall"
+	"github.com/theholocoder/loom/bridge/mcp"
+)
+
+func toolNames(c *client) []string {
+	c.t.Helper()
+	c.send(map[string]any{"id": "list", "method": "tools/list"})
+	var names []string
+	for _, tool := range c.receive()["result"].(map[string]any)["tools"].([]any) {
+		names = append(names, tool.(map[string]any)["name"].(string))
+	}
+	return names
+}
+
+func TestListsTheLeadToolsOnlyWhenTheEnvNamesALead(t *testing.T) {
+	for _, tc := range []struct {
+		lead mcp.Lead
+		want string
+	}{
+		{mcp.Lead{}, "[link_merge_request link_issue render_html]"},
+		{mcp.Lead{Address: "127.0.0.1:1"}, "[link_merge_request link_issue render_html]"},
+		{mcp.Lead{Token: "lead-token"}, "[link_merge_request link_issue render_html]"},
+		{mcp.Lead{Address: "127.0.0.1:1", Token: "lead-token"}, "[link_merge_request link_issue render_html list_sessions start_session read_session send_message stop_session archive_session]"},
+	} {
+		c := startWith(t, mcp.Config{Version: "1.2.3", Lead: tc.lead})
+		if names := fmt.Sprint(toolNames(c)); names != tc.want {
+			t.Errorf("%+v: tools = %v, want %v", tc.lead, names, tc.want)
+		}
+	}
+}
+
+func leadTool(t *testing.T, name string) map[string]any {
+	t.Helper()
+	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: "127.0.0.1:1", Token: "lead-token"}})
+	c.send(map[string]any{"id": "list", "method": "tools/list"})
+	for _, tool := range c.receive()["result"].(map[string]any)["tools"].([]any) {
+		if tool.(map[string]any)["name"] == name {
+			return tool.(map[string]any)
+		}
+	}
+	t.Fatalf("no %s listed", name)
+	return nil
+}
+
+func TestListsStartSessionTakingAPromptAndATitleAndOptionallyWhereAndOnWhatItRuns(t *testing.T) {
+	schema := leadTool(t, "start_session")["inputSchema"].(map[string]any)
+	properties := schema["properties"].(map[string]any)
+
+	if required := fmt.Sprint(schema["required"]); required != "[prompt title]" {
+		t.Errorf("required = %v", required)
+	}
+	if names := propertyNames(schema); names != "[agent base branch effort issue model prompt title]" {
+		t.Errorf("properties = %v", names)
+	}
+	if branch := properties["branch"].(map[string]any); fmt.Sprint(branch["enum"]) != "[new lead]" || branch["default"] != "new" {
+		t.Errorf("branch = %v, want new or lead, new by default", branch)
+	}
+}
+
+func propertyNames(schema map[string]any) string {
+	var names []string
+	for name := range schema["properties"].(map[string]any) {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return fmt.Sprint(names)
+}
+
+func TestListsTheToolsThatDriveOneOfItsSessionsTakingTheSessionsID(t *testing.T) {
+	for _, tc := range []struct{ tool, properties, required string }{
+		{"read_session", "[before session]", "[session]"},
+		{"send_message", "[message session]", "[session message]"},
+		{"stop_session", "[session]", "[session]"},
+		{"archive_session", "[session]", "[session]"},
+	} {
+		schema := leadTool(t, tc.tool)["inputSchema"].(map[string]any)
+		if names := propertyNames(schema); names != tc.properties {
+			t.Errorf("%s: properties = %v, want %v", tc.tool, names, tc.properties)
+		}
+		if required := fmt.Sprint(schema["required"]); required != tc.required {
+			t.Errorf("%s: required = %v, want %v", tc.tool, required, tc.required)
+		}
+		if session := schema["properties"].(map[string]any)["session"].(map[string]any); session["type"] != "integer" {
+			t.Errorf("%s: session = %v, want an integer", tc.tool, session)
+		}
+	}
+}
+
+func TestASendMessageCallIsRelayedWithItsArguments(t *testing.T) {
+	address, calls := listenAsTheBridge(t, `{"text":"{\"id\":7}","isError":false}`)
+	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "lead-token"}})
+
+	callText(t, c, "send_message", map[string]any{"session": 7, "message": "Fix the failing test."})
+
+	call := <-calls
+	var arguments map[string]any
+	if err := json.Unmarshal(call.Arguments, &arguments); err != nil || call.Tool != "send_message" || arguments["session"] != float64(7) || arguments["message"] != "Fix the failing test." {
+		t.Errorf("relayed %+v", call)
+	}
+}
+
+func TestAStartSessionCallIsRelayedWithItsArguments(t *testing.T) {
+	address, calls := listenAsTheBridge(t, `{"text":"{\"id\":7}","isError":false}`)
+	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "lead-token"}})
+
+	text, isError := callText(t, c, "start_session", map[string]any{"prompt": "Spec the checkout steps", "title": "Checkout spec", "branch": "lead"})
+
+	if text != `{"id":7}` || isError {
+		t.Errorf("result = %q (isError %v)", text, isError)
+	}
+	call := <-calls
+	var arguments map[string]any
+	if err := json.Unmarshal(call.Arguments, &arguments); err != nil || call.Tool != "start_session" || arguments["branch"] != "lead" || arguments["title"] != "Checkout spec" {
+		t.Errorf("relayed %+v", call)
+	}
+}
+
+func TestConfigFromEnvTakesTheBridgesAddressAndTheLeadsToken(t *testing.T) {
+	env := map[string]string{"LOOM_BRIDGE_ADDRESS": "127.0.0.1:4000", "LOOM_LEAD_TOKEN": "lead-token", "LOOM_LEAD_CALL_TIMEOUT_MS": "480000"}
+	config := mcp.ConfigFromEnv("1.2.3", func(name string) string { return env[name] })
+
+	if config.Lead != (mcp.Lead{Address: "127.0.0.1:4000", Token: "lead-token", AnswerTimeout: 8 * time.Minute}) {
+		t.Errorf("lead = %+v", config.Lead)
+	}
+}
+
+func listenAsTheBridge(t *testing.T, answer string) (string, chan leadcall.Call) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	calls := make(chan leadcall.Call, 4)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			var call leadcall.Call
+			if err := json.NewDecoder(conn).Decode(&call); err == nil {
+				calls <- call
+				fmt.Fprintln(conn, answer)
+			}
+			conn.Close()
+		}
+	}()
+	return listener.Addr().String(), calls
+}
+
+func callText(t *testing.T, c *client, name string, arguments map[string]any) (string, bool) {
+	t.Helper()
+	c.send(map[string]any{"id": 9, "method": "tools/call", "params": map[string]any{"name": name, "arguments": arguments}})
+	result := c.receive()["result"].(map[string]any)
+	return result["content"].([]any)[0].(map[string]any)["text"].(string), result["isError"] == true
+}
+
+func TestALeadToolsCallIsRelayedToTheBridgeAndItsAnswerReturned(t *testing.T) {
+	address, calls := listenAsTheBridge(t, `{"text":"[]","isError":false}`)
+	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "lead-token"}})
+
+	text, isError := callText(t, c, "list_sessions", map[string]any{})
+
+	if text != "[]" || isError {
+		t.Errorf("result = %q (isError %v), want []", text, isError)
+	}
+	if call := <-calls; call.Token != "lead-token" || call.Tool != "list_sessions" {
+		t.Errorf("relayed %+v", call)
+	}
+}
+
+func TestALeadToolsCallGivesTheBridgeTheWaitLoomAllowsIt(t *testing.T) {
+	address, calls := listenAsTheBridge(t, `{"text":"{}","isError":false}`)
+	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "lead-token", AnswerTimeout: 8 * time.Minute}})
+
+	callText(t, c, "start_session", map[string]any{"prompt": "Spec it", "title": "Spec"})
+
+	if call := <-calls; call.TimeoutMs != 480000 {
+		t.Errorf("relayed timeoutMs = %d, want 480000", call.TimeoutMs)
+	}
+}
+
+func TestALeadToolsCallKeepsTheErrorTheClientAnswered(t *testing.T) {
+	address, _ := listenAsTheBridge(t, `{"text":"This is no Lead's.","isError":true}`)
+	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "stale"}})
+
+	if text, isError := callText(t, c, "list_sessions", map[string]any{}); text != "This is no Lead's." || !isError {
+		t.Errorf("result = %q (isError %v)", text, isError)
+	}
+}
+
+func TestALeadToolsCallFailsClearlyWhileTheBridgeIsUnreachable(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	listener.Close()
+	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "lead-token"}})
+
+	text, isError := callText(t, c, "list_sessions", map[string]any{})
+
+	if !isError || !strings.Contains(text, "isn't connected to this Environment's bridge") {
+		t.Errorf("result = %q (isError %v)", text, isError)
+	}
+}
+
+func TestALeadToolIsUnknownWithoutALead(t *testing.T) {
+	c := start(t)
+	c.send(map[string]any{"id": 1, "method": "tools/call", "params": map[string]any{"name": "list_sessions", "arguments": map[string]any{}}})
+	if reply := c.receive(); reply["error"] == nil {
+		t.Errorf("reply = %v, want an unknown tool error", reply)
+	}
+}

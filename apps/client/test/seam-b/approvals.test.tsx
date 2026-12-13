@@ -4,6 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS, type Project, type Session, type TranscriptItem } from '../../src/shared/api';
 import { settingsPage } from './settings-page';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -48,10 +49,10 @@ function openSession(items: TranscriptItem[], handlers: ConstructorParameters<ty
       <App />
     </ApiProvider>,
   );
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: waiting.title }));
+  openFromSidebar(waiting.title);
   const card = (index = 0) => screen.getAllByRole('group', { name: 'Approval request' })[index]!;
   const click = (name: string | RegExp, index = 0) => act(async () => fireEvent.click(within(card(index)).getByRole('button', { name })));
-  const decisions = () => main.invoked.filter((i) => i.command === 'sessions.approve').map((i) => i.params);
+  const decisions = () => main.calls('sessions.approve');
   return { main, card, click, decisions };
 }
 

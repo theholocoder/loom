@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, Subagent, TranscriptItem } from '../../src/shared/api';
+import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { fakeScrolling } from './scrolling';
 
@@ -50,7 +51,7 @@ function openSession(session: Partial<Session> = {}, { items = [card('call_sub',
   );
   // Working Sessions are listed folded away; Waiting ones are in view.
   if (shown.status === 'working') fireEvent.click(screen.getByRole('button', { name: 'Working' }));
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: shown.title }));
+  openFromSidebar(shown.title);
   act(() => {
     main.publish('transcript', [{ kind: 'user', id: 0, text: 'Fix the login bug' }, ...items], { sessionId: 7 });
     main.publish('subagents', subagents, { sessionId: 7 });

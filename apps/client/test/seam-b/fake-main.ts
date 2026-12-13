@@ -2,7 +2,7 @@
 // renderer tests control exactly what main reports.
 import { ownLocale } from '../../src/shared/dates';
 import { DEFAULT_KEYBINDINGS, remap } from '../../src/shared/shortcuts';
-import { DEFAULT_SETTINGS, type CommandName, Commands, LoomApi, TopicArgs, TopicName, Topics, type UsageDashboard, type UsageRange } from '../../src/shared/api';
+import { DEFAULT_SETTINGS, type CommandName, type Settings, Commands, LoomApi, TopicArgs, TopicName, Topics, type UsageDashboard, type UsageRange } from '../../src/shared/api';
 import { clampPanelSize, servedPanels, withPanelPlace, type SessionPanels } from '../../src/shared/panels';
 import { clampInboxWidth } from '../../src/shared/window';
 
@@ -42,7 +42,7 @@ export const HIDDEN_PANELS: SessionPanels = { side: { panels: ['changes'], shown
 type Handlers = { [C in CommandName]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> };
 
 /** Topics that need no parameters, which the constructor can seed. */
-type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice'>;
+type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice' | 'leadAction'>;
 
 const EMPTY: { [T in TopicName]: Topics[T] } = {
   environments: [],
@@ -67,6 +67,7 @@ const EMPTY: { [T in TopicName]: Topics[T] } = {
   subscriptionLimits: [],
   leftoverWorktrees: [],
   cleanupNotice: null,
+  leadAction: null,
 };
 
 export class FakeMain implements LoomApi {
@@ -97,14 +98,15 @@ export class FakeMain implements LoomApi {
       'projects.remove': () => ({ removed: true }),
       'projects.setBranchPrefix': ({ id }) => this.value('projects').find((p) => p.id === id)!,
       // Applies the edit, as main does once it has checked it.
-      'projects.edit': ({ id, name, color, avatar, defaultAgent, defaultModel, defaultBranch }) => {
+      'projects.edit': ({ id, name, color, avatar, defaultAgent, defaultModel, defaultBranch, leadInstructions }) => {
         const projects = this.value('projects').map((p) => {
           if (p.id !== id) return p;
-          const { avatar: _avatar, defaultModel: _model, defaultBranch: _branch, ...rest } = p;
+          const { avatar: _avatar, defaultModel: _model, defaultBranch: _branch, leadInstructions: _instructions, ...rest } = p;
           const nextAvatar = avatar === undefined ? p.avatar : (avatar ?? undefined);
           const otherAgent = defaultAgent !== undefined && defaultAgent !== p.defaultAgent;
           const nextModel = defaultModel === undefined ? (otherAgent ? undefined : p.defaultModel) : (defaultModel ?? undefined);
           const nextBranch = defaultBranch === undefined ? p.defaultBranch : defaultBranch?.trim() || undefined;
+          const nextInstructions = leadInstructions === undefined ? p.leadInstructions : leadInstructions?.trim() || undefined;
           return {
             ...rest,
             ...(name !== undefined && { name: name.trim() }),
@@ -113,6 +115,7 @@ export class FakeMain implements LoomApi {
             ...(nextAvatar && { avatar: nextAvatar }),
             ...(nextModel && { defaultModel: nextModel }),
             ...(nextBranch && { defaultBranch: nextBranch }),
+            ...(nextInstructions && { leadInstructions: nextInstructions }),
           };
         });
         this.publish('projects', projects);
@@ -141,149 +144,70 @@ export class FakeMain implements LoomApi {
       },
       'settings.setModelPrice': ({ model, price }) => {
         const { [model]: _was, ...others } = this.value('settings').modelPrices;
-        const settings = { ...this.value('settings'), modelPrices: price ? { ...others, [model]: price } : others };
-        this.publish('settings', settings);
-        return settings;
+        return this.changeSettings({ modelPrices: price ? { ...others, [model]: price } : others });
       },
-      'settings.setWorktreeRoot': ({ worktreeRoot }) => {
-        const settings = { ...this.value('settings'), worktreeRoot };
-        this.publish('settings', settings);
-        return settings;
-      },
-      'settings.setEditorCommand': ({ editorCommand }) => {
-        const settings = { ...this.value('settings'), editorCommand };
-        this.publish('settings', settings);
-        return settings;
-      },
-      'settings.setTerminalCommand': ({ terminalCommand }) => {
-        const settings = { ...this.value('settings'), terminalCommand };
-        this.publish('settings', settings);
-        return settings;
-      },
-      'settings.setStuckAfterMinutes': ({ minutes }) => {
-        const settings = { ...this.value('settings'), stuckAfterMinutes: minutes };
-        this.publish('settings', settings);
-        return settings;
-      },
-      'settings.setAutoPromptDefault': ({ on }) => {
-        const settings = { ...this.value('settings'), autoPromptDefault: on };
-        this.publish('settings', settings);
-        return settings;
-      },
-      'settings.setAutoArchive': (change) => {
-        const settings = { ...this.value('settings'), autoArchive: { ...this.value('settings').autoArchive, ...change } };
-        this.publish('settings', settings);
-        return settings;
-      },
-      'settings.setDeleteMergedBranches': ({ on }) => {
-        const settings = { ...this.value('settings'), deleteMergedBranches: on };
-        this.publish('settings', settings);
-        return settings;
-      },
-      'settings.setApprovalModeDefault': ({ mode }) => {
-        const settings = { ...this.value('settings'), approvalModeDefault: mode };
-        this.publish('settings', settings);
-        return settings;
-      },
-      'settings.setDefaultAgent': ({ agent }) => {
-        const settings = { ...this.value('settings'), defaultAgent: agent };
-        this.publish('settings', settings);
-        return settings;
-      },
+      'settings.setWorktreeRoot': ({ worktreeRoot }) => this.changeSettings({ worktreeRoot }),
+      'settings.setEditorCommand': ({ editorCommand }) => this.changeSettings({ editorCommand }),
+      'settings.setTerminalCommand': ({ terminalCommand }) => this.changeSettings({ terminalCommand }),
+      'settings.setStuckAfterMinutes': ({ minutes }) => this.changeSettings({ stuckAfterMinutes: minutes }),
+      'settings.setAutoPromptDefault': ({ on }) => this.changeSettings({ autoPromptDefault: on }),
+      'settings.setAutoArchive': (change) => this.changeSettings({ autoArchive: { ...this.value('settings').autoArchive, ...change } }),
+      'settings.setLeads': ({ on }) => this.changeSettings({ leads: on }),
+      'settings.setLeadInstructions': ({ instructions }) => this.changeSettings({ leadInstructions: instructions.trim() }),
+      'settings.setLeadRunningLimit': ({ limit }) => this.changeSettings({ leadRunningLimit: limit }),
+      'settings.setDeleteMergedBranches': ({ on }) => this.changeSettings({ deleteMergedBranches: on }),
+      'settings.setApprovalModeDefault': ({ mode }) => this.changeSettings({ approvalModeDefault: mode }),
+      'settings.setDefaultAgent': ({ agent }) => this.changeSettings({ defaultAgent: agent }),
       'settings.setAgentOn': ({ agent, on }) => {
         const others = this.value('settings').agentsOff.filter((name) => name !== agent);
-        const settings = { ...this.value('settings'), agentsOff: on ? others : [...others, agent] };
-        this.publish('settings', settings);
-        return settings;
+        return this.changeSettings({ agentsOff: on ? others : [...others, agent] });
       },
       'settings.setAgentPath': ({ agent, environmentId, path }) => {
         const { agentPaths } = this.value('settings');
-        const settings = { ...this.value('settings'), agentPaths: { ...agentPaths, [environmentId]: { ...agentPaths[environmentId], [agent]: path } } };
-        this.publish('settings', settings);
-        return settings;
+        return this.changeSettings({ agentPaths: { ...agentPaths, [environmentId]: { ...agentPaths[environmentId], [agent]: path } } });
       },
-      'settings.setDiffCollapsedPatterns': ({ patterns }) => {
-        const settings = { ...this.value('settings'), diffCollapsedPatterns: patterns };
-        this.publish('settings', settings);
-        return settings;
-      },
-      'settings.setAppearance': (appearance) => {
-        const settings = { ...this.value('settings'), ...appearance };
-        this.publish('settings', settings);
-        return settings;
-      },
-      'settings.setDateFormat': (dates) => {
-        const settings = { ...this.value('settings'), ...dates };
-        this.publish('settings', settings);
-        return settings;
-      },
+      'settings.setDiffCollapsedPatterns': ({ patterns }) => this.changeSettings({ diffCollapsedPatterns: patterns }),
+      'settings.setAppearance': (appearance) => this.changeSettings(appearance),
+      'settings.setDateFormat': (dates) => this.changeSettings(dates),
       // The runner's own regional format, as the renderer takes it before main says.
       'settings.systemLocale': ownLocale,
       'settings.setHighlights': (highlights) => {
         if ((highlights.on || highlights.model) && !highlights.agent) throw new Error('Pick the agent that checks Sessions for highlights before its model.');
         if (highlights.on && !highlights.model) throw new Error('Pick the model that checks Sessions for highlights before turning it on.');
-        const settings = { ...this.value('settings'), highlights };
-        this.publish('settings', settings);
-        return settings;
+        return this.changeSettings({ highlights });
       },
-      'settings.setDiffView': (diffView) => {
-        const settings = { ...this.value('settings'), diffView };
-        this.publish('settings', settings);
-        return settings;
-      },
-      'settings.setUsageChipLimit': ({ limit }) => {
-        const settings = { ...this.value('settings'), usageChipLimit: limit };
-        this.publish('settings', settings);
-        return settings;
-      },
+      'settings.setDiffView': (diffView) => this.changeSettings({ diffView }),
+      'settings.setUsageChipLimit': ({ limit }) => this.changeSettings({ usageChipLimit: limit }),
       'settings.setPanelSize': ({ kind, dimension, size }) => {
         const current = this.value('settings');
         const { layout } = current;
-        const settings = { ...current, layout: { ...layout, [dimension]: { ...layout[dimension], [kind]: clampPanelSize(kind, dimension, size) } } };
-        this.publish('settings', settings);
-        return settings;
+        return this.changeSettings({ layout: { ...layout, [dimension]: { ...layout[dimension], [kind]: clampPanelSize(kind, dimension, size) } } });
       },
       'settings.setPanelPlace': ({ kind, area, stack = 'first' }) => {
         const current = this.value('settings');
-        const settings = { ...current, layout: withPanelPlace(current.layout, kind, { area, stack }) };
-        this.publish('settings', settings);
-        return settings;
+        return this.changeSettings({ layout: withPanelPlace(current.layout, kind, { area, stack }) });
       },
       'settings.setInbox': ({ width, open }) => {
         const current = this.value('settings');
-        const settings = { ...current, inbox: { width: width === undefined ? current.inbox.width : clampInboxWidth(width), open: open ?? current.inbox.open } };
-        this.publish('settings', settings);
-        return settings;
+        return this.changeSettings({ inbox: { width: width === undefined ? current.inbox.width : clampInboxWidth(width), open: open ?? current.inbox.open } });
       },
       'settings.setApproval': ({ category, setting }) => {
         const current = this.value('settings');
-        const settings = { ...current, approvals: { ...current.approvals, [category]: setting } };
-        this.publish('settings', settings);
-        return settings;
+        return this.changeSettings({ approvals: { ...current.approvals, [category]: setting } });
       },
       'settings.setNotification': ({ kind, on }) => {
         const current = this.value('settings');
-        const settings = { ...current, notifications: { ...current.notifications, [kind]: on } };
-        this.publish('settings', settings);
-        return settings;
+        return this.changeSettings({ notifications: { ...current.notifications, [kind]: on } });
       },
       'settings.setKeybinding': ({ name, shortcut }) => {
         const current = this.value('settings');
-        const settings = { ...current, keybindings: remap(current.keybindings, name, shortcut) };
-        this.publish('settings', settings);
-        return settings;
+        return this.changeSettings({ keybindings: remap(current.keybindings, name, shortcut) });
       },
       'settings.setSingleKeyShortcuts': ({ on }) => {
         const current = this.value('settings');
-        const settings = { ...current, keybindings: { ...current.keybindings, singleKeys: on } };
-        this.publish('settings', settings);
-        return settings;
+        return this.changeSettings({ keybindings: { ...current.keybindings, singleKeys: on } });
       },
-      'settings.resetKeybindings': () => {
-        const settings = { ...this.value('settings'), keybindings: DEFAULT_KEYBINDINGS };
-        this.publish('settings', settings);
-        return settings;
-      },
+      'settings.resetKeybindings': () => this.changeSettings({ keybindings: DEFAULT_KEYBINDINGS }),
       'window.showing': () => {},
       'sessions.list': () => this.value('sessions'),
       'sessions.create': () => {
@@ -324,6 +248,11 @@ export class FakeMain implements LoomApi {
       'sessions.setUnread': () => true,
       'sessions.snooze': () => {},
       'sessions.rename': () => {},
+      'sessions.makeLead': ({ id }) => {
+        const made = { ...this.value('sessions').find((s) => s.id === id)!, lead: true as const };
+        this.publish('sessions', this.value('sessions').map((s) => (s.id === id ? made : s)));
+        return made;
+      },
       'sessions.searchConversations': () => [],
       'sessions.setPanels': ({ id, panels }) => this.publish('panels', panels, { sessionId: id }),
       'sessions.resolveHighlight': () => {},
@@ -372,6 +301,16 @@ export class FakeMain implements LoomApi {
     if (topic !== 'panels') return value;
     const running = new Set(this.value('terminals', ...(params as TopicArgs<'terminals'>)).map((t) => t.id));
     return servedPanels(value as SessionPanels, this.value('settings').layout, (id) => !running.has(id)) as Topics[T];
+  }
+
+  calls(command: CommandName): unknown[] {
+    return this.invoked.filter((i) => i.command === command).map((i) => i.params);
+  }
+
+  private changeSettings(change: Partial<Settings>): Settings {
+    const settings = { ...this.value('settings'), ...change };
+    this.publish('settings', settings);
+    return settings;
   }
 
   /** Publishes a new value on `topic`, as main does when its state changes; the Panels it changes with it too. */

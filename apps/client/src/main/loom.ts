@@ -1,7 +1,7 @@
 import { UserError } from '../shared/errors';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import type { AgentStatus, CleanupNotice, Commands, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
+import type { AgentStatus, CleanupNotice, Commands, LeadAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { modelNameIn } from '../shared/api';
 import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
@@ -17,6 +17,7 @@ import { windowsPath } from '../shared/environment-paths';
 import { bridgeBinaryPath } from './environments/bridge-path';
 import { attachmentsDirOf, tempDirOf } from './environments/folders';
 import { BridgeNotInstalled, Environment, type SpawnBridge } from './environments/environment';
+import type { LeadCall } from './environments/bridge-connection';
 import { Projects } from './projects/projects';
 import { Attachments } from './sessions/attachments';
 import { Babysit } from './sessions/babysit';
@@ -47,6 +48,7 @@ export interface LoomOptions {
   appVersion: string;
   bridgePath: string;
   clock: Clock;
+  pingIntervalMs?: number;
   maxUntrackedCounted?: number;
   spawnBridge?: SpawnBridge;
   chooseFolder?: (defaultPath?: string) => Promise<string | null>;
@@ -179,6 +181,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   };
   const agentPathIn = (environmentId: string) => (agent: string) => settingsService.value.agentPaths[environmentId]?.[agent];
   const agentOn = (agent: string) => !settingsService.value.agentsOff.includes(agent);
+  const answerLeadCall = (call: LeadCall) => sessionService.answerLeadCall(call);
   const native = new Environment({
     id: NATIVE_ENVIRONMENT_ID,
     label: 'Native',
@@ -186,8 +189,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     launch: async () => ({ command: options.bridgePath, args: [] }),
     appVersion: options.appVersion,
     clock: options.clock,
+    pingIntervalMs: options.pingIntervalMs,
     agents: agents.all(),
     spawnBridge,
+    answerLeadCall,
     onChange: watchEnvironment(),
   });
   environmentsById.set(NATIVE_ENVIRONMENT_ID, native);
@@ -217,8 +222,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       },
       appVersion: options.appVersion,
       clock: options.clock,
+      pingIntervalMs: options.pingIntervalMs,
       agents: agents.all(),
       spawnBridge,
+      answerLeadCall,
       onChange: watchEnvironment(),
     });
     environmentsById.set(id, environment);
@@ -274,6 +281,9 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
   );
   const settings = new Topic<SettingsValues>(settingsService.value);
+  const requireLeads = () => {
+    if (!settingsService.value.leads) throw new UserError('Leads are turned off in Settings.');
+  };
   const firstReady = (statuses: AgentStatus[]) => agents.all().find(({ name }) => agentOn(name) && statuses.some((status) => status.name === name && status.state === 'ready'))?.name;
   let adoptingDefaultAgent: Promise<void> | undefined;
   const adoptFirstReady = () => {
@@ -299,6 +309,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       attachmentsDir: () => attachmentsDirOf(environment.status.bridge ?? {}),
       local: environment === native,
       bridgeExecutable: () => environment.status.bridge?.executable || undefined,
+      bridgeAddress: () => environment.status.bridge?.address || undefined,
     };
     sessionEnvironments.set(environment, made);
     return made;
@@ -359,6 +370,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const sessions = new Topic<Session[]>([]);
   const leftoverWorktrees = new Topic<LeftoverWorktree[]>([]);
   const cleanupNotice = new Topic<CleanupNotice | null>(null);
+  const leadAction = new Topic<LeadAction | null>(null);
   const findLeftovers = async () => {
     const found = await sessionService.leftoverWorktrees();
     leftoverWorktrees.set(found);
@@ -454,9 +466,15 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     usage: { covers: (agent, environmentId) => usageSync.covers(agent, environmentId), changed: (agent, environmentId) => void usageSync.sync(environmentId, agent) },
     onLimits: reportLimits,
     onCleanup: (notice) => cleanupNotice.set(notice),
+    openHighlights: (id) => highlights?.open(id) ?? [],
+    onLeadAction: (action) => leadAction.set(action),
     maxUntrackedCounted: options.maxUntrackedCounted,
     projectTrust: { get: (id) => projectService.trusted(id), set: (id, trusted) => projectService.setTrusted(id, trusted) },
     approvals: () => settingsService.value.approvals,
+    leadInstructions: () => settingsService.value.leadInstructions,
+    leadRunningLimit: () => settingsService.value.leadRunningLimit,
+    agentOn,
+    namedIssue: (projectId, issue) => projectService.namedIssue(projectId, issue),
     stuckAfterMs: () => settingsService.value.stuckAfterMinutes * 60_000,
     autoPromptDefault: () => settingsService.value.autoPromptDefault,
     deleteMergedBranches: () => settingsService.value.deleteMergedBranches,
@@ -556,7 +574,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     });
   };
 
-  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits, leftoverWorktrees, cleanupNotice };
+  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits, leftoverWorktrees, cleanupNotice, leadAction };
   const paramTopics: { [T in keyof TopicParams]: (params: TopicParams[T], listener: (value: Topics[T]) => void) => () => void } = {
     transcript: ({ sessionId }, listener) => sessionService.subscribeTranscript(sessionId, listener),
     panels: ({ sessionId }, listener) => panels.subscribe(sessionId, listener),
@@ -624,6 +642,9 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'settings.setStuckAfterMinutes': ({ minutes }) => settingsService.setStuckAfterMinutes(minutes),
     'settings.setAutoPromptDefault': ({ on }) => settingsService.setAutoPromptDefault(on),
     'settings.setDeleteMergedBranches': ({ on }) => settingsService.setDeleteMergedBranches(on),
+    'settings.setLeads': ({ on }) => settingsService.setLeads(on),
+    'settings.setLeadInstructions': ({ instructions }) => settingsService.setLeadInstructions(instructions),
+    'settings.setLeadRunningLimit': ({ limit }) => settingsService.setLeadRunningLimit(limit),
     'settings.setAutoArchive': async (params) => {
       const settings = await settingsService.setAutoArchive(params);
       void sessionService.archiveLeftWaiting();
@@ -668,7 +689,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     'sessions.list': () => sessions.value,
     'sessions.create': (params) => {
-      if (params.agent !== undefined && !agentOn(params.agent)) throw new UserError(`${params.agent} is turned off in Settings.`);
+      if (params.lead) requireLeads();
       return sessionService.create(params);
     },
     'sessions.diffBases': ({ id }) => sessionService.diffBases(id),
@@ -723,6 +744,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.setUnread': (params) => sessionService.setUnread(params),
     'sessions.snooze': (params) => sessionService.snooze(params),
     'sessions.rename': (params) => sessionService.rename(params),
+    'sessions.makeLead': (params) => {
+      requireLeads();
+      return sessionService.makeLead(params);
+    },
     'sessions.searchConversations': async ({ words }) => {
       if (!Array.isArray(words)) throw new Error('A search needs the words to look for.');
       await sessionService.flush();
