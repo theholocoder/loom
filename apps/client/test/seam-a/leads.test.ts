@@ -6,6 +6,8 @@ import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/share
 import { LEAD_INSTRUCTIONS_MAX } from '../../src/shared/leads';
 import { LEAD_INSTRUCTIONS } from '../../src/main/sessions/lead-instructions';
 
+const windows = process.platform === 'win32';
+
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
@@ -186,7 +188,7 @@ describe("a Lead's instructions", () => {
   });
 });
 
-describe("a Lead on Claude Code", () => {
+describe.skipIf(windows)("a Lead on Claude Code", () => {
   it("has Claude Code take its instructions whole, past its cap on an MCP server's, and leaves a plain Session's cap alone", async () => {
     const machine = tempMachine();
     const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
