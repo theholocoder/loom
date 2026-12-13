@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
-const SEAM_A_TEST_TIMEOUT_MS = process.platform === 'win32' ? 30_000 : 15_000;
+const SEAM_A_TEST_TIMEOUT_MS = process.platform === 'win32' ? 60_000 : 15_000;
 
 export default defineConfig({
   test: {

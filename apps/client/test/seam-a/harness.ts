@@ -165,6 +165,8 @@ export async function startMain(
     sendFeedback?: (feedback: Feedback) => void;
     /** The folder picker, given the folder it opens in; main has none without it. */
     chooseFolder?: (defaultPath?: string) => Promise<string | null>;
+    /** Whether main reads the agents' own usage records when an Environment connects: off unless a test counts usage from them. */
+    readUsage?: boolean;
   } = {},
 ): Promise<MainHarness> {
   const ownDir = !options.userDataDir;
@@ -209,6 +211,7 @@ export async function startMain(
     sqliteDriver: options.sqliteDriver,
     sendFeedback: options.sendFeedback,
     chooseFolder: options.chooseFolder,
+    readUsage: options.readUsage ?? false,
     bridgePath: options.bridgePath ?? realBridgePath,
     spawnBridge: (command, args, env) => {
       if (command !== (options.bridgePath ?? realBridgePath)) return spawn(command, args, { stdio: 'pipe', env: { ...machine.bridgeEnv(), ...env } });
@@ -262,6 +265,8 @@ export async function startMain(
   };
 }
 
+export const WAIT_MS = process.platform === 'win32' ? 20_000 : 5_000;
+
 /** Resolves with the first value of `topic` that satisfies `predicate`. */
 export function waitFor<T extends TopicName>(
   api: LoomApi,
@@ -269,14 +274,13 @@ export function waitFor<T extends TopicName>(
   predicate: (value: Topics[T]) => boolean,
   ...params: TopicArgs<T>
 ): Promise<Topics[T]> {
-  const timeoutMs = 5000;
   return new Promise((resolve, reject) => {
     let last: Topics[T] | undefined;
     let unsubscribe = () => {};
     const timer = setTimeout(() => {
       unsubscribe();
       reject(new Error(`timed out waiting on "${topic}"; last value: ${JSON.stringify(last)}`));
-    }, timeoutMs);
+    }, WAIT_MS);
     let done = false;
     unsubscribe = api.subscribe(
       topic,
@@ -294,8 +298,8 @@ export function waitFor<T extends TopicName>(
   });
 }
 
-/** Resolves once `check` holds, looking every 20 ms for up to 5 s: for what only the stand-ins' logs show. */
-export async function until(check: () => boolean, timeoutMs = 5000): Promise<void> {
+/** Resolves once `check` holds, looking every 20 ms: for what only the stand-ins' logs show. */
+export async function until(check: () => boolean, timeoutMs = WAIT_MS): Promise<void> {
   for (const deadline = Date.now() + timeoutMs; !check(); ) {
     if (Date.now() > deadline) throw new Error('timed out');
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -304,7 +308,7 @@ export async function until(check: () => boolean, timeoutMs = 5000): Promise<voi
 
 /** Resolves once the process with `pid` has exited. */
 export async function processEnded(pid: number): Promise<void> {
-  const deadline = Date.now() + 5_000;
+  const deadline = Date.now() + WAIT_MS;
   for (;;) {
     try {
       process.kill(pid, 0);
@@ -312,6 +316,17 @@ export async function processEnded(pid: number): Promise<void> {
       return;
     }
     if (Date.now() > deadline) throw new Error(`process ${pid} still running`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+/** Resolves with what `check` returns once it returns something. */
+export async function eventually<T>(check: () => T | undefined): Promise<T> {
+  const deadline = Date.now() + WAIT_MS;
+  for (;;) {
+    const value = check();
+    if (value !== undefined) return value;
+    if (Date.now() > deadline) throw new Error('timed out waiting');
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }

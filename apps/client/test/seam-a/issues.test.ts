@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ForgeCliScript, type Machine } from './harness';
+import { eventually, git, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ForgeCliScript, type Machine } from './harness';
 import type { EnvironmentStatus, Issue, Session } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -32,16 +32,6 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
   const found = sessions.find((s) => s.id === id);
   return !!found && check(found);
 };
-
-async function eventually<T>(check: () => T | undefined): Promise<T> {
-  const deadline = Date.now() + 5_000;
-  for (;;) {
-    const value = check();
-    if (value !== undefined) return value;
-    if (Date.now() > deadline) throw new Error('timed out waiting');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
 
 describe('the issue picker', () => {
   it("lists any open issue on a GitHub Project's repository, and searches them", async () => {

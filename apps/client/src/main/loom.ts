@@ -62,6 +62,7 @@ export interface LoomOptions {
   updater?: Updater;
   sqliteDriver?: SqliteDriver;
   sendFeedback?: (feedback: Feedback) => void;
+  readUsage?: boolean;
 }
 
 export interface Loom {
@@ -151,6 +152,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const environmentsById = new Map<string, Environment>();
   const environmentById = (id: string | undefined) => (id === undefined ? undefined : environmentsById.get(id));
   const usageReads = new Map<string, Promise<void>>();
+  const background = new Set<Promise<unknown>>();
+  const inBackground = (work: Promise<unknown>) => {
+    const settled = work.catch(() => {}).finally(() => background.delete(settled));
+    background.add(settled);
+  };
   const publishEnvironments = () => environments.set([...environmentsById.values()].map((e) => e.status));
   const watchEnvironment = () => {
     let wasConnected = false;
@@ -159,10 +165,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       publishEnvironments();
       const isConnected = status.state === 'connected';
       if (isConnected && !wasConnected) {
-        void projectService.checkForges(status.id).catch(() => {}).then(() => babysit?.pollAll());
-        void sessionService.lookUpBranches(status.id);
+        inBackground(projectService.checkForges(status.id).catch(() => {}).then(() => babysit?.pollAll()));
+        inBackground(sessionService.lookUpBranches(status.id));
         refreshLeftovers();
-        void sessionService.archiveLeftWaiting();
+        inBackground(sessionService.archiveLeftWaiting());
         const reading = usageSync.sync(status.id);
         usageReads.set(status.id, reading);
         void reading.catch(() => {}).then(() => limitsPoll?.poll());
@@ -367,7 +373,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     leftoverWorktrees.set(found);
     return found;
   };
-  const refreshLeftovers = () => void findLeftovers().catch((error: unknown) => console.error('could not look for leftover worktrees:', error));
+  const refreshLeftovers = () => inBackground(findLeftovers().catch((error: unknown) => console.error('could not look for leftover worktrees:', error)));
   const openSession = new Topic<OpenSessionRequest | null>(null);
   let showing: number | null = null;
   const sessionOf = (id: number) => sessionService.list().find((s) => s.id === id);
@@ -409,7 +415,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const usageSync = await UsageSync.load({
     db,
     clock: options.clock,
-    agents: usageAgents,
+    agents: options.readUsage === false ? [] : usageAgents,
     environment: connectedCall,
     readable: async ({ name, usage }, id) => {
       if (!usage.needsSupportedAgent) return true;
@@ -820,10 +826,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       sessionForge.stop();
       servers.close();
       await sessionService.shutdown();
+      await Promise.all(background);
       await limitsPoll?.stop();
       await usageSync.stop();
-      await sessionService.flush();
       await Promise.all([...environmentsById.values()].map((e) => e.stop()));
+      await sessionService.flush();
       await db.destroy();
     },
   };

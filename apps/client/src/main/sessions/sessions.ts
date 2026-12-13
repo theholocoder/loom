@@ -1400,6 +1400,7 @@ export class Sessions {
     try {
       result = await this.archive({ id });
     } catch (error) {
+      if (this.shuttingDown) return false;
       const message = (error as Error).message;
       this.addItem(id, { ...card, archived: false });
       this.addItem(id, { kind: 'error', message });
@@ -2507,6 +2508,7 @@ export class Sessions {
   }
 
   private fail(id: number, error: string, { evenIfWaiting = false } = {}): void {
+    if (this.shuttingDown) return;
     const { status } = this.get(id);
     const inRun = this.inRun(id) || this.betweenRuns.has(id);
     if (!inRun && !(evenIfWaiting && status === 'waiting')) return;

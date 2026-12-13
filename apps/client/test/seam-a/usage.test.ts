@@ -32,7 +32,7 @@ function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
 }
 
 async function start(machine: Machine, checkout: string, options: { now?: number; userDataDir?: string } = {}) {
-  const main = await startMain({ machine, ...options });
+  const main = await startMain({ readUsage: true, machine, ...options });
   await waitFor(main.api, 'environments', ready);
   const project = await main.api.invoke('projects.link', { path: checkout });
   return { main, project };
@@ -134,7 +134,7 @@ describe('dashboard ranges', () => {
     await waiting(first.main, id);
     await first.main.close();
 
-    const later = await startMain({ machine, userDataDir, now: new Date(2026, 10, 5, 12).getTime() });
+    const later = await startMain({ readUsage: true, machine, userDataDir, now: new Date(2026, 10, 5, 12).getTime() });
     const week = await later.api.invoke('usage.dashboard', { days: 7 });
     const month = await later.api.invoke('usage.dashboard', { days: 30 });
     const quarter = await later.api.invoke('usage.dashboard', { days: 90 });
@@ -185,7 +185,7 @@ describe('Session time', () => {
     const closedAt = first.main.clock.now();
     await first.main.close();
 
-    const later = await startMain({ machine, userDataDir, now: closedAt + DAY_MS });
+    const later = await startMain({ readUsage: true, machine, userDataDir, now: closedAt + DAY_MS });
     await waitFor(later.api, 'environments', ready);
     await later.elapse(2 * 60_000);
     await later.api.invoke('sessions.send', { id, prompt: 'Thanks' });
@@ -209,7 +209,7 @@ describe('Session outcomes', () => {
     git(checkout, 'checkout', '--quiet', '-b', 'main');
     machine.commit(checkout, 'README.md', '# loom\n');
     git(checkout, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
-    const main = await startMain({ machine });
+    const main = await startMain({ readUsage: true, machine });
     await waitFor(main.api, 'environments', ready);
     const project = await main.api.invoke('projects.link', { path: checkout });
     await waitFor(main.api, 'projects', (list) => list.some((p) => p.id === project.id && p.forge.state === 'available'));
@@ -265,7 +265,7 @@ describe('usage per Project', () => {
     const work = machine.gitRepo('work/loom');
     const fork = machine.gitRepo('fork/loom');
     for (const repo of [work, fork]) machine.commit(repo, 'README.md', '# loom\n');
-    const main = await startMain({ machine });
+    const main = await startMain({ readUsage: true, machine });
     await waitFor(main.api, 'environments', ready);
     const first = await main.api.invoke('projects.link', { path: work });
     const second = await main.api.invoke('projects.link', { path: fork });
@@ -350,7 +350,7 @@ describe('a wait on a question when Loom quits', () => {
     const closedAt = first.main.clock.now();
     await first.main.close();
 
-    const later = await startMain({ machine, userDataDir, now: closedAt + DAY_MS });
+    const later = await startMain({ readUsage: true, machine, userDataDir, now: closedAt + DAY_MS });
     await waitFor(later.api, 'sessions', session(id, (s) => s.waitingReason === 'interrupted'));
     await later.elapse(60_000);
 
@@ -385,7 +385,7 @@ describe('reported cost after upgrading', () => {
     ).run(checkout);
     db.close();
 
-    const main = await startMain({ machine, userDataDir });
+    const main = await startMain({ readUsage: true, machine, userDataDir });
     await waitFor(main.api, 'environments', ready);
     await main.api.invoke('sessions.send', { id: 1, prompt: 'Carry on' });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Back.'), { sessionId: 1 });
@@ -425,7 +425,7 @@ describe("a Session's own usage", () => {
     expect(second.find((s) => s.id === id)!.usage).toEqual({ tokens: 1800, reportedCost: expect.closeTo(0.2) as number, workingMs: 4 * 60_000 });
     await main.close();
 
-    const later = await startMain({ machine, userDataDir });
+    const later = await startMain({ readUsage: true, machine, userDataDir });
     const restored = await waitFor(later.api, 'sessions', session(id, () => true));
     expect(restored.find((s) => s.id === id)!.usage).toEqual({ tokens: 1800, reportedCost: expect.closeTo(0.2) as number, workingMs: 4 * 60_000 });
   });
@@ -534,7 +534,7 @@ describe("usage from OpenCode's own records", () => {
     db.prepare("insert into outside_usage (agent, environment_id, directory, day, model, input_tokens, output_tokens, cost) values ('OpenCode', 'native', '/home/dev', ?, 'gateway/generic-large', 5000, 500, 0)").run(today);
     db.close();
 
-    const main = await startMain({ machine, userDataDir, now: Date.now() });
+    const main = await startMain({ readUsage: true, machine, userDataDir, now: Date.now() });
     await waitFor(main.api, 'environments', ready);
 
     expect((await settled(main)).cost).toEqual({ reported: 0, estimated: 3, apiEquivalent: 0, unknownTokens: 5500 });
@@ -708,7 +708,7 @@ describe("usage from OpenCode's own records", () => {
     await first.main.close();
     git(clone, 'remote', 'add', 'origin', 'https://github.com/me/loom.git');
 
-    const later = await startMain({ machine, userDataDir, now: Date.now() });
+    const later = await startMain({ readUsage: true, machine, userDataDir, now: Date.now() });
     await waitFor(later.api, 'environments', ready);
 
     expect(placesOf(await settled(later))).toEqual([
@@ -786,7 +786,7 @@ describe("usage from OpenCode's own records", () => {
     db.pragma(`user_version = ${REPOSITORIES_MIGRATION - 1}`);
     db.close();
 
-    const later = await startMain({ machine, userDataDir, now: Date.now() });
+    const later = await startMain({ readUsage: true, machine, userDataDir, now: Date.now() });
     await waitFor(later.api, 'environments', ready);
 
     expect(placesOf(await settled(later))).toEqual([
@@ -844,7 +844,7 @@ describe("usage from OpenCode's own records", () => {
     db.prepare('delete from usage_buckets').run();
     db.close();
 
-    const later = await startMain({ machine, userDataDir, now: Date.now() });
+    const later = await startMain({ readUsage: true, machine, userDataDir, now: Date.now() });
     await waitFor(later.api, 'environments', ready);
     const dashboard = await settled(later);
 
@@ -876,7 +876,7 @@ describe("usage from OpenCode's own records", () => {
     db.close();
     machine.useOpencodeOutsideLoom('ses_mine', { inputTokens: 10, outputTokens: 1 }, SONNET);
 
-    const main = await startMain({ machine, userDataDir, now: Date.now() });
+    const main = await startMain({ readUsage: true, machine, userDataDir, now: Date.now() });
     await waitFor(main.api, 'environments', ready);
     const dashboard = await settled(main);
 
@@ -911,7 +911,7 @@ describe("usage from OpenCode's own records", () => {
 
     // OpenCode is upgraded to one that lists them.
     machine.installOpencode({ version: 'opencode v2.4.2', integrations: signedIn, models, sessionList: true, acp: { turns } });
-    const later = await startMain({ machine, userDataDir, now: Date.now() });
+    const later = await startMain({ readUsage: true, machine, userDataDir, now: Date.now() });
     await waitFor(later.api, 'environments', ready);
     const dashboard = await settled(later);
 
@@ -1006,7 +1006,7 @@ describe("usage from OpenCode's own records", () => {
     expect((await settled(first.main)).tokens).toBe(1200);
     await first.main.close();
 
-    const later = await startMain({ machine, userDataDir, now: Date.now() });
+    const later = await startMain({ readUsage: true, machine, userDataDir, now: Date.now() });
     await waitFor(later.api, 'environments', ready);
     machine.useOpencodeOutsideLoom('ses_mine', { inputTokens: 10, outputTokens: 1 }, SONNET);
     const dashboard = await settled(later);

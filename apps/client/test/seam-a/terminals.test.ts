@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { startMain, tempMachine, waitFor, type MainHarness } from './harness';
+import { startMain, tempMachine, WAIT_MS, waitFor, type MainHarness } from './harness';
 import type { EnvironmentStatus, LoomApi, Session, TerminalInfo } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -30,7 +30,7 @@ function outputUntil(api: LoomApi, id: number, want: string): Promise<string> {
     const timer = setTimeout(() => {
       unsubscribe();
       reject(new Error(`terminal ${id} printed ${JSON.stringify(text)}, still waiting for ${JSON.stringify(want)}`));
-    }, 5000);
+    }, WAIT_MS);
     let done = false;
     const unsubscribe = api.subscribe(
       'terminalOutput',

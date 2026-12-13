@@ -78,7 +78,7 @@ export class Babysit {
   private readonly threadTopics = new Map<number, Topic<ReviewThread[]>>();
   /** The polls under way, by Session and Merge request: a new link doesn't wait for the old one's. */
   private readonly polling = new Set<string>();
-  private readonly flushing = new Set<number>();
+  private readonly flushing = new Map<number, Promise<boolean>>();
   /** The Sessions the user has stopped watching: what was seen is kept, so turning back on catches up. */
   private readonly off = new Set<number>();
   /** Those to poll again as soon as the poll under way ends. */
@@ -193,6 +193,7 @@ export class Babysit {
     for (const handle of [...this.nextPolls.values(), ...this.quietEnds.values()]) this.options.clock.clearTimeout(handle);
     this.nextPolls.clear();
     this.quietEnds.clear();
+    await Promise.allSettled(this.flushing.values());
     await this.writes;
   }
 
@@ -307,13 +308,14 @@ export class Babysit {
     const info = [...record.info];
     const items = quiet ? [...record.pending] : [];
     const ci = readCiOf(record.lastCi)?.status;
-    this.flushing.add(id);
+    const delivering = this.options.sessions.deliverFeedback(id, {
+      info,
+      ...(items.length ? { feedback: { number: record.number, url: record.url, items, ...(ci ? { ci } : {}) } } : {}),
+    });
+    this.flushing.set(id, delivering);
     let delivered = false;
     try {
-      delivered = await this.options.sessions.deliverFeedback(id, {
-        info,
-        ...(items.length ? { feedback: { number: record.number, url: record.url, items, ...(ci ? { ci } : {}) } } : {}),
-      });
+      delivered = await delivering;
     } catch (error) {
       console.error(`could not give Session ${id} its Merge request's feedback:`, error);
     } finally {
@@ -328,10 +330,11 @@ export class Babysit {
 
   /** Has the Session archived, or brought to the user, for its Merge request merged or closed; tried again as the Session changes. */
   private async end(id: number, record: BabysitRecord, state: EndedMergeRequestState): Promise<void> {
-    this.flushing.add(id);
+    const ending = this.options.sessions.endMergeRequest(id, state, record.endedHead);
+    this.flushing.set(id, ending);
     let done = false;
     try {
-      done = await this.options.sessions.endMergeRequest(id, state, record.endedHead);
+      done = await ending;
     } catch (error) {
       console.error(`could not archive Session ${id} for its Merge request ${state}:`, error);
     } finally {
