@@ -34,6 +34,7 @@ export default defineConfig({
         test: {
           name: 'claude-code-contract',
           include: ['test/claude-code-contract/**/*.test.ts'],
+          globalSetup: ['test/claude-code-contract/session-slots.ts'],
           environment: 'node',
           testTimeout: 240000,
         },
