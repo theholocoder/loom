@@ -1,9 +1,7 @@
 // Package protocol is the bridge's side of the protocol main speaks over the
 // bridge's stdio: frames of a 4-byte big-endian length followed by a JSON
 // message. Main sends requests ({id, method, params}); the bridge answers each
-// with a response carrying the same id and either a result or an error. The
-// bridge also sends events ({event, params}), which have no id: what its
-// channels' processes print, and their exits (see channel).
+// with a response carrying the same id and either a result or an error.
 package protocol
 
 import (
