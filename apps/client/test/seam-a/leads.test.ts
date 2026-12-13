@@ -953,6 +953,7 @@ describe('archiving or deleting a Lead', () => {
   it("archives its Sessions with it, stopping the running ones, closing none while a worktree has unsaved work until the user says what to do with it; reopening it leaves them archived", async () => {
     const { machine, checkout } = twoSessions();
     const { main, lead, cart, totals } = await leading(machine, checkout);
+    writeFileSync(join(machine.home, '.gitconfig'), '[user]\n\tname = Dev\n\temail = dev@example.com\n[commit]\n\tgpgsign = false\n');
     writeFileSync(join(totals.workingCopy.path, 'totals.ts'), 'export const total = 0;\n');
 
     const held = await main.api.invoke('sessions.archive', { id: lead.id });
