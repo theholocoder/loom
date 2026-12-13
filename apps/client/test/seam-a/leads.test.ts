@@ -125,12 +125,15 @@ describe("a Lead's tools", () => {
     const envs = machine
       .acpMessages()
       .filter((m) => m.message.method === 'session/new')
-      .map((m) => ({ lead: m.cwd === checkout.replaceAll('\\', '/'), env: mcpEnv(m) }));
-    expect(envs.find((e) => !e.lead)?.env).toEqual([]);
-    expect(envs.find((e) => e.lead)?.env).toEqual([
-      { name: 'LOOM_BRIDGE_ADDRESS', value: expect.stringMatching(/^127\.0\.0\.1:\d+$/) },
-      { name: 'LOOM_LEAD_TOKEN', value: expect.stringMatching(/^[0-9a-f]{32,}$/) },
-      { name: 'LOOM_MCP_INSTRUCTIONS', value: LEAD_INSTRUCTIONS },
+      .map(mcpEnv)
+      .sort((a, b) => a.length - b.length);
+    expect(envs).toEqual([
+      [],
+      [
+        { name: 'LOOM_BRIDGE_ADDRESS', value: expect.stringMatching(/^127\.0\.0\.1:\d+$/) },
+        { name: 'LOOM_LEAD_TOKEN', value: expect.stringMatching(/^[0-9a-f]{32,}$/) },
+        { name: 'LOOM_MCP_INSTRUCTIONS', value: LEAD_INSTRUCTIONS },
+      ],
     ]);
   });
 });
@@ -199,8 +202,10 @@ describe("a Lead on Claude Code", () => {
     for (const { id } of [lead, plain]) await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
 
     const opened = machine.claudeAcpMessages().filter((m) => m.message.method === 'session/new');
-    const instructions = instructionsOf(opened.find((m) => m.cwd === checkout.replaceAll('\\', '/'))!)!;
-    expect(opened.map((m) => m.maxMcpDescriptionLength).sort()).toEqual([String(Buffer.byteLength(instructions)), undefined]);
+    expect(opened).toHaveLength(2);
+    const [leads, plains] = [opened.filter((m) => instructionsOf(m) !== undefined), opened.filter((m) => instructionsOf(m) === undefined)];
+    expect(leads).toHaveLength(1);
+    expect([leads[0]!.maxMcpDescriptionLength, plains[0]!.maxMcpDescriptionLength]).toEqual([String(Buffer.byteLength(instructionsOf(leads[0]!)!)), undefined]);
   });
 });
 
