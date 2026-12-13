@@ -82,6 +82,17 @@ export interface ApprovalAction {
   always?: true;
 }
 
+export interface EnvVariable {
+  name: string;
+  value: string;
+}
+
+export interface LoomTools {
+  command: string;
+  args: string[];
+  env?: EnvVariable[];
+}
+
 export interface OpenOptions {
   environment: AgentEnvironment;
   workingCopy: string;
@@ -90,7 +101,7 @@ export interface OpenOptions {
   approvals: ApprovalPolicy;
   toolsOff?: boolean;
   primaryAgent?: string;
-  loomTools?: { command: string; args: string[] };
+  loomTools?: LoomTools;
   resume?: string;
   onEvent: (event: AgentEvent) => void;
 }

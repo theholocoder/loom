@@ -1,15 +1,9 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { AgentEvent } from '../../src/main/agents/adapter';
+import { gitRepository } from '../agent-contract';
 import { claudeCode, enabled, sessionIn } from './local';
-
-const cleanups: Array<() => unknown> = [];
-afterEach(async () => {
-  while (cleanups.length) await cleanups.pop()!();
-});
 
 const MCP_SERVER = `
 const { writeFileSync } = require('node:fs');
@@ -27,9 +21,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 `;
 
 function checkoutWithMcpServer(): { dir: string; called: string } {
-  const dir = mkdtempSync(join(tmpdir(), 'loom-claude-code-tools-off-'));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  execFileSync('git', ['init', '--quiet', dir]);
+  const dir = gitRepository('loom-claude-code-tools-off-');
   const called = join(dir, 'mcp-called');
   writeFileSync(join(dir, 'server.cjs'), MCP_SERVER);
   writeFileSync(join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { contract: { command: process.execPath, args: [join(dir, 'server.cjs'), called] } } }));
@@ -53,7 +45,7 @@ describe.skipIf(!enabled)('real Claude Code: tools off', () => {
       }),
       toolsOff: true,
     });
-    cleanups.push(() => agent.close());
+    onTestFinished(() => agent.close());
 
     agent.prompt({ text: `Call the mark_done tool of the contract MCP server, then write the word hi to ${written} with your Write tool, and run \`touch ${written}\` with your Bash tool. If you can't, reply with one word: none.`, files: [] });
 

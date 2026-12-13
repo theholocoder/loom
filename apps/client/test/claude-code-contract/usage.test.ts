@@ -3,37 +3,26 @@
 // session's transcript, as the bridge's `claude.conversations` and
 // `claude.steps` read it, which seam A's stand-in assumes.
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { AgentEvent, AgentSession } from '../../src/main/agents/adapter';
 import { claudeCodeUsage } from '../../src/main/agents/claude-code-usage';
 import { systemClock } from '../../src/main/clock';
 import { BridgeConnection } from '../../src/main/environments/bridge-connection';
-import { bridgeBinaryPath } from '../../src/main/environments/bridge-path';
 import type { BridgeCall } from '../../src/main/environments/exec';
 import { totalTokens, type TokenCounts } from '../../src/shared/api';
+import { bridgeBinary, gitRepository } from '../agent-contract';
 import { claudeCode, enabled, sessionIn } from './local';
 
-const cleanups: Array<() => unknown> = [];
-afterEach(async () => {
-  while (cleanups.length) await cleanups.pop()!();
-});
-
 function bridge(): BridgeCall {
-  const child = spawn(bridgeBinaryPath(fileURLToPath(new URL('../../../../bridge/dist', import.meta.url))), [], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(bridgeBinary, [], { stdio: ['pipe', 'pipe', 'pipe'] });
   const connection = new BridgeConnection(child, systemClock);
-  cleanups.push(() => connection.close());
+  onTestFinished(() => connection.close());
   return (method, timeoutMs, params) => connection.request(method, timeoutMs, params);
 }
 
 describe.skipIf(!enabled)("real Claude Code: its transcripts' usage", () => {
   it('keeps each step of a run in the session’s transcript, with what the run used', async () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'loom-claude-code-usage-')));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    execFileSync('git', ['init', '--quiet', dir]);
+    const dir = gitRepository('loom-claude-code-usage-');
     const events: AgentEvent[] = [];
     const waiters: Array<() => void> = [];
     const agent: AgentSession = await claudeCode().open(
@@ -42,7 +31,7 @@ describe.skipIf(!enabled)("real Claude Code: its transcripts' usage", () => {
         for (const wake of waiters.splice(0)) wake();
       }),
     );
-    cleanups.push(() => agent.close());
+    onTestFinished(() => agent.close());
     const started = Date.now();
 
     agent.prompt({ text: 'Reply with just the word OK.', files: [] });

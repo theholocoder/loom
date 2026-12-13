@@ -5,32 +5,21 @@
 // LOOM_OPENCODE_CONTRACT=1; see the README's "Real OpenCode contract suite".
 // It spends a few prompts of the user's default model, in throwaway git
 // repositories under the temp directory; nothing it asks is ever approved.
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { existsSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { AcpAdapter } from '../../src/main/agents/acp-adapter';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { AgentEvent, ApprovalAction } from '../../src/main/agents/adapter';
-import { OPENCODE_ACP } from '../../src/main/agents/opencode';
-import { local } from './local';
+import { git, gitRepository, sessionIn } from '../agent-contract';
+import { enabled, openCode } from './local';
 import { classifyApproval } from '../../src/main/sessions/approvals';
-import { DEFAULT_APPROVALS } from '../../src/shared/api';
 
-const enabled = process.env.LOOM_OPENCODE_CONTRACT === '1';
-
-const cleanups: Array<() => void> = [];
-afterEach(() => {
-  while (cleanups.length) cleanups.pop()!();
-});
+const TEMP_DIR_APART_FROM_THE_REPOSITORIES = join(homedir(), '.cache', 'loom-contract-temp');
 
 /** A git repository with one commit on `main`, in a new folder. */
 function repository(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'loom-opencode-contract-'));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', '-c', 'commit.gpgsign=false', ...args]);
-  git('init', '--quiet', '--initial-branch=main');
-  git('commit', '--quiet', '--allow-empty', '-m', 'Start');
+  const dir = gitRepository('loom-opencode-contract-');
+  git(dir, 'commit', '--quiet', '--allow-empty', '-m', 'Start');
   return dir;
 }
 
@@ -42,23 +31,17 @@ async function run(workingCopy: string, prompt: string): Promise<ApprovalAction[
   const asked: ApprovalAction[] = [];
   let settle!: (event: AgentEvent) => void;
   const ended = new Promise<AgentEvent>((resolve) => (settle = resolve));
-  const adapter = new AcpAdapter(OPENCODE_ACP, '0.0.0-contract');
-  // A temp directory of its own, so the repository (under the OS one) isn't in it.
-  const tempDir = join(homedir(), '.cache', 'loom-contract-temp');
-  const agent = await adapter.open({
-    environment: local,
-    workingCopy,
-    tempDir,
-    approvals: DEFAULT_APPROVALS,
-    onEvent: (event) => {
+  const agent = await openCode().open({
+    ...sessionIn(workingCopy, (event) => {
       if (event.type === 'approval-asked') {
         asked.push(event.action);
         agent.answer(event.requestId, { kind: 'approval', approved: false });
       }
       if (event.type === 'run-settled' || event.type === 'run-failed' || event.type === 'closed') settle(event);
-    },
+    }),
+    tempDir: TEMP_DIR_APART_FROM_THE_REPOSITORIES,
   });
-  cleanups.push(() => void agent.close());
+  onTestFinished(() => void agent.close());
   agent.prompt({ text: prompt, files: [] });
   const outcome = await ended;
   if (outcome.type !== 'run-settled') throw new Error(`the run ended with ${JSON.stringify(outcome)}`);
@@ -79,7 +62,7 @@ describe.skipIf(!enabled)('real OpenCode: approval rules', () => {
   it('asks before writing outside the working copy, and names the path', async () => {
     const workingCopy = repository();
     const outside = join(homedir(), `loom-contract-${process.pid}.txt`);
-    cleanups.push(() => rmSync(outside, { force: true }));
+    onTestFinished(() => rmSync(outside, { force: true }));
     const asked = await run(workingCopy, `Use your write tool (not the shell) to create the file ${outside} containing the word hi. Then reply with one word: done.`);
     expect(asked.length).toBeGreaterThanOrEqual(1);
     expect(asked[0]).toMatchObject({ toolKind: 'edit', paths: [outside], extension: false });
