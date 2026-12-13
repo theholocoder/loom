@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { appVersion, startMain, waitFor } from './harness';
 import type { EnvironmentStatus } from '../../src/shared/api';
+import { PROTOCOL_VERSION } from '../../src/main/environments/environment';
 
 const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native');
 
@@ -18,7 +19,7 @@ describe('the native Environment', () => {
     expect(native(envs)).toMatchObject({
       label: 'Native',
       state: 'connected',
-      bridge: { protocolVersion: 6, version: appVersion, os: goOS, arch: goArch },
+      bridge: { protocolVersion: PROTOCOL_VERSION, version: appVersion, os: goOS, arch: goArch },
     });
   });
 });
@@ -82,6 +83,6 @@ describe('a bridge from another Client version', () => {
     const main = await startMain({ appVersion: '9.9.9' });
 
     const envs = await waitFor(main.api, 'environments', (e) => native(e)?.state === 'failed');
-    expect(native(envs)?.error).toBe(`loom-bridge ${appVersion} (protocol 6) does not match Loom 9.9.9 (protocol 6)`);
+    expect(native(envs)?.error).toBe(`loom-bridge ${appVersion} (protocol ${PROTOCOL_VERSION}) does not match Loom 9.9.9 (protocol ${PROTOCOL_VERSION})`);
   });
 });

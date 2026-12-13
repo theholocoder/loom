@@ -6,7 +6,7 @@ import type { Agent, CheckoutOffer, DetectContext } from '../agents/registry';
 import { KeptAnswers } from './kept-answers';
 import type { BridgeCall } from './exec';
 import type { Clock, TimerHandle } from '../clock';
-import { BridgeConnection } from './bridge-connection';
+import { BridgeConnection, type AnswerLeadCall } from './bridge-connection';
 import type { Channel, ChannelParams } from './channel';
 import { expandHome } from './folders';
 
@@ -27,7 +27,7 @@ export const PING_INTERVAL_MS = 30_000;
 export const PING_TIMEOUT_MS = 10_000;
 export const RESTART_BACKOFF_MS = [1_000, 5_000, 30_000];
 export const SHELL_ENVIRONMENT_TIMEOUT_MS = 15_000;
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 const AGENT_METHODS = new Set(['exec', 'opencode.probe', 'opencode.subagents']);
 
@@ -44,6 +44,7 @@ export interface EnvironmentOptions {
   clock: Clock;
   pingIntervalMs?: number;
   spawnBridge: SpawnBridge;
+  answerLeadCall: AnswerLeadCall;
   onChange: (status: EnvironmentStatus) => void;
 }
 
@@ -134,7 +135,7 @@ export class Environment {
     } catch (error) {
       return { kind: error instanceof BridgeNotInstalled ? 'not-installed' : 'failed', error: (error as Error).message };
     }
-    const connection = new BridgeConnection(child, clock);
+    const connection = new BridgeConnection(child, clock, this.options.answerLeadCall);
     this.connection = connection;
     this.child = child;
     connection.onClose((reason) => {

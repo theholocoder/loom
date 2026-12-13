@@ -12,6 +12,7 @@ export interface BridgeInfo {
   arch: string;
   home: string;
   executable?: string;
+  address?: string;
 }
 
 export type EnvironmentState = 'idle' | 'starting' | 'connected' | 'unresponsive' | 'disconnected' | 'failed';

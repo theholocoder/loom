@@ -28,6 +28,8 @@ import { samePath } from '../../shared/paths';
 import { checkAttachments, type Attachments } from './attachments';
 import { recordSpan, recordTurn } from '../usage/usage';
 import { Subagents } from './subagents';
+import { LeadTools } from './lead-tools';
+import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
 import type { AskingSubagent, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
 import type { Agents } from '../agents/registry';
 
@@ -73,6 +75,7 @@ export interface SessionEnvironment extends AgentEnvironment, GitEnvironment {
   attachmentsDir(): string;
   local: boolean;
   bridgeExecutable(): string | undefined;
+  bridgeAddress(): string | undefined;
 }
 
 export const ENVIRONMENT_RESTARTED = 'Environment restarted';
@@ -117,6 +120,7 @@ export class Sessions {
   private readonly perSessionMaps: Array<Map<number, unknown>> = [];
   private readonly perSessionTimerMaps: Array<Map<number, TimerHandle>> = [];
   private readonly sessions = this.perSession<Session>();
+  private readonly leadTools = new LeadTools(() => this.sessions.values());
   private readonly transcripts = this.perSession<Topic<TranscriptItem[]>>();
   private readonly loading = this.perSession<Promise<Topic<TranscriptItem[]>>>();
   private readonly checkpoints = this.perSessionTimers();
@@ -1728,6 +1732,10 @@ export class Sessions {
     }
   }
 
+  answerLeadCall(call: LeadCall): LeadAnswer {
+    return this.leadTools.answer(call);
+  }
+
   private async open(id: number): Promise<AgentSession> {
     const session = this.get(id);
     const environment = this.environmentOf(session);
@@ -1735,13 +1743,15 @@ export class Sessions {
     await this.closing.get(id);
     let opened: AgentSession | undefined;
     const executable = environment.bridgeExecutable();
+    const address = environment.bridgeAddress();
+    const leadEnv = session.lead && address ? { env: this.leadTools.env(id, address) } : {};
     const agent = await this.adapterOf(session).open({
       environment,
       workingCopy: session.workingCopy.path,
       tempDir: environment.tempDir(),
       attachmentsDir: environment.attachmentsDir(),
       approvals: this.options.approvals(),
-      ...(executable ? { loomTools: { command: executable, args: ['mcp'] } } : {}),
+      ...(executable ? { loomTools: { command: executable, args: ['mcp'], ...leadEnv } } : {}),
       ...(session.primaryAgent ? { primaryAgent: session.primaryAgent } : {}),
       ...(session.agentSessionId ? { resume: session.agentSessionId } : {}),
       onEvent: (event) => {

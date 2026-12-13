@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
+import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
@@ -85,6 +85,46 @@ describe('starting a Lead', () => {
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Still on it.'), { sessionId: id });
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ lead: true });
     await expect(main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Another', lead: true })).rejects.toThrow('Leads are turned off in Settings.');
+  });
+});
+
+describe("a Lead's tools", () => {
+  const loomTools = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'tool' && i.title.startsWith('loom_') ? [{ title: i.title, status: i.status, output: i.output }] : []));
+
+  it("are answered by the Client through the bridge, for the Lead's own token only", async () => {
+    const { machine, checkout } = machineWith([{ chunks: [{ loomTool: { name: 'list_sessions' } }, { loomTool: { name: 'list_sessions', token: 'not-a-lead' } }, 'Done.'] }]);
+    const main = await started(machine, tempDir('loom-user-data-'));
+    await main.api.invoke('settings.setLeads', { on: true });
+    const project = await main.api.invoke('projects.link', { path: checkout });
+
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'What are you leading?', lead: true });
+
+    const items = await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Done.'), { sessionId: id });
+    expect(loomTools(items)).toEqual([
+      { title: 'loom_list_sessions', status: 'completed', output: '[]' },
+      { title: 'loom_list_sessions', status: 'failed', output: expect.stringContaining('names no Lead') },
+    ]);
+  });
+
+  it("are given only to a Lead's agent: the bridge's address and the Lead's token in its MCP server's env", async () => {
+    const { machine, checkout } = machineWith([{ chunks: ['On it.'] }, { chunks: ['On it.'] }]);
+    const main = await started(machine, tempDir('loom-user-data-'));
+    await main.api.invoke('settings.setLeads', { on: true });
+    const project = await main.api.invoke('projects.link', { path: checkout });
+
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Lead the checkout redesign', lead: true });
+    const plain = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
+    for (const { id } of [lead, plain]) await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+
+    const envs = machine
+      .acpMessages()
+      .filter((m) => m.message.method === 'session/new')
+      .map((m) => ({ lead: m.cwd === checkout.replaceAll('\\', '/'), env: (m.message.params!.mcpServers as Array<{ env: unknown }>)[0]!.env }));
+    expect(envs.find((e) => !e.lead)?.env).toEqual([]);
+    expect(envs.find((e) => e.lead)?.env).toEqual([
+      { name: 'LOOM_BRIDGE_ADDRESS', value: expect.stringMatching(/^127\.0\.0\.1:\d+$/) },
+      { name: 'LOOM_LEAD_TOKEN', value: expect.stringMatching(/^[0-9a-f]{32,}$/) },
+    ]);
   });
 });
 

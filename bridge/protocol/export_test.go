@@ -18,6 +18,12 @@ func SetUploadIdleTimeout(d time.Duration) (restore func()) {
 	return func() { uploadIdleTimeout = was }
 }
 
+func SetLeadAnswerTimeout(d time.Duration) (restore func()) {
+	was := leadAnswerTimeout
+	leadAnswerTimeout = d
+	return func() { leadAnswerTimeout = was }
+}
+
 // SetClaudeStepsPage bounds the steps one claude.steps answer lists, until
 // the returned func puts the bound back.
 func SetClaudeStepsPage(n int) (restore func()) {

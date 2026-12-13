@@ -1,9 +1,3 @@
-// Package mcp is Loom's own MCP server, which agents run over stdio as
-// `loom-bridge mcp`: newline-delimited JSON-RPC 2.0, as MCP's stdio transport
-// is. Its tools, link_merge_request, link_issue and render_html, do nothing
-// themselves: Loom sees the agent call them, as it sees every tool call, and
-// links the Merge request or issue the call names to the Session once it has
-// checked it on the Forge, or shows the page in the Session's conversation.
 package mcp
 
 import (
@@ -12,15 +6,17 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"unicode/utf16"
+
+	"github.com/theholocoder/loom/bridge/leadcall"
 )
 
-// LinkMergeRequest, LinkIssue and RenderHTML are the tools' names; agents prefix them
-// with the server's (`loom`), as OpenCode does: `loom_link_merge_request`.
 const (
 	LinkMergeRequest = "link_merge_request"
 	LinkIssue        = "link_issue"
 	RenderHTML       = "render_html"
+	ListSessions     = "list_sessions"
 )
 
 const maxHTML = 1 << 20
@@ -90,6 +86,23 @@ var tools = []map[string]any{{
 	},
 }}
 
+var leadTools = []map[string]any{{
+	"name":  ListSessions,
+	"title": "List Sessions",
+	"description": "List the Sessions you started as this Lead, each with its id, title, status, branch and Merge request. " +
+		"You see only your own Sessions, never the user's others.",
+	"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+}}
+
+func isLeadTool(name string) bool {
+	for _, tool := range leadTools {
+		if tool["name"] == name {
+			return true
+		}
+	}
+	return false
+}
+
 // What each tool links, as its results name it, and what Loom does with it.
 var linked = map[string]struct{ what, then string }{
 	LinkMergeRequest: {"Merge request", "Loom checks Merge request %s on the Forge and links it to this Session if it is open; the user sees if it isn't."},
@@ -99,18 +112,31 @@ var linked = map[string]struct{ what, then string }{
 type Config struct {
 	Version      string
 	Instructions string
+	Lead         Lead
+}
+
+type Lead struct {
+	Address string
+	Token   string
+}
+
+func (c Config) isLead() bool {
+	return c.Lead.Address != "" && c.Lead.Token != ""
 }
 
 func ConfigFromEnv(version string, getenv func(string) string) Config {
-	return Config{Version: version, Instructions: getenv("LOOM_MCP_INSTRUCTIONS")}
+	return Config{
+		Version:      version,
+		Instructions: getenv("LOOM_MCP_INSTRUCTIONS"),
+		Lead:         Lead{Address: getenv("LOOM_BRIDGE_ADDRESS"), Token: getenv("LOOM_LEAD_TOKEN")},
+	}
 }
 
 // Serve answers MCP requests read from r on w until r ends, returning nil
 // then; config.Version is the Client's.
 func Serve(r io.Reader, w io.Writer, config Config) error {
-	out := json.NewEncoder(w)
 	reader := bufio.NewReader(r)
-	s := &server{out: out, config: config}
+	s := &server{out: json.NewEncoder(w), config: config}
 	for {
 		line, err := reader.ReadBytes('\n')
 		if len(strings.TrimSpace(string(line))) > 0 {
@@ -128,15 +154,22 @@ func Serve(r io.Reader, w io.Writer, config Config) error {
 }
 
 type server struct {
-	out    *json.Encoder
-	config Config
-	client string
+	writing sync.Mutex
+	out     *json.Encoder
+	config  Config
+	client  string
+}
+
+func (s *server) write(message any) error {
+	s.writing.Lock()
+	defer s.writing.Unlock()
+	return s.out.Encode(message)
 }
 
 func (s *server) handle(line []byte) error {
 	var m message
 	if err := json.Unmarshal(line, &m); err != nil {
-		return s.out.Encode(map[string]any{"jsonrpc": "2.0", "id": nil, "error": rpcError{-32700, "parse error"}})
+		return s.write(map[string]any{"jsonrpc": "2.0", "id": nil, "error": rpcError{-32700, "parse error"}})
 	}
 	// A notification (no id) is never answered.
 	if len(m.ID) == 0 || string(m.ID) == "null" {
@@ -149,7 +182,7 @@ func (s *server) handle(line []byte) error {
 		} else {
 			response["result"] = result
 		}
-		return s.out.Encode(response)
+		return s.write(response)
 	}
 	switch m.Method {
 	case "initialize":
@@ -177,30 +210,47 @@ func (s *server) handle(line []byte) error {
 	case "ping":
 		return reply(map[string]any{}, nil)
 	case "tools/list":
-		return reply(map[string]any{"tools": tools}, nil)
+		listed := tools
+		if s.config.isLead() {
+			listed = append(append([]map[string]any{}, tools...), leadTools...)
+		}
+		return reply(map[string]any{"tools": listed}, nil)
 	case "tools/call":
-		var params struct {
-			Name      string `json:"name"`
-			Arguments struct {
-				Number json.Number `json:"number"`
-				URL    string      `json:"url"`
-				Title  string      `json:"title"`
-				HTML   string      `json:"html"`
-			} `json:"arguments"`
+		var call struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
 		}
-		if err := json.Unmarshal(m.Params, &params); err != nil {
-			return reply(nil, &rpcError{-32602, "invalid params: " + err.Error()})
+		if err := json.Unmarshal(m.Params, &call); err != nil {
+			return reply(nil, invalidParams(err))
 		}
-		if params.Name == RenderHTML {
-			return reply(s.renderHTML(params.Arguments.Title, params.Arguments.HTML), nil)
+		if s.config.isLead() && isLeadTool(call.Name) {
+			go func() {
+				answer := leadcall.Ask(s.config.Lead.Address, leadcall.Call{Token: s.config.Lead.Token, Tool: call.Name, Arguments: call.Arguments})
+				_ = reply(toolResult(answer.Text, answer.IsError), nil)
+			}()
+			return nil
 		}
-		tool, known := linked[params.Name]
+		var arguments struct {
+			Number json.Number `json:"number"`
+			URL    string      `json:"url"`
+			Title  string      `json:"title"`
+			HTML   string      `json:"html"`
+		}
+		if len(call.Arguments) > 0 {
+			if err := json.Unmarshal(call.Arguments, &arguments); err != nil {
+				return reply(nil, invalidParams(err))
+			}
+		}
+		if call.Name == RenderHTML {
+			return reply(s.renderHTML(arguments.Title, arguments.HTML), nil)
+		}
+		tool, known := linked[call.Name]
 		if !known {
-			return reply(nil, &rpcError{-32602, fmt.Sprintf("unknown tool %q", params.Name)})
+			return reply(nil, &rpcError{-32602, fmt.Sprintf("unknown tool %q", call.Name)})
 		}
-		which := params.Arguments.Number.String()
+		which := arguments.Number.String()
 		if which == "" {
-			which = strings.TrimSpace(params.Arguments.URL)
+			which = strings.TrimSpace(arguments.URL)
 		}
 		if which == "" {
 			return reply(toolResult(fmt.Sprintf("Give the %s's number, or its URL.", tool.what), true), nil)
@@ -209,6 +259,10 @@ func (s *server) handle(line []byte) error {
 	default:
 		return reply(nil, &rpcError{-32601, fmt.Sprintf("method not found: %s", m.Method)})
 	}
+}
+
+func invalidParams(err error) *rpcError {
+	return &rpcError{-32602, "invalid params: " + err.Error()}
 }
 
 func toolResult(text string, isError bool) map[string]any {
