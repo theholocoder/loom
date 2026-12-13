@@ -191,6 +191,7 @@ describe('making a Session a Lead', () => {
     await waitFor(() => expect(main.calls('sessions.makeLead')).toEqual([{ id: plain.id }]));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Lead')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'What was done' })).getByText('“Fix the login bug” is a Lead now.')).toBeTruthy();
   });
 
   it("isn't offered on a Lead, a Lead's Session, an archived Session, or while Leads are off", () => {

@@ -1,6 +1,3 @@
-// A Session's right-click menu, on its Inbox card and its header, and the
-// header's ⋯ menu: a new Session on the same working copy, Snooze, Rename,
-// Mark unread, Make Lead, Archive (Reopen, for an archived one) and Delete.
 import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, Mail, MessageSquarePlus, Pencil, Trash2 } from 'lucide-react';
 import { createContext, useContext, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Session } from '../shared/api';

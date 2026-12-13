@@ -956,7 +956,7 @@ describe('making a Session a Lead', () => {
     expect((await (await started(machine, userDataDir)).api.invoke('sessions.list')).find((s) => s.id === plain.id)).toMatchObject({ lead: true });
   });
 
-  it('stores it at once while its agent runs, and restarts the agent with the Lead tools only once its run ends', async () => {
+  it("stores it at once while its agent runs, and restarts the agent with the Lead tools only once its run ends, before the message queued behind it", async () => {
     const { machine, checkout } = machineWith([{ chunks: [{ hold: 'busy' }, 'Done.'] }], { resumedTurns: [{ chunks: ['Leading now.'] }] });
     const main = await started(machine, tempDir('loom-user-data-'));
     await main.api.invoke('settings.setLeads', { on: true });
@@ -964,22 +964,38 @@ describe('making a Session a Lead', () => {
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Build the checkout' });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working'));
     await waitFor(main.api, 'transcript', (items) => items.length > 0, { sessionId: id });
-    const [first] = pids(machine);
 
     expect(await main.api.invoke('sessions.makeLead', { id })).toMatchObject({ lead: true, status: 'working' });
+    await main.api.invoke('sessions.send', { id, prompt: 'Split it into tasks' });
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(machine.acpMessages().some((m) => m.message.method === 'session/cancel')).toBe(false);
+    const [first, ...others] = pids(machine);
+    expect(others).toEqual([]);
     machine.release('busy');
-    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
-    await processEnded(first!);
 
-    await main.api.invoke('sessions.send', { id, prompt: 'Split it into tasks' });
     const items = await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Leading now.'), { sessionId: id });
+    await processEnded(first!);
     expect(items.map((i) => i.kind)).toEqual(['user', 'became-lead', 'agent', 'user', 'agent']);
     expect(opened(machine).map((m) => [m.message.method, instructionsOf(m)])).toEqual([
       ['session/new', undefined],
       ['session/resume', LEAD_INSTRUCTIONS],
     ]);
+  });
+
+  it("makes one Loom hasn't opened since it started, its divider kept", async () => {
+    const { machine, checkout } = machineWith([{ chunks: ['On it.'] }]);
+    const userDataDir = tempDir('loom-user-data-');
+    const main = await started(machine, userDataDir);
+    await main.api.invoke('settings.setLeads', { on: true });
+    const project = await main.api.invoke('projects.link', { path: checkout });
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Build the checkout' });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+    await main.close();
+
+    const again = await started(machine, userDataDir);
+    expect(await again.api.invoke('sessions.makeLead', { id })).toMatchObject({ lead: true });
+
+    expect((await waitFor(again.api, 'transcript', (items) => items.length === 3, { sessionId: id })).map((i) => i.kind)).toEqual(['user', 'agent', 'became-lead']);
   });
 
   it("is refused on an Archived Session, a Lead, a Lead's Session, or while the experiment is off, saying why", async () => {

@@ -1436,7 +1436,9 @@ export class Sessions {
     this.store.save(id, { title: trimmed });
   }
 
-  makeLead({ id }: Commands['sessions.makeLead']['params']): Session {
+  async makeLead({ id }: Commands['sessions.makeLead']['params']): Promise<Session> {
+    this.store.get(id);
+    await this.transcripts.load(id);
     const session = this.store.get(id);
     if (session.status === 'archived' || this.archiving.has(id) || this.deleting.has(id)) throw new UserError('This Session is archived.');
     if (session.lead) throw new UserError('This Session is a Lead already.');
@@ -1450,10 +1452,11 @@ export class Sessions {
     return this.store.get(id);
   }
 
-  private restartAsLead(id: number): void {
+  private restartAsLead(id: number, { startingRun = false } = {}): void {
     if (!this.becomingLead.has(id)) return;
     if (!this.live.has(id)) return void this.becomingLead.delete(id);
-    if (this.inRun(id) || this.betweenRuns.has(id) || this.switching.has(id) || this.runningInBackground(id) > 0) return;
+    if (!startingRun && (this.inRun(id) || this.betweenRuns.has(id))) return;
+    if (this.switching.has(id) || this.runningInBackground(id) > 0) return;
     this.becomingLead.delete(id);
     this.closeAgent(id, 'restart its agent as a Lead');
   }
@@ -1539,6 +1542,7 @@ export class Sessions {
 
   private async run(id: number, { text, attachments }: Message): Promise<void> {
     this.leaveBetweenRuns(id);
+    this.restartAsLead(id, { startingRun: true });
     let agent = this.live.get(id);
     if (!agent) {
       try {

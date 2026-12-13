@@ -3,8 +3,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { LeadAction, LeadNotification, LeadNotificationKind, LoomApi, Session, SessionAskItem } from '../shared/api';
 import { LEAD_NOTIFICATION_HAPPENED, leadInstructionsError } from '../shared/leads';
 import { useApi, useTopic } from './api';
-import { ErrorAlert, useAction } from './action';
+import { useAction } from './action';
 import { ApprovalCard } from './Approvals';
+import { ConfirmDialog } from './ConfirmDialog';
 import { QuestionCardInPlace } from './Questions';
 import { WAITING } from './status-looks';
 import { TextSetting } from './SettingControls';
@@ -117,36 +118,27 @@ export function useMakeLead(): { ask: (session: Session) => void; dialog: ReactN
 
 function MakeLeadDialog({ session, onClose }: { session: Session; onClose: () => void }) {
   const api = useApi();
+  const toast = useToast();
   const { busy, error, run } = useAction();
-  const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => cancel.current?.focus(), []);
   const make = () =>
     run(async () => {
-      await api.invoke('sessions.makeLead', { id: session.id });
+      const made = await api.invoke('sessions.makeLead', { id: session.id });
       onClose();
+      toast.show({ message: made.status === 'working' ? `${quoted(made)} is a Lead now; its agent gets the Lead tools once its run ends.` : `${quoted(made)} is a Lead now.` });
     });
   return (
-    <div className="scrim" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <div className="card modal" role="alertdialog" aria-modal="true" aria-labelledby="make-lead-title" aria-describedby="make-lead-text">
-        <div className="card-head">
-          <LeadIcon className="sm" />
-          <h3 id="make-lead-title">Make {quoted(session)} a Lead?</h3>
-        </div>
-        <p id="make-lead-text">
-          It keeps its conversation, working copy, branch and Approval mode, and gets Loom's Lead tools and instructions to start Sessions of its own: at once if its agent is idle,
-          or once its run ends. This can't be undone.
-        </p>
-        <ErrorAlert error={error} />
-        <div className="row modal-actions">
-          <button ref={cancel} type="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="primary" disabled={busy} onClick={make}>
-            Make Lead
-          </button>
-        </div>
-      </div>
-    </div>
+    <ConfirmDialog
+      id="make-lead"
+      icon={<LeadIcon className="sm" />}
+      title={`Make ${quoted(session)} a Lead?`}
+      text="It keeps its conversation, working copy, branch and Approval mode, and gets Loom's Lead tools and instructions to start Sessions of its own: at once if its agent is idle, or once its run ends. This can't be undone."
+      error={error}
+      onCancel={onClose}
+    >
+      <button type="button" className="primary" disabled={busy} onClick={make}>
+        Make Lead
+      </button>
+    </ConfirmDialog>
   );
 }
 

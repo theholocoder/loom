@@ -281,6 +281,9 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
   );
   const settings = new Topic<SettingsValues>(settingsService.value);
+  const requireLeads = () => {
+    if (!settingsService.value.leads) throw new UserError('Leads are turned off in Settings.');
+  };
   const firstReady = (statuses: AgentStatus[]) => agents.all().find(({ name }) => agentOn(name) && statuses.some((status) => status.name === name && status.state === 'ready'))?.name;
   let adoptingDefaultAgent: Promise<void> | undefined;
   const adoptFirstReady = () => {
@@ -686,7 +689,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     'sessions.list': () => sessions.value,
     'sessions.create': (params) => {
-      if (params.lead && !settingsService.value.leads) throw new UserError('Leads are turned off in Settings.');
+      if (params.lead) requireLeads();
       return sessionService.create(params);
     },
     'sessions.diffBases': ({ id }) => sessionService.diffBases(id),
@@ -742,7 +745,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.snooze': (params) => sessionService.snooze(params),
     'sessions.rename': (params) => sessionService.rename(params),
     'sessions.makeLead': (params) => {
-      if (!settingsService.value.leads) throw new UserError('Leads are turned off in Settings.');
+      requireLeads();
       return sessionService.makeLead(params);
     },
     'sessions.searchConversations': async ({ words }) => {
