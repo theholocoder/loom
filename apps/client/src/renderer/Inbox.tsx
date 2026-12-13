@@ -5,6 +5,7 @@
 import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleDot, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, Reply, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { mergeRequestRef, type Project, type Session } from '../shared/api';
+import { countText } from '../shared/counted';
 import { PROJECT_COLOR_NAMES } from '../shared/projects';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
@@ -12,7 +13,8 @@ import { useDates } from './dates';
 import { useNow } from './now';
 import { ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
 import { ProjectAvatar } from './ProjectAvatar';
-import { StatusIcon } from './Sessions';
+import { StatusIcon, statusOf } from './Sessions';
+import { LeadIcon } from './Leads';
 import { isSnoozed, SnoozeButton } from './Snooze';
 import { useSessionMenu } from './SessionMenu';
 import { copyable } from './ContextMenu';
@@ -32,20 +34,54 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
   const removed = useTopic('removedProjects');
   const removedIds = useRemovedProjectIds();
   const projectsWithRemoved = [...projects, ...(removed ?? []).map((p) => ({ ...unknownProject(p.id), name: p.name, color: p.color }))];
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
+  const setExpandedOf = (lead: Session, open: boolean) =>
+    setExpanded((was) => {
+      const next = new Set(was);
+      if (open) next.add(lead.id);
+      else next.delete(lead.id);
+      return next;
+    });
   const waiting = inboxOrder(sessions);
-  const pending = latestFirst(sessions.filter(isPendingApproval));
-  const snoozed = [...sessions.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
-  const working = sessions.filter((s) => s.status === 'working');
-  const archived = latestFirst(sessions.filter((s) => s.status === 'archived'));
+  const listed = sessions.filter((s) => s.leadId === undefined);
+  const pending = latestFirst(listed.filter(isPendingApproval));
+  const snoozed = [...listed.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
+  const working = listed.filter((s) => s.status === 'working');
+  const archived = latestFirst(listed.filter((s) => s.status === 'archived'));
+  const viewedLeadId = sessions.find((s) => s.id === selectedId)?.leadId;
+  const card = (session: Session, props: Partial<SessionCardProps> = {}) => (
+    <SessionCard key={session.id} session={session} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} onReply={onReply} {...props} />
+  );
+  const leadEntry = (lead: Session) => {
+    const own = sessionsOf(lead, sessions, selectedId);
+    const open = expanded.has(lead.id);
+    const shown = open ? own : own.filter((s) => inInbox(s) || s.id === selectedId);
+    const hidden = own.length - shown.length;
+    return (
+      <div key={lead.id} role="listitem" aria-label={lead.title} className="lead-entry">
+        {card(lead, { listItem: false, pill: { sessions: own, expanded: open, onToggle: () => setExpandedOf(lead, !open) } })}
+        {shown.length > 0 && (
+          <>
+            <div role="list" aria-label={`${lead.title}’s Sessions`}>
+              {shown.map((s) => card(s, { nested: true }))}
+            </div>
+            {hidden > 0 && (
+              <button type="button" className="more-sessions" onClick={() => setExpandedOf(lead, true)}>
+                + {countText(hidden, 'more Session')}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    );
+  };
   const sectionCards = (label: string, list: Session[]) => (
     <div role="list" aria-label={label}>
-      {list.map((session) => (
-        <SessionCard key={session.id} session={session} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} onReply={onReply} />
-      ))}
+      {list.map((session) => (session.lead ? leadEntry(session) : card(session)))}
     </div>
   );
-  const holdsViewed = (list: Session[]) => list.some((s) => s.id === selectedId);
-  const viewedArchived = archived.filter((s) => s.id === selectedId);
+  const holdsViewed = (list: Session[]) => list.some((s) => s.id === selectedId || s.id === viewedLeadId);
+  const viewedArchived = archived.filter((s) => s.id === selectedId || s.id === viewedLeadId);
   return (
     <>
       {/* The Inbox scrolls in the space between the search box and the sections below. */}
@@ -54,7 +90,7 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
           <InboxIcon className="sm" /> Inbox<span className="grow" />
           {waiting.length}
         </div>
-        {waiting.length === 0 ? <div className="empty">Nothing needs you right now.</div> : sectionCards('Inbox', waiting)}
+        {waiting.length === 0 ? <div className="empty">Nothing needs you right now.</div> : sectionCards('Inbox', inboxEntries(sessions))}
       </div>
       <div className="side-bottom">
         <Section label="Pending approval" icon={Hourglass} sessions={pending} opensOn={holdsViewed(pending)}>
@@ -75,9 +111,20 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
   );
 }
 
-/** Whether the Session is in the Inbox: Waiting, neither Snoozed nor Pending approval. */
+/** Whether the Session is in the Inbox: Waiting, neither Snoozed nor Pending approval, and a Lead's only while held on an Approval request. */
 function inInbox(session: Session): boolean {
-  return session.status === 'waiting' && !isSnoozed(session) && !isPendingApproval(session);
+  return session.status === 'waiting' && !isSnoozed(session) && !isPendingApproval(session) && (session.leadId === undefined || session.waitingReason === 'approval');
+}
+
+function sessionsOf(lead: Session, sessions: Session[], viewedId?: number): Session[] {
+  const listed = (s: Session) => lead.status === 'archived' || s.status !== 'archived' || s.id === viewedId;
+  return sessions.filter((s) => s.leadId === lead.id && listed(s)).sort((a, b) => a.createdAt - b.createdAt);
+}
+
+function inboxEntries(sessions: Session[]): Session[] {
+  const waiting = sessions.filter(inInbox);
+  const underWaitingLead = (s: Session) => waiting.some((lead) => lead.id === s.leadId);
+  return latestFirst(waiting.filter((s) => !underWaitingLead(s)));
 }
 
 /** Waiting reasons that leave nothing for the user to do but wait on the Merge request's reviewers: the agent's run ended as it should. */
@@ -104,7 +151,7 @@ function isPendingApproval(session: Session): boolean {
 
 /** The Waiting Sessions in the order the Inbox lists them: what `j` and `k` step through, and Ctrl+1 to Ctrl+9 count. */
 export function inboxOrder(sessions: Session[]): Session[] {
-  return latestFirst(sessions.filter(inInbox));
+  return inboxEntries(sessions).flatMap((s) => [s, ...sessionsOf(s, sessions).filter(inInbox)]);
 }
 
 function latestFirst(sessions: Session[]): Session[] {
@@ -130,13 +177,22 @@ interface SessionCardProps {
   selected: boolean;
   onSelect: (session: Session) => void;
   onReply: (session: Session) => void;
+  listItem?: boolean;
+  nested?: boolean;
+  pill?: SessionsPillProps;
+}
+
+interface SessionsPillProps {
+  sessions: Session[];
+  expanded: boolean;
+  onToggle: () => void;
 }
 
 /** Waiting reasons the agent can't go on from without the user (an Approval request, a question), which their cards make stand out. */
 const NEEDS_YOU = new Set<Session['waitingReason']>(['question', 'approval']);
 
 /** A Session's card, the same in every section: its Project's avatar wearing its status, title, unread and time, then its issue, Merge request and branch. */
-function SessionCard({ session, project, projectRemoved = false, now, selected, onSelect, onReply }: SessionCardProps) {
+function SessionCard({ session, project, projectRemoved = false, now, selected, onSelect, onReply, listItem = true, nested = false, pill }: SessionCardProps) {
   const api = useApi();
   const [error, setError] = useState<string>();
   // A failure is about the Session as it was; once its status changes, it's stale.
@@ -178,31 +234,44 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
         !session.worktreeMissing && !session.unread && <Action key="unread" label="Mark unread" icon={Mail} onClick={withRowError(() => api.invoke('sessions.setUnread', { id: session.id, unread: true }))} />,
       ].filter(Boolean);
   const needsYou = waiting && !snoozed && NEEDS_YOU.has(session.waitingReason);
-  const className = ['item', 'B-item', session.unread && 'unread', selected && 'sel', snoozing && 'menu-open', needsYou && 'needs-you'].filter(Boolean).join(' ');
+  const className = ['item', 'B-item', session.unread && 'unread', selected && 'sel', snoozing && 'menu-open', needsYou && 'needs-you', nested && 'nested', nested && inInbox(session) && 'surfaced', pill && 'lead']
+    .filter(Boolean)
+    .join(' ');
   return (
-    <div ref={card} role="listitem" aria-label={session.title} className={className} style={{ '--actions': actions.length } as CSSProperties} onContextMenu={menu.onContextMenu}>
+    <div ref={card} role={listItem ? 'listitem' : undefined} aria-label={listItem ? session.title : undefined} className={className} style={{ '--actions': actions.length } as CSSProperties} onContextMenu={menu.onContextMenu}>
       <button type="button" className="open" aria-label={session.title} aria-current={selected ? 'true' : undefined} onClick={() => onSelect(session)}>
         <div className="l1">
-          <span className="av-badged" title={project.name}>
-            <ProjectAvatar project={project} size={26} />
-            <span className="av-status">
-              <StatusIcon session={session} />
+          {nested ? (
+            <StatusIcon session={session} />
+          ) : (
+            <span className="av-badged" title={project.name}>
+              <ProjectAvatar project={project} size={26} />
+              <span className="av-status">
+                <StatusIcon session={session} />
+              </span>
             </span>
-          </span>
+          )}
           <span className="title grow ellipsis">{session.title}</span>
           {session.worktreeMissing && <WorktreeMissing />}
           {session.unread && <UnreadDot />}
           <CardTime session={session} now={now} />
         </div>
-        {(projectRemoved || issue || mergeRequest || branch) && (
+        {(projectRemoved || pill || issue || mergeRequest || branch) && (
           <div className="l2">
             {projectRemoved && <ProjectRemoved />}
-            {issue && <Ref title="Issue" icon={CircleDot} text={`#${issue.number}`} />}
-            {mergeRequestNumber && <Ref title="Merge request" icon={GitPullRequest} text={mergeRequestNumber} />}
-            {branch && <Ref title="Branch" icon={GitBranch} text={branch} copy={copyable('branch name', branch)} branch />}
+            {pill ? (
+              <LeadLine sessions={pill.sessions} />
+            ) : (
+              <>
+                {issue && <Ref title="Issue" icon={CircleDot} text={`#${issue.number}`} />}
+                {mergeRequestNumber && <Ref title="Merge request" icon={GitPullRequest} text={mergeRequestNumber} />}
+                {branch && <Ref title="Branch" icon={GitBranch} text={branch} copy={copyable('branch name', branch)} branch />}
+              </>
+            )}
           </div>
         )}
       </button>
+      {pill && pill.sessions.length > 0 && <SessionsPill {...pill} />}
       {error && (
         <div className="err row-error" role="alert">
           <ErrorText text={error} />
@@ -212,6 +281,33 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
       {archiver.dialog}
       {menu.dialogs}
     </div>
+  );
+}
+
+function LeadLine({ sessions }: { sessions: Session[] }) {
+  return (
+    <>
+      <span className="row">
+        <LeadIcon className="sm" aria-hidden="true" />
+        Lead
+      </span>
+      <Ref title="Merge requests of its Sessions" icon={GitPullRequest} text={String(sessions.filter((s) => s.mergeRequest).length)} />
+    </>
+  );
+}
+
+function SessionsPill({ sessions, expanded, onToggle }: SessionsPillProps) {
+  const label = `${expanded ? 'Hide' : 'Show'} its Sessions`;
+  return (
+    <button type="button" className={expanded ? 'sessions-pill expanded' : 'sessions-pill'} title={label} aria-label={label} aria-expanded={expanded} onClick={onToggle}>
+      <span className="dots" aria-hidden="true">
+        {sessions.map((s) => (
+          <i key={s.id} className={statusOf(s).className} />
+        ))}
+      </span>
+      {sessions.length}
+      <ChevronRight className="sm" aria-hidden="true" />
+    </button>
   );
 }
 

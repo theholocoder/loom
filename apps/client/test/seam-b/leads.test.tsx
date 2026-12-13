@@ -265,3 +265,110 @@ describe('Lead notifications in the Lead’s conversation', () => {
     expect(screen.getByRole('note').textContent).toBe('Lead notifications paused after 10 turns in a row without a message from you. Your next message resumes them.');
   });
 });
+
+describe("a Lead's Sessions in the sidebar", () => {
+  const inbox = () => within(screen.getByRole('complementary', { name: 'Inbox' }));
+  const mergeRequest = (number: number) => ({ number, url: `https://github.com/acme/billing-api/pull/${number}` });
+  const task = (id: number, title: string, change: Partial<Session> = {}): Session => ({ ...lead, id, title, lead: undefined, leadId: lead.id, branch: `loom/task-${id}`, status: 'working', waitingReason: undefined, unread: false, createdAt: id, updatedAt: id, ...change });
+  const titles = (list: HTMLElement) => within(list).getAllByRole('listitem').map((item) => item.getAttribute('aria-label'));
+  const leadItem = () => inbox().getByRole('listitem', { name: lead.title });
+  const nested = () => within(leadItem()).queryByRole('list', { name: `${lead.title}’s Sessions` });
+  const pill = () => within(leadItem()).getByRole('button', { name: /its Sessions$/ });
+
+  it('leave the Inbox and its sections for a collapsed list under their Lead, which says it is a Lead, counts their Merge requests and expands from a pill', () => {
+    const sessions = [
+      { ...lead, unread: true },
+      task(8, 'Spec', { status: 'archived', mergeRequest: mergeRequest(40) }),
+      task(9, 'Cart', { status: 'waiting', waitingReason: 'finished', unread: true, mergeRequest: mergeRequest(41) }),
+      task(10, 'Payment'),
+      task(11, 'Address', { status: 'waiting', waitingReason: 'question', mergeRequest: mergeRequest(43) }),
+    ];
+    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title]);
+    for (const section of ['Working', 'Archived']) fireEvent.click(inbox().getByRole('button', { name: section }));
+    expect(inbox().queryByRole('list', { name: 'Working' })?.children ?? []).toHaveLength(0);
+    expect(inbox().queryByRole('list', { name: 'Archived' })?.children ?? []).toHaveLength(0);
+    expect(within(leadItem()).getByText('Lead')).toBeTruthy();
+    expect(within(leadItem()).getByTitle('Merge requests of its Sessions').textContent).toBe('2');
+    expect(pill().getAttribute('aria-expanded')).toBe('false');
+    expect(pill().textContent).toBe('3');
+    expect(nested()).toBeNull();
+
+    fireEvent.click(pill());
+
+    expect(pill().getAttribute('aria-expanded')).toBe('true');
+    expect(titles(nested()!)).toEqual(['Cart', 'Payment', 'Address']);
+    const payment = within(within(nested()!).getByRole('listitem', { name: 'Payment' }));
+    expect(payment.getByRole('img', { name: 'Working' })).toBeTruthy();
+    expect(within(within(nested()!).getByRole('listitem', { name: 'Address' })).getByTitle('Merge request').textContent).toBe('#43');
+    fireEvent.click(payment.getByRole('button', { name: 'Payment' }));
+    expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Payment')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Prompt' })).toBeTruthy();
+
+    fireEvent.click(pill());
+
+    expect(titles(nested()!)).toEqual(['Payment']);
+    fireEvent.click(within(leadItem()).getByRole('button', { name: '+ 2 more Sessions' }));
+    expect(titles(nested()!)).toEqual(['Cart', 'Payment', 'Address']);
+  });
+
+  it('surface one held on an Approval request under its Lead and in the Inbox until it is answered, then hide it again', () => {
+    const payment = task(10, 'Payment', { status: 'waiting', waitingReason: 'approval', unread: true, updatedAt: 20 });
+    const sessions = [lead, task(9, 'Cart'), payment, task(11, 'Address')];
+    const main = renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title, 'Payment']);
+    expect(titles(nested()!)).toEqual(['Payment']);
+    expect(within(nested()!).getByRole('img', { name: 'Needs approval' })).toBeTruthy();
+    expect(within(leadItem()).getByRole('button', { name: '+ 2 more Sessions' })).toBeTruthy();
+
+    const working = { ...lead, status: 'working' as const, waitingReason: undefined };
+    act(() => main.publish('sessions', [working, task(9, 'Cart'), payment, task(11, 'Address')]));
+
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual(['Payment']);
+    fireEvent.click(inbox().getByRole('button', { name: 'Working' }));
+    expect(titles(nested()!)).toEqual(['Payment']);
+
+    act(() => main.publish('sessions', [working, task(9, 'Cart'), { ...payment, status: 'working', waitingReason: undefined }, task(11, 'Address')]));
+
+    expect(inbox().queryByRole('list', { name: 'Inbox' })).toBeNull();
+    expect(nested()).toBeNull();
+  });
+
+  it('step with j through the Lead, then the ones it surfaces in the order they show under it', () => {
+    const sessions = [{ ...lead, updatedAt: 30 }, task(9, 'Cart', { status: 'waiting', waitingReason: 'approval', updatedAt: 10 }), task(10, 'Payment', { status: 'waiting', waitingReason: 'approval', updatedAt: 20 })];
+    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+    const current = () => inbox().queryAllByRole('button', { current: true }).map((b) => b.getAttribute('aria-label'));
+
+    expect(titles(nested()!)).toEqual(['Cart', 'Payment']);
+    const stepped = ['Checkout redesign', 'Cart', 'Payment'].map(() => {
+      fireEvent.keyDown(document.body, { key: 'j' });
+      return current();
+    });
+    expect(stepped).toEqual([['Checkout redesign'], ['Cart'], ['Payment']]);
+  });
+
+  it('keep one held on an Approval request but Snoozed out of the Inbox and hidden under its Lead', () => {
+    const sessions = [lead, task(9, 'Cart'), task(10, 'Payment', { status: 'waiting', waitingReason: 'approval', snoozedUntil: Date.now() + 3_600_000 })];
+    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title]);
+    expect(nested()).toBeNull();
+  });
+
+  it('show an archived one opened from search under its Lead', () => {
+    const sessions = [lead, task(9, 'Cart'), task(10, 'Payment', { status: 'archived' })];
+    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+    expect(pill().textContent).toBe('1');
+
+    fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+    const search = screen.getByRole('combobox');
+    fireEvent.change(search, { target: { value: 'Payment' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+
+    expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Payment')).toBeTruthy();
+    expect(titles(nested()!)).toEqual(['Payment']);
+  });
+});
+
