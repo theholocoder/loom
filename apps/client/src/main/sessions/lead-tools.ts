@@ -5,7 +5,11 @@ import { samePath } from '../../shared/paths';
 import type { EnvVariable } from '../agents/adapter';
 import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
 
-const NOT_A_LEAD: LeadAnswer = { text: "Loom refused this call: its token names no Lead. Only a Lead's own agent can use a Lead's tools.", isError: true };
+function erred(text: string): LeadAnswer {
+  return { text, isError: true };
+}
+
+const NOT_A_LEAD = erred("Loom refused this call: its token names no Lead. Only a Lead's own agent can use a Lead's tools.");
 
 const UNCOMMITTED_WARNING = "Your working copy has uncommitted changes, which this Session's new branch doesn't have: commit them before you start a Session that needs them, or start it on lead.";
 
@@ -104,7 +108,7 @@ export class LeadTools {
     if (!lead) return NOT_A_LEAD;
     if (tool === 'list_sessions') return answered(this.sessionsOf(lead).map(summaryOf));
     if (tool === 'start_session') return this.inTurn(lead.id, () => this.startSession(lead.id, args));
-    return { text: `Loom has no Lead tool named ${tool}.`, isError: true };
+    return erred(`Loom has no Lead tool named ${tool}.`);
   }
 
   private lead(leadId: number | undefined): Session | undefined {
@@ -135,7 +139,7 @@ export class LeadTools {
       return answered({ ...summaryOf(session), ...(uncommitted && { warning: UNCOMMITTED_WARNING }) });
     } catch (error) {
       const why = (error as Error).message;
-      return { text: error instanceof Refusal ? `Loom refused to start this Session: ${why}` : `Loom couldn't start this Session: ${why}`, isError: true };
+      return erred(error instanceof Refusal ? `Loom refused to start this Session: ${why}` : `Loom couldn't start this Session: ${why}`);
     }
   }
 
