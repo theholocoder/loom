@@ -21,16 +21,16 @@ type client struct {
 
 func start(t *testing.T) *client {
 	t.Helper()
-	return startWith(t, "")
+	return startWith(t, mcp.Config{Version: "1.2.3"})
 }
 
-func startWith(t *testing.T, instructions string) *client {
+func startWith(t *testing.T, config mcp.Config) *client {
 	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	c := &client{t: t, in: inW, lines: make(chan map[string]any, 16), done: make(chan error, 1)}
 	go func() {
-		err := mcp.Serve(inR, outW, "1.2.3", instructions)
+		err := mcp.Serve(inR, outW, config)
 		outW.Close()
 		c.done <- err
 	}()
@@ -88,11 +88,20 @@ func TestInitializeAgreesOnTheClientsProtocolVersionAndOffersTools(t *testing.T)
 }
 
 func TestInitializeGivesTheInstructionsItWasStartedWith(t *testing.T) {
-	c := startWith(t, "You are a Lead.")
+	c := startWith(t, mcp.Config{Version: "1.2.3", Instructions: "You are a Lead."})
 	c.send(map[string]any{"id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": "2025-06-18"}})
 
 	if result := c.receive()["result"].(map[string]any); result["instructions"] != "You are a Lead." {
 		t.Errorf("instructions = %v", result["instructions"])
+	}
+}
+
+func TestConfigFromEnvTakesTheInstructionsLoomSets(t *testing.T) {
+	env := map[string]string{"LOOM_MCP_INSTRUCTIONS": "You are a Lead."}
+	config := mcp.ConfigFromEnv("1.2.3", func(name string) string { return env[name] })
+
+	if config != (mcp.Config{Version: "1.2.3", Instructions: "You are a Lead."}) {
+		t.Errorf("config = %+v", config)
 	}
 }
 

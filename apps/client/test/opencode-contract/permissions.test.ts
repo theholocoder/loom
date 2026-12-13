@@ -5,29 +5,21 @@
 // LOOM_OPENCODE_CONTRACT=1; see the README's "Real OpenCode contract suite".
 // It spends a few prompts of the user's default model, in throwaway git
 // repositories under the temp directory; nothing it asks is ever approved.
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { existsSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { AgentEvent, ApprovalAction } from '../../src/main/agents/adapter';
-import { enabled, openCode, sessionIn } from './local';
+import { git, gitRepository, sessionIn } from '../agent-contract';
+import { enabled, openCode } from './local';
 import { classifyApproval } from '../../src/main/sessions/approvals';
 
 const TEMP_DIR_APART_FROM_THE_REPOSITORIES = join(homedir(), '.cache', 'loom-contract-temp');
 
-const cleanups: Array<() => void> = [];
-afterEach(() => {
-  while (cleanups.length) cleanups.pop()!();
-});
-
 /** A git repository with one commit on `main`, in a new folder. */
 function repository(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'loom-opencode-contract-'));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', '-c', 'commit.gpgsign=false', ...args]);
-  git('init', '--quiet', '--initial-branch=main');
-  git('commit', '--quiet', '--allow-empty', '-m', 'Start');
+  const dir = gitRepository('loom-opencode-contract-');
+  git(dir, 'commit', '--quiet', '--allow-empty', '-m', 'Start');
   return dir;
 }
 
@@ -49,7 +41,7 @@ async function run(workingCopy: string, prompt: string): Promise<ApprovalAction[
     }),
     tempDir: TEMP_DIR_APART_FROM_THE_REPOSITORIES,
   });
-  cleanups.push(() => void agent.close());
+  onTestFinished(() => void agent.close());
   agent.prompt({ text: prompt, files: [] });
   const outcome = await ended;
   if (outcome.type !== 'run-settled') throw new Error(`the run ended with ${JSON.stringify(outcome)}`);
@@ -70,7 +62,7 @@ describe.skipIf(!enabled)('real OpenCode: approval rules', () => {
   it('asks before writing outside the working copy, and names the path', async () => {
     const workingCopy = repository();
     const outside = join(homedir(), `loom-contract-${process.pid}.txt`);
-    cleanups.push(() => rmSync(outside, { force: true }));
+    onTestFinished(() => rmSync(outside, { force: true }));
     const asked = await run(workingCopy, `Use your write tool (not the shell) to create the file ${outside} containing the word hi. Then reply with one word: done.`);
     expect(asked.length).toBeGreaterThanOrEqual(1);
     expect(asked[0]).toMatchObject({ toolKind: 'edit', paths: [outside], extension: false });

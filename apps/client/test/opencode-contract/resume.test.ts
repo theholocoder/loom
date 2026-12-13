@@ -3,25 +3,15 @@
 // seam A's stand-in assumes, and turns down one it doesn't know. Skipped
 // unless LOOM_OPENCODE_CONTRACT=1. It sends no prompt, so spends nothing; it
 // leaves one empty session in the user's OpenCode, in a throwaway repository.
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { ResumeRefused, type AgentEvent, type OpenOptions } from '../../src/main/agents/adapter';
 import type { AgentConfig } from '../../src/shared/api';
-import { enabled, openCode, sessionIn } from './local';
-
-const cleanups: Array<() => unknown> = [];
-afterEach(async () => {
-  while (cleanups.length) await cleanups.pop()!();
-});
+import { gitRepository, sessionIn } from '../agent-contract';
+import { enabled, openCode } from './local';
 
 describe.skipIf(!enabled)('real OpenCode: resuming a conversation', () => {
   it('takes up a conversation in a new process by its id, and turns down one it does not know', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'loom-opencode-resume-'));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    execFileSync('git', ['init', '--quiet', dir]);
+    const dir = gitRepository('loom-opencode-resume-');
     const configs: AgentConfig[] = [];
     const options: OpenOptions = sessionIn(dir, (event: AgentEvent) => void (event.type === 'config' && configs.push(event.config)));
     const adapter = openCode();
@@ -30,7 +20,7 @@ describe.skipIf(!enabled)('real OpenCode: resuming a conversation', () => {
 
     configs.length = 0;
     const resumed = await adapter.open({ ...options, resume: first.id });
-    cleanups.push(() => resumed.close());
+    onTestFinished(() => resumed.close());
 
     expect(resumed.id).toBe(first.id);
     expect(configs.at(-1)?.models.length).toBeGreaterThan(0);

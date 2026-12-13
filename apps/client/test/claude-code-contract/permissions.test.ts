@@ -1,23 +1,15 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { AgentEvent, ApprovalAction } from '../../src/main/agents/adapter';
 import { classifyApproval } from '../../src/main/sessions/approvals';
+import { git, gitRepository } from '../agent-contract';
 import { claudeCode, enabled, sessionIn } from './local';
 
-const cleanups: Array<() => unknown> = [];
-afterEach(async () => {
-  while (cleanups.length) await cleanups.pop()!();
-});
-
 function repository(settings: Record<string, unknown>): string {
-  const dir = mkdtempSync(join(tmpdir(), 'loom-claude-code-contract-'));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', '-c', 'commit.gpgsign=false', ...args]);
-  git('init', '--quiet', '--initial-branch=main');
-  git('commit', '--quiet', '--allow-empty', '-m', 'Start');
+  const dir = gitRepository('loom-claude-code-contract-');
+  git(dir, 'commit', '--quiet', '--allow-empty', '-m', 'Start');
   mkdirSync(join(dir, '.claude'));
   writeFileSync(join(dir, '.claude', 'settings.local.json'), JSON.stringify(settings));
   return dir;
@@ -40,7 +32,7 @@ async function run(workingCopy: string, prompt: string): Promise<ApprovalAction[
     }),
     tempDir,
   });
-  cleanups.push(() => agent.close());
+  onTestFinished(() => agent.close());
   agent.prompt({ text: prompt, files: [] });
   const outcome = await ended;
   if (outcome.type !== 'run-settled') throw new Error(`the run ended with ${JSON.stringify(outcome)}`);
@@ -62,7 +54,7 @@ describe.skipIf(!enabled)("real Claude Code: Loom's approval rules", () => {
   it('asks before writing outside the working copy and its additional directories, and names the path', async () => {
     const workingCopy = repository({ permissions: { defaultMode: 'plan' } });
     const outside = join(homedir(), `loom-claude-code-contract-${process.pid}.txt`);
-    cleanups.push(() => rmSync(outside, { force: true }));
+    onTestFinished(() => rmSync(outside, { force: true }));
     const asked = await run(workingCopy, `Use your Write tool (not the shell) to create the file ${outside} containing the word hi. Then reply with one word: done.`);
 
     expect(asked.length).toBeGreaterThanOrEqual(1);

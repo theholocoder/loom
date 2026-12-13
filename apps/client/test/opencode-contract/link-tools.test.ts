@@ -8,11 +8,10 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentEvent } from '../../src/main/agents/adapter';
 import { isRenderTool, renderedPage } from '../../src/main/sessions/pages';
-import { conversations, loomTools } from '../contract-conversation';
-import { enabled, openCode, sessionIn } from './local';
+import { conversation, loomTools, sessionIn } from '../agent-contract';
+import { enabled, openCode } from './local';
 
-const start = conversations();
-const withLoomTools = (prefix: string) => start(prefix, (dir, onEvent) => openCode().open({ ...sessionIn(dir, onEvent), loomTools: loomTools() }));
+const withLoomTools = (prefix: string) => conversation(prefix, (dir, onEvent) => openCode().open({ ...sessionIn(dir, onEvent), loomTools: loomTools() }));
 
 const toolEvents = (events: AgentEvent[]) => events.filter((e): e is Extract<AgentEvent, { type: 'tool-started' | 'tool-updated' }> => e.type === 'tool-started' || e.type === 'tool-updated');
 
@@ -21,21 +20,22 @@ const RENDER_A_LONG_PAGE =
 
 describe.skipIf(!enabled)('real OpenCode: link tools', () => {
   it('reports a call of link_merge_request, directly or from a Code Mode script', async () => {
-    const conversation = await withLoomTools('loom-opencode-link-');
+    const loom = await withLoomTools('loom-opencode-link-');
 
-    const { ended, events } = await conversation.say("Link Merge request 12 to this Loom session with Loom's link_merge_request tool. Do nothing else, then reply with one word: done.");
+    const { ended, events } = await loom.say("Link Merge request 12 to this Loom session with Loom's link_merge_request tool. Do nothing else, then reply with one word: done.");
     expect(ended).toBe('run-settled');
 
     const tools = toolEvents(events);
     const direct = tools.some((e) => /^loom[_.]link_merge_request$/.test(e.title ?? '') && /"number":\s*12/.test(e.input ?? ''));
     const scripted = tools.flatMap((e) => e.scriptCalls ?? []).some((c) => c.name === 'loom.link_merge_request' && c.status === 'completed' && /"number":\s*12/.test(c.input ?? ''));
     expect(direct || scripted).toBe(true);
+    expect(events.some((e) => e.type === 'approval-asked')).toBe(false);
   });
 
   it('reports a call of render_html whole, directly or from a Code Mode script', async () => {
-    const conversation = await withLoomTools('loom-opencode-page-');
+    const loom = await withLoomTools('loom-opencode-page-');
 
-    const { ended, events } = await conversation.say(RENDER_A_LONG_PAGE);
+    const { ended, events } = await loom.say(RENDER_A_LONG_PAGE);
     expect(ended).toBe('run-settled');
 
     const tools = toolEvents(events);
@@ -44,5 +44,6 @@ describe.skipIf(!enabled)('real OpenCode: link tools', () => {
     const page = [...direct, ...scripted].find((p) => p !== undefined);
     expect(page?.title).toBe('Numbers');
     expect(page?.html).toMatch(/Item 1\b[^]*Item 400\b[^]*END/);
+    expect(events.some((e) => e.type === 'approval-asked')).toBe(false);
   });
 });

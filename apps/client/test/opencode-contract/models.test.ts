@@ -3,28 +3,18 @@
 // options and switches them, as seam A's stand-in assumes. Skipped unless
 // LOOM_OPENCODE_CONTRACT=1. It sends no prompt, so spends nothing; it leaves
 // one empty session in the user's OpenCode, in a throwaway repository.
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { AgentEvent } from '../../src/main/agents/adapter';
 import type { AgentConfig } from '../../src/shared/api';
-import { enabled, openCode, sessionIn } from './local';
-
-const cleanups: Array<() => void> = [];
-afterEach(() => {
-  while (cleanups.length) cleanups.pop()!();
-});
+import { gitRepository, sessionIn } from '../agent-contract';
+import { enabled, openCode } from './local';
 
 describe.skipIf(!enabled)('real OpenCode: model and Effort config options', () => {
   it('offers its models as provider/model, and switches to one taking Effort levels and to one of its levels', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'loom-opencode-models-'));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    execFileSync('git', ['init', '--quiet', dir]);
+    const dir = gitRepository('loom-opencode-models-');
     const configs: AgentConfig[] = [];
     const agent = await openCode().open(sessionIn(dir, (event: AgentEvent) => void (event.type === 'config' && configs.push(event.config))));
-    cleanups.push(() => void agent.close());
+    onTestFinished(() => void agent.close());
 
     const first = configs.at(-1)!;
     expect(first.models.length).toBeGreaterThan(0);
@@ -49,9 +39,7 @@ describe.skipIf(!enabled)('real OpenCode: model and Effort config options', () =
   });
 
   it('offers its primary agents, switches to one, and keeps it in a resumed session', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'loom-opencode-primary-agents-'));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    execFileSync('git', ['init', '--quiet', dir]);
+    const dir = gitRepository('loom-opencode-primary-agents-');
     const configs: AgentConfig[] = [];
     const options = sessionIn(dir, (event: AgentEvent) => void (event.type === 'config' && configs.push(event.config)));
     const adapter = openCode();
@@ -63,7 +51,7 @@ describe.skipIf(!enabled)('real OpenCode: model and Effort config options', () =
     await agent.close();
 
     const resumed = await adapter.open({ ...options, resume: agent.id });
-    cleanups.push(() => void resumed.close());
+    onTestFinished(() => void resumed.close());
     expect(configs.at(-1)!.primaryAgent).toBe(other.id);
   });
 });

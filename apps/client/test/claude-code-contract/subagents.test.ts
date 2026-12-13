@@ -1,23 +1,13 @@
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { AgentEvent, AgentSession, SubagentReport } from '../../src/main/agents/adapter';
+import { gitRepository } from '../agent-contract';
 import { claudeCode, enabled, sessionIn } from './local';
-
-const cleanups: Array<() => unknown> = [];
-afterEach(async () => {
-  while (cleanups.length) await cleanups.pop()!();
-});
 
 const countingPrompt = (to: number) => `Run exactly this in one foreground Bash call with timeout 120000: \`for i in $(seq 1 ${to}); do echo $i; sleep 1; done\`. Then reply done.`;
 
 describe.skipIf(!enabled)("real Claude Code: Subagents", () => {
   it('reports each Subagent with its description, type and model, linked to its launch, and stops one alone', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'loom-claude-code-subagents-'));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    execFileSync('git', ['init', '--quiet', dir]);
+    const dir = gitRepository('loom-claude-code-subagents-');
     const events: AgentEvent[] = [];
     const latest = new Map<string, SubagentReport>();
     const waiters: Array<() => void> = [];
@@ -30,7 +20,7 @@ describe.skipIf(!enabled)("real Claude Code: Subagents", () => {
         for (const wake of waiters.splice(0)) wake();
       }),
     );
-    cleanups.push(() => agent!.close());
+    onTestFinished(() => agent!.close());
     const until = async (check: () => boolean) => {
       while (!check()) await new Promise<void>((resolve) => waiters.push(resolve));
     };

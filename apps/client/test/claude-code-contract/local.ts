@@ -4,7 +4,7 @@ import { AcpAdapter } from '../../src/main/agents/acp-adapter';
 import { claudeCodeAcp } from '../../src/main/agents/claude-code';
 import type { AgentEnvironment, OpenOptions } from '../../src/main/agents/adapter';
 import { CLAUDE_CODE_NAME } from '../../src/shared/api';
-import { local as native, sessionIn as nativeSessionIn } from '../opencode-contract/local';
+import { local as native, sessionIn as nativeSessionIn } from '../agent-contract';
 
 export const enabled = process.env.LOOM_CLAUDE_CODE_CONTRACT === '1';
 
