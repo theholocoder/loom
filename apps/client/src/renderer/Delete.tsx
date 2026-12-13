@@ -5,9 +5,9 @@ import { Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Server, Session, UnsavedSession, UnsavedWork } from '../shared/api';
 import { countText } from '../shared/counted';
-import { unsavedWorkTogether } from '../shared/leads';
 import { useApi, useTopic } from './api';
-import { CloseSessionDialog, leadSessions, useUnsavedWorkOf } from './Archive';
+import { CloseSessionDialog } from './Archive';
+import { leadSessions, useUnsavedWork } from './Leads';
 import { worktreeServers } from './Servers';
 
 export interface Deleter {
@@ -24,9 +24,9 @@ export function useDelete(): Deleter {
   const close = () => setAsked(undefined);
   const serversAsked = useRef<Promise<Server[]>>(undefined);
   const session = asked?.session;
-  const theirs = session?.lead ? leadSessions(session, sessions) : [];
-  const open = theirs.filter((s) => s.status !== 'archived');
-  const found = useUnsavedWorkOf(session?.lead && [session, ...open]);
+  const leadsSessions = session?.lead ? leadSessions(session, sessions) : [];
+  const unarchived = leadsSessions.filter((s) => s.status !== 'archived');
+  const { unsavedWork, heldBack } = useUnsavedWork(session?.lead && [...unarchived, session], asked);
   // Asked once, up front; Delete pressed before the answer is safe, as the deletion looks again and says what it found.
   useEffect(() => {
     if (!session) return;
@@ -34,7 +34,6 @@ export function useDelete(): Deleter {
     if (!session.lead)
       api
         .invoke('sessions.unsavedWork', { id: session.id })
-        // Not known, the deletion itself asks.
         .catch(() => null)
         .then((work) => {
           if (current && work) setAsked((was) => (was?.session.id === session.id ? { ...was, unsavedWork: was.unsavedWork ?? work } : was));
@@ -47,17 +46,15 @@ export function useDelete(): Deleter {
       current = false;
     };
   }, [api, session]);
-  const heldBack = asked?.heldBack ?? found;
-  const unsavedWork = asked?.unsavedWork ?? (heldBack?.length ? unsavedWorkTogether(heldBack.map((h) => h.unsavedWork)) : undefined);
-  const archivedOnes = theirs.length - open.length;
+  const archivedOnes = leadsSessions.length - unarchived.length;
   const dialog = asked && (
     <CloseSessionDialog
       key={asked.session.id}
       id="delete-session"
-      title={asked.session.lead && theirs.length ? `Delete “${asked.session.title}” and its ${countText(theirs.length, 'Session')}?` : `Delete “${asked.session.title}”?`}
+      title={asked.session.lead && leadsSessions.length ? `Delete “${asked.session.title}” and its ${countText(leadsSessions.length, 'Session')}?` : `Delete “${asked.session.title}”?`}
       icon={<Trash2 className="sm warn-icon" />}
-      text={`Its conversation and attachments are deleted, which can't be undone.${workingCopyText(asked.session)} Its usage still counts on the Dashboard.${open.length ? ' Its Sessions are deleted with it, the running ones stopped:' : ''}`}
-      sessions={open}
+      text={`Its conversation and attachments are deleted, which can't be undone.${workingCopyText(asked.session)} Its usage still counts on the Dashboard.${unarchived.length ? ' Its Sessions are deleted with it, the running ones stopped:' : ''}`}
+      sessions={unarchived}
       note={archivedOnes ? `Its ${countText(archivedOnes, 'archived Session')} ${archivedOnes === 1 ? 'is' : 'are'} deleted too.` : undefined}
       verb="delete"
       plain="Delete"

@@ -1,4 +1,4 @@
-import type { LeadNotificationKind, UnsavedWork } from './api';
+import type { LeadNotificationKind, UnsavedSession, UnsavedWork } from './api';
 
 export const LEAD_INSTRUCTIONS_MAX = 10_000;
 
@@ -21,6 +21,12 @@ export const LEAD_NOTIFICATION_HAPPENED: Record<LeadNotificationKind, string> = 
   message: 'got a message from you',
 };
 
-export function unsavedWorkTogether(works: UnsavedWork[]): UnsavedWork {
-  return { uncommitted: works.some((w) => w.uncommitted), unpushedCommits: works.reduce((sum, w) => sum + w.unpushedCommits, 0), detached: works.some((w) => w.detached) };
+export interface HeldBack {
+  unsavedWork: UnsavedWork;
+  heldBack: UnsavedSession[];
+}
+
+export function heldBackTogether(heldBack: UnsavedSession[]): HeldBack {
+  const works = heldBack.map((held) => held.unsavedWork);
+  return { unsavedWork: { uncommitted: works.some((w) => w.uncommitted), unpushedCommits: works.reduce((sum, w) => sum + w.unpushedCommits, 0), detached: works.some((w) => w.detached) }, heldBack };
 }

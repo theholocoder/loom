@@ -950,7 +950,7 @@ describe('archiving or deleting a Lead', () => {
 
   const statuses = async (main: MainHarness) => Object.fromEntries((await main.api.invoke('sessions.list')).map((s) => [s.title, s.status]));
 
-  it("archives its Sessions with it, stopping the running ones, holding back each worktree's unsaved work until the user says what to do with it; reopening it leaves them archived", async () => {
+  it("archives its Sessions with it, stopping the running ones, closing none while a worktree has unsaved work until the user says what to do with it; reopening it leaves them archived", async () => {
     const { machine, checkout } = twoSessions();
     const { main, lead, cart, totals } = await leading(machine, checkout);
     writeFileSync(join(totals.workingCopy.path, 'totals.ts'), 'export const total = 0;\n');
@@ -958,25 +958,24 @@ describe('archiving or deleting a Lead', () => {
     const held = await main.api.invoke('sessions.archive', { id: lead.id });
 
     expect(held).toEqual({ archived: false, unsavedWork: { uncommitted: true, unpushedCommits: 0, detached: false }, heldBack: [{ sessionId: totals.id, title: 'Totals', unsavedWork: { uncommitted: true, unpushedCommits: 0, detached: false } }] });
-    expect(await statuses(main)).toEqual({ 'Lead the checkout redesign': 'waiting', Cart: 'archived', Totals: 'waiting' });
-    expect(existsSync(cart.workingCopy.path)).toBe(false);
+    expect(await statuses(main)).toEqual({ 'Lead the checkout redesign': 'waiting', Cart: 'working', Totals: 'waiting' });
 
     expect(await main.api.invoke('sessions.archive', { id: lead.id, commitWork: true })).toEqual({ archived: true });
     expect(await statuses(main)).toEqual({ 'Lead the checkout redesign': 'archived', Cart: 'archived', Totals: 'archived' });
     expect(git(checkout, 'log', '-1', '--format=%s', totals.branch!)).toBe('WIP: Totals');
-    for (const path of [lead.workingCopy.path, totals.workingCopy.path]) expect(existsSync(path)).toBe(false);
+    for (const path of [lead.workingCopy.path, cart.workingCopy.path, totals.workingCopy.path]) expect(existsSync(path)).toBe(false);
 
     expect(await main.api.invoke('sessions.unarchive', { id: lead.id })).toEqual({ reopened: true });
     expect(await statuses(main)).toEqual({ 'Lead the checkout redesign': 'waiting', Cart: 'archived', Totals: 'archived' });
   });
 
-  it("holds the Lead back on its own worktree's unsaved work, once its Sessions are archived", async () => {
+  it("holds the Lead and its Sessions back on the Lead's own worktree's unsaved work", async () => {
     const { machine, checkout } = twoSessions();
     const { main, lead } = await leading(machine, checkout);
     writeFileSync(join(lead.workingCopy.path, 'notes.md'), 'Not committed yet\n');
 
     expect(await main.api.invoke('sessions.archive', { id: lead.id })).toMatchObject({ archived: false, heldBack: [{ sessionId: lead.id, title: 'Lead the checkout redesign' }] });
-    expect(await statuses(main)).toEqual({ 'Lead the checkout redesign': 'waiting', Cart: 'archived', Totals: 'archived' });
+    expect(await statuses(main)).toEqual({ 'Lead the checkout redesign': 'waiting', Cart: 'working', Totals: 'waiting' });
 
     expect(await main.api.invoke('sessions.archive', { id: lead.id, discard: true })).toEqual({ archived: true });
     expect(await statuses(main)).toEqual({ 'Lead the checkout redesign': 'archived', Cart: 'archived', Totals: 'archived' });
@@ -993,7 +992,7 @@ describe('archiving or deleting a Lead', () => {
       unsavedWork: { uncommitted: true, unpushedCommits: 0, detached: false },
       heldBack: [{ sessionId: cart.id, title: 'Cart', unsavedWork: { uncommitted: true, unpushedCommits: 0, detached: false } }],
     });
-    expect(await statuses(main)).toEqual({ 'Lead the checkout redesign': 'waiting', Cart: 'working' });
+    expect(await statuses(main)).toEqual({ 'Lead the checkout redesign': 'waiting', Cart: 'working', Totals: 'archived' });
 
     expect(await main.api.invoke('sessions.delete', { id: lead.id, discard: true })).toEqual({ deleted: true });
     expect(await main.api.invoke('sessions.list')).toEqual([]);
