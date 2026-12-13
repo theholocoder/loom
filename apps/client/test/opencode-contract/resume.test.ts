@@ -8,13 +8,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AcpAdapter } from '../../src/main/agents/acp-adapter';
 import { ResumeRefused, type AgentEvent, type OpenOptions } from '../../src/main/agents/adapter';
-import { OPENCODE_ACP } from '../../src/main/agents/opencode';
-import { DEFAULT_APPROVALS, type AgentConfig } from '../../src/shared/api';
-import { local } from './local';
-
-const enabled = process.env.LOOM_OPENCODE_CONTRACT === '1';
+import type { AgentConfig } from '../../src/shared/api';
+import { enabled, openCode, sessionIn } from './local';
 
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
@@ -27,14 +23,8 @@ describe.skipIf(!enabled)('real OpenCode: resuming a conversation', () => {
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     execFileSync('git', ['init', '--quiet', dir]);
     const configs: AgentConfig[] = [];
-    const options: OpenOptions = {
-      environment: local,
-      workingCopy: dir,
-      tempDir: tmpdir(),
-      approvals: DEFAULT_APPROVALS,
-      onEvent: (event: AgentEvent) => void (event.type === 'config' && configs.push(event.config)),
-    };
-    const adapter = new AcpAdapter(OPENCODE_ACP, '0.0.0-contract');
+    const options: OpenOptions = sessionIn(dir, (event: AgentEvent) => void (event.type === 'config' && configs.push(event.config)));
+    const adapter = openCode();
     const first = await adapter.open(options);
     await first.close();
 

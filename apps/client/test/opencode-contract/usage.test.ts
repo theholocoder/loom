@@ -7,8 +7,7 @@ import { execFile } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { openCodeUsage } from '../../src/main/agents/opencode-usage';
 import type { BridgeCall, ExecResult } from '../../src/main/environments/exec';
-
-const enabled = process.env.LOOM_OPENCODE_CONTRACT === '1';
+import { enabled } from './local';
 
 /** Runs `exec` on this machine, as the bridge's would in the native Environment. */
 const call: BridgeCall = async <T,>(method: string, _timeoutMs: number, params?: unknown): Promise<T> => {

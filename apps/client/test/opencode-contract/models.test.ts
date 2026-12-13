@@ -8,13 +8,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AcpAdapter } from '../../src/main/agents/acp-adapter';
 import type { AgentEvent } from '../../src/main/agents/adapter';
-import { OPENCODE_ACP } from '../../src/main/agents/opencode';
-import { DEFAULT_APPROVALS, type AgentConfig } from '../../src/shared/api';
-import { local } from './local';
-
-const enabled = process.env.LOOM_OPENCODE_CONTRACT === '1';
+import type { AgentConfig } from '../../src/shared/api';
+import { enabled, openCode, sessionIn } from './local';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -27,13 +23,7 @@ describe.skipIf(!enabled)('real OpenCode: model and Effort config options', () =
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     execFileSync('git', ['init', '--quiet', dir]);
     const configs: AgentConfig[] = [];
-    const agent = await new AcpAdapter(OPENCODE_ACP, '0.0.0-contract').open({
-      environment: local,
-      workingCopy: dir,
-      tempDir: tmpdir(),
-      approvals: DEFAULT_APPROVALS,
-      onEvent: (event: AgentEvent) => void (event.type === 'config' && configs.push(event.config)),
-    });
+    const agent = await openCode().open(sessionIn(dir, (event: AgentEvent) => void (event.type === 'config' && configs.push(event.config))));
     cleanups.push(() => void agent.close());
 
     const first = configs.at(-1)!;
@@ -63,8 +53,8 @@ describe.skipIf(!enabled)('real OpenCode: model and Effort config options', () =
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     execFileSync('git', ['init', '--quiet', dir]);
     const configs: AgentConfig[] = [];
-    const options = { environment: local, workingCopy: dir, tempDir: tmpdir(), approvals: DEFAULT_APPROVALS, onEvent: (event: AgentEvent) => void (event.type === 'config' && configs.push(event.config)) };
-    const adapter = new AcpAdapter(OPENCODE_ACP, '0.0.0-contract');
+    const options = sessionIn(dir, (event: AgentEvent) => void (event.type === 'config' && configs.push(event.config)));
+    const adapter = openCode();
     const agent = await adapter.open(options);
     const first = configs.at(-1)!;
     const other = first.primaryAgents!.find((a) => a.id !== first.primaryAgent)!;

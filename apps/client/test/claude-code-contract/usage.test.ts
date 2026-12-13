@@ -6,15 +6,14 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentEvent, AgentSession } from '../../src/main/agents/adapter';
 import { claudeCodeUsage } from '../../src/main/agents/claude-code-usage';
 import { systemClock } from '../../src/main/clock';
 import { BridgeConnection } from '../../src/main/environments/bridge-connection';
-import { bridgeBinaryPath } from '../../src/main/environments/bridge-path';
 import type { BridgeCall } from '../../src/main/environments/exec';
 import { totalTokens, type TokenCounts } from '../../src/shared/api';
+import { bridgeBinary } from '../contract-conversation';
 import { claudeCode, enabled, sessionIn } from './local';
 
 const cleanups: Array<() => unknown> = [];
@@ -23,7 +22,7 @@ afterEach(async () => {
 });
 
 function bridge(): BridgeCall {
-  const child = spawn(bridgeBinaryPath(fileURLToPath(new URL('../../../../bridge/dist', import.meta.url))), [], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(bridgeBinary, [], { stdio: ['pipe', 'pipe', 'pipe'] });
   const connection = new BridgeConnection(child, systemClock);
   cleanups.push(() => connection.close());
   return (method, timeoutMs, params) => connection.request(method, timeoutMs, params);

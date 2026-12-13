@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { AcpAdapter } from '../../src/main/agents/acp-adapter';
 import { claudeCodeAcp } from '../../src/main/agents/claude-code';
 import type { AgentEnvironment, OpenOptions } from '../../src/main/agents/adapter';
-import { CLAUDE_CODE_NAME, DEFAULT_APPROVALS } from '../../src/shared/api';
-import { local as native } from '../opencode-contract/local';
+import { CLAUDE_CODE_NAME } from '../../src/shared/api';
+import { local as native, sessionIn as nativeSessionIn } from '../opencode-contract/local';
 
 export const enabled = process.env.LOOM_CLAUDE_CODE_CONTRACT === '1';
 
@@ -18,4 +18,4 @@ export const local: AgentEnvironment = {
 
 export const claudeCode = () => new AcpAdapter(claudeCodeAcp(() => wrapper), '0.0.0-contract');
 
-export const sessionIn = (workingCopy: string, onEvent: OpenOptions['onEvent']): OpenOptions => ({ environment: local, workingCopy, tempDir: tmpdir(), approvals: DEFAULT_APPROVALS, onEvent });
+export const sessionIn = (workingCopy: string, onEvent: OpenOptions['onEvent']): OpenOptions => ({ ...nativeSessionIn(workingCopy, onEvent), environment: local });
