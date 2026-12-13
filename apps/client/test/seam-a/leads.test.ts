@@ -360,7 +360,9 @@ describe('a Lead starting Sessions', () => {
       },
     });
     machine.installForgeCli('gh', { signedInHosts: ['github.com'], issues: [{ number: 31, title: 'Fix the login bug', body: 'Signing in with SSO returns a 500.', url: 'https://github.com/theholocoder/loom/issues/31' }] });
-    const { main, project } = await withLeads(machine, machine.gitRepo('loom', { origin: 'https://github.com/theholocoder/loom.git' }));
+    const checkout = machine.gitClone(machine.gitOrigin('loom', 'main'), 'loom');
+    git(checkout, 'remote', 'set-url', 'origin', 'https://github.com/theholocoder/loom.git');
+    const { main, project } = await withLeads(machine, checkout);
     await waitFor(main.api, 'projects', (projects) => projects.some((p) => p.forge.state === 'available'));
 
     const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Follow the billing issues', lead: true });

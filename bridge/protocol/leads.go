@@ -75,7 +75,15 @@ func (l *leadCalls) serve(conn net.Conn) {
 		return
 	}
 	_ = conn.SetDeadline(time.Now().Add(call.ConnectionTimeout()))
-	_ = json.NewEncoder(conn).Encode(l.relay(call))
+	if err := json.NewEncoder(conn).Encode(l.relay(call)); err != nil {
+		return
+	}
+	awaitHangUp(conn)
+}
+
+func awaitHangUp(conn net.Conn) {
+	_ = conn.SetReadDeadline(time.Now().Add(leadcall.ReadTimeout))
+	_, _ = io.Copy(io.Discard, io.LimitReader(conn, leadcall.MaxCall))
 }
 
 func (l *leadCalls) relay(call leadcall.Call) leadcall.Answer {

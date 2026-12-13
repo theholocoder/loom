@@ -204,6 +204,8 @@ export interface DockerContainer {
   GoneBeforeInspect?: boolean;
 }
 
+const OFFLINE_GIT = { GIT_ALLOW_PROTOCOL: 'file' };
+
 export class Machine {
   readonly dir = mkdtempSync(join(tmpdir(), 'loom-machine-'));
   private shellPath: string[] = [];
@@ -227,7 +229,7 @@ export class Machine {
     const home = { HOME: this.home, USERPROFILE: this.home };
     if (process.platform === 'win32') {
       const systemRoot = process.env.SystemRoot ?? 'C:\\Windows';
-      return { ...process.env, ...home, ...this.claudeUsageEnv(), PATH: [...this.shellPath, dirname(onHostPath('git')), join(systemRoot, 'System32'), systemRoot].join(delimiter) };
+      return { ...process.env, ...home, ...OFFLINE_GIT, ...this.claudeUsageEnv(), PATH: [...this.shellPath, dirname(onHostPath('git')), join(systemRoot, 'System32'), systemRoot].join(delimiter) };
     }
     const shell = join(this.dir, 'login-shell');
     writeFileSync(
@@ -241,7 +243,7 @@ PATH="$(cat '${join(this.dir, 'shell-path')}')" exec /bin/sh -c "$2"
       { mode: 0o755 },
     );
     this.writeShellPath();
-    return { ...process.env, ...home, SHELL: shell, ...(this.wsl && { LOOM_TEST_WSL: this.wsl }), ...this.claudeUsageEnv() };
+    return { ...process.env, ...home, ...OFFLINE_GIT, SHELL: shell, ...(this.wsl && { LOOM_TEST_WSL: this.wsl }), ...this.claudeUsageEnv() };
   }
 
   private claudeUsageEnv(): NodeJS.ProcessEnv {
