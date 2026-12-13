@@ -1087,7 +1087,7 @@ export class Sessions {
   }
 
   private async archiveTracked(id: number, unsaved: UnsavedHandling): Promise<ArchiveResult> {
-    const archiving = this.archiveSession(id, unsaved);
+    const archiving = this.store.get(id).lead ? this.archiveLead(id, unsaved) : this.archiveSession(id, unsaved);
     this.archiving.set(id, archiving);
     try {
       return await archiving;
@@ -1120,13 +1120,61 @@ export class Sessions {
     return (await unsavedWork(environment, session.workingCopy.path)) ?? null;
   }
 
+  private async archiveLead(id: number, unsaved: UnsavedHandling): Promise<ArchiveResult> {
+    const sessionsHeldBack = await this.closeLeadSessions(
+      id,
+      (session) => session.status !== 'archived',
+      async (sessionId) => {
+        const result = await this.archiveTracked(sessionId, unsaved);
+        return result.archived ? undefined : result.unsavedWork;
+      },
+    );
+    if (sessionsHeldBack.length) return { archived: false, ...(await this.leadHeldBack(id, sessionsHeldBack)) };
+    const result = await this.archiveSession(id, unsaved);
+    if (result.archived) return result;
+    return { archived: false, ...heldBackTogether([{ sessionId: id, title: this.store.get(id).title, unsavedWork: result.unsavedWork }]) };
+  }
+
+  private async deleteLeadSessions(id: number, unsaved: UnsavedHandling): Promise<DeleteResult | undefined> {
+    const sessionsHeldBack = await this.closeLeadSessions(
+      id,
+      () => true,
+      async (sessionId) => {
+        const result = await this.delete({ id: sessionId, ...unsaved });
+        return result.deleted ? undefined : result.unsavedWork;
+      },
+    );
+    return sessionsHeldBack.length ? { deleted: false, ...(await this.leadHeldBack(id, sessionsHeldBack)) } : undefined;
+  }
+
+  private async closeLeadSessions(leadId: number, which: (session: Session) => boolean, close: (id: number) => Promise<UnsavedWork | undefined>): Promise<UnsavedSession[]> {
+    const tried = new Set<number>();
+    const heldBack: UnsavedSession[] = [];
+    const next = () => this.list().find((s) => s.leadId === leadId && which(s) && !tried.has(s.id));
+    for (let session = next(); session; session = next()) {
+      tried.add(session.id);
+      const work = await close(session.id);
+      if (work) heldBack.push({ sessionId: session.id, title: session.title, unsavedWork: work });
+    }
+    return heldBack;
+  }
+
+  private async leadHeldBack(id: number, sessionsHeldBack: UnsavedSession[]): Promise<HeldBack> {
+    const own = await this.unsavedWork({ id });
+    return heldBackTogether(own ? [...sessionsHeldBack, { sessionId: id, title: this.store.get(id).title, unsavedWork: own }] : sessionsHeldBack);
+  }
+
   private async deleteSession(id: number, unsaved: UnsavedHandling): Promise<DeleteResult> {
+    if (this.store.get(id).lead) {
+      const held = await this.deleteLeadSessions(id, unsaved);
+      if (held) return held;
+    }
     const session = this.store.get(id);
     if (session.status === 'archived' && session.workingCopy.kind === 'worktree' && this.options.project(session.projectId)) {
       await pathExists(this.environmentOf(session), session.workingCopy.path);
     }
     const result = await this.archiveTracked(id, unsaved);
-    if (!result.archived) return { deleted: false, unsavedWork: result.unsavedWork };
+    if (!result.archived) return { deleted: false, unsavedWork: result.unsavedWork, ...(result.heldBack && { heldBack: result.heldBack }) };
     await this.afterTurns.get(id)?.catch(() => {});
     await this.removeCopies(id);
     await this.forget(id);
@@ -1989,6 +2037,16 @@ function canAutoPrompt(session: Session): boolean {
 
 function endedEarly({ waitingReason }: Pick<Session, 'waitingReason'>): boolean {
   return waitingReason === 'stopped' || waitingReason === 'error' || waitingReason === 'interrupted';
+}
+
+type HeldBack = { unsavedWork: UnsavedWork; heldBack: UnsavedSession[] };
+
+function heldBackTogether(heldBack: UnsavedSession[]): HeldBack {
+  const works = heldBack.map((held) => held.unsavedWork);
+  return {
+    unsavedWork: { uncommitted: works.some((w) => w.uncommitted), unpushedCommits: works.reduce((sum, w) => sum + w.unpushedCommits, 0), detached: works.some((w) => w.detached) },
+    heldBack,
+  };
 }
 
 function beingRemoved(project: Pick<Project, 'name'>): Error {

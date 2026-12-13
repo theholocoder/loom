@@ -421,7 +421,7 @@ export type Server =
 
 /** What became of the branch a merged Session kept: gone, checked out in a worktree still, or kept with its commits on no remote branch. */
 export type EndedBranch = { state: 'gone' } | { state: 'checked-out' } | { state: 'kept'; unpushedCommits: number };
-export type ArchiveResult = { archived: true } | { archived: false; unsavedWork: UnsavedWork };
+export type ArchiveResult = { archived: true } | { archived: false; unsavedWork: UnsavedWork; heldBack?: UnsavedSession[] };
 
 export interface LeftoverWorktree {
   projectId: number;
@@ -436,7 +436,7 @@ export type ReopenResult = { reopened: true } | { reopened: false; branchGone: s
 
 export type SendResult = { sent: true } | { sent: false; branchGone: string };
 
-export type DeleteResult = { deleted: true } | { deleted: false; unsavedWork: UnsavedWork };
+export type DeleteResult = { deleted: true } | { deleted: false; unsavedWork: UnsavedWork; heldBack?: UnsavedSession[] };
 
 export interface ConversationMatch {
   id: number;
