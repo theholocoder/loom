@@ -1,3 +1,4 @@
+import { withoutUndefined } from '../shared/objects';
 import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Sparkles, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { APPROVAL_CATEGORIES, APPROVAL_MODES, DEFAULT_SETTINGS, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
@@ -627,10 +628,6 @@ function HighlightsModelOf({ highlights, agent, projectId }: { highlights: Highl
       <SaveFeedback saved={saved} error={error} />
     </>
   );
-}
-
-function withoutUndefined<T extends object>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 }
 
 /** Where new worktrees go; `~` is the home in each Project's Environment. */

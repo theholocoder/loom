@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Session } from '../../shared/api';
+import { withoutUndefined } from '../../shared/objects';
 import { samePath } from '../../shared/paths';
 import type { EnvVariable } from '../agents/adapter';
 import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
@@ -50,26 +51,28 @@ function answered(value: unknown): LeadAnswer {
   return { text: JSON.stringify(value), isError: false };
 }
 
-function text(args: Record<string, unknown>, name: string, what: string): string | undefined {
-  const value = args[name];
+function optionalText(value: unknown, what: string): string | undefined {
   if (value === undefined || value === null) return undefined;
-  if (typeof value === 'number' && name === 'issue') return String(value);
   if (typeof value !== 'string') throw new Refusal(`${what} must be text.`);
   return value.trim() || undefined;
 }
 
+function issueOf(value: unknown): string | undefined {
+  return typeof value === 'number' ? String(value) : optionalText(value, 'its issue');
+}
+
 function requestOf(args: unknown): LeadsSessionRequest {
   const given = typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {};
-  const prompt = text(given, 'prompt', 'its prompt');
-  const title = text(given, 'title', 'its title');
+  const prompt = optionalText(given.prompt, 'its prompt');
+  const title = optionalText(given.title, 'its title');
   if (!prompt) throw new Refusal('give it a prompt: what it is to do.');
   if (!title) throw new Refusal('give it a title: the work in a few words.');
-  const branch = text(given, 'branch', 'its branch') ?? 'new';
+  const branch = optionalText(given.branch, 'its branch') ?? 'new';
   if (branch !== 'new' && branch !== 'lead') throw new Refusal(`its branch is new or lead, not "${branch}".`);
-  const base = text(given, 'base', 'its base');
+  const base = optionalText(given.base, 'its base');
   if (branch === 'lead' && base !== undefined) throw new Refusal('a Session on lead works on your branch: name no base.');
-  const optional = { issue: text(given, 'issue', 'its issue'), base, agent: text(given, 'agent', 'its Agent'), model: text(given, 'model', 'its model'), effort: text(given, 'effort', 'its Effort') };
-  return { prompt, title, branch, ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined)) };
+  const optional = { issue: issueOf(given.issue), base, agent: optionalText(given.agent, 'its Agent'), model: optionalText(given.model, 'its model'), effort: optionalText(given.effort, 'its Effort') };
+  return { prompt, title, branch, ...withoutUndefined(optional) };
 }
 
 function sessionsCount(count: number): string {
@@ -96,15 +99,15 @@ export class LeadTools {
   }
 
   async answer({ token, tool, arguments: args }: LeadCall): Promise<LeadAnswer> {
-    const lead = this.lead(token);
+    const leadId = this.leadOfToken.get(token);
+    const lead = this.lead(leadId);
     if (!lead) return NOT_A_LEAD;
     if (tool === 'list_sessions') return answered(this.sessionsOf(lead).map(summaryOf));
     if (tool === 'start_session') return this.inTurn(lead.id, () => this.startSession(lead.id, args));
     return { text: `Loom has no Lead tool named ${tool}.`, isError: true };
   }
 
-  private lead(token: string): Session | undefined {
-    const leadId = this.leadOfToken.get(token);
+  private lead(leadId: number | undefined): Session | undefined {
     return [...this.options.sessions()].find((session) => session.id === leadId && session.lead);
   }
 
@@ -114,12 +117,16 @@ export class LeadTools {
 
   private inTurn<T>(leadId: number, run: () => Promise<T>): Promise<T> {
     const ran = (this.starting.get(leadId) ?? Promise.resolve()).then(run, run);
-    this.starting.set(leadId, ran.catch(() => {}));
+    const forget = (): void => {
+      if (this.starting.get(leadId) === settled) this.starting.delete(leadId);
+    };
+    const settled: Promise<void> = ran.then(forget, forget);
+    this.starting.set(leadId, settled);
     return ran;
   }
 
   private async startSession(leadId: number, args: unknown): Promise<LeadAnswer> {
-    const lead = [...this.options.sessions()].find((session) => session.id === leadId);
+    const lead = this.lead(leadId);
     if (!lead) return NOT_A_LEAD;
     try {
       const request = requestOf(args);

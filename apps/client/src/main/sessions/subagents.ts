@@ -2,6 +2,7 @@
 // one, and its transcript, built from the agent's reports as the Session's own
 // is, but readonly: a Subagent asks nothing of the user in it. Both are kept in
 // the database with the Session, and go with it.
+import { withoutUndefined } from '../../shared/objects';
 import type { Transaction } from 'kysely';
 import { keepsWhenSaid, type PlanEntry, type Subagent, type TranscriptItem } from '../../shared/api';
 import type { SubagentEvent, SubagentReport } from '../agents/adapter';
@@ -355,8 +356,4 @@ function itemOf(row: SubagentEventsTable): TranscriptItem {
 
 function same(a: Subagent, b: Subagent): boolean {
   return JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
-}
-
-function withoutUndefined<T extends object>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 }

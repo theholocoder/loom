@@ -1,3 +1,4 @@
+import { withoutUndefined } from '../../shared/objects';
 import { randomBytes } from 'node:crypto';
 import { UserError } from '../../shared/errors';
 import type { Transaction } from 'kysely';
@@ -471,11 +472,11 @@ export class Sessions {
     if (!project) throw new UserError('Your Project was removed.');
     const issue = request.issue === undefined ? undefined : await this.options.namedIssue(project.id, request.issue);
     const agent = await this.agentFor(project.id, request.agent);
-    const projects = agent === project.defaultAgent && request.model === undefined ? project.defaultModel : undefined;
-    const pick = withoutUndefined({ model: request.model ?? projects?.model, effort: request.effort ?? projects?.effort });
+    const projectsModel = agent === project.defaultAgent && request.model === undefined ? project.defaultModel : undefined;
+    const modelPick = withoutUndefined({ model: request.model ?? projectsModel?.model, effort: request.effort ?? projectsModel?.effort });
     const uncommitted = request.branch === 'new' && lead.workingCopy.kind === 'worktree' && (await this.hasUncommittedChanges(lead));
     const session = await this.create(
-      { projectId: project.id, prompt: request.prompt, agent, ...pick, ...this.leadsSessionPlace(lead, request), ...(issue && { issue }), approvalMode: lead.fullAccess ? 'full' : 'supervised' },
+      { projectId: project.id, prompt: request.prompt, agent, ...modelPick, ...this.leadsSessionPlace(lead, request), ...(issue && { issue }), approvalMode: lead.fullAccess ? 'full' : 'supervised' },
       { title: request.title, leadId: lead.id },
     );
     return { session, uncommitted };
@@ -2884,10 +2885,6 @@ function itemOf(row: EventsTable): TranscriptItem {
 
 function linkOf(number: number | null, url: string | null): ForgeLink | undefined {
   return number === null || url === null ? undefined : { number, url };
-}
-
-function withoutUndefined<T extends object>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 }
 
 function summaryKey(id: number, scope: DiffScope): string {
