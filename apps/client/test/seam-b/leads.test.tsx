@@ -447,3 +447,60 @@ describe("a Lead's Sessions in the sidebar", () => {
   });
 });
 
+
+describe("a Lead's Sessions chip and Panel", () => {
+  const mergeRequest = (number: number) => ({ number, url: `https://github.com/acme/billing-api/pull/${number}` });
+  const task = (id: number, title: string, change: Partial<Session> = {}): Session => ({ ...lead, id, title, lead: undefined, leadId: lead.id, branch: `loom/task-${id}`, status: 'working', waitingReason: undefined, unread: false, createdAt: id, updatedAt: id, ...change });
+  const glance = () => within(screen.getByRole('group', { name: 'Session at a glance' }));
+  const sessions = [
+    lead,
+    task(8, 'Spec', { status: 'archived' }),
+    task(9, 'Cart', { status: 'waiting', waitingReason: 'finished', mergeRequest: mergeRequest(41) }),
+    task(10, 'Payment', { status: 'waiting', waitingReason: 'approval' }),
+    task(11, 'Address'),
+  ];
+
+  it('shows on a Lead, a dot per Session then how many, and opens the Sessions Panel listing them with status, what each waits on, branch and Merge request', () => {
+    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+    openSession(lead);
+    const chip = glance().getByRole('button', { name: 'Show its Sessions: 3 Sessions' });
+    expect(chip.textContent).toBe('3 Sessions');
+    expect(chip.querySelectorAll('.dots > i')).toHaveLength(3);
+
+    fireEvent.click(chip);
+
+    const panel = within(screen.getByRole('tabpanel', { name: 'Sessions' }));
+    const rows = panel.getAllByRole('listitem');
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(['Cart', 'Payment', 'Address']);
+    const cart = within(rows[0]!);
+    expect(cart.getByRole('img', { name: 'Finished' })).toBeTruthy();
+    expect(cart.getByText('loom/task-9')).toBeTruthy();
+    expect(cart.getByTitle('Merge request').textContent).toBe('#41');
+    expect(within(rows[1]!).getByText('Needs approval')).toBeTruthy();
+    expect(within(rows[2]!).getByText('Working')).toBeTruthy();
+    expect(panel.getByText('Running 1/4')).toBeTruthy();
+
+    fireEvent.click(within(rows[1]!).getByRole('button', { name: 'Payment' }));
+
+    expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Payment')).toBeTruthy();
+  });
+
+  it('is left off a Session that is no Lead', () => {
+    const plain: Session = { ...lead, id: 20, title: 'Fix the login bug', lead: undefined };
+    renderApp(new FakeMain({ projects: [project], sessions: [...sessions, plain], settings: DEFAULT_SETTINGS }));
+    openSession(plain);
+
+    expect(glance().queryByRole('button', { name: /Sessions/ })).toBeNull();
+  });
+
+  it("adds up the Lead's Sessions' tokens in the usage chip's detail", () => {
+    const used = (tokens: number) => ({ usage: { tokens, reportedCost: 0, workingMs: 0 } });
+    const withUsage = [{ ...lead, ...used(200_000) }, task(8, 'Spec', { status: 'archived', ...used(300_000) }), task(9, 'Cart', used(700_000)), task(10, 'Payment')];
+    renderApp(new FakeMain({ projects: [project], sessions: withUsage, settings: DEFAULT_SETTINGS }));
+    openSession(lead);
+
+    fireEvent.click(glance().getByRole('button', { name: /^Context/ }));
+
+    expect(screen.getByRole('dialog', { name: 'Usage' }).textContent).toContain('1.0M tokens by its 3 Sessions · 1.2M in all');
+  });
+});

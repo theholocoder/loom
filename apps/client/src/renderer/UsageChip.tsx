@@ -1,6 +1,7 @@
 import { Check, Gauge } from 'lucide-react';
 import { useRef, type MouseEvent } from 'react';
 import { SUBSCRIPTION_LIMIT_KEYS, type Project, type Session, type SubscriptionLimit, type SubscriptionLimitKey, type SubscriptionLimits, type UsageChipLimit } from '../shared/api';
+import { countText } from '../shared/counted';
 import { DAY, HOUR, MINUTE } from '../shared/dates';
 import { useApi, useTopic } from './api';
 import { addToContextMenu, type ContextMenuItem } from './ContextMenu';
@@ -139,6 +140,7 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
           <section className="details-group" aria-label="Context">
             {context ? <ContextBar used={context.used} size={context.size} /> : <span className="muted">Context not reported yet</span>}
             <SessionUsageLine session={session} now={now} />
+            {session.lead && <LeadSessionsUsageLine lead={session} />}
           </section>
           {standings.length > 0 && (
             <section className="details-group limits" aria-label="Subscription limits">
@@ -157,6 +159,14 @@ function SessionUsageLine({ session, now }: { session: Session; now: number }) {
   const subagents = useTopic('subagents', { sessionId: session.id }) ?? [];
   const subagentTokens = subagents.reduce((sum, subagent) => sum + (subagent.tokens ?? 0), 0);
   return <div className="muted usage-line">{sessionUsageText(session, now, subagentTokens)}</div>;
+}
+
+function LeadSessionsUsageLine({ lead }: { lead: Session }) {
+  const sessions = (useTopic('sessions') ?? []).filter((s) => s.leadId === lead.id);
+  if (sessions.length === 0) return null;
+  const tokens = sessions.reduce((sum, s) => sum + (s.usage?.tokens ?? 0), 0);
+  const all = tokens + (lead.usage?.tokens ?? 0);
+  return <div className="muted usage-line">{`${formatTokens(tokens)} tokens by its ${countText(sessions.length, 'Session')} · ${formatTokens(all)} in all`}</div>;
 }
 
 function sessionUsageText(session: Session, now: number, subagentTokens = 0): string {

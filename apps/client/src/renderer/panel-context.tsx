@@ -6,7 +6,7 @@
 // (another tab shown, its area hidden, or closed) it keeps with
 // `usePanelState`, for as long as the Session stays open.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Highlight } from '../shared/api';
+import type { Highlight, Session } from '../shared/api';
 import type { PanelId } from '../shared/panels';
 import type { DiffComments } from './Changes';
 import type { ReviewNotes } from './ReviewNotes';
@@ -29,6 +29,8 @@ export interface SessionPanelShared {
   showTurn(itemId: number): void;
   /** Puts `highlight` to the agent, as a comment in the composer; absent while the composer takes none. */
   askAboutHighlight?: (highlight: Highlight) => void;
+  /** Opens another Session, in place of this one: one of a Lead's own. */
+  openSession?: (session: Session) => void;
 }
 
 /** The open Session's Panel context: see the file's head. */

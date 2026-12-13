@@ -10,6 +10,8 @@ import { PANEL_SPECS, terminalOf, type PanelId, type PanelKind, type PanelKindSp
 import { ChangesView } from './Changes';
 import { HighlightsPanel } from './HighlightsPanel';
 import { IssuePanel } from './IssuePanel';
+import { LeadIcon } from './Leads';
+import { LeadSessionsPanel } from './LeadSessions';
 import { countText } from '../shared/counted';
 import { mergeRequestCanReview, MergeRequestPanel } from './MergeRequestPanel';
 import { useSessionPanels, type PanelState } from './panel-context';
@@ -56,6 +58,13 @@ export function canRunTerminals(session: Session): boolean {
 
 /** The Panel registry: every kind of Panel, once. */
 export const PANELS: Record<PanelKind, PanelKindView> = {
+  sessions: {
+    ...PANEL_SPECS.sessions,
+    label: 'Sessions',
+    icon: LeadIcon,
+    offered: (session) => !!session.lead,
+    render: (props) => <LeadSessions {...props} />,
+  },
   changes: {
     ...PANEL_SPECS.changes,
     label: 'Changes',
@@ -106,6 +115,11 @@ export const PANELS: Record<PanelKind, PanelKindView> = {
     },
   },
 };
+
+function LeadSessions({ session, project }: PanelProps) {
+  const { openSession } = useSessionPanels();
+  return <LeadSessionsPanel lead={session} project={project} onOpen={openSession} />;
+}
 
 function Changes({ session }: PanelProps) {
   const { diffComments, reviewNotes } = useSessionPanels();
