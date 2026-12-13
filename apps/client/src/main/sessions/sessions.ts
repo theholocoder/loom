@@ -2,7 +2,7 @@ import { withoutUndefined } from '../../shared/objects';
 import { randomBytes } from 'node:crypto';
 import { UserError } from '../../shared/errors';
 import type { Transaction } from 'kysely';
-import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, branchToOffer, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type HighlightCounts, type Issue, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
+import { FORGE_CLI, hasNothingToSend, keepsWhenSaid, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, branchToOffer, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ExistingWorkingCopy, type MessageComment, type DiffFile, DIFF_SCOPES, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type ForgeLink, type ForgeStatus, type Highlight, type HighlightCounts, type Issue, type LeadAction, type ModelChoice, type AgentPick, type PrimaryAgent, type PlanEntry, type Project, type QueuedMessage, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionUsage, type TokenCounts, totalTokens, type TranscriptItem, type WaitingReason, type WorkingCopyKind } from '../../shared/api';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { countText } from '../../shared/counted';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type ScriptCall, type Steered } from '../agents/adapter';
@@ -29,7 +29,7 @@ import { samePath } from '../../shared/paths';
 import { checkAttachments, type Attachments } from './attachments';
 import { recordSpan, recordTurn } from '../usage/usage';
 import { Subagents } from './subagents';
-import { LeadTools, type LeadsSessionRequest, type StartedSession } from './lead-tools';
+import { LeadTools, type LeadsSessionRequest, type MessageDelivery, type StartedSession } from './lead-tools';
 import { leadInstructions } from './lead-instructions';
 import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
 import type { AskingSubagent, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
@@ -72,6 +72,8 @@ export interface SessionsOptions {
   };
   onLimits?: (agent: string, environmentId: string, limits: SubscriptionLimitReport) => void;
   onCleanup?: (notice: CleanupNotice) => void;
+  openHighlights: (id: number) => Highlight[];
+  onLeadAction: (action: LeadAction) => void;
 }
 
 export interface SessionEnvironment extends AgentEnvironment, GitEnvironment {
@@ -130,6 +132,13 @@ export class Sessions {
     sessions: () => this.sessions.values(),
     runningLimit: () => this.options.leadRunningLimit(),
     start: (lead, request) => this.startLeadsSession(lead, request),
+    transcript: (id) => this.transcriptItems(id),
+    changes: (id) => this.diff(id),
+    openHighlights: (id) => this.options.openHighlights(id),
+    send: (id, text) => this.sendFromLead(id, text),
+    stop: (id) => this.stop({ id }),
+    archive: (id) => this.archiveAsUser({ id }),
+    onAction: (action) => this.options.onLeadAction(action),
   });
   private readonly transcripts = this.perSession<Topic<TranscriptItem[]>>();
   private readonly loading = this.perSession<Promise<Topic<TranscriptItem[]>>>();
@@ -546,7 +555,7 @@ export class Sessions {
     return gone ? { sent: false, branchGone: gone } : { sent: true };
   }
 
-  private async reopen(id: number, startFresh: boolean, then: () => Promise<void> | void): Promise<string | undefined> {
+  private async reopen(id: number, startFresh: boolean, then: () => Promise<unknown> | void): Promise<string | undefined> {
     const reopening = (async () => {
       await this.prepareReopen(id, startFresh);
       await then();
@@ -579,24 +588,32 @@ export class Sessions {
     return gone ? { reopened: false, branchGone: gone } : { reopened: true };
   }
 
-  private async prompt(id: number, text: string, newAttachments: NewAttachment[], { reopening = false } = {}): Promise<void> {
+  private async prompt(id: number, text: string, newAttachments: NewAttachment[], { reopening = false, byLead = false } = {}): Promise<MessageDelivery> {
     await this.switched(id);
+    const queues = () => (byLead ? this.inRun(id) : (this.get(id).status === 'working' && !this.betweenRuns.has(id)) || this.isStuck(id));
     if (reopening) this.assertCanReopen(id);
-    else if ((this.get(id).status !== 'working' || this.betweenRuns.has(id)) && !this.isStuck(id)) this.assertCanReply(id);
+    else if (!queues()) this.assertCanReply(id);
     const attachments = newAttachments.length ? await this.options.attachments.store(id, newAttachments) : undefined;
     const message = messageOf({ text, attachments });
     this.resetAutoPrompts(id);
     if (reopening) {
       this.assertCanReopen(id);
-      return this.reply(id, message, { reopening });
+      this.reply(id, message, { reopening });
+      return 'sent';
     }
-    if (this.get(id).status === 'working' && !this.betweenRuns.has(id)) return void this.enqueue(id, message);
-    if (this.isStuck(id)) {
-      const queued = this.enqueue(id, message);
-      if (this.interrupting.get(id)?.sendNow !== undefined) return;
-      return this.interrupt(id, { sendNow: queued.id });
+    if (!queues()) {
+      this.reply(id, message);
+      return 'sent';
     }
-    this.reply(id, message);
+    const queued = this.enqueue(id, message);
+    if (!byLead && this.isStuck(id) && this.interrupting.get(id)?.sendNow === undefined) this.interrupt(id, { sendNow: queued.id });
+    return 'queued';
+  }
+
+  private async sendFromLead(id: number, text: string): Promise<MessageDelivery> {
+    this.get(id);
+    await this.loadTranscript(id);
+    return this.prompt(id, text, [], { byLead: true });
   }
 
   private reopenable(id: number): boolean {

@@ -1,7 +1,9 @@
 package protocol_test
 
 import (
+	"bufio"
 	"encoding/json"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -91,5 +93,30 @@ func TestAnswersACallPendingAsTheBridgeShutsDownWithAnError(t *testing.T) {
 
 	if answer := answerOf(t, answered); answer != leadcall.Disconnected("list_sessions") {
 		t.Errorf("answer = %+v", answer)
+	}
+}
+
+func TestLeavesTheCallerToHangUpOnceItHasItsAnswer(t *testing.T) {
+	p := startBridge(t)
+	conn, err := net.Dial("tcp", leadAddress(t, p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := json.NewEncoder(conn).Encode(leadcall.Call{Token: "lead-token", Tool: "read_session"}); err != nil {
+		t.Fatal(err)
+	}
+	call := p.nextEvent()["params"].(map[string]any)["call"]
+	p.call(2, "lead.answer", map[string]any{"call": call, "text": "{}", "isError": false})
+	reader := bufio.NewReader(conn)
+	if line, err := reader.ReadString('\n'); err != nil || !strings.Contains(line, `"text":"{}"`) {
+		t.Fatalf("answer = %q, %v", line, err)
+	}
+
+	_ = conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	_, err = reader.ReadByte()
+
+	if timeout, ok := err.(net.Error); !ok || !timeout.Timeout() {
+		t.Errorf("after its answer the bridge hung up first (%v): its side of the connection then lingers in TIME_WAIT on the Lead tools' port, where Windows refuses a later call that reuses the client port", err)
 	}
 }

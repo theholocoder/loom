@@ -180,6 +180,10 @@ export class Highlights {
     for (const session of sessions) if (!session.highlights) this.count(session.id);
   }
 
+  open(id: number): Highlight[] {
+    return this.states.get(id)?.highlights.filter((h) => !h.resolved) ?? [];
+  }
+
   /** Resolves a Highlight by hand, or reopens it. */
   async resolve({ id, highlightId, resolved }: { id: number; highlightId: number; resolved: boolean }): Promise<void> {
     this.sessionOf(id);
@@ -282,7 +286,7 @@ export class Highlights {
     const after = (state.checkedThrough ??= (items.findLast((item) => item.kind === 'user')?.id ?? 0) - 1);
     const turns = turnsOf(items, after);
     if (!turns.length) return;
-    const open = state.highlights.filter((h) => !h.resolved);
+    const open = this.open(session.id);
     const { agent, model, effort } = this.options.settings();
     if (!agent) throw new UserError('Pick the agent that checks Sessions for highlights.');
     const reply = await this.ask(session, agent, checkPrompt(open, turns), { model, effort });

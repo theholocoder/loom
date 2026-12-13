@@ -194,3 +194,34 @@ describe('a Session a Lead started', () => {
     expect(toast().queryByRole('button', { name: 'Open' })).toBeNull();
   });
 });
+
+describe('a Session a Lead messaged, stopped or archived', () => {
+  const cart: Session = { ...lead, id: 8, title: 'Cart', lead: undefined, leadId: lead.id, status: 'waiting', waitingReason: 'stopped' };
+  const toast = () => within(screen.getByRole('group', { name: 'What was done' }));
+
+  it('is told in a toast, Open showing it', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [lead, cart], settings: DEFAULT_SETTINGS }));
+
+    act(() => main.publish('leadAction', { kind: 'stopped', leadId: lead.id, sessionId: cart.id }));
+
+    expect(toast().getByText('“Checkout redesign” stopped “Cart”.')).toBeTruthy();
+    fireEvent.click(toast().getByRole('button', { name: 'Open' }));
+    expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Cart')).toBeTruthy();
+  });
+
+  it('says when it sent one a message', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [lead, cart], settings: DEFAULT_SETTINGS }));
+
+    act(() => main.publish('leadAction', { kind: 'messaged', leadId: lead.id, sessionId: cart.id }));
+
+    expect(toast().getByText('“Checkout redesign” sent a message to “Cart”.')).toBeTruthy();
+  });
+
+  it('says when it archived one', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [lead, { ...cart, status: 'archived' }], settings: DEFAULT_SETTINGS }));
+
+    act(() => main.publish('leadAction', { kind: 'archived', leadId: lead.id, sessionId: cart.id }));
+
+    expect(toast().getByText('“Checkout redesign” archived “Cart”.')).toBeTruthy();
+  });
+});

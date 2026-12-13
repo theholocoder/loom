@@ -20,6 +20,10 @@ const (
 	RenderHTML       = "render_html"
 	ListSessions     = "list_sessions"
 	StartSession     = "start_session"
+	ReadSession      = "read_session"
+	SendMessage      = "send_message"
+	StopSession      = "stop_session"
+	ArchiveSession   = "archive_session"
 )
 
 const maxHTML = 1 << 20
@@ -122,7 +126,52 @@ var leadTools = []map[string]any{{
 		},
 		"required": []string{"prompt", "title"},
 	},
+}, {
+	"name":  ReadSession,
+	"title": "Read Session",
+	"description": "Read what one of your Sessions did. By default, a summary: the Session as list_sessions shows it, its last message, its open Highlights, a summary of its changes and its Merge request's state. " +
+		"The summary names where its conversation ends, as conversationBefore: pass it as before for the latest turns of its conversation, then each page's own before for older ones.",
+	"inputSchema": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"session": sessionProperty,
+			"before":  map[string]any{"type": "integer", "description": "Read the turns of its conversation before this point, newest last, as conversationBefore or a page's before gives it. Leave it out for the summary."},
+		},
+		"required": []string{"session"},
+	},
+}, {
+	"name":  SendMessage,
+	"title": "Send Message",
+	"description": "Send one of your Sessions a message, queued as the user's are: it never interrupts a run, and the Session reads it once its run ends, or at once if it is not running. " +
+		"Use it to pass on review feedback or ask for fixes. Its result is the Session as list_sessions shows it, and whether the message was sent or queued.",
+	"inputSchema": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"session": sessionProperty,
+			"message": map[string]any{"type": "string", "description": "What to tell the Session."},
+		},
+		"required": []string{"session", "message"},
+	},
+}, {
+	"name":        StopSession,
+	"title":       "Stop Session",
+	"description": "Stop one of your Sessions' run, as the user's Stop does, for work gone astray. Its result is the Session as list_sessions shows it: a run being stopped may still show working for a moment.",
+	"inputSchema": sessionOnly,
+}, {
+	"name":  ArchiveSession,
+	"title": "Archive Session",
+	"description": "Archive one of your Sessions whose work is done or no longer wanted, as the user's Archive does. " +
+		"Loom holds it back while its worktree has unsaved work (uncommitted changes, or commits on no remote), saying so: commit or push what you need, or ask the user.",
+	"inputSchema": sessionOnly,
 }}
+
+var sessionProperty = map[string]any{"type": "integer", "description": "The Session's id, as list_sessions gives it."}
+
+var sessionOnly = map[string]any{
+	"type":       "object",
+	"properties": map[string]any{"session": sessionProperty},
+	"required":   []string{"session"},
+}
 
 func isLeadTool(name string) bool {
 	for _, tool := range leadTools {

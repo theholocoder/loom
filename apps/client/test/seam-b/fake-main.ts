@@ -42,7 +42,7 @@ export const HIDDEN_PANELS: SessionPanels = { side: { panels: ['changes'], shown
 type Handlers = { [C in CommandName]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> };
 
 /** Topics that need no parameters, which the constructor can seed. */
-type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice'>;
+type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice' | 'leadAction'>;
 
 const EMPTY: { [T in TopicName]: Topics[T] } = {
   environments: [],
@@ -67,6 +67,7 @@ const EMPTY: { [T in TopicName]: Topics[T] } = {
   subscriptionLimits: [],
   leftoverWorktrees: [],
   cleanupNotice: null,
+  leadAction: null,
 };
 
 export class FakeMain implements LoomApi {
