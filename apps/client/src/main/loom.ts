@@ -741,6 +741,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.setUnread': (params) => sessionService.setUnread(params),
     'sessions.snooze': (params) => sessionService.snooze(params),
     'sessions.rename': (params) => sessionService.rename(params),
+    'sessions.makeLead': (params) => {
+      if (!settingsService.value.leads) throw new UserError('Leads are turned off in Settings.');
+      return sessionService.makeLead(params);
+    },
     'sessions.searchConversations': async ({ words }) => {
       if (!Array.isArray(words)) throw new Error('A search needs the words to look for.');
       await sessionService.flush();

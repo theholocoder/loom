@@ -969,6 +969,7 @@ export type TranscriptItem =
   | ({ kind: 'feedback-info'; id: number } & FeedbackInfo)
   | { kind: 'auto-archived'; id: number; days: number }
   | { kind: 'notifications-paused'; id: number; turns: number }
+  | { kind: 'became-lead'; id: number }
   | { kind: 'merge-request-ended'; id: number; number: number; url: string; state: EndedMergeRequestState; archived: boolean; unsavedWork?: UnsavedWork; archivedByUser?: boolean; branch?: string; mergedHead?: string; branchDeleted?: string };
 
 export type MergeRequestEnded = Extract<TranscriptItem, { kind: 'merge-request-ended' }>;
@@ -1238,6 +1239,7 @@ export interface Commands {
   'terminals.ack': { params: { id: number; bytes: number }; result: void };
   'terminals.close': { params: { id: number }; result: void };
   'sessions.rename': { params: { id: number; title: string }; result: void };
+  'sessions.makeLead': { params: { id: number }; result: Session };
   'sessions.linkIssue': { params: { id: number; issue: ForgeLink }; result: void };
   'sessions.unlinkIssue': { params: { id: number }; result: void };
   'sessions.issue': { params: { id: number }; result: IssueDetails };

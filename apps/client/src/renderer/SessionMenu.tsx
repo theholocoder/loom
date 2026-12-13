@@ -1,6 +1,6 @@
 // A Session's right-click menu, on its Inbox card and its header, and the
 // header's ⋯ menu: a new Session on the same working copy, Snooze, Rename,
-// Mark unread, Archive (Reopen, for an archived one) and Delete.
+// Mark unread, Make Lead, Archive (Reopen, for an archived one) and Delete.
 import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, Mail, MessageSquarePlus, Pencil, Trash2 } from 'lucide-react';
 import { createContext, useContext, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Session } from '../shared/api';
@@ -9,6 +9,7 @@ import { useArchive } from './Archive';
 import { useReopen } from './Reopen';
 import { addToContextMenu, type ContextMenuItem, type ContextMenuSection } from './ContextMenu';
 import { useDelete } from './Delete';
+import { canMakeLead, LeadIcon, useMakeLead } from './Leads';
 import { Popover } from './Popover';
 import type { NewSessionWorkingCopy } from './Sessions';
 import { canSnooze, isSnoozed, SnoozeMenu } from './Snooze';
@@ -51,6 +52,8 @@ export function useSessionMenu(session: Session, onError: (message: string) => v
   const archiver = useArchive();
   const reopener = useReopen();
   const deleter = useDelete();
+  const leadMaker = useMakeLead();
+  const leadsOn = useTopic('settings')?.leads ?? false;
   const fail = (e: unknown) => onError((e as Error).message);
   const sections = (): ContextMenuSection[] => {
     const same = project ? sameWorkingCopy(session, sessions) : undefined;
@@ -73,6 +76,7 @@ export function useSessionMenu(session: Session, onError: (message: string) => v
       [
         { label: 'Rename…', icon: Pencil, disabled: !project, open: (anchor, close) => <RenameSession anchor={anchor} session={session} onClose={close} onError={onError} /> },
         { label: 'Mark unread', icon: Mail, disabled: session.unread, run: () => void api.invoke('sessions.setUnread', { id: session.id, unread: true }).catch(fail) },
+        ...(canMakeLead(session, leadsOn) ? [{ label: 'Make Lead…', icon: LeadIcon, run: () => leadMaker.ask(session) }] : []),
       ],
       [
         archiveOrReopen,
@@ -93,6 +97,7 @@ export function useSessionMenu(session: Session, onError: (message: string) => v
         {archiver.dialog}
         {deleter.dialog}
         {reopener.dialog}
+        {leadMaker.dialog}
       </>
     ),
   };
