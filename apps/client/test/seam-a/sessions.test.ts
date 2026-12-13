@@ -3,7 +3,7 @@ import { copyFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { eventually, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -433,17 +433,6 @@ async function processEnded(pid: number): Promise<void> {
       return true;
     }
   });
-}
-
-/** Resolves with what `check` returns once it returns something. */
-async function eventually<T>(check: () => T | undefined): Promise<T> {
-  const deadline = Date.now() + 5_000;
-  for (;;) {
-    const value = check();
-    if (value !== undefined) return value;
-    if (Date.now() > deadline) throw new Error('timed out waiting');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
 }
 
 describe("a Session's transcript", () => {
