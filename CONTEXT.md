@@ -127,7 +127,7 @@ A desktop notification that a **Session** went **Waiting**: its run finished or 
 _Avoid_: Alert, Inbox (the Inbox is the list, not the notification)
 
 **Pending approval**:
-A **Waiting** Session with nothing left for the user to do but wait on its **Merge request**'s reviewers: read, its agent finished or stopped (not interrupted, nor failed), its worktree still there, its open Merge request watched by **Babysit**. It is listed in its own sidebar section, out of the **Inbox**; new feedback, a question or anything else that needs the user brings it back. It is still **Waiting**: it is not a status.
+A **Waiting** Session with nothing left for the user to do but wait on its **Merge request**'s reviewers, read or not: its agent finished or stopped (not interrupted, nor failed), its worktree still there, its open Merge request watched by **Babysit**. It is listed in its own sidebar section, out of the **Inbox**; new feedback, a question or anything else that needs the user brings it back. It is still **Waiting**: it is not a status.
 _Avoid_: In review, awaiting merge
 
 **Snoozed**:
