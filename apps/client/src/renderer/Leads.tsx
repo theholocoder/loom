@@ -20,7 +20,8 @@ export function LeadInstructionsSetting({ stored, placeholder, save }: { stored:
 }
 
 export function leadSessions(lead: Session, sessions: Session[] | undefined): Session[] {
-  return (sessions ?? []).filter((s) => s.leadId === lead.id).sort((a, b) => a.createdAt - b.createdAt);
+  const archived = (s: Session) => (s.status === 'archived' ? 1 : 0);
+  return (sessions ?? []).filter((s) => s.leadId === lead.id).sort((a, b) => archived(a) - archived(b) || a.createdAt - b.createdAt);
 }
 
 interface UnsavedWorkTold {

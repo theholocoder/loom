@@ -425,7 +425,7 @@ describe("a Lead's Sessions in the sidebar", () => {
     fireEvent.click(pill());
 
     expect(pill().getAttribute('aria-expanded')).toBe('true');
-    expect(titles(nested()!)).toEqual(['Spec', 'Cart', 'Payment', 'Address']);
+    expect(titles(nested()!)).toEqual(['Cart', 'Payment', 'Address', 'Spec']);
     const payment = within(within(nested()!).getByRole('listitem', { name: 'Payment' }));
     expect(payment.getByRole('img', { name: 'Working' })).toBeTruthy();
     expect(within(within(nested()!).getByRole('listitem', { name: 'Address' })).getByTitle('Merge request').textContent).toBe('#43');
@@ -438,7 +438,7 @@ describe("a Lead's Sessions in the sidebar", () => {
 
     expect(titles(nested()!)).toEqual(['Payment']);
     fireEvent.click(within(leadItem()).getByRole('button', { name: '+ 3 more Sessions' }));
-    expect(titles(nested()!)).toEqual(['Spec', 'Cart', 'Payment', 'Address']);
+    expect(titles(nested()!)).toEqual(['Cart', 'Payment', 'Address', 'Spec']);
   });
 
   it('surface one held on an Approval request under its Lead and in the Inbox until it is answered, then hide it again', () => {
@@ -536,17 +536,17 @@ describe("a Lead's Sessions chip and Panel", () => {
 
     const panel = within(screen.getByRole('tabpanel', { name: 'Sessions' }));
     const rows = panel.getAllByRole('listitem');
-    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(['Spec', 'Cart', 'Payment', 'Address']);
-    expect(within(rows[0]!).getByText('Archived')).toBeTruthy();
-    const cart = within(rows[1]!);
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(['Cart', 'Payment', 'Address', 'Spec']);
+    expect(within(rows[3]!).getByText('Archived')).toBeTruthy();
+    const cart = within(rows[0]!);
     expect(cart.getByRole('img', { name: 'Finished' })).toBeTruthy();
     expect(cart.getByText('loom/task-9')).toBeTruthy();
     expect(cart.getByTitle('Merge request').textContent).toBe('#41');
-    expect(within(rows[2]!).getByText('Needs approval')).toBeTruthy();
-    expect(within(rows[3]!).getByText('Working')).toBeTruthy();
+    expect(within(rows[1]!).getByText('Needs approval')).toBeTruthy();
+    expect(within(rows[2]!).getByText('Working')).toBeTruthy();
     expect(panel.getByText('Running 1/4')).toBeTruthy();
 
-    fireEvent.click(within(rows[2]!).getByRole('button', { name: 'Payment' }));
+    fireEvent.click(within(rows[1]!).getByRole('button', { name: 'Payment' }));
 
     expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Payment')).toBeTruthy();
   });
