@@ -1,5 +1,5 @@
-// The sidebar's Inbox: Waiting Sessions as one list, each card wearing its
-// Project's avatar with its status on it, with Pending approval, Snoozed,
+// The sidebar's Inbox: Waiting Sessions and Leads as one list, each card wearing
+// its Project's avatar with its status on it, with Pending approval, Snoozed,
 // Working and Archived Sessions in collapsed sections together at the bottom, as
 // docs/prototypes/side-panels.html draws it. Every section shows the same cards.
 import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleDot, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, Reply, type LucideIcon } from 'lucide-react';
@@ -47,7 +47,7 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
   const listed = sessions.filter((s) => s.leadId === undefined);
   const pending = latestFirst(listed.filter(isPendingApproval));
   const snoozed = [...listed.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
-  const working = listed.filter((s) => s.status === 'working');
+  const working = listed.filter((s) => s.status === 'working' && !s.lead);
   const archived = latestFirst(listed.filter((s) => s.status === 'archived'));
   const viewedLeadId = sessions.find((s) => s.id === selectedId)?.leadId;
   const card = (session: Session, props: Partial<SessionCardProps> = {}) => (
@@ -112,8 +112,9 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
   );
 }
 
-/** Whether the Session is in the Inbox: Waiting, neither Snoozed nor Pending approval, and a Lead's only while held on an Approval request. */
+/** Whether the Session is in the Inbox: a Working Lead, or Waiting, neither Snoozed nor Pending approval, and a Lead's only while held on an Approval request. */
 function inInbox(session: Session): boolean {
+  if (session.lead && session.status === 'working') return true;
   return session.status === 'waiting' && !isSnoozed(session) && !isPendingApproval(session) && (session.leadId === undefined || session.waitingReason === 'approval');
 }
 
