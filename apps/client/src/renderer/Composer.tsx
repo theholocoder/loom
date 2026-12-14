@@ -2,7 +2,7 @@
 // files and images attached to the message, comments on the diff going with
 // it, @-mentions of the working copy's files and of Subagents, and `/` for the agent's skills
 // and commands.
-import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, FolderGit2, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Reply, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
+import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, Folder, FolderGit2, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Reply, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { attachmentFileName, attachmentReference, bytesLabel, diffCommentRange, isConversationComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type LoomApi, type MessageComment, type NewAttachment, type SkillSource, type SubagentType } from '../shared/api';
 import { useApi } from './api';
@@ -13,7 +13,7 @@ import { useKeptState } from './drafts';
 import { Popover, stepIndex } from './Popover';
 import { PromptEditor, type PromptHandle } from './PromptEditor';
 
-/** The most files an @-mention suggests at once. */
+/** The most files and folders an @-mention suggests at once. */
 const MAX_SUGGESTED = 50;
 
 /**
@@ -471,7 +471,7 @@ const NO_FILES: AttachedFile[] = [];
 
 const QUOTED_MENTION = /^@"\S+ \(\S+\)"/;
 
-type MentionOption = { kind: 'subagent'; mention: string; type: SubagentType } | { kind: 'file'; mention: string; path: string };
+type MentionOption = { kind: 'subagent'; mention: string; type: SubagentType } | { kind: 'file' | 'folder'; mention: string; path: string };
 
 type MenuOption = AgentCommand | MentionOption;
 
@@ -530,6 +530,7 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
       current = false;
     };
   }, [mentionAt]);
+  const paths = useMemo(() => withFolders(files.list ?? []), [files.list]);
   const query = (command?.[1] ?? mention?.[2] ?? '').toLowerCase();
   useEffect(() => setActiveKey(undefined), [trigger, query]);
   useEffect(() => {
@@ -545,7 +546,7 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
     } else if (mention) {
       const options: MentionOption[] = [
         ...matchSubagentTypes(subagentTypes.list ?? [], query).map((type) => ({ kind: 'subagent' as const, mention: type.mention, type })),
-        ...matchFiles(files.list ?? [], query).map((path) => ({ kind: 'file' as const, mention: `@${path}`, path })),
+        ...matchFiles(paths, query).map((path) => ({ kind: path.endsWith('/') ? ('folder' as const) : ('file' as const), mention: `@${path}`, path })),
       ];
       open = { kind: 'mention', options, active: activeAmong(options), start: mentionStart, loading: (files.loading && !files.list) || (subagentTypes.loading && !subagentTypes.list), ...(files.error ? { error: files.error } : {}) };
     }
@@ -585,22 +586,32 @@ function matchSubagentTypes(types: SubagentType[], query: string): SubagentType[
   });
 }
 
+/** The folders `files` are in, each ending in `/`, then the files. */
+function withFolders(files: string[]): string[] {
+  const folders = new Set<string>();
+  for (const file of files) {
+    for (let slash = file.indexOf('/'); slash !== -1; slash = file.indexOf('/', slash + 1)) folders.add(file.slice(0, slash + 1));
+  }
+  return [...[...folders].sort(), ...files];
+}
+
 /**
- * The files matching `query`, best first: those whose name starts with it,
+ * The files and folders matching `query`, best first: those whose name starts with it,
  * then whose name has it, then whose path does; the shorter name first, the
  * one closest to the exact name.
  */
 function matchFiles(files: string[], query: string): string[] {
   if (!query) return files.slice(0, MAX_SUGGESTED);
+  const nameStart = (path: string) => path.lastIndexOf('/', path.length - 2) + 1;
   const rank = (path: string) => {
     const lower = path.toLowerCase();
-    const name = lower.slice(lower.lastIndexOf('/') + 1);
+    const name = lower.slice(nameStart(lower)).replace(/\/$/, '');
     if (name.startsWith(query)) return 0;
     if (name.includes(query)) return 1;
     return lower.includes(query) ? 2 : 3;
   };
   return files
-    .map((path) => ({ path, rank: rank(path), name: path.length - path.lastIndexOf('/') }))
+    .map((path) => ({ path, rank: rank(path), name: path.length - nameStart(path) }))
     .filter((f) => f.rank < 3)
     .sort((a, b) => a.rank - b.rank || a.name - b.name || a.path.localeCompare(b.path))
     .slice(0, MAX_SUGGESTED)
@@ -646,12 +657,12 @@ function MenuList({ id, open, optionId, onHover, onPick }: { id: string; open: O
             ),
           )
         : open.options.map((entry, index) =>
-            entry.kind === 'file'
+            entry.kind !== 'subagent'
               ? option(
                   index,
                   entry.path,
                   <>
-                    <FileText className="sm" />
+                    {entry.kind === 'folder' ? <Folder className="sm" aria-label="Folder" /> : <FileText className="sm" />}
                     <span className="tech ellipsis">{entry.path}</span>
                   </>,
                 )

@@ -413,6 +413,21 @@ describe('@-mentions', () => {
     expect(main.invoked.some((i) => i.command === 'sessions.send')).toBe(false);
   });
 
+  it('suggests the folders the files are in too, and puts the one picked in the prompt', async () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.files': () => files });
+    const { composer, prompt } = openSession(main);
+
+    type(prompt, 'Look in @bill');
+
+    const suggestions = within(await composer.findByRole('listbox', { name: 'Files and Subagents' }));
+    await waitFor(() => expect(suggestions.getAllByRole('option').map((o) => o.textContent)).toEqual(['src/billing/', 'src/billing/refund.ts', 'src/billing/invoice.ts']));
+    fireEvent.keyDown(prompt, { key: 'Enter' });
+
+    expect(promptText(prompt)).toBe('Look in @src/billing/ ');
+    type(prompt, '@');
+    await waitFor(() => expect(composer.getAllByRole('option').map((o) => o.textContent)).toEqual(['src/', 'src/billing/', 'test/', ...files]));
+  });
+
   it('closes on Escape, leaving what was typed', async () => {
     const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.files': () => files });
     const { composer, prompt } = openSession(main);
@@ -441,7 +456,7 @@ describe('@ Subagents', () => {
     const { main, composer, prompt } = withSubagents();
 
     type(prompt, 'Ask @');
-    await waitFor(() => expect(options(composer)).toEqual(['@"Explore (agent)"', '@"code-reviewer (agent)"', 'src/explorer.ts', 'README.md']));
+    await waitFor(() => expect(options(composer)).toEqual(['@"Explore (agent)"', '@"code-reviewer (agent)"', 'src/', 'src/explorer.ts', 'README.md']));
     expect(main.invoked.filter((i) => i.command === 'sessions.subagentTypes').map((i) => i.params)).toEqual([{ id: finished.id, fresh: false }, { id: finished.id, fresh: true }]);
 
     type(prompt, 'Ask @expl');
