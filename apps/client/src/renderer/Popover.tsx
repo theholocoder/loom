@@ -159,6 +159,12 @@ export interface SelectOption<T> {
   label: string;
 }
 
+/** A Select's last option, which runs something rather than picking a value. */
+export interface SelectAction {
+  label: ReactNode;
+  run: () => void;
+}
+
 /** A themed single-choice select: a `.pick` trigger opening a listbox popover. */
 export function Select<T extends string | number>({
   label,
@@ -170,6 +176,7 @@ export function Select<T extends string | number>({
   className,
   variant = 'field',
   disabled = false,
+  action,
 }: {
   label: string;
   value: T;
@@ -182,6 +189,7 @@ export function Select<T extends string | number>({
   /** `field` (default): a bordered field; `compact`: borderless, for a dense toolbar. */
   variant?: 'field' | 'compact';
   disabled?: boolean;
+  action?: SelectAction;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -210,6 +218,21 @@ export function Select<T extends string | number>({
               {option.label}
             </button>
           ))}
+          {action && (
+            <button
+              type="button"
+              role="option"
+              aria-selected={false}
+              className="option-action"
+              onClick={() => {
+                setOpen(false);
+                trigger.current?.focus();
+                action.run();
+              }}
+            >
+              {action.label}
+            </button>
+          )}
         </Popover>
       )}
     </>

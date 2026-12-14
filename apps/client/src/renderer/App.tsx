@@ -74,6 +74,7 @@ import { ShortcutHelp } from './ShortcutHelp';
 import { BindingsProvider, isTerminalShortcut, matchesShortcut, shortcutLabel, SHORTCUTS, typingGuard, useBindings, type Bindings, type ShortcutName } from './shortcuts';
 import { ToastHost, useToast } from './Toast';
 import { Welcome } from './Welcome';
+import { AddProjectContext, type AddProject } from './AddProject';
 import { ResizeEdge } from './ResizeEdge';
 import { useInbox, useWindowSize, WindowLayoutProvider } from './WindowLayout';
 import { INBOX_WIDTH, windowLayout } from '../shared/window';
@@ -194,10 +195,18 @@ function Workspace() {
     if (fromIssue || projects.length) setPicking({ fromIssue, returnFocus });
     else startNewSession(undefined);
   };
-  const addProject = () => {
+  const openAddProject: AddProject = (onAdded) => {
     openPage('projects');
-    void adder.link();
+    void adder.link(
+      onAdded &&
+        (({ project, restored }) => {
+          setPage(undefined);
+          toast.show({ message: `${restored ? 'Restored' : 'Added'} ${project.name}.` });
+          onAdded(project);
+        }),
+    );
   };
+  const addProject = () => openAddProject();
   const forgeProjects = projects.filter((p) => p.forge.state === 'available');
   const inbox = useInbox();
   const windowSize = useWindowSize();
@@ -318,6 +327,7 @@ function Workspace() {
 
   return (
     <NewSessionContext.Provider value={startNewSessionOn}>
+      <AddProjectContext.Provider value={openAddProject}>
       <WindowLayoutProvider value={layout}>
       <div className="app" style={{ '--inbox-width': `${layout.inboxWidth}px` } as CSSProperties}>
         <ContextMenuHost />
@@ -386,7 +396,6 @@ function Workspace() {
             pickIssue={newSession.fromIssue}
             initialWorkingCopy={newSession.workingCopy}
             onStarted={select}
-            onAddProject={addProject}
             onCancel={() => {
               // Back to the Page it was started from, focus going back on closing it where it was before that.
               setView(newSession.from.view);
@@ -438,11 +447,6 @@ function Workspace() {
               setPicking(undefined);
               startNewSession(project, picking.fromIssue);
             }}
-            onAdd={() => {
-              setPicking(undefined);
-              picking.returnFocus?.focus();
-              addProject();
-            }}
           />
         )}
         {help && <ShortcutHelp onClose={closeHelp} />}
@@ -475,6 +479,7 @@ function Workspace() {
         )}
       </div>
       </WindowLayoutProvider>
+      </AddProjectContext.Provider>
     </NewSessionContext.Provider>
   );
 }

@@ -1,4 +1,4 @@
-import { AlarmClock, AlarmClockOff, Archive, Bot, CirclePause, FolderOpen, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, Bot, CirclePause, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { APPROVAL_MODES, branchToOffer, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
 import { LEAD_DESCRIPTION } from '../shared/leads';
@@ -21,6 +21,7 @@ import { PanelArea, PanelDropStrips, usePanels } from './Panels';
 import { canRunTerminals } from './panel-kinds';
 import { SessionPanelProvider, useSessionPanelStore, type PanelRequests } from './panel-context';
 import { Select } from './Popover';
+import { AddProjectLabel, ProjectSelect, useAddProjectThenPick } from './AddProject';
 import { Switch } from './Switch';
 import { codeRightClicked } from './Markdown';
 import { AutoArchivedCard, useArchive, useRemovedProject } from './Archive';
@@ -49,7 +50,6 @@ import { useSessionMenu } from './SessionMenu';
 import { isFreeEscape } from './escape';
 import { addToContextMenu, selectedText } from './ContextMenu';
 import { useForgetDraft, useKeptState } from './drafts';
-import { SHORTCUTS } from './shortcuts';
 import { ErrorAlert } from './action';
 
 const NEW_SESSION_DRAFT = 'new-session';
@@ -131,14 +131,12 @@ export function NewSession({
   initialWorkingCopy,
   onStarted,
   onCancel,
-  onAddProject,
 }: {
   initialProjectId?: number;
   pickIssue?: boolean;
   initialWorkingCopy?: NewSessionWorkingCopy;
   onStarted: (session: Session) => void;
   onCancel: () => void;
-  onAddProject: () => void;
 }) {
   const api = useApi();
   const projects = useTopic('projects') ?? [];
@@ -203,6 +201,19 @@ export function NewSession({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
   const [focusRequest, setFocusRequest] = useState(pickIssue ? 0 : 1);
+  const pickProject = (id: number) => {
+    setProjectId(id);
+    setEditedBranch(undefined);
+    setIssue(undefined);
+    setPickedBase(undefined);
+    setExisting(undefined);
+    setModel(undefined);
+    setEffort(undefined);
+    setPickedPrimaryAgent(undefined);
+    setError(undefined);
+    setFocusRequest((n) => n + 1);
+  };
+  const addProject = useAddProjectThenPick((project) => pickProject(project.id));
 
   const start = async (prompt: string, attachments: NewAttachment[]) => {
     if (!chosen) return false;
@@ -240,25 +251,7 @@ export function NewSession({
           <section className="setup" aria-label="Session setup">
             <span className="setup-key">Project</span>
             <div className="setup-value">
-              <Select
-                variant="compact"
-                label="Project"
-                icon={<FolderTree className="sm" />}
-                value={chosen.id}
-                options={projects.map((p) => ({ value: p.id, label: p.name }))}
-                onChange={(id) => {
-                  setProjectId(id);
-                  setEditedBranch(undefined);
-                  setIssue(undefined);
-                  setPickedBase(undefined);
-                  setExisting(undefined);
-                  setModel(undefined);
-                  setEffort(undefined);
-                  setPickedPrimaryAgent(undefined);
-                  setError(undefined);
-                  setFocusRequest((n) => n + 1);
-                }}
-              />
+              <ProjectSelect icon={<FolderTree className="sm" />} projects={projects} value={chosen.id} onChange={pickProject} />
             </div>
             <span className="setup-key">Working copy</span>
             <div className="setup-value">
@@ -355,9 +348,8 @@ export function NewSession({
         {projects.length === 0 && (
           <div className="empty">
             Add a Project before starting a Session.
-            <button className="primary" type="button" onClick={onAddProject}>
-              <FolderOpen className="sm" />
-              {SHORTCUTS.addProject.label}
+            <button className="primary" type="button" onClick={addProject}>
+              <AddProjectLabel />
             </button>
           </div>
         )}
