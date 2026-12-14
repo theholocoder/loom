@@ -1,7 +1,7 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
-import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Highlight, type HighlightCounts, type Issue, type LeadAction, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
-import { heldBackTogether, type HeldBack } from '../../shared/leads';
+import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Highlight, type HighlightCounts, type Issue, type LeadAction, type LeadReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { heldBackTogether, startedByNotifications, type HeldBack } from '../../shared/leads';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type Steered } from '../agents/adapter';
 import { checkTrueOrFalse } from '../../shared/checks';
@@ -219,6 +219,7 @@ export class Sessions {
       send: (id, text) => this.sendFromLead(id, text),
       stop: (id) => this.stop({ id }),
       archive: (id) => this.archiveAsUser({ id }),
+      report: (leadId, report) => this.reportTurn(leadId, report),
       onAction: (action) => options.onLeadAction(action),
     });
     this.live = perSession.map();
@@ -1888,6 +1889,13 @@ export class Sessions {
     this.transcripts.add(id, { kind: 'user', ...message, ...(notifications.length > 0 && { notifications }) });
     this.setStatus(id, { status: 'working' });
     void this.run(id, notifications.length > 0 ? { ...message, text: notificationsPrompt(notifications, message.text) } : message);
+  }
+
+  private reportTurn(leadId: number, report: LeadReport): boolean {
+    const asked = this.transcripts.loaded(leadId)?.value.findLast((item) => item.kind === 'user');
+    if (asked?.kind !== 'user' || !startedByNotifications(asked)) return false;
+    this.transcripts.replace(leadId, { ...asked, report });
+    return true;
   }
 
   private news(id: number, reason: WaitingReason): void {

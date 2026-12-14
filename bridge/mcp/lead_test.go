@@ -31,7 +31,7 @@ func TestListsTheLeadToolsOnlyWhenTheEnvNamesALead(t *testing.T) {
 		{mcp.Lead{}, "[link_merge_request link_issue render_html]"},
 		{mcp.Lead{Address: "127.0.0.1:1"}, "[link_merge_request link_issue render_html]"},
 		{mcp.Lead{Token: "lead-token"}, "[link_merge_request link_issue render_html]"},
-		{mcp.Lead{Address: "127.0.0.1:1", Token: "lead-token"}, "[link_merge_request link_issue render_html list_sessions start_session read_session send_message stop_session archive_session]"},
+		{mcp.Lead{Address: "127.0.0.1:1", Token: "lead-token"}, "[link_merge_request link_issue render_html list_sessions start_session read_session send_message stop_session archive_session report]"},
 	} {
 		c := startWith(t, mcp.Config{Version: "1.2.3", Lead: tc.lead})
 		if names := fmt.Sprint(toolNames(c)); names != tc.want {
@@ -94,6 +94,33 @@ func TestListsTheToolsThatDriveOneOfItsSessionsTakingTheSessionsID(t *testing.T)
 		if session := schema["properties"].(map[string]any)["session"].(map[string]any); session["type"] != "integer" {
 			t.Errorf("%s: session = %v, want an integer", tc.tool, session)
 		}
+	}
+}
+
+func TestListsReportTakingHowMuchTheTurnNeedsTheUserAndANote(t *testing.T) {
+	schema := leadTool(t, "report")["inputSchema"].(map[string]any)
+
+	if names := propertyNames(schema); names != "[attention note]" {
+		t.Errorf("properties = %v", names)
+	}
+	if required := fmt.Sprint(schema["required"]); required != "[attention note]" {
+		t.Errorf("required = %v", required)
+	}
+	if attention := schema["properties"].(map[string]any)["attention"].(map[string]any); fmt.Sprint(attention["enum"]) != "[none update needs]" {
+		t.Errorf("attention = %v, want none, update or needs", attention)
+	}
+}
+
+func TestAReportCallIsRelayedWithItsArguments(t *testing.T) {
+	address, calls := listenAsTheBridge(t, `{"text":"{}","isError":false}`)
+	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "lead-token"}})
+
+	callText(t, c, "report", map[string]any{"attention": "needs", "note": "Pick the cart API."})
+
+	call := <-calls
+	var arguments map[string]any
+	if err := json.Unmarshal(call.Arguments, &arguments); err != nil || call.Tool != "report" || arguments["attention"] != "needs" || arguments["note"] != "Pick the cart API." {
+		t.Errorf("relayed %+v", call)
 	}
 }
 
