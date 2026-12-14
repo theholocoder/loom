@@ -1,6 +1,7 @@
 // The blocks the user's comments on a Session's diff, or on its
 // conversation, become, after the text of the prompt they go with.
 import { diffCommentRange, isConversationComment, type ConversationComment, type DiffComment, type MessageComment } from '../../shared/api';
+import { markdownQuote } from '../../shared/quotes';
 
 /** The blocks for the comments sent with a prompt, in order, none when absent; rejects a comment that isn't whole, or has no note. */
 export function diffCommentBlocks(comments: MessageComment[] | undefined): string[] {
@@ -36,9 +37,5 @@ function commentBlock(comment: DiffComment): string {
 
 /** A conversation comment as the agent reads it: the passage as a Markdown quote, then the note. */
 function quoteBlock({ quote, note }: ConversationComment): string {
-  const quoted = quote
-    .trim()
-    .split('\n')
-    .map((line) => (line.trim() ? `> ${line.trimEnd()}` : '>'));
-  return ['Comment on this part of the conversation:', '', ...quoted, '', note.trim()].join('\n');
+  return ['Comment on this part of the conversation:', '', ...markdownQuote(quote), '', note.trim()].join('\n');
 }

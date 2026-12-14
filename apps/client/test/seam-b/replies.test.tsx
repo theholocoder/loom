@@ -1,0 +1,117 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../../src/renderer/App';
+import { ApiProvider } from '../../src/renderer/api';
+import type { Project, Session, TranscriptItem } from '../../src/shared/api';
+import { FakeMain } from './fake-main';
+
+const NOW = new Date(2026, 10, 11, 10, 42).getTime();
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+const loom: Project = {
+  id: 1,
+  name: 'loom',
+  color: 'blue',
+  defaultAgent: 'OpenCode',
+  branchPrefix: 'loom',
+  checkout: { environmentId: 'native', path: '/home/dev/loom' },
+  forge: { state: 'available', checking: false, kind: 'github', repository: 'theholocoder/loom' },
+};
+
+const fix: Session = {
+  id: 1,
+  projectId: loom.id,
+  title: 'Fix login',
+  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/s1' },
+  branch: 'loom/s1',
+  agent: 'OpenCode',
+  status: 'waiting',
+  waitingReason: 'finished',
+  unread: false,
+  createdAt: NOW - 3_600_000,
+  updatedAt: NOW - 60_000,
+};
+
+const LONG =
+  'The login form retries twice because the submit handler is bound on both the form and its button, so a single click fires two requests, and the second one races the first to set the session cookie, which explains the flaky logout you saw.';
+
+async function openSession(transcript: TranscriptItem[]) {
+  const main = new FakeMain({ projects: [loom], sessions: [fix] });
+  render(
+    <ApiProvider api={main}>
+      <App />
+    </ApiProvider>,
+  );
+  main.publish('transcript', transcript, { sessionId: fix.id });
+  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: 'Fix login' }));
+  await screen.findByText('Fix the login bug');
+  return main;
+}
+
+const answer = (id: number, text: string): TranscriptItem => ({ kind: 'agent', id, text, streaming: false, endedRun: { at: 9, lastItem: id } });
+const replyButtons = () => within(screen.getByRole('log', { name: 'Conversation' })).getAllByRole('button', { name: 'Reply' });
+const prompt = () => screen.getByRole('textbox', { name: 'Prompt' });
+const replyChip = () => screen.queryByRole('list', { name: 'Reply' });
+const sent = (main: FakeMain) => main.invoked.filter((i) => i.command === 'sessions.send').map((i) => i.params);
+
+describe("replying to an agent's message", () => {
+  it('quotes the message above what is typed, then clears the reply', async () => {
+    const main = await openSession([{ kind: 'user', id: 1, text: 'Fix the login bug' }, answer(2, 'The login form retries twice.')]);
+
+    fireEvent.click(replyButtons()[0]!);
+
+    expect(replyChip()!.textContent).toBe('Reply · “The login form retries twice.”');
+    expect(document.activeElement).toBe(prompt());
+    fireEvent.change(prompt(), { target: { value: 'Why twice?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(sent(main)).toEqual([{ id: fix.id, prompt: 'Replying to your message:\n\n> The login form retries twice.\n\nWhy twice?' }]));
+    await waitFor(() => expect(replyChip()).toBeNull());
+  });
+
+  it('quotes a long message up to a word near its 200th character', async () => {
+    const main = await openSession([{ kind: 'user', id: 1, text: 'Fix the login bug' }, answer(2, LONG)]);
+
+    fireEvent.click(replyButtons()[0]!);
+    fireEvent.change(prompt(), { target: { value: 'Unbind one.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() =>
+      expect(sent(main)).toEqual([
+        {
+          id: fix.id,
+          prompt:
+            'Replying to your message:\n\n> The login form retries twice because the submit handler is bound on both the form and its button, so a single click fires two requests, and the second one races the first to set the session cookie…\n\nUnbind one.',
+        },
+      ]),
+    );
+  });
+
+  it('keeps one reply at a time, and drops it on ✕', async () => {
+    const main = await openSession([{ kind: 'user', id: 1, text: 'Fix the login bug' }, answer(2, 'First answer.'), { kind: 'user', id: 3, text: 'And?' }, answer(4, 'Second answer.')]);
+
+    const [first, second] = replyButtons();
+    fireEvent.click(first!);
+    fireEvent.click(second!);
+    expect(replyChip()!.textContent).toBe('Reply · “Second answer.”');
+
+    fireEvent.click(within(replyChip()!).getByRole('button', { name: 'Remove reply' }));
+    expect(replyChip()).toBeNull();
+    fireEvent.change(prompt(), { target: { value: 'Thanks' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(sent(main)).toEqual([{ id: fix.id, prompt: 'Thanks' }]));
+  });
+
+  it('shows the quote as a blockquote above the text in the message sent', async () => {
+    await openSession([{ kind: 'user', id: 1, text: 'Fix the login bug' }, answer(2, 'The login form retries twice.'), { kind: 'user', id: 3, text: 'Replying to your message:\n\n> The login form retries twice.\n\nWhy twice?' }]);
+
+    const bubble = screen.getByText('Why twice?').closest('.bubble')!;
+    expect(bubble.querySelector('blockquote')?.textContent?.trim()).toBe('The login form retries twice.');
+  });
+});

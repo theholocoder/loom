@@ -1,3 +1,4 @@
+import { Reply } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { modelNameIn, type ModelChoice, type Session, type TranscriptItem } from '../shared/api';
 import { AttachmentList } from './Attachments';
@@ -6,7 +7,7 @@ import { LeadNotificationLabels } from './Leads';
 import { Markdown } from './Markdown';
 import { MessageTime } from './MessageTimes';
 import { ModelName } from './ModelPicker';
-import { CopyAction } from './SessionDetails';
+import { CopyAction, IconAction } from './SessionDetails';
 import type { Said, TurnWork } from './turns';
 import { FoldLine, ThinkingBlock } from './WorkCards';
 
@@ -28,7 +29,7 @@ export function UserMessage({ sessionId, item, onOpenSession }: { sessionId: num
   );
 }
 
-export function AgentMessage({ said, footer }: { said: Said[]; footer?: { agent?: string; model?: string; models?: readonly ModelChoice[]; at?: number } }) {
+export function AgentMessage({ said, footer, onReply }: { said: Said[]; footer?: { agent?: string; model?: string; models?: readonly ModelChoice[]; at?: number }; onReply?: (text: string) => void }) {
   const text = said.flatMap((item) => (item.kind === 'agent' ? [item.text] : [])).join('\n\n');
   return (
     <div className="msg agent">
@@ -36,6 +37,7 @@ export function AgentMessage({ said, footer }: { said: Said[]; footer?: { agent?
       {footer && text && (
         <div className="msg-actions">
           <CopyAction text={text} label="Copy message" />
+          {onReply && <IconAction label="Reply" icon={<Reply />} onClick={() => onReply(text)} />}
           {(footer.agent || footer.model) && (
             <span className="name">
               {footer.agent}
