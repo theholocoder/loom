@@ -330,7 +330,7 @@ const syntheticModel = "<synthetic>"
 // be writing (no stop reason, and no message after it) is left for the next
 // reading, so it is counted once, whole.
 func claudeSteps(env shellenv.Env, home string, params claudeStepsParams) (*claudeStepsResult, *Error) {
-	if params.ID == "" || strings.ContainsAny(params.ID, `/\*?[`) || params.ID == "." || params.ID == ".." {
+	if !isConversationID(params.ID) {
 		return nil, &Error{Code: "bad_params", Message: "claude.steps needs a conversation id"}
 	}
 	path, failure := transcriptOf(claudeProjects(env, home), params.ID)
@@ -413,6 +413,12 @@ func claudeSteps(env shellenv.Env, home string, params claudeStepsParams) (*clau
 	return result, nil
 }
 
+// isConversationID is whether id can name a transcript: nothing that would
+// reach outside the projects folder or match more than one.
+func isConversationID(id string) bool {
+	return id != "" && !strings.ContainsAny(id, `/\*?[`) && id != "." && id != ".."
+}
+
 // transcriptOf is where the conversation id's transcript is.
 func transcriptOf(projects, id string) (string, *Error) {
 	for _, pattern := range []string{filepath.Join(projects, "*", id+".jsonl"), filepath.Join(projects, "*", "*", "subagents", id+".jsonl")} {
@@ -425,4 +431,93 @@ func transcriptOf(projects, id string) (string, *Error) {
 
 func largest(a, b claudeTokens) claudeTokens {
 	return claudeTokens{Input: max(a.Input, b.Input), Output: max(a.Output, b.Output), Reasoning: max(a.Reasoning, b.Reasoning), CacheRead: max(a.CacheRead, b.CacheRead), CacheWrite: max(a.CacheWrite, b.CacheWrite)}
+}
+
+type claudeSkillParams struct {
+	// ID is the session's conversation, as claude.conversations lists it.
+	ID string `json:"id"`
+	// ToolUseID is the Skill tool call's.
+	ToolUseID string `json:"toolUseId"`
+}
+
+type claudeSkillResult struct {
+	// Text is the skill's text as the model was given it: none when the call
+	// loaded none, as when it failed.
+	Text *string `json:"text,omitempty"`
+}
+
+// skillLine is what a transcript line tells of a skill's text: Claude Code
+// writes it as a user message of its own, after the Skill call's result,
+// naming that call.
+type skillLine struct {
+	IsMeta          bool   `json:"isMeta"`
+	SourceToolUseID string `json:"sourceToolUseID"`
+	Message         *struct {
+		Content json.RawMessage `json:"content"`
+	} `json:"message"`
+}
+
+// claudeSkill finds the text a Skill tool call loaded, in the session's
+// transcript or one of its Subagents'.
+func claudeSkill(env shellenv.Env, home string, params claudeSkillParams) (*claudeSkillResult, *Error) {
+	if !isConversationID(params.ID) || params.ToolUseID == "" {
+		return nil, &Error{Code: "bad_params", Message: "claude.skill needs a conversation id and a tool call id"}
+	}
+	projects := claudeProjects(env, home)
+	path, failure := transcriptOf(projects, params.ID)
+	if failure != nil {
+		return nil, failure
+	}
+	subagents, _ := filepath.Glob(filepath.Join(filepath.Dir(path), params.ID, "subagents", "*.jsonl"))
+	for _, candidate := range append([]string{path}, subagents...) {
+		if text, ok := skillTextIn(candidate, params.ToolUseID); ok {
+			return &claudeSkillResult{Text: &text}, nil
+		}
+	}
+	return &claudeSkillResult{}, nil
+}
+
+// skillTextIn finds the skill text the tool call loaded in one transcript,
+// looking only into lines that name the call.
+func skillTextIn(path string, toolUseID string) (string, bool) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer file.Close()
+	var text string
+	found := false
+	eachLine(file, func(raw []byte) bool {
+		if !bytes.Contains(raw, []byte(toolUseID)) {
+			return true
+		}
+		var line skillLine
+		if json.Unmarshal(raw, &line) != nil || !line.IsMeta || line.SourceToolUseID != toolUseID || line.Message == nil {
+			return true
+		}
+		text, found = contentText(line.Message.Content), true
+		return false
+	})
+	return text, found
+}
+
+// contentText is a message's text: its content if a string, else its text
+// blocks', one after another.
+func contentText(content json.RawMessage) string {
+	var text string
+	if json.Unmarshal(content, &text) == nil {
+		return text
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(content, &blocks)
+	var parts []string
+	for _, block := range blocks {
+		if block.Type == "text" {
+			parts = append(parts, block.Text)
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }

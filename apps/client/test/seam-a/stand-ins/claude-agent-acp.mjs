@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { nextHighlightTurn } from './highlight-turns.mjs';
-import { writeClaudeStep } from './claude-transcripts.mjs';
+import { writeClaudeSkill, writeClaudeStep } from './claude-transcripts.mjs';
 
 const executable = process.env.CLAUDE_CODE_EXECUTABLE;
 if (!executable) {
@@ -56,7 +56,15 @@ async function play(chunks, current) {
     if (chunk.permission) await ask('session/request_permission', { sessionId: chunk.from ?? sessionId, toolCall: { status: 'pending', ...chunk.permission }, options: chunk.options ?? CLAUDE_OPTIONS });
     if (chunk.elicit) await ask('elicitation/create', { sessionId: chunk.from ?? sessionId, mode: 'form', ...chunk.elicit });
     if (chunk.tool && !(await useTool(inWorkingCopy(chunk.tool)))) break;
+    if (chunk.skill) loadSkill(chunk.skill);
   }
+}
+
+// Like Claude Code's Skill tool: the call says only that the skill launched;
+// its text goes in the transcript, naming the call.
+function loadSkill({ toolCallId, name, text }) {
+  writeClaudeSkill({ session: sessionId, cwd: directories[0], toolUseId: toolCallId, skill: name, text });
+  update({ update: { sessionUpdate: 'tool_call', toolCallId, name: 'Skill', title: `Load skill: ${name}`, kind: 'other', status: 'completed', rawInput: { skill: name }, content: [{ type: 'content', content: { type: 'text', text: `Launching skill: ${name}` } }] } });
 }
 
 let checking = false;

@@ -1,6 +1,6 @@
 import { UserError } from '../../shared/errors';
 import type { ChildProcess } from 'node:child_process';
-import type { AgentCommand, AgentStatus, BridgeInfo, EnvironmentStatus, ModelChoice, PrimaryAgent, ShellEnvironmentSource, SubagentType } from '../../shared/api';
+import type { AgentCommand, AgentStatus, BridgeInfo, EnvironmentStatus, ModelChoice, PrimaryAgent, ShellEnvironmentSource, SkillText, SubagentType } from '../../shared/api';
 import type { AgentEnvironment } from '../agents/adapter';
 import type { Agent, CheckoutOffer, DetectContext } from '../agents/registry';
 import { KeptAnswers } from './kept-answers';
@@ -38,7 +38,7 @@ export interface EnvironmentOptions {
   launch: () => Promise<BridgeLaunch>;
   install?: () => Promise<void>;
   waitsForUse?: boolean;
-  agents: ReadonlyArray<Pick<Agent, 'name' | 'command' | 'detect' | 'probeCheckout' | 'listSubagentTypes'>>;
+  agents: ReadonlyArray<Pick<Agent, 'name' | 'command' | 'detect' | 'probeCheckout' | 'listSubagentTypes' | 'readSkill'>>;
   agentPath: (agent: string) => string | undefined;
   appVersion: string;
   clock: Clock;
@@ -279,6 +279,13 @@ export class Environment {
     const agent = this.agent(agentName);
     if (!agent.listSubagentTypes) return [];
     return this.subagentTypes.get(JSON.stringify([agentName, path]), async () => agent.listSubagentTypes!(this.request, path, this.forAgents), fresh);
+  }
+
+  async readSkill(agentName: string, conversationId: string | undefined, toolCallId: string): Promise<SkillText> {
+    const agent = this.agent(agentName);
+    if (!agent.readSkill) return { inCall: true };
+    const text = conversationId === undefined ? null : await agent.readSkill(this.request, conversationId, toolCallId);
+    return text === null ? { gone: true } : { text };
   }
 
   private async offer(agentName: string, path: string, fresh = false): Promise<CheckoutOffer> {

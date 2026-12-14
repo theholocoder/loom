@@ -140,6 +140,7 @@ export class FakeMain implements LoomApi {
       'sessions.subagentTypes': () => [],
       'projects.files': () => [],
       'sessions.files': () => [],
+      'sessions.skill': () => ({ inCall: true }),
       'sessions.page': () => '',
       'sessions.pageSource': () => '',
       'sessions.attachment': () => {

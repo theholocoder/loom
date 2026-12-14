@@ -342,3 +342,53 @@ func TestClaudeStepsTakeOnlyMessagesAsALineAfterAStepOrItsStart(t *testing.T) {
 		t.Fatalf("claude.steps = %v, want only msg_done, started at the prompt", got)
 	}
 }
+
+// skillLines are what Claude Code 2.1.341 writes when the model loads a skill
+// with its Skill tool: the call, its result, and the skill's text, which
+// names the call it came from.
+func skillLines(session, cwd, toolUseID, skill, text string, at time.Time) []transcriptLine {
+	stamp := at.UTC().Format(time.RFC3339Nano)
+	return []transcriptLine{
+		{"type": "assistant", "sessionId": session, "cwd": cwd, "timestamp": stamp, "message": map[string]any{"id": "msg_" + toolUseID, "model": "claude-opus-5-5", "role": "assistant", "stop_reason": "tool_use", "usage": usageOf(1, 1, 0, 0, 0), "content": []any{map[string]any{"type": "tool_use", "id": toolUseID, "name": "Skill", "input": map[string]any{"skill": skill}}}}},
+		{"type": "user", "sessionId": session, "cwd": cwd, "timestamp": stamp, "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": toolUseID, "content": "Launching skill: " + skill}}}, "toolUseResult": map[string]any{"success": true, "commandName": skill}},
+		{"type": "user", "sessionId": session, "cwd": cwd, "timestamp": stamp, "isMeta": true, "sourceToolUseID": toolUseID, "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": text}}}},
+	}
+}
+
+func TestClaudeSkillIsTheTextAToolCallLoaded(t *testing.T) {
+	p, projects := claudeBridge(t)
+	at := time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)
+	cwd := "/home/dev/loom"
+	writeTranscript(t, filepath.Join(projects, "-home-dev-loom", "s1.jsonl"), at,
+		one(userLine("s1", cwd, at)),
+		skillLines("s1", cwd, "toolu_tdd", "tdd", "Base directory for this skill: /skills/tdd\n\n# Test-Driven Development", at),
+		skillLines("s1", cwd, "toolu_pr", "pr", "Base directory for this skill: /skills/pr\n\nUse this template", at),
+	)
+	writeTranscript(t, filepath.Join(projects, "-home-dev-loom", "s1", "subagents", "agent-a83.jsonl"), at,
+		skillLines("s1", cwd, "toolu_sub", "review", "Base directory for this skill: /skills/review\n\nReview it", at),
+	)
+
+	for toolUseID, want := range map[string]string{
+		"toolu_pr":  "Base directory for this skill: /skills/pr\n\nUse this template",
+		"toolu_sub": "Base directory for this skill: /skills/review\n\nReview it",
+	} {
+		got := p.call(1, "claude.skill", map[string]any{"id": "s1", "toolUseId": toolUseID})
+		if got["text"] != want {
+			t.Fatalf("claude.skill of %s = %v, want %q", toolUseID, got, want)
+		}
+	}
+	if got := p.call(2, "claude.skill", map[string]any{"id": "s1", "toolUseId": "toolu_none"}); got["text"] != nil {
+		t.Fatalf("claude.skill of a call that loaded nothing = %v, want no text", got)
+	}
+}
+
+func TestClaudeSkillOfAnUnknownConversationIsNotFound(t *testing.T) {
+	p, _ := claudeBridge(t)
+
+	p.send(map[string]any{"id": 1, "method": "claude.skill", "params": map[string]any{"id": "nope", "toolUseId": "toolu_1"}})
+	reply := p.response(1)
+
+	if code := reply["error"].(map[string]any)["code"]; code != "not_found" {
+		t.Fatalf("claude.skill of an unknown conversation = %v, want not_found", reply)
+	}
+}

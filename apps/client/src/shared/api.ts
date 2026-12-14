@@ -94,6 +94,14 @@ export interface SubagentType {
 
 export type SkillSource = 'project' | 'personal' | 'built-in';
 
+/**
+ * What a skill the agent loaded said: its text, for an agent that keeps it
+ * apart from the call (Claude Code's call says only that it launched), or
+ * gone once that's no longer to be had; else in the call's own output, as
+ * OpenCode's skill tool answers with it.
+ */
+export type SkillText = { text: string } | { gone: true } | { inCall: true };
+
 export interface AgentConfig {
   model?: string;
   models: ModelChoice[];
@@ -1228,6 +1236,7 @@ export interface Commands {
   'sessions.attachment': { params: { id: number } & Pick<Attachment, 'name' | 'hash'>; result: Uint8Array };
   'sessions.subagentTypes': { params: { id: number; fresh?: boolean }; result: SubagentType[] };
   'sessions.files': { params: { id: number }; result: string[] };
+  'sessions.skill': { params: { id: number; toolCallId: string }; result: SkillText };
   'sessions.stop': { params: { id: number }; result: void };
   'sessions.stopSubagent': { params: { id: number; subagentId: string }; result: void };
   'sessions.removeQueued': { params: { id: number; queuedId: number }; result: void };

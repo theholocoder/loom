@@ -1,11 +1,13 @@
 // How the agent worked, in a Session's transcript: its thinking and its tool
 // calls, each folded away behind a header the user can open (a run of calls
 // in a row behind one), and its plan.
-import { Brain, ChevronRight, Circle, CircleCheck, CircleCheckBig, CircleDot, CircleSlash, FilePen, FileText, Globe, ListTodo, LoaderCircle, OctagonX, Search, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
-import { toolLine, type PlanStatus, type ToolDiff, type TranscriptItem } from '../shared/api';
+import { Brain, ChevronRight, Circle, CircleCheck, CircleCheckBig, CircleDot, CircleSlash, FilePen, FileText, Globe, ListTodo, LoaderCircle, OctagonX, Search, Sparkles, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { toolLine, type PlanStatus, type SkillText as SkillTextRead, type ToolDiff, type TranscriptItem } from '../shared/api';
+import { useApi } from './api';
 import { useTheme } from './appearance';
 import { TextDiffView } from './FileDiffView';
+import { Markdown } from './Markdown';
 
 type Thinking = Extract<TranscriptItem, { kind: 'thinking' }>;
 type Tool = Extract<TranscriptItem, { kind: 'tool' }>;
@@ -76,8 +78,9 @@ const STATUS = {
  * its tool (its name, or else its kind), what it worked on, its status.
  * Inside, a shell call's command, an edit's diffs, or its input; then its output.
  */
-export function ToolCard({ item }: { item: Tool }) {
+export function ToolCard({ item, sessionId }: { item: Tool; sessionId: number }) {
   const [open, setOpen] = useState(false);
+  if (isSkillCall(item)) return <SkillCard item={item} sessionId={sessionId} />;
   const { tool, what } = toolLine(item);
   return (
     <div className="tools">
@@ -96,6 +99,77 @@ export function ToolCard({ item }: { item: Tool }) {
       >
         <ToolDetail item={item} />
       </Fold>
+    </div>
+  );
+}
+
+/** Whether a call is the agent loading a skill: Claude Code's Skill tool, OpenCode's skill tool. */
+function isSkillCall(call: Tool): boolean {
+  return call.name?.toLowerCase() === 'skill';
+}
+
+/** The skill a call loaded, by name: from its input (Claude Code's `skill`, OpenCode's `name`), else its title. */
+function skillNameOf(call: Tool): string {
+  try {
+    const { skill, name } = JSON.parse(call.input ?? '{}') as { skill?: unknown; name?: unknown };
+    const named = [skill, name].find((value): value is string => typeof value === 'string' && value !== '');
+    if (named) return named;
+  } catch {}
+  return call.title.replace(/^Load skill:\s*/, '');
+}
+
+/**
+ * A skill the agent loaded, on a line of its own like its thinking, until the
+ * user opens it to the skill itself: the text the agent keeps of it (Claude
+ * Code's, in its transcript), else what the call answered (OpenCode's skill
+ * tool answers with the skill).
+ */
+function SkillCard({ item, sessionId }: { item: Tool; sessionId: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="tools">
+      <Fold
+        className={`quiet skill ${item.status}`}
+        open={open}
+        onToggle={() => setOpen(!open)}
+        head={
+          <>
+            <Sparkles className="sm" aria-hidden />
+            <span className="tool-name">Skill</span>
+            <span className="grow tool-title">{skillNameOf(item)}</span>
+            {item.status !== 'completed' && <StatusIcon status={item.status} />}
+          </>
+        }
+      >
+        <SkillText item={item} sessionId={sessionId} />
+      </Fold>
+    </div>
+  );
+}
+
+/** Inside a skill: its text once loaded, as the agent gave it the model; what went wrong when it failed. */
+function SkillText({ item, sessionId }: { item: Tool; sessionId: number }) {
+  const api = useApi();
+  const [read, setRead] = useState<SkillTextRead>();
+  const completed = item.status === 'completed';
+  useEffect(() => {
+    if (!completed) return;
+    let current = true;
+    api
+      .invoke('sessions.skill', { id: sessionId, toolCallId: item.toolCallId })
+      .catch((): SkillTextRead => ({ gone: true }))
+      .then((found) => current && setRead(found));
+    return () => {
+      current = false;
+    };
+  }, [api, sessionId, item.toolCallId, completed]);
+  if (item.status === 'running' || (completed && read === undefined)) return <div className="muted">Loading the skill…</div>;
+  if (read && 'gone' in read) return <div className="muted">The skill's text is no longer available.</div>;
+  const text = read && 'text' in read ? read.text : item.output;
+  if (!text) return <div className="muted">No skill text.</div>;
+  return (
+    <div className="skill-text">
+      <Markdown text={text} />
     </div>
   );
 }
@@ -154,14 +228,18 @@ export interface ToolRun {
  * Gathers the runs out of a conversation's parts: two or more tool calls in
  * a row (`callOf` says which parts are calls that may join one), with the
  * thinking between two of them (`thoughtsOf` says which parts are only
- * thinking). Thinking before the first call, and every other part, ends a
- * run; a call alone stays as it is.
+ * thinking). Thinking before the first call, a skill loaded, and every
+ * other part, ends a run; a call alone stays as it is.
  */
 export function withRuns<P>(parts: P[], callOf: (part: P) => Tool | undefined, thoughtsOf: (part: P) => Thinking[] | undefined): Array<P | ToolRun> {
+  const runCallOf = (part: P) => {
+    const call = callOf(part);
+    return call && !isSkillCall(call) ? call : undefined;
+  };
   const out: Array<P | ToolRun> = [];
   let at = 0;
   while (at < parts.length) {
-    if (!callOf(parts[at]!)) {
+    if (!runCallOf(parts[at]!)) {
       out.push(parts[at++]!);
       continue;
     }
@@ -169,10 +247,10 @@ export function withRuns<P>(parts: P[], callOf: (part: P) => Tool | undefined, t
     let end = at;
     for (; end < parts.length; end++) {
       const part = parts[end]!;
-      const call = callOf(part);
+      const call = runCallOf(part);
       const thoughts = call ? undefined : thoughtsOf(part);
       if (call) run.push(call);
-      else if (thoughts && end + 1 < parts.length && callOf(parts[end + 1]!)) run.push(...thoughts);
+      else if (thoughts && end + 1 < parts.length && runCallOf(parts[end + 1]!)) run.push(...thoughts);
       else break;
     }
     if (run.length > 1) out.push({ run });

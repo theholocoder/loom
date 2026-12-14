@@ -370,6 +370,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     const { environment } = await readyCheckout(projectId);
     return environment.listSubagentTypes(agent, path, fresh);
   };
+  const readSessionSkill = async (id: number, toolCallId: string) => {
+    const { agent, projectId, conversationId } = sessionService.agentPlace(id);
+    const { environment } = await readyCheckout(projectId);
+    return environment.readSkill(agent, conversationId, toolCallId);
+  };
   const sessions = new Topic<Session[]>([]);
   const leftoverWorktrees = new Topic<LeftoverWorktree[]>([]);
   const cleanupNotice = new Topic<CleanupNotice | null>(null);
@@ -719,6 +724,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.attachment': ({ id, name, hash }) => sessionService.attachment(id, { name, hash }),
     'sessions.subagentTypes': ({ id, fresh }) => listSessionSubagentTypes(id, fresh),
     'sessions.files': ({ id }) => sessionService.files(id),
+    'sessions.skill': ({ id, toolCallId }) => readSessionSkill(id, toolCallId),
     'sessions.stop': (params) => sessionService.stop(params),
     'sessions.stopSubagent': (params) => sessionService.stopSubagent(params),
     'sessions.removeQueued': (params) => sessionService.removeQueued(params),

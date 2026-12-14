@@ -96,6 +96,7 @@ export interface AcpTurn {
     | { permission: PermissionToolCall; from?: string; options?: Array<{ optionId: string; kind: string; name: string }> }
     | { notify: { method: string; params: Record<string, unknown> } }
     | { tool: ClaudeToolUse }
+    | { skill: { toolCallId: string; name: string; text: string } }
     | { loomTool: { name: string; arguments?: Record<string, unknown>; token?: string } }
   >;
   after?: Array<

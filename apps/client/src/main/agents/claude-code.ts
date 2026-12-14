@@ -14,6 +14,8 @@ const CLAUDE_CODE = { name: CLAUDE_CODE_NAME, minVersion: CLAUDE_CODE_MIN_VERSIO
 
 const CLAUDE_COMMAND = 'claude';
 const COMMAND_TIMEOUT_MS = 10_000;
+/** Reading a skill's text reads its conversation's transcript, which can be long. */
+const SKILL_TIMEOUT_MS = 30_000;
 
 const CLAUDE_CODE_TOOLS = [
   'agent',
@@ -216,6 +218,7 @@ export function claudeCodeAgent(wrapper: WrapperInstaller, adapter: AcpAdapter):
     detect: (call, context) => detectClaudeCode(call, context, wrapper),
     probeCheckout: (_call, directory, environment) => adapter.probe(environment, directory),
     listSubagentTypes: (_call, directory, environment) => claudeCodeSubagentTypes(environment, directory),
+    readSkill: readClaudeSkill,
   };
 }
 
@@ -256,4 +259,20 @@ async function detectClaudeCode(call: BridgeCall, { bridge, local, report }: Det
     return { ...status, state: 'error', error: `could not install the Claude Code wrapper ${wrapper.version}: ${(error as Error).message}` };
   }
   return { ...status, state: 'ready' };
+}
+
+/**
+ * The text a Skill call loaded: Claude Code gives it the model apart from the
+ * call's result, which says only that it launched, and keeps it in the
+ * conversation's transcript, which the bridge reads. None when the
+ * conversation's transcript is gone.
+ */
+async function readClaudeSkill(call: BridgeCall, conversationId: string, toolCallId: string): Promise<string | null> {
+  try {
+    const { text } = await call<{ text?: string }>('claude.skill', SKILL_TIMEOUT_MS, { id: conversationId, toolUseId: toolCallId });
+    return text ?? null;
+  } catch (error) {
+    if (isNotFound(error)) return null;
+    throw error;
+  }
 }

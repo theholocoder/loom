@@ -819,7 +819,7 @@ export function SessionView({
           onStop={stopSubagent && (() => stopSubagent(subagentOfCall(item, subagents)!.id))}
         />
       ) : (
-        <ToolCard key={item.id} item={item} />
+        <ToolCard key={item.id} item={item} sessionId={session.id} />
       )
     ) : item.kind === 'plan' ? (
       <PlanCard key={item.id} item={item} />

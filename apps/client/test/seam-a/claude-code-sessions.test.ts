@@ -245,6 +245,21 @@ describe.skipIf(windows)("a Claude Code Session's runs", () => {
   });
 });
 
+describe.skipIf(windows)('a skill a Claude Code Session loaded', () => {
+  it("is the text Claude Code gave the model, read from its transcript, as the Skill call says only that it launched", async () => {
+    const text = 'Base directory for this skill: /home/dev/.claude/skills/tdd\n\n# Test-Driven Development';
+    const { main, project } = await withClaudeCode({ turns: [{ chunks: [{ skill: { toolCallId: 'toolu_tdd', name: 'tdd', text } }, 'Done.'] }] });
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix it test-first' });
+    await waitFor(main.api, 'sessions', session(created.id, finished));
+    const items = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'tool'), { sessionId: created.id });
+
+    expect(items.find((i) => i.kind === 'tool')).toMatchObject({ name: 'Skill', output: 'Launching skill: tdd' });
+    expect(await main.api.invoke('sessions.skill', { id: created.id, toolCallId: 'toolu_tdd' })).toEqual({ text });
+    expect(await main.api.invoke('sessions.skill', { id: created.id, toolCallId: 'toolu_other' })).toEqual({ gone: true });
+  });
+});
+
 describe.skipIf(windows)("Loom's link tools in a Claude Code Session", () => {
   it('links the Merge request Claude Code names with mcp__loom__link_merge_request', async () => {
     const origin = 'https://github.com/acme/billing-api.git';
