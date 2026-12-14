@@ -436,6 +436,11 @@ function Workspace() {
               setPicking(undefined);
               startNewSession(project, picking.fromIssue);
             }}
+            onAdd={() => {
+              setPicking(undefined);
+              picking.returnFocus?.focus();
+              addProject();
+            }}
           />
         )}
         {help && <ShortcutHelp onClose={closeHelp} />}

@@ -271,7 +271,7 @@ describe('running palette actions', () => {
 
     runAction('New Session from an issue…');
     const picker = screen.getByRole('dialog', { name: 'Pick a Project' });
-    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('billing-api')]);
+    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('billing-api'), 'Add a Project…']);
     fireEvent.keyDown(within(picker).getByRole('combobox'), { key: 'Enter' });
 
     const issues = await screen.findByRole('listbox', { name: 'Open issues' });

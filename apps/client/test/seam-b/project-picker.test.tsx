@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
@@ -19,9 +19,9 @@ const project = (id: number, name: string, path: string): Project => ({
 });
 const projects = [project(1, 'billing-api', '/home/dev/billing-api'), project(2, 'web-shop', '/home/dev/shop'), project(3, 'docs', '/srv/handbook')];
 
-function openPicker(list: Project[] = projects, sessions: Session[] = []) {
+function openPicker(list: Project[] = projects, sessions: Session[] = [], main = new FakeMain({ projects: list, sessions })) {
   render(
-    <ApiProvider api={new FakeMain({ projects: list, sessions })}>
+    <ApiProvider api={main}>
       <App />
     </ApiProvider>,
   );
@@ -44,7 +44,8 @@ const session = (id: number, projectId: number, updatedAt: number): Session => (
 });
 
 const filter = () => screen.getByRole('combobox', { name: 'Filter Projects' });
-const rows = () => screen.getAllByRole('option');
+const rows = () => screen.getAllByRole('option').filter((row) => row.querySelector('.picker-name'));
+const addOption = () => screen.getByRole('option', { name: 'Add a Project…' });
 const names = () => rows().map((row) => row.querySelector('.picker-name')?.textContent);
 const highlighted = () => {
   const id = filter().getAttribute('aria-activedescendant');
@@ -108,11 +109,8 @@ describe('the Project picker for a new Session', () => {
     expect(names()).toEqual(['docs']);
 
     fireEvent.change(filter(), { target: { value: 'nothing' } });
-    expect(screen.queryAllByRole('option')).toEqual([]);
+    expect(screen.getAllByRole('option')).toEqual([addOption()]);
     expect(screen.getByText('No matching Project.')).toBeTruthy();
-    fireEvent.keyDown(filter(), { key: 'Enter' });
-    expect(screen.getByRole('dialog', { name: 'Pick a Project' })).toBeTruthy();
-    expect(screen.queryByRole('main', { name: 'New Session' })).toBeNull();
   });
 
   it('moves the highlight with the arrow keys, stopping at the ends, and Enter starts the Session with that Project', () => {
@@ -121,8 +119,11 @@ describe('the Project picker for a new Session', () => {
     expect(highlighted()).toBe('billing-api');
     fireEvent.keyDown(filter(), { key: 'ArrowDown' });
     fireEvent.keyDown(filter(), { key: 'ArrowDown' });
-    fireEvent.keyDown(filter(), { key: 'ArrowDown' });
     expect(highlighted()).toBe('docs');
+    fireEvent.keyDown(filter(), { key: 'ArrowDown' });
+    fireEvent.keyDown(filter(), { key: 'ArrowDown' });
+    expect(filter().getAttribute('aria-activedescendant')).toBe(addOption().id);
+    fireEvent.keyDown(filter(), { key: 'ArrowUp' });
     fireEvent.keyDown(filter(), { key: 'ArrowUp' });
     expect(highlighted()).toBe('web-shop');
 
@@ -163,6 +164,38 @@ describe('the Project picker for a new Session', () => {
     const dialog = openPicker()!;
     fireEvent.mouseDown(dialog.parentElement!);
     expect(screen.queryByRole('dialog', { name: 'Pick a Project' })).toBeNull();
+  });
+
+  it('ends the list with adding a Project, reached by the arrow keys, which opens the folder dialog on the Projects page', async () => {
+    const main = new FakeMain({ projects });
+    openPicker(projects, [], main);
+    expect(screen.getAllByRole('option').at(-1)).toBe(addOption());
+    for (let i = 0; i < 4; i++) fireEvent.keyDown(filter(), { key: 'ArrowDown' });
+    expect(filter().getAttribute('aria-activedescendant')).toBe(addOption().id);
+    expect(addOption().getAttribute('aria-selected')).toBe('true');
+
+    fireEvent.keyDown(filter(), { key: 'Enter' });
+
+    expect(screen.queryByRole('dialog', { name: 'Pick a Project' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Projects' }).getAttribute('aria-current')).toBe('page');
+    await waitFor(() => expect(main.invoked.map((i) => i.command)).toContain('dialogs.chooseFolder'));
+  });
+
+  it('offers adding a Project when no Project matches, Enter then adding one', async () => {
+    const main = new FakeMain({ projects });
+    openPicker(projects, [], main);
+    fireEvent.change(filter(), { target: { value: 'nothing' } });
+    expect(addOption().getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(filter(), { key: 'Enter' });
+    await waitFor(() => expect(main.invoked.map((i) => i.command)).toContain('dialogs.chooseFolder'));
+  });
+
+  it('adds a Project with the mouse too', async () => {
+    const main = new FakeMain({ projects });
+    openPicker(projects, [], main);
+    fireEvent.click(addOption());
+    expect(screen.queryByRole('dialog', { name: 'Pick a Project' })).toBeNull();
+    await waitFor(() => expect(main.invoked.map((i) => i.command)).toContain('dialogs.chooseFolder'));
   });
 
   it('goes straight to New Session, which asks for a Project, when there are none', () => {
