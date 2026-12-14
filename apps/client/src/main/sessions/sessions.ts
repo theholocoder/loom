@@ -1,6 +1,6 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
-import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Highlight, type HighlightCounts, type Issue, type LeadAction, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Highlight, type HighlightCounts, type Issue, type LeadAction, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
 import { heldBackTogether, type HeldBack } from '../../shared/leads';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type Steered } from '../agents/adapter';
@@ -19,6 +19,7 @@ import { goingOn } from '../../shared/going-on';
 import { classifyApproval, mayPush, type ApprovalContext, type ApprovalVerdict } from './approvals';
 import { checkAttachments, type Attachments } from './attachments';
 import { Subagents } from './subagents';
+import { launchRecovering, type RecoveringEnvironment } from './agent-recovery';
 import { LeadTools, type LeadsSessionRequest, type MessageDelivery, type StartedSession } from './lead-tools';
 import { leadInstructions } from './lead-instructions';
 import { messageNotification, notificationOf, notificationsPrompt, promptTextOf } from './lead-notifications';
@@ -81,9 +82,10 @@ export interface SessionsOptions {
   onCleanup?: (notice: CleanupNotice) => void;
   openHighlights: (id: number) => Highlight[];
   onLeadAction: (action: LeadAction) => void;
+  onAgentRecovered?: (recovery: AgentRecovery) => void;
 }
 
-export interface SessionEnvironment extends AgentEnvironment, GitEnvironment {
+export interface SessionEnvironment extends AgentEnvironment, GitEnvironment, RecoveringEnvironment {
   ready(): Promise<void>;
   restart(): Promise<void>;
   tempDir(): string;
@@ -1699,10 +1701,26 @@ export class Sessions {
     const environment = this.environmentOf(session);
     await environment.ready();
     await this.closing.get(id);
+    const { launched: agent, recovered } = await launchRecovering(environment, session.agent, () => this.launch(id, session, environment));
+    while (this.archiving.has(id)) await this.archiving.get(id)!.catch(() => {});
+    if (this.store.get(id).status === 'archived') {
+      await agent.close();
+      throw new UserError('This Session is archived.');
+    }
+    this.live.set(id, agent);
+    if (!session.lead && this.store.get(id).lead) this.becomingLead.add(id);
+    if (agent.id !== this.store.get(id).agentSessionId) this.usage.newConversation(id);
+    this.store.update(id, { agentSessionId: agent.id, canStopSubagents: agent.stopSubagent ? true : undefined });
+    this.store.save(id, { agent_session_id: agent.id });
+    if (recovered) this.options.onAgentRecovered?.({ sessionId: id, agent: session.agent });
+    return agent;
+  }
+
+  private async launch(id: number, session: Session, environment: SessionEnvironment): Promise<AgentSession> {
     let opened: AgentSession | undefined;
     const executable = environment.bridgeExecutable();
     const leadsLoomTools = session.lead ? this.leadsLoomToolsOf(session, environment.bridgeAddress()) : {};
-    const agent = await this.adapterOf(session).open({
+    opened = await this.adapterOf(session).open({
       environment,
       workingCopy: session.workingCopy.path,
       tempDir: environment.tempDir(),
@@ -1716,18 +1734,7 @@ export class Sessions {
         this.onAgentEvent(id, event);
       },
     });
-    opened = agent;
-    while (this.archiving.has(id)) await this.archiving.get(id)!.catch(() => {});
-    if (this.store.get(id).status === 'archived') {
-      await agent.close();
-      throw new UserError('This Session is archived.');
-    }
-    this.live.set(id, agent);
-    if (!session.lead && this.store.get(id).lead) this.becomingLead.add(id);
-    if (agent.id !== this.store.get(id).agentSessionId) this.usage.newConversation(id);
-    this.store.update(id, { agentSessionId: agent.id, canStopSubagents: agent.stopSubagent ? true : undefined });
-    this.store.save(id, { agent_session_id: agent.id });
-    return agent;
+    return opened;
   }
 
   private onAgentEvent(id: number, event: AgentEvent): void {

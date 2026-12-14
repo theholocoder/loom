@@ -307,6 +307,15 @@ exec "$@"
     this.installStandIn('claude', claudeStandIn, script, binDir);
   }
 
+  breakClaude(binDir = this.binDir()): void {
+    rmSync(join(binDir, 'claude.json'), { force: true });
+  }
+
+  uninstallClaude(binDir = this.binDir()): void {
+    this.breakClaude(binDir);
+    rmSync(join(binDir, process.platform === 'win32' ? 'claude.cmd' : 'claude'), { force: true });
+  }
+
   claudeInvocations(): string[][] {
     return this.invocations('claude');
   }

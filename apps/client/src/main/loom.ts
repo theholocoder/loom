@@ -1,7 +1,7 @@
 import { UserError } from '../shared/errors';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import type { AgentStatus, CleanupNotice, Commands, LeadAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
+import type { AgentRecovery, AgentStatus, CleanupNotice, Commands, LeadAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { modelNameIn } from '../shared/api';
 import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
@@ -305,6 +305,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
         if (agents.all().some(({ adapter }) => adapter.usage && !usageSync.covers(adapter.name, environment.status.id))) await usageReads.get(environment.status.id);
       },
       restart: () => environment.restart(),
+      reloadAgents: () => environment.reload(),
       tempDir: () => tempDirOf(environment.status.bridge ?? {}),
       attachmentsDir: () => attachmentsDirOf(environment.status.bridge ?? {}),
       local: environment === native,
@@ -371,6 +372,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const leftoverWorktrees = new Topic<LeftoverWorktree[]>([]);
   const cleanupNotice = new Topic<CleanupNotice | null>(null);
   const leadAction = new Topic<LeadAction | null>(null);
+  const agentRecovered = new Topic<AgentRecovery | null>(null);
   const findLeftovers = async () => {
     const found = await sessionService.leftoverWorktrees();
     leftoverWorktrees.set(found);
@@ -468,6 +470,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     onCleanup: (notice) => cleanupNotice.set(notice),
     openHighlights: (id) => highlights?.open(id) ?? [],
     onLeadAction: (action) => leadAction.set(action),
+    onAgentRecovered: (recovery) => agentRecovered.set(recovery),
     maxUntrackedCounted: options.maxUntrackedCounted,
     projectTrust: { get: (id) => projectService.trusted(id), set: (id, trusted) => projectService.setTrusted(id, trusted) },
     approvals: () => settingsService.value.approvals,
@@ -574,7 +577,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     });
   };
 
-  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits, leftoverWorktrees, cleanupNotice, leadAction };
+  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits, leftoverWorktrees, cleanupNotice, leadAction, agentRecovered };
   const paramTopics: { [T in keyof TopicParams]: (params: TopicParams[T], listener: (value: Topics[T]) => void) => () => void } = {
     transcript: ({ sessionId }, listener) => sessionService.subscribeTranscript(sessionId, listener),
     panels: ({ sessionId }, listener) => panels.subscribe(sessionId, listener),

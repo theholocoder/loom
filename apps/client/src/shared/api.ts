@@ -1284,6 +1284,7 @@ export interface Topics {
   leftoverWorktrees: LeftoverWorktree[];
   cleanupNotice: CleanupNotice | null;
   leadAction: LeadAction | null;
+  agentRecovered: AgentRecovery | null;
 }
 
 export type CleanupNotice = { kind: 'auto-archived'; sessionIds: number[]; days: number } | { kind: 'branch-deleted'; sessionId: number; branch: string };
@@ -1292,6 +1293,11 @@ export interface LeadAction {
   kind: 'messaged' | 'stopped' | 'archived';
   leadId: number;
   sessionId: number;
+}
+
+export interface AgentRecovery {
+  sessionId: number;
+  agent: string;
 }
 
 export interface OpenSessionRequest {

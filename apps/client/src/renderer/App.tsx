@@ -66,6 +66,7 @@ import { NewSessionContext } from './SessionMenu';
 import { ContextMenuHost } from './ContextMenu';
 import { GIT_PAGE_ID, Settings } from './Settings';
 import { useLeftoverNotice } from './LeftoverWorktrees';
+import { useAgentRecoveredToasts } from './AgentRecovery';
 import { useCleanupNotice } from './Archive';
 import { useLeadToasts } from './Leads';
 import { canSnooze, isSnoozed } from './Snooze';
@@ -174,6 +175,7 @@ function Workspace() {
   };
   useCleanupNotice(select);
   useLeadToasts(select);
+  useAgentRecoveredToasts(select);
   const reply = (session: Session) => {
     select(session);
     setReplyRequest((n) => n + 1);
