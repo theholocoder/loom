@@ -129,6 +129,11 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
   const removedFlag = (projectId: number) => (projectsById.get(projectId)?.removed_at != null ? (true as const) : undefined);
   /** A Project's name: its own, renamed or not, or else as its usage last recorded it. */
   const projectName = (projectId: number) => projectsById.get(projectId)?.name ?? projectNames.get(projectId)!.name;
+  /** Whether a Project's Sessions are among the top ones: a removed Project shows on its own whatever its setting was, as the renderer only knows live Projects'. */
+  const onDashboard = (projectId: number) => {
+    const row = projectsById.get(projectId);
+    return row?.on_dashboard !== 0 || row.removed_at != null;
+  };
   /** A Project's colour; one with no row takes the first. */
   const projectColor = (projectId: number) => projectColorOf(projectsById.get(projectId)?.color);
 
@@ -217,7 +222,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
   }
 
   const topSessions: TopSession[] = [...perSession.entries()]
-    .filter(([, usage]) => projectsById.get(usage.projectId)?.on_dashboard !== 0)
+    .filter(([, usage]) => onDashboard(usage.projectId))
     .sort(([a, x], [b, y]) => y.tokens - x.tokens || a - b)
     .slice(0, TOP_SESSIONS)
     .map(([sessionId, usage]) => {

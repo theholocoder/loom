@@ -329,6 +329,20 @@ describe('the dashboard', () => {
     await waitFor(() => expect(asked()).toBe(before + 1));
   });
 
+  it('works the numbers out again when a Project is switched off the Dashboard, saying which Sessions it lists', async () => {
+    const docs: Project = { ...project, id: 2, name: 'docs', color: 'orange', checkout: { environmentId: 'native', path: '/home/dev/docs' } };
+    const main = new FakeMain({ projects: [project, docs] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), topSessions: [] }) });
+    const view = openDashboard(main);
+    await within(view).findByText('No Sessions used tokens in the last 7 days.');
+    const asked = () => main.invoked.filter((i) => i.command === 'usage.dashboard').length;
+    const before = asked();
+
+    act(() => main.publish('projects', [project, { ...docs, offDashboard: true }]));
+
+    await waitFor(() => expect(asked()).toBe(before + 1));
+    await within(view).findByText('No Sessions of the Projects shown on the Dashboard used tokens in the last 7 days.');
+  });
+
   it('counts the Sessions started outside Loom with the rest, under the cost', async () => {
     const main = new FakeMain({ projects: [project] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), sessionsStarted: 5, outsideConversationsStarted: 4 }) });
     const view = openDashboard(main);

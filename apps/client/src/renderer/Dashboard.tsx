@@ -189,7 +189,9 @@ function Content({
             <h3 id="dash-top">Top Sessions by tokens</h3>
           </div>
           {data.topSessions.length === 0 ? (
-            <div className="empty">No Sessions used tokens in the last {data.days} days.</div>
+            <div className="empty">
+              {projects.some((p) => p.offDashboard) ? `No Sessions of the Projects shown on the Dashboard used tokens in the last ${data.days} days.` : `No Sessions used tokens in the last ${data.days} days.`}
+            </div>
           ) : (
             <div className="table-scroll">
               <table className="data" aria-labelledby="dash-top">

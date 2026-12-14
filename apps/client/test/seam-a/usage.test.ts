@@ -307,6 +307,18 @@ describe('usage per Project', () => {
     expect(dashboard.tokens).toBe(200);
   });
 
+  it('lists the top Sessions of a Project switched off the Dashboard again once it is removed, as removed Projects show on their own', async () => {
+    const { machine, checkout } = machineWith([{ chunks: ['Done.'], tokens: { inputTokens: 100, outputTokens: 0 } }]);
+    const { main, project } = await start(machine, checkout);
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
+    await waiting(main, id);
+    await main.api.invoke('projects.edit', { id: project.id, offDashboard: true });
+    await main.api.invoke('projects.remove', { id: project.id });
+
+    const dashboard = await main.api.invoke('usage.dashboard', { days: 7 });
+    expect(dashboard.topSessions).toMatchObject([{ sessionId: id, projectRemoved: true }]);
+  });
+
   it('keeps a removed Project’s usage, marked removed', async () => {
     const { machine, checkout } = machineWith([{ chunks: ['Done.'], tokens: { inputTokens: 100, outputTokens: 0 } }]);
     const { main, project } = await start(machine, checkout);
