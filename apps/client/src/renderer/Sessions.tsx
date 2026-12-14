@@ -1,8 +1,9 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, CirclePause, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, branchToOffer, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type TranscriptItem, type WaitingReason } from '../shared/api';
+import { APPROVAL_MODES, branchToOffer, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason } from '../shared/api';
 import { LEAD_DESCRIPTION } from '../shared/leads';
-import { BecameLead, LeadIcon, NotificationsPaused, SessionAskCard } from './Leads';
+import { BecameLead, LeadFilterBar, LeadIcon, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type LeadFilter } from './Leads';
+import { leadParts, needsYouOf, type LeadPart } from './lead-log';
 import { WAITING } from './status-looks';
 import { goingOn } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, suggestBranch } from '../shared/branches';
@@ -475,6 +476,7 @@ export type SessionCommand =
   | 'toggleTerminal';
 
 type ConversationPart = TurnPart | TurnWork | ToolRun;
+type ShownPart = LeadPart<ConversationPart>;
 
 const keyOf = (part: TurnPart): number => ('said' in part ? part.said[0]!.id : part.id);
 
@@ -601,6 +603,13 @@ export function SessionView({
 
   const tail = useConversationTail(items, conversation);
   const { foot } = tail;
+  const [leadFilter, setLeadFilter] = useState<LeadFilter>('all');
+  const [showingTurn, setShowingTurn] = useState<number>();
+  useLayoutEffect(() => {
+    if (showingTurn === undefined) return;
+    setShowingTurn(undefined);
+    tail.showTurn(showingTurn);
+  }, [showingTurn]);
   useLayoutEffect(foot.goToFoot, [viewing]);
   const shownTurnRequest = useRef<{ itemId: number }>(undefined);
   useEffect(() => {
@@ -740,9 +749,42 @@ export function SessionView({
       (part) => (!('said' in part) && part.kind === 'tool' && !startsSubagent(part, subagents) ? part : undefined),
       (part) => ('said' in part && part.said.every((s) => s.kind === 'thinking') ? (part.said as Array<Extract<Said, { kind: 'thinking' }>>) : undefined),
     );
-  const conversationParts = turnsOf(tail.shown).flatMap((turn, at, turns): ConversationPart[] =>
-    (at === turns.length - 1 && runGoing && !endedRunOf(turn)) || turn.some(subagentRuns) ? groupCalls(turnParts(turn)) : foldWork(turn, (call) => runGoing && call.status === 'running'),
-  );
+  const shownTurns = turnsOf(tail.shown);
+  const live = (turn: TranscriptItem[], at: number) => at === shownTurns.length - 1 && runGoing && !endedRunOf(turn);
+  const partsOf = (turn: TranscriptItem[], at: number): ConversationPart[] =>
+    live(turn, at) || turn.some(subagentRuns) ? groupCalls(turnParts(turn)) : foldWork(turn, (call) => runGoing && call.status === 'running');
+  const conversationParts: ShownPart[] = session.lead ? leadParts(shownTurns, partsOf, live) : shownTurns.flatMap(partsOf);
+  const needsYou = session.lead ? needsYouOf(items) : [];
+  const showInConversation = (itemId: number) => {
+    setLeadFilter('all');
+    setShowingTurn(itemId);
+  };
+  const needsYouParts = (): ReactNode => {
+    if (needsYou.length === 0) return <p className="needs-you-none">Nothing needs you.</p>;
+    const turns = turnsOf(items);
+    return needsYou.map(({ itemId, resolved }) => {
+      const at = turns.findIndex(([first]) => first?.id === itemId);
+      const shown = at >= 0 ? showShown({ needs: turns[at]![0] as Extract<TranscriptItem, { kind: 'user' }>, resolved, parts: partsOf(turns[at]!, -1) }, false) : <SessionAskCard item={items.find((item): item is SessionAskItem => item.kind === 'session-ask' && item.id === itemId)!} onOpen={onOpenSession} />;
+      return (
+        <div key={itemId} className="needs-you-entry">
+          {shown}
+          <ShowInConversation onShow={() => showInConversation(itemId)} />
+        </div>
+      );
+    });
+  };
+  const showShown = (item: ShownPart, last: boolean): ReactNode =>
+    'quiet' in item ? (
+      <QuietLog key={`quiet-${item.quiet[0]!.asked.id}`} turns={item.quiet} onOpen={onOpenSession}>
+        {(turn) => turn.parts.filter((part) => 'said' in part || 'work' in part || 'run' in part || part.kind !== 'user').map((part) => showPart(part, false))}
+      </QuietLog>
+    ) : 'needs' in item ? (
+      <NeedsYouTurn key={`needs-${item.needs.id}`} asked={item.needs} resolved={item.resolved}>
+        {item.parts.map((part, at) => showPart(part, last && at === item.parts.length - 1))}
+      </NeedsYouTurn>
+    ) : (
+      showPart(item, last)
+    );
   const showPart = (item: ConversationPart, last: boolean): ReactNode =>
     'run' in item ? (
       <ToolRunCard key={item.run[0]!.id} run={item.run} live={working && last} />
@@ -839,7 +881,9 @@ export function SessionView({
     ) : item.kind === 'notifications-paused' ? (
       <NotificationsPaused key={item.id} turns={item.turns} />
     ) : item.kind === 'session-ask' ? (
-      <SessionAskCard key={item.id} item={item} onOpen={onOpenSession} />
+      <div key={item.id} data-item-id={item.id}>
+        <SessionAskCard item={item} onOpen={onOpenSession} />
+      </div>
     ) : (
       <ErrorCard key={item.id} message={item.message} onRetry={offeredOn(item) === 'retry' ? retry : undefined} onContinue={offeredOn(item) === 'continue' ? goOn : undefined} />
     );
@@ -885,9 +929,10 @@ export function SessionView({
             />
           ) : (
           <>
+          {session.lead && <LeadFilterBar filter={leadFilter} needing={needsYou.filter((n) => !n.resolved).length} onFilter={setLeadFilter} />}
           <div ref={foot.attach} className="chat" role="log" aria-label="Conversation" tabIndex={-1} onPointerDown={(e) => delete e.currentTarget.dataset.keyboardFocus} onContextMenu={commentOnConversation}>
-            {tail.hasEarlier && <EarlierTurns conversation={conversation} showingFrom={tail.shown[0]?.id} onShow={tail.showEarlier} />}
-            {withDays(conversationParts, saidAt, (part, at, parts) => showPart(part, at === parts.length - 1))}
+            {tail.hasEarlier && leadFilter === 'all' && <EarlierTurns conversation={conversation} showingFrom={tail.shown[0]?.id} onShow={tail.showEarlier} />}
+            {leadFilter === 'needs' ? needsYouParts() : withDays(conversationParts, shownAt, (part, at, parts) => showShown(part, at === parts.length - 1))}
             {unshownError && <ErrorCard message={unshownError} />}
             {starting && environment && (
               <div className="tools">
@@ -1208,6 +1253,12 @@ function Snoozed({ session, onError }: { session: Session; onError: (message: st
       </button>
     </>
   );
+}
+
+function shownAt(part: ShownPart): number | undefined {
+  if ('quiet' in part) return part.quiet[0]!.asked.at;
+  if ('needs' in part) return part.needs.at;
+  return saidAt(part);
 }
 
 function saidAt(part: ConversationPart): number | undefined {

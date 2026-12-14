@@ -24,6 +24,7 @@ const (
 	SendMessage      = "send_message"
 	StopSession      = "stop_session"
 	ArchiveSession   = "archive_session"
+	Report           = "report"
 )
 
 const maxHTML = 1 << 20
@@ -163,6 +164,26 @@ var leadTools = []map[string]any{{
 	"description": "Archive one of your Sessions whose work is done or no longer wanted, as the user's Archive does. " +
 		"Loom holds it back while its worktree has unsaved work (uncommitted changes, or commits on no remote), saying so: commit or push what you need, or ask the user.",
 	"inputSchema": sessionOnly,
+}, {
+	"name":  Report,
+	"title": "Report",
+	"description": "On a turn Lead notifications started, tell Loom how much it needs the user, with a one-line note. " +
+		"Loom shows the turn by it: none and update fold into a quiet log of updates under the note, and needs shows your message in full, marked as needing the user. " +
+		"Write your message as usual; call this once, before you end the turn. It is refused on a turn that answers the user's own message, which the user always sees in full.",
+	"inputSchema": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"attention": map[string]any{
+				"type": "string",
+				"enum": []string{"none", "update", "needs"},
+				"description": "none: you handled it, and there is nothing to tell the user. " +
+					"update: progress worth a line, with nothing for the user to do. " +
+					"needs: the user must decide, answer or act.",
+			},
+			"note": map[string]any{"type": "string", "description": "The turn in one short line, such as \"Fixes written; full suite running.\" or \"Should Session 103 look into usage.test.ts before a PR?\"."},
+		},
+		"required": []string{"attention", "note"},
+	},
 }}
 
 var sessionProperty = map[string]any{"type": "integer", "description": "The Session's id, as list_sessions gives it."}

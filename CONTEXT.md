@@ -26,6 +26,10 @@ What the user tells every **Lead** of a **Project** about how to steer work in t
 What Loom tells a **Lead** about its **Sessions** (one finished, failed, asked a question or for an **Approval request**, had news from **Babysit**, or was written to by the user), as if it had noticed on its own: not a message, not in the queue, and not in the conversation beyond a small label on the turn it started. Those arriving while the Lead is **Working** wait for its run to end and go together; it never interrupts a run. After 10 turns in a row started by them without a message from the user, the Lead goes **Waiting** instead.
 _Avoid_: System message, event, auto-prompt (that is **Babysit**'s, and a message)
 
+**Lead report**:
+What a **Lead** tells Loom, before it ends a turn **Lead notifications** started, about how much that turn needs the user: nothing to tell, an update, or needs the user (to decide, answer or act), with a one-line note. Loom folds the turns that need nothing from the user into a quiet log of their notes, each turn in full a click away, and shows the others in full, marked as needing the user until they write. A turn ended without one is an update; one with news of a failed **Session** needs the user whatever it said. A turn that answers the user's own message has none: the user always sees it in full. The Lead's conversation can be narrowed to what needs the user, its Sessions' open questions and **Approval requests** with it.
+_Avoid_: triage, priority, importance
+
 **Client**:
 The desktop application on a developer's machine, where Sessions, codebases and agents live. It is all of Loom: there is no server.
 

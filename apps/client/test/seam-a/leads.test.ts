@@ -925,6 +925,53 @@ describe('Lead notifications', () => {
   });
 });
 
+describe("a Lead's reports", () => {
+  const reports = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'tool' && i.title === 'loom_report' ? [{ status: i.status, output: i.output ?? '' }] : []));
+  const turns = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'user' ? [{ text: i.text, ...(i.report && { report: i.report }) }] : []));
+
+  it("tag the turn Lead notifications started with how much it needs the user and a note, which a restart keeps, and are refused on a turn answering the user, saying why", async () => {
+    const { machine, checkout } = leadMachine(
+      {
+        prompt: 'Lead the checkout redesign',
+        chunks: [loomTool('report', { attention: 'update', note: 'Started the cart.' }), startSession({ prompt: 'Write the cart', title: 'Cart' }), 'Done.'],
+        then: [
+          {
+            chunks: [
+              loomTool('report', { attention: 'loud', note: 'Cart written.' }),
+              loomTool('report', { attention: 'needs', note: ' ' }),
+              loomTool('report', { attention: 'update', note: 'Cart written.' }),
+              loomTool('report', { attention: 'needs', note: 'Pick the cart API.' }),
+              'Which cart API?',
+            ],
+          },
+        ],
+      },
+      { 'Write the cart': [{ chunks: ['Cart written.'] }] },
+    );
+    const userDataDir = tempDir('loom-user-data-');
+    const main = await started(machine, userDataDir);
+    await main.api.invoke('settings.setLeads', { on: true });
+    const project = await main.api.invoke('projects.link', { path: checkout });
+
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
+    const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent' && i.text === 'Which cart API?'), { sessionId: lead.id });
+
+    expect(reports(items)).toEqual([
+      { status: 'failed', output: "Loom refused to report on this turn: it answers the user's message, which they always see in full. Just write your answer." },
+      { status: 'failed', output: 'Loom refused to report on this turn: attention is none, update or needs, not "loud".' },
+      { status: 'failed', output: 'Loom refused to report on this turn: give it a note, the turn in one short line.' },
+      { status: 'completed', output: JSON.stringify({ attention: 'update', note: 'Cart written.' }) },
+      { status: 'completed', output: JSON.stringify({ attention: 'needs', note: 'Pick the cart API.' }) },
+    ]);
+    const reported = [{ text: 'Lead the checkout redesign' }, { text: '', report: { attention: 'needs', note: 'Pick the cart API.' } }];
+    expect(turns(items)).toEqual(reported);
+    await waitFor(main.api, 'sessions', session(lead.id, (s) => s.status === 'waiting'));
+    await main.close();
+
+    expect(turns(await waitFor((await started(machine, userDataDir)).api, 'transcript', (list) => list.length > 0, { sessionId: lead.id }))).toEqual(reported);
+  });
+});
+
 describe('archiving or deleting a Lead', () => {
   const twoSessions = () =>
     leadMachine(

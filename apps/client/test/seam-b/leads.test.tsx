@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, type ApprovalItem, type Ask, type Project, type QuestionItem, type Session } from '../../src/shared/api';
+import { DEFAULT_SETTINGS, type ApprovalItem, type Ask, type Project, type QuestionItem, type Session, type TranscriptItem } from '../../src/shared/api';
 import { LEAD_INSTRUCTIONS_MAX } from '../../src/shared/leads';
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
@@ -290,7 +290,7 @@ describe('Lead notifications in the Lead’s conversation', () => {
       { sessionId: 9, title: 'Payment', kind: 'question' as const, detail: 'Which currency?' },
       { sessionId: 8, title: 'Cart', kind: 'message' as const, detail: 'Use euros.' },
     ];
-    act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Lead the checkout redesign' }, { kind: 'user', id: 1, text: '', notifications }, { kind: 'agent', id: 2, text: 'The cart is done.', streaming: false }], { sessionId: lead.id }));
+    act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Lead the checkout redesign' }, { kind: 'user', id: 1, text: '', notifications, report: { attention: 'needs', note: 'Payment asks.' } }, { kind: 'agent', id: 2, text: 'The cart is done.', streaming: false }], { sessionId: lead.id }));
 
     const conversation = within(screen.getByRole('main', { name: 'Session' }));
     expect(conversation.getAllByText(/^(finished|asked a question|got a message from you)$/).map((line) => line.parentElement!.textContent)).toEqual(['Cartfinished', 'Paymentasked a question', 'Cartgot a message from you']);
@@ -316,6 +316,128 @@ describe('Lead notifications in the Lead’s conversation', () => {
     act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Lead the checkout redesign' }, { kind: 'notifications-paused', id: 1, turns: 10 }], { sessionId: lead.id }));
 
     expect(screen.getByRole('note').textContent).toBe('Lead notifications paused after 10 turns in a row without a message from you. Your next message resumes them.');
+  });
+});
+
+describe("a Lead's conversation between the user's messages", () => {
+  const cart: Session = { ...lead, id: 8, title: 'Cart', lead: undefined, leadId: lead.id };
+  const payment: Session = { ...lead, id: 9, title: 'Payment', lead: undefined, leadId: lead.id };
+  const finished = (session: Session) => [{ sessionId: session.id, title: session.title, kind: 'finished' as const }];
+  const conversation = () => within(screen.getByRole('log', { name: 'Conversation' }));
+  const filter = (name: RegExp) => screen.getByRole('button', { name });
+
+  function showLead(items: TranscriptItem[]) {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [lead, cart, payment], settings: DEFAULT_SETTINGS }));
+    openSession(lead);
+    act(() => main.publish('transcript', items, { sessionId: lead.id }));
+    return main;
+  }
+
+  const started: TranscriptItem[] = [
+    { kind: 'user', id: 0, text: 'Lead the checkout redesign' },
+    { kind: 'agent', id: 1, text: 'I started the cart and the payment step.', streaming: false },
+  ];
+
+  it('folds the turns Lead notifications started into a quiet log of their notes, each turn in full one click away', () => {
+    showLead([
+      ...started,
+      { kind: 'user', id: 2, text: '', notifications: finished(cart), report: { attention: 'update', note: 'Cart done; totals next.' } },
+      { kind: 'agent', id: 3, text: 'The cart is written and its tests pass.', streaming: false },
+      { kind: 'user', id: 4, text: '', notifications: [{ sessionId: 9, title: 'Payment', kind: 'babysit', detail: 'failed checks' }], report: { attention: 'none', note: 'Sent back to fix lint.' } },
+      { kind: 'agent', id: 5, text: 'The payment step failed lint; I asked it to fix it.', streaming: false },
+    ]);
+
+    expect(conversation().getByText('I started the cart and the payment step.')).toBeTruthy();
+    expect(conversation().queryByText('The cart is written and its tests pass.')).toBeNull();
+    const log = conversation().getByRole('button', { name: /2 updates/ });
+    expect(log.textContent).toContain('Sent back to fix lint.');
+
+    fireEvent.click(log);
+    expect(conversation().getByText('Cart done; totals next.')).toBeTruthy();
+    expect(conversation().getByText('The cart is written and its tests pass.')).toBeTruthy();
+    expect(conversation().getByText('The payment step failed lint; I asked it to fix it.')).toBeTruthy();
+  });
+
+  it("shows a turn that needs the user in full and marked, counted until the user writes, as is one with a failed Session's news", () => {
+    const items: TranscriptItem[] = [
+      ...started,
+      { kind: 'user', id: 2, text: '', notifications: finished(cart), report: { attention: 'needs', note: 'Pick the cart API.' } },
+      { kind: 'agent', id: 3, text: 'Which cart API should it keep?', streaming: false },
+      { kind: 'user', id: 4, text: '', notifications: [{ sessionId: 9, title: 'Payment', kind: 'failed', detail: 'Model overloaded' }] },
+      { kind: 'agent', id: 5, text: 'The payment step failed: the model was overloaded.', streaming: false },
+    ];
+    const main = showLead(items);
+
+    expect(conversation().getByText('Which cart API should it keep?')).toBeTruthy();
+    expect(conversation().getByText('The payment step failed: the model was overloaded.')).toBeTruthy();
+    expect(conversation().getAllByText('Needs you')).toHaveLength(2);
+    expect(filter(/^Needs you/).textContent).toBe('Needs you (2)');
+
+    act(() => main.publish('transcript', [...items, { kind: 'user', id: 6, text: 'Keep the old one, and retry the payment step.' }], { sessionId: lead.id }));
+    expect(filter(/^Needs you/).textContent).toBe('Needs you (0)');
+  });
+
+  it("treats a turn ended without a report as an update, its note the start of the Lead's message", () => {
+    showLead([...started, { kind: 'user', id: 2, text: '', notifications: finished(cart) }, { kind: 'agent', id: 3, text: 'The cart is done.\n\nIt has tests too.', streaming: false }]);
+
+    expect(conversation().getByRole('button', { name: /1 update/ }).textContent).toContain('The cart is done.');
+    expect(conversation().queryByText('It has tests too.')).toBeNull();
+  });
+
+  it("filters the conversation to what needs the user, the open questions of its Sessions too, each shown in the conversation from a link", () => {
+    const currency: QuestionItem = { kind: 'question', id: 3, message: 'Which currency?', fields: [{ key: 'q0', type: 'text', title: 'Currency', required: false }], state: 'asked' };
+    showLead([
+      ...started,
+      { kind: 'user', id: 2, text: '', notifications: finished(cart), report: { attention: 'update', note: 'Cart done.' } },
+      { kind: 'agent', id: 3, text: 'The cart is done.', streaming: false },
+      { kind: 'session-ask', id: 4, sessionId: 9, title: 'Payment', ask: currency },
+      { kind: 'user', id: 5, text: '', notifications: finished(cart), report: { attention: 'needs', note: 'Pick the cart API.' } },
+      { kind: 'agent', id: 6, text: 'Which cart API should it keep?', streaming: false },
+    ]);
+    expect(filter(/^Needs you/).textContent).toBe('Needs you (2)');
+
+    fireEvent.click(filter(/^Needs you/));
+    expect(conversation().queryByText('I started the cart and the payment step.')).toBeNull();
+    expect(conversation().queryByRole('button', { name: /update/ })).toBeNull();
+    expect(conversation().getByText('Which currency?')).toBeTruthy();
+    expect(conversation().getByText('Which cart API should it keep?')).toBeTruthy();
+
+    fireEvent.click(conversation().getAllByRole('button', { name: 'Show in conversation' })[1]!);
+    expect(filter(/^All$/).getAttribute('aria-pressed')).toBe('true');
+    expect(conversation().getByText('I started the cart and the payment step.')).toBeTruthy();
+  });
+
+  it("marks a turn with a failed Session's news as needing the user even when a question came in during it, and folds one whose question was answered", () => {
+    const asked: QuestionItem = { kind: 'question', id: 9, message: 'Which currency?', fields: [{ key: 'q0', type: 'text', title: 'Currency', required: false }], state: 'asked' };
+    showLead([
+      ...started,
+      { kind: 'user', id: 2, text: '', notifications: finished(cart), report: { attention: 'update', note: 'Cart done.' } },
+      { kind: 'session-ask', id: 3, sessionId: 9, title: 'Payment', ask: { ...asked, state: 'answered', answer: { q0: 'Euros' } } },
+      { kind: 'agent', id: 4, text: 'The cart is done.', streaming: false },
+      { kind: 'user', id: 5, text: '', notifications: [{ sessionId: 9, title: 'Payment', kind: 'failed', detail: 'Model overloaded' }] },
+      { kind: 'session-ask', id: 6, sessionId: 9, title: 'Payment', ask: asked },
+      { kind: 'agent', id: 7, text: 'The payment step failed.', streaming: false },
+    ]);
+
+    expect(conversation().getByRole('button', { name: /1 update/ })).toBeTruthy();
+    expect(conversation().getAllByText('Needs you')).toHaveLength(1);
+    expect(conversation().getByText('The payment step failed.')).toBeTruthy();
+    expect(filter(/^Needs you/).textContent).toBe('Needs you (2)');
+  });
+
+  it('says when nothing needs the user', () => {
+    showLead(started);
+    fireEvent.click(filter(/^Needs you/));
+    expect(conversation().getByText('Nothing needs you.')).toBeTruthy();
+  });
+
+  it("leaves a Session that is no Lead as it was: no filter, no quiet log", () => {
+    const docs: Session = { ...lead, id: 11, title: 'Docs', lead: undefined };
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [docs], settings: DEFAULT_SETTINGS }));
+    openSession(docs);
+    act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Write the cart' }, { kind: 'agent', id: 1, text: 'Cart written.', streaming: false }], { sessionId: docs.id }));
+    expect(screen.queryByRole('button', { name: /^Needs you/ })).toBeNull();
+    expect(conversation().getByText('Cart written.')).toBeTruthy();
   });
 });
 

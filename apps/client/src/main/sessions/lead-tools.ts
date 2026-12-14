@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { ArchiveResult, DiffFile, DiffSummary, Highlight, LeadAction, Session, TranscriptItem, UnsavedWork } from '../../shared/api';
+import { LEAD_ATTENTIONS, type ArchiveResult, type DiffFile, type DiffSummary, type Highlight, type LeadAction, type LeadAttention, type LeadReport, type Session, type TranscriptItem, type UnsavedWork } from '../../shared/api';
 import { withoutUndefined } from '../../shared/objects';
 import { samePath } from '../../shared/paths';
 import type { EnvVariable } from '../agents/adapter';
@@ -56,6 +56,7 @@ export interface LeadToolsOptions {
   send: (id: number, text: string) => Promise<MessageDelivery>;
   stop: (id: number) => Promise<void>;
   archive: (id: number) => Promise<ArchiveResult>;
+  report: (leadId: number, report: LeadReport) => boolean;
   onAction: (action: LeadAction) => void;
 }
 
@@ -108,6 +109,15 @@ function requestOf(args: unknown): LeadsSessionRequest {
   if (branch === 'lead' && base !== undefined) throw new Refusal('a Session on lead works on your branch: name no base.');
   const optional = { issue: issueOf(given.issue), base, agent: optionalText(given.agent, 'its Agent'), model: optionalText(given.model, 'its model'), effort: optionalText(given.effort, 'its Effort') };
   return { prompt, title, branch, ...withoutUndefined(optional) };
+}
+
+function reportOf(args: unknown): LeadReport {
+  const given = argumentsOf(args);
+  const attention = optionalText(given.attention, 'its attention');
+  if (!LEAD_ATTENTIONS.includes(attention as LeadAttention)) throw new Refusal(`attention is none, update or needs, not "${attention ?? ''}".`);
+  const note = optionalText(given.note, 'its note');
+  if (!note) throw new Refusal('give it a note, the turn in one short line.');
+  return { attention: attention as LeadAttention, note };
 }
 
 function sessionsCount(count: number): string {
@@ -177,6 +187,7 @@ export class LeadTools {
     if (!lead?.lead) return NOT_A_LEAD;
     if (tool === 'list_sessions') return answered(this.sessionsOf(lead).map(summaryOf));
     if (tool === 'start_session') return this.startSession(lead, args);
+    if (tool === 'report') return this.attempt('report on this turn', async () => this.report(lead, args));
     const sessionTool = this.sessionTools[tool];
     if (!sessionTool) return erred(`Loom has no Lead tool named ${tool}.`);
     const id = parsedWholeNumber(argumentsOf(args).session);
@@ -253,6 +264,12 @@ export class LeadTools {
     if (!result.archived) throw new Refusal(`its worktree has ${unsavedText(result.unsavedWork)}, which archiving would lose. Commit or push what you need, or ask the user.`);
     this.options.onAction({ kind: 'archived', leadId: lead.id, sessionId: session.id });
     return answered(summaryOf(this.latest(session)));
+  }
+
+  private report(lead: Session, args: unknown): LeadAnswer {
+    const report = reportOf(args);
+    if (!this.options.report(lead.id, report)) throw new Refusal("it answers the user's message, which they always see in full. Just write your answer.");
+    return answered(report);
   }
 
   private async startSession(lead: Session, args: unknown): Promise<LeadAnswer> {

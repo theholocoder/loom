@@ -1,4 +1,4 @@
-import type { LeadNotificationKind, UnsavedSession, UnsavedWork } from './api';
+import type { LeadNotificationKind, TranscriptItem, UnsavedSession, UnsavedWork } from './api';
 
 export const LEAD_INSTRUCTIONS_MAX = 10_000;
 
@@ -20,6 +20,10 @@ export const LEAD_NOTIFICATION_HAPPENED: Record<LeadNotificationKind, string> = 
   babysit: 'has news on its Merge request',
   message: 'got a message from you',
 };
+
+export function startedByNotifications(item: Extract<TranscriptItem, { kind: 'user' }>): boolean {
+  return !!item.notifications?.length && !item.text && !item.attachments?.length;
+}
 
 export interface HeldBack {
   unsavedWork: UnsavedWork;

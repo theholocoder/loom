@@ -1,6 +1,6 @@
-import { CirclePause, Layers, MessageSquareText, type LucideIcon } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { LeadAction, LeadNotification, LeadNotificationKind, LoomApi, Session, SessionAskItem, UnsavedSession, UnsavedWork } from '../shared/api';
+import { Bell, ChevronRight, CirclePause, Layers, MessageSquareText, type LucideIcon } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type { LeadAction, LeadNotification, LeadNotificationKind, LoomApi, Session, SessionAskItem, TranscriptItem, UnsavedSession, UnsavedWork } from '../shared/api';
 import { heldBackTogether, LEAD_NOTIFICATION_HAPPENED, leadInstructionsError } from '../shared/leads';
 import { useApi, useTopic } from './api';
 import { useAction } from './action';
@@ -10,6 +10,8 @@ import { QuestionCardInPlace } from './Questions';
 import { WAITING } from './status-looks';
 import { TextSetting } from './SettingControls';
 import { useToast } from './Toast';
+import type { QuietTurn } from './lead-log';
+import { MessageTime } from './MessageTimes';
 
 export const LeadIcon = Layers;
 
@@ -223,4 +225,74 @@ export function SessionAskCard({ item, onOpen }: { item: SessionAskItem; onOpen?
     );
   }
   return <QuestionCardInPlace item={ask} label={`Question from ${name}`} from={from} onAnswer={(itemId, answer) => api.invoke('sessions.answer', { id: sessionId, itemId, answer })} />;
+}
+
+export type LeadFilter = 'all' | 'needs';
+
+export function LeadFilterBar({ filter, needing, onFilter }: { filter: LeadFilter; needing: number; onFilter: (filter: LeadFilter) => void }) {
+  return (
+    <div className="lead-filter" role="group" aria-label="Show">
+      <button type="button" aria-pressed={filter === 'all'} onClick={() => onFilter('all')}>
+        All
+      </button>
+      <button type="button" aria-pressed={filter === 'needs'} onClick={() => onFilter('needs')}>
+        Needs you ({needing})
+      </button>
+    </div>
+  );
+}
+
+type Asked = Extract<TranscriptItem, { kind: 'user' }>;
+
+const whoOf = (turns: QuietTurn<unknown>[]) => [...new Map(turns.flatMap((turn) => turn.asked.notifications ?? []).map((n) => [n.sessionId, n.title])).values()];
+
+/** Turns Lead notifications started that need nothing from the user, folded behind their notes. */
+export function QuietLog<P>({ turns, onOpen, children }: { turns: QuietTurn<P>[]; onOpen?: (session: Session) => void; children: (turn: QuietTurn<P>) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const body = useId();
+  const latest = turns.at(-1)!;
+  const count = turns.length === 1 ? '1 update' : `${turns.length} updates`;
+  return (
+    <div className="quiet-log" data-item-id={turns[0]!.asked.id}>
+      <button type="button" className="quiet-log-head" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
+        <ChevronRight className={`sm chev${open ? ' open' : ''}`} />
+        <span className="quiet-log-count">{count}</span>
+        <span className="quiet-log-who">{whoOf(turns).join(', ')}</span>
+        <span className="quiet-log-note">{latest.note}</span>
+        <MessageTime at={latest.asked.at} />
+      </button>
+      {open && (
+        <div className="quiet-log-body" id={body}>
+          {turns.map((turn) => (
+            <div key={turn.asked.id} className="quiet-turn" data-item-id={turn.asked.id}>
+              <LeadNotificationLabels notifications={turn.asked.notifications ?? []} onOpen={onOpen} />
+              <p className="quiet-turn-note">{turn.note}</p>
+              {children(turn)}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A turn Lead notifications started that needs the user, in full, until the user writes. */
+export function NeedsYouTurn({ asked, resolved, children }: { asked: Asked; resolved: boolean; children: ReactNode }) {
+  return (
+    <div className={resolved ? 'needs-you resolved' : 'needs-you'} data-item-id={asked.id}>
+      <p className="needs-you-badge">
+        <Bell className="sm" aria-hidden="true" />
+        <span>Needs you</span>
+      </p>
+      {children}
+    </div>
+  );
+}
+
+export function ShowInConversation({ onShow }: { onShow: () => void }) {
+  return (
+    <button type="button" className="link show-in-conversation" onClick={onShow}>
+      Show in conversation
+    </button>
+  );
 }
