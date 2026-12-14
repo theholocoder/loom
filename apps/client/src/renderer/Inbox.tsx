@@ -14,7 +14,7 @@ import { useNow } from './now';
 import { ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
 import { ProjectAvatar } from './ProjectAvatar';
 import { StatusIcon } from './Sessions';
-import { LeadIcon, leadSessionsOf } from './Leads';
+import { LeadIcon, leadSessions } from './Leads';
 import { SessionDots } from './LeadSessions';
 import { isSnoozed, SnoozeButton } from './Snooze';
 import { useSessionMenu } from './SessionMenu';
@@ -54,7 +54,7 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
     <SessionCard key={session.id} session={session} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} onReply={onReply} {...props} />
   );
   const leadEntry = (lead: Session) => {
-    const own = leadSessionsOf(lead, sessions, selectedId);
+    const own = leadSessions(lead, sessions);
     const open = expanded.has(lead.id);
     const shown = open ? own : own.filter((s) => inInbox(s) || s.id === selectedId);
     const hidden = own.length - shown.length;
@@ -147,7 +147,7 @@ function isPendingApproval(session: Session): boolean {
 
 /** The Waiting Sessions in the order the Inbox lists them: what `j` and `k` step through, and Ctrl+1 to Ctrl+9 count. */
 export function inboxOrder(sessions: Session[]): Session[] {
-  return inboxEntries(sessions).flatMap((s) => [s, ...leadSessionsOf(s, sessions).filter(inInbox)]);
+  return inboxEntries(sessions).flatMap((s) => [s, ...leadSessions(s, sessions).filter(inInbox)]);
 }
 
 function latestFirst(sessions: Session[]): Session[] {

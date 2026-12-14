@@ -417,18 +417,19 @@ describe("a Lead's Sessions in the sidebar", () => {
     expect(inbox().queryByRole('list', { name: 'Working' })?.children ?? []).toHaveLength(0);
     expect(inbox().queryByRole('list', { name: 'Archived' })?.children ?? []).toHaveLength(0);
     expect(within(leadItem()).getByText('Lead')).toBeTruthy();
-    expect(within(leadItem()).getByTitle('Merge requests of its Sessions').textContent).toBe('2');
+    expect(within(leadItem()).getByTitle('Merge requests of its Sessions').textContent).toBe('3');
     expect(pill().getAttribute('aria-expanded')).toBe('false');
-    expect(pill().textContent).toBe('3');
+    expect(pill().textContent).toBe('4');
     expect(nested()).toBeNull();
 
     fireEvent.click(pill());
 
     expect(pill().getAttribute('aria-expanded')).toBe('true');
-    expect(titles(nested()!)).toEqual(['Cart', 'Payment', 'Address']);
+    expect(titles(nested()!)).toEqual(['Spec', 'Cart', 'Payment', 'Address']);
     const payment = within(within(nested()!).getByRole('listitem', { name: 'Payment' }));
     expect(payment.getByRole('img', { name: 'Working' })).toBeTruthy();
     expect(within(within(nested()!).getByRole('listitem', { name: 'Address' })).getByTitle('Merge request').textContent).toBe('#43');
+    expect(within(within(nested()!).getByRole('listitem', { name: 'Spec' })).getByRole('img', { name: 'Archived' })).toBeTruthy();
     fireEvent.click(payment.getByRole('button', { name: 'Payment' }));
     expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Payment')).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Prompt' })).toBeTruthy();
@@ -436,8 +437,8 @@ describe("a Lead's Sessions in the sidebar", () => {
     fireEvent.click(pill());
 
     expect(titles(nested()!)).toEqual(['Payment']);
-    fireEvent.click(within(leadItem()).getByRole('button', { name: '+ 2 more Sessions' }));
-    expect(titles(nested()!)).toEqual(['Cart', 'Payment', 'Address']);
+    fireEvent.click(within(leadItem()).getByRole('button', { name: '+ 3 more Sessions' }));
+    expect(titles(nested()!)).toEqual(['Spec', 'Cart', 'Payment', 'Address']);
   });
 
   it('surface one held on an Approval request under its Lead and in the Inbox until it is answered, then hide it again', () => {
@@ -484,10 +485,23 @@ describe("a Lead's Sessions in the sidebar", () => {
     expect(nested()).toBeNull();
   });
 
+  it('keep one under its Lead once it is archived, shown as archived and left out of the Archived section', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [lead, task(9, 'Cart'), task(10, 'Payment')], settings: DEFAULT_SETTINGS }));
+    fireEvent.click(pill());
+
+    act(() => main.publish('sessions', [lead, task(9, 'Cart'), task(10, 'Payment', { status: 'archived', updatedAt: 20 })]));
+
+    expect(pill().textContent).toBe('2');
+    expect(titles(nested()!)).toEqual(['Cart', 'Payment']);
+    expect(within(within(nested()!).getByRole('listitem', { name: 'Payment' })).getByRole('img', { name: 'Archived' })).toBeTruthy();
+    fireEvent.click(inbox().getByRole('button', { name: 'Archived' }));
+    expect(inbox().queryByRole('list', { name: 'Archived' })?.children ?? []).toHaveLength(0);
+  });
+
   it('show an archived one opened from search under its Lead', () => {
     const sessions = [lead, task(9, 'Cart'), task(10, 'Payment', { status: 'archived' })];
     renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
-    expect(pill().textContent).toBe('1');
+    expect(pill().textContent).toBe('2');
 
     fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
     const search = screen.getByRole('combobox');
@@ -514,24 +528,25 @@ describe("a Lead's Sessions chip and Panel", () => {
   it('shows on a Lead, a dot per Session then how many, and opens the Sessions Panel listing them with status, what each waits on, branch and Merge request', () => {
     renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
     openSession(lead);
-    const chip = glance().getByRole('button', { name: 'Show its Sessions: 3 Sessions' });
-    expect(chip.textContent).toBe('3 Sessions');
-    expect(chip.querySelectorAll('.dots > i')).toHaveLength(3);
+    const chip = glance().getByRole('button', { name: 'Show its Sessions: 4 Sessions' });
+    expect(chip.textContent).toBe('4 Sessions');
+    expect(chip.querySelectorAll('.dots > i')).toHaveLength(4);
 
     fireEvent.click(chip);
 
     const panel = within(screen.getByRole('tabpanel', { name: 'Sessions' }));
     const rows = panel.getAllByRole('listitem');
-    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(['Cart', 'Payment', 'Address']);
-    const cart = within(rows[0]!);
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(['Spec', 'Cart', 'Payment', 'Address']);
+    expect(within(rows[0]!).getByText('Archived')).toBeTruthy();
+    const cart = within(rows[1]!);
     expect(cart.getByRole('img', { name: 'Finished' })).toBeTruthy();
     expect(cart.getByText('loom/task-9')).toBeTruthy();
     expect(cart.getByTitle('Merge request').textContent).toBe('#41');
-    expect(within(rows[1]!).getByText('Needs approval')).toBeTruthy();
-    expect(within(rows[2]!).getByText('Working')).toBeTruthy();
+    expect(within(rows[2]!).getByText('Needs approval')).toBeTruthy();
+    expect(within(rows[3]!).getByText('Working')).toBeTruthy();
     expect(panel.getByText('Running 1/4')).toBeTruthy();
 
-    fireEvent.click(within(rows[1]!).getByRole('button', { name: 'Payment' }));
+    fireEvent.click(within(rows[2]!).getByRole('button', { name: 'Payment' }));
 
     expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Payment')).toBeTruthy();
   });
