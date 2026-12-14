@@ -1,6 +1,6 @@
-import { ArchiveRestore, CircleCheckBig, CircleX, FolderGit2, FolderOpen, GitBranch, LoaderCircle, MessageSquarePlus, Palette, Search, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { ArchiveRestore, ChartColumn, CircleCheckBig, CircleX, FolderGit2, FolderOpen, GitBranch, Image as ImageIcon, LoaderCircle, MessageSquarePlus, Palette, Search, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { FORGE_CLI, FORGE_NAMES, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession } from '../shared/api';
+import { FORGE_CLI, FORGE_NAMES, WORKING_COPY_CHOICES, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession, type WorkingCopyChoice } from '../shared/api';
 import { distroOf, NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { isSlowCheckout } from '../shared/environment-paths';
 import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf } from '../shared/branches';
@@ -384,6 +384,9 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
             save={(_, avatar) => edit({ avatar: avatar.trim() || null }).then((p) => p.avatar ?? '')}
           />
         </Setting>
+        <Setting title="Avatar image" description="A PNG, JPEG, GIF, WebP or SVG image of at most 1 MB, shown instead of the avatar's characters. Loom keeps its own copy.">
+          <AvatarImagePicker project={project} edit={edit} />
+        </Setting>
       </SettingsCard>
 
       <SettingsCard id={`${id}-sessions`} icon={GitBranch} title="New Sessions">
@@ -407,11 +410,20 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
             save={(_, branch) => edit({ defaultBranch: defaultBranchOf(branch) || null }).then((p) => p.defaultBranch ?? '')}
           />
         </Setting>
+        <Setting title="Default working copy" description={`Where new Sessions in ${project.name} work, until another is picked.`}>
+          <DefaultWorkingCopyPicker project={project} edit={edit} />
+        </Setting>
         <Setting title="Default agent" description={`New Sessions in ${project.name} start on it, where it is ready, until another is picked.`}>
           <DefaultAgentPicker project={project} edit={edit} />
         </Setting>
         <Setting title="Default model" description={`The model of its default agent new Sessions in ${project.name} start on, until another is picked.`}>
           <DefaultModelPicker project={project} edit={edit} />
+        </Setting>
+      </SettingsCard>
+
+      <SettingsCard id={`${id}-dashboard`} icon={ChartColumn} title="Dashboard">
+        <Setting title="Show in the Dashboard" description={`Off, the Dashboard counts ${project.name}'s tokens in "Other projects".`}>
+          <DashboardToggle project={project} edit={edit} />
         </Setting>
       </SettingsCard>
 
@@ -494,6 +506,65 @@ function ProjectColorPicker({ color, edit }: { color: ProjectColor; edit: EditPr
           </label>
         ))}
       </div>
+      <SaveFeedback saved={saved} error={error} />
+    </>
+  );
+}
+
+/** The avatar's image: picked from the Project's root, or removed. */
+function AvatarImagePicker({ project, edit }: { project: Project; edit: EditProject }) {
+  const api = useApi();
+  const { save, saved, error } = useSaving();
+  // Nothing to say when the user cancels the dialog.
+  const choose = () =>
+    api.invoke('projects.chooseAvatarImage', { id: project.id }).then(
+      (picked) => picked && save(Promise.resolve(picked)),
+      (e: unknown) => save(Promise.reject(e)),
+    );
+  return (
+    <>
+      <div className="row">
+        <button type="button" onClick={() => void choose()}>
+          <ImageIcon className="sm" />
+          {project.avatarImage ? 'Change image…' : 'Choose image…'}
+        </button>
+        {project.avatarImage && (
+          <button type="button" onClick={() => void save(edit({ avatarImage: null }))}>
+            Remove image
+          </button>
+        )}
+      </div>
+      <SaveFeedback saved={saved} error={error} />
+    </>
+  );
+}
+
+const WORKING_COPY_LABELS: Record<WorkingCopyChoice, string> = {
+  worktree: 'New worktree',
+  existing: 'Existing worktree',
+  checkout: 'Stay on current branch',
+};
+
+function DefaultWorkingCopyPicker({ project, edit }: { project: Project; edit: EditProject }) {
+  const { save, saved, error } = useSaving();
+  return (
+    <>
+      <Select<WorkingCopyChoice>
+        label="Default working copy"
+        value={project.defaultWorkingCopy ?? 'worktree'}
+        options={WORKING_COPY_CHOICES.map((choice) => ({ value: choice, label: WORKING_COPY_LABELS[choice] }))}
+        onChange={(defaultWorkingCopy) => void save(edit({ defaultWorkingCopy }))}
+      />
+      <SaveFeedback saved={saved} error={error} />
+    </>
+  );
+}
+
+function DashboardToggle({ project, edit }: { project: Project; edit: EditProject }) {
+  const { save, saved, error } = useSaving();
+  return (
+    <>
+      <input type="checkbox" className="toggle" aria-label="Show in the Dashboard" checked={!project.offDashboard} onChange={(event) => void save(edit({ offDashboard: !event.target.checked }))} />
       <SaveFeedback saved={saved} error={error} />
     </>
   );

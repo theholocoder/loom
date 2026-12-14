@@ -453,4 +453,11 @@ export const migrations: Migration[] = [
     await db.schema.alterTable('sessions').addColumn('held_notifications', 'text').execute();
     await db.schema.alterTable('sessions').addColumn('notified_turns_in_a_row', 'integer', (c) => c.notNull().defaultTo(0)).execute();
   },
+  async (db) => {
+    await db.schema.alterTable('projects').addColumn('avatar_image', 'blob').execute();
+    await db.schema.alterTable('projects').addColumn('avatar_image_type', 'text').execute();
+    await db.schema.alterTable('projects').addColumn('avatar_image_at', 'integer').execute();
+    await db.schema.alterTable('projects').addColumn('default_working_copy', 'text', (c) => c.notNull().defaultTo('worktree')).execute();
+    await db.schema.alterTable('projects').addColumn('on_dashboard', 'integer', (c) => c.notNull().defaultTo(1)).execute();
+  },
 ];

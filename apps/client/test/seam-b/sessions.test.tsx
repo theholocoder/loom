@@ -259,6 +259,36 @@ describe('starting a Session', () => {
     expect(within(within(pane).getByRole('radiogroup', { name: 'Working copy' })).getAllByRole('radio').map((o) => o.textContent)).toEqual(['New worktree', 'Stay on current branch']);
   });
 
+  it("starts on the Project's default working copy, following the Project picked until the user picks one", async () => {
+    const onCheckout: Project = { ...project, defaultWorkingCopy: 'checkout' };
+    const inExisting: Project = { ...project, id: 2, name: 'web-shop', defaultWorkingCopy: 'existing', checkout: { environmentId: 'native', path: '/home/dev/web-shop' } };
+    renderApp(new FakeMain({ projects: [onCheckout, inExisting] }, { 'projects.branches': () => ({ ...branches, checkoutBranch: 'trunk' }) }));
+    const pane = startNewSession();
+    const checked = () => within(within(pane).getByRole('radiogroup', { name: 'Working copy' })).getByRole('radio', { checked: true }).textContent;
+    const pickProject = (name: string) => {
+      fireEvent.click(within(pane).getByRole('button', { name: 'Project' }));
+      fireEvent.click(screen.getByRole('option', { name }));
+    };
+    await waitFor(() => expect(checked()).toBe('Stay on trunk'));
+
+    pickProject('web-shop');
+    expect(checked()).toBe('Existing worktree');
+
+    fireEvent.click(within(pane).getByRole('radio', { name: 'New worktree' }));
+    pickProject('billing-api');
+    expect(checked()).toBe('New worktree');
+  });
+
+  it("falls back to a new worktree when the Project's default is an existing one and it has none", async () => {
+    renderApp(
+      new FakeMain({ projects: [{ ...project, defaultWorkingCopy: 'existing' }] }, { 'projects.branches': () => ({ defaultBase: { name: 'main', remote: true }, bases: [{ name: 'main', remote: true }], existing: [], worktrees: [] }) }),
+    );
+    const pane = startNewSession();
+
+    await waitFor(() => expect(within(pane).getByRole('button', { name: 'Branch from' }).textContent).toBe('origin/main'));
+    expect(within(within(pane).getByRole('radiogroup', { name: 'Working copy' })).getByRole('radio', { checked: true }).textContent).toBe('New worktree');
+  });
+
   it('says to pick a worktree while the prompt waits for one', () => {
     renderApp(new FakeMain({ projects: [project] }, { 'projects.branches': () => branches }));
     const pane = startNewSession();

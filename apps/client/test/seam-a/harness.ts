@@ -167,6 +167,7 @@ export async function startMain(
     sendFeedback?: (feedback: Feedback) => void;
     /** The folder picker, given the folder it opens in; main has none without it. */
     chooseFolder?: (defaultPath?: string) => Promise<string | null>;
+    chooseImage?: (defaultPath?: string) => Promise<string | null>;
     /** Whether main reads the agents' own usage records when an Environment connects: off unless a test counts usage from them. */
     readUsage?: boolean;
   } = {},
@@ -230,6 +231,7 @@ export async function startMain(
     sqliteDriver: options.sqliteDriver,
     sendFeedback: options.sendFeedback,
     chooseFolder: options.chooseFolder,
+    chooseImage: options.chooseImage,
     readUsage: options.readUsage ?? false,
     bridgePath: options.bridgePath ?? realBridgePath,
     spawnBridge: (command, args, env) => {

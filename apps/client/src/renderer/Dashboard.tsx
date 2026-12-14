@@ -85,7 +85,7 @@ function Content({
   onOpenSession: (session: Session) => void;
 }) {
   const { mix } = data;
-  const perProject = byProject(data);
+  const perProject = byProject(data, new Set(projects.filter((p) => p.offDashboard).map((p) => p.id)));
   const mixParts = [
     { label: 'cache read', value: mix.cacheRead, color: 'var(--accent)' },
     { label: 'input', value: mix.input, color: 'color-mix(in srgb, var(--accent) 65%, var(--panel))' },
@@ -316,14 +316,16 @@ function Bars({ label, rows, format }: { label: string; rows: Array<{ key?: stri
 
 type ShownPlace = UsagePlace & { title?: string };
 
-function byProject(data: UsageDashboard): Omit<UsageDashboard, 'perPlace'> & { perPlace: ShownPlace[] } {
-  const others = data.perPlace.filter((p) => p.projectId === undefined);
+/** `data` with the use outside Projects, and in those kept off the Dashboard (`off`), together as "Other projects". */
+function byProject(data: UsageDashboard, off: ReadonlySet<number>): Omit<UsageDashboard, 'perPlace'> & { perPlace: ShownPlace[] } {
+  const isOther = (place: UsagePlace) => place.projectId === undefined || off.has(place.projectId);
+  const others = data.perPlace.filter(isOther);
   if (!others.length) return data;
   const otherKeys = new Set(others.map((p) => p.key));
   const title = others.map((p) => `${p.folder ?? p.label}: ${formatTokens(p.tokens)}`).join('\n');
   return {
     ...data,
-    perPlace: [...data.perPlace.filter((p) => p.projectId !== undefined), { key: OTHER_PROJECTS, label: 'Other projects', title, tokens: others.reduce((sum, p) => sum + p.tokens, 0) }],
+    perPlace: [...data.perPlace.filter((p) => !isOther(p)), { key: OTHER_PROJECTS, label: 'Other projects', title, tokens: others.reduce((sum, p) => sum + p.tokens, 0) }],
     perDay: data.perDay.map((day) => {
       const byPlace: Record<string, number> = {};
       for (const [key, tokens] of Object.entries(day.byPlace)) {

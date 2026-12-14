@@ -232,6 +232,20 @@ describe('the dashboard', () => {
     expect([...chart.querySelectorAll('title')].at(-1)!.textContent).toMatch(/\nOther projects: 150k$/);
   });
 
+  it('counts a Project kept off the Dashboard in "Other projects", per Project and per day', async () => {
+    const docs: Project = { ...project, id: 2, name: 'docs', color: 'orange', offDashboard: true, checkout: { environmentId: 'native', path: '/home/dev/docs' } };
+    const view = openDashboard(new FakeMain({ projects: [project, docs] }, { 'usage.dashboard': () => dashboard() }));
+    await within(view).findByRole('group', { name: 'Tokens' });
+
+    const perPlace = within(view).getByRole('list', { name: 'Tokens per Project' });
+    expect(within(perPlace).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['loom900k', 'Other projects300k']);
+    expect(within(perPlace).getByText('Other projects').title).toBe('docs: 300k');
+    const legend = view.querySelector('.legend')!;
+    expect([...legend.children].map((i) => i.textContent)).toEqual(['loom', 'Other projects']);
+    const chart = within(view).getByRole('img', { name: 'Tokens per day by Project' });
+    expect([...chart.querySelectorAll('title')].at(-1)!.textContent).not.toMatch(/docs/);
+  });
+
   it('shows no "Other projects" per Project when all use is in Projects', async () => {
     const view = openDashboard(new FakeMain({ projects: [project] }, { 'usage.dashboard': () => dashboard() }));
     await within(view).findByRole('group', { name: 'Tokens' });
