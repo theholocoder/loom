@@ -43,13 +43,13 @@ export function ProjectPicker({
   const choose = (index: number) => (index < matches.length ? onPick(matches[index]!) : onAdd());
   const optionId = (index: number) => `${id}-option-${index}`;
 
+  const keepFocusInFilter = (event: MouseEvent) => event.preventDefault();
   const option = (index: number) => ({
     id: optionId(index),
     role: 'option',
     'aria-selected': index === highlighted,
     onMouseMove: () => index !== highlighted && setActive(index),
-    // Keep the focus in the filter.
-    onMouseDown: (event: MouseEvent) => event.preventDefault(),
+    onMouseDown: keepFocusInFilter,
     onClick: () => choose(index),
   });
 

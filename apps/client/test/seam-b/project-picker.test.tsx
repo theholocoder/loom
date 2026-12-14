@@ -198,6 +198,18 @@ describe('the Project picker for a new Session', () => {
     await waitFor(() => expect(main.invoked.map((i) => i.command)).toContain('dialogs.chooseFolder'));
   });
 
+  it('puts focus back on the New button when the Projects page it opened for adding a Project closes', async () => {
+    const main = new FakeMain({ projects });
+    openPicker(projects, [], main);
+    fireEvent.click(addOption());
+    await waitFor(() => expect(main.invoked.map((i) => i.command)).toContain('dialogs.chooseFolder'));
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+
+    expect(screen.queryByRole('button', { name: 'Projects', current: 'page' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'New' }));
+  });
+
   it('goes straight to New Session, which asks for a Project, when there are none', () => {
     expect(openPicker([])).toBeNull();
     expect(within(screen.getByRole('main', { name: 'New Session' })).getByText('Add a Project before starting a Session.')).toBeTruthy();
