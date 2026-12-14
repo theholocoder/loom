@@ -86,6 +86,7 @@ export class Highlights {
   private readonly running = new Set<Promise<void>>();
   /** The Sessions whose checks are pending, first come first checked. */
   private readonly pendingChecks: number[] = [];
+  private readonly folderWrites = new Map<string, Promise<unknown>>();
   private stopped = false;
 
   private constructor(private readonly options: HighlightsOptions) {}
@@ -377,7 +378,7 @@ export class Highlights {
     // A folder of the checks' own, made by writing a file in it: the temp directory itself may not be there yet (native Windows).
     const folder = `${tempDir}/loom-highlights`;
     const readme = "Session highlights' checks run here, with every tool refused.\n";
-    await environment.request('files.write', WRITE_TIMEOUT_MS, { path: `${folder}/README.md`, data: Buffer.from(readme, 'utf8').toString('base64') });
+    await this.writeFolder(environment, folder, readme);
     // `toolsOff` stands in for any approval policy; the adapter still takes one.
     agent = await adapter.open({ environment, workingCopy: folder, tempDir, approvals: DEFAULT_APPROVALS, toolsOff: true, onEvent });
     const usage = this.options.usage?.covers(session, agentName) ? this.options.usage : undefined;
@@ -399,6 +400,14 @@ export class Highlights {
       if (usage) usage.changed(session, agentName);
       else if (tokens || cost > 0) await this.recordUsage(session, agentName, pick.model ?? 'default', tokens, cost);
     }
+  }
+
+  private writeFolder(environment: HighlightsEnvironment, folder: string, readme: string): Promise<unknown> {
+    const write = (this.folderWrites.get(folder) ?? Promise.resolve())
+      .catch(() => {})
+      .then(() => environment.request('files.write', WRITE_TIMEOUT_MS, { path: `${folder}/README.md`, data: Buffer.from(readme, 'utf8').toString('base64') }));
+    this.folderWrites.set(folder, write);
+    return write;
   }
 
   private async recordUsage(session: Session, agent: string, model: string, tokens: TokenCounts | undefined, cost: number): Promise<void> {
