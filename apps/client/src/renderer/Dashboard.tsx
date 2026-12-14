@@ -22,7 +22,13 @@ export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session)
   const projectsTopic = useTopic('projects');
   const projects = projectsTopic ?? [];
   const sessions = useTopic('sessions') ?? [];
-  const [days, setDays] = useState<UsageRange>(7);
+  const stored = useTopic('settings')?.dashboardRange ?? 7;
+  const [picked, setPicked] = useState<UsageRange>();
+  const days = picked ?? stored;
+  const pickRange = (range: UsageRange) => {
+    setPicked(range);
+    api.invoke('settings.setDashboardRange', { days: range }).catch((error: unknown) => console.error('could not keep the range the Dashboard shows:', error));
+  };
   const [measure, setMeasure] = useState<Measure>('Tokens');
   const [data, setData] = useState<UsageDashboard>();
   const [error, setError] = useState<string>();
@@ -65,7 +71,7 @@ export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session)
         </span>
       </div>
       <div className="dash-filters">
-        <Choices label="Range" options={USAGE_RANGES} value={days} labelOf={(range) => `${range} days`} onChange={setDays} />
+        <Choices label="Range" options={USAGE_RANGES} value={days} labelOf={(range) => `${range} days`} onChange={pickRange} />
       </div>
       <ErrorAlert error={error} />
       {shown && <Content data={shown} projects={projects} sessions={sessions} colorOf={colorOf} measure={measure} onMeasure={setMeasure} onOpenSession={onOpenSession} />}

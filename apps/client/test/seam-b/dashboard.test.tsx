@@ -306,6 +306,20 @@ describe('the dashboard', () => {
     await waitFor(() => expect(main.invoked).toContainEqual({ command: 'usage.dashboard', params: { days: 30 } }));
   });
 
+  it('keeps the range picked in the settings, and opens on it next time', async () => {
+    const main = new FakeMain({ projects: [project] }, { 'usage.dashboard': ({ days }) => dashboard(days) });
+    const view = openDashboard(main);
+    await within(view).findByRole('group', { name: 'Tokens' });
+
+    fireEvent.click(within(view).getByRole('radio', { name: '90 days' }));
+
+    expect(main.invoked).toContainEqual({ command: 'settings.setDashboardRange', params: { days: 90 } });
+    cleanup();
+    const again = openDashboard(main);
+    expect(within(again).getByRole('radio', { name: '90 days' }).getAttribute('aria-checked')).toBe('true');
+    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'usage.dashboard').at(-1)).toEqual({ command: 'usage.dashboard', params: { days: 90 } }));
+  });
+
   it('opens a Top Session with Enter', async () => {
     const main = new FakeMain({ projects: [project], sessions: [session] }, { 'usage.dashboard': ({ days }) => dashboard(days) });
     const view = openDashboard(main);
