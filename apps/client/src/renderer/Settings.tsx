@@ -1294,12 +1294,18 @@ function AgentEnvironmentSetting({ name, env, path }: { name: string; env: Envir
   );
 }
 
+function agentStateLabel(agent: AgentStatus): string {
+  if (agent.checking && agent.state === 'unknown') return 'checking';
+  if (agent.state === 'unsupported' && agent.error) return "can't run here";
+  return AGENT_STATE_LABELS[agent.state];
+}
+
 function AgentStatusLine({ agent }: { agent: AgentStatus }) {
   return (
     <span className={`row ag-${agent.checking ? 'checking' : agent.state}`}>
       {agent.version && <span className="tech">{agent.version}</span>}
       <AgentIcon agent={agent} />
-      <span>{agent.checking && agent.state === 'unknown' ? 'checking' : AGENT_STATE_LABELS[agent.state]}</span>
+      <span>{agentStateLabel(agent)}</span>
       {agent.state === 'installing' && <span>· {installLabel(agent)}</span>}
     </span>
   );
@@ -1319,6 +1325,7 @@ function agentWarning(agent: AgentStatus, os?: string): string | undefined {
       if (agent.binaryPath) return `Loom found no program to run at ${agent.binaryPath}. Fix the binary path in Settings, or empty it to use your shell's PATH.`;
       return `${agent.name} isn't installed in this Environment, or isn't on your shell's PATH. ${install}`;
     case 'unsupported':
+      if (agent.error) return agent.error;
       return openCode && agent.version?.startsWith('1.')
         ? `${agent.name} ${agent.version} is V1 OpenCode (opencode-ai), which is not supported. ${install}`
         : claudeCode

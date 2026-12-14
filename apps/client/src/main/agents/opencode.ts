@@ -5,7 +5,7 @@
 // user's shared background service.
 import { UserError } from '../../shared/errors';
 import { DEFAULT_EFFORT, OPENCODE_NAME, type AgentStatus, type SubagentType } from '../../shared/api';
-import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
+import { exec, isDatabaseUnlockable, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import type { AgentAdapter, AgentEnvironment } from './adapter';
 import type { AcpProfile } from './acp-adapter';
 import { OPENCODE_CONFIG_OPTION_IDS, OPENCODE_PERMISSION_OPTION_IDS, OPENCODE_SUBAGENTS, openCodeScriptCalls, openCodeToolName, openCodeToolOutput } from './opencode-acp';
@@ -52,6 +52,8 @@ const VERSION_TIMEOUT_MS = 10_000;
 // The bridge gives the probe 15 s; this leaves it room to answer.
 const PROBE_REQUEST_TIMEOUT_MS = 20_000;
 
+const DATABASE_UNLOCKABLE = `${OPENCODE_NAME} can't lock its database here: SQLite's WAL mode, which it always uses, doesn't work on WSL 1 or on a Windows drive under /mnt. Use ${OPENCODE_NAME} from the Windows Environment instead, or convert this distro to WSL 2, then Reload.`;
+
 interface Integration {
   connections?: unknown[];
 }
@@ -77,6 +79,7 @@ export async function detectOpenCode(call: BridgeCall): Promise<Omit<AgentStatus
   try {
     ({ integrations } = await call<{ integrations: Integration[] }>('opencode.probe', PROBE_REQUEST_TIMEOUT_MS, { command: OPENCODE_ACP.command }));
   } catch (error) {
+    if (isDatabaseUnlockable(error)) return { ...status, state: 'unsupported', error: DATABASE_UNLOCKABLE };
     return { ...status, state: 'error', error: `could not ask OpenCode whether it is signed in: ${(error as Error).message}` };
   }
   const signedIn = Array.isArray(integrations) && integrations.some((i) => Array.isArray(i.connections) && i.connections.length > 0);
@@ -120,7 +123,7 @@ export async function probeOpenCodeCheckout(call: BridgeCall, directory: string,
 
 async function refuseUnsupported(environment: AgentEnvironment): Promise<void> {
   const status = await environment.detectedAgent?.(OPENCODE_NAME);
-  if (status?.state === 'unsupported') throw new UserError(`${OPENCODE_NAME} ${status.version} is too old. Install ${OPENCODE_NAME} ${OPENCODE_MIN_VERSION} or later, then Reload.`);
+  if (status?.state === 'unsupported') throw new UserError(status.error ?? `${OPENCODE_NAME} ${status.version} is too old. Install ${OPENCODE_NAME} ${OPENCODE_MIN_VERSION} or later, then Reload.`);
 }
 
 async function listOpenCodeSubagentTypes(call: BridgeCall, directory: string, environment: AgentEnvironment): Promise<SubagentType[]> {

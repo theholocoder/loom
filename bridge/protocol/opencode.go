@@ -340,6 +340,13 @@ func askOpencode(ctx context.Context, env shellenv.Env, command, directory strin
 	case <-ctx.Done():
 	}
 	if url == "" {
+		select {
+		case <-exited:
+		case <-ctx.Done():
+		}
+		if strings.Contains(stderr.String(), "SQLiteError: locking protocol") {
+			return &Error{Code: "database_unlockable", Message: "OpenCode can't lock its SQLite database on this filesystem"}
+		}
 		return probeFailed(errors.New("opencode serve did not report its URL" + stderrSuffix(stderr)))
 	}
 

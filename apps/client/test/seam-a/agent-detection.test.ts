@@ -108,6 +108,17 @@ describe('detecting OpenCode at startup', () => {
     expect(machine.opencodeInvocations()).toEqual([['--version']]);
   });
 
+  it("reports an OpenCode that can't lock its database unsupported, and says to use it from Windows", async () => {
+    const machine = new Machine();
+    machine.installOpencode({ version: 'opencode v2.5.1', serveCrash: '(unknown) { [cause]: SQLiteError: locking protocol at run (bun:sqlite:318:19) }' });
+    const { main, agent } = await detectedAtStartup(machine);
+    const { id } = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
+    const unlockable = /OpenCode can't lock its database here.*WSL 1.*Windows Environment/;
+
+    expect(agent).toMatchObject({ state: 'unsupported', version: '2.5.1', error: expect.stringMatching(unlockable) });
+    await expect(main.api.invoke('projects.models', { id, agent: 'OpenCode' })).rejects.toThrow(unlockable);
+  });
+
   it("doesn't ask agents that aren't installed for their usage or billing, nor log it", async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     onTestFinished(() => error.mockRestore());

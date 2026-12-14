@@ -27,11 +27,13 @@ const fakeOpencodeVar = "LOOM_FAKE_OPENCODE"
 // for gets a 404. Each request's path is appended to Log, one per line. Until
 // Settle has passed since it started, as OpenCode does before its
 // plugins have settled, it answers each path it has an answer for with an
-// empty list.
+// empty list. With Crash, it prints that on stderr and exits instead, as
+// OpenCode does when it can't open its database.
 type fakeOpencode struct {
 	Answers map[string]fakeAnswer `json:"answers"`
 	Log     string                `json:"log"`
 	Settle  time.Duration         `json:"settle,omitempty"`
+	Crash   string                `json:"crash,omitempty"`
 }
 
 // fakeAnswer is one path's answer: Body is sent as is, with Status (200 when 0).
@@ -49,6 +51,10 @@ func serveFakeOpencode(script string) {
 	if len(os.Args) < 2 || os.Args[1] != "serve" {
 		fmt.Fprintln(os.Stderr, "fake opencode: unscripted command", os.Args[1:])
 		os.Exit(2)
+	}
+	if fake.Crash != "" {
+		fmt.Fprintln(os.Stderr, fake.Crash)
+		os.Exit(1)
 	}
 	settled := time.Now().Add(fake.Settle)
 	expected := "Basic " + base64.StdEncoding.EncodeToString([]byte("opencode:"+os.Getenv("OPENCODE_SERVER_PASSWORD")))
@@ -95,6 +101,13 @@ func probeWith(t *testing.T, answers map[string]fakeAnswer) (*peer, string) {
 // settle has passed.
 func probeSettlingWith(t *testing.T, answers map[string]fakeAnswer, settle time.Duration) (*peer, string) {
 	t.Helper()
+	return probeScripted(t, fakeOpencode{Answers: answers, Settle: settle})
+}
+
+// probeScripted starts a bridge whose PATH has only a fake `opencode`
+// playing fake, and returns it with the file the fake logs requests to.
+func probeScripted(t *testing.T, fake fakeOpencode) (*peer, string) {
+	t.Helper()
 	bin := t.TempDir()
 	self, err := os.Executable()
 	if err != nil {
@@ -108,7 +121,8 @@ func probeSettlingWith(t *testing.T, answers map[string]fakeAnswer, settle time.
 		t.Fatal(err)
 	}
 	log := filepath.Join(t.TempDir(), "requests.log")
-	script, _ := json.Marshal(fakeOpencode{Answers: answers, Log: log, Settle: settle})
+	fake.Log = log
+	script, _ := json.Marshal(fake)
 	environ := []string{"PATH=" + bin, helperEnv + "=opencode", fakeOpencodeVar + "=" + string(script)}
 	for _, entry := range os.Environ() {
 		if name, _, _ := strings.Cut(entry, "="); !strings.EqualFold(name, "PATH") && name != helperEnv && name != fakeOpencodeVar {
@@ -331,6 +345,18 @@ func TestProbeFailsWhenTheModelsCantBeListed(t *testing.T) {
 	failure, _ := reply["error"].(map[string]any)
 	if failure["code"] != "probe_failed" || !strings.Contains(fmt.Sprint(failure["message"]), "/api/model") {
 		t.Errorf("reply = %v, want a probe_failed error naming /api/model", reply)
+	}
+}
+
+func TestProbeSaysWhenOpenCodeCantLockItsDatabase(t *testing.T) {
+	p, _ := probeScripted(t, fakeOpencode{Crash: "error: SQLiteError: locking protocol\n  at run (bun:sqlite:318:19) { [cause]: SQLiteError: locking protocol }"})
+
+	p.send(map[string]any{"id": 1, "method": "opencode.probe", "params": map[string]any{}})
+	reply := p.response(1)
+
+	failure, _ := reply["error"].(map[string]any)
+	if failure["code"] != "database_unlockable" {
+		t.Errorf("reply = %v, want a database_unlockable error", reply)
 	}
 }
 
