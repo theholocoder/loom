@@ -127,7 +127,7 @@ describe('the Keybindings section of Settings', () => {
     press('Enter');
     await waitFor(() => expect(refusal()).toMatch(/Without Ctrl/));
     press('1', { ctrlKey: true, code: 'Digit1' });
-    await waitFor(() => expect(refusal()).toBe('Ctrl 1…9 open the Waiting Sessions in the Inbox.'));
+    await waitFor(() => expect(refusal()).toBe('Ctrl 1…9 open the Sessions in the Inbox.'));
     press('r', { altKey: true });
     await waitFor(() => expect(refusal()).toMatch(/Alt/));
     press('c', { ctrlKey: true });
@@ -198,10 +198,10 @@ describe('the shortcuts as the user has them', () => {
     const rows = helpRows();
     expect(rows).toContainEqual(['Open the command palette', 'Ctrl Shift P']);
     expect(rows.map(([label]) => label)).not.toContain('Toggle diff');
-    expect(rows.map(([label]) => label)).not.toContain('Go to next Waiting Session');
+    expect(rows.map(([label]) => label)).not.toContain('Go to next Session in the Inbox');
     // The composer's own keys don't turn off.
     expect(rows).toContainEqual(['Send the message', 'Enter']);
-    expect(rows).toContainEqual(['Open the nth Waiting Session in the Inbox', 'Ctrl 1…9']);
+    expect(rows).toContainEqual(['Open the nth Session in the Inbox', 'Ctrl 1…9']);
   });
 
   it('are what the palette and the Inbox search show, and what opens the palette', () => {
@@ -215,7 +215,7 @@ describe('the shortcuts as the user has them', () => {
     const palette = screen.getByRole('dialog', { name: 'Command palette' });
     const keys = (name: string) => within(within(palette).getByRole('option', { name })).queryByText((_, el) => el?.tagName === 'KBD')?.textContent;
     expect(keys('Open Settings')).toBe('Ctrl ,');
-    expect(keys('Go to next Waiting Session')).toBeUndefined();
+    expect(keys('Go to next Session in the Inbox')).toBeUndefined();
   });
 
   it('hold back a palette key without Ctrl while the user types, and just after', () => {

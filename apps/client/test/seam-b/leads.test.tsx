@@ -454,27 +454,62 @@ describe("a Lead's Sessions in the sidebar", () => {
     const working = { ...lead, status: 'working' as const, waitingReason: undefined };
     act(() => main.publish('sessions', [working, task(9, 'Cart'), payment, task(11, 'Address')]));
 
-    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual(['Payment']);
-    fireEvent.click(inbox().getByRole('button', { name: 'Working' }));
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title, 'Payment']);
     expect(titles(nested()!)).toEqual(['Payment']);
 
     act(() => main.publish('sessions', [working, task(9, 'Cart'), { ...payment, status: 'working', waitingReason: undefined }, task(11, 'Address')]));
 
-    expect(inbox().queryByRole('list', { name: 'Inbox' })).toBeNull();
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title]);
     expect(nested()).toBeNull();
   });
 
-  it('step with j through the Lead, then the ones it surfaces in the order they show under it', () => {
-    const sessions = [{ ...lead, updatedAt: 30 }, task(9, 'Cart', { status: 'waiting', waitingReason: 'approval', updatedAt: 10 }), task(10, 'Payment', { status: 'waiting', waitingReason: 'approval', updatedAt: 20 })];
+  it('keep their Leads at the top of the Inbox, oldest first, where they stay while Working, out of the Working section', () => {
+    const later: Session = { ...lead, id: 8, title: 'Search revamp', branch: 'loom/search-revamp', createdAt: 2, updatedAt: 3 };
+    const other: Session = { ...lead, id: 20, title: 'Fix login', lead: undefined, branch: 'loom/fix-login', createdAt: 20, updatedAt: 40 };
+    const busy: Session = { ...lead, id: 21, title: 'Refactor', lead: undefined, branch: 'loom/refactor', status: 'working', waitingReason: undefined, createdAt: 21, updatedAt: 6 };
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [{ ...lead, updatedAt: 2 }, later, other, busy], settings: DEFAULT_SETTINGS }));
+    fireEvent.click(inbox().getByRole('button', { name: 'Working' }));
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title, 'Search revamp', 'Fix login']);
+
+    act(() => main.publish('sessions', [{ ...lead, updatedAt: 2 }, { ...later, status: 'working', waitingReason: undefined, updatedAt: 50 }, other, busy]));
+
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title, 'Search revamp', 'Fix login']);
+    expect(titles(inbox().getByRole('list', { name: 'Working' }))).toEqual(['Refactor']);
+
+    act(() => main.publish('sessions', [{ ...lead, status: 'working', waitingReason: undefined, updatedAt: 60 }, { ...later, status: 'working', waitingReason: undefined, updatedAt: 50 }, other, busy]));
+
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title, 'Search revamp', 'Fix login']);
+    expect(within(leadItem()).getByRole('img', { name: 'Working' })).toBeTruthy();
+    expect(titles(inbox().getByRole('list', { name: 'Working' }))).toEqual(['Refactor']);
+  });
+
+  it('step with j and count with Ctrl+1…9 only the Inbox entries, never the Sessions shown under a Lead', () => {
+    const other: Session = { ...lead, id: 20, title: 'Fix login', lead: undefined, branch: 'loom/fix-login', createdAt: 20, updatedAt: 5 };
+    const sessions = [{ ...lead, updatedAt: 30 }, task(9, 'Cart', { status: 'waiting', waitingReason: 'approval', updatedAt: 10 }), task(10, 'Payment', { status: 'waiting', waitingReason: 'approval', updatedAt: 20 }), other];
     renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
     const current = () => inbox().queryAllByRole('button', { current: true }).map((b) => b.getAttribute('aria-label'));
 
     expect(titles(nested()!)).toEqual(['Cart', 'Payment']);
-    const stepped = ['Checkout redesign', 'Cart', 'Payment'].map(() => {
+    const stepped = [1, 2, 3].map(() => {
       fireEvent.keyDown(document.body, { key: 'j' });
       return current();
     });
-    expect(stepped).toEqual([['Checkout redesign'], ['Cart'], ['Payment']]);
+    expect(stepped).toEqual([['Checkout redesign'], ['Fix login'], ['Checkout redesign']]);
+
+    fireEvent.keyDown(document.body, { key: '2', code: 'Digit2', ctrlKey: true });
+    expect(current()).toEqual(['Fix login']);
+  });
+
+  it('step with j past one held on an Approval request listed on its own while its Lead is Snoozed', () => {
+    const other: Session = { ...lead, id: 20, title: 'Fix login', lead: undefined, branch: 'loom/fix-login', createdAt: 20, updatedAt: 5 };
+    const sessions = [{ ...lead, snoozedUntil: Date.now() + 3_600_000 }, task(10, 'Payment', { status: 'waiting', waitingReason: 'approval', updatedAt: 20 }), other];
+    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+    const current = () => inbox().queryAllByRole('button', { current: true }).map((b) => b.getAttribute('aria-label'));
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual(['Payment', 'Fix login']);
+
+    fireEvent.keyDown(document.body, { key: 'j' });
+
+    expect(current()).toEqual(['Fix login']);
   });
 
   it('keep one held on an Approval request but Snoozed out of the Inbox and hidden under its Lead', () => {

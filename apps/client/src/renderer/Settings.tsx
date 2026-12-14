@@ -492,7 +492,7 @@ function KeybindingSetting({ label, name }: { label: string; name: ShortcutName 
     if (key === 'escape' && !ctrl && !event.shiftKey && !event.altKey) return stop();
     if (event.altKey) return refuse("Loom's shortcuts don't take Alt: try Ctrl, or Ctrl Shift.");
     // By where the key sits, as Ctrl 1…9 are: AZERTY's 1 types &.
-    if (ctrl && !event.shiftKey && /^Digit[1-9]$/.test(event.code)) return refuse('Ctrl 1…9 open the Waiting Sessions in the Inbox.');
+    if (ctrl && !event.shiftKey && /^Digit[1-9]$/.test(event.code)) return refuse('Ctrl 1…9 open the Sessions in the Inbox.');
     let next: Shortcut;
     try {
       next = checkShortcut(name, { key, ...(ctrl ? { ctrl } : {}), ...(event.shiftKey ? { shift: true } : {}) });

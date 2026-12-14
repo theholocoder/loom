@@ -1,5 +1,5 @@
-// The sidebar's Inbox: Waiting Sessions as one list, each card wearing its
-// Project's avatar with its status on it, with Pending approval, Snoozed,
+// The sidebar's Inbox: Waiting Sessions and Leads as one list, each card wearing
+// its Project's avatar with its status on it, with Pending approval, Snoozed,
 // Working and Archived Sessions in collapsed sections together at the bottom, as
 // docs/prototypes/side-panels.html draws it. Every section shows the same cards.
 import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleDot, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, Reply, type LucideIcon } from 'lucide-react';
@@ -43,11 +43,12 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
       else next.delete(lead.id);
       return next;
     });
-  const waiting = inboxOrder(sessions);
+  const needingYou = sessions.filter((s) => inInbox(s) && s.status === 'waiting').length;
+  const entries = inboxEntries(sessions);
   const listed = sessions.filter((s) => s.leadId === undefined);
   const pending = latestFirst(listed.filter(isPendingApproval));
   const snoozed = [...listed.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
-  const working = listed.filter((s) => s.status === 'working');
+  const working = listed.filter((s) => s.status === 'working' && !s.lead);
   const archived = latestFirst(listed.filter((s) => s.status === 'archived'));
   const viewedLeadId = sessions.find((s) => s.id === selectedId)?.leadId;
   const card = (session: Session, props: Partial<SessionCardProps> = {}) => (
@@ -89,9 +90,9 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
       <div className="side-list">
         <div className="section-head">
           <InboxIcon className="sm" /> Inbox<span className="grow" />
-          {waiting.length}
+          {needingYou}
         </div>
-        {waiting.length === 0 ? <div className="empty">Nothing needs you right now.</div> : sectionCards('Inbox', inboxEntries(sessions))}
+        {entries.length === 0 ? <div className="empty">Nothing needs you right now.</div> : sectionCards('Inbox', entries)}
       </div>
       <div className="side-bottom">
         <Section label="Pending approval" icon={Hourglass} sessions={pending} opensOn={holdsViewed(pending)}>
@@ -112,15 +113,23 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
   );
 }
 
-/** Whether the Session is in the Inbox: Waiting, neither Snoozed nor Pending approval, and a Lead's only while held on an Approval request. */
+/** Whether the Session is in the Inbox: a Working Lead, or Waiting, neither Snoozed nor Pending approval, and a Lead's only while held on an Approval request. */
 function inInbox(session: Session): boolean {
+  if (session.lead && session.status === 'working') return true;
   return session.status === 'waiting' && !isSnoozed(session) && !isPendingApproval(session) && (session.leadId === undefined || session.waitingReason === 'approval');
+}
+
+/** The Leads and Sessions not started by one in the order the Inbox lists them: what `j` and `k` step through, and Ctrl+1 to Ctrl+9 count. */
+export function inboxOrder(sessions: Session[]): Session[] {
+  return inboxEntries(sessions).filter((s) => s.leadId === undefined);
 }
 
 function inboxEntries(sessions: Session[]): Session[] {
   const waiting = sessions.filter(inInbox);
   const underWaitingLead = (s: Session) => waiting.some((lead) => lead.id === s.leadId);
-  return latestFirst(waiting.filter((s) => !underWaitingLead(s)));
+  const entries = waiting.filter((s) => !underWaitingLead(s));
+  const leads = entries.filter((s) => s.lead).sort((a, b) => a.createdAt - b.createdAt || a.id - b.id);
+  return [...leads, ...latestFirst(entries.filter((s) => !s.lead))];
 }
 
 /** Waiting reasons that leave nothing for the user to do but wait on the Merge request's reviewers: the agent's run ended as it should. */
@@ -143,11 +152,6 @@ function isPendingApproval(session: Session): boolean {
     session.mergeRequestState === 'open' &&
     !session.babysitOff
   );
-}
-
-/** The Waiting Sessions in the order the Inbox lists them: what `j` and `k` step through, and Ctrl+1 to Ctrl+9 count. */
-export function inboxOrder(sessions: Session[]): Session[] {
-  return inboxEntries(sessions).flatMap((s) => [s, ...leadSessions(s, sessions).filter(inInbox)]);
 }
 
 function latestFirst(sessions: Session[]): Session[] {
