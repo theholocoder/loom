@@ -19,13 +19,9 @@ export function LeadInstructionsSetting({ stored, placeholder, save }: { stored:
   return <TextSetting label="Lead instructions" stored={stored} multiline placeholder={placeholder} check={leadInstructionsError} save={save} />;
 }
 
-export function leadSessionsOf(lead: Session, sessions: Session[], viewedId?: number): Session[] {
-  const listed = (s: Session) => lead.status === 'archived' || s.status !== 'archived' || s.id === viewedId;
-  return sessions.filter((s) => s.leadId === lead.id && listed(s)).sort((a, b) => a.createdAt - b.createdAt);
-}
-
 export function leadSessions(lead: Session, sessions: Session[] | undefined): Session[] {
-  return (sessions ?? []).filter((s) => s.leadId === lead.id);
+  const archived = (s: Session) => (s.status === 'archived' ? 1 : 0);
+  return (sessions ?? []).filter((s) => s.leadId === lead.id).sort((a, b) => archived(a) - archived(b) || a.createdAt - b.createdAt);
 }
 
 interface UnsavedWorkTold {

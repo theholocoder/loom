@@ -7,6 +7,7 @@ import { addToContextMenu, type ContextMenuItem } from './ContextMenu';
 import { formatCost, formatDuration, formatTokens } from './Dashboard';
 import { useDates } from './dates';
 import { contextPercent } from './ModelPicker';
+import { leadSessions } from './Leads';
 import { useNow } from './now';
 import { Popover } from './Popover';
 import { ContextBar, workingMs } from './SessionDetails';
@@ -161,7 +162,7 @@ function SessionUsageLine({ session, now }: { session: Session; now: number }) {
 }
 
 function LeadSessionsUsageLine({ lead }: { lead: Session }) {
-  const sessions = (useTopic('sessions') ?? []).filter((s) => s.leadId === lead.id);
+  const sessions = leadSessions(lead, useTopic('sessions'));
   if (sessions.length === 0) return null;
   const tokens = sessions.reduce((sum, s) => sum + (s.usage?.tokens ?? 0), 0);
   const all = tokens + (lead.usage?.tokens ?? 0);

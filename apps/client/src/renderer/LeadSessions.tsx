@@ -2,11 +2,11 @@ import { GitBranch, GitPullRequest } from 'lucide-react';
 import { mergeRequestRef, type Project, type Session } from '../shared/api';
 import { countText } from '../shared/counted';
 import { useTopic } from './api';
-import { LeadIcon, leadSessionsOf } from './Leads';
+import { LeadIcon, leadSessions } from './Leads';
 import { StatusIcon, statusOf } from './Sessions';
 
 export function useLeadSessions(lead: Session): Session[] {
-  return leadSessionsOf(lead, useTopic('sessions') ?? []);
+  return leadSessions(lead, useTopic('sessions'));
 }
 
 export function SessionDots({ sessions }: { sessions: Session[] }) {
