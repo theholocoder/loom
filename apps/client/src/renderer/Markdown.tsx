@@ -8,12 +8,14 @@ import { Check, Copy, ExternalLink, Link as LinkIcon, TriangleAlert } from 'luci
 import type { Html, Nodes, PhrasingContent, Root } from 'mdast';
 import { renderAsync } from 'pele/lazy';
 import { createContext, memo, useContext, useEffect, useId, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import ReactMarkdown, { type Components } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
+import { localImagePath } from '../shared/image-paths';
 import { isWebLink } from '../shared/links';
 import { useApi } from './api';
+import { InlineImage } from './Attachments';
 import { addToContextMenu, copyText } from './ContextMenu';
 
 /** Nodes whose children are blocks, where raw HTML stands as a block of its own. */
@@ -248,7 +250,11 @@ const COMPONENTS: Components = {
   pre: ({ node, children }) => <CodeBlock node={node}>{children}</CodeBlock>,
   blockquote: ({ node, children }) => <Quote node={node}>{children}</Quote>,
   a: ({ node: _, ...props }) => <Link {...props} />,
+  img: ({ src, alt }) => <InlineImage path={typeof src === 'string' ? localImagePath(src) : undefined} alt={alt ?? ''} />,
 };
+
+// An image's source is kept as written: Loom shows only the images it filed, matched by their path.
+const urlTransform: UrlTransform = (url, key) => (key === 'src' ? url : defaultUrlTransform(url));
 
 const REMARK = [remarkGfm, remarkHtmlAsText];
 // The user types line breaks as they mean them, as in a chat; agents write Markdown.
@@ -271,7 +277,7 @@ export const Markdown = memo(function Markdown({ text, flavour = 'agent' }: { te
     <div className="md">
       <MessageSource value={text}>
         <DrawsDiagrams value={flavour === 'forge'}>
-          <ReactMarkdown remarkPlugins={REMARKS[flavour]} rehypePlugins={REHYPE} remarkRehypeOptions={{ clobberPrefix: prefix }} components={COMPONENTS}>
+          <ReactMarkdown remarkPlugins={REMARKS[flavour]} rehypePlugins={REHYPE} remarkRehypeOptions={{ clobberPrefix: prefix }} components={COMPONENTS} urlTransform={urlTransform}>
             {text}
           </ReactMarkdown>
         </DrawsDiagrams>

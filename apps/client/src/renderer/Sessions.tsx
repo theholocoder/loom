@@ -543,6 +543,8 @@ export function SessionView({
   const stopSubagent = session.canStopSubagents ? (subagentId: string) => void runCommand(() => api.invoke('sessions.stopSubagent', { id: session.id, subagentId })) : undefined;
   const unshownError = session.waitingReason === 'error' && session.error && !items.some((i) => i.kind === 'error') ? session.error : undefined;
   const environment = useTopic('environments')?.find((e) => e.id === project?.checkout.environmentId);
+  const environmentRunning = environment?.state === 'connected';
+  const images = useMemo(() => ({ sessionId: session.id, running: environmentRunning }), [session.id, environmentRunning]);
   const starting = working && (environment?.state === 'idle' || environment?.state === 'starting' || environment?.state === 'disconnected');
   const going = goingOn(session, items);
   const retryable = going === 'retry';
@@ -792,6 +794,7 @@ export function SessionView({
       <AgentMessage
         key={item.said[0]!.id}
         said={item.said}
+        images={images}
         onReply={replyTo}
         footer={
           item.answer && {
