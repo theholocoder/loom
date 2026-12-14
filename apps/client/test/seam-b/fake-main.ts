@@ -145,6 +145,9 @@ export class FakeMain implements LoomApi {
       'sessions.attachment': () => {
         throw new Error('sessions.attachment is not scripted');
       },
+      'sessions.agentImage': () => {
+        throw new Error('sessions.agentImage is not scripted');
+      },
       'sessions.check': () => {},
       'sessions.linkIssue': () => {},
       'sessions.unlinkIssue': () => {},

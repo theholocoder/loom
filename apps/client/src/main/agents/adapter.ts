@@ -14,6 +14,7 @@ export type AgentEvent =
   | { type: 'run-started'; background?: true }
   | { type: 'text-delta'; text: string }
   | { type: 'thinking-delta'; text: string }
+  | { type: 'image'; image: AgentImage }
   | { type: 'plan'; entries: PlanEntry[] }
   | { type: 'compaction'; compactionId: string; status: CompactionStatus; summary?: string; error?: string }
   | { type: 'compaction-summary'; compactionId: string; text: string }
@@ -48,6 +49,9 @@ export interface SubagentReport {
   model?: string;
   error?: string;
 }
+
+/** An image in the agent's message: sent as data, or linked to its file. */
+export type AgentImage = { mimeType: string; data: string } | { path: string };
 
 export interface ToolCall {
   toolCallId: string;

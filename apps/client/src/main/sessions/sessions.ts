@@ -39,6 +39,7 @@ import { Snoozes } from './snoozes';
 import { LeadAsks } from './lead-asks';
 import { LeadInbox } from './lead-inbox';
 import { RenderedPages } from './rendered-pages';
+import { AgentImages } from './agent-images';
 import { LinkCalls, type LinkTool } from './link-calls';
 import { RunCards } from './run-cards';
 import { baseNamed, checkBranch, checkExisting, checkIssue, checkPick, CONTINUE_AFTER_STOP_PROMPT, CONTINUE_PROMPT, continueAfterErrorPrompt, issuePrompt, mergeRequestPrompt, messageOf, promptText, titleOf, type Message } from './session-inputs';
@@ -130,6 +131,7 @@ export class Sessions {
   private readonly leadInbox: LeadInbox;
   private readonly leadAsks: LeadAsks;
   private readonly pages: RenderedPages;
+  private readonly agentImages: AgentImages;
   private readonly linkCalls: LinkCalls;
   private readonly runCards: RunCards;
   private readonly leadTools: LeadTools;
@@ -207,6 +209,7 @@ export class Sessions {
       markUnread: (id) => this.writeUnread(id, true),
     });
     this.pages = new RenderedPages({ perSession, store, transcripts, attachments: options.attachments, environmentOf, shuttingDown });
+    this.agentImages = new AgentImages({ perSession, store, transcripts, attachments: options.attachments, environmentOf, shuttingDown });
     this.runCards = new RunCards({ perSession, store, transcripts });
     this.linkCalls = new LinkCalls({ perSession, transcripts, link: (id, tool, named) => this.linkNamed(id, tool, named) });
     this.leadTools = new LeadTools({
@@ -221,6 +224,7 @@ export class Sessions {
       archive: (id) => this.archiveAsUser({ id }),
       report: (leadId, report) => this.reportTurn(leadId, report),
       onAction: (action) => options.onLeadAction(action),
+      attachFile: (session, args) => this.agentImages.attach(session, args),
     });
     this.live = perSession.map();
     this.idleStops = perSession.timers();
@@ -291,6 +295,10 @@ export class Sessions {
   attachment(id: number, attachment: Pick<Attachment, 'name' | 'hash'>): Promise<Uint8Array> {
     this.store.get(id);
     return this.options.attachments.read(id, attachment);
+  }
+
+  agentImage(id: number, itemId: number, index: number): Promise<Uint8Array> {
+    return this.agentImages.read(id, itemId, index);
   }
 
   page(id: number, itemId: number, key: string): Promise<string> {
@@ -1692,9 +1700,9 @@ export class Sessions {
     return this.leadTools.answer(call);
   }
 
-  private leadsLoomToolsOf(lead: Session, bridgeAddress: string | undefined): Pick<LoomTools, 'env' | 'instructions'> {
-    const usersInstructions = this.options.project(lead.projectId)?.leadInstructions || this.options.leadInstructions() || undefined;
-    return { ...(bridgeAddress && { env: this.leadTools.env(lead.id, bridgeAddress) }), instructions: leadInstructions(usersInstructions) };
+  private loomToolsOf(session: Session, bridgeAddress: string | undefined): Pick<LoomTools, 'env' | 'instructions'> {
+    const usersInstructions = session.lead ? this.options.project(session.projectId)?.leadInstructions || this.options.leadInstructions() || undefined : undefined;
+    return { ...(bridgeAddress && { env: this.leadTools.env(session, bridgeAddress) }), ...(session.lead && { instructions: leadInstructions(usersInstructions) }) };
   }
 
   private async open(id: number): Promise<AgentSession> {
@@ -1720,14 +1728,14 @@ export class Sessions {
   private async launch(id: number, session: Session, environment: SessionEnvironment): Promise<AgentSession> {
     let opened: AgentSession | undefined;
     const executable = environment.bridgeExecutable();
-    const leadsLoomTools = session.lead ? this.leadsLoomToolsOf(session, environment.bridgeAddress()) : {};
+    const loomTools = this.loomToolsOf(session, environment.bridgeAddress());
     opened = await this.adapterOf(session).open({
       environment,
       workingCopy: session.workingCopy.path,
       tempDir: environment.tempDir(),
       attachmentsDir: environment.attachmentsDir(),
       approvals: this.options.approvals(),
-      ...(executable ? { loomTools: { command: executable, args: ['mcp'], ...leadsLoomTools } } : {}),
+      ...(executable ? { loomTools: { command: executable, args: ['mcp'], ...loomTools } } : {}),
       ...(session.primaryAgent ? { primaryAgent: session.primaryAgent } : {}),
       ...(session.agentSessionId ? { resume: session.agentSessionId } : {}),
       onEvent: (event) => {
@@ -1780,6 +1788,9 @@ export class Sessions {
         return this.appendText(id, 'agent', event.text);
       case 'thinking-delta':
         return this.appendText(id, 'thinking', event.text);
+      case 'image':
+        if (!this.inRun(id)) return;
+        return this.agentImages.received(id, event.image);
       case 'plan':
         if (!this.inRun(id)) return;
         return this.runCards.plan(id, event.entries);
@@ -2003,6 +2014,7 @@ export class Sessions {
     this.approvedCalls.delete(id);
     this.linkCalls.endRun(id);
     this.pages.endRun(id);
+    this.agentImages.endRun(id);
     this.runCards.endRun(id);
     this.transcripts.endGoingItems(id, kept);
   }

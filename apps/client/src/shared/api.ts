@@ -643,6 +643,21 @@ export interface Attachment {
   hash: string;
 }
 
+/**
+ * An image the agent showed in its answer: a copy filed by its hash in the
+ * Session's folder in the Environment, read from there each time it shows,
+ * or, for an image it sent as data, kept by the Client.
+ */
+export interface AgentAttachment extends Attachment {
+  /** The path the agent named it by; none for one sent as data. */
+  path?: string;
+  caption?: string;
+  /** Shown in the text, where the agent wrote it as a Markdown image. */
+  inline?: true;
+  /** Kept by the Client, as the agent sent it as data. */
+  kept?: true;
+}
+
 export function attachmentFileName(name: string): string {
   const last = name.split(/[\\/]/).at(-1) ?? '';
   // eslint-disable-next-line no-control-regex
@@ -963,7 +978,7 @@ export type SessionAskItem = { kind: 'session-ask'; id: number; sessionId: numbe
 
 export type TranscriptItem =
   | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; at?: number; notifications?: LeadNotification[]; report?: LeadReport }
-  | { kind: 'agent'; id: number; text: string; streaming: boolean; model?: string; primaryAgent?: string; at?: number; endedRun?: { at: number; lastItem: number } }
+  | { kind: 'agent'; id: number; text: string; streaming: boolean; model?: string; primaryAgent?: string; at?: number; endedRun?: { at: number; lastItem: number }; attachments?: AgentAttachment[] }
   | { kind: 'plan'; id: number; entries: PlanEntry[] }
   | { kind: 'compaction'; id: number; compactionId: string; status: CompactionStatus; manual?: true; before?: number; after?: number; summary?: string; error?: string }
   | { kind: 'thinking'; id: number; text: string; streaming: boolean; model?: string; primaryAgent?: string; at?: number }
@@ -1226,6 +1241,7 @@ export interface Commands {
   'sessions.page': { params: { id: number; itemId: number; key: string }; result: string };
   'sessions.pageSource': { params: { id: number; itemId: number }; result: string };
   'sessions.attachment': { params: { id: number } & Pick<Attachment, 'name' | 'hash'>; result: Uint8Array };
+  'sessions.agentImage': { params: { id: number; itemId: number; index: number }; result: Uint8Array };
   'sessions.subagentTypes': { params: { id: number; fresh?: boolean }; result: SubagentType[] };
   'sessions.files': { params: { id: number }; result: string[] };
   'sessions.stop': { params: { id: number }; result: void };

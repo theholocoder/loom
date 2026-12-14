@@ -29,7 +29,8 @@ async function leadConversation(prefix: string, open: OpenWithLoomTools) {
   const bridge = await standInBridge();
   const tools = loomTools([
     { name: 'LOOM_BRIDGE_ADDRESS', value: bridge.address },
-    { name: 'LOOM_LEAD_TOKEN', value: TOKEN },
+    { name: 'LOOM_SESSION_TOKEN', value: TOKEN },
+    { name: 'LOOM_LEAD', value: '1' },
   ]);
   const loom = await conversation(prefix, (dir, onEvent) => open(dir, tools, onEvent));
   return { bridge, loom };

@@ -9,7 +9,9 @@ An agent can show the user images in its answers: with Loom's `attach_file` tool
 
 An ACP `image` block has no file to read later, so the Client keeps it, as it keeps a user's Attachments. Agents seldom send them.
 
-This amends ADR 0006: `attach_file` is the fourth of Loom's own tools. Like the others it does nothing itself; Loom sees the agent call it.
+This amends ADR 0006: `attach_file` is the fourth of Loom's own tools. Unlike the other three, the Client answers it, as it answers a Lead's tools (ADR 0021), so it can tell the agent why it refused an image. Every Session's Loom tools are now given the bridge's address and a token of their own, as `LOOM_BRIDGE_ADDRESS` and `LOOM_SESSION_TOKEN`; a Lead's also get `LOOM_LEAD=1`, which lists its Lead tools. This amends ADR 0021, whose token was `LOOM_LEAD_TOKEN` and only a Lead's.
+
+Images in the agent's Markdown and ACP image blocks are filed when its run ends, and those it attached are listed under the last message of the run, the answer it ends its turn on.
 
 ## Considered options
 

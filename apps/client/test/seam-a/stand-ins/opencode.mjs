@@ -474,7 +474,7 @@ function acp() {
 function callLoomTool(servers, { name, arguments: args = {}, token }) {
   const server = servers.find((s) => s.name === 'loom');
   if (!server) return Promise.resolve({ text: 'no Loom MCP server', isError: true });
-  const env = { ...process.env, ...Object.fromEntries((server.env ?? []).map((v) => [v.name, v.value])), ...(token ? { LOOM_LEAD_TOKEN: token } : {}) };
+  const env = { ...process.env, ...Object.fromEntries((server.env ?? []).map((v) => [v.name, v.value])), ...(token ? { LOOM_SESSION_TOKEN: token } : {}) };
   const child = spawn(server.command, server.args, { env, stdio: ['pipe', 'pipe', 'inherit'] });
   const write = (message) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
   return new Promise((resolve) => {
