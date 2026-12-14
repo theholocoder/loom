@@ -1,10 +1,12 @@
 // Picking the Project a new Session starts in: a modal centred on the window,
 // its filter keeping the focus while the arrow keys move the highlight
 // (aria-activedescendant). Themed like the popovers (`.popover`, popover.css).
-import { useEffect, useId, useRef, useState } from 'react';
+import { FolderOpen } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 import type { Project } from '../shared/api';
 import { stepIndex } from './Popover';
 import { ProjectAvatar } from './ProjectAvatar';
+import { SHORTCUTS } from './shortcuts';
 
 /** The Projects whose name or checkout path contains the filter, ignoring case. */
 export function filterProjects(projects: Project[], filter: string): Project[] {
@@ -15,21 +17,44 @@ export function filterProjects(projects: Project[], filter: string): Project[] {
 
 /**
  * `highlightedId` is the Project highlighted at first, if listed; else the
- * first. Escape or a click on the backdrop closes it; the caller puts focus
- * back on its trigger.
+ * first. The list ends with adding a Project, which calls `onAdd`. Escape or a
+ * click on the backdrop closes it; the caller puts focus back on its trigger.
  */
-export function ProjectPicker({ projects, highlightedId, onPick, onClose }: { projects: Project[]; highlightedId?: number; onPick: (project: Project) => void; onClose: () => void }) {
+export function ProjectPicker({
+  projects,
+  highlightedId,
+  onPick,
+  onAdd,
+  onClose,
+}: {
+  projects: Project[];
+  highlightedId?: number;
+  onPick: (project: Project) => void;
+  onAdd: () => void;
+  onClose: () => void;
+}) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState('');
   const [active, setActive] = useState(() => Math.max(0, projects.findIndex((p) => p.id === highlightedId)));
   const matches = filterProjects(projects, filter);
-  const highlighted = matches.length ? stepIndex(active, matches.length) : -1;
+  const count = matches.length + 1;
+  const highlighted = stepIndex(active, count);
+  const choose = (index: number) => (index < matches.length ? onPick(matches[index]!) : onAdd());
   const optionId = (index: number) => `${id}-option-${index}`;
+
+  const keepFocusInFilter = (event: MouseEvent) => event.preventDefault();
+  const option = (index: number) => ({
+    id: optionId(index),
+    role: 'option',
+    'aria-selected': index === highlighted,
+    onMouseMove: () => index !== highlighted && setActive(index),
+    onMouseDown: keepFocusInFilter,
+    onClick: () => choose(index),
+  });
 
   useEffect(() => input.current?.focus(), []);
   useEffect(() => {
-    if (highlighted < 0) return;
     document.getElementById(optionId(highlighted))?.scrollIntoView?.({ block: 'nearest' });
   });
 
@@ -42,11 +67,10 @@ export function ProjectPicker({ projects, highlightedId, onPick, onClose }: { pr
         aria-label="Pick a Project"
         onKeyDown={(event) => {
           if (event.key === 'Escape') onClose();
-          else if (event.key === 'ArrowDown') setActive(stepIndex(highlighted + 1, matches.length));
-          else if (event.key === 'ArrowUp') setActive(stepIndex(highlighted - 1, matches.length));
-          else if (event.key === 'Enter') {
-            if (highlighted >= 0) onPick(matches[highlighted]!);
-          } else if (event.key !== 'Tab') return; // The filter is the dialog's only stop: Tab stays put.
+          else if (event.key === 'ArrowDown') setActive(stepIndex(highlighted + 1, count));
+          else if (event.key === 'ArrowUp') setActive(stepIndex(highlighted - 1, count));
+          else if (event.key === 'Enter') choose(highlighted);
+          else if (event.key !== 'Tab') return; // The filter is the dialog's only stop: Tab stays put.
           event.preventDefault();
         }}
       >
@@ -57,7 +81,7 @@ export function ProjectPicker({ projects, highlightedId, onPick, onClose }: { pr
           aria-expanded
           aria-controls={`${id}-list`}
           aria-autocomplete="list"
-          aria-activedescendant={highlighted >= 0 ? optionId(highlighted) : undefined}
+          aria-activedescendant={optionId(highlighted)}
           placeholder="Filter Projects by name or path…"
           value={filter}
           onChange={(event) => {
@@ -65,18 +89,10 @@ export function ProjectPicker({ projects, highlightedId, onPick, onClose }: { pr
             setActive(0);
           }}
         />
+        {matches.length === 0 && <div className="muted picker-empty">No matching Project.</div>}
         <div id={`${id}-list`} role="listbox" aria-label="Projects">
           {matches.map((project, index) => (
-            <div
-              key={project.id}
-              id={optionId(index)}
-              role="option"
-              aria-selected={index === highlighted}
-              onMouseMove={() => index !== highlighted && setActive(index)}
-              // Keep the focus in the filter.
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => onPick(project)}
-            >
+            <div key={project.id} {...option(index)}>
               <ProjectAvatar project={project} size={24} />
               <span className="picker-text">
                 <b className="picker-name ellipsis">{project.name}</b>
@@ -86,8 +102,11 @@ export function ProjectPicker({ projects, highlightedId, onPick, onClose }: { pr
               </span>
             </div>
           ))}
+          <div className="picker-add" {...option(matches.length)}>
+            <FolderOpen className="sm" />
+            {SHORTCUTS.addProject.label}
+          </div>
         </div>
-        {matches.length === 0 && <div className="muted picker-empty">No matching Project.</div>}
       </div>
     </div>
   );
