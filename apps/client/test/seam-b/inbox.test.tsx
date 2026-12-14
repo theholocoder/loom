@@ -176,12 +176,11 @@ describe('the Inbox', () => {
     expect(within(card).getByTitle('loom').textContent).toContain('LO');
   });
 
-  it('keeps in the Inbox a Session with a Merge request that still needs the user: unread, with feedback, a question, Babysit stopped, interrupted, or merged', () => {
+  it('keeps in the Inbox a Session with a Merge request that still needs the user: with feedback, a question, Babysit stopped, interrupted, or merged', () => {
             renderApp(
       new FakeMain({
         projects: [loom],
         sessions: [
-          session({ title: 'Unread', unread: true, ...openMergeRequest }),
           session({ title: 'Feedback', waitingReason: 'feedback', ...openMergeRequest }),
           session({ title: 'Asks', waitingReason: 'question', ...openMergeRequest }),
           session({ title: 'Not watched', babysitOff: true, ...openMergeRequest }),
@@ -192,25 +191,24 @@ describe('the Inbox', () => {
     );
 
     const list = within(inbox()).getByRole('list', { name: 'Inbox' });
-    for (const title of ['Unread', 'Feedback', 'Asks', 'Not watched', 'Cut off', 'Merged']) expect(within(list).getByRole('listitem', { name: title })).toBeTruthy();
+    for (const title of ['Feedback', 'Asks', 'Not watched', 'Cut off', 'Merged']) expect(within(list).getByRole('listitem', { name: title })).toBeTruthy();
     expect(within(inbox()).getByRole('button', { name: 'Pending approval' }).textContent).toContain('0');
   });
 
-  it('moves a Session into Pending approval once opened and read, and back to the Inbox when Babysit brings feedback', () => {
-    const fresh = session({ title: 'In review', unread: true, ...openMergeRequest });
-    const main = renderApp(new FakeMain({ projects: [loom], sessions: [fresh] }));
+  it('moves a Session into Pending approval as soon as its agent finishes, unread, and back to the Inbox when Babysit brings feedback', () => {
+    const working = session({ title: 'In review', status: 'working', waitingReason: undefined, ...openMergeRequest });
+    const main = renderApp(new FakeMain({ projects: [loom], sessions: [working] }));
     const pendingHead = () => within(inbox()).getByRole('button', { name: 'Pending approval' });
 
-    fireEvent.click(within(inbox()).getByRole('button', { name: 'In review' }));
-    expect(main.invoked.filter((i) => i.command === 'sessions.setUnread').map((i) => i.params)).toEqual([{ id: fresh.id, unread: false }]);
-    act(() => main.publish('sessions', [{ ...fresh, unread: false }]));
+    act(() => main.publish('sessions', [{ ...working, status: 'waiting', waitingReason: 'finished', unread: true, updatedAt: working.updatedAt + 1 }]));
 
-    // Read now, it leaves the Inbox; its section opens, its card still selected.
+    // Never opened, it skips the Inbox and waits unread in Pending approval.
     expect(within(inbox()).queryByRole('list', { name: 'Inbox' })).toBeNull();
-    expect(pendingHead().getAttribute('aria-expanded')).toBe('true');
-    expect(within(within(inbox()).getByRole('list', { name: 'Pending approval' })).getByRole('button', { name: 'In review' }).getAttribute('aria-current')).toBe('true');
+    expect(pendingHead().textContent).toContain('1');
+    fireEvent.click(pendingHead());
+    expect(within(within(inbox()).getByRole('list', { name: 'Pending approval' })).getByRole('listitem', { name: 'In review' }).className).toContain('unread');
 
-    act(() => main.publish('sessions', [{ ...main.value('sessions')[0]!, waitingReason: 'feedback', unread: true, updatedAt: fresh.updatedAt + 1 }]));
+    act(() => main.publish('sessions', [{ ...main.value('sessions')[0]!, waitingReason: 'feedback', unread: true, updatedAt: working.updatedAt + 2 }]));
 
     expect(within(within(inbox()).getByRole('list', { name: 'Inbox' })).getByRole('listitem', { name: 'In review' })).toBeTruthy();
     expect(pendingHead().textContent).toContain('0');

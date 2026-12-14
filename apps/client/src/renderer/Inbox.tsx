@@ -134,16 +134,15 @@ function inboxEntries(sessions: Session[]): Session[] {
 const AGENT_DONE = new Set<Session['waitingReason']>(['finished', 'stopped']);
 
 /**
- * Whether the Session is Pending approval: Waiting, not Snoozed, read, its
- * agent finished or stopped, its worktree there, and its open Merge request
- * watched by Babysit. Feedback, a
- * question or anything else that needs the user brings it back to the Inbox.
+ * Whether the Session is Pending approval: Waiting, not Snoozed, its agent
+ * finished or stopped, its worktree there, and its open Merge request watched
+ * by Babysit, read or not. Feedback, a question or anything else that needs
+ * the user brings it back to the Inbox.
  */
 function isPendingApproval(session: Session): boolean {
   return (
     session.status === 'waiting' &&
     !isSnoozed(session) &&
-    !session.unread &&
     !session.worktreeMissing &&
     AGENT_DONE.has(session.waitingReason) &&
     session.mergeRequest !== undefined &&
