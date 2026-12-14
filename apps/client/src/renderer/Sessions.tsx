@@ -8,6 +8,7 @@ import { goingOn } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, suggestBranch } from '../shared/branches';
 import { splitDetails, withDetails } from '../shared/errors';
 import { panelsIn } from '../shared/panels';
+import { replyExcerpt, replyPrompt } from '../shared/quotes';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { useDates } from './dates';
@@ -45,7 +46,6 @@ import { ContextGauge, effortsOf, effortTaken, listedModels, ModelMarker } from 
 import { CommentNoteForm, Composer } from './Composer';
 import { startsSubagent, SubagentCard, subagentOfCall, SubagentView } from './Subagents';
 import { withNote, type PendingComment } from './diff-comments';
-import { replyExcerpt, replyPrompt } from '../shared/quotes';
 import { useSessionMenu } from './SessionMenu';
 import { isFreeEscape } from './escape';
 import { addToContextMenu, selectedText } from './ContextMenu';
@@ -629,10 +629,11 @@ export function SessionView({
     setError(undefined);
     try {
       if (freeAnswer) return await freeAnswer.send(prompt);
-      const text = reply === undefined ? prompt : replyPrompt(reply, prompt);
+      const replying = reply !== undefined && !prompt.trim().startsWith('/');
+      const text = replying ? replyPrompt(reply, prompt) : prompt;
       if (!(await reopener.send(session, { prompt: text, ...(attachments.length ? { attachments } : {}), ...(comments.length ? { comments } : {}) }))) return false;
       setPending([]);
-      setReply(undefined);
+      if (replying) setReply(undefined);
       tail.backToLatest();
       return true;
     } catch (e) {

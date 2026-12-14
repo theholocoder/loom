@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TranscriptItem } from '../../src/shared/api';
+import { replyExcerpt } from '../../src/shared/quotes';
 import { FakeMain } from './fake-main';
 
 const NOW = new Date(2026, 10, 11, 10, 42).getTime();
@@ -42,15 +43,15 @@ const fix: Session = {
 const LONG =
   'The login form retries twice because the submit handler is bound on both the form and its button, so a single click fires two requests, and the second one races the first to set the session cookie, which explains the flaky logout you saw.';
 
-async function openSession(transcript: TranscriptItem[]) {
-  const main = new FakeMain({ projects: [loom], sessions: [fix] });
+async function openSession(transcript: TranscriptItem[], session: Session = fix) {
+  const main = new FakeMain({ projects: [loom], sessions: [session] });
   render(
     <ApiProvider api={main}>
       <App />
     </ApiProvider>,
   );
   main.publish('transcript', transcript, { sessionId: fix.id });
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: 'Fix login' }));
+  fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: session.title }));
   await screen.findByText('Fix the login bug');
   return main;
 }
@@ -113,5 +114,36 @@ describe("replying to an agent's message", () => {
 
     const bubble = screen.getByText('Why twice?').closest('.bubble')!;
     expect(bubble.querySelector('blockquote')?.textContent?.trim()).toBe('The login form retries twice.');
+  });
+
+  it('replies the same way in a Lead', async () => {
+    const lead: Session = { ...fix, title: 'Lead the release', lead: true };
+    const main = await openSession([{ kind: 'user', id: 1, text: 'Fix the login bug' }, answer(2, 'Two Sessions are on it.')], lead);
+
+    fireEvent.click(replyButtons()[0]!);
+    fireEvent.change(prompt(), { target: { value: 'Which ones?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => expect(sent(main)).toEqual([{ id: fix.id, prompt: 'Replying to your message:\n\n> Two Sessions are on it.\n\nWhich ones?' }]));
+  });
+
+  it('sends a command as it is, keeping the reply for the next message', async () => {
+    const main = await openSession([{ kind: 'user', id: 1, text: 'Fix the login bug' }, answer(2, 'The login form retries twice.')]);
+
+    fireEvent.click(replyButtons()[0]!);
+    fireEvent.change(prompt(), { target: { value: '/compact' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => expect(sent(main)).toEqual([{ id: fix.id, prompt: '/compact' }]));
+    expect(replyChip()!.textContent).toBe('Reply · “The login form retries twice.”');
+  });
+});
+
+describe('replyExcerpt', () => {
+  it('cuts a message with no space near its end at its 200th character, whole emoji kept', () => {
+    const excerpt = replyExcerpt(`See ${'🙂'.repeat(250)}`);
+
+    expect(Array.from(excerpt)).toHaveLength(201);
+    expect(excerpt).toBe(`See ${'🙂'.repeat(196)}…`);
   });
 });

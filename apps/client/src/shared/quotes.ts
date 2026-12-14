@@ -9,10 +9,12 @@ export function markdownQuote(text: string): string[] {
 
 export function replyExcerpt(message: string): string {
   const text = message.trim();
-  if (text.length <= REPLY_EXCERPT_LENGTH) return text;
-  const cut = text.slice(0, REPLY_EXCERPT_LENGTH + 1);
+  const chars = Array.from(text);
+  if (chars.length <= REPLY_EXCERPT_LENGTH) return text;
+  const cut = chars.slice(0, REPLY_EXCERPT_LENGTH + 1).join('');
   const end = cut.search(/\s\S*$/);
-  return `${(end > 0 ? cut.slice(0, end) : cut.slice(0, REPLY_EXCERPT_LENGTH)).replace(/[\s,;:]+$/, '')}…`;
+  const head = end >= REPLY_EXCERPT_LENGTH / 2 ? cut.slice(0, end) : chars.slice(0, REPLY_EXCERPT_LENGTH).join('');
+  return `${head.replace(/[\s,;:]+$/, '')}…`;
 }
 
 export function replyPrompt(excerpt: string, prompt: string): string {

@@ -6,6 +6,7 @@
 import { Bot, Check, ExternalLink, MessageSquareReply } from 'lucide-react';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { forgeName, type ForgeKind, type ReviewThread } from '../shared/api';
+import { markdownQuote } from '../shared/quotes';
 import { ErrorText } from './ErrorText';
 import { Markdown } from './Markdown';
 import { useFocusOnceShown } from './FileDiffView';
@@ -29,10 +30,7 @@ export interface ReviewNotes {
 export function askNote(thread: ReviewThread): string {
   const said = thread.comments.flatMap((comment) => [
     `> ${comment.author} wrote:`,
-    ...comment.body
-      .trim()
-      .split('\n')
-      .map((line) => (line.trim() ? `> ${line.trimEnd()}` : '>')),
+    ...markdownQuote(comment.body),
     '>',
   ]);
   return [askHead(thread), '', ...said.slice(0, -1)].join('\n');
