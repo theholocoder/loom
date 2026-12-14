@@ -114,8 +114,8 @@ describe('palette actions', () => {
       'New Session',
       'New Session from an issue…',
       'Add a Project…',
-      'Go to next Waiting Session',
-      'Go to previous Waiting Session',
+      'Go to next Session in the Inbox',
+      'Go to previous Session in the Inbox',
       'Reply to this Session',
       'Create Merge request for this Session',
       'Link Merge request…',
@@ -198,13 +198,13 @@ describe('running palette actions', () => {
       }),
     );
 
-    runAction('Go to next Waiting Session');
+    runAction('Go to next Session in the Inbox');
     expect(openSessionTitle()).toBe('Web newer');
-    runAction('Go to next Waiting Session');
+    runAction('Go to next Session in the Inbox');
     expect(openSessionTitle()).toBe('Billing');
-    runAction('Go to next Waiting Session');
+    runAction('Go to next Session in the Inbox');
     expect(openSessionTitle()).toBe('Web older');
-    runAction('Go to next Waiting Session');
+    runAction('Go to next Session in the Inbox');
     expect(openSessionTitle()).toBe('Web newer');
   });
 
@@ -723,7 +723,7 @@ describe('more shortcuts', () => {
     press('j');
     ctrlK();
     const keys = (name: string) => within(within(palette()).getByRole('option', { name })).queryByText((_, el) => el?.tagName === 'KBD')?.textContent;
-    expect(keys('Go to previous Waiting Session')).toBe('K');
+    expect(keys('Go to previous Session in the Inbox')).toBe('K');
     expect(keys('Reply to this Session')).toBe('R');
     expect(keys('Mark this Session unread')).toBe('U');
     expect(keys('New Session from an issue…')).toBe('Ctrl Shift N');
@@ -746,9 +746,9 @@ describe('the keyboard shortcuts list', () => {
     const all = rows();
     expect(all).toContainEqual(['Open the command palette', 'Ctrl K']);
     expect(all).toContainEqual(['Show keyboard shortcuts', 'Ctrl ?']);
-    expect(all).toContainEqual(['Go to next Waiting Session', 'J']);
+    expect(all).toContainEqual(['Go to next Session in the Inbox', 'J']);
     expect(all).toContainEqual(['Retry the last prompt', 'Ctrl Shift Enter']);
-    expect(all).toContainEqual(['Open the nth Waiting Session in the Inbox', 'Ctrl 1…9']);
+    expect(all).toContainEqual(['Open the nth Session in the Inbox', 'Ctrl 1…9']);
     expect(document.activeElement).toBe(within(help()).getByRole('searchbox', { name: 'Search shortcuts' }));
     press('Escape', document.activeElement!);
     expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
@@ -783,9 +783,9 @@ describe('the keyboard shortcuts list', () => {
     renderApp();
     ctrlQuestion();
     const searchBox = within(help()).getByRole('searchbox', { name: 'Search shortcuts' });
-    fireEvent.change(searchBox, { target: { value: 'waiting' } });
+    fireEvent.change(searchBox, { target: { value: 'session in the inbox' } });
     // Ctrl ones first: they work even while typing.
-    expect(rows().map((r) => r[0])).toEqual(['Open the nth Waiting Session in the Inbox', 'Go to next Waiting Session', 'Go to previous Waiting Session']);
+    expect(rows().map((r) => r[0])).toEqual(['Open the nth Session in the Inbox', 'Go to next Session in the Inbox', 'Go to previous Session in the Inbox']);
     expect(within(help()).getByText('Even while typing')).toBeTruthy();
     expect(within(help()).getByText('Outside text fields')).toBeTruthy();
     fireEvent.change(searchBox, { target: { value: 'ctrl shift' } });

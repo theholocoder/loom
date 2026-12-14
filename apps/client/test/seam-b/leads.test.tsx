@@ -463,16 +463,22 @@ describe("a Lead's Sessions in the sidebar", () => {
     expect(nested()).toBeNull();
   });
 
-  it('keep their Lead in the Inbox while it is Working, where it was, out of the Working section', () => {
-    const other: Session = { ...lead, id: 20, title: 'Fix login', lead: undefined, branch: 'loom/fix-login', updatedAt: 5 };
-    const busy: Session = { ...lead, id: 21, title: 'Refactor', lead: undefined, branch: 'loom/refactor', status: 'working', waitingReason: undefined, updatedAt: 6 };
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [{ ...lead, updatedAt: 10 }, other, busy], settings: DEFAULT_SETTINGS }));
+  it('keep their Leads at the top of the Inbox, oldest first, where they stay while Working, out of the Working section', () => {
+    const later: Session = { ...lead, id: 8, title: 'Search revamp', branch: 'loom/search-revamp', createdAt: 2, updatedAt: 3 };
+    const other: Session = { ...lead, id: 20, title: 'Fix login', lead: undefined, branch: 'loom/fix-login', createdAt: 20, updatedAt: 40 };
+    const busy: Session = { ...lead, id: 21, title: 'Refactor', lead: undefined, branch: 'loom/refactor', status: 'working', waitingReason: undefined, createdAt: 21, updatedAt: 6 };
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [{ ...lead, updatedAt: 2 }, later, other, busy], settings: DEFAULT_SETTINGS }));
     fireEvent.click(inbox().getByRole('button', { name: 'Working' }));
-    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title, 'Fix login']);
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title, 'Search revamp', 'Fix login']);
 
-    act(() => main.publish('sessions', [{ ...lead, status: 'working', waitingReason: undefined, updatedAt: 10 }, other, busy]));
+    act(() => main.publish('sessions', [{ ...lead, updatedAt: 2 }, { ...later, status: 'working', waitingReason: undefined, updatedAt: 50 }, other, busy]));
 
-    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title, 'Fix login']);
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title, 'Search revamp', 'Fix login']);
+    expect(titles(inbox().getByRole('list', { name: 'Working' }))).toEqual(['Refactor']);
+
+    act(() => main.publish('sessions', [{ ...lead, status: 'working', waitingReason: undefined, updatedAt: 60 }, { ...later, status: 'working', waitingReason: undefined, updatedAt: 50 }, other, busy]));
+
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title, 'Search revamp', 'Fix login']);
     expect(within(leadItem()).getByRole('img', { name: 'Working' })).toBeTruthy();
     expect(titles(inbox().getByRole('list', { name: 'Working' }))).toEqual(['Refactor']);
   });

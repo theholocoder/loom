@@ -489,7 +489,7 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 /**
- * The Waiting Session `step` places from the one shown, in Inbox order,
+ * The Inbox Session `step` places from the one shown, in Inbox order,
  * wrapping round; from none shown, the first going forward or the last going
  * back. None when that is the one shown.
  */

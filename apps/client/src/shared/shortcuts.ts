@@ -68,10 +68,10 @@ export const SHORTCUTS = {
   newSession: { label: 'New Session', shortcut: { key: 'n', ctrl: true } },
   newSessionFromIssue: { label: 'New Session from an issue…', shortcut: { key: 'n', ctrl: true, shift: true } },
   addProject: { label: 'Add a Project…', shortcut: { key: 'o', ctrl: true } },
-  nextWaiting: { label: 'Go to next Waiting Session', shortcut: { key: 'j' } },
-  previousWaiting: { label: 'Go to previous Waiting Session', shortcut: { key: 'k' } },
+  nextWaiting: { label: 'Go to next Session in the Inbox', shortcut: { key: 'j' } },
+  previousWaiting: { label: 'Go to previous Session in the Inbox', shortcut: { key: 'k' } },
   // The App reads the digit itself: Ctrl+1 to Ctrl+9, by physical key (AZERTY's 1 types &).
-  inboxPosition: { label: 'Open the nth Waiting Session in the Inbox', shortcut: { key: '1', ctrl: true, code: 'Digit1' }, display: 'Ctrl 1…9', fixed: true },
+  inboxPosition: { label: 'Open the nth Session in the Inbox', shortcut: { key: '1', ctrl: true, code: 'Digit1' }, display: 'Ctrl 1…9', fixed: true },
   reply: { label: 'Reply to this Session', shortcut: { key: 'r' } },
   retry: { label: 'Retry the last prompt', shortcut: { key: 'enter', ctrl: true, shift: true } },
   mergeRequest: { label: 'Show or create the Merge request', shortcut: { key: 'm', ctrl: true, shift: true } },
@@ -160,7 +160,7 @@ export function checkShortcut(name: ShortcutName, shortcut: unknown): Shortcut {
   if (!ctrl && !(key.length === 1 && key !== ' ') && !/^f([1-9]|1[0-9]|2[0-4])$/.test(key)) {
     throw new UserError(`Without Ctrl, a shortcut is one character or a function key: ${shortcutLabel({ key, shift: !!shift })} would get in the way of typing and of the buttons.`);
   }
-  if (ctrl && !shift && (/^[1-9]$/.test(key) || /^Digit[1-9]$/.test(code ?? ''))) throw new UserError('Ctrl 1…9 open the Waiting Sessions in the Inbox.');
+  if (ctrl && !shift && (/^[1-9]$/.test(key) || /^Digit[1-9]$/.test(code ?? ''))) throw new UserError('Ctrl 1…9 open the Sessions in the Inbox.');
   if (ctrl && !shift && TEXT_FIELD_KEYS.has(key) && !(name === 'undo' && key === 'z')) throw new UserError(`Text fields keep ${shortcutLabel({ key, ctrl: true })} for themselves.`);
   if (ctrl && TEXT_EDITING_KEYS.has(key)) throw new UserError(`Text fields keep ${shortcutLabel({ key, ctrl: true, shift: !!shift })} for moving and deleting by the word.`);
   if (ctrl && shift && TERMINAL_KEYS.has(key)) throw new UserError(`Terminals keep ${shortcutLabel({ key, ctrl: true, shift: true })} for copying and pasting.`);

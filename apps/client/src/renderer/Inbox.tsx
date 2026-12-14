@@ -89,7 +89,7 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
       <div className="side-list">
         <div className="section-head">
           <InboxIcon className="sm" /> Inbox<span className="grow" />
-          {waiting.length}
+          {waiting.filter((s) => s.status === 'waiting').length}
         </div>
         {waiting.length === 0 ? <div className="empty">Nothing needs you right now.</div> : sectionCards('Inbox', inboxEntries(sessions))}
       </div>
@@ -121,7 +121,9 @@ function inInbox(session: Session): boolean {
 function inboxEntries(sessions: Session[]): Session[] {
   const waiting = sessions.filter(inInbox);
   const underWaitingLead = (s: Session) => waiting.some((lead) => lead.id === s.leadId);
-  return latestFirst(waiting.filter((s) => !underWaitingLead(s)));
+  const entries = waiting.filter((s) => !underWaitingLead(s));
+  const leads = entries.filter((s) => s.lead).sort((a, b) => a.createdAt - b.createdAt || a.id - b.id);
+  return [...leads, ...latestFirst(entries.filter((s) => !s.lead))];
 }
 
 /** Waiting reasons that leave nothing for the user to do but wait on the Merge request's reviewers: the agent's run ended as it should. */
@@ -146,7 +148,7 @@ function isPendingApproval(session: Session): boolean {
   );
 }
 
-/** The Waiting Sessions in the order the Inbox lists them: what `j` and `k` step through, and Ctrl+1 to Ctrl+9 count. */
+/** The Sessions in the order the Inbox lists them: what `j` and `k` step through, and Ctrl+1 to Ctrl+9 count. */
 export function inboxOrder(sessions: Session[]): Session[] {
   return inboxEntries(sessions).flatMap((s) => [s, ...leadSessions(s, sessions).filter(inInbox)]);
 }
