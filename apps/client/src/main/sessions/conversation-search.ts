@@ -1,13 +1,9 @@
 // Searching what was said in Sessions' conversations, for the Ctrl+K
 // palette: the user's messages and the agent's, as stored in `events`.
 import { sql } from 'kysely';
-import { fromMarkdown } from 'mdast-util-from-markdown';
-import { gfmFromMarkdown } from 'mdast-util-gfm';
-import { gfm } from 'micromark-extension-gfm';
 import type { ConversationMatch } from '../../shared/api';
+import { plainText } from '../../shared/plain-text';
 import { FOLD_CASE, type LoomDatabase } from '../storage/database';
-
-type MarkdownNode = ReturnType<typeof fromMarkdown> | ReturnType<typeof fromMarkdown>['children'][number];
 
 /** How long an excerpt is at most, ellipses aside. */
 const EXCERPT_LENGTH = 120;
@@ -45,37 +41,6 @@ export async function searchConversations(db: LoomDatabase, sessionIds: Readonly
     const held = wanted.filter((_, i) => row[`a${i}`] === 1);
     return { id: row.session_id, itemId: row.seq, words: held, excerpt: excerpt(plainText(row.text), held) };
   });
-}
-
-/**
- * What Markdown `text` says, as plain text, read as the conversation renders
- * it: no heading marks, table pipes, emphasis, code ticks or link targets, and
- * code as it is. Blocks and table cells are kept apart by a line break.
- */
-function plainText(text: string): string {
-  return said(fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }));
-}
-
-/** What a Markdown node says: its text, or its children's, a block's on a line of its own. */
-function said(node: MarkdownNode): string {
-  switch (node.type) {
-    case 'text':
-    case 'inlineCode':
-    case 'code':
-      return node.value;
-    case 'image':
-      return node.alt ?? '';
-    case 'html':
-    case 'definition':
-    case 'footnoteDefinition':
-    case 'thematicBreak':
-      return '';
-    case 'break':
-      return '\n';
-  }
-  if (!('children' in node)) return '';
-  const inline = node.type === 'paragraph' || node.type === 'heading' || node.type === 'tableCell' || node.type === 'link' || node.type === 'linkReference' || node.type === 'emphasis' || node.type === 'strong' || node.type === 'delete';
-  return (node.children as MarkdownNode[]).map(said).join(inline ? '' : '\n');
 }
 
 /** `text` on one line, cut down around the first of `words` it holds, with an ellipsis where cut. */

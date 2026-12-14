@@ -169,7 +169,7 @@ function Fact({ label, actions, children }: { label: string; actions?: ReactNode
   );
 }
 
-function IconAction({ label, icon, onClick }: { label: string; icon: ReactNode; onClick: () => void }) {
+export function IconAction({ label, icon, onClick }: { label: string; icon: ReactNode; onClick: () => void }) {
   return (
     <button className="icon-btn sm" type="button" title={label} aria-label={label} onClick={onClick}>
       {icon}

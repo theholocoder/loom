@@ -2,7 +2,7 @@
 // files and images attached to the message, comments on the diff going with
 // it, @-mentions of the working copy's files and of Subagents, and `/` for the agent's skills
 // and commands.
-import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, FolderGit2, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
+import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, FolderGit2, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Reply, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { attachmentFileName, attachmentReference, bytesLabel, diffCommentRange, isConversationComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type LoomApi, type MessageComment, type NewAttachment, type SkillSource, type SubagentType } from '../shared/api';
 import { useApi } from './api';
@@ -47,6 +47,8 @@ export function Composer({
   comments = [],
   onRemoveComment,
   onEditComment,
+  reply,
+  onRemoveReply,
   onEscape,
   onDisabledWithFocus,
   draftKey,
@@ -98,6 +100,8 @@ export function Composer({
   onRemoveComment?: (index: number) => void;
   /** Given, a click on a comment's chip edits its note. */
   onEditComment?: (index: number, note: string) => void;
+  reply?: string;
+  onRemoveReply?: () => void;
   /** Given, Escape with no menu open runs it, to take the focus out of the prompt box. */
   onEscape?: () => void;
   /** The prompt box is being disabled with the focus in it, which it can't keep: where the focus goes instead. */
@@ -355,6 +359,21 @@ export function Composer({
       <div className={`composer${dock ? ' docked' : ''}${dock ? ' answering' : ''}`} onDragOver={(event) => attachable && event.preventDefault()} onDrop={onDrop}>
         {dock}
         {menu.open && <MenuList id={listId} open={menu.open} optionId={optionId} onHover={menu.setActive} onPick={pick} />}
+        {reply !== undefined && (
+          <ul className="attachments" aria-label="Reply">
+            <li className="chip comment-chip">
+              <span className="chip-edit" title={reply}>
+                <Reply className="sm" />
+                <span className="what ellipsis">{`Reply · “${quoteSummary(reply)}”`}</span>
+              </span>
+              {onRemoveReply && (
+                <button className="icon-btn sm" type="button" aria-label="Remove reply" title="Remove" onClick={onRemoveReply}>
+                  <X className="sm" />
+                </button>
+              )}
+            </li>
+          </ul>
+        )}
         {comments.length > 0 && (
           <ul className="attachments" aria-label="Comments">
             {comments.map((comment, index) => (

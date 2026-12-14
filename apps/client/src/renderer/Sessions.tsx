@@ -8,6 +8,7 @@ import { goingOn } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, suggestBranch } from '../shared/branches';
 import { splitDetails, withDetails } from '../shared/errors';
 import { panelsIn } from '../shared/panels';
+import { replyExcerpt, replyPrompt } from '../shared/quotes';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { useDates } from './dates';
@@ -614,12 +615,17 @@ export function SessionView({
 
   const [pending, setPending] = useKeptState<PendingComment[]>(sessionDraft(session.id), 'comments', []);
   const comments = useMemo(() => pending.map((p) => p.comment), [pending]);
+  const [reply, setReply] = useKeptState<string | undefined>(sessionDraft(session.id), 'reply', undefined);
+  const [replyFocus, setReplyFocus] = useState(0);
   const send = async (prompt: string, attachments: NewAttachment[]) => {
     setError(undefined);
     try {
       if (freeAnswer) return await freeAnswer.send(prompt);
-      if (!(await reopener.send(session, { prompt, ...(attachments.length ? { attachments } : {}), ...(comments.length ? { comments } : {}) }))) return false;
+      const replying = reply !== undefined && !prompt.trim().startsWith('/');
+      const text = replying ? replyPrompt(reply, prompt) : prompt;
+      if (!(await reopener.send(session, { prompt: text, ...(attachments.length ? { attachments } : {}), ...(comments.length ? { comments } : {}) }))) return false;
       setPending([]);
+      if (replying) setReply(undefined);
       tail.backToLatest();
       return true;
     } catch (e) {
@@ -683,6 +689,11 @@ export function SessionView({
     ]);
   };
 
+  const replyTo = composerDisabled || freeAnswer ? undefined : (message: string) => {
+    setReply(replyExcerpt(message));
+    setReplyFocus((n) => n + 1);
+  };
+
   const removeComment = (index: number) => setPending((list) => list.filter((_, i) => i !== index));
   const diffComments: DiffComments = {
     pending: pending.flatMap((p, index) => (p.range ? [{ index, comment: p.comment, range: p.range }] : [])),
@@ -739,6 +750,7 @@ export function SessionView({
       <AgentMessage
         key={item.said[0]!.id}
         said={item.said}
+        onReply={replyTo}
         footer={
           item.answer && {
             agent: item.said.find((i) => i.primaryAgent)?.primaryAgent ?? session.agent,
@@ -900,7 +912,7 @@ export function SessionView({
             dock={panel}
             clearKey={stepKey}
             onDraftChange={(draft) => setHasTyped(draft.trim() !== '')}
-            focusRequest={replyRequest}
+            focusRequest={replyRequest + replyFocus}
             onSend={send}
             canAttach={!freeAnswer}
             loadFiles={readOnly || session.worktreeMissing ? undefined : () => api.invoke('sessions.files', { id: session.id })}
@@ -910,6 +922,8 @@ export function SessionView({
             comments={freeAnswer ? undefined : comments}
             onRemoveComment={removeComment}
             onEditComment={(index, note) => setPending((list) => list.map((p, i) => (i === index ? withNote(p, note) : p)))}
+            reply={freeAnswer ? undefined : reply}
+            onRemoveReply={() => setReply(undefined)}
             onEscape={focusConversation}
             onDisabledWithFocus={focusAsked}
             draftKey={sessionDraft(session.id)}
