@@ -223,7 +223,7 @@ export function Select<T extends string | number>({
               type="button"
               role="option"
               aria-selected={false}
-              className="picker-add"
+              className="option-action"
               onClick={() => {
                 setOpen(false);
                 trigger.current?.focus();

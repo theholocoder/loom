@@ -105,7 +105,7 @@ export function ProjectPicker({
               </span>
             </div>
           ))}
-          <div className="picker-add" {...option(matches.length)}>
+          <div className="option-action" {...option(matches.length)}>
             <AddProjectLabel />
           </div>
         </div>

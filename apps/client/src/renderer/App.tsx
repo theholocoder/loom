@@ -199,8 +199,9 @@ function Workspace() {
     openPage('projects');
     void adder.link(
       onAdded &&
-        ((project) => {
+        (({ project, restored }) => {
           setPage(undefined);
+          toast.show({ message: `${restored ? 'Restored' : 'Added'} ${project.name}.` });
           onAdded(project);
         }),
     );

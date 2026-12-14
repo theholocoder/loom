@@ -44,15 +44,15 @@ const session = (id: number, projectId: number, updatedAt: number): Session => (
   updatedAt,
 });
 
-/** A FakeMain whose folder dialog picks `added`'s checkout, which then links as `added`. */
-function adding(added: Project, restorable?: Project) {
+/** A FakeMain with the Projects `before`, whose folder dialog picks `added`'s checkout, which then links as `added`. */
+function adding(added: Project, { before = projects, restorable = false, chooseFolder = () => added.checkout.path }: { before?: Project[]; restorable?: boolean; chooseFolder?: () => Promise<string> | string } = {}) {
   const main: FakeMain = new FakeMain(
-    { projects },
+    { projects: before },
     {
-      'dialogs.chooseFolder': () => added.checkout.path,
-      'projects.restorable': () => (restorable ? { ...restorable, sessions: 0 } : null),
+      'dialogs.chooseFolder': chooseFolder,
+      'projects.restorable': () => (restorable ? { ...added, sessions: 0 } : null),
       'projects.link': () => {
-        main.publish('projects', [...projects, added]);
+        main.publish('projects', [...before, added]);
         return added;
       },
     },
@@ -275,17 +275,18 @@ describe("the New Session screen's Project select", () => {
 
     await waitFor(() => expect(projectSelect(pane).textContent).toBe('loom'));
     expect(screen.queryByRole('button', { name: 'Projects', current: 'page' })).toBeNull();
+    expect(screen.getByText('Added loom.')).toBeTruthy();
   });
 
   it('selects the Project it restored', async () => {
-    const restored = project(4, 'loom', '/home/dev/loom');
-    const pane = openNewSession(adding(restored, restored));
+    const pane = openNewSession(adding(project(4, 'loom', '/home/dev/loom'), { restorable: true }));
     fireEvent.click(projectSelect(pane));
     fireEvent.click(addOption());
 
     fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
 
     await waitFor(() => expect(projectSelect(pane).textContent).toBe('loom'));
+    expect(screen.getByText('Restored loom.')).toBeTruthy();
   });
 
   it('keeps the Project selected when the folder dialog is cancelled', async () => {
@@ -303,16 +304,7 @@ describe("the New Session screen's Project select", () => {
   it("doesn't select a Project added after leaving the Projects page it opened", async () => {
     let choose: (path: string) => void = () => {};
     const added = project(4, 'loom', '/home/dev/loom');
-    const main: FakeMain = new FakeMain(
-      { projects },
-      {
-        'dialogs.chooseFolder': () => new Promise<string>((resolve) => (choose = resolve)),
-        'projects.link': () => {
-          main.publish('projects', [...projects, added]);
-          return added;
-        },
-      },
-    );
+    const main = adding(added, { chooseFolder: () => new Promise<string>((resolve) => (choose = resolve)) });
     const pane = openNewSession(main);
     fireEvent.click(projectSelect(pane));
     fireEvent.click(addOption());
@@ -326,18 +318,7 @@ describe("the New Session screen's Project select", () => {
   });
 
   it('selects the first Project added from the empty New Session', async () => {
-    const added = project(1, 'loom', '/home/dev/loom');
-    const main: FakeMain = new FakeMain(
-      {},
-      {
-        'dialogs.chooseFolder': () => added.checkout.path,
-        'projects.link': () => {
-          main.publish('projects', [added]);
-          return added;
-        },
-      },
-    );
-    const pane = openNewSession(main);
+    const pane = openNewSession(adding(project(1, 'loom', '/home/dev/loom'), { before: [] }));
     fireEvent.click(within(pane).getByRole('button', { name: 'Add a Project…' }));
 
     await waitFor(() => expect(projectSelect(pane).textContent).toBe('loom'));
