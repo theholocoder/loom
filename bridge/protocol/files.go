@@ -10,7 +10,8 @@ import (
 )
 
 type existsParams struct {
-	Path string `json:"path"`
+	Path   string `json:"path"`
+	Follow bool   `json:"follow"`
 }
 
 type existsResult struct {
@@ -22,7 +23,11 @@ func pathExists(params existsParams) (*existsResult, *Error) {
 	if params.Path == "" {
 		return nil, &Error{Code: "bad_params", Message: "files.exists needs a path"}
 	}
-	_, err := os.Lstat(params.Path)
+	stat := os.Lstat
+	if params.Follow {
+		stat = os.Stat
+	}
+	_, err := stat(params.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return &existsResult{Exists: false}, nil
 	}

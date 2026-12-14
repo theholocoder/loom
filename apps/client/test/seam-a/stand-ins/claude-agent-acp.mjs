@@ -10,7 +10,7 @@ if (!executable) {
   process.exit(1);
 }
 const scriptPath = `${executable}.json`;
-const installed = existsSync(scriptPath);
+const installed = existsSync(executable) && existsSync(scriptPath);
 const { acp: script = {}, settings: userSettings = {} } = installed ? JSON.parse(readFileSync(scriptPath, 'utf8')) : {};
 const cliMissing = { code: -32603, message: 'Internal error', data: { details: `Claude Code native binary not found at ${executable}. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.` } };
 

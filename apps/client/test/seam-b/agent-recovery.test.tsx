@@ -43,7 +43,7 @@ describe('a Session whose agent Loom had to look for again', () => {
 
     act(() => main.publish('agentRecovered', { sessionId: cart.id, agent: 'Claude Code' }));
 
-    expect(toast().getByText('Claude Code had moved: Loom found it again and started “Cart”.')).toBeTruthy();
+    expect(toast().getByText('Loom had to look for Claude Code again to run “Cart”.')).toBeTruthy();
     fireEvent.click(toast().getByRole('button', { name: 'Open' }));
     expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Cart')).toBeTruthy();
   });

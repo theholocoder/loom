@@ -4,7 +4,6 @@ function claudeCodeInstaller(os?: string): string {
   return os === 'windows' ? 'in PowerShell: irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash';
 }
 
-/** What to fix before the agent can run Sessions, if anything. */
 export function agentWarning(agent: AgentStatus, os?: string): string | undefined {
   const openCode = agent.name === OPENCODE_NAME;
   const claudeCode = agent.name === CLAUDE_CODE_NAME;

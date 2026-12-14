@@ -384,6 +384,19 @@ describe.skipIf(windows)('a Claude Code Session after claude moved', () => {
     expect(await waitFor(main.api, 'agentRecovered', (r) => r?.sessionId === created.id)).toEqual({ sessionId: created.id, agent: 'Claude Code' });
   });
 
+  it('looks for claude again before starting the Session, when the claude Loom found links to nothing', async () => {
+    const { main, machine, project } = await withClaudeCode();
+    const checked = versionChecks(machine);
+    machine.linkClaudeToNothing();
+    const moved = moveClaude(machine, { turns: [{ chunks: ['Found it.'] }] });
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
+
+    await waitFor(main.api, 'sessions', session(created.id, finished));
+    expect(machine.claudeAcpMessages().filter((m) => m.message.method === 'session/new').map((m) => m.executable)).toEqual([moved]);
+    expect(versionChecks(machine)).toBe(checked + 1);
+  });
+
   it("takes the Session's conversation up again from the claude it found, after stopping its idle agent", async () => {
     const { main, machine, project } = await withClaudeCode({ turns: [{ chunks: ['Done.'] }] });
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'First' });
@@ -400,6 +413,39 @@ describe.skipIf(windows)('a Claude Code Session after claude moved', () => {
     expect(resumed.map((m) => m.message.params?.sessionId)).toEqual([done!.agentSessionId]);
     const items = await waitFor(main.api, 'transcript', (all) => all.filter((i) => i.kind === 'agent' && !i.streaming).length === 2, { sessionId: created.id });
     expect(agentSaid(items)).toEqual(['Done.', 'Again.']);
+  });
+
+  it('looks for claude only once, when the claude it found before starting fails too', async () => {
+    const { main, machine, project } = await withClaudeCode();
+    const checked = versionChecks(machine);
+    machine.uninstallClaude();
+    moveClaude(machine, { failNew: { data: {} } });
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
+
+    expect((await failedWith(main, created.id)).error).toBe('Claude Code could not start a session: Internal error');
+    expect(machine.claudeAcpMessages().filter((m) => m.message.method === 'session/new')).toHaveLength(1);
+    expect(versionChecks(machine)).toBe(checked + 1);
+  });
+
+  it("says Claude Code isn't installed, when the claude Loom found is gone and no other is on the PATH", async () => {
+    const { main, machine, project } = await withClaudeCode();
+    machine.uninstallClaude();
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
+
+    expect((await failedWith(main, created.id)).error).toMatch(/^Claude Code isn't installed in this Environment, or isn't on your shell's PATH\. Install Claude Code/);
+    expect(machine.claudeAcpMessages().filter((m) => m.message.method === 'session/new')).toEqual([]);
+  });
+
+  it("puts Claude Code's wrapper back and starts the Session, when the wrapper is gone", async () => {
+    const { main, machine, project } = await withClaudeCode({ turns: [{ chunks: ['Back.'] }] });
+    machine.removeClaudeWrapper();
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
+
+    await waitFor(main.api, 'sessions', session(created.id, finished));
+    expect(await waitFor(main.api, 'agentRecovered', (r) => r?.sessionId === created.id)).toEqual({ sessionId: created.id, agent: 'Claude Code' });
   });
 
   it('tries a second time only once', async () => {

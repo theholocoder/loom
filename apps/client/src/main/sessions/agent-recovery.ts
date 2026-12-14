@@ -14,7 +14,7 @@ export async function launchRecovering<T>(environment: RecoveringEnvironment, ag
   try {
     return { launched: await launch(), recovered: lookedAgain };
   } catch (error) {
-    if (lookedAgain || error instanceof UserError || !(await lookAgain(environment, agent))) throw error;
+    if (lookedAgain || !(await lookAgain(environment, agent))) throw error;
     return { launched: await launch(), recovered: true };
   }
 }
@@ -22,7 +22,7 @@ export async function launchRecovering<T>(environment: RecoveringEnvironment, ag
 async function gone(environment: RecoveringEnvironment, agent: string): Promise<boolean> {
   const path = environment.agentStatus?.(agent)?.path;
   if (!path) return false;
-  const found = await environment.request<{ exists: boolean }>('files.exists', PATH_CHECK_MS, { path }).catch(() => undefined);
+  const found = await environment.request<{ exists: boolean }>('files.exists', PATH_CHECK_MS, { path, follow: true }).catch(() => undefined);
   return found?.exists === false;
 }
 
