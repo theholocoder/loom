@@ -136,6 +136,7 @@ describe('in a narrow window, the Side area', () => {
     window.innerWidth = 1000;
     const main = renderApp({ side: { open: false } });
     openSession();
+    (document.activeElement as HTMLElement | null)?.blur();
     press('d');
     expect(sideArea()!.classList.contains('drawer')).toBe(true);
     expect(within(sideArea()!).getByRole('tab', { name: 'Changes' }).getAttribute('aria-selected')).toBe('true');

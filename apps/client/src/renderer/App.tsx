@@ -168,6 +168,7 @@ function Workspace() {
     setPage(undefined);
   };
   const select = (session: Session) => {
+    if (session.id !== selectedId) setReplyRequest(0);
     setSelectedId(session.id);
     setTurnRequest(undefined);
     setCommand(undefined);
@@ -357,7 +358,7 @@ function Workspace() {
                 {bindings.palette && <kbd>{shortcutLabel(bindings.palette)}</kbd>}
               </button>
             </div>
-            <InboxList sessions={sessions} projects={projects} selectedId={behind?.id} onSelect={select} onReply={reply} />
+            <InboxList sessions={sessions} projects={projects} selectedId={behind?.id} onSelect={reply} />
             <PageNav rail={false} page={page?.name} onPage={openPage} onFeedback={openFeedback} />
           </aside>
         ) : (
