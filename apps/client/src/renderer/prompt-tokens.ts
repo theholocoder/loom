@@ -19,25 +19,26 @@ export interface KnownTokens {
   commands: readonly Pick<AgentCommand, 'name' | 'kind'>[];
   /** The Subagents' mentions, such as `@explore` or `@"explore (agent)"`. */
   subagents: readonly string[];
+  /** The working copy's files and folders, as last listed, a folder ending in `/`. */
+  paths: readonly string[];
   /** The names of the files attached, referred to as `[name]`. */
   attachments: readonly string[];
   /** Where the word the menu completes starts, while it is open: still being typed, it is not made a pill (see `PromptEditor`). */
   completing?: number;
 }
 
-export const NO_KNOWN_TOKENS: KnownTokens = { commands: [], subagents: [], attachments: [] };
-
 /** A word starting the prompt or following a space: a `/` name, an @-mention, quoted or not, or a bracketed name. */
-const TOKEN = /(?<=^|\s)(?:\/[^\s/]+|@"[^"\n]+"|@[^\s@"]+|\[[^\]\n]+\])/g;
+const TOKEN = /(?<=^|\s)(?:\/[^\s/]+|@"[^"\n]+"|@[^\s@"]+|\[[^\]\n]+\])(?=\s|$)/g;
 
 /**
  * The pills in `text`: a skill or command known, by its `/` name, at its
- * start, and a skill further on; a Subagent known by its mention; any other @-mention as a file, or
- * a folder when it ends in `/`; and a reference to a file attached.
+ * start, and a skill further on; a Subagent known by its mention; a file or
+ * folder known by its @-mention; and a reference to a file attached.
  */
 export function promptTokens(text: string, known: KnownTokens): PromptToken[] {
   const commands = new Map(known.commands.map((command) => [command.name, command.kind] as const));
   const subagents = new Set(known.subagents);
+  const paths = new Set(known.paths);
   const attachments = new Set(known.attachments.map(attachmentReference));
   const tokens: PromptToken[] = [];
   for (const match of text.matchAll(TOKEN)) {
@@ -49,7 +50,7 @@ export function promptTokens(text: string, known: KnownTokens): PromptToken[] {
       if (kind && (from === 0 || kind === 'skill')) token(kind, word.slice(1));
     } else if (word.startsWith('@')) {
       if (subagents.has(word)) token('subagent', subagentName(word));
-      else if (!word.startsWith('@"')) token(word.endsWith('/') ? 'folder' : 'file', word.slice(1));
+      else if (paths.has(word.slice(1))) token(word.endsWith('/') ? 'folder' : 'file', word.slice(1));
     } else if (attachments.has(word)) token('attachment', word.slice(1, -1));
   }
   return tokens;

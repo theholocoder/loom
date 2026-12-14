@@ -425,7 +425,7 @@ describe('@-mentions', () => {
 
     expect(promptText(prompt)).toBe('Look in @src/billing/ ');
     type(prompt, '@');
-    await waitFor(() => expect(composer.getAllByRole('option').map((o) => o.textContent)).toEqual(['src/', 'src/billing/', 'test/', ...files]));
+    await waitFor(() => expect(composer.getAllByRole('option').map((o) => o.textContent)).toEqual([...files, 'src/', 'src/billing/', 'test/']));
   });
 
   it('closes on Escape, leaving what was typed', async () => {
@@ -456,7 +456,7 @@ describe('@ Subagents', () => {
     const { main, composer, prompt } = withSubagents();
 
     type(prompt, 'Ask @');
-    await waitFor(() => expect(options(composer)).toEqual(['@"Explore (agent)"', '@"code-reviewer (agent)"', 'src/', 'src/explorer.ts', 'README.md']));
+    await waitFor(() => expect(options(composer)).toEqual(['@"Explore (agent)"', '@"code-reviewer (agent)"', 'src/explorer.ts', 'README.md', 'src/']));
     expect(main.invoked.filter((i) => i.command === 'sessions.subagentTypes').map((i) => i.params)).toEqual([{ id: finished.id, fresh: false }, { id: finished.id, fresh: true }]);
 
     type(prompt, 'Ask @expl');
@@ -745,8 +745,25 @@ describe('Markdown in the prompt', () => {
     expect([...prompt.querySelectorAll('.md-strong')].map((e) => e.textContent).join('')).toBe('**bold**');
     expect([...prompt.querySelectorAll('.md-em')].map((e) => e.textContent).join('')).toBe('*quick*');
     expect([...prompt.querySelectorAll('.md-code')].map((e) => e.textContent).join('')).toBe('safe');
+    type(prompt, 'Not ~~that~~');
+    expect([...prompt.querySelectorAll('.md-strike')].map((e) => e.textContent).join('')).toBe('~~that~~');
+    type(prompt, 'Make it **bold**, *quick* and `safe`');
     fireEvent.keyDown(prompt, { key: 'Enter' });
     await waitFor(() => expect(main.invoked.find((i) => i.command === 'sessions.send')?.params).toMatchObject({ prompt: 'Make it **bold**, *quick* and `safe`' }));
+  });
+
+  it("can't bring back what was sent with undo, and leaves Ctrl+I to the app", async () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const { prompt } = openSession(main);
+    type(prompt, 'Ship it');
+    fireEvent.keyDown(prompt, { key: 'Enter' });
+    await waitFor(() => expect(main.invoked.some((i) => i.command === 'sessions.send')).toBe(true));
+    await waitFor(() => expect(promptText(prompt)).toBe(''));
+
+    fireEvent.keyDown(prompt, { key: 'z', ctrlKey: true });
+    expect(promptText(prompt)).toBe('');
+    fireEvent.keyDown(prompt, { key: 'i', ctrlKey: true });
+    expect(screen.getByRole('dialog', { name: 'Session details' })).toBeTruthy();
   });
 
   it('goes on with a list on Shift+Enter, and ends it on Shift+Enter in an empty item', () => {
@@ -795,6 +812,18 @@ describe('pills in the prompt', () => {
     expect(pills(prompt)).toEqual([['command', 'init']]);
   });
 
+  it('leaves as text an @-mention of no file, folder or Subagent, and a skill name a path starts with', async () => {
+    const { composer, prompt } = open();
+    type(prompt, '/');
+    await composer.findByRole('option', { name: '/tdd' });
+    type(prompt, 'Ask @');
+    await composer.findByRole('option', { name: 'src/billing/invoice.ts' });
+
+    type(prompt, 'Ping @bob about @src/billing/invoice.ts, then run /tdd/unit.ts ');
+
+    expect(pills(prompt)).toEqual([]);
+  });
+
   it('leaves what the menu completes as typed until it is picked or the menu closes', async () => {
     const { composer, prompt } = open();
 
@@ -818,7 +847,9 @@ describe('pills in the prompt', () => {
     fireEvent.keyDown(prompt, { key: 'Enter' });
     expect(promptText(prompt)).toBe('/tdd ');
 
-    typeAtCaret(prompt, 'on @src/billing/invoice.ts ');
+    type(prompt, '/tdd on @');
+    await composer.findByRole('option', { name: 'src/billing/invoice.ts' });
+    typeAtCaret(prompt, 'src/billing/invoice.ts ');
     fireEvent.keyDown(prompt, { key: 'Backspace' });
     fireEvent.keyDown(prompt, { key: 'Backspace' });
     expect(promptText(prompt)).toBe('/tdd on ');

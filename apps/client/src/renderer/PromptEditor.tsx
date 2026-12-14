@@ -1,10 +1,10 @@
 // The prompt box's text: a CodeMirror editor over the prompt's Markdown,
-// showing it as it reads (bold bold, a heading bigger), continuing a list on
+// showing it as it reads (bold bold, struck through struck), continuing a list on
 // Shift+Enter. What it holds is the Markdown as typed, sent as it is.
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { insertNewlineContinueMarkupCommand, markdown } from '@codemirror/lang-markdown';
+import { insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { Annotation, Compartment, EditorSelection, EditorState, Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { Annotation, Compartment, Transaction, EditorSelection, EditorState, Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, keymap, placeholder as placeholderText, WidgetType, type DecorationSet } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { Bot, FileText, Folder, Paperclip, Sparkles, SquareSlash, type LucideIcon } from 'lucide-react';
@@ -25,7 +25,10 @@ export interface PromptHandle {
 }
 
 /** A change made to follow `value`, not typed: not reported back. */
-const followed = Annotation.define<boolean>();
+const fromOutside = Annotation.define<boolean>();
+
+/** CodeMirror's own keys, but for those Loom has for itself: Ctrl+I shows the Session's details, Escape leaves the prompt. */
+const editingKeys = defaultKeymap.filter(({ key }) => key !== 'Mod-i' && key !== 'Escape');
 
 /** How the prompt's Markdown shows as it is typed. */
 const markdownLooks = HighlightStyle.define([
@@ -138,7 +141,7 @@ export function PromptEditor({
   handlers.current = { onChange, onCaret, onKeyDown, onPaste, onFocus, onBlur };
   const editable = useRef(new Compartment()).current;
   const attributes = useRef(new Compartment()).current;
-  const hint = useRef(new Compartment()).current;
+  const placeholderSlot = useRef(new Compartment()).current;
   const contentAttributes = () =>
     EditorView.contentAttributes.of({
       'aria-label': label,
@@ -174,16 +177,16 @@ export function PromptEditor({
           ),
           Prec.high(keymap.of([{ key: 'Shift-Enter', run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) }])),
           history(),
-          keymap.of([...defaultKeymap, ...historyKeymap]),
-          markdown(),
+          keymap.of([...editingKeys, ...historyKeymap]),
+          markdown({ base: markdownLanguage }),
           syntaxHighlighting(markdownLooks),
           pills(known),
           EditorView.lineWrapping,
           editable.of(editability()),
           attributes.of(contentAttributes()),
-          hint.of(placeholderText(placeholder)),
+          placeholderSlot.of(placeholderText(placeholder)),
           EditorView.updateListener.of((update) => {
-            if (update.transactions.some((transaction) => transaction.annotation(followed))) return;
+            if (update.transactions.some((transaction) => transaction.annotation(fromOutside))) return;
             const head = update.state.selection.main.head;
             if (update.docChanged) handlers.current.onChange(update.state.doc.toString(), head);
             else if (update.selectionSet) handlers.current.onCaret(head);
@@ -204,12 +207,12 @@ export function PromptEditor({
     current.dispatch({
       changes: { from: 0, to: current.state.doc.length, insert: value },
       selection: EditorSelection.cursor(Math.min(caret, value.length)),
-      annotations: followed.of(true),
+      annotations: [fromOutside.of(true), Transaction.addToHistory.of(false)],
     });
   }, [value]);
 
   useEffect(() => {
-    view.current!.dispatch({ effects: [editable.reconfigure(editability()), attributes.reconfigure(contentAttributes()), hint.reconfigure(placeholderText(placeholder))] });
+    view.current!.dispatch({ effects: [editable.reconfigure(editability()), attributes.reconfigure(contentAttributes()), placeholderSlot.reconfigure(placeholderText(placeholder))] });
   }, [disabled, label, placeholder, controls, activeDescendant]);
 
   useEffect(() => {

@@ -43,7 +43,7 @@ export function Composer({
   gauge,
   loadFiles,
   loadSubagentTypes,
-  commands = [],
+  commands = NO_COMMANDS,
   refreshCommands,
   comments = [],
   onRemoveComment,
@@ -200,7 +200,7 @@ export function Composer({
     if (typingCommand) refreshCommands?.();
   }, [typingCommand]);
   const completing = menu.open?.start;
-  const known = useMemo(() => ({ commands, subagents: menu.subagents.map(({ mention }) => mention), attachments: attached.map(({ name }) => name), completing }), [commands, menu.subagents, attached, completing]);
+  const known = useMemo(() => ({ commands, subagents: menu.subagents.map(({ mention }) => mention), paths: menu.paths, attachments: attached.map(({ name }) => name), completing }), [commands, menu.subagents, menu.paths, attached, completing]);
   const fullPlaceholder = withTips(placeholder, {
     mentions: tips && !!loadFiles,
     commands: tips && commands.length > 0,
@@ -248,6 +248,8 @@ export function Composer({
     prompt.current?.replace(open.start, end + rest.length, `${'mention' in option ? option.mention : `/${option.name}`} `);
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    // Enter ends a word being composed by an input method; it doesn't send.
+    if (event.isComposing) return;
     const open = menu.open;
     if (open && open.options.length) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -461,6 +463,7 @@ function withTips(placeholder: string, { mentions, commands, diffComments }: { m
 type LoadSubagentTypes = (fresh: boolean) => Promise<SubagentType[]>;
 
 const NO_SUBAGENTS: SubagentType[] = [];
+const NO_COMMANDS: AgentCommand[] = [];
 const NO_FILES: AttachedFile[] = [];
 
 const QUOTED_MENTION = /^@"\S+ \(\S+\)"/;
@@ -489,6 +492,8 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
   open: OpenMenu | undefined;
   /** The agent's Subagents, as last listed. */
   subagents: SubagentType[];
+  /** The working copy's files and folders, as last listed. */
+  paths: string[];
   setActive: (index: number) => void;
   dismiss: () => void;
 } {
@@ -551,7 +556,7 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
     const option = open?.options[index];
     if (option) setActiveKey(keyOf(option));
   };
-  return { open, subagents: lastSubagents.current, setActive, dismiss: () => setDismissed(trigger) };
+  return { open, subagents: lastSubagents.current, paths, setActive, dismiss: () => setDismissed(trigger) };
 }
 
 /** The `/` name being typed, if any: the whole prompt, or a word after a space that the caret ends, and where its `/` is. */
@@ -590,13 +595,13 @@ function matchSubagentTypes(types: SubagentType[], query: string): SubagentType[
   });
 }
 
-/** The folders `files` are in, each ending in `/`, then the files. */
+/** The files, then the folders they are in, each ending in `/`. */
 function withFolders(files: string[]): string[] {
   const folders = new Set<string>();
   for (const file of files) {
     for (let slash = file.indexOf('/'); slash !== -1; slash = file.indexOf('/', slash + 1)) folders.add(file.slice(0, slash + 1));
   }
-  return [...[...folders].sort(), ...files];
+  return [...files, ...[...folders].sort()];
 }
 
 /**
