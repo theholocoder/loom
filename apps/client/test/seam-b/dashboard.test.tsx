@@ -223,8 +223,24 @@ describe('the dashboard', () => {
 
     const perPlace = within(view).getByRole('list', { name: 'Tokens per Project' });
     expect(within(perPlace).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['loom900k', 'docs300k', 'Other projects150k']);
+    expect(within(perPlace).getByText('Other projects').title).toBe('/home/me/notes: 100k\nOther folders: 50k');
     expect(within(view).queryByRole('region', { name: 'Outside Loom' })).toBeNull();
     expect(within(view).getByRole('img', { name: 'Tokens per day by Project' }).querySelectorAll('rect[fill]')).toHaveLength(4);
+  });
+
+  it('shows no "Other projects" per Project when all use is in Projects', async () => {
+    const view = openDashboard(new FakeMain({ projects: [project] }, { 'usage.dashboard': () => dashboard() }));
+    await within(view).findByRole('group', { name: 'Tokens' });
+
+    expect(within(within(view).getByRole('list', { name: 'Tokens per Project' })).queryByText('Other projects')).toBeNull();
+  });
+
+  it('shows only "Other projects" per Project when no use is in a Project', async () => {
+    const onlyFolders: UsageDashboard = { ...dashboard(), perPlace: [{ key: 'folder:native:/home/me/notes', label: 'notes', folder: '/home/me/notes', color: 'aqua', tokens: 100_000 }] };
+    const view = openDashboard(new FakeMain({ projects: [project] }, { 'usage.dashboard': () => onlyFolders }));
+    await within(view).findByRole('group', { name: 'Tokens' });
+
+    expect(within(within(view).getByRole('list', { name: 'Tokens per Project' })).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Other projects100k']);
   });
 
   it('works the numbers out again as usage is counted from the agents’ records, and says so meanwhile', async () => {

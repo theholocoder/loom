@@ -314,9 +314,14 @@ function Bars({ label, rows, format }: { label: string; rows: Array<{ key?: stri
 }
 
 function projectRowsThenOtherProjects(places: UsagePlace[], colorOf: (place: UsagePlace) => string) {
-  const rows = places.filter((p) => p.projectId !== undefined).map((p) => ({ key: p.key, label: p.label, removed: p.removed, value: p.tokens, color: colorOf(p) }));
-  const others = places.filter((p) => p.projectId === undefined).reduce((sum, p) => sum + p.tokens, 0);
-  if (others > 0) rows.push({ key: 'other-projects', label: 'Other projects', removed: undefined, value: others, color: 'var(--muted)' });
+  const rows: Array<{ key: string; label: string; title?: string; removed?: boolean; value: number; color: string }> = places
+    .filter((p) => p.projectId !== undefined)
+    .map((p) => ({ key: p.key, label: p.label, removed: p.removed, value: p.tokens, color: colorOf(p) }));
+  const others = places.filter((p) => p.projectId === undefined);
+  if (others.length) {
+    const title = others.map((p) => `${p.folder ?? p.label}: ${formatTokens(p.tokens)}`).join('\n');
+    rows.push({ key: 'other-projects', label: 'Other projects', title, value: others.reduce((sum, p) => sum + p.tokens, 0), color: 'var(--muted)' });
+  }
   return rows;
 }
 
