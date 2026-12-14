@@ -133,7 +133,7 @@ function Content({
           <div className="card-head">
             <h3 id="dash-per-project">Tokens per Project</h3>
           </div>
-          <Bars label="Tokens per Project" rows={data.perPlace.map((p) => ({ key: p.key, label: p.label, title: p.folder, removed: p.removed, value: p.tokens, color: colorOf(p) }))} format={formatTokens} />
+          <Bars label="Tokens per Project" rows={projectRowsThenOtherProjects(data.perPlace, colorOf)} format={formatTokens} />
         </section>
         <section className="card" aria-labelledby="dash-per-model">
           <div className="card-head">
@@ -311,6 +311,13 @@ function Bars({ label, rows, format }: { label: string; rows: Array<{ key?: stri
       ))}
     </ul>
   );
+}
+
+function projectRowsThenOtherProjects(places: UsagePlace[], colorOf: (place: UsagePlace) => string) {
+  const rows = places.filter((p) => p.projectId !== undefined).map((p) => ({ key: p.key, label: p.label, removed: p.removed, value: p.tokens, color: colorOf(p) }));
+  const others = places.filter((p) => p.projectId === undefined).reduce((sum, p) => sum + p.tokens, 0);
+  if (others > 0) rows.push({ key: 'other-projects', label: 'Other projects', removed: undefined, value: others, color: 'var(--muted)' });
+  return rows;
 }
 
 /** Tokens per day as bars stacked by Project, with a tooltip per day. */

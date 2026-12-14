@@ -209,7 +209,7 @@ describe('the dashboard', () => {
     expect(within(mix).getByText('output <1%').title).toBe(`${(4000).toLocaleString()} tokens`);
   });
 
-  it('shows use outside any Project with the rest, under its folder', async () => {
+  it('shows use outside any Project with the rest, under its folder, and together as "Other projects" per Project', async () => {
     const base = dashboard();
     const withFolders: UsageDashboard = {
       ...base,
@@ -222,8 +222,7 @@ describe('the dashboard', () => {
     await within(view).findByRole('group', { name: 'Tokens' });
 
     const perPlace = within(view).getByRole('list', { name: 'Tokens per Project' });
-    expect(within(perPlace).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['loom900k', 'docs300k', 'notes100k', 'Other folders50k']);
-    expect(within(perPlace).getByText('notes').title).toBe('/home/me/notes');
+    expect(within(perPlace).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['loom900k', 'docs300k', 'Other projects150k']);
     expect(within(view).queryByRole('region', { name: 'Outside Loom' })).toBeNull();
     expect(within(view).getByRole('img', { name: 'Tokens per day by Project' }).querySelectorAll('rect[fill]')).toHaveLength(4);
   });
