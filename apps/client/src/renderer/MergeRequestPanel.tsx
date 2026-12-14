@@ -6,9 +6,9 @@
 // on its Diff tab what it changes; and, at the foot, squashing and merging
 // it, opening it on the Forge, asking the agent to update it, or linking
 // another. With none linked, it offers to create or link one.
-import { Bot, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User } from 'lucide-react';
+import { Bot, ChevronRight, CircleCheck, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { ciErrorOf, readCiOf, codePlace, forgeName as forgeNameOf, mergeRequestRef, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
+import { ciErrorOf, readCiOf, codePlace, forgeName as forgeNameOf, mergeRequestRef, type BabysitCheck, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi } from './api';
 import { useDates } from './dates';
@@ -105,6 +105,7 @@ export function MergeRequestPanel({
     if (read.value) toReviews.current = false;
   }, [reviewsAsked, read.value, tab]);
   const ask = () => attempt(onError, () => api.invoke('sessions.requestMergeRequest', { id: session.id }));
+  const openCheck = (url: string) => attempt(onError, () => api.invoke('links.open', { url }));
   const linkForm = canAct && linking && <LinkMergeRequestForm session={session} onLinked={() => setLinking(false)} onCancel={() => setLinking(false)} />;
   const linkButton = canAct && (
     <button type="button" aria-expanded={linking} onClick={() => setLinking(!linking)}>
@@ -143,6 +144,7 @@ export function MergeRequestPanel({
   const ci = live ?? details?.ci;
   const ciError = ciErrorOf(ci);
   const { status: ciStatus, checks } = readCiOf(ci) ?? {};
+  const allPassed = !!checks?.length && checks.every((check) => check.state === 'passed');
   const checkedAt = live ? session.babysit?.lastPollAt : read.at;
   const dates = useDates();
   // Babysit looks after an open one only.
@@ -317,26 +319,15 @@ export function MergeRequestPanel({
         <section className="mr-sec" aria-labelledby={`${ids}-checks`}>
           <h3 id={`${ids}-checks`}>
             Checks
-            {checks && checks.length > 0 && <span className="summary">{checksSummary(checks)}</span>}
+            {checks && checks.length > 0 && !allPassed && <span className="summary">{checksSummary(checks)}</span>}
           </h3>
           {ciError !== undefined && <ErrorAlert error={`Couldn't read the checks from ${forgeName}: ${ciError}`} />}
           {checks?.length ? (
-            <ul className="checks">
-              {checks.map((check) => (
-                <li key={`${check.name}:${check.url ?? ''}`}>
-                  {CHECK_STATES[check.state].icon}
-                  <span className="name tech">{check.name}</span>
-                  <span className="muted">{CHECK_STATES[check.state].label}</span>
-                  {check.url ? (
-                    <button type="button" className="link" aria-label={`Details of ${check.name}`} onClick={() => attempt(onError, () => api.invoke('links.open', { url: check.url! }))}>
-                      Details
-                    </button>
-                  ) : (
-                    <span />
-                  )}
-                </li>
-              ))}
-            </ul>
+            allPassed ? (
+              <PassedChecks checks={checks} onOpen={openCheck} />
+            ) : (
+              <CheckList checks={checks} onOpen={openCheck} />
+            )
           ) : (
             checks && <p className="muted">{ciStatus ? 'No checks listed.' : 'No CI checks.'}</p>
           )}
@@ -395,6 +386,47 @@ export function MergeRequestPanel({
         />
       )}
     </div>
+  );
+}
+
+/** Checks that all passed, folded into one line until it is clicked: they fold again each time they all pass anew. */
+function PassedChecks({ checks, onOpen }: { checks: BabysitCheck[]; onOpen: (url: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  return (
+    <>
+      <button type="button" className="checks-passed" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+        <CircleCheck />
+        <b>All checks passed</b>
+        <span className="muted">{countText(checks.length, 'check')}</span>
+        <ChevronRight className="sm chevron" />
+      </button>
+      <div id={listId} hidden={!open}>
+        {open && <CheckList checks={checks} onOpen={onOpen} />}
+      </div>
+    </>
+  );
+}
+
+/** Each check, its state, and a link to its details on the Forge. */
+function CheckList({ checks, onOpen }: { checks: BabysitCheck[]; onOpen: (url: string) => void }) {
+  return (
+    <ul className="checks">
+      {checks.map((check) => (
+        <li key={`${check.name}:${check.url ?? ''}`}>
+          {CHECK_STATES[check.state].icon}
+          <span className="name tech">{check.name}</span>
+          <span className="muted">{CHECK_STATES[check.state].label}</span>
+          {check.url ? (
+            <button type="button" className="link" aria-label={`Details of ${check.name}`} onClick={() => onOpen(check.url!)}>
+              Details
+            </button>
+          ) : (
+            <span />
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
