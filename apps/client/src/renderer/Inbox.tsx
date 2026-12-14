@@ -2,7 +2,7 @@
 // its Project's avatar with its status on it, with Pending approval, Snoozed,
 // Working and Archived Sessions in collapsed sections together at the bottom, as
 // docs/prototypes/side-panels.html draws it. Every section shows the same cards.
-import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleDot, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, Reply, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleDot, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { mergeRequestRef, type Project, type Session } from '../shared/api';
 import { countText } from '../shared/counted';
@@ -26,11 +26,9 @@ export interface InboxProps {
   /** The Session open in the main pane, if any. */
   selectedId: number | undefined;
   onSelect: (session: Session) => void;
-  /** Opens the Session with its composer focused. */
-  onReply: (session: Session) => void;
 }
 
-export function InboxList({ sessions, projects, selectedId, onSelect, onReply }: InboxProps) {
+export function InboxList({ sessions, projects, selectedId, onSelect }: InboxProps) {
   const now = useNow();
   const removed = useTopic('removedProjects');
   const removedIds = useRemovedProjectIds();
@@ -52,7 +50,7 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
   const archived = latestFirst(listed.filter((s) => s.status === 'archived'));
   const viewedLeadId = sessions.find((s) => s.id === selectedId)?.leadId;
   const card = (session: Session, props: Partial<SessionCardProps> = {}) => (
-    <SessionCard key={session.id} session={session} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} onReply={onReply} {...props} />
+    <SessionCard key={session.id} session={session} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} {...props} />
   );
   const leadEntry = (lead: Session) => {
     const own = leadSessions(lead, sessions);
@@ -176,7 +174,6 @@ interface SessionCardProps {
   now: number;
   selected: boolean;
   onSelect: (session: Session) => void;
-  onReply: (session: Session) => void;
   listItem?: boolean;
   nested?: boolean;
   pill?: SessionsPillProps;
@@ -192,7 +189,7 @@ interface SessionsPillProps {
 const NEEDS_YOU = new Set<Session['waitingReason']>(['question', 'approval']);
 
 /** A Session's card, the same in every section: its Project's avatar wearing its status, title, unread and time, then its issue, Merge request and branch. */
-function SessionCard({ session, project, projectRemoved = false, now, selected, onSelect, onReply, listItem = true, nested = false, pill }: SessionCardProps) {
+function SessionCard({ session, project, projectRemoved = false, now, selected, onSelect, listItem = true, nested = false, pill }: SessionCardProps) {
   const api = useApi();
   const [error, setError] = useState<string>();
   // A failure is about the Session as it was; once its status changes, it's stale.
@@ -219,7 +216,6 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
     ? []
     : [
         // A Session whose worktree is missing can only be archived.
-        !session.worktreeMissing && <Action key="reply" label="Reply" icon={Reply} onClick={() => onReply(session)} />,
         session.worktreeMissing
           ? null
           : mergeRequest

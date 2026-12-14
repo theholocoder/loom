@@ -81,7 +81,11 @@ const header = () => screen.getByRole('region', { name: 'Session header' });
 const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(document.body, { key, ...init });
 const reviewShortcut = () => press('D', { ctrlKey: true, shiftKey: true });
 const kept = (main: FakeMain) => main.invoked.filter((c) => c.command === 'sessions.setPanels');
-const enter = () => fireEvent.click(within(sideArea()!).getByRole('button', { name: 'Review Changes' }));
+const enter = () => {
+  const button = within(sideArea()!).getByRole('button', { name: 'Review Changes' });
+  button.focus();
+  fireEvent.click(button);
+};
 
 describe('Review mode', () => {
   it('gives Changes the main area from its ⤢: the conversation and its composer stay beside it, the Side area hidden', async () => {

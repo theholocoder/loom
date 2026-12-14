@@ -364,9 +364,9 @@ describe('the Inbox', () => {
     fireEvent.click(within(inbox()).getByRole('button', { name: 'Working' }));
     const card = (title: string) => within(inbox()).getByRole('listitem', { name: title });
 
-    // Reply, Create Merge request, Snooze, Archive and Mark unread.
-    expect(within(card('Waiting').querySelector('.hover-actions') as HTMLElement).getAllByRole('button')).toHaveLength(5);
-    expect(card('Waiting').style.getPropertyValue('--actions')).toBe('5');
+    // Create Merge request, Snooze, Archive and Mark unread.
+    expect(within(card('Waiting').querySelector('.hover-actions') as HTMLElement).getAllByRole('button')).toHaveLength(4);
+    expect(card('Waiting').style.getPropertyValue('--actions')).toBe('4');
     expect(card('Busy').querySelector('.hover-actions')).toBeNull();
   });
 
@@ -452,7 +452,22 @@ describe('the Inbox', () => {
     expect(within(row.querySelector('.hover-actions') as HTMLElement).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Archive']);
   });
 
-  it('replies from a row: the Session opens with its composer focused, and leaves the Inbox once sent', async () => {
+  it('focuses the composer of a Session opened from its row, but not of one stepped to with j', () => {
+    renderApp(new FakeMain({ projects: [loom], sessions: [session({ title: 'First', updatedAt: NOW }), session({ title: 'Second', updatedAt: NOW - 1 })] }));
+    const prompt = () => within(screen.getByRole('main', { name: 'Session' })).getByRole('textbox', { name: 'Prompt' });
+
+    fireEvent.click(within(inbox()).getByRole('button', { name: 'First' }));
+    expect(document.activeElement).toBe(prompt());
+    fireEvent.click(within(inbox()).getByRole('button', { name: 'First' }));
+    expect(document.activeElement).toBe(prompt());
+
+    prompt().blur();
+    fireEvent.keyDown(document.body, { key: 'j' });
+    expect(within(inbox()).queryAllByRole('button', { current: true }).map((b) => b.getAttribute('aria-label'))).toEqual(['Second']);
+    expect(document.activeElement).not.toBe(prompt());
+  });
+
+  it('opens a row with its composer focused, and the Session leaves the Inbox once sent', async () => {
     const waiting = session({ title: 'Asked me something', waitingReason: 'question' });
     const main = renderApp(
       new FakeMain({ projects: [loom], sessions: [waiting] }, {
@@ -462,8 +477,10 @@ describe('the Inbox', () => {
         },
       }),
     );
+    const row = within(inbox()).getByRole('listitem', { name: 'Asked me something' });
+    expect(within(row).queryByRole('button', { name: 'Reply' })).toBeNull();
 
-    fireEvent.click(within(within(inbox()).getByRole('listitem', { name: 'Asked me something' })).getByRole('button', { name: 'Reply' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Asked me something' }));
 
     const prompt = within(screen.getByRole('main', { name: 'Session' })).getByRole('textbox', { name: 'Prompt' });
     expect(document.activeElement).toBe(prompt);
