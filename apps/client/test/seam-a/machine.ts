@@ -307,6 +307,26 @@ exec "$@"
     this.installStandIn('claude', claudeStandIn, script, binDir);
   }
 
+  breakClaude(binDir = this.binDir()): void {
+    rmSync(join(binDir, 'claude.json'), { force: true });
+  }
+
+  uninstallClaude(binDir = this.binDir()): void {
+    this.breakClaude(binDir);
+    rmSync(join(binDir, process.platform === 'win32' ? 'claude.cmd' : 'claude'), { force: true });
+  }
+
+  removeClaudeWrapper(): void {
+    const data = process.platform === 'darwin' ? join(this.home, 'Library', 'Application Support', 'loom') : join(this.home, '.local', 'share', 'loom');
+    rmSync(join(data, 'claude-agent-acp'), { recursive: true, force: true });
+  }
+
+  linkClaudeToNothing(binDir = this.binDir()): void {
+    const launcher = join(binDir, 'claude');
+    rmSync(launcher, { force: true });
+    symlinkSync(join(binDir, 'claude-gone'), launcher);
+  }
+
   claudeInvocations(): string[][] {
     return this.invocations('claude');
   }

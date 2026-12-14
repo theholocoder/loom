@@ -10,7 +10,9 @@ if (!executable) {
   process.exit(1);
 }
 const scriptPath = `${executable}.json`;
-const { acp: script = {}, settings: userSettings = {} } = JSON.parse(readFileSync(scriptPath, 'utf8'));
+const installed = existsSync(executable) && existsSync(scriptPath);
+const { acp: script = {}, settings: userSettings = {} } = installed ? JSON.parse(readFileSync(scriptPath, 'utf8')) : {};
+const cliMissing = { code: -32603, message: 'Internal error', data: { details: `Claude Code native binary not found at ${executable}. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.` } };
 
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
 const models = script.models ?? [];
@@ -190,12 +192,14 @@ lines.on('line', async (line) => {
   if (method === 'initialize') {
     send({ id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true, embeddedContext: true }, loadSession: true, sessionCapabilities: { additionalDirectories: {}, close: {}, resume: {} } }, agentInfo: { name: '@agentclientprotocol/claude-agent-acp', version: '0.113.0' }, authMethods: [] } });
   } else if (method === 'session/new') {
+    if (!installed) return send({ id, error: cliMissing });
     if (script.failNew) return send({ id, error: { code: -32603, message: 'Internal error', data: script.failNew.data } });
     start(params);
     sessionId = `0b9d6c1e-0000-4000-8000-${String(process.pid).padStart(12, '0')}`;
     send({ id, result: { sessionId, configOptions: configOptions() } });
     announceCommands();
   } else if (method === 'session/resume' || method === 'session/load') {
+    if (!installed) return send({ id, error: cliMissing });
     if (script.refuse) return send({ id, error: { code: -32002, message: `Resource not found: ${params.sessionId}` } });
     start(params);
     sessionId = params.sessionId;

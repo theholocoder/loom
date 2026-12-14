@@ -1,7 +1,8 @@
 import { withoutUndefined } from '../shared/objects';
 import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Sparkles, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { APPROVAL_CATEGORIES, APPROVAL_MODES, DEFAULT_SETTINGS, MAX_AUTO_PROMPTS, CLAUDE_CODE_NAME, OPENCODE_NAME, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
+import { agentWarning } from '../shared/agent-warnings';
+import { APPROVAL_CATEGORIES, APPROVAL_MODES, DEFAULT_SETTINGS, MAX_AUTO_PROMPTS, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
 import { assignedBindings, checkShortcut, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
 import { ErrorText } from './ErrorText';
@@ -1309,36 +1310,6 @@ function AgentStatusLine({ agent }: { agent: AgentStatus }) {
       {agent.state === 'installing' && <span>· {installLabel(agent)}</span>}
     </span>
   );
-}
-
-function claudeCodeInstaller(os?: string): string {
-  return os === 'windows' ? 'in PowerShell: irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash';
-}
-
-/** What to fix before the agent can run Sessions, if anything. */
-function agentWarning(agent: AgentStatus, os?: string): string | undefined {
-  const openCode = agent.name === OPENCODE_NAME;
-  const claudeCode = agent.name === CLAUDE_CODE_NAME;
-  const install = `Install ${agent.name}${agent.minVersion ? ` ${agent.minVersion} or later` : ''}${claudeCode ? ` (${claudeCodeInstaller(os)})` : ''}, then Reload.`;
-  switch (agent.state) {
-    case 'missing':
-      if (agent.binaryPath) return `Loom found no program to run at ${agent.binaryPath}. Fix the binary path in Settings, or empty it to use your shell's PATH.`;
-      return `${agent.name} isn't installed in this Environment, or isn't on your shell's PATH. ${install}`;
-    case 'unsupported':
-      if (agent.error) return agent.error;
-      return openCode && agent.version?.startsWith('1.')
-        ? `${agent.name} ${agent.version} is V1 OpenCode (opencode-ai), which is not supported. ${install}`
-        : claudeCode
-          ? `${agent.name} ${agent.version} is too old. Run claude update to get ${agent.minVersion} or later, then Reload.`
-          : `${agent.name} ${agent.version} is too old. ${install}`;
-    case 'signed-out':
-      if (claudeCode) return `${agent.name} isn't signed in. Run claude auth login in a terminal, then Reload.`;
-      return `${agent.name} isn't signed in${openCode ? ' to any model provider' : ''}. Sign in from ${agent.name}; Loom checks again whenever Settings opens.`;
-    case 'error':
-      return `Loom couldn't check ${agent.name}: ${agent.error?.replace(/[^.!?]$/, '$&.')} Reload to try again.`;
-    default:
-      return undefined;
-  }
 }
 
 /** Native Windows has no login shell, so only other Environments warn. */

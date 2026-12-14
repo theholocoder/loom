@@ -50,6 +50,35 @@ func TestFilesExistSaysWhetherAPathIsTaken(t *testing.T) {
 	}
 }
 
+func TestFilesExistFollowingLinksSaysALinkToNothingIsFree(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("making a symlink on Windows needs Developer Mode")
+	}
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "real"), "x", 0o644)
+	if err := os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "gone"), filepath.Join(dir, "dangling")); err != nil {
+		t.Fatal(err)
+	}
+	p := startBridge(t)
+
+	for i, c := range []struct {
+		path   string
+		follow bool
+		want   bool
+	}{
+		{filepath.Join(dir, "link"), true, true},
+		{filepath.Join(dir, "dangling"), true, false},
+		{filepath.Join(dir, "dangling"), false, true},
+	} {
+		if got := p.call(i+1, "files.exists", map[string]any{"path": c.path, "follow": c.follow})["exists"]; got != c.want {
+			t.Errorf("files.exists %s following links %v = %v, want %v", c.path, c.follow, got, c.want)
+		}
+	}
+}
+
 func TestFilesCheckFolderTakesAFolderOrOneThatCouldBeMadeLeavingNothing(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "there", "file"), "x", 0o644)
