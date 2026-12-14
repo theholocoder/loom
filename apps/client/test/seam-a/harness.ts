@@ -116,7 +116,9 @@ export interface MainHarness {
 // main started after it has closed: Windows can't remove a database in use.
 const open: Array<() => Promise<void>> = [];
 afterEach(async () => {
-  while (open.length) await open.pop()!();
+  const errors: unknown[] = [];
+  while (open.length) await open.pop()!().catch((error: unknown) => errors.push(error));
+  if (errors.length) throw errors[0];
 });
 
 /** A temporary folder for a test, removed after the mains started after it close. */
@@ -180,17 +182,34 @@ export async function startMain(
   const notifications: ShownNotification[] = [];
   let windowFocused = false;
   const unanswered = new Set<number>();
+  let shellFellBack = false;
   const trackRequests = (child: ChildProcess) => {
     const sent = new FrameDecoder();
     const received = new FrameDecoder();
+    const shellEnvironmentRequests = new Set<number>();
+    let stopping = false;
+    const kill = child.kill.bind(child);
+    child.kill = (signal) => {
+      stopping = true;
+      return kill(signal);
+    };
     const stdin = child.stdin!;
+    stdin.once('finish', () => (stopping = true));
     const write = stdin.write.bind(stdin) as (chunk: Buffer) => boolean;
     stdin.write = ((chunk: Buffer, ...rest: unknown[]) => {
-      for (const message of sent.push(chunk) as Array<{ id?: number; method?: string }>) if (message.id !== undefined && message.method !== undefined) unanswered.add(message.id);
+      for (const message of sent.push(chunk) as Array<{ id?: number; method?: string }>) {
+        if (message.id === undefined || message.method === undefined) continue;
+        unanswered.add(message.id);
+        if (message.method === 'environment.get' || message.method === 'environment.reload') shellEnvironmentRequests.add(message.id);
+      }
       return (write as (...args: unknown[]) => boolean)(chunk, ...rest);
     }) as typeof stdin.write;
     child.stdout!.on('data', (chunk: Buffer) => {
-      for (const message of received.push(chunk) as Array<{ id?: number; event?: unknown }>) if (message.event === undefined && message.id !== undefined) unanswered.delete(message.id);
+      for (const message of received.push(chunk) as Array<{ id?: number; event?: unknown; result?: { source?: string } }>) {
+        if (message.event !== undefined || message.id === undefined) continue;
+        unanswered.delete(message.id);
+        if (shellEnvironmentRequests.delete(message.id) && message.result?.source === 'bridge' && !stopping && process.platform !== 'win32') shellFellBack = true;
+      }
     });
     child.on('exit', () => unanswered.clear());
   };
@@ -233,6 +252,11 @@ export async function startMain(
     await loom.close();
     if (ownDir) rmSync(userDataDir, { recursive: true, force: true });
     if (!options.machine) machine.remove();
+    if (shellFellBack) {
+      throw new Error(
+        "the bridge ran with its own environment, not the stand-in login shell's, so this test reached the machine's real tools and config: check the tools Machine.systemBin links (env, git, sh) run under the shell-path's PATH",
+      );
+    }
   };
   open.push(close);
   return {
