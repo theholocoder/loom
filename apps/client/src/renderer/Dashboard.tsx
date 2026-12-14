@@ -19,7 +19,8 @@ type Measure = (typeof MEASURES)[number];
 
 export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session) => void }) {
   const api = useApi();
-  const projects = useTopic('projects') ?? [];
+  const projectsTopic = useTopic('projects');
+  const projects = projectsTopic ?? [];
   const sessions = useTopic('sessions') ?? [];
   const [days, setDays] = useState<UsageRange>(7);
   const [measure, setMeasure] = useState<Measure>('Tokens');
@@ -29,12 +30,17 @@ export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session)
   const revision = usage?.revision ?? 0;
   // Worked out again whenever a Session's status changes, as runs end and Sessions are archived.
   const changed = sessions.reduce((latest, s) => Math.max(latest, s.updatedAt), 0);
+  const offDashboard = projectsTopic
+    ?.filter((p) => p.offDashboard)
+    .map((p) => p.id)
+    .join();
 
   useEffect(() => {
     api.invoke('usage.read').catch(() => {});
   }, [api]);
 
   useEffect(() => {
+    if (offDashboard === undefined) return;
     let current = true;
     setError(undefined);
     api.invoke('usage.dashboard', { days }).then(
@@ -44,7 +50,7 @@ export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session)
     return () => {
       current = false;
     };
-  }, [api, days, changed, revision]);
+  }, [api, days, changed, revision, offDashboard]);
 
   const colorOf = (place: UsagePlace) => (place.color ? projectColor({ color: place.color }) : 'var(--muted)');
   const shown = data?.days === days ? data : undefined;
@@ -185,7 +191,9 @@ function Content({
             <h3 id="dash-top">Top Sessions by tokens</h3>
           </div>
           {data.topSessions.length === 0 ? (
-            <div className="empty">No Sessions used tokens in the last {data.days} days.</div>
+            <div className="empty">
+              {projects.some((p) => p.offDashboard) ? `No Sessions of the Projects shown on the Dashboard used tokens in the last ${data.days} days.` : `No Sessions used tokens in the last ${data.days} days.`}
+            </div>
           ) : (
             <div className="table-scroll">
               <table className="data" aria-labelledby="dash-top">
