@@ -483,17 +483,33 @@ describe("a Lead's Sessions in the sidebar", () => {
     expect(titles(inbox().getByRole('list', { name: 'Working' }))).toEqual(['Refactor']);
   });
 
-  it('step with j through the Lead, then the ones it surfaces in the order they show under it', () => {
-    const sessions = [{ ...lead, updatedAt: 30 }, task(9, 'Cart', { status: 'waiting', waitingReason: 'approval', updatedAt: 10 }), task(10, 'Payment', { status: 'waiting', waitingReason: 'approval', updatedAt: 20 })];
+  it('step with j and count with Ctrl+1…9 only the Inbox entries, never the Sessions shown under a Lead', () => {
+    const other: Session = { ...lead, id: 20, title: 'Fix login', lead: undefined, branch: 'loom/fix-login', createdAt: 20, updatedAt: 5 };
+    const sessions = [{ ...lead, updatedAt: 30 }, task(9, 'Cart', { status: 'waiting', waitingReason: 'approval', updatedAt: 10 }), task(10, 'Payment', { status: 'waiting', waitingReason: 'approval', updatedAt: 20 }), other];
     renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
     const current = () => inbox().queryAllByRole('button', { current: true }).map((b) => b.getAttribute('aria-label'));
 
     expect(titles(nested()!)).toEqual(['Cart', 'Payment']);
-    const stepped = ['Checkout redesign', 'Cart', 'Payment'].map(() => {
+    const stepped = [1, 2, 3].map(() => {
       fireEvent.keyDown(document.body, { key: 'j' });
       return current();
     });
-    expect(stepped).toEqual([['Checkout redesign'], ['Cart'], ['Payment']]);
+    expect(stepped).toEqual([['Checkout redesign'], ['Fix login'], ['Checkout redesign']]);
+
+    fireEvent.keyDown(document.body, { key: '2', code: 'Digit2', ctrlKey: true });
+    expect(current()).toEqual(['Fix login']);
+  });
+
+  it('step with j past one held on an Approval request listed on its own while its Lead is Snoozed', () => {
+    const other: Session = { ...lead, id: 20, title: 'Fix login', lead: undefined, branch: 'loom/fix-login', createdAt: 20, updatedAt: 5 };
+    const sessions = [{ ...lead, snoozedUntil: Date.now() + 3_600_000 }, task(10, 'Payment', { status: 'waiting', waitingReason: 'approval', updatedAt: 20 }), other];
+    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+    const current = () => inbox().queryAllByRole('button', { current: true }).map((b) => b.getAttribute('aria-label'));
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual(['Payment', 'Fix login']);
+
+    fireEvent.keyDown(document.body, { key: 'j' });
+
+    expect(current()).toEqual(['Fix login']);
   });
 
   it('keep one held on an Approval request but Snoozed out of the Inbox and hidden under its Lead', () => {

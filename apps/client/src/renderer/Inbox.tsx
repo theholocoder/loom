@@ -43,7 +43,8 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
       else next.delete(lead.id);
       return next;
     });
-  const waiting = inboxOrder(sessions);
+  const needingYou = sessions.filter((s) => inInbox(s) && s.status === 'waiting').length;
+  const entries = inboxEntries(sessions);
   const listed = sessions.filter((s) => s.leadId === undefined);
   const pending = latestFirst(listed.filter(isPendingApproval));
   const snoozed = [...listed.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
@@ -89,9 +90,9 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
       <div className="side-list">
         <div className="section-head">
           <InboxIcon className="sm" /> Inbox<span className="grow" />
-          {waiting.filter((s) => s.status === 'waiting').length}
+          {needingYou}
         </div>
-        {waiting.length === 0 ? <div className="empty">Nothing needs you right now.</div> : sectionCards('Inbox', inboxEntries(sessions))}
+        {entries.length === 0 ? <div className="empty">Nothing needs you right now.</div> : sectionCards('Inbox', entries)}
       </div>
       <div className="side-bottom">
         <Section label="Pending approval" icon={Hourglass} sessions={pending} opensOn={holdsViewed(pending)}>
@@ -116,6 +117,11 @@ export function InboxList({ sessions, projects, selectedId, onSelect, onReply }:
 function inInbox(session: Session): boolean {
   if (session.lead && session.status === 'working') return true;
   return session.status === 'waiting' && !isSnoozed(session) && !isPendingApproval(session) && (session.leadId === undefined || session.waitingReason === 'approval');
+}
+
+/** The Leads and Sessions not started by one in the order the Inbox lists them: what `j` and `k` step through, and Ctrl+1 to Ctrl+9 count. */
+export function inboxOrder(sessions: Session[]): Session[] {
+  return inboxEntries(sessions).filter((s) => s.leadId === undefined);
 }
 
 function inboxEntries(sessions: Session[]): Session[] {
@@ -146,11 +152,6 @@ function isPendingApproval(session: Session): boolean {
     session.mergeRequestState === 'open' &&
     !session.babysitOff
   );
-}
-
-/** The Sessions in the order the Inbox lists them: what `j` and `k` step through, and Ctrl+1 to Ctrl+9 count. */
-export function inboxOrder(sessions: Session[]): Session[] {
-  return inboxEntries(sessions).flatMap((s) => [s, ...leadSessions(s, sessions).filter(inInbox)]);
 }
 
 function latestFirst(sessions: Session[]): Session[] {
