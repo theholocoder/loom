@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS, type AgentState, type Commands, type EnvironmentStatu
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
+import { typeIn } from './prompt';
 
 afterEach(cleanup);
 
@@ -78,7 +79,7 @@ function newSession(environment: EnvironmentStatus, projects: Project[] = [proje
 }
 
 const send = (pane: HTMLElement) => {
-  fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Hi' } });
+  typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
   fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 };
 
@@ -110,7 +111,7 @@ describe('the new-Session form', () => {
   it('starts on the first agent ready when the Project has no default agent yet', () => {
     const { pane } = newSession(native({ OpenCode: 'missing', 'Claude Code': 'ready' }), [{ ...project, defaultAgent: undefined, defaultModel: undefined }]);
 
-    expect(within(pane).getByRole('textbox', { name: 'Prompt' }).getAttribute('placeholder')).toMatch(/^Tell Claude Code what to do…/);
+    expect(within(pane).getByRole('textbox', { name: 'Prompt' }).getAttribute('aria-placeholder')).toMatch(/^Tell Claude Code what to do…/);
   });
 
   it("starts on a ready agent when the Project's default agent isn't ready", () => {

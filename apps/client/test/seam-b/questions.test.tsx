@@ -5,6 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Project, QuestionField, Session, TranscriptItem } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
+import { promptText, typeIn } from './prompt';
 
 afterEach(cleanup);
 
@@ -52,7 +53,7 @@ function openSession(items: TranscriptItem[], handlers: ConstructorParameters<ty
   openFromSidebar(session.title);
   const composer = () => screen.getByRole('form', { name: 'Composer' });
   const panel = () => within(composer()).getByRole('group', { name: 'Question' });
-  const prompt = () => within(composer()).getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
+  const prompt = () => within(composer()).getByRole('textbox', { name: 'Prompt' });
   const step = () => within(panel()).getByRole('heading').textContent;
   const click = (name: string | RegExp) => act(async () => fireEvent.click(within(panel()).getByRole('button', { name })));
   /** Picks a choice with the mouse. */
@@ -64,7 +65,7 @@ function openSession(items: TranscriptItem[], handlers: ConstructorParameters<ty
     });
   const choice = (name: string | RegExp, role: 'radio' | 'checkbox' = 'radio') => within(panel()).getByRole(role, { name }) as HTMLInputElement;
   const type = async (text: string) => {
-    fireEvent.change(prompt(), { target: { value: text } });
+    typeIn(prompt(), text);
     await act(async () => fireEvent.keyDown(prompt(), { key: 'Enter' }));
   };
   const answers = () => main.calls('sessions.answer');
@@ -80,7 +81,7 @@ describe("the agent's questions", () => {
     expect(within(panel()).getByText('Which color should the button be?')).toBeTruthy();
     // Choices are a list, each with its description under it.
     expect(within(panel()).getAllByRole('radio').map((r) => r.getAttribute('aria-describedby') && document.getElementById(r.getAttribute('aria-describedby')!)?.textContent)).toEqual([null, 'Like the sky']);
-    expect(prompt().placeholder).toBe('Type your own answer…');
+    expect(prompt().getAttribute('aria-placeholder')).toBe('Type your own answer…');
     // No question numbers: Dismiss on one side, Back and Next on the other.
     expect(within(panel()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Dismiss', 'Next']);
     // Asked once, in the panel: the conversation has no card for it until it is answered.
@@ -101,7 +102,7 @@ describe("the agent's questions", () => {
     await click('Next');
     expect(step()).toBe('Shipping');
     // No answer of one's own here: the composer is off.
-    expect(prompt().placeholder).toBe('Answer the question above to go on.');
+    expect(prompt().getAttribute('aria-placeholder')).toBe('Answer the question above to go on.');
     expect(answers()).toEqual([]);
 
     // Choosing the last answer sends them all.
@@ -112,7 +113,7 @@ describe("the agent's questions", () => {
   it("takes an answer of one's own from the composer, which goes on to the next question", async () => {
     const { step, type, pick, answers, prompt } = openSession([questions]);
     await type('Green');
-    expect(prompt().value).toBe('');
+    expect(promptText(prompt())).toBe('');
     expect(step()).toBe('Sizes');
     // With several answers, one's own joins the choices, and sending it goes on too.
     await pick('Large', 'checkbox');
@@ -169,7 +170,7 @@ describe("the agent's questions", () => {
 
     // A text answer is typed in the composer.
     expect(step()).toBe('Release notes');
-    expect(prompt().placeholder).toBe('What changed…');
+    expect(prompt().getAttribute('aria-placeholder')).toBe('What changed…');
     await type('Faster invoices');
     expect(step()).toBe('Run migrations?');
     await pick('Yes');
@@ -216,7 +217,7 @@ describe("trusting a Project's local files", () => {
     const card = () => within(screen.getByRole('log', { name: 'Conversation' })).getByRole('group', { name: 'Trust request' });
     const asked = card();
     // Answered on its card: the composer can't answer it.
-    expect(prompt().placeholder).toBe('Answer the question above to go on.');
+    expect(prompt().getAttribute('aria-placeholder')).toBe('Answer the question above to go on.');
     expect(within(asked).getByText('Trust the plugins in .opencode/?')).toBeTruthy();
     expect(within(asked).getByText(/billing-api/)).toBeTruthy();
     await act(async () => fireEvent.click(within(asked).getByRole('button', { name: "Don't trust" })));
@@ -290,7 +291,7 @@ describe('answering step by step', () => {
     await type('Antarctica');
     expect(step()).toBe('Regions');
     expect(within(panel()).getByRole('alert').textContent).toBe('"Regions (other)" takes at most 5 characters.');
-    expect((screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement).value).toBe('Antarctica');
+    expect(promptText(screen.getByRole('textbox', { name: 'Prompt' }))).toBe('Antarctica');
 
     // One's own answer that fits doesn't go on while the choices don't: it waits with them.
     await pick('Americas', 'checkbox');
@@ -325,10 +326,10 @@ describe('answering step by step', () => {
 
   it("takes what is typed in the composer as the answer when the panel's Next or Answer is clicked", async () => {
     const { prompt, step, click, pick, answers } = openSession([questions]);
-    fireEvent.change(prompt(), { target: { value: 'Green' } });
+    typeIn(prompt(), 'Green');
     await click('Next');
     expect(step()).toBe('Sizes');
-    expect(prompt().value).toBe('');
+    expect(promptText(prompt())).toBe('');
     await pick('Small', 'checkbox');
     await click('Next');
     await pick('Express');
@@ -339,7 +340,7 @@ describe('answering step by step', () => {
     cleanup();
     const second = openSession([notes]);
     await second.pick('postgres');
-    fireEvent.change(second.prompt(), { target: { value: 'Use the replica' } });
+    typeIn(second.prompt(), 'Use the replica');
     expect(within(second.panel()).getByRole('button', { name: 'Answer' })).toBeTruthy();
     await second.click('Answer');
     expect(second.answers()).toEqual([{ id: 7, itemId: 2, answer: { db: 'pg', notes: 'Use the replica' } }]);
@@ -351,22 +352,22 @@ describe('answering step by step', () => {
     const { main, prompt, type } = openSession([notes], { 'sessions.answer': () => new Promise<void>((resolve) => (answered = resolve)) });
 
     await type('Fast');
-    expect(prompt().value).toBe('');
-    fireEvent.change(prompt(), { target: { value: 'Then tag the release' } });
+    expect(promptText(prompt())).toBe('');
+    typeIn(prompt(), 'Then tag the release');
     await act(async () => {
       main.publish('transcript', [{ kind: 'user', id: 0, text: 'Add a button' }, { ...notes, state: 'answered', answer: { notes: 'Fast' } }], { sessionId: 7 });
       main.publish('sessions', [{ ...asking, status: 'working', waitingReason: undefined }]);
       answered();
     });
 
-    expect(prompt().value).toBe('Then tag the release');
+    expect(promptText(prompt())).toBe('Then tag the release');
   });
 
   it('empties the composer when a choice moves on, so its text never answers the next question', async () => {
     const { prompt, pick, step } = openSession([questions]);
-    fireEvent.change(prompt(), { target: { value: 'Gre' } });
+    typeIn(prompt(), 'Gre');
     await pick('Blue');
     expect(step()).toBe('Sizes');
-    expect(prompt().value).toBe('');
+    expect(promptText(prompt())).toBe('');
   });
 });

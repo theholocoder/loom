@@ -229,7 +229,7 @@ describe('Subagents', () => {
     openSession({ runningSubagents: 1, backgroundOnly: true });
 
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
-    expect((screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement).placeholder).toMatch(/^Reply to OpenCode…/);
+    expect(screen.getByRole('textbox', { name: 'Prompt' }).getAttribute('aria-placeholder')).toMatch(/^Reply to OpenCode…/);
   });
 
   it("name the Subagent an Approval request comes from, and point to it from the Subagent's view", () => {
@@ -249,7 +249,7 @@ describe('Subagents', () => {
     const { main } = openSession({ backgroundOnly: true, backgroundCommands: 2 }, { items: [], subagents: [] });
 
     expect(within(screen.getByRole('group', { name: 'Session at a glance' })).getByText('2 Background commands')).toBeTruthy();
-    expect((screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement).placeholder).toMatch(/^Reply to OpenCode…/);
+    expect(screen.getByRole('textbox', { name: 'Prompt' }).getAttribute('aria-placeholder')).toMatch(/^Reply to OpenCode…/);
     fireEvent.click(screen.getByRole('button', { name: 'Stop the Background commands' }));
     expect(main.invoked).toContainEqual({ command: 'sessions.stop', params: { id: 7 } });
   });

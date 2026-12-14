@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS, type AgentStatus, type EnvironmentStatus, type Projec
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
+import { typeIn } from './prompt';
 
 afterEach(cleanup);
 
@@ -114,13 +115,13 @@ describe('an agent turned off', () => {
     renderApp(new FakeMain({ projects: [project], environments: [ready], settings }));
     const pane = within(startNewSession());
     expect(pane.queryByRole('button', { name: 'Agent' })).toBeNull();
-    expect(pane.getByRole('textbox', { name: 'Prompt' }).getAttribute('placeholder')).toMatch(/^Tell OpenCode what to do…/);
+    expect(pane.getByRole('textbox', { name: 'Prompt' }).getAttribute('aria-placeholder')).toMatch(/^Tell OpenCode what to do…/);
   });
 
   it('leaves main to pick the agent while no other is ready yet', async () => {
     const main = renderApp(new FakeMain({ projects: [project], environments: [environment([{ ...openCode, state: 'unknown', checking: true }, claudeCode])], settings }));
     const pane = within(startNewSession());
-    fireEvent.change(pane.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Hi' } });
+    typeIn(pane.getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(pane.getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(sent(main, 'sessions.create')).toHaveLength(1));

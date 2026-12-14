@@ -5,6 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TranscriptItem } from '../../src/shared/api';
 import { replyExcerpt } from '../../src/shared/quotes';
 import { FakeMain } from './fake-main';
+import { typeIn } from './prompt';
 
 const NOW = new Date(2026, 10, 11, 10, 42).getTime();
 
@@ -70,7 +71,7 @@ describe("replying to an agent's message", () => {
 
     expect(replyChip()!.textContent).toBe('Reply · “The login form retries twice.”');
     expect(document.activeElement).toBe(prompt());
-    fireEvent.change(prompt(), { target: { value: 'Why twice?' } });
+    typeIn(prompt(), 'Why twice?');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(sent(main)).toEqual([{ id: fix.id, prompt: 'Replying to your message:\n\n> The login form retries twice.\n\nWhy twice?' }]));
     await waitFor(() => expect(replyChip()).toBeNull());
@@ -80,7 +81,7 @@ describe("replying to an agent's message", () => {
     const main = await openSession([{ kind: 'user', id: 1, text: 'Fix the login bug' }, answer(2, LONG)]);
 
     fireEvent.click(replyButtons()[0]!);
-    fireEvent.change(prompt(), { target: { value: 'Unbind one.' } });
+    typeIn(prompt(), 'Unbind one.');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 
     await waitFor(() =>
@@ -104,7 +105,7 @@ describe("replying to an agent's message", () => {
 
     fireEvent.click(within(replyChip()!).getByRole('button', { name: 'Remove reply' }));
     expect(replyChip()).toBeNull();
-    fireEvent.change(prompt(), { target: { value: 'Thanks' } });
+    typeIn(prompt(), 'Thanks');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(sent(main)).toEqual([{ id: fix.id, prompt: 'Thanks' }]));
   });
@@ -121,7 +122,7 @@ describe("replying to an agent's message", () => {
     const main = await openSession([{ kind: 'user', id: 1, text: 'Fix the login bug' }, answer(2, 'Two Sessions are on it.')], lead);
 
     fireEvent.click(replyButtons()[0]!);
-    fireEvent.change(prompt(), { target: { value: 'Which ones?' } });
+    typeIn(prompt(), 'Which ones?');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(sent(main)).toEqual([{ id: fix.id, prompt: 'Replying to your message:\n\n> Two Sessions are on it.\n\nWhich ones?' }]));
@@ -131,7 +132,7 @@ describe("replying to an agent's message", () => {
     const main = await openSession([{ kind: 'user', id: 1, text: 'Fix the login bug' }, answer(2, 'The login form retries twice.')]);
 
     fireEvent.click(replyButtons()[0]!);
-    fireEvent.change(prompt(), { target: { value: '/compact' } });
+    typeIn(prompt(), '/compact');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(sent(main)).toEqual([{ id: fix.id, prompt: '/compact' }]));

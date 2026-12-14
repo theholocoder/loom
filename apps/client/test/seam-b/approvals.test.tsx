@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS, type Project, type Session, type TranscriptItem } fro
 import { settingsPage } from './settings-page';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
+import { typeIn } from './prompt';
 
 afterEach(cleanup);
 
@@ -63,8 +64,8 @@ describe('Approval requests', () => {
     expect(within(card()).getByText('The agent is asking you')).toBeTruthy();
     // The composer waits on the card.
     const composer = within(screen.getByRole('form', { name: 'Composer' }));
-    expect((composer.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement).placeholder).toBe('Approve or deny the request above to go on.');
-    fireEvent.change(composer.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Go on' } });
+    expect(composer.getByRole('textbox', { name: 'Prompt' }).getAttribute('aria-placeholder')).toBe('Approve or deny the request above to go on.');
+    typeIn(composer.getByRole('textbox', { name: 'Prompt' }), 'Go on');
     expect((composer.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
 
     await click('Approve once');

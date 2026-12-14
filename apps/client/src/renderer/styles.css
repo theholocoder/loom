@@ -228,8 +228,8 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 /* the asked question's panel, docked on the composer */
 .composer.docked { border-color: var(--wait); box-shadow: 0 0 0 3px color-mix(in srgb, var(--wait) 15%, transparent), 0 2px 12px var(--shadow); }
 /* The prompt box giving the question's answer of one's own: part of the panel, its buttons going on. */
-.composer.answering textarea { min-height: 44px; padding-bottom: 12px; }
-.composer.answering textarea:disabled { display: none; }
+.composer.answering .prompt .cm-content { min-height: 44px; padding-bottom: 12px; }
+.composer.answering .prompt.disabled { display: none; }
 .ask-panel { padding: 10px 14px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; max-height: 45vh; overflow: auto; }
 .ask-panel-head { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--wait); }
 .ask-panel-head .ask-message { margin: 0; color: var(--text); font-weight: 600; }
@@ -247,7 +247,19 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .composer:focus-within { border-color: var(--accent); }
 .attachments { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 12px 0; }
 .att { display: inline-flex; align-items: center; gap: 6px; background: var(--panel2); border-radius: 8px; padding: 4px 6px 4px 8px; font-size: 12px; }
-.composer textarea { width: 100%; border: 0; outline: none; background: none; resize: none; padding: 12px 14px 4px; min-height: 52px; field-sizing: content; max-height: calc(12lh + 16px); }
+.composer .prompt .cm-editor { outline: none; }
+.composer .prompt .cm-scroller { font-family: inherit; line-height: inherit; max-height: calc(12lh + 16px); overflow-y: auto; }
+.composer .prompt .cm-content { padding: 12px 14px 4px; min-height: 52px; box-sizing: border-box; caret-color: var(--text); }
+.composer .prompt .cm-line { padding: 0; }
+.composer .prompt .cm-placeholder { color: var(--muted); }
+.composer .prompt .md-strong { font-weight: 700; }
+.composer .prompt .md-em { font-style: italic; }
+.composer .prompt .md-strike { text-decoration: line-through; }
+.composer .prompt .md-heading { font-weight: 700; }
+.composer .prompt .md-code { font-family: var(--mono); font-size: .92em; background: var(--panel2); border-radius: 4px; }
+.composer .prompt .md-link { color: var(--accent); }
+.composer .prompt .md-quote { color: var(--muted); font-style: italic; }
+.composer .prompt .md-mark { color: var(--muted); }
 .ctoolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; }
 .ctoolbar .sep { margin: 0 2px; }
 .setup-chat { display: flex; flex-direction: column; }
@@ -1060,7 +1072,7 @@ input.toggle:disabled { cursor: not-allowed; }
 [data-density="compact"] .tool-head { padding: 4px 10px; }
 [data-density="compact"] .tool-head .name, [data-density="compact"] .tool-body { padding: 6px 10px; }
 [data-density="compact"] .composer-wrap { padding-block: 6px 12px; }
-[data-density="compact"] .composer textarea { padding: 8px 12px 2px; min-height: 40px; }
+[data-density="compact"] .composer .prompt .cm-content { padding: 8px 12px 2px; min-height: 40px; }
 [data-density="compact"] .ctoolbar { padding: 4px 6px; }
 [data-density="compact"] .panel-tabs-bar { min-height: 31px; padding-top: 3px; }
 [data-density="compact"] .panel-tab { height: 27px; }

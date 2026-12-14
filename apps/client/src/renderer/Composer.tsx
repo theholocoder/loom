@@ -3,7 +3,7 @@
 // it, @-mentions of the working copy's files and of Subagents, and `/` for the agent's skills
 // and commands.
 import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, FolderGit2, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Reply, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { attachmentFileName, attachmentReference, bytesLabel, diffCommentRange, isConversationComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type LoomApi, type MessageComment, type NewAttachment, type SkillSource, type SubagentType } from '../shared/api';
 import { useApi } from './api';
 import { AttachmentChip } from './Attachments';
@@ -11,6 +11,7 @@ import { splitDetails } from '../shared/errors';
 import { addToContextMenu, copyText } from './ContextMenu';
 import { useKeptState } from './drafts';
 import { Popover, stepIndex } from './Popover';
+import { PromptEditor, type PromptHandle } from './PromptEditor';
 
 /** The most files an @-mention suggests at once. */
 const MAX_SUGGESTED = 50;
@@ -120,11 +121,7 @@ export function Composer({
   useEffect(() => {
     onDraftChange?.(draft);
   }, [draft]);
-  const prompt = useRef<HTMLTextAreaElement>(null);
-  // A draft kept from before has its caret where it was left.
-  useLayoutEffect(() => {
-    prompt.current?.setSelectionRange(caret, caret);
-  }, []);
+  const prompt = useRef<PromptHandle>(null);
   useEffect(() => {
     if (focusRequest) prompt.current?.focus();
   }, [focusRequest]);
@@ -134,7 +131,7 @@ export function Composer({
   const handOnFocus = useRef(onDisabledWithFocus);
   handOnFocus.current = onDisabledWithFocus;
   useLayoutEffect(() => {
-    if (!disabled || !(focused.current || document.activeElement === prompt.current)) return;
+    if (!disabled || !(focused.current || prompt.current?.hasFocus())) return;
     focused.current = false;
     handOnFocus.current?.();
   }, [disabled]);
@@ -193,9 +190,7 @@ export function Composer({
     const reference = attachmentReference(gone.name);
     if (!draft.includes(reference)) return;
     const without = (text: string) => text.replaceAll(` ${reference} `, ' ').replaceAll(reference, '');
-    const at = without(draft.slice(0, caret)).length;
-    setDraft(without(draft), at);
-    requestAnimationFrame(() => prompt.current?.setSelectionRange(at, at));
+    setDraft(without(draft), without(draft.slice(0, caret)).length);
   };
 
   const menu = useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes });
@@ -210,7 +205,7 @@ export function Composer({
     diffComments: disabled ? 0 : comments.filter((c) => !isConversationComment(c)).length,
   });
 
-  const send = async (event?: FormEvent) => {
+  const send = async (event?: { preventDefault(): void }) => {
     event?.preventDefault();
     if (!canSend) return;
     // Emptied at once, so that what is typed next is a message of its own; put back if it doesn't go.
@@ -246,20 +241,17 @@ export function Composer({
     if (open.kind === 'command') {
       const command = open.options[index];
       if (!command) return;
-      setDraft(`/${command.name} `);
+      prompt.current?.replace(0, draft.length, `/${command.name} `);
       return;
     }
     const option = open.options[index];
     if (!option) return;
-    const mention = `${option.mention} `;
-    const before = draft.slice(0, open.start) + mention;
     const quoted = QUOTED_MENTION.exec(draft.slice(open.start))?.[0] ?? '';
     const end = Math.max(caret, open.start + quoted.length);
-    setDraft(before + draft.slice(end).replace(/^\S*\s?/, ''), before.length);
-    // The caret goes after the mention, once React has put the new text in.
-    requestAnimationFrame(() => prompt.current?.setSelectionRange(before.length, before.length));
+    const rest = /^\S*\s?/.exec(draft.slice(end))![0];
+    prompt.current?.replace(open.start, end + rest.length, `${option.mention} `);
   };
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  const onKeyDown = (event: KeyboardEvent) => {
     const open = menu.open;
     if (open && open.options.length) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -287,23 +279,13 @@ export function Composer({
     }
     if (event.key === 'Enter' && !event.shiftKey) void send(event);
   };
-  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    if (!attachable || !event.clipboardData.files.length) return;
+  const onPaste = (event: ClipboardEvent) => {
+    if (!attachable || !event.clipboardData?.files.length) return;
     event.preventDefault();
     attach(event.clipboardData.files, { pasted: true });
   };
   /** Puts `text` in place of the prompt's selection, the caret after it, as typing would. */
-  const replaceSelection = (text: string) => {
-    const box = prompt.current;
-    if (!box) return;
-    box.focus();
-    // As typed: the browser's own undo then takes it back.
-    if (typeof document.execCommand === 'function' && document.execCommand(text ? 'insertText' : 'delete', false, text)) return;
-    const { selectionStart: start, selectionEnd: end } = box;
-    const at = start + text.length;
-    setDraft(draft.slice(0, start) + text + draft.slice(end), at);
-    requestAnimationFrame(() => prompt.current?.setSelectionRange(at, at));
-  };
+  const replaceSelection = (text: string) => prompt.current?.replaceSelection(text);
   /** Paste from the menu: an image on the clipboard is attached, as Ctrl+V does; otherwise its text goes in. */
   const pasteFromClipboard = async () => {
     if (attachable) {
@@ -317,8 +299,8 @@ export function Composer({
     if (text) replaceSelection(text);
   };
   /** Cut, Copy and Paste, on a right-click of the prompt. */
-  const onContextMenu = (event: ReactMouseEvent<HTMLTextAreaElement>) => {
-    const { selectionStart: start, selectionEnd: end } = event.currentTarget;
+  const onContextMenu = (event: ReactMouseEvent) => {
+    const { start, end } = prompt.current?.selection() ?? { start: 0, end: 0 };
     const selected = draft.slice(start, end);
     addToContextMenu(event, [
       {
@@ -397,29 +379,30 @@ export function Composer({
             ))}
           </ul>
         )}
-        <textarea
-          ref={prompt}
-          aria-label="Prompt"
-          aria-controls={menu.open ? listId : undefined}
-          aria-activedescendant={menu.open?.options.length ? optionId(menu.open.active) : undefined}
-          rows={2}
-          placeholder={fullPlaceholder}
-          disabled={disabled}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value, event.target.selectionStart ?? event.target.value.length)}
-          onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-          onContextMenu={onContextMenu}
-          onFocus={() => {
-            focused.current = true;
-          }}
-          onBlur={(event) => {
-            // Disabled, it loses the focus: still counted as having it, to hand it on (see above).
-            if (!event.currentTarget.disabled) focused.current = false;
-            menu.dismiss();
-          }}
-        />
+        <div onContextMenu={onContextMenu}>
+          <PromptEditor
+            ref={prompt}
+            label="Prompt"
+            controls={menu.open ? listId : undefined}
+            activeDescendant={menu.open?.options.length ? optionId(menu.open.active) : undefined}
+            placeholder={fullPlaceholder}
+            disabled={disabled}
+            value={draft}
+            caret={caret}
+            onChange={setDraft}
+            onCaret={setCaret}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+            onFocus={() => {
+              focused.current = true;
+            }}
+            onBlur={() => {
+              // Disabled, it loses the focus: still counted as having it, to hand it on (see above).
+              if (!disabled) focused.current = false;
+              menu.dismiss();
+            }}
+          />
+        </div>
         {/* An answer to the panel's question goes on with the panel's buttons, or Enter: no Send, nor a reply's tools. */}
         {!dock && <div className="ctoolbar">
           {canAttach && (

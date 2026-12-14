@@ -5,6 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { AgentState, Commands, EnvironmentStatus, ModelChoice, PrimaryAgent, Project, Session } from '../../src/shared/api';
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
+import { typeIn } from './prompt';
 
 afterEach(cleanup);
 
@@ -72,7 +73,7 @@ describe('the agent of a new Session', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Plan' }));
 
     main.publish('environments', [native({ OpenCode: 'signed-out', 'Claude Code': 'ready' })]);
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Hi' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(created).toHaveLength(1));
@@ -84,18 +85,18 @@ describe('the agent of a new Session', () => {
     const { pane, created, main } = renderNewSession(native({ OpenCode: 'ready', 'Claude Code': 'ready', Codex: 'signed-out' }));
     const agent = within(pane).getByRole('button', { name: 'Agent' });
     expect(agent.textContent).toBe('OpenCode');
-    expect(within(pane).getByRole('textbox', { name: 'Prompt' }).getAttribute('placeholder')).toMatch(/^Tell OpenCode what to do…/);
+    expect(within(pane).getByRole('textbox', { name: 'Prompt' }).getAttribute('aria-placeholder')).toMatch(/^Tell OpenCode what to do…/);
 
     fireEvent.click(agent);
     expect(within(screen.getByRole('listbox', { name: 'Agent' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['OpenCode', 'Claude Code']);
     fireEvent.click(screen.getByRole('option', { name: 'Claude Code' }));
 
-    expect(within(pane).getByRole('textbox', { name: 'Prompt' }).getAttribute('placeholder')).toMatch(/^Tell Claude Code what to do…/);
+    expect(within(pane).getByRole('textbox', { name: 'Prompt' }).getAttribute('aria-placeholder')).toMatch(/^Tell Claude Code what to do…/);
     fireEvent.click(within(pane).getByRole('button', { name: /^Agent options/ }));
     await waitFor(() => screen.getByRole('option', { name: /claude-fable-5-2/ }));
     expect(main.invoked).toContainEqual({ command: 'projects.models', params: { id: 1, agent: 'Claude Code' } });
     fireEvent.click(screen.getByRole('option', { name: /claude-fable-5-2/ }));
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Hi' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(created).toHaveLength(1));
@@ -106,6 +107,6 @@ describe('the agent of a new Session', () => {
     const { pane } = renderNewSession(native({ OpenCode: 'missing', 'Claude Code': 'ready' }));
 
     expect(within(pane).queryByRole('button', { name: 'Agent' })).toBeNull();
-    expect(within(pane).getByRole('textbox', { name: 'Prompt' }).getAttribute('placeholder')).toMatch(/^Tell Claude Code what to do…/);
+    expect(within(pane).getByRole('textbox', { name: 'Prompt' }).getAttribute('aria-placeholder')).toMatch(/^Tell Claude Code what to do…/);
   });
 });

@@ -4,6 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+import { typeIn } from './prompt';
 
 afterEach(() => {
   cleanup();
@@ -466,7 +467,7 @@ describe('the Inbox', () => {
 
     const prompt = within(screen.getByRole('main', { name: 'Session' })).getByRole('textbox', { name: 'Prompt' });
     expect(document.activeElement).toBe(prompt);
-    fireEvent.change(prompt, { target: { value: 'Yes, go ahead' } });
+    typeIn(prompt, 'Yes, go ahead');
     fireEvent.keyDown(prompt, { key: 'Enter' });
 
     await waitFor(() => expect(within(inbox()).queryByRole('list', { name: 'Inbox' })).toBeNull());

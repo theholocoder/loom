@@ -7,6 +7,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import { WATCH_INTERVAL_MS, WIDE_CHANGES_PX } from '../../src/renderer/Changes';
 import { DEFAULT_SETTINGS, type DiffFile, type DiffScope, type DiffSummary, type Project, type Session } from '../../src/shared/api';
 import { FakeMain, HIDDEN_PANELS } from './fake-main';
+import { typeIn } from './prompt';
 
 type DiffProps = {
   patch: string;
@@ -799,19 +800,19 @@ describe('commenting on the diff', () => {
 
   it('says in the placeholder how many comments go with the next message', async () => {
     await open();
-    const prompt = () => composer().getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
-    expect(prompt().placeholder).toBe('Reply to OpenCode… @ to mention a file or Subagent');
+    const prompt = () => composer().getByRole('textbox', { name: 'Prompt' });
+    expect(prompt().getAttribute('aria-placeholder')).toBe('Reply to OpenCode… @ to mention a file or Subagent');
     await comment({ start: 1, side: 'additions', end: 1, endSide: 'additions' }, 'Typo?');
-    expect(prompt().placeholder).toBe('Reply to OpenCode… @ to mention a file or Subagent. Your 1 diff comment goes with it.');
+    expect(prompt().getAttribute('aria-placeholder')).toBe('Reply to OpenCode… @ to mention a file or Subagent. Your 1 diff comment goes with it.');
     await comment({ start: 2, side: 'deletions', end: 2, endSide: 'deletions' }, 'Why drop this?');
-    expect(prompt().placeholder).toBe('Reply to OpenCode… @ to mention a file or Subagent. Your 2 diff comments go with it.');
+    expect(prompt().getAttribute('aria-placeholder')).toBe('Reply to OpenCode… @ to mention a file or Subagent. Your 2 diff comments go with it.');
   });
 
   it('says so while the agent works too, the message queued', async () => {
     const main = await open();
     await comment({ start: 1, side: 'additions', end: 1, endSide: 'additions' }, 'Typo?');
     act(() => main.publish('sessions', [{ ...session, status: 'working' }]));
-    expect((composer().getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement).placeholder).toBe('Queue a message for when OpenCode finishes… Your 1 diff comment goes with it.');
+    expect(composer().getByRole('textbox', { name: 'Prompt' }).getAttribute('aria-placeholder')).toBe('Queue a message for when OpenCode finishes… Your 1 diff comment goes with it.');
   });
 
   it('keeps each comment as a note on its line until sent, removable from there too', async () => {
@@ -905,7 +906,7 @@ describe('commenting on the diff', () => {
     fireEvent.click(composer().getByRole('button', { name: `Remove comment on ${loginTs}:1` }));
     expect(within(chips()!).getAllByRole('listitem')).toHaveLength(2);
 
-    fireEvent.change(composer().getByRole('textbox', { name: 'Prompt' }), { target: { value: 'A few things:' } });
+    typeIn(composer().getByRole('textbox', { name: 'Prompt' }), 'A few things:');
     fireEvent.click(composer().getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(chips()).toBeNull());

@@ -4,6 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+import { promptText, typeIn } from './prompt';
 
 afterEach(() => {
   cleanup();
@@ -47,14 +48,14 @@ const inbox = () => screen.getByRole('complementary', { name: 'Inbox' });
 const openSession = (title: string) => fireEvent.click(within(inbox()).getByRole('button', { name: title }));
 const pageButton = (name: string) => within(within(inbox()).getByRole('navigation')).getByRole('button', { name });
 const page = (name: string) => screen.queryByRole('dialog', { name });
-const prompt = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Prompt' });
+const prompt = () => screen.getByRole('textbox', { name: 'Prompt' });
 const press = (key: string, target: Element = document.activeElement ?? document.body) => fireEvent.keyDown(target, { key });
 
 describe('Projects, the Dashboard and Settings', () => {
   it('open in a window over the open Session, which stays as it was beneath, and Esc closes it', () => {
     renderApp();
     openSession('Fix login');
-    fireEvent.change(prompt(), { target: { value: 'half a thought' } });
+    typeIn(prompt(), 'half a thought');
     const settings = pageButton('Settings');
     settings.focus();
 
@@ -64,14 +65,14 @@ describe('Projects, the Dashboard and Settings', () => {
     expect(document.activeElement).toBe(page('Settings'));
     // The Session is still there, its draft with it, and still the one picked in the Inbox.
     expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy();
-    expect(prompt().value).toBe('half a thought');
+    expect(promptText(prompt())).toBe('half a thought');
     expect(within(inbox()).getByRole('button', { name: 'Fix login' }).getAttribute('aria-current')).toBe('true');
 
     press('Escape');
     expect(page('Settings')).toBeNull();
     expect(settings.getAttribute('aria-current')).toBeNull();
     expect(document.activeElement).toBe(settings);
-    expect(prompt().value).toBe('half a thought');
+    expect(promptText(prompt())).toBe('half a thought');
   });
 
   it('close with their close button or a click beside the window', () => {
