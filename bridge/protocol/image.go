@@ -123,7 +123,7 @@ func readImage(params readImageParams) (*readImageResult, *Error) {
 		return nil, &Error{Code: "read_failed", Message: err.Error()}
 	}
 	if len(data) > maxImage {
-		return nil, &Error{Code: "too_big", Message: fmt.Sprintf("%s is over %d bytes", params.Path, maxImage)}
+		return nil, &Error{Code: "too_big", Message: fmt.Sprintf("%s is over %d MB", params.Path, maxImage>>20)}
 	}
 	mimeType := imageType(data)
 	if mimeType == "" {

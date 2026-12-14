@@ -27,6 +27,8 @@ type Filed = Pick<AgentAttachment, 'name' | 'mimeType' | 'size' | 'hash'>;
 export class AgentImages {
   /** The images the agent attached in its run going, for the answer it ends on. */
   private readonly attached: Map<number, Array<Promise<AgentAttachment | undefined>>>;
+  /** How many images the agent sent as data in its run going, to name the next. */
+  private readonly sentAsData: Map<number, number>;
 
   constructor(
     private readonly deps: {
@@ -39,6 +41,7 @@ export class AgentImages {
     },
   ) {
     this.attached = deps.perSession.map();
+    this.sentAsData = deps.perSession.map();
   }
 
   /** Answers the agent's call of attach_file: files the image, or says why not. */
@@ -51,17 +54,16 @@ export class AgentImages {
       this.attachToAnswer(session.id, Promise.resolve({ ...filed, path, ...(caption && { caption }) }));
       return { text: `Loom shows ${filed.name} to the user with your answer.`, isError: false };
     } catch (error) {
-      return { text: `Loom can't show ${path}: ${refusal(path, error)}.`, isError: true };
+      return { text: `Loom can't show ${path}: ${refusal(path, error, session)}.`, isError: true };
     }
   }
 
   /** An image the agent sent in its message, as data or as a link to its file. */
   received(id: number, image: AgentImage): void {
     const session = this.deps.store.get(id);
-    const shown =
-      'data' in image
-        ? this.keep(id, image, (this.attached.get(id)?.length ?? 0) + 1)
-        : this.file(session, image.path).then((filed): AgentAttachment => ({ ...filed, path: image.path }));
+    const nth = 'data' in image ? (this.sentAsData.get(id) ?? 0) + 1 : 0;
+    if (nth) this.sentAsData.set(id, nth);
+    const shown = 'data' in image ? this.keep(id, image, nth) : this.file(session, image.path).then((filed): AgentAttachment => ({ ...filed, path: image.path }));
     this.attachToAnswer(
       id,
       shown.catch((error: unknown) => {
@@ -78,6 +80,7 @@ export class AgentImages {
   endRun(id: number): void {
     const attached = this.attached.get(id) ?? [];
     this.attached.delete(id);
+    this.sentAsData.delete(id);
     const items = this.deps.transcripts.of(id).value;
     const said = items.slice(items.findLastIndex((i) => i.kind === 'user') + 1).filter((i): i is Agent => i.kind === 'agent');
     const inline = said.flatMap((item) => {
@@ -161,10 +164,9 @@ function folderOf(environment: SessionEnvironment, id: number): string {
   return `${environment.attachmentsDir()}/${id}`;
 }
 
-function refusal(path: string, error: unknown): string {
+function refusal(path: string, error: unknown, session: Session): string {
   if (!(error instanceof BridgeRequestError)) return (error as Error).message;
-  if (error.code === 'outside') return `${path} is outside the working copy and the temp directory, the folders Loom shows images from`;
-  if (error.code === 'too_big') return `${path} is over 10 MB`;
+  if (error.code === 'outside') return `${path} is outside the folders Loom shows images from: the working copy and the temp directory${session.lead ? ", and your Sessions' working copies" : ''}`;
   if (error.code === 'read_failed') return `${path} can't be read (${error.message})`;
   return error.message;
 }

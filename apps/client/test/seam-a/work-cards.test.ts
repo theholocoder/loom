@@ -220,6 +220,6 @@ describe("how a Session's agent worked", () => {
 
     expect(machine.opencodeInvocations().filter((argv) => argv[0] === 'acp')).toEqual([['acp']]);
     const created = machine.acpMessages().filter((m) => m.message.method === 'session/new');
-    expect(created.map((m) => [m.cwd, m.message.params])).toEqual([[checkout, { cwd: checkout, mcpServers: [{ name: 'loom', command: expect.stringMatching(/loom-bridge/), args: ['mcp'], env: [] }] }]]);
+    expect(created.map((m) => [m.cwd, m.message.params])).toEqual([[checkout, { cwd: checkout, mcpServers: [{ name: 'loom', command: expect.stringMatching(/loom-bridge/), args: ['mcp'], env: [{ name: 'LOOM_BRIDGE_ADDRESS', value: expect.any(String) }, { name: 'LOOM_SESSION_TOKEN', value: expect.any(String) }, { name: 'LOOM_CALL_TIMEOUT_MS', value: expect.any(String) }] }] }]]);
   });
 });

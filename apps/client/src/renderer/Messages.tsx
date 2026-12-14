@@ -33,12 +33,12 @@ export function AgentMessage({
   said,
   footer,
   onReply,
-  images: source,
+  imageSource: source,
 }: {
   said: Said[];
   footer?: { agent?: string; model?: string; models?: readonly ModelChoice[]; at?: number };
   onReply?: (text: string) => void;
-  images?: ImageSource;
+  imageSource?: ImageSource;
 }) {
   const text = said.flatMap((item) => (item.kind === 'agent' ? [item.text] : [])).join('\n\n');
   const shownBy = (item: Said): ShownImage[] => (item.kind === 'agent' ? (item.attachments ?? []).map((image, index) => ({ itemId: item.id, index, image })) : []);

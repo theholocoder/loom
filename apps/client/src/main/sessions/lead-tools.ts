@@ -190,8 +190,8 @@ export class LeadTools {
     const callerId = this.sessionOfToken.get(token);
     const caller = callerId === undefined ? undefined : this.sessionNamed(callerId);
     if (tool === 'attach_file') return caller ? this.options.attachFile(caller, argumentsOf(args)) : NO_SESSION_OF_TOKEN;
+    if (!caller?.lead) return NOT_A_LEAD;
     const lead = caller;
-    if (!lead?.lead) return NOT_A_LEAD;
     if (tool === 'list_sessions') return answered(this.sessionsOf(lead).map(summaryOf));
     if (tool === 'start_session') return this.startSession(lead, args);
     if (tool === 'report') return this.attempt('report on this turn', async () => this.report(lead, args));

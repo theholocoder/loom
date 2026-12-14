@@ -73,18 +73,20 @@ describe('an image the agent attaches', () => {
   });
 
   it('is refused, saying why, when it is no image or outside the working copy and the temp directory', async () => {
-    const { main, id, settled } = await ran([{ chunks: [attach({ path: 'README.md' }), attach({ path: '/etc/hosts' }), attach({ path: 'gone.png' }), attach({}), 'Done.'] }], (checkout) =>
-      writeFileSync(join(checkout, 'README.md'), '# Web app'),
-    );
+    const { main, id, settled } = await ran([{ chunks: [attach({ path: 'README.md' }), attach({ path: '/etc/hosts' }), attach({ path: 'gone.png' }), attach({}), attach({ path: 'big.png' }), 'Done.'] }], (checkout) => {
+      writeFileSync(join(checkout, 'README.md'), '# Web app');
+      writeFileSync(join(checkout, 'big.png'), Buffer.concat([PNG, Buffer.alloc(10 * 1024 * 1024)]));
+    });
     await settled();
-    const items = await waitFor(main.api, 'transcript', (list) => toolCards(list).length === 4 && toolCards(list).every((c) => c.status !== 'running'), { sessionId: id });
+    const items = await waitFor(main.api, 'transcript', (list) => toolCards(list).length === 5 && toolCards(list).every((c) => c.status !== 'running'), { sessionId: id });
 
     const cards = toolCards(items);
-    expect(cards.map((c) => c.status)).toEqual(['failed', 'failed', 'failed', 'failed']);
+    expect(cards.map((c) => c.status)).toEqual(['failed', 'failed', 'failed', 'failed', 'failed']);
     expect(cards[0]!.output).toMatch(/README\.md is not an image/);
-    expect(cards[1]!.output).toMatch(/outside the working copy and the temp directory/);
+    expect(cards[1]!.output).toMatch(/outside the folders Loom shows images from: the working copy and the temp directory./);
     expect(cards[2]!.output).toMatch(/gone\.png/);
     expect(cards[3]!.output).toMatch(/Give the image's path/);
+    expect(cards[4]!.output).toMatch(/big\.png is over 10 MB/);
     expect(attached(items)).toEqual([]);
   });
 
