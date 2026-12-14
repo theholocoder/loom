@@ -343,6 +343,15 @@ describe('the dashboard', () => {
     await within(view).findByText('No Sessions of the Projects shown on the Dashboard used tokens in the last 7 days.');
   });
 
+  it('works the numbers out once on opening, with a Project switched off the Dashboard', async () => {
+    const docs: Project = { ...project, id: 2, name: 'docs', color: 'orange', offDashboard: true, checkout: { environmentId: 'native', path: '/home/dev/docs' } };
+    const main = new FakeMain({ projects: [project, docs] }, { 'usage.dashboard': ({ days }) => dashboard(days) });
+    const view = openDashboard(main);
+    await within(view).findByRole('group', { name: 'Tokens' });
+
+    expect(main.invoked.filter((i) => i.command === 'usage.dashboard')).toHaveLength(1);
+  });
+
   it('counts the Sessions started outside Loom with the rest, under the cost', async () => {
     const main = new FakeMain({ projects: [project] }, { 'usage.dashboard': ({ days }) => ({ ...dashboard(days), sessionsStarted: 5, outsideConversationsStarted: 4 }) });
     const view = openDashboard(main);

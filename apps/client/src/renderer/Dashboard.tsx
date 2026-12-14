@@ -19,7 +19,8 @@ type Measure = (typeof MEASURES)[number];
 
 export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session) => void }) {
   const api = useApi();
-  const projects = useTopic('projects') ?? [];
+  const projectsTopic = useTopic('projects');
+  const projects = projectsTopic ?? [];
   const sessions = useTopic('sessions') ?? [];
   const [days, setDays] = useState<UsageRange>(7);
   const [measure, setMeasure] = useState<Measure>('Tokens');
@@ -29,8 +30,8 @@ export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session)
   const revision = usage?.revision ?? 0;
   // Worked out again whenever a Session's status changes, as runs end and Sessions are archived.
   const changed = sessions.reduce((latest, s) => Math.max(latest, s.updatedAt), 0);
-  const offDashboard = projects
-    .filter((p) => p.offDashboard)
+  const offDashboard = projectsTopic
+    ?.filter((p) => p.offDashboard)
     .map((p) => p.id)
     .join();
 
@@ -39,6 +40,7 @@ export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session)
   }, [api]);
 
   useEffect(() => {
+    if (offDashboard === undefined) return;
     let current = true;
     setError(undefined);
     api.invoke('usage.dashboard', { days }).then(
