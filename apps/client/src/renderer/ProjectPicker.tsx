@@ -1,12 +1,11 @@
 // Picking the Project a new Session starts in: a modal centred on the window,
 // its filter keeping the focus while the arrow keys move the highlight
 // (aria-activedescendant). Themed like the popovers (`.popover`, popover.css).
-import { FolderOpen } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 import type { Project } from '../shared/api';
+import { AddProjectLabel, useAddProjectThenPick } from './AddProject';
 import { stepIndex } from './Popover';
 import { ProjectAvatar } from './ProjectAvatar';
-import { SHORTCUTS } from './shortcuts';
 
 /** The Projects whose name or checkout path contains the filter, ignoring case. */
 export function filterProjects(projects: Project[], filter: string): Project[] {
@@ -17,20 +16,19 @@ export function filterProjects(projects: Project[], filter: string): Project[] {
 
 /**
  * `highlightedId` is the Project highlighted at first, if listed; else the
- * first. The list ends with adding a Project, which calls `onAdd`. Escape or a
- * click on the backdrop closes it; the caller puts focus back on its trigger.
+ * first. The list ends with adding a Project, which closes it and picks the
+ * Project once added. Escape or a click on the backdrop closes it; the caller
+ * puts focus back on its trigger.
  */
 export function ProjectPicker({
   projects,
   highlightedId,
   onPick,
-  onAdd,
   onClose,
 }: {
   projects: Project[];
   highlightedId?: number;
   onPick: (project: Project) => void;
-  onAdd: () => void;
   onClose: () => void;
 }) {
   const id = useId();
@@ -40,7 +38,12 @@ export function ProjectPicker({
   const matches = filterProjects(projects, filter);
   const count = matches.length + 1;
   const highlighted = stepIndex(active, count);
-  const choose = (index: number) => (index < matches.length ? onPick(matches[index]!) : onAdd());
+  const addProject = useAddProjectThenPick(onPick);
+  const add = () => {
+    onClose();
+    addProject();
+  };
+  const choose = (index: number) => (index < matches.length ? onPick(matches[index]!) : add());
   const optionId = (index: number) => `${id}-option-${index}`;
 
   const keepFocusInFilter = (event: MouseEvent) => event.preventDefault();
@@ -103,8 +106,7 @@ export function ProjectPicker({
             </div>
           ))}
           <div className="picker-add" {...option(matches.length)}>
-            <FolderOpen className="sm" />
-            {SHORTCUTS.addProject.label}
+            <AddProjectLabel />
           </div>
         </div>
       </div>

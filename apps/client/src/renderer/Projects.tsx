@@ -39,8 +39,9 @@ export interface ProjectAdder {
   /**
    * Asks for a folder and links its checkout; does nothing if the user
    * cancels. A checkout of a removed Project first asks whether to restore it.
+   * `onAdded` gets the Project once added or restored, unless dismissed first.
    */
-  link(): Promise<void>;
+  link(onAdded?: (project: Project) => void): Promise<void>;
   /** Clears the last attempt's error or Project added, and any open restore offer; an attempt still running then ends silently. */
   dismiss(): void;
   /** The offer to restore a removed Project, while one is open; render it anywhere. */
@@ -57,6 +58,7 @@ export function useProjectAdder(): ProjectAdder {
   const [offer, setOffer] = useState<{ checkout: CheckoutPick; project: RestorableProject }>();
   // Bumped by dismiss, so an attempt that fails after it doesn't show its error.
   const attempt = useRef(0);
+  const onAdded = useRef<(project: Project) => void>(undefined);
   /** Runs an attempt, which resolves with the Project it added or restored, if it did. */
   const run = async (action: () => Promise<AddedProject | undefined>) => {
     setError(undefined);
@@ -65,7 +67,10 @@ export function useProjectAdder(): ProjectAdder {
     const current = attempt.current;
     try {
       const result = await action();
-      if (result && attempt.current === current) setAdded(result);
+      if (result && attempt.current === current) {
+        setAdded(result);
+        onAdded.current?.(result.project);
+      }
     } catch (e) {
       if (attempt.current === current) setError((e as Error).message);
     } finally {
@@ -83,7 +88,8 @@ export function useProjectAdder(): ProjectAdder {
       return undefined;
     });
   const distros = environments.filter((e) => e.distro && e.state !== 'failed');
-  const link = async () => {
+  const link = async (then?: (project: Project) => void) => {
+    onAdded.current = then;
     if (distros.length > 0) setChoosing(true);
     else await linkIn(NATIVE_ENVIRONMENT_ID);
   };
@@ -106,6 +112,7 @@ export function useProjectAdder(): ProjectAdder {
   );
   const dismiss = useCallback(() => {
     attempt.current++;
+    onAdded.current = undefined;
     setError(undefined);
     setAdded(undefined);
     setChoosing(false);

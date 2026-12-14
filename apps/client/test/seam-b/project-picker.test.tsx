@@ -4,6 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
+import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -42,6 +43,33 @@ const session = (id: number, projectId: number, updatedAt: number): Session => (
   createdAt: 1,
   updatedAt,
 });
+
+/** A FakeMain whose folder dialog picks `added`'s checkout, which then links as `added`. */
+function adding(added: Project, restorable?: Project) {
+  const main: FakeMain = new FakeMain(
+    { projects },
+    {
+      'dialogs.chooseFolder': () => added.checkout.path,
+      'projects.restorable': () => (restorable ? { ...restorable, sessions: 0 } : null),
+      'projects.link': () => {
+        main.publish('projects', [...projects, added]);
+        return added;
+      },
+    },
+  );
+  return main;
+}
+
+function openNewSession(main: FakeMain) {
+  render(
+    <ApiProvider api={main}>
+      <App />
+    </ApiProvider>,
+  );
+  return startNewSession();
+}
+
+const projectSelect = (pane: HTMLElement) => within(pane).getByRole('button', { name: 'Project' });
 
 const filter = () => screen.getByRole('combobox', { name: 'Filter Projects' });
 const rows = () => screen.getAllByRole('option').filter((row) => row.querySelector('.picker-name'));
@@ -210,8 +238,109 @@ describe('the Project picker for a new Session', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'New' }));
   });
 
+  it('starts the New Session with the Project it added', async () => {
+    const added = project(4, 'loom', '/home/dev/loom');
+    const main = adding(added);
+    openPicker(projects, [], main);
+    fireEvent.click(addOption());
+
+    await waitFor(() => expect(projectSelect(screen.getByRole('main', { name: 'New Session' })).textContent).toBe('loom'));
+    expect(screen.queryByRole('button', { name: 'Projects', current: 'page' })).toBeNull();
+  });
+
   it('goes straight to New Session, which asks for a Project, when there are none', () => {
     expect(openPicker([])).toBeNull();
     expect(within(screen.getByRole('main', { name: 'New Session' })).getByText('Add a Project before starting a Session.')).toBeTruthy();
+  });
+});
+
+describe("the New Session screen's Project select", () => {
+  it('ends with adding a Project, which opens the folder dialog on the Projects page', async () => {
+    const main = new FakeMain({ projects });
+    const pane = openNewSession(main);
+    fireEvent.click(projectSelect(pane));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['billing-api', 'web-shop', 'docs', 'Add a Project…']);
+
+    fireEvent.click(addOption());
+
+    expect(screen.queryByRole('listbox', { name: 'Project' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Projects' }).getAttribute('aria-current')).toBe('page');
+    await waitFor(() => expect(main.invoked.map((i) => i.command)).toContain('dialogs.chooseFolder'));
+  });
+
+  it('selects the Project it added, back on New Session', async () => {
+    const pane = openNewSession(adding(project(4, 'loom', '/home/dev/loom')));
+    fireEvent.click(projectSelect(pane));
+    fireEvent.click(addOption());
+
+    await waitFor(() => expect(projectSelect(pane).textContent).toBe('loom'));
+    expect(screen.queryByRole('button', { name: 'Projects', current: 'page' })).toBeNull();
+  });
+
+  it('selects the Project it restored', async () => {
+    const restored = project(4, 'loom', '/home/dev/loom');
+    const pane = openNewSession(adding(restored, restored));
+    fireEvent.click(projectSelect(pane));
+    fireEvent.click(addOption());
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+
+    await waitFor(() => expect(projectSelect(pane).textContent).toBe('loom'));
+  });
+
+  it('keeps the Project selected when the folder dialog is cancelled', async () => {
+    const main = new FakeMain({ projects });
+    const pane = openNewSession(main);
+    fireEvent.click(projectSelect(pane));
+    fireEvent.click(addOption());
+    await waitFor(() => expect(main.invoked.map((i) => i.command)).toContain('dialogs.chooseFolder'));
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+
+    expect(projectSelect(pane).textContent).toBe('billing-api');
+  });
+
+  it("doesn't select a Project added after leaving the Projects page it opened", async () => {
+    let choose: (path: string) => void = () => {};
+    const added = project(4, 'loom', '/home/dev/loom');
+    const main: FakeMain = new FakeMain(
+      { projects },
+      {
+        'dialogs.chooseFolder': () => new Promise<string>((resolve) => (choose = resolve)),
+        'projects.link': () => {
+          main.publish('projects', [...projects, added]);
+          return added;
+        },
+      },
+    );
+    const pane = openNewSession(main);
+    fireEvent.click(projectSelect(pane));
+    fireEvent.click(addOption());
+    await waitFor(() => expect(main.invoked.map((i) => i.command)).toContain('dialogs.chooseFolder'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+
+    choose(added.checkout.path);
+
+    await waitFor(() => expect(main.invoked.map((i) => i.command)).toContain('projects.link'));
+    expect(projectSelect(pane).textContent).toBe('billing-api');
+  });
+
+  it('selects the first Project added from the empty New Session', async () => {
+    const added = project(1, 'loom', '/home/dev/loom');
+    const main: FakeMain = new FakeMain(
+      {},
+      {
+        'dialogs.chooseFolder': () => added.checkout.path,
+        'projects.link': () => {
+          main.publish('projects', [added]);
+          return added;
+        },
+      },
+    );
+    const pane = openNewSession(main);
+    fireEvent.click(within(pane).getByRole('button', { name: 'Add a Project…' }));
+
+    await waitFor(() => expect(projectSelect(pane).textContent).toBe('loom'));
+    expect(screen.queryByRole('button', { name: 'Projects', current: 'page' })).toBeNull();
   });
 });
