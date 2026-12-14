@@ -24,25 +24,28 @@ func toolNames(c *client) []string {
 }
 
 func TestListsTheLeadToolsOnlyWhenTheEnvNamesALead(t *testing.T) {
+	session := mcp.Loom{Address: "127.0.0.1:1", Token: "session-token"}
 	for _, tc := range []struct {
-		lead mcp.Lead
-		want string
+		config mcp.Config
+		want   string
 	}{
-		{mcp.Lead{}, "[link_merge_request link_issue render_html]"},
-		{mcp.Lead{Address: "127.0.0.1:1"}, "[link_merge_request link_issue render_html]"},
-		{mcp.Lead{Token: "lead-token"}, "[link_merge_request link_issue render_html]"},
-		{mcp.Lead{Address: "127.0.0.1:1", Token: "lead-token"}, "[link_merge_request link_issue render_html list_sessions start_session read_session send_message stop_session archive_session report]"},
+		{mcp.Config{}, "[link_merge_request link_issue render_html attach_file]"},
+		{mcp.Config{Loom: session}, "[link_merge_request link_issue render_html attach_file]"},
+		{mcp.Config{Lead: true}, "[link_merge_request link_issue render_html attach_file]"},
+		{mcp.Config{Loom: mcp.Loom{Token: "session-token"}, Lead: true}, "[link_merge_request link_issue render_html attach_file]"},
+		{mcp.Config{Loom: session, Lead: true}, "[link_merge_request link_issue render_html attach_file list_sessions start_session read_session send_message stop_session archive_session report]"},
 	} {
-		c := startWith(t, mcp.Config{Version: "1.2.3", Lead: tc.lead})
+		tc.config.Version = "1.2.3"
+		c := startWith(t, tc.config)
 		if names := fmt.Sprint(toolNames(c)); names != tc.want {
-			t.Errorf("%+v: tools = %v, want %v", tc.lead, names, tc.want)
+			t.Errorf("%+v: tools = %v, want %v", tc.config, names, tc.want)
 		}
 	}
 }
 
 func leadTool(t *testing.T, name string) map[string]any {
 	t.Helper()
-	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: "127.0.0.1:1", Token: "lead-token"}})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: "127.0.0.1:1", Token: "lead-token"}, Lead: true})
 	c.send(map[string]any{"id": "list", "method": "tools/list"})
 	for _, tool := range c.receive()["result"].(map[string]any)["tools"].([]any) {
 		if tool.(map[string]any)["name"] == name {
@@ -113,7 +116,7 @@ func TestListsReportTakingHowMuchTheTurnNeedsTheUserAndANote(t *testing.T) {
 
 func TestAReportCallIsRelayedWithItsArguments(t *testing.T) {
 	address, calls := listenAsTheBridge(t, `{"text":"{}","isError":false}`)
-	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "lead-token"}})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "lead-token"}, Lead: true})
 
 	callText(t, c, "report", map[string]any{"attention": "needs", "note": "Pick the cart API."})
 
@@ -126,7 +129,7 @@ func TestAReportCallIsRelayedWithItsArguments(t *testing.T) {
 
 func TestASendMessageCallIsRelayedWithItsArguments(t *testing.T) {
 	address, calls := listenAsTheBridge(t, `{"text":"{\"id\":7}","isError":false}`)
-	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "lead-token"}})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "lead-token"}, Lead: true})
 
 	callText(t, c, "send_message", map[string]any{"session": 7, "message": "Fix the failing test."})
 
@@ -139,7 +142,7 @@ func TestASendMessageCallIsRelayedWithItsArguments(t *testing.T) {
 
 func TestAStartSessionCallIsRelayedWithItsArguments(t *testing.T) {
 	address, calls := listenAsTheBridge(t, `{"text":"{\"id\":7}","isError":false}`)
-	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "lead-token"}})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "lead-token"}, Lead: true})
 
 	text, isError := callText(t, c, "start_session", map[string]any{"prompt": "Spec the checkout steps", "title": "Checkout spec", "branch": "lead"})
 
@@ -153,12 +156,38 @@ func TestAStartSessionCallIsRelayedWithItsArguments(t *testing.T) {
 	}
 }
 
-func TestConfigFromEnvTakesTheBridgesAddressAndTheLeadsToken(t *testing.T) {
-	env := map[string]string{"LOOM_BRIDGE_ADDRESS": "127.0.0.1:4000", "LOOM_LEAD_TOKEN": "lead-token", "LOOM_LEAD_CALL_TIMEOUT_MS": "480000"}
+func TestConfigFromEnvTakesTheBridgesAddressTheSessionsTokenAndWhetherItIsALead(t *testing.T) {
+	env := map[string]string{"LOOM_BRIDGE_ADDRESS": "127.0.0.1:4000", "LOOM_SESSION_TOKEN": "lead-token", "LOOM_CALL_TIMEOUT_MS": "480000", "LOOM_LEAD": "1"}
 	config := mcp.ConfigFromEnv("1.2.3", func(name string) string { return env[name] })
 
-	if config.Lead != (mcp.Lead{Address: "127.0.0.1:4000", Token: "lead-token", AnswerTimeout: 8 * time.Minute}) {
-		t.Errorf("lead = %+v", config.Lead)
+	if config.Loom != (mcp.Loom{Address: "127.0.0.1:4000", Token: "lead-token", AnswerTimeout: 8 * time.Minute}) || !config.Lead {
+		t.Errorf("config = %+v", config)
+	}
+}
+
+func TestAnAttachFileCallIsRelayedForAnySession(t *testing.T) {
+	address, calls := listenAsTheBridge(t, `{"text":"Loom shows home.png to the user.","isError":false}`)
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "session-token"}})
+
+	text, isError := callText(t, c, "attach_file", map[string]any{"path": "shots/home.png", "caption": "The home page"})
+
+	call := <-calls
+	var arguments map[string]any
+	if err := json.Unmarshal(call.Arguments, &arguments); err != nil || call.Tool != "attach_file" || call.Token != "session-token" || arguments["path"] != "shots/home.png" || arguments["caption"] != "The home page" {
+		t.Errorf("relayed %+v", call)
+	}
+	if text != "Loom shows home.png to the user." || isError {
+		t.Errorf("answer = %q, %v", text, isError)
+	}
+}
+
+func TestAnAttachFileCallFailsWithNoBridgeToRelayItTo(t *testing.T) {
+	c := startWith(t, mcp.Config{Version: "1.2.3"})
+
+	text, isError := callText(t, c, "attach_file", map[string]any{"path": "shots/home.png"})
+
+	if !isError || !strings.Contains(text, "isn't connected") {
+		t.Errorf("answer = %q, %v", text, isError)
 	}
 }
 
@@ -196,7 +225,7 @@ func callText(t *testing.T, c *client, name string, arguments map[string]any) (s
 
 func TestALeadToolsCallIsRelayedToTheBridgeAndItsAnswerReturned(t *testing.T) {
 	address, calls := listenAsTheBridge(t, `{"text":"[]","isError":false}`)
-	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "lead-token"}})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "lead-token"}, Lead: true})
 
 	text, isError := callText(t, c, "list_sessions", map[string]any{})
 
@@ -210,7 +239,7 @@ func TestALeadToolsCallIsRelayedToTheBridgeAndItsAnswerReturned(t *testing.T) {
 
 func TestALeadToolsCallGivesTheBridgeTheWaitLoomAllowsIt(t *testing.T) {
 	address, calls := listenAsTheBridge(t, `{"text":"{}","isError":false}`)
-	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "lead-token", AnswerTimeout: 8 * time.Minute}})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "lead-token", AnswerTimeout: 8 * time.Minute}, Lead: true})
 
 	callText(t, c, "start_session", map[string]any{"prompt": "Spec it", "title": "Spec"})
 
@@ -221,7 +250,7 @@ func TestALeadToolsCallGivesTheBridgeTheWaitLoomAllowsIt(t *testing.T) {
 
 func TestALeadToolsCallKeepsTheErrorTheClientAnswered(t *testing.T) {
 	address, _ := listenAsTheBridge(t, `{"text":"This is no Lead's.","isError":true}`)
-	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "stale"}})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "stale"}, Lead: true})
 
 	if text, isError := callText(t, c, "list_sessions", map[string]any{}); text != "This is no Lead's." || !isError {
 		t.Errorf("result = %q (isError %v)", text, isError)
@@ -235,7 +264,7 @@ func TestALeadToolsCallFailsClearlyWhileTheBridgeIsUnreachable(t *testing.T) {
 	}
 	address := listener.Addr().String()
 	listener.Close()
-	c := startWith(t, mcp.Config{Version: "1.2.3", Lead: mcp.Lead{Address: address, Token: "lead-token"}})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "lead-token"}, Lead: true})
 
 	text, isError := callText(t, c, "list_sessions", map[string]any{})
 

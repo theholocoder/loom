@@ -18,6 +18,7 @@ const (
 	LinkMergeRequest = "link_merge_request"
 	LinkIssue        = "link_issue"
 	RenderHTML       = "render_html"
+	AttachFile       = "attach_file"
 	ListSessions     = "list_sessions"
 	StartSession     = "start_session"
 	ReadSession      = "read_session"
@@ -91,6 +92,21 @@ var tools = []map[string]any{{
 			"html":  map[string]any{"type": "string", "description": "The page's HTML, whole or just its body; at most 1 MB (16,000 characters from OpenCode)."},
 		},
 		"required": []string{"title", "html"},
+	},
+}, {
+	"name":  AttachFile,
+	"title": "Attach file",
+	"description": "Show the user an image under your answer in this Loom conversation, as they attach files to their messages: a screenshot that proves UI work, or a diagram, chart or image you found or made. " +
+		"Loom keeps a copy as the image is when you call it, so you can save the next screenshot to the same path. " +
+		"A Markdown image in your text, ![caption](path), shows where you write it and is attached too; use this tool for images that don't belong in the text.\n\n" +
+		"The image must be in the working copy (its path absolute, or relative to the working copy's root) or the temp directory: a PNG, JPEG, GIF, WebP or SVG of at most 10 MB. Loom says why if it refuses one.",
+	"inputSchema": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"path":    map[string]any{"type": "string", "description": "The image's path."},
+			"caption": map[string]any{"type": "string", "description": "What it shows, in a few words."},
+		},
+		"required": []string{"path"},
 	},
 }}
 
@@ -212,24 +228,32 @@ var linked = map[string]struct{ what, then string }{
 type Config struct {
 	Version      string
 	Instructions string
-	Lead         Lead
+	Loom         Loom
+	Lead         bool
 }
 
-type Lead struct {
+// Loom is where to send the calls Loom answers itself, through the
+// Environment's bridge, and the Session's token they are sent with.
+type Loom struct {
 	Address       string
 	Token         string
 	AnswerTimeout time.Duration
 }
 
+func (l Loom) answers() bool {
+	return l.Address != "" && l.Token != ""
+}
+
 func (c Config) isLead() bool {
-	return c.Lead.Address != "" && c.Lead.Token != ""
+	return c.Lead && c.Loom.answers()
 }
 
 func ConfigFromEnv(version string, getenv func(string) string) Config {
 	return Config{
 		Version:      version,
 		Instructions: getenv("LOOM_MCP_INSTRUCTIONS"),
-		Lead:         Lead{Address: getenv("LOOM_BRIDGE_ADDRESS"), Token: getenv("LOOM_LEAD_TOKEN"), AnswerTimeout: millisecondsIn(getenv("LOOM_LEAD_CALL_TIMEOUT_MS"))},
+		Loom:         Loom{Address: getenv("LOOM_BRIDGE_ADDRESS"), Token: getenv("LOOM_SESSION_TOKEN"), AnswerTimeout: millisecondsIn(getenv("LOOM_CALL_TIMEOUT_MS"))},
+		Lead:         getenv("LOOM_LEAD") == "1",
 	}
 }
 
@@ -332,9 +356,14 @@ func (s *server) handle(line []byte) error {
 		if err := json.Unmarshal(m.Params, &call); err != nil {
 			return reply(nil, invalidParams(err))
 		}
-		if s.config.isLead() && isLeadTool(call.Name) {
+		if call.Name == AttachFile && !s.config.Loom.answers() {
+			answer := leadcall.Disconnected(call.Name)
+			return reply(toolResult(answer.Text, answer.IsError), nil)
+		}
+		if call.Name == AttachFile || (s.config.isLead() && isLeadTool(call.Name)) {
 			go func() {
-				answer := leadcall.Ask(s.config.Lead.Address, leadcall.Call{Token: s.config.Lead.Token, Tool: call.Name, Arguments: call.Arguments, TimeoutMs: s.config.Lead.AnswerTimeout.Milliseconds()})
+				loom := s.config.Loom
+				answer := leadcall.Ask(loom.Address, leadcall.Call{Token: loom.Token, Tool: call.Name, Arguments: call.Arguments, TimeoutMs: loom.AnswerTimeout.Milliseconds()})
 				_ = reply(toolResult(answer.Text, answer.IsError), nil)
 			}()
 			return nil

@@ -69,3 +69,49 @@ func TestRefusesToReadWhatIsNoImageOrElsewhere(t *testing.T) {
 		}
 	}
 }
+
+func TestKeepsAnImageUnderItsHashWhereTheAgentCantOverwriteIt(t *testing.T) {
+	workingCopy, folder := t.TempDir(), filepath.Join(t.TempDir(), "attachments", "7")
+	shot := filepath.Join(workingCopy, "shots", "home.png")
+	write(t, shot, png, 0o644)
+	p := startBridge(t)
+
+	first := p.call(1, "files.keepImage", map[string]any{"path": "shots/home.png", "roots": []string{workingCopy}, "folder": folder})
+	write(t, shot, png+" taken again", 0o644)
+	second := p.call(2, "files.keepImage", map[string]any{"path": shot, "roots": []string{workingCopy}, "folder": folder})
+
+	for i, c := range []struct {
+		kept    map[string]any
+		content string
+	}{{first, png}, {second, png + " taken again"}} {
+		if c.kept["name"] != "home.png" || c.kept["mimeType"] != "image/png" || c.kept["size"] != float64(len(c.content)) {
+			t.Errorf("%d: kept %v", i, c.kept)
+		}
+		got, err := os.ReadFile(filepath.Join(folder, c.kept["hash"].(string), "home.png"))
+		if err != nil || string(got) != c.content {
+			t.Errorf("%d: copy = %q, %v", i, got, err)
+		}
+	}
+	if first["hash"] == second["hash"] {
+		t.Errorf("both kept as %v", first["hash"])
+	}
+}
+
+func TestRefusesToKeepWhatItWouldntRead(t *testing.T) {
+	workingCopy, elsewhere, folder := t.TempDir(), t.TempDir(), t.TempDir()
+	write(t, filepath.Join(elsewhere, "secret.png"), png, 0o644)
+	write(t, filepath.Join(workingCopy, "notes.png"), "# Notes", 0o644)
+	p := startBridge(t)
+
+	id := 0
+	for path, code := range map[string]string{filepath.Join(elsewhere, "secret.png"): "outside", "notes.png": "not_an_image", "none.png": "read_failed"} {
+		id++
+		failure := p.errorOf(id, "files.keepImage", map[string]any{"path": path, "roots": []string{workingCopy}, "folder": folder})
+		if failure["code"] != code {
+			t.Errorf("%s: %v, want %s", path, failure, code)
+		}
+	}
+	if kept, _ := os.ReadDir(folder); len(kept) > 0 {
+		t.Errorf("kept %v", kept)
+	}
+}
