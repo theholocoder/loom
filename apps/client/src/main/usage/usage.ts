@@ -100,7 +100,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
     db.selectFrom('outside_usage').selectAll().where('day', '>=', from).where('day', '<=', to).execute(),
     db.selectFrom('sessions').selectAll().execute(),
     db.selectFrom('session_spans').selectAll().where('ended_at', '>=', since).where('ended_at', '<=', now).execute(),
-    db.selectFrom('projects').select(['id', 'name', 'color', 'removed_at']).execute(),
+    db.selectFrom('projects').select(['id', 'name', 'color', 'removed_at', 'on_dashboard']).execute(),
     db.selectFrom('checkouts').select(['project_id', 'environment_id', 'path']).execute(),
     db
       .selectFrom('outside_runs')
@@ -217,6 +217,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
   }
 
   const topSessions: TopSession[] = [...perSession.entries()]
+    .filter(([, usage]) => projectsById.get(usage.projectId)?.on_dashboard !== 0)
     .sort(([a, x], [b, y]) => y.tokens - x.tokens || a - b)
     .slice(0, TOP_SESSIONS)
     .map(([sessionId, usage]) => {

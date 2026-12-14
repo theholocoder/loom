@@ -283,6 +283,30 @@ describe('usage per Project', () => {
     expect(dashboard.perDay.at(-1)!.byPlace).toEqual({ [`project:${first.id}`]: 100, [`project:${second.id}`]: 200 });
   });
 
+  it('leaves the Sessions of a Project switched off the Dashboard out of the top Sessions, still counting their usage', async () => {
+    const machine = tempMachine();
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models, acp: { turns: [{ chunks: ['Done.'], tokens: { inputTokens: 100, outputTokens: 0 } }] } });
+    const shown = machine.gitRepo('work/loom');
+    const hidden = machine.gitRepo('work/docs');
+    for (const repo of [shown, hidden]) machine.commit(repo, 'README.md', '# repo\n');
+    const main = await startMain({ readUsage: true, machine });
+    await waitFor(main.api, 'environments', ready);
+    const first = await main.api.invoke('projects.link', { path: shown });
+    const second = await main.api.invoke('projects.link', { path: hidden });
+    const ids: number[] = [];
+    for (const projectId of [first.id, second.id]) {
+      const { id } = await main.api.invoke('sessions.create', { projectId, workingCopy: 'checkout', prompt: 'Go' });
+      await waiting(main, id);
+      ids.push(id);
+    }
+
+    await main.api.invoke('projects.edit', { id: second.id, offDashboard: true });
+
+    const dashboard = await main.api.invoke('usage.dashboard', { days: 7 });
+    expect(dashboard.topSessions.map((s) => s.sessionId)).toEqual([ids[0]]);
+    expect(dashboard.tokens).toBe(200);
+  });
+
   it('keeps a removed Project’s usage, marked removed', async () => {
     const { machine, checkout } = machineWith([{ chunks: ['Done.'], tokens: { inputTokens: 100, outputTokens: 0 } }]);
     const { main, project } = await start(machine, checkout);

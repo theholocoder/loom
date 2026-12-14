@@ -29,6 +29,10 @@ export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session)
   const revision = usage?.revision ?? 0;
   // Worked out again whenever a Session's status changes, as runs end and Sessions are archived.
   const changed = sessions.reduce((latest, s) => Math.max(latest, s.updatedAt), 0);
+  const offDashboard = projects
+    .filter((p) => p.offDashboard)
+    .map((p) => p.id)
+    .join();
 
   useEffect(() => {
     api.invoke('usage.read').catch(() => {});
@@ -44,7 +48,7 @@ export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session)
     return () => {
       current = false;
     };
-  }, [api, days, changed, revision]);
+  }, [api, days, changed, revision, offDashboard]);
 
   const colorOf = (place: UsagePlace) => (place.color ? projectColor({ color: place.color }) : 'var(--muted)');
   const shown = data?.days === days ? data : undefined;
