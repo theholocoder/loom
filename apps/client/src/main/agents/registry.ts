@@ -21,6 +21,8 @@ export interface Agent {
   detect(call: BridgeCall, context: DetectContext): Promise<Omit<AgentStatus, 'checking'>>;
   probeCheckout(call: BridgeCall, directory: string, environment: AgentEnvironment): Promise<CheckoutOffer>;
   listSubagentTypes?(call: BridgeCall, directory: string, environment: AgentEnvironment): Promise<SubagentType[]>;
+  /** The text a skill tool call of the conversation loaded, for an agent whose call doesn't say it: null when it loaded none. */
+  readSkill?(call: BridgeCall, conversationId: string, toolCallId: string): Promise<string | null>;
 }
 
 export class Agents {

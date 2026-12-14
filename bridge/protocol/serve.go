@@ -278,6 +278,12 @@ func (s *server) handle(ctx context.Context, req request) response {
 			return reply(nil, err)
 		}
 		return reply(claudeSteps(s.env.get(), s.home, params))
+	case "claude.skill":
+		var params claudeSkillParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(claudeSkill(s.env.get(), s.home, params))
 	case "claude.limits":
 		return reply(claudeLimits(ctx, s.env.get(), s.home, s.claudeUsageURL))
 	case "wsl.list":

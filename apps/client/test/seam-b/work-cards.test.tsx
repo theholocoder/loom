@@ -40,8 +40,8 @@ const working: Session = {
 };
 
 /** The app with the Working Session open; `show` publishes its transcript. */
-function openSession(session: Session = working) {
-  const main = new FakeMain({ projects: [project], sessions: [session] });
+function openSession(session: Session = working, handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
+  const main = new FakeMain({ projects: [project], sessions: [session] }, handlers);
   render(
     <ApiProvider api={main}>
       <App />
@@ -51,7 +51,7 @@ function openSession(session: Session = working) {
   openFromSidebar(session.title);
   const chat = () => screen.getByRole('log', { name: 'Conversation' });
   const show = (...items: TranscriptItem[]) => act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Fix the tests' }, ...items], { sessionId: 7 }));
-  return { chat, show };
+  return { chat, show, main };
 }
 
 const header = (name: RegExp) => screen.getByRole('button', { name });
@@ -424,6 +424,48 @@ describe("how a Session's agent worked", () => {
       const copies = within(chat()).getAllByRole('button', { name: 'Copy message' });
       copies.forEach((copy) => fireEvent.click(copy));
       expect(writeText.mock.calls).toEqual([['Fix the tests'], ['**Fixed** `a.ts`.']]);
+    });
+  });
+
+  describe('a skill the agent loaded', () => {
+    const skillCall = { kind: 'tool', id: 1, toolCallId: 'toolu_tdd', title: 'Load skill: tdd', toolKind: 'other', name: 'Skill', input: '{\n  "skill": "tdd"\n}', output: 'Launching skill: tdd', status: 'completed' } as const;
+    const read = { kind: 'tool', id: 3, toolCallId: 'call_r', title: 'Read src/app.ts', toolKind: 'read', name: 'Read', subject: 'src/app.ts', status: 'completed' } as const;
+
+    it('shows on a line of its own with its own icon, apart from the tool calls around it, opening to the skill it loaded', async () => {
+      const { chat, show, main } = openSession(working, { 'sessions.skill': () => ({ text: 'Base directory for this skill: /skills/tdd\n\n# Test-Driven Development\n\nRed before green.' }) });
+
+      show({ ...read, id: 1, toolCallId: 'call_a' }, { ...skillCall, id: 2 }, { ...read, id: 3, toolCallId: 'call_b' });
+
+      const head = header(/Skill.*tdd/);
+      expect(head.closest('.tool')?.className).toContain('skill');
+      expect(head.querySelector('svg')).not.toBeNull();
+      expect(within(chat()).queryAllByText(/calls$/)).toEqual([]);
+
+      fireEvent.click(head);
+
+      expect(await within(chat()).findByRole('heading', { name: 'Test-Driven Development' })).toBeTruthy();
+      expect(within(chat()).getByText('Red before green.')).toBeTruthy();
+      expect(within(chat()).queryByText('Launching skill: tdd')).toBeNull();
+      expect(main.calls('sessions.skill')).toEqual([{ id: 7, toolCallId: 'toolu_tdd' }]);
+    });
+
+    it("says the skill's text is no longer available, rather than what the call answered, when its agent no longer has it", async () => {
+      const { chat, show } = openSession(working, { 'sessions.skill': () => ({ gone: true }) });
+
+      show(skillCall);
+      fireEvent.click(header(/Skill.*tdd/));
+
+      expect(await within(chat()).findByText("The skill's text is no longer available.")).toBeTruthy();
+      expect(within(chat()).queryByText('Launching skill: tdd')).toBeNull();
+    });
+
+    it("shows the skill its call answered with, when the agent keeps it nowhere else, as OpenCode's skill tool does", async () => {
+      const { chat, show } = openSession();
+
+      show({ ...skillCall, name: 'skill', title: 'tdd', input: '{ "name": "tdd" }', output: '# Test-Driven Development\n\nRed before green.' });
+      fireEvent.click(header(/Skill.*tdd/));
+
+      expect(await within(chat()).findByRole('heading', { name: 'Test-Driven Development' })).toBeTruthy();
     });
   });
 });

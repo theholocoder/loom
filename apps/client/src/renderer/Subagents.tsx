@@ -192,7 +192,7 @@ export function SubagentView({
                 onStop={onStop && (() => onStop(subagentOfCall(item, subagents)!.id))}
               />
             ) : (
-              <ToolCard key={item.id} item={item} />
+              <ToolCard key={item.id} item={item} sessionId={session.id} />
             )
           ) : null,
         )}
