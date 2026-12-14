@@ -53,6 +53,15 @@ describe.skipIf(windows)('a Session on Claude Code', () => {
     expect(started).toMatchObject({ cwd: checkout, mcpServers: [{ name: 'loom', command: expect.stringContaining('loom-bridge'), args: ['mcp'] }] });
     expect(started.additionalDirectories).toEqual(['/tmp', expect.stringMatching(/\/attachments$/)]);
   });
+
+  it('says why Claude Code could not start it, not only that it hit an internal error', async () => {
+    const { main, project } = await withClaudeCode({ failNew: 'The Claude CLI is missing: expected /opt/claude' });
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
+
+    const [failed] = (await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'))).filter((s) => s.id === created.id);
+    expect(failed).toMatchObject({ waitingReason: 'error', error: 'Claude Code could not start a session: Internal error: The Claude CLI is missing: expected /opt/claude' });
+  });
 });
 
 describe('picking the agent of a new Session', () => {

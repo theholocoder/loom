@@ -110,7 +110,7 @@ export class AcpConnection {
     const pending = this.pending.get(message.id);
     if (!pending) return;
     this.pending.delete(message.id);
-    if (message.error) pending.reject(new AcpError(message.error.code, message.error.message, message.error.data));
+    if (message.error) pending.reject(new AcpError(message.error.code, withDetails(message.error), message.error.data));
     else pending.resolve(message.result);
   }
 
@@ -136,6 +136,11 @@ export class AcpConnection {
     this.onExited();
     this.handlers.onClose(reason.message);
   }
+}
+
+function withDetails({ message, data }: NonNullable<Message['error']>): string {
+  const details = (data as { details?: unknown } | undefined)?.details;
+  return typeof details === 'string' && details.trim() ? `${message}: ${details.trim()}` : message;
 }
 
 function describeExit(exit: ChannelExit): string {
