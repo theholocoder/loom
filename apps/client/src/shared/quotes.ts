@@ -1,3 +1,5 @@
+import { plainText } from './plain-text';
+
 const REPLY_EXCERPT_LENGTH = 200;
 
 export function markdownQuote(text: string): string[] {
@@ -8,7 +10,7 @@ export function markdownQuote(text: string): string[] {
 }
 
 export function replyExcerpt(message: string): string {
-  const text = message.trim();
+  const text = plainText(message).replace(/\s+/g, ' ').trim();
   const chars = Array.from(text);
   if (chars.length <= REPLY_EXCERPT_LENGTH) return text;
   const cut = chars.slice(0, REPLY_EXCERPT_LENGTH + 1).join('');

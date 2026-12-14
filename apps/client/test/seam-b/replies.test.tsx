@@ -140,6 +140,10 @@ describe("replying to an agent's message", () => {
 });
 
 describe('replyExcerpt', () => {
+  it('quotes what the message says, not its Markdown, on one line', () => {
+    expect(replyExcerpt('## Fixed\n\nThe reducer added `1` **twice**:\n\n```ts\nexport const app = 2;\n```\n\nSee [the docs](https://example.com).')).toBe('Fixed The reducer added 1 twice: export const app = 2; See the docs.');
+  });
+
   it('cuts a message with no space near its end at its 200th character, whole emoji kept', () => {
     const excerpt = replyExcerpt(`See ${'🙂'.repeat(250)}`);
 
