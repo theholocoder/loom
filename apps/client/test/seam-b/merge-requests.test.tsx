@@ -208,10 +208,38 @@ describe("the Session's Merge request", () => {
     open(main);
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
-    expect(within(within(shown).getByRole('region', { name: /^Checks/ })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['rspecPassed']);
+    const checks = within(shown).getByRole('region', { name: /^Checks/ });
+    fireEvent.click(within(checks).getByRole('button', { name: /All checks passed/ }));
+    expect(within(checks).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['rspecPassed']);
 
     act(() => main.publish('sessions', [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit: { ci: { status: 'passed', checks: [] }, lastPollAt: 6, stale: false } })]));
     await waitFor(() => expect(main.calls('sessions.mergeRequest')).toHaveLength(2));
+  });
+
+  it('folds the checks into one line once all of them passed, unfolding on a click, and folds them again each time they all pass anew', async () => {
+    const passed = { status: 'passed' as const, checks: [{ name: 'rspec', state: 'passed' as const }, { name: 'lint', state: 'passed' as const }] };
+    const watching = (ci: NonNullable<Session['babysit']>['ci'], lastPollAt: number) => session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit: { ci, lastPollAt, stale: false } });
+    const main = new FakeMain({ projects: [gitlab], sessions: [watching(passed, 5)] }, { 'sessions.mergeRequest': () => details() });
+    open(main);
+    const shown = panel();
+    await within(shown).findByRole('heading', { name: 'Fix the login bug' });
+    const checks = within(shown).getByRole('region', { name: /^Checks/ });
+    const fold = within(checks).getByRole('button', { name: /All checks passed/ });
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(within(checks).queryAllByRole('listitem')).toEqual([]);
+
+    fireEvent.click(fold);
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    expect(within(checks).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['rspecPassed', 'lintPassed']);
+
+    act(() => main.publish('sessions', [watching({ status: 'pending', checks: [{ name: 'rspec', state: 'pending' }, { name: 'lint', state: 'passed' }] }, 6)]));
+    await waitFor(() => expect(within(checks).queryByRole('button', { name: /All checks passed/ })).toBeNull());
+    expect(within(checks).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['rspecPending', 'lintPassed']);
+
+    act(() => main.publish('sessions', [watching(passed, 7)]));
+    const folded = await within(checks).findByRole('button', { name: /All checks passed/ });
+    expect(folded.getAttribute('aria-expanded')).toBe('false');
+    expect(within(checks).queryAllByRole('listitem')).toEqual([]);
   });
 
   it("says when the checks couldn't be read, showing the rest of it, and warns of it before merging", async () => {
