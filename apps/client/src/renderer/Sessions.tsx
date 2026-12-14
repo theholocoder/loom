@@ -1,6 +1,6 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, CirclePause, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, branchToOffer, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason } from '../shared/api';
+import { APPROVAL_MODES, branchToOffer, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { LEAD_DESCRIPTION } from '../shared/leads';
 import { BecameLead, LeadFilterBar, LeadIcon, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type LeadFilter } from './Leads';
 import { leadParts, needsYouOf, type LeadPart } from './lead-log';
@@ -77,8 +77,6 @@ export function StatusIcon({ session }: { session: Session }) {
   );
 }
 
-type WorkingCopyChoice = 'worktree' | 'existing' | 'checkout';
-
 export type ExistingPick = { worktree: ExistingWorktree } | { branch: ExistingBranch };
 
 export type NewSessionWorkingCopy = { workingCopy: 'checkout' } | { workingCopy: 'existing'; existing: ExistingPick };
@@ -144,14 +142,16 @@ export function NewSession({
   const projects = useTopic('projects') ?? [];
   const [projectId, setProjectId] = useState(initialProjectId);
   const chosen = projects.find((p) => p.id === projectId) ?? projects[0];
-  const [pickedWorkingCopy, setPickedWorkingCopy] = useState<WorkingCopyChoice>(initialWorkingCopy?.workingCopy ?? 'worktree');
+  // The Project's default until the user picks one, here or where the dialog was opened from.
+  const [pickedWorkingCopy, setPickedWorkingCopy] = useState<WorkingCopyChoice | undefined>(initialWorkingCopy?.workingCopy);
   const [pickedBase, setPickedBase] = useState<ExistingBranch>();
   const [existing, setExisting] = useState<ExistingPick | undefined>(initialWorkingCopy?.workingCopy === 'existing' ? initialWorkingCopy.existing : undefined);
   const { listed, refresh, refreshing } = useBranches(chosen?.id);
   const branches = listed && 'value' in listed ? listed.value : undefined;
   const unlisted = listed && 'error' in listed ? listed : undefined;
   const offersExisting = !branches || !!existing || existingOptions(branches).length > 0;
-  const workingCopy = pickedWorkingCopy === 'existing' && !offersExisting ? 'worktree' : pickedWorkingCopy;
+  const wantedWorkingCopy = pickedWorkingCopy ?? chosen?.defaultWorkingCopy ?? 'worktree';
+  const workingCopy = wantedWorkingCopy === 'existing' && !offersExisting ? 'worktree' : wantedWorkingCopy;
   const needsWorktree = workingCopy === 'existing' && !existing;
   const stale = workingCopy === 'checkout' ? undefined : branches?.fetchError;
   const base = pickedBase ?? branches?.defaultBase;

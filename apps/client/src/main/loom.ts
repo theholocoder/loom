@@ -1,7 +1,7 @@
 import { UserError } from '../shared/errors';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import type { AgentRecovery, AgentStatus, CleanupNotice, Commands, LeadAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
+import type { AgentRecovery, AgentStatus, Checkout, CleanupNotice, Commands, LeadAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { modelNameIn } from '../shared/api';
 import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
@@ -52,6 +52,8 @@ export interface LoomOptions {
   maxUntrackedCounted?: number;
   spawnBridge?: SpawnBridge;
   chooseFolder?: (defaultPath?: string) => Promise<string | null>;
+  /** The image picker, given the folder it opens in; main has none without it. */
+  chooseImage?: (defaultPath?: string) => Promise<string | null>;
   openExternal: (url: string) => Promise<void>;
   openCodeStandIns?: AgentAdapter[];
   claudeWrapper?: { release: WrapperRelease; source: ReleaseSource };
@@ -562,6 +564,12 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     return windowsPath(distro, environment.status.bridge?.home || '/');
   };
 
+  /** A Project's root, as the dialogs of the machine Loom runs on reach it. */
+  const rootToChooseIn = async ({ environmentId, path }: Checkout) => {
+    const distro = environmentById(environmentId)?.status.distro;
+    return distro ? windowsPath(distro, path) : path;
+  };
+
   const openInSession = (id: number, opener: Opener, file?: string) => {
     const session = sessionOf(id);
     if (!session) throw new Error(`unknown Session ${id}`);
@@ -627,6 +635,14 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     'projects.setBranchPrefix': ({ id, branchPrefix }) => projectService.setBranchPrefix(id, branchPrefix),
     'projects.edit': (params) => projectService.edit(params),
+    'projects.chooseAvatarImage': async ({ id }) => {
+      const project = projects.value.find((p) => p.id === id);
+      if (!project) throw new Error(`unknown Project ${id}`);
+      if (!options.chooseImage) return null;
+      const path = await options.chooseImage(await rootToChooseIn(project.checkout));
+      return path === null ? null : projectService.setAvatarImage(id, path);
+    },
+    'projects.avatarImage': ({ id }) => projectService.avatarImage(id),
     'projects.issues': ({ id, search }) => projectService.issues(id, search),
     'projects.branches': ({ id }) => sessionService.branches(id),
     'projects.check': () => projectService.checkForges(),

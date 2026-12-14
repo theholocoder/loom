@@ -74,3 +74,16 @@ export function avatarError(avatar: string): string | undefined {
 export function avatarText(project: { name: string; avatar?: string }): string {
   return project.avatar ?? graphemes(project.name.trim()).slice(0, AVATAR_MAX).join('').toUpperCase();
 }
+
+/** The images an avatar takes, by extension, with their types. */
+export const AVATAR_IMAGE_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+};
+
+/** The largest image an avatar takes, in bytes. */
+export const AVATAR_IMAGE_MAX_BYTES = 1024 * 1024;

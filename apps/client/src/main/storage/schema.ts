@@ -16,6 +16,16 @@ export interface ProjectsTable {
   color: Generated<string>;
   /** What its avatar shows, set by the user; null for its initials. */
   avatar: string | null;
+  /** The image its avatar shows over `avatar`, Loom's own copy; null for none. */
+  avatar_image: Uint8Array | null;
+  /** `avatar_image`'s type, such as image/png. */
+  avatar_image_type: string | null;
+  /** Clock time `avatar_image` was set, which tells one image from the next. */
+  avatar_image_at: number | null;
+  /** The working copy a new Session starts on: a WorkingCopyChoice. */
+  default_working_copy: Generated<string>;
+  /** Whether the Dashboard shows it on its own: 1 or 0. */
+  on_dashboard: Generated<number>;
   default_agent: string | null;
   default_model: string | null;
   /** The Effort level a new Session starts on with `default_model`; null for the model's own. */

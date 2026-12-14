@@ -4,6 +4,7 @@ import { app, BrowserWindow, dialog, Menu, nativeTheme, Notification, shell } fr
 import electronUpdater from 'electron-updater';
 import { DEFAULT_APPEARANCE, windowLook, type Appearance, type WindowLook } from '../shared/appearance';
 import { MIN_WINDOW } from '../shared/window';
+import { AVATAR_IMAGE_TYPES } from '../shared/projects';
 import { systemClock } from './clock';
 import { bridgeBinaryPath } from './environments/bridge-path';
 import { serveApi } from './ipc';
@@ -230,6 +231,13 @@ if (!app.requestSingleInstanceLock()) {
     loom = undefined;
   });
 
+  /** What the user picks in the open dialog, starting in `defaultPath`; null when they cancel. */
+  const chooseOne = async (options: Electron.OpenDialogOptions, defaultPath?: string): Promise<string | null> => {
+    const opening = { ...options, ...(defaultPath && { defaultPath }) };
+    const result = window ? await dialog.showOpenDialog(window, opening) : await dialog.showOpenDialog(opening);
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  };
+
   void app.whenReady().then(async () => {
     const menu = applicationMenu(menuContext);
     Menu.setApplicationMenu(menu && Menu.buildFromTemplate(menu));
@@ -239,11 +247,8 @@ if (!app.requestSingleInstanceLock()) {
         appVersion: app.getVersion(),
         bridgePath: bridgeBinaryPath(bridgeDir()),
         clock: systemClock,
-        chooseFolder: async (defaultPath) => {
-          const options: Electron.OpenDialogOptions = { properties: ['openDirectory'], ...(defaultPath && { defaultPath }) };
-          const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
-          return result.canceled ? null : (result.filePaths[0] ?? null);
-        },
+        chooseFolder: (defaultPath) => chooseOne({ properties: ['openDirectory'] }, defaultPath),
+        chooseImage: (defaultPath) => chooseOne({ properties: ['openFile'], filters: [{ name: 'Images', extensions: Object.keys(AVATAR_IMAGE_TYPES) }] }, defaultPath),
         openExternal: (url) => shell.openExternal(url),
         notify,
         windowFocused: () => !!window && window.isFocused(),

@@ -99,10 +99,13 @@ export class FakeMain implements LoomApi {
       'projects.remove': () => ({ removed: true }),
       'projects.setBranchPrefix': ({ id }) => this.value('projects').find((p) => p.id === id)!,
       // Applies the edit, as main does once it has checked it.
-      'projects.edit': ({ id, name, color, avatar, defaultAgent, defaultModel, defaultBranch, leadInstructions }) => {
+      'projects.edit': ({ id, name, color, avatar, avatarImage, defaultAgent, defaultModel, defaultWorkingCopy, offDashboard, defaultBranch, leadInstructions }) => {
         const projects = this.value('projects').map((p) => {
           if (p.id !== id) return p;
-          const { avatar: _avatar, defaultModel: _model, defaultBranch: _branch, leadInstructions: _instructions, ...rest } = p;
+          const { avatar: _avatar, avatarImage: _image, defaultModel: _model, defaultWorkingCopy: _workingCopy, offDashboard: _off, defaultBranch: _branch, leadInstructions: _instructions, ...rest } = p;
+          const nextImage = avatarImage === null ? undefined : p.avatarImage;
+          const nextWorkingCopy = defaultWorkingCopy === undefined ? p.defaultWorkingCopy : defaultWorkingCopy;
+          const nextOff = offDashboard === undefined ? p.offDashboard : offDashboard;
           const nextAvatar = avatar === undefined ? p.avatar : (avatar ?? undefined);
           const otherAgent = defaultAgent !== undefined && defaultAgent !== p.defaultAgent;
           const nextModel = defaultModel === undefined ? (otherAgent ? undefined : p.defaultModel) : (defaultModel ?? undefined);
@@ -114,7 +117,10 @@ export class FakeMain implements LoomApi {
             ...(color && { color }),
             ...(defaultAgent !== undefined && { defaultAgent }),
             ...(nextAvatar && { avatar: nextAvatar }),
+            ...(nextImage && { avatarImage: nextImage }),
             ...(nextModel && { defaultModel: nextModel }),
+            ...(nextWorkingCopy && nextWorkingCopy !== 'worktree' && { defaultWorkingCopy: nextWorkingCopy }),
+            ...(nextOff && { offDashboard: true as const }),
             ...(nextBranch && { defaultBranch: nextBranch }),
             ...(nextInstructions && { leadInstructions: nextInstructions }),
           };
@@ -122,6 +128,8 @@ export class FakeMain implements LoomApi {
         this.publish('projects', projects);
         return projects.find((p) => p.id === id)!;
       },
+      'projects.chooseAvatarImage': () => null,
+      'projects.avatarImage': () => null,
       'projects.issues': () => [],
       'projects.branches': () => ({ defaultBase: { name: 'main', remote: true }, bases: [{ name: 'main', remote: true }], existing: [], worktrees: [] }),
       'projects.check': () => {},

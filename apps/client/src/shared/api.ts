@@ -178,8 +178,14 @@ export interface Project {
   name: string;
   color: ProjectColor;
   avatar?: string;
+  /** Which image its avatar shows, over `avatar`, changing with each new one: its bytes are `projects.avatarImage`'s. */
+  avatarImage?: string;
   defaultAgent?: string;
   defaultModel?: ModelPick;
+  /** The working copy the New Session dialog starts on for it; none for a new worktree. */
+  defaultWorkingCopy?: WorkingCopyChoice;
+  /** Set when the Dashboard counts it in "Other projects" rather than on its own. */
+  offDashboard?: true;
   branchPrefix: string;
   defaultBranch?: string;
   leadInstructions?: string;
@@ -192,8 +198,12 @@ export interface ProjectEdit {
   name?: string;
   color?: ProjectColor;
   avatar?: string | null;
+  /** Only null, which removes the avatar's image: `projects.chooseAvatarImage` sets one. */
+  avatarImage?: null;
   defaultAgent?: string;
   defaultModel?: ModelPick | null;
+  defaultWorkingCopy?: WorkingCopyChoice;
+  offDashboard?: boolean;
   defaultBranch?: string | null;
   leadInstructions?: string | null;
 }
@@ -225,6 +235,17 @@ export type SessionStatus = 'working' | 'waiting' | 'archived';
 export type WaitingReason = 'finished' | 'stopped' | 'question' | 'approval' | 'stuck' | 'error' | 'interrupted' | 'feedback' | 'unsaved-work';
 
 export type WorkingCopyKind = 'worktree' | 'checkout';
+
+/** Where a new Session works, as the New Session dialog offers it: a new worktree, an existing one, or the checkout's branch. */
+export type WorkingCopyChoice = 'worktree' | 'existing' | 'checkout';
+
+export const WORKING_COPY_CHOICES: readonly WorkingCopyChoice[] = ['worktree', 'existing', 'checkout'];
+
+/** An avatar's image, as Loom keeps it. */
+export interface AvatarImage {
+  type: string;
+  data: Uint8Array;
+}
 
 export type MergeRequestState = 'open' | 'merged' | 'closed';
 
@@ -1140,6 +1161,9 @@ export interface Commands {
   'projects.remove': { params: { id: number; discard?: boolean }; result: RemoveProjectResult };
   'projects.setBranchPrefix': { params: { id: number; branchPrefix: string }; result: Project };
   'projects.edit': { params: ProjectEdit; result: Project };
+  /** Asks the user for an image in the Project's root and makes it its avatar; null when they cancel. */
+  'projects.chooseAvatarImage': { params: { id: number }; result: Project | null };
+  'projects.avatarImage': { params: { id: number }; result: AvatarImage | null };
   'projects.issues': { params: { id: number; search?: string }; result: Issue[] };
   'projects.branches': { params: { id: number }; result: Branches };
   'projects.check': { params: void; result: void };

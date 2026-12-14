@@ -1,8 +1,10 @@
 // The Projects service: the git checkouts the user has added to Loom, kept in
 // the database, and what each one's Environment reports about them.
-import { DEFAULT_BRANCH_PREFIX, type ForgeStatus, type Issue, type ModelPick, type Project, type ProjectEdit, type RemovedProject, type RestorableProject } from '../../shared/api';
+import { readFile, stat } from 'node:fs/promises';
+import { extname } from 'node:path';
+import { DEFAULT_BRANCH_PREFIX, WORKING_COPY_CHOICES, type AvatarImage, type ForgeStatus, type Issue, type ModelPick, type Project, type ProjectEdit, type RemovedProject, type RestorableProject, type WorkingCopyChoice } from '../../shared/api';
 import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf } from '../../shared/branches';
-import { avatarError, isProjectColor, nextProjectColor, projectColorOf, projectNameError } from '../../shared/projects';
+import { AVATAR_IMAGE_MAX_BYTES, AVATAR_IMAGE_TYPES, avatarError, isProjectColor, nextProjectColor, projectColorOf, projectNameError } from '../../shared/projects';
 import { NATIVE_ENVIRONMENT_ID } from '../../shared/environment-ids';
 import { pathInEnvironment } from '../../shared/environment-paths';
 import { splitDetails, UserError, withDetails } from '../../shared/errors';
@@ -36,13 +38,16 @@ export interface ProjectsOptions {
 const UNCHECKED: ForgeStatus = { state: 'unknown', checking: false };
 
 /** The columns a Project is read from. */
-const PROJECT_COLUMNS = ['id', 'name', 'color', 'avatar', 'default_agent', 'default_model', 'default_effort', 'default_branch', 'lead_instructions', 'branch_prefix', 'trusted'] as const;
+const PROJECT_COLUMNS = ['id', 'name', 'color', 'avatar', 'avatar_image_at', 'default_working_copy', 'on_dashboard', 'default_agent', 'default_model', 'default_effort', 'default_branch', 'lead_instructions', 'branch_prefix', 'trusted'] as const;
 
 interface ProjectRow {
   id: number;
   name: string;
   color: string;
   avatar: string | null;
+  avatar_image_at: number | null;
+  default_working_copy: string;
+  on_dashboard: number;
   default_agent: string | null;
   default_model: string | null;
   default_effort: string | null;
@@ -58,14 +63,29 @@ function projectOf(row: ProjectRow, checkout: Project['checkout'], forge: ForgeS
     name: row.name,
     color: projectColorOf(row.color),
     ...(row.avatar !== null && { avatar: row.avatar }),
+    ...(row.avatar_image_at !== null && { avatarImage: String(row.avatar_image_at) }),
     ...(row.default_agent !== null && { defaultAgent: row.default_agent }),
     ...(defaultModel && { defaultModel }),
+    ...(isWorkingCopyChoice(row.default_working_copy) && row.default_working_copy !== 'worktree' && { defaultWorkingCopy: row.default_working_copy }),
+    ...(row.on_dashboard === 0 && { offDashboard: true as const }),
     branchPrefix: row.branch_prefix,
     ...(row.default_branch !== null && { defaultBranch: row.default_branch }),
     ...(row.lead_instructions !== null && { leadInstructions: row.lead_instructions }),
     checkout,
     forge,
   };
+}
+
+function isWorkingCopyChoice(value: unknown): value is WorkingCopyChoice {
+  return WORKING_COPY_CHOICES.includes(value as WorkingCopyChoice);
+}
+
+/** The image at `path` as an avatar takes it, or why it can't be one. */
+async function avatarImageAt(path: string): Promise<AvatarImage> {
+  const type = AVATAR_IMAGE_TYPES[extname(path).slice(1).toLowerCase()];
+  if (!type) throw new UserError('An avatar is a PNG, JPEG, GIF, WebP or SVG image.');
+  if ((await stat(path)).size > AVATAR_IMAGE_MAX_BYTES) throw new UserError('An avatar image takes at most 1 MB.');
+  return { type, data: new Uint8Array(await readFile(path)) };
 }
 
 export class Projects {
@@ -215,7 +235,25 @@ export class Projects {
     return this.projects.get(id)!;
   }
 
-  async edit({ id, name, color, avatar, defaultAgent, defaultModel, defaultBranch, leadInstructions }: ProjectEdit): Promise<Project> {
+  /** Makes the image at `path` Project `id`'s avatar, as Loom's own copy. */
+  async setAvatarImage(id: number, path: string): Promise<Project> {
+    const project = this.projects.get(id);
+    if (!project) throw new Error(`unknown Project ${id}`);
+    const { type, data } = await avatarImageAt(path);
+    // After the one it replaces, so the renderer tells them apart.
+    const at = Math.max(this.options.clock.now(), Number(project.avatarImage ?? 0) + 1);
+    await this.options.db.updateTable('projects').set({ avatar_image: data, avatar_image_type: type, avatar_image_at: at }).where('id', '=', id).execute();
+    return this.reread(id);
+  }
+
+  async avatarImage(id: number): Promise<AvatarImage | null> {
+    if (!this.projects.has(id)) throw new Error(`unknown Project ${id}`);
+    const row = await this.options.db.selectFrom('projects').select(['avatar_image', 'avatar_image_type']).where('id', '=', id).executeTakeFirst();
+    if (!row?.avatar_image || !row.avatar_image_type) return null;
+    return { type: row.avatar_image_type, data: new Uint8Array(row.avatar_image) };
+  }
+
+  async edit({ id, name, color, avatar, avatarImage, defaultAgent, defaultModel, defaultWorkingCopy, offDashboard, defaultBranch, leadInstructions }: ProjectEdit): Promise<Project> {
     const project = this.projects.get(id);
     if (!project) throw new Error(`unknown Project ${id}`);
     const change: Partial<ProjectRow> = {};
@@ -235,6 +273,12 @@ export class Projects {
       // An empty avatar is the initials again.
       change.avatar = text || null;
     }
+    const removesImage = avatarImage === null;
+    if (defaultWorkingCopy !== undefined) {
+      if (!isWorkingCopyChoice(defaultWorkingCopy)) throw new Error(`unknown working copy "${String(defaultWorkingCopy)}"`);
+      change.default_working_copy = defaultWorkingCopy;
+    }
+    if (offDashboard !== undefined) change.on_dashboard = offDashboard ? 0 : 1;
     if (defaultAgent !== undefined) {
       this.options.agents.get(defaultAgent);
       change.default_agent = defaultAgent;
@@ -260,7 +304,18 @@ export class Projects {
       change.default_branch = branch || null;
     }
     if (leadInstructions !== undefined) change.lead_instructions = checkLeadInstructions(leadInstructions ?? '') || null;
-    if (Object.keys(change).length > 0) await this.options.db.updateTable('projects').set(change).where('id', '=', id).execute();
+    if (Object.keys(change).length > 0 || removesImage) {
+      await this.options.db
+        .updateTable('projects')
+        .set({ ...change, ...(removesImage && { avatar_image: null, avatar_image_type: null, avatar_image_at: null }) })
+        .where('id', '=', id)
+        .execute();
+    }
+    return this.reread(id);
+  }
+
+  /** Project `id` as the database has it now, published. */
+  private async reread(id: number): Promise<Project> {
     const row = await this.options.db.selectFrom('projects').select(PROJECT_COLUMNS).where('id', '=', id).executeTakeFirstOrThrow();
     // Read again for the Forge, which a check may have changed meanwhile.
     const current = this.projects.get(id);
