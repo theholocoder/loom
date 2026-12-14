@@ -195,7 +195,7 @@ export function Composer({
 
   const menu = useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes });
   // A new `/` lists the skills and commands again, as a new @-mention lists the files.
-  const typingCommand = /^\/\S*$/.test(draft);
+  const typingCommand = !!commandTyped(draft, caret);
   useEffect(() => {
     if (typingCommand) refreshCommands?.();
   }, [typingCommand]);
@@ -240,18 +240,12 @@ export function Composer({
   const pick = (index: number) => {
     const open = menu.open;
     if (!open) return;
-    if (open.kind === 'command') {
-      const command = open.options[index];
-      if (!command) return;
-      prompt.current?.replace(0, draft.length, `/${command.name} `);
-      return;
-    }
     const option = open.options[index];
     if (!option) return;
-    const quoted = QUOTED_MENTION.exec(draft.slice(open.start))?.[0] ?? '';
+    const quoted = open.kind === 'mention' ? (QUOTED_MENTION.exec(draft.slice(open.start))?.[0] ?? '') : '';
     const end = Math.max(caret, open.start + quoted.length);
     const rest = /^\S*\s?/.exec(draft.slice(end))![0];
-    prompt.current?.replace(open.start, end + rest.length, `${option.mention} `);
+    prompt.current?.replace(open.start, end + rest.length, `${'mention' in option ? option.mention : `/${option.name}`} `);
   };
   const onKeyDown = (event: KeyboardEvent) => {
     const open = menu.open;
@@ -485,8 +479,9 @@ type OpenMenu =
   | { kind: 'mention'; options: MentionOption[]; active: number; start: number; loading: boolean; error?: string };
 
 /**
- * The menu over the prompt: `/` at the start of the prompt lists the skills
- * and commands matching what follows it, up to a space; `@` after a space, or at the start, lists
+ * The menu over the prompt: `/` as the whole prompt lists the skills and
+ * commands matching what follows it, up to a space, and `/` after a space
+ * the skills matching what follows it up to the caret; `@` after a space, or at the start, lists
  * the Subagents and files matching what follows it up to the caret. Escape closes it until
  * what it was opened for changes.
  */
@@ -497,12 +492,12 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
   setActive: (index: number) => void;
   dismiss: () => void;
 } {
-  const command = commands.length ? /^\/(\S*)$/.exec(draft) : null;
+  const command = commands.length ? commandTyped(draft, caret) : undefined;
   const mention = !command && loadFiles ? /(^|\s)@([^\s@]*)$/.exec(draft.slice(0, caret)) : null;
   /** Where the mention's `@` is. */
   const mentionStart = mention ? caret - mention[2]!.length - 1 : -1;
   /** What the menu is about: closing it closes it for that only. */
-  const trigger = command ? 'command' : mention ? `mention:${mentionStart}` : undefined;
+  const trigger = command ? `command:${command.start}` : mention ? `mention:${mentionStart}` : undefined;
   const [dismissed, setDismissed] = useState<string>();
   const [activeKey, setActiveKey] = useState<string>();
   const [files, setFiles] = useState<{ list?: string[]; loading: boolean; error?: string }>({ loading: false });
@@ -531,7 +526,7 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
     };
   }, [mentionAt]);
   const paths = useMemo(() => withFolders(files.list ?? []), [files.list]);
-  const query = (command?.[1] ?? mention?.[2] ?? '').toLowerCase();
+  const query = (command?.query ?? mention?.[2] ?? '').toLowerCase();
   useEffect(() => setActiveKey(undefined), [trigger, query]);
   useEffect(() => {
     if (dismissed !== undefined && dismissed !== trigger) setDismissed(undefined);
@@ -540,9 +535,10 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
   const activeAmong = (options: MenuOption[]) => Math.max(0, options.findIndex((option) => keyOf(option) === activeKey));
   let open: OpenMenu | undefined;
   if (trigger !== undefined && dismissed !== trigger) {
-    if (command) {
-      const options = matchCommands(commands, query);
-      open = { kind: 'command', options, active: activeAmong(options), start: 0 };
+    // Further in the prompt, only a skill goes, and only one matching: a path may start with `/` too.
+    const options = command && matchCommands(command.start ? commands.filter((c) => c.kind === 'skill') : commands, query);
+    if (command && options && (command.start === 0 || options.length > 0)) {
+      open = { kind: 'command', options, active: activeAmong(options), start: command.start };
     } else if (mention) {
       const options: MentionOption[] = [
         ...matchSubagentTypes(subagentTypes.list ?? [], query).map((type) => ({ kind: 'subagent' as const, mention: type.mention, type })),
@@ -556,6 +552,14 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
     if (option) setActiveKey(keyOf(option));
   };
   return { open, subagents: lastSubagents.current, setActive, dismiss: () => setDismissed(trigger) };
+}
+
+/** The `/` name being typed, if any: the whole prompt, or a word after a space that the caret ends, and where its `/` is. */
+function commandTyped(draft: string, caret: number): { start: number; query: string } | undefined {
+  const whole = /^\/(\S*)$/.exec(draft);
+  if (whole) return { start: 0, query: whole[1]! };
+  const word = /\s\/([^\s/]*)$/.exec(draft.slice(0, caret));
+  return word ? { start: caret - word[1]!.length - 1, query: word[1]! } : undefined;
 }
 
 /**

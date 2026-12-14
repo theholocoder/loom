@@ -690,6 +690,37 @@ describe('/ skills and commands', () => {
     await waitFor(() => expect(main.invoked.find((i) => i.command === 'sessions.send')?.params).toEqual({ id: finished.id, prompt: '/usr/bin is missing' }));
   });
 
+  it('lists the skills, not the commands, after a / further in the prompt, and puts the one picked there', async () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
+    const { composer, prompt } = openSession(main);
+
+    type(prompt, 'Fix the refund, then /');
+    await waitFor(() => expect(options(composer)).toEqual(['/tdd', '/grill-me']));
+    expect(main.invoked.filter((i) => i.command === 'projects.commands').some((i) => (i.params as { fresh?: boolean }).fresh)).toBe(true);
+
+    typeIn(prompt, 'Fix the refund, then /gr and test', 'Fix the refund, then /gr'.length);
+    await waitFor(() => expect(options(composer)).toEqual(['/grill-me']));
+    fireEvent.keyDown(prompt, { key: 'Enter' });
+
+    expect(promptText(prompt)).toBe('Fix the refund, then /grill-me and test');
+    expect(main.invoked.some((i) => i.command === 'sessions.send')).toBe(false);
+    expect([...prompt.querySelectorAll<HTMLElement>('.prompt-pill')].map((pill) => [pill.dataset.kind, pill.textContent])).toEqual([['skill', 'grill-me']]);
+  });
+
+  it('lists nothing after a / further in the prompt that no skill matches, such as a path', async () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
+    const { composer, prompt } = openSession(main);
+    type(prompt, 'Look in /');
+    await waitFor(() => expect(options(composer)).toEqual(['/tdd', '/grill-me']));
+
+    type(prompt, 'Look in /tmp');
+    expect(composer.queryByRole('listbox', { name: 'Skills and commands' })).toBeNull();
+    type(prompt, 'Look in /td');
+    expect(options(composer)).toEqual(['/tdd']);
+    type(prompt, 'Look in /tdd/');
+    expect(composer.queryByRole('listbox', { name: 'Skills and commands' })).toBeNull();
+  });
+
   it("lists the Project's commands and skills when starting a Session", async () => {
     const main = new FakeMain({ projects: [project] }, { 'projects.commands': () => checkoutCommands });
     renderApp(main);
