@@ -60,7 +60,7 @@ const typeKeys = (text: string) => {
   for (const key of text) press(key);
 };
 const openSessionTitle = () => within(screen.getByRole('region', { name: 'Session header' })).getByRole('heading').textContent;
-const prompt = () => screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
+const prompt = () => screen.getByRole('textbox', { name: 'Prompt' });
 const commands = (main: FakeMain) => main.invoked.map((i) => i.command);
 const toast = () => screen.queryByRole('group', { name: 'What was done' });
 
@@ -122,7 +122,7 @@ describe('a composer that disables while it has the focus', () => {
       main.publish('sessions', [session(1, { waitingReason: 'approval' })]);
     });
 
-    expect(prompt().disabled).toBe(true);
+    expect(prompt().getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Approval request' }));
     later(200);
     typeKeys('en');

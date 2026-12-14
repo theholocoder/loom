@@ -8,6 +8,7 @@ import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
 import { openFromSidebar } from './sidebar';
+import { typeIn } from './prompt';
 
 afterEach(cleanup);
 
@@ -151,7 +152,7 @@ describe('starting a Lead', () => {
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(within(pane).getByRole('radio', { name: 'Stay on current branch' }));
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Follow the billing issues' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Follow the billing issues');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() =>
@@ -357,7 +358,7 @@ describe("a Lead's Sessions' questions and Approval requests in the Lead's conve
 
     const card = within(conversation().getByRole('group', { name: 'Question from Payment' }));
     expect(card.getByText('Which currency?')).toBeTruthy();
-    expect((screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement).placeholder).not.toMatch(/answer/i);
+    expect(screen.getByRole('textbox', { name: 'Prompt' }).getAttribute('aria-placeholder')).not.toMatch(/answer/i);
     await act(async () => {
       fireEvent.pointerDown(card.getByRole('radio', { name: 'Euros' }));
       fireEvent.click(card.getByRole('radio', { name: 'Euros' }));

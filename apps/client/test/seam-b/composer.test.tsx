@@ -5,6 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { AgentCommand, Attachment, Project, SendResult, Session, SubagentType } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
+import { promptText, selectIn, typeAtCaret, typeIn } from './prompt';
 
 vi.mock('@pierre/diffs/react', () => ({
   File: ({ file, options }: { file: { name: string; contents: string }; options: { theme: string } }) => (
@@ -52,13 +53,13 @@ function openSession(main: FakeMain, session: Session = finished) {
   renderApp(main);
   openFromSidebar(session.title);
   const composer = within(screen.getByRole('form', { name: 'Composer' }));
-  const prompt = composer.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
+  const prompt = composer.getByRole('textbox', { name: 'Prompt' });
   return { composer, prompt };
 }
 
 /** Types `text` into the prompt, the caret at its end. */
-function type(prompt: HTMLTextAreaElement, text: string) {
-  fireEvent.change(prompt, { target: { value: text, selectionStart: text.length, selectionEnd: text.length } });
+function type(prompt: HTMLElement, text: string) {
+  typeIn(prompt, text);
 }
 
 describe('attachments in the composer', () => {
@@ -139,10 +140,10 @@ describe('attachments in the composer', () => {
 
     type(prompt, 'The error: ');
     fireEvent.paste(prompt, { clipboardData: { files: [screenshot()] } });
-    type(prompt, `${prompt.value} then after a reload: `);
+    type(prompt, `${promptText(prompt)} then after a reload: `);
     fireEvent.paste(prompt, { clipboardData: { files: [screenshot()] } });
 
-    expect(prompt.value).toBe('The error: [image.png] then after a reload: [image-2.png]');
+    expect(promptText(prompt)).toBe('The error: [image.png] then after a reload: [image-2.png]');
     const chips = within(composer.getByRole('list', { name: 'Attachments' }));
     expect(chips.getAllByRole('listitem').map((li) => li.textContent)).toEqual([expect.stringContaining('image.png'), expect.stringContaining('image-2.png')]);
     fireEvent.click(composer.getByRole('button', { name: 'Send' }));
@@ -162,7 +163,7 @@ describe('attachments in the composer', () => {
       clipboardData: { files: [new File(['a'], 'before.png', { type: 'image/png' }), new File(['b'], 'after.png', { type: 'image/png' })] },
     });
 
-    expect(prompt.value).toBe('See [before.png] [after.png]');
+    expect(promptText(prompt)).toBe('See [before.png] [after.png]');
   });
 
   it('names a file pasted while a send is going against the ones sent, so that they still differ if it fails', async () => {
@@ -177,7 +178,7 @@ describe('attachments in the composer', () => {
     fireEvent.paste(prompt, { clipboardData: { files: [screenshot()] } });
     fail(new Error('offline'));
 
-    await waitFor(() => expect(prompt.value).toBe('[image.png]\n[image-2.png]'));
+    await waitFor(() => expect(promptText(prompt)).toBe('[image.png]\n[image-2.png]'));
     const chips = within(composer.getByRole('list', { name: 'Attachments' }));
     expect(chips.getAllByRole('listitem').map((li) => li.textContent)).toEqual([expect.stringContaining('image.png'), expect.stringContaining('image-2.png')]);
   });
@@ -188,10 +189,10 @@ describe('attachments in the composer', () => {
 
     type(prompt, 'Look: ');
     fireEvent.paste(prompt, { clipboardData: { files: [new File([new Uint8Array([1])], 'image.png', { type: 'image/png' })] } });
-    type(prompt, `${prompt.value} and fix it`);
+    type(prompt, `${promptText(prompt)} and fix it`);
     fireEvent.click(composer.getByRole('button', { name: 'Remove image.png' }));
 
-    expect(prompt.value).toBe('Look: and fix it');
+    expect(promptText(prompt)).toBe('Look: and fix it');
     expect(composer.queryByRole('list', { name: 'Attachments' })).toBeNull();
   });
 
@@ -366,7 +367,7 @@ describe('attachments when starting a Session', () => {
     const composer = within(screen.getByRole('form', { name: 'Composer' }));
 
     fireEvent.change(composer.getByLabelText('Attach files or images'), { target: { files: [new File(['a,b\n'], 'rows.csv', { type: 'text/csv' })] } });
-    fireEvent.change(composer.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Import these' } });
+    typeIn(composer.getByRole('textbox', { name: 'Prompt' }), 'Import these');
     fireEvent.click(composer.getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(main.invoked.some((i) => i.command === 'sessions.create')).toBe(true));
@@ -386,7 +387,7 @@ describe('@-mentions', () => {
     const composer = within(screen.getByRole('form', { name: 'Composer' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Branch from' }).textContent).toBe('origin/trunk'));
 
-    type(composer.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement, 'See @READ');
+    type(composer.getByRole('textbox', { name: 'Prompt' }), 'See @READ');
 
     await composer.findByRole('option', { name: 'README.md' });
     expect(main.invoked.find((i) => i.command === 'projects.files')?.params).toEqual({ id: project.id, ref: 'origin/trunk' });
@@ -406,10 +407,25 @@ describe('@-mentions', () => {
     fireEvent.keyDown(prompt, { key: 'ArrowDown' });
     fireEvent.keyDown(prompt, { key: 'Enter' });
 
-    expect(prompt.value).toBe('Look at @test/invoice.test.ts ');
+    expect(promptText(prompt)).toBe('Look at @test/invoice.test.ts ');
     expect(composer.queryByRole('listbox', { name: 'Files and Subagents' })).toBeNull();
     // Enter picked the file: nothing was sent.
     expect(main.invoked.some((i) => i.command === 'sessions.send')).toBe(false);
+  });
+
+  it('suggests the folders the files are in too, and puts the one picked in the prompt', async () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.files': () => files });
+    const { composer, prompt } = openSession(main);
+
+    type(prompt, 'Look in @bill');
+
+    const suggestions = within(await composer.findByRole('listbox', { name: 'Files and Subagents' }));
+    await waitFor(() => expect(suggestions.getAllByRole('option').map((o) => o.textContent)).toEqual(['src/billing/', 'src/billing/refund.ts', 'src/billing/invoice.ts']));
+    fireEvent.keyDown(prompt, { key: 'Enter' });
+
+    expect(promptText(prompt)).toBe('Look in @src/billing/ ');
+    type(prompt, '@');
+    await waitFor(() => expect(composer.getAllByRole('option').map((o) => o.textContent)).toEqual([...files, 'src/', 'src/billing/', 'test/']));
   });
 
   it('closes on Escape, leaving what was typed', async () => {
@@ -421,7 +437,7 @@ describe('@-mentions', () => {
     fireEvent.keyDown(prompt, { key: 'Escape' });
 
     expect(composer.queryByRole('listbox', { name: 'Files and Subagents' })).toBeNull();
-    expect(prompt.value).toBe('@READ');
+    expect(promptText(prompt)).toBe('@READ');
   });
 });
 
@@ -440,14 +456,14 @@ describe('@ Subagents', () => {
     const { main, composer, prompt } = withSubagents();
 
     type(prompt, 'Ask @');
-    await waitFor(() => expect(options(composer)).toEqual(['@"Explore (agent)"', '@"code-reviewer (agent)"', 'src/explorer.ts', 'README.md']));
+    await waitFor(() => expect(options(composer)).toEqual(['@"Explore (agent)"', '@"code-reviewer (agent)"', 'src/explorer.ts', 'README.md', 'src/']));
     expect(main.invoked.filter((i) => i.command === 'sessions.subagentTypes').map((i) => i.params)).toEqual([{ id: finished.id, fresh: false }, { id: finished.id, fresh: true }]);
 
     type(prompt, 'Ask @expl');
     await waitFor(() => expect(options(composer)).toEqual(['@"Explore (agent)"', 'src/explorer.ts']));
     fireEvent.keyDown(prompt, { key: 'Enter' });
 
-    expect(prompt.value).toBe('Ask @"Explore (agent)" ');
+    expect(promptText(prompt)).toBe('Ask @"Explore (agent)" ');
   });
 
   it('finds a Subagent by a word of its name, or by its mention', async () => {
@@ -463,11 +479,11 @@ describe('@ Subagents', () => {
     const { composer, prompt } = withSubagents();
 
     const text = 'Ask @"Explore (agent)" now';
-    fireEvent.change(prompt, { target: { value: text, selectionStart: 8, selectionEnd: 8 } });
+    typeIn(prompt, text, 8);
     await waitFor(() => expect(options(composer)).toContain('@"Explore (agent)"'));
     fireEvent.keyDown(prompt, { key: 'Enter' });
 
-    expect(prompt.value).toBe('Ask @"Explore (agent)" now');
+    expect(promptText(prompt)).toBe('Ask @"Explore (agent)" now');
   });
 
   it('keeps the option the user moved to when the Subagents arrive after the files, saying it is listing until then', async () => {
@@ -485,7 +501,7 @@ describe('@ Subagents', () => {
     await waitFor(() => expect(options(composer)).toHaveLength(4));
     fireEvent.keyDown(prompt, { key: 'Enter' });
 
-    expect(prompt.value).toBe('@b.ts ');
+    expect(promptText(prompt)).toBe('@b.ts ');
   });
 
   it('still lists the files when the Subagents cannot be listed', async () => {
@@ -508,13 +524,13 @@ describe('@ Subagents', () => {
 describe("the composer's placeholder", () => {
   it('tips @ for a file, and / once there are skills or commands, with no help line under the prompt', async () => {
     const { composer, prompt } = openSession(new FakeMain({ projects: [project], sessions: [finished] }));
-    expect(prompt.placeholder).toBe('Reply to OpenCode… @ to mention a file or Subagent');
+    expect(prompt.getAttribute('aria-placeholder')).toBe('Reply to OpenCode… @ to mention a file or Subagent');
     expect(composer.queryByText(/Shift Enter|newline/)).toBeNull();
     cleanup();
 
     const commands: AgentCommand[] = [{ kind: 'skill', name: 'tdd' }];
     const withCommands = openSession(new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => commands }));
-    await waitFor(() => expect(withCommands.prompt.placeholder).toBe('Reply to OpenCode… @ to mention a file or Subagent, / for commands'));
+    await waitFor(() => expect(withCommands.prompt.getAttribute('aria-placeholder')).toBe('Reply to OpenCode… @ to mention a file or Subagent, / for commands'));
   });
 
   it('tips them when starting a Session too', async () => {
@@ -522,8 +538,8 @@ describe("the composer's placeholder", () => {
     fireEvent.click(screen.getByRole('button', { name: 'New' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter Projects' }), { key: 'Enter' });
-    const prompt = within(screen.getByRole('main', { name: 'New Session' })).getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
-    await waitFor(() => expect(prompt.placeholder).toBe('Tell OpenCode what to do… @ to mention a file or Subagent, / for commands'));
+    const prompt = within(screen.getByRole('main', { name: 'New Session' })).getByRole('textbox', { name: 'Prompt' });
+    await waitFor(() => expect(prompt.getAttribute('aria-placeholder')).toBe('Tell OpenCode what to do… @ to mention a file or Subagent, / for commands'));
   });
 });
 
@@ -558,7 +574,7 @@ describe('/ skills and commands', () => {
     let listed = checkoutCommands;
     const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => listed });
     const { composer, prompt } = openSession(main);
-    await waitFor(() => expect(prompt.placeholder).toContain('/ for commands'));
+    await waitFor(() => expect(prompt.getAttribute('aria-placeholder')).toContain('/ for commands'));
 
     listed = [...checkoutCommands, { kind: 'skill', name: 'release' }];
     type(prompt, '/');
@@ -581,7 +597,7 @@ describe('/ skills and commands', () => {
       },
     });
     const { composer, prompt } = openSession(main);
-    await waitFor(() => expect(prompt.placeholder).toContain('/ for commands'));
+    await waitFor(() => expect(prompt.getAttribute('aria-placeholder')).toContain('/ for commands'));
 
     fail = true;
     type(prompt, '/');
@@ -625,7 +641,7 @@ describe('/ skills and commands', () => {
     await composer.findByRole('option', { name: '/tdd' });
     fireEvent.keyDown(prompt, { key: 'Enter' });
 
-    expect(prompt.value).toBe('/tdd ');
+    expect(promptText(prompt)).toBe('/tdd ');
     expect(composer.queryByRole('listbox', { name: 'Skills and commands' })).toBeNull();
     expect(main.invoked.some((i) => i.command === 'sessions.send')).toBe(false);
 
@@ -674,6 +690,37 @@ describe('/ skills and commands', () => {
     await waitFor(() => expect(main.invoked.find((i) => i.command === 'sessions.send')?.params).toEqual({ id: finished.id, prompt: '/usr/bin is missing' }));
   });
 
+  it('lists the skills, not the commands, after a / further in the prompt, and puts the one picked there', async () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
+    const { composer, prompt } = openSession(main);
+
+    type(prompt, 'Fix the refund, then /');
+    await waitFor(() => expect(options(composer)).toEqual(['/tdd', '/grill-me']));
+    expect(main.invoked.filter((i) => i.command === 'projects.commands').some((i) => (i.params as { fresh?: boolean }).fresh)).toBe(true);
+
+    typeIn(prompt, 'Fix the refund, then /gr and test', 'Fix the refund, then /gr'.length);
+    await waitFor(() => expect(options(composer)).toEqual(['/grill-me']));
+    fireEvent.keyDown(prompt, { key: 'Enter' });
+
+    expect(promptText(prompt)).toBe('Fix the refund, then /grill-me and test');
+    expect(main.invoked.some((i) => i.command === 'sessions.send')).toBe(false);
+    expect([...prompt.querySelectorAll<HTMLElement>('.prompt-pill')].map((pill) => [pill.dataset.kind, pill.textContent])).toEqual([['skill', 'grill-me']]);
+  });
+
+  it('lists nothing after a / further in the prompt that no skill matches, such as a path', async () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
+    const { composer, prompt } = openSession(main);
+    type(prompt, 'Look in /');
+    await waitFor(() => expect(options(composer)).toEqual(['/tdd', '/grill-me']));
+
+    type(prompt, 'Look in /tmp');
+    expect(composer.queryByRole('listbox', { name: 'Skills and commands' })).toBeNull();
+    type(prompt, 'Look in /td');
+    expect(options(composer)).toEqual(['/tdd']);
+    type(prompt, 'Look in /tdd/');
+    expect(composer.queryByRole('listbox', { name: 'Skills and commands' })).toBeNull();
+  });
+
   it("lists the Project's commands and skills when starting a Session", async () => {
     const main = new FakeMain({ projects: [project] }, { 'projects.commands': () => checkoutCommands });
     renderApp(main);
@@ -682,9 +729,134 @@ describe('/ skills and commands', () => {
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter Projects' }), { key: 'Enter' });
     const composer = within(screen.getByRole('form', { name: 'Composer' }));
 
-    type(composer.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement, '/');
+    type(composer.getByRole('textbox', { name: 'Prompt' }), '/');
 
     await waitFor(() => expect(options(composer)).toEqual(['/init', '/tdd', '/grill-me']));
+  });
+});
+
+describe('Markdown in the prompt', () => {
+  it('shows it as it reads while it is typed, and sends it as typed', async () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const { prompt } = openSession(main);
+
+    type(prompt, 'Make it **bold**, *quick* and `safe`');
+
+    expect([...prompt.querySelectorAll('.md-strong')].map((e) => e.textContent).join('')).toBe('**bold**');
+    expect([...prompt.querySelectorAll('.md-em')].map((e) => e.textContent).join('')).toBe('*quick*');
+    expect([...prompt.querySelectorAll('.md-code')].map((e) => e.textContent).join('')).toBe('safe');
+    type(prompt, 'Not ~~that~~');
+    expect([...prompt.querySelectorAll('.md-strike')].map((e) => e.textContent).join('')).toBe('~~that~~');
+    type(prompt, 'Make it **bold**, *quick* and `safe`');
+    fireEvent.keyDown(prompt, { key: 'Enter' });
+    await waitFor(() => expect(main.invoked.find((i) => i.command === 'sessions.send')?.params).toMatchObject({ prompt: 'Make it **bold**, *quick* and `safe`' }));
+  });
+
+  it("can't bring back what was sent with undo, and leaves Ctrl+I to the app", async () => {
+    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const { prompt } = openSession(main);
+    type(prompt, 'Ship it');
+    fireEvent.keyDown(prompt, { key: 'Enter' });
+    await waitFor(() => expect(main.invoked.some((i) => i.command === 'sessions.send')).toBe(true));
+    await waitFor(() => expect(promptText(prompt)).toBe(''));
+
+    fireEvent.keyDown(prompt, { key: 'z', ctrlKey: true });
+    expect(promptText(prompt)).toBe('');
+    fireEvent.keyDown(prompt, { key: 'i', ctrlKey: true });
+    expect(screen.getByRole('dialog', { name: 'Session details' })).toBeTruthy();
+  });
+
+  it('goes on with a list on Shift+Enter, and ends it on Shift+Enter in an empty item', () => {
+    const { prompt } = openSession(new FakeMain({ projects: [project], sessions: [finished] }));
+
+    type(prompt, 'Steps:\n1. Read');
+    fireEvent.keyDown(prompt, { key: 'Enter', shiftKey: true });
+    expect(promptText(prompt)).toBe('Steps:\n1. Read\n2. ');
+    fireEvent.keyDown(prompt, { key: 'Enter', shiftKey: true });
+    expect(promptText(prompt)).toBe('Steps:\n1. Read\n');
+
+    type(prompt, '- one');
+    fireEvent.keyDown(prompt, { key: 'Enter', shiftKey: true });
+    expect(promptText(prompt)).toBe('- one\n- ');
+  });
+});
+
+describe('pills in the prompt', () => {
+  const commands: AgentCommand[] = [
+    { kind: 'skill', name: 'tdd', description: 'Test-driven development.' },
+    { kind: 'command', name: 'init', description: 'guided AGENTS.md setup' },
+  ];
+  const subagents: SubagentType[] = [{ name: 'Explore', mention: '@"Explore (agent)"' }];
+  const open = () =>
+    openSession(new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => commands, 'sessions.files': () => ['src/billing/invoice.ts'], 'sessions.subagentTypes': () => subagents }));
+  const pills = (prompt: HTMLElement) => [...prompt.querySelectorAll<HTMLElement>('.prompt-pill')].map((pill) => [pill.dataset.kind, pill.textContent]);
+
+  it('shows a skill or command starting the prompt, a Subagent, a file, a folder and an attachment as pills', async () => {
+    const { composer, prompt } = open();
+    type(prompt, '/');
+    await composer.findByRole('option', { name: '/tdd' });
+    type(prompt, 'Ask @');
+    await composer.findByRole('option', { name: '@"Explore (agent)"' });
+    fireEvent.paste(prompt, { clipboardData: { files: [new File([new Uint8Array([1])], 'image.png', { type: 'image/png' })] } });
+
+    type(prompt, '/tdd with @"Explore (agent)" on @src/billing/invoice.ts in @src/billing/ as [image.png] shows, not /init or [other.png]');
+
+    expect(pills(prompt)).toEqual([
+      ['skill', 'tdd'],
+      ['subagent', 'Explore'],
+      ['file', 'src/billing/invoice.ts'],
+      ['folder', 'src/billing/'],
+      ['attachment', 'image.png'],
+    ]);
+    type(prompt, '/init the repo');
+    expect(pills(prompt)).toEqual([['command', 'init']]);
+  });
+
+  it('leaves as text an @-mention of no file, folder or Subagent, and a skill name a path starts with', async () => {
+    const { composer, prompt } = open();
+    type(prompt, '/');
+    await composer.findByRole('option', { name: '/tdd' });
+    type(prompt, 'Ask @');
+    await composer.findByRole('option', { name: 'src/billing/invoice.ts' });
+
+    type(prompt, 'Ping @bob about @src/billing/invoice.ts, then run /tdd/unit.ts ');
+
+    expect(pills(prompt)).toEqual([]);
+  });
+
+  it('leaves what the menu completes as typed until it is picked or the menu closes', async () => {
+    const { composer, prompt } = open();
+
+    type(prompt, 'Look at @');
+    typeAtCaret(prompt, 'src/billing/invoice.ts');
+    await composer.findByRole('option', { name: 'src/billing/invoice.ts' });
+    expect(pills(prompt)).toEqual([]);
+    fireEvent.keyDown(prompt, { key: 'Escape' });
+    expect(pills(prompt)).toEqual([['file', 'src/billing/invoice.ts']]);
+
+    type(prompt, '/');
+    typeAtCaret(prompt, 'tdd');
+    await composer.findByRole('option', { name: '/tdd' });
+    expect(pills(prompt)).toEqual([]);
+  });
+
+  it('removes a pill whole on Backspace after it, or Delete before it', async () => {
+    const { composer, prompt } = open();
+    type(prompt, '/td');
+    await composer.findByRole('option', { name: '/tdd' });
+    fireEvent.keyDown(prompt, { key: 'Enter' });
+    expect(promptText(prompt)).toBe('/tdd ');
+
+    type(prompt, '/tdd on @');
+    await composer.findByRole('option', { name: 'src/billing/invoice.ts' });
+    typeAtCaret(prompt, 'src/billing/invoice.ts ');
+    fireEvent.keyDown(prompt, { key: 'Backspace' });
+    fireEvent.keyDown(prompt, { key: 'Backspace' });
+    expect(promptText(prompt)).toBe('/tdd on ');
+
+    selectIn(prompt, 0);
+    fireEvent.keyDown(prompt, { key: 'Delete' });
+    expect(promptText(prompt)).toBe(' on ');
   });
 });
 

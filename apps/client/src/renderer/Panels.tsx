@@ -357,7 +357,7 @@ export function usePanels(sessionId: number): PanelsControl {
       if (areaShown && document.activeElement?.closest(`.panel-area.${area} .terminal-host`)) {
         toggleArea(area);
         // Back to the conversation's composer.
-        document.querySelector<HTMLElement>('.main .composer textarea')?.focus();
+        document.querySelector<HTMLElement>('.main .composer [aria-label="Prompt"]')?.focus();
         return;
       }
       const shownTerminal = stacksShown(state)
@@ -965,7 +965,7 @@ function useReview(reviewing: boolean, element: RefObject<HTMLElement | null>, l
   wasReviewing.current = reviewing;
   useEffect(
     () => () => {
-      if (wasReviewing.current && (!document.activeElement || document.activeElement === document.body)) document.querySelector<HTMLElement>('.main .composer textarea')?.focus();
+      if (wasReviewing.current && (!document.activeElement || document.activeElement === document.body)) document.querySelector<HTMLElement>('.main .composer [aria-label="Prompt"]')?.focus();
     },
     [],
   );

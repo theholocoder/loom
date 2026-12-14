@@ -8,3 +8,11 @@ HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElemen
 let objectUrls = 0;
 URL.createObjectURL = () => `blob:loom/${++objectUrls}`;
 URL.revokeObjectURL = () => {};
+
+// jsdom lays nothing out, and has no rects for a Range: CodeMirror, measuring the prompt box's text, gets empty ones.
+Range.prototype.getClientRects = function getClientRects() {
+  return Object.assign([], { item: () => null }) as unknown as DOMRectList;
+};
+Range.prototype.getBoundingClientRect = function getBoundingClientRect() {
+  return new DOMRect();
+};

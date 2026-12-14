@@ -6,6 +6,7 @@ import type { AgentConfig, Commands, ModelChoice, Project, Session, TranscriptIt
 import { startNewSession } from './new-session';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
+import { typeIn } from './prompt';
 
 afterEach(cleanup);
 
@@ -100,7 +101,7 @@ describe('the model and Effort before a Session exists', () => {
     expect(listed('Effort')).toEqual(['low', 'high', 'max', 'default']);
     fireEvent.click(screen.getByRole('option', { name: 'high' }));
 
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Hi' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(created).toHaveLength(1));
     expect(created[0]).toMatchObject({ model: 'anthropic/claude-sonnet-5-5', effort: 'high', prompt: 'Hi' });
@@ -126,7 +127,7 @@ describe('the model and Effort before a Session exists', () => {
     fireEvent.click(screen.getByRole('option', { name: /pulse-free/ }));
     expect(screen.queryByRole('listbox', { name: 'Effort' })).toBeNull();
 
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Hi' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(created).toHaveLength(1));
     expect(created[0]!.model).toBe('opencode/pulse-free');
@@ -190,7 +191,7 @@ describe("a Project's default model", () => {
     const pane = startNewSession();
 
     await waitFor(() => expect(agentOptions(pane).textContent).toBe('Claude Sonnet 5.5 · Effort: max'));
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Hi' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(created).toHaveLength(1));
     expect(created[0]).toMatchObject({ model: 'anthropic/claude-sonnet-5-5', effort: 'max' });
@@ -215,7 +216,7 @@ describe("a Project's default model", () => {
     await waitFor(() => screen.getByRole('option', { name: /pulse-free/ }));
     fireEvent.click(screen.getByRole('option', { name: /pulse-free/ }));
 
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Hi' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(created).toHaveLength(1));
     expect(created[0]!.model).toBe('opencode/pulse-free');
@@ -328,7 +329,7 @@ describe('the agent options before a Session exists', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Plan' }));
     expect(options.textContent).toBe('Plan · Claude Sonnet 5.5 · Effort: high');
 
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Hi' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(created).toHaveLength(1));
     expect(created[0]).toMatchObject({ model: 'anthropic/claude-sonnet-5-5', effort: 'high', primaryAgent: 'plan' });
@@ -342,7 +343,7 @@ describe('the agent options before a Session exists', () => {
     await waitFor(() => screen.getByRole('option', { name: /pulse-free/ }));
     expect(screen.queryByRole('group', { name: 'Primary agent' })).toBeNull();
 
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Hi' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(created).toHaveLength(1));
     expect(created[0]).not.toHaveProperty('primaryAgent');

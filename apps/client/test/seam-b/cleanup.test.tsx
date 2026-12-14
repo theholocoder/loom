@@ -5,6 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS, type LeftoverWorktree, type Project, type Session, type TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
+import { promptText, typeIn } from './prompt';
 
 afterEach(cleanup);
 
@@ -83,26 +84,26 @@ describe('reopening a Session whose branch is gone', () => {
 
   it('asks the same of a reply, keeping it in the prompt when cancelled', async () => {
     const main = openArchived({ 'sessions.send': () => ({ sent: false, branchGone: 'loom/fix-login' }) });
-    const prompt = screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
 
-    fireEvent.change(prompt, { target: { value: 'One more thing' } });
+    typeIn(prompt, 'One more thing');
     fireEvent.keyDown(prompt, { key: 'Enter' });
     fireEvent.click(within(await startFresh()).getByRole('button', { name: 'Cancel' }));
 
-    await waitFor(() => expect(prompt.value).toBe('One more thing'));
+    await waitFor(() => expect(promptText(prompt)).toBe('One more thing'));
     expect(main.calls('sessions.send')).toEqual([{ id: 7, prompt: 'One more thing' }]);
   });
 
   it('sends the reply once told to start fresh', async () => {
     const main = openArchived({ 'sessions.send': ({ startFresh }) => (startFresh ? { sent: true } : { sent: false, branchGone: 'loom/fix-login' }) });
-    const prompt = screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
 
-    fireEvent.change(prompt, { target: { value: 'One more thing' } });
+    typeIn(prompt, 'One more thing');
     fireEvent.keyDown(prompt, { key: 'Enter' });
     fireEvent.click(within(await startFresh()).getByRole('button', { name: 'Start fresh' }));
 
     await waitFor(() => expect(main.calls('sessions.send')).toEqual([{ id: 7, prompt: 'One more thing' }, { id: 7, prompt: 'One more thing', startFresh: true }]));
-    expect(prompt.value).toBe('');
+    expect(promptText(prompt)).toBe('');
   });
 });
 

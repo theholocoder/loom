@@ -2,8 +2,8 @@
 // files and images attached to the message, comments on the diff going with
 // it, @-mentions of the working copy's files and of Subagents, and `/` for the agent's skills
 // and commands.
-import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, FolderGit2, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Reply, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, Folder, FolderGit2, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Reply, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { attachmentFileName, attachmentReference, bytesLabel, diffCommentRange, isConversationComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type LoomApi, type MessageComment, type NewAttachment, type SkillSource, type SubagentType } from '../shared/api';
 import { useApi } from './api';
 import { AttachmentChip } from './Attachments';
@@ -11,8 +11,9 @@ import { splitDetails } from '../shared/errors';
 import { addToContextMenu, copyText } from './ContextMenu';
 import { useKeptState } from './drafts';
 import { Popover, stepIndex } from './Popover';
+import { PromptEditor, type PromptHandle } from './PromptEditor';
 
-/** The most files an @-mention suggests at once. */
+/** The most files and folders an @-mention suggests at once. */
 const MAX_SUGGESTED = 50;
 
 /**
@@ -42,7 +43,7 @@ export function Composer({
   gauge,
   loadFiles,
   loadSubagentTypes,
-  commands = [],
+  commands = NO_COMMANDS,
   refreshCommands,
   comments = [],
   onRemoveComment,
@@ -120,11 +121,7 @@ export function Composer({
   useEffect(() => {
     onDraftChange?.(draft);
   }, [draft]);
-  const prompt = useRef<HTMLTextAreaElement>(null);
-  // A draft kept from before has its caret where it was left.
-  useLayoutEffect(() => {
-    prompt.current?.setSelectionRange(caret, caret);
-  }, []);
+  const prompt = useRef<PromptHandle>(null);
   useEffect(() => {
     if (focusRequest) prompt.current?.focus();
   }, [focusRequest]);
@@ -134,7 +131,7 @@ export function Composer({
   const handOnFocus = useRef(onDisabledWithFocus);
   handOnFocus.current = onDisabledWithFocus;
   useLayoutEffect(() => {
-    if (!disabled || !(focused.current || document.activeElement === prompt.current)) return;
+    if (!disabled || !(focused.current || prompt.current?.hasFocus())) return;
     focused.current = false;
     handOnFocus.current?.();
   }, [disabled]);
@@ -157,7 +154,7 @@ export function Composer({
   latestFiles.current = files;
   const sendingFiles = useRef<AttachedFile[]>([]);
   const attachable = canAttach && !disabled;
-  const attached = attachable ? files : [];
+  const attached = attachable ? files : NO_FILES;
   const [sending, setSending] = useState(false);
   const canSend = !disabled && !held && !sending && (canSendEmpty || draft.trim() !== '' || attached.length > 0 || comments.length > 0);
   const picker = useRef<HTMLInputElement>(null);
@@ -193,24 +190,24 @@ export function Composer({
     const reference = attachmentReference(gone.name);
     if (!draft.includes(reference)) return;
     const without = (text: string) => text.replaceAll(` ${reference} `, ' ').replaceAll(reference, '');
-    const at = without(draft.slice(0, caret)).length;
-    setDraft(without(draft), at);
-    requestAnimationFrame(() => prompt.current?.setSelectionRange(at, at));
+    setDraft(without(draft), without(draft.slice(0, caret)).length);
   };
 
   const menu = useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes });
   // A new `/` lists the skills and commands again, as a new @-mention lists the files.
-  const typingCommand = /^\/\S*$/.test(draft);
+  const typingCommand = !!commandTyped(draft, caret);
   useEffect(() => {
     if (typingCommand) refreshCommands?.();
   }, [typingCommand]);
+  const completing = menu.open?.start;
+  const known = useMemo(() => ({ commands, subagents: menu.subagents.map(({ mention }) => mention), paths: menu.paths, attachments: attached.map(({ name }) => name), completing }), [commands, menu.subagents, menu.paths, attached, completing]);
   const fullPlaceholder = withTips(placeholder, {
     mentions: tips && !!loadFiles,
     commands: tips && commands.length > 0,
     diffComments: disabled ? 0 : comments.filter((c) => !isConversationComment(c)).length,
   });
 
-  const send = async (event?: FormEvent) => {
+  const send = async (event?: { preventDefault(): void }) => {
     event?.preventDefault();
     if (!canSend) return;
     // Emptied at once, so that what is typed next is a message of its own; put back if it doesn't go.
@@ -243,23 +240,16 @@ export function Composer({
   const pick = (index: number) => {
     const open = menu.open;
     if (!open) return;
-    if (open.kind === 'command') {
-      const command = open.options[index];
-      if (!command) return;
-      setDraft(`/${command.name} `);
-      return;
-    }
     const option = open.options[index];
     if (!option) return;
-    const mention = `${option.mention} `;
-    const before = draft.slice(0, open.start) + mention;
-    const quoted = QUOTED_MENTION.exec(draft.slice(open.start))?.[0] ?? '';
+    const quoted = open.kind === 'mention' ? (QUOTED_MENTION.exec(draft.slice(open.start))?.[0] ?? '') : '';
     const end = Math.max(caret, open.start + quoted.length);
-    setDraft(before + draft.slice(end).replace(/^\S*\s?/, ''), before.length);
-    // The caret goes after the mention, once React has put the new text in.
-    requestAnimationFrame(() => prompt.current?.setSelectionRange(before.length, before.length));
+    const rest = /^\S*\s?/.exec(draft.slice(end))![0];
+    prompt.current?.replace(open.start, end + rest.length, `${'mention' in option ? option.mention : `/${option.name}`} `);
   };
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  const onKeyDown = (event: KeyboardEvent) => {
+    // Enter ends a word being composed by an input method; it doesn't send.
+    if (event.isComposing) return;
     const open = menu.open;
     if (open && open.options.length) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -287,23 +277,13 @@ export function Composer({
     }
     if (event.key === 'Enter' && !event.shiftKey) void send(event);
   };
-  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    if (!attachable || !event.clipboardData.files.length) return;
+  const onPaste = (event: ClipboardEvent) => {
+    if (!attachable || !event.clipboardData?.files.length) return;
     event.preventDefault();
     attach(event.clipboardData.files, { pasted: true });
   };
   /** Puts `text` in place of the prompt's selection, the caret after it, as typing would. */
-  const replaceSelection = (text: string) => {
-    const box = prompt.current;
-    if (!box) return;
-    box.focus();
-    // As typed: the browser's own undo then takes it back.
-    if (typeof document.execCommand === 'function' && document.execCommand(text ? 'insertText' : 'delete', false, text)) return;
-    const { selectionStart: start, selectionEnd: end } = box;
-    const at = start + text.length;
-    setDraft(draft.slice(0, start) + text + draft.slice(end), at);
-    requestAnimationFrame(() => prompt.current?.setSelectionRange(at, at));
-  };
+  const replaceSelection = (text: string) => prompt.current?.replaceSelection(text);
   /** Paste from the menu: an image on the clipboard is attached, as Ctrl+V does; otherwise its text goes in. */
   const pasteFromClipboard = async () => {
     if (attachable) {
@@ -317,8 +297,8 @@ export function Composer({
     if (text) replaceSelection(text);
   };
   /** Cut, Copy and Paste, on a right-click of the prompt. */
-  const onContextMenu = (event: ReactMouseEvent<HTMLTextAreaElement>) => {
-    const { selectionStart: start, selectionEnd: end } = event.currentTarget;
+  const onContextMenu = (event: ReactMouseEvent) => {
+    const { start, end } = prompt.current?.selection() ?? { start: 0, end: 0 };
     const selected = draft.slice(start, end);
     addToContextMenu(event, [
       {
@@ -397,29 +377,31 @@ export function Composer({
             ))}
           </ul>
         )}
-        <textarea
-          ref={prompt}
-          aria-label="Prompt"
-          aria-controls={menu.open ? listId : undefined}
-          aria-activedescendant={menu.open?.options.length ? optionId(menu.open.active) : undefined}
-          rows={2}
-          placeholder={fullPlaceholder}
-          disabled={disabled}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value, event.target.selectionStart ?? event.target.value.length)}
-          onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-          onContextMenu={onContextMenu}
-          onFocus={() => {
-            focused.current = true;
-          }}
-          onBlur={(event) => {
-            // Disabled, it loses the focus: still counted as having it, to hand it on (see above).
-            if (!event.currentTarget.disabled) focused.current = false;
-            menu.dismiss();
-          }}
-        />
+        <div onContextMenu={onContextMenu}>
+          <PromptEditor
+            ref={prompt}
+            label="Prompt"
+            controls={menu.open ? listId : undefined}
+            activeDescendant={menu.open?.options.length ? optionId(menu.open.active) : undefined}
+            placeholder={fullPlaceholder}
+            disabled={disabled}
+            known={known}
+            value={draft}
+            caret={caret}
+            onChange={setDraft}
+            onCaret={setCaret}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+            onFocus={() => {
+              focused.current = true;
+            }}
+            onBlur={() => {
+              // Disabled, it loses the focus: still counted as having it, to hand it on (see above).
+              if (!disabled) focused.current = false;
+              menu.dismiss();
+            }}
+          />
+        </div>
         {/* An answer to the panel's question goes on with the panel's buttons, or Enter: no Send, nor a reply's tools. */}
         {!dock && <div className="ctoolbar">
           {canAttach && (
@@ -480,9 +462,13 @@ function withTips(placeholder: string, { mentions, commands, diffComments }: { m
 
 type LoadSubagentTypes = (fresh: boolean) => Promise<SubagentType[]>;
 
+const NO_SUBAGENTS: SubagentType[] = [];
+const NO_COMMANDS: AgentCommand[] = [];
+const NO_FILES: AttachedFile[] = [];
+
 const QUOTED_MENTION = /^@"\S+ \(\S+\)"/;
 
-type MentionOption = { kind: 'subagent'; mention: string; type: SubagentType } | { kind: 'file'; mention: string; path: string };
+type MentionOption = { kind: 'subagent'; mention: string; type: SubagentType } | { kind: 'file' | 'folder'; mention: string; path: string };
 
 type MenuOption = AgentCommand | MentionOption;
 
@@ -492,30 +478,38 @@ function keyOf(option: MenuOption): string {
 
 /** What the menu over the prompt offers, while open: the skills and commands `/` finds, or the Subagents and files an @-mention finds. */
 type OpenMenu =
-  | { kind: 'command'; options: AgentCommand[]; active: number }
+  | { kind: 'command'; options: AgentCommand[]; active: number; start: number }
   | { kind: 'mention'; options: MentionOption[]; active: number; start: number; loading: boolean; error?: string };
 
 /**
- * The menu over the prompt: `/` at the start of the prompt lists the skills
- * and commands matching what follows it, up to a space; `@` after a space, or at the start, lists
+ * The menu over the prompt: `/` as the whole prompt lists the skills and
+ * commands matching what follows it, up to a space, and `/` after a space
+ * the skills matching what follows it up to the caret; `@` after a space, or at the start, lists
  * the Subagents and files matching what follows it up to the caret. Escape closes it until
  * what it was opened for changes.
  */
 function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { draft: string; caret: number; commands: AgentCommand[]; loadFiles?: () => Promise<string[]>; loadSubagentTypes?: LoadSubagentTypes }): {
   open: OpenMenu | undefined;
+  /** The agent's Subagents, as last listed. */
+  subagents: SubagentType[];
+  /** The working copy's files and folders, as last listed. */
+  paths: string[];
   setActive: (index: number) => void;
   dismiss: () => void;
 } {
-  const command = commands.length ? /^\/(\S*)$/.exec(draft) : null;
+  const command = commands.length ? commandTyped(draft, caret) : undefined;
   const mention = !command && loadFiles ? /(^|\s)@([^\s@]*)$/.exec(draft.slice(0, caret)) : null;
   /** Where the mention's `@` is. */
   const mentionStart = mention ? caret - mention[2]!.length - 1 : -1;
   /** What the menu is about: closing it closes it for that only. */
-  const trigger = command ? 'command' : mention ? `mention:${mentionStart}` : undefined;
+  const trigger = command ? `command:${command.start}` : mention ? `mention:${mentionStart}` : undefined;
   const [dismissed, setDismissed] = useState<string>();
   const [activeKey, setActiveKey] = useState<string>();
   const [files, setFiles] = useState<{ list?: string[]; loading: boolean; error?: string }>({ loading: false });
   const [subagentTypes, setSubagentTypes] = useState<{ list?: SubagentType[]; loading: boolean }>({ loading: false });
+  /** The Subagents last listed, kept while they are listed again. */
+  const lastSubagents = useRef(NO_SUBAGENTS);
+  if (subagentTypes.list) lastSubagents.current = subagentTypes.list;
   // A new mention lists the files again: the agent may have added some.
   const mentionAt = mention ? trigger : undefined;
   useEffect(() => {
@@ -536,7 +530,8 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
       current = false;
     };
   }, [mentionAt]);
-  const query = (command?.[1] ?? mention?.[2] ?? '').toLowerCase();
+  const paths = useMemo(() => withFolders(files.list ?? []), [files.list]);
+  const query = (command?.query ?? mention?.[2] ?? '').toLowerCase();
   useEffect(() => setActiveKey(undefined), [trigger, query]);
   useEffect(() => {
     if (dismissed !== undefined && dismissed !== trigger) setDismissed(undefined);
@@ -545,13 +540,14 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
   const activeAmong = (options: MenuOption[]) => Math.max(0, options.findIndex((option) => keyOf(option) === activeKey));
   let open: OpenMenu | undefined;
   if (trigger !== undefined && dismissed !== trigger) {
-    if (command) {
-      const options = matchCommands(commands, query);
-      open = { kind: 'command', options, active: activeAmong(options) };
+    // Further in the prompt, only a skill goes, and only one matching: a path may start with `/` too.
+    const options = command && matchCommands(command.start ? commands.filter((c) => c.kind === 'skill') : commands, query);
+    if (command && options && (command.start === 0 || options.length > 0)) {
+      open = { kind: 'command', options, active: activeAmong(options), start: command.start };
     } else if (mention) {
       const options: MentionOption[] = [
         ...matchSubagentTypes(subagentTypes.list ?? [], query).map((type) => ({ kind: 'subagent' as const, mention: type.mention, type })),
-        ...matchFiles(files.list ?? [], query).map((path) => ({ kind: 'file' as const, mention: `@${path}`, path })),
+        ...matchFiles(paths, query).map((path) => ({ kind: path.endsWith('/') ? ('folder' as const) : ('file' as const), mention: `@${path}`, path })),
       ];
       open = { kind: 'mention', options, active: activeAmong(options), start: mentionStart, loading: (files.loading && !files.list) || (subagentTypes.loading && !subagentTypes.list), ...(files.error ? { error: files.error } : {}) };
     }
@@ -560,7 +556,15 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
     const option = open?.options[index];
     if (option) setActiveKey(keyOf(option));
   };
-  return { open, setActive, dismiss: () => setDismissed(trigger) };
+  return { open, subagents: lastSubagents.current, paths, setActive, dismiss: () => setDismissed(trigger) };
+}
+
+/** The `/` name being typed, if any: the whole prompt, or a word after a space that the caret ends, and where its `/` is. */
+function commandTyped(draft: string, caret: number): { start: number; query: string } | undefined {
+  const whole = /^\/(\S*)$/.exec(draft);
+  if (whole) return { start: 0, query: whole[1]! };
+  const word = /\s\/([^\s/]*)$/.exec(draft.slice(0, caret));
+  return word ? { start: caret - word[1]!.length - 1, query: word[1]! } : undefined;
 }
 
 /**
@@ -591,22 +595,32 @@ function matchSubagentTypes(types: SubagentType[], query: string): SubagentType[
   });
 }
 
+/** The files, then the folders they are in, each ending in `/`. */
+function withFolders(files: string[]): string[] {
+  const folders = new Set<string>();
+  for (const file of files) {
+    for (let slash = file.indexOf('/'); slash !== -1; slash = file.indexOf('/', slash + 1)) folders.add(file.slice(0, slash + 1));
+  }
+  return [...files, ...[...folders].sort()];
+}
+
 /**
- * The files matching `query`, best first: those whose name starts with it,
+ * The files and folders matching `query`, best first: those whose name starts with it,
  * then whose name has it, then whose path does; the shorter name first, the
  * one closest to the exact name.
  */
 function matchFiles(files: string[], query: string): string[] {
   if (!query) return files.slice(0, MAX_SUGGESTED);
+  const nameStart = (path: string) => path.lastIndexOf('/', path.length - 2) + 1;
   const rank = (path: string) => {
     const lower = path.toLowerCase();
-    const name = lower.slice(lower.lastIndexOf('/') + 1);
+    const name = lower.slice(nameStart(lower)).replace(/\/$/, '');
     if (name.startsWith(query)) return 0;
     if (name.includes(query)) return 1;
     return lower.includes(query) ? 2 : 3;
   };
   return files
-    .map((path) => ({ path, rank: rank(path), name: path.length - path.lastIndexOf('/') }))
+    .map((path) => ({ path, rank: rank(path), name: path.length - nameStart(path) }))
     .filter((f) => f.rank < 3)
     .sort((a, b) => a.rank - b.rank || a.name - b.name || a.path.localeCompare(b.path))
     .slice(0, MAX_SUGGESTED)
@@ -652,12 +666,12 @@ function MenuList({ id, open, optionId, onHover, onPick }: { id: string; open: O
             ),
           )
         : open.options.map((entry, index) =>
-            entry.kind === 'file'
+            entry.kind !== 'subagent'
               ? option(
                   index,
                   entry.path,
                   <>
-                    <FileText className="sm" />
+                    {entry.kind === 'folder' ? <Folder className="sm" aria-label="Folder" /> : <FileText className="sm" />}
                     <span className="tech ellipsis">{entry.path}</span>
                   </>,
                 )

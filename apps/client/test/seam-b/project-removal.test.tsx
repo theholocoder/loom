@@ -4,6 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { emptyDashboard, FakeMain } from './fake-main';
+import { typeIn } from './prompt';
 
 afterEach(cleanup);
 
@@ -217,9 +218,9 @@ describe('a removed Project', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
     fireEvent.click(screen.getByRole('button', { name: /Old work/ }));
 
-    const composer = screen.getByRole('textbox') as HTMLTextAreaElement;
-    expect(composer.disabled).toBe(true);
-    expect(composer.getAttribute('placeholder')).toBe("This Session's Project was removed.");
+    const composer = screen.getByRole('textbox');
+    expect(composer.getAttribute('aria-disabled')).toBe('true');
+    expect(composer.getAttribute('aria-placeholder')).toBe("This Session's Project was removed.");
   });
 
   it('reopens an archived Session of a Project still there with a new message', async () => {
@@ -227,8 +228,7 @@ describe('a removed Project', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
     fireEvent.click(screen.getByRole('button', { name: /Old work/ }));
-    const composer = screen.getByRole('textbox') as HTMLTextAreaElement;
-    fireEvent.change(composer, { target: { value: 'One more thing' } });
+    typeIn(screen.getByRole('textbox'), 'One more thing');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(main.invoked.find((i) => i.command === 'sessions.send')?.params).toMatchObject({ prompt: 'One more thing' }));
@@ -241,8 +241,7 @@ describe('a removed Project', () => {
     fireEvent.click(screen.getByRole('button', { name: /Old work/ }));
 
     expect((screen.getByRole('button', { name: /^Agent options/ }) as HTMLButtonElement).disabled).toBe(false);
-    const composer = screen.getByRole('textbox') as HTMLTextAreaElement;
-    fireEvent.change(composer, { target: { value: 'Look at @log', selectionStart: 12 } });
+    typeIn(screen.getByRole('textbox'), 'Look at @log');
     await screen.findByRole('listbox', { name: 'Files and Subagents' });
     expect(main.invoked.map((i) => i.command)).toContain('sessions.files');
   });

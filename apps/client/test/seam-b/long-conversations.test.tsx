@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS, type Project, type Session, type SessionHighlights, t
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { recordScrollsIntoView } from './scrolling';
+import { typeIn } from './prompt';
 
 const markdownRenders = vi.hoisted(() => ({ count: 0 }));
 const conversationRenders = vi.hoisted(() => ({ count: 0 }));
@@ -103,10 +104,10 @@ const questionsShown = () => conversation().queryAllByText(/^Question \d+$/).map
 describe('a long conversation', () => {
   it("doesn't render the Session again while typing in the composer", () => {
     openSession(conversationOf(3));
-    fireEvent.change(prompt(), { target: { value: 'h' } });
+    typeIn(prompt(), 'h');
     const renders = conversationRenders.count;
 
-    for (const text of ['he', 'hel', 'hell', 'hello']) fireEvent.change(prompt(), { target: { value: text } });
+    for (const text of ['he', 'hel', 'hell', 'hello']) typeIn(prompt(), text);
 
     expect(conversationRenders.count).toBe(renders);
   });
@@ -165,7 +166,7 @@ describe('a long conversation', () => {
     showEarlier();
     expect(questionsShown()).toHaveLength(20);
 
-    fireEvent.change(prompt(), { target: { value: 'One more thing' } });
+    typeIn(prompt(), 'One more thing');
     fireEvent.click(within(screen.getByRole('form', { name: 'Composer' })).getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(main.invoked.some((c) => c.command === 'sessions.send')).toBe(true));

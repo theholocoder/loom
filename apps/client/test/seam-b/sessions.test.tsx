@@ -8,6 +8,7 @@ import { startNewSession } from './new-session';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { fakeScrolling } from './scrolling';
+import { promptText, typeIn } from './prompt';
 
 afterEach(cleanup);
 
@@ -59,7 +60,7 @@ function open(main: FakeMain, session: Session) {
 
 function branchSuggestedFor(pane: HTMLElement) {
   return (prompt: string) => {
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: prompt } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), prompt);
     return (within(pane).getByRole('textbox', { name: 'Branch' }) as HTMLInputElement).value;
   };
 }
@@ -99,7 +100,7 @@ describe('starting a Session', () => {
     ]);
     fireEvent.click(screen.getByRole('option', { name: 'origin/release/1.2' }));
     expect(base.textContent).toBe('origin/release/1.2');
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Backport the fix' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Backport the fix');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() =>
@@ -133,7 +134,7 @@ describe('starting a Session', () => {
     expect(within(pane).queryByRole('button', { name: 'Branch from' })).toBeNull();
     const picker = within(pane).getByRole('button', { name: 'Worktree' });
     expect(picker.textContent).toBe('Pick a worktree');
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Carry on' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Carry on');
     expect((within(pane).getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
 
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'projects.branches')).toHaveLength(1));
@@ -163,7 +164,7 @@ describe('starting a Session', () => {
     fireEvent.click(within(again).getByRole('button', { name: 'Worktree' }));
     fireEvent.change(await screen.findByRole('textbox', { name: 'Search worktrees' }), { target: { value: 'login' } });
     fireEvent.click(await screen.findByRole('option'));
-    fireEvent.change(within(again).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Carry on' } });
+    typeIn(within(again).getByRole('textbox', { name: 'Prompt' }), 'Carry on');
     fireEvent.click(within(again).getByRole('button', { name: 'Send' }));
 
     await waitFor(() =>
@@ -264,9 +265,9 @@ describe('starting a Session', () => {
 
     fireEvent.click(within(pane).getByRole('radio', { name: 'Existing worktree' }));
 
-    const prompt = within(pane).getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
-    expect(prompt.disabled).toBe(true);
-    expect(prompt.placeholder).toBe('Pick the worktree to work in first.');
+    const prompt = within(pane).getByRole('textbox', { name: 'Prompt' });
+    expect(prompt.getAttribute('aria-disabled')).toBe('true');
+    expect(prompt.getAttribute('aria-placeholder')).toBe('Pick the worktree to work in first.');
   });
 
   it('starts a checkout Session with the prompt, then shows it', async () => {
@@ -282,7 +283,7 @@ describe('starting a Session', () => {
 
     fireEvent.click(within(pane).getByRole('radio', { name: 'Stay on current branch' }));
     expect(within(pane).queryByRole('textbox', { name: 'Branch' })).toBeNull();
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Say hello' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Say hello');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy());
@@ -306,11 +307,11 @@ describe('starting a Session', () => {
     const prompt = within(pane).getByRole('textbox', { name: 'Prompt' });
 
     expect(branch().placeholder).toBe('loom/…');
-    fireEvent.change(prompt, { target: { value: 'Fix the login bug!' } });
+    typeIn(prompt, 'Fix the login bug!');
     expect(branch().value).toBe('loom/fix-login-bug');
 
     fireEvent.change(branch(), { target: { value: 'loom/login' } });
-    fireEvent.change(prompt, { target: { value: 'Fix the login bug, please' } });
+    typeIn(prompt, 'Fix the login bug, please');
     expect(branch().value).toBe('loom/login');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
@@ -349,7 +350,7 @@ describe('starting a Session', () => {
     const prompt = within(pane).getByRole('textbox', { name: 'Prompt' });
     const branch = within(pane).getByRole('textbox', { name: 'Branch' });
     const send = within(pane).getByRole('button', { name: 'Send' }) as HTMLButtonElement;
-    fireEvent.change(prompt, { target: { value: 'Fix the login bug' } });
+    typeIn(prompt, 'Fix the login bug');
 
     fireEvent.change(branch, { target: { value: 'loom/login bug' } });
 
@@ -379,7 +380,7 @@ describe('starting a Session', () => {
     fireEvent.click(picker());
     fireEvent.click(within(screen.getByRole('listbox', { name: 'Approvals' })).getByRole('option', { name: 'Supervised' }));
     expect(picker().textContent).toContain('Supervised');
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Fix the login bug' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Fix the login bug');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.create').map((i) => (i.params as { approvalMode?: string }).approvalMode)).toEqual(['supervised']));
@@ -389,7 +390,7 @@ describe('starting a Session', () => {
     const main = renderApp(new FakeMain({ projects: [project] }, { 'sessions.create': () => inWorktree }));
     const pane = startNewSession();
 
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Fix the login bug' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Fix the login bug');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() =>
@@ -409,7 +410,7 @@ describe('starting a Session', () => {
     );
     const pane = startNewSession();
 
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Go' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Go');
     fireEvent.keyDown(within(pane).getByRole('textbox', { name: 'Prompt' }), { key: 'Enter' });
 
     expect((await within(within(pane).getByRole('form', { name: 'Composer' })).findByRole('alert')).textContent).toBe('Native is not connected');
@@ -433,7 +434,7 @@ describe('starting a Session', () => {
       }),
     );
     const pane = startNewSession();
-    fireEvent.change(within(pane).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Go' } });
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Go');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
     await within(pane).findByRole('alert');
 
@@ -458,10 +459,10 @@ describe('starting a Session', () => {
     expect(screen.getByRole('main', { name: 'New Session' })).toBe(pane);
 
     const prompt = within(pane).getByRole('textbox', { name: 'Prompt' });
-    fireEvent.change(prompt, { target: { value: 'Half a thought' } });
+    typeIn(prompt, 'Half a thought');
     fireEvent.keyDown(prompt, { key: 'Escape' });
     expect(screen.getByRole('main', { name: 'New Session' })).toBe(pane);
-    fireEvent.change(prompt, { target: { value: '' } });
+    typeIn(prompt, '');
 
     fireEvent.keyDown(prompt, { key: 'Escape' });
     expect(screen.queryByRole('main', { name: 'New Session' })).toBeNull();
@@ -529,8 +530,8 @@ describe('a Session', () => {
     expect(within(sessionMenu()).queryByRole('menuitem', { name: 'Snooze…' })).toBeNull();
     fireEvent.click(within(sessionMenu()).getByRole('menuitem', { name: 'Reopen' }));
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.unarchive').map((i) => i.params)).toEqual([{ id: inWorktree.id }]));
-    expect(screen.getByRole('textbox').getAttribute('placeholder')).toBe('Reply to reopen this Session… @ to mention a file or Subagent');
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false);
+    expect(screen.getByRole('textbox').getAttribute('aria-placeholder')).toBe('Reply to reopen this Session… @ to mention a file or Subagent');
+    expect(screen.getByRole('textbox').getAttribute('aria-disabled')).toBeNull();
   });
 
   it("says an archived Session's worktree was removed, made again when it reopens", () => {
@@ -555,8 +556,8 @@ describe('a Session', () => {
     open(renderApp(new FakeMain({ projects: [project], sessions: [missing] })), missing);
 
     expect(within(screen.getByRole('region', { name: 'Session header' })).getByRole('status', { name: 'Worktree missing' })).toBeTruthy();
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'More' } });
-    expect(screen.getByRole('textbox').getAttribute('placeholder')).toBe("This Session's worktree is missing; it can only be archived.");
+    typeIn(screen.getByRole('textbox'), 'More');
+    expect(screen.getByRole('textbox').getAttribute('aria-placeholder')).toBe("This Session's worktree is missing; it can only be archived.");
     expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(sessionMenu()).getByRole('menuitem', { name: 'Archive' }) as HTMLButtonElement).disabled).toBe(false);
   });
@@ -597,12 +598,12 @@ describe('a Session', () => {
 
     expect(screen.getByRole('status', { name: 'Session status' }).textContent).toBe('Working');
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
-    expect(screen.getByRole('textbox', { name: 'Prompt' }).getAttribute('placeholder')).toBe('Queue a message for when OpenCode finishes…');
-    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Then add tests' } });
+    expect(screen.getByRole('textbox', { name: 'Prompt' }).getAttribute('aria-placeholder')).toBe('Queue a message for when OpenCode finishes…');
+    typeIn(screen.getByRole('textbox', { name: 'Prompt' }), 'Then add tests');
     fireEvent.click(screen.getByRole('button', { name: 'Queue' }));
 
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.send')).toEqual([{ command: 'sessions.send', params: { id: 7, prompt: 'Then add tests' } }]));
-    expect((screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement).value).toBe('');
+    expect(promptText(screen.getByRole('textbox', { name: 'Prompt' }))).toBe('');
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.stop')).toEqual([{ command: 'sessions.stop', params: { id: 7 } }]));
@@ -614,16 +615,16 @@ describe('a Session', () => {
       renderApp(new FakeMain({ projects: [project], sessions: [working] }, { 'sessions.send': () => new Promise<SendResult>((resolve) => (answer = () => resolve({ sent: true }))) })),
       working,
     );
-    const prompt = screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
 
-    fireEvent.change(prompt, { target: { value: 'Also update the README' } });
+    typeIn(prompt, 'Also update the README');
     fireEvent.keyDown(prompt, { key: 'Enter' });
 
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.send')).toHaveLength(1));
-    expect(prompt.value).toBe('');
-    fireEvent.change(prompt, { target: { value: 'And bump the version' } });
+    expect(promptText(prompt)).toBe('');
+    typeIn(prompt, 'And bump the version');
     await act(async () => answer());
-    expect(prompt.value).toBe('And bump the version');
+    expect(promptText(prompt)).toBe('And bump the version');
   });
 
   it('puts the message back in the prompt when sending it fails, before what was typed since', async () => {
@@ -632,15 +633,15 @@ describe('a Session', () => {
       renderApp(new FakeMain({ projects: [project], sessions: [working] }, { 'sessions.send': () => new Promise<SendResult>((_, reject) => (fail = reject)) })),
       working,
     );
-    const prompt = screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
 
-    fireEvent.change(prompt, { target: { value: 'Also update the README' } });
+    typeIn(prompt, 'Also update the README');
     fireEvent.keyDown(prompt, { key: 'Enter' });
-    await waitFor(() => expect(prompt.value).toBe(''));
-    fireEvent.change(prompt, { target: { value: 'And bump the version' } });
+    await waitFor(() => expect(promptText(prompt)).toBe(''));
+    typeIn(prompt, 'And bump the version');
     await act(async () => fail(new Error('Native is not connected')));
 
-    expect(prompt.value).toBe('Also update the README\nAnd bump the version');
+    expect(promptText(prompt)).toBe('Also update the README\nAnd bump the version');
     expect(screen.getByRole('alert').textContent).toBe('Native is not connected');
   });
 
@@ -948,11 +949,11 @@ describe('a Session', () => {
     const main = open(renderApp(new FakeMain({ projects: [project], sessions: [finished] })), finished);
     expect(screen.getByRole('status', { name: 'Session status' }).textContent).toBe('Finished');
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Now say goodbye' } });
+    typeIn(screen.getByRole('textbox', { name: 'Prompt' }), 'Now say goodbye');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.send')).toEqual([{ command: 'sessions.send', params: { id: 7, prompt: 'Now say goodbye' } }]));
-    expect((screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement).value).toBe('');
+    expect(promptText(screen.getByRole('textbox', { name: 'Prompt' }))).toBe('');
   });
 
   it('shows the error a failed run ended with', () => {

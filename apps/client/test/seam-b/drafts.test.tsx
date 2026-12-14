@@ -4,6 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+import { caretIn, promptText, typeIn } from './prompt';
 
 afterEach(cleanup);
 
@@ -50,11 +51,11 @@ const inbox = () => within(screen.getByRole('complementary', { name: 'Inbox' }))
 /** Shows the Session titled `title`, from its Inbox card. */
 const open = (title: string) => fireEvent.click(inbox().getByRole('button', { name: title }));
 const composer = () => within(screen.getByRole('form', { name: 'Composer' }));
-const prompt = () => composer().getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
+const prompt = () => composer().getByRole('textbox', { name: 'Prompt' });
 
 /** Types `text` into the prompt, the caret at `caret` (its end by default). */
 function type(text: string, caret = text.length) {
-  fireEvent.change(prompt(), { target: { value: text, selectionStart: caret, selectionEnd: caret } });
+  typeIn(prompt(), text, caret);
 }
 
 describe("a Session's draft", () => {
@@ -63,12 +64,12 @@ describe("a Session's draft", () => {
     open('Fix login');
     type('Look at the retry');
     open('Write docs');
-    expect(prompt().value).toBe('');
+    expect(promptText(prompt())).toBe('');
     type('Document the API');
     open('Fix login');
-    expect(prompt().value).toBe('Look at the retry');
+    expect(promptText(prompt())).toBe('Look at the retry');
     open('Write docs');
-    expect(prompt().value).toBe('Document the API');
+    expect(promptText(prompt())).toBe('Document the API');
   });
 
   it('keeps where the caret was', () => {
@@ -77,7 +78,7 @@ describe("a Session's draft", () => {
     type('Look at the retry', 'Look at'.length);
     open('Write docs');
     open('Fix login');
-    expect(prompt().selectionStart).toBe('Look at'.length);
+    expect(caretIn(prompt())).toBe('Look at'.length);
   });
 
   it('keeps the files attached', () => {
@@ -124,10 +125,10 @@ describe("a Session's draft", () => {
     type('Look at the retry');
     fireEvent.click(composer().getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(main.invoked.some((i) => i.command === 'sessions.send')).toBe(true));
-    await waitFor(() => expect(prompt().value).toBe(''));
+    await waitFor(() => expect(promptText(prompt())).toBe(''));
     open('Write docs');
     open('Fix login');
-    expect(prompt().value).toBe('');
+    expect(promptText(prompt())).toBe('');
   });
 });
 
@@ -146,9 +147,9 @@ describe("New Session's draft", () => {
     fireEvent.change(composer().getByLabelText('Attach files or images'), { target: { files: [new File(['a'], 'mock.png', { type: 'image/png' })] } });
     fireEvent.click(inbox().getByRole('button', { name: 'Settings' }));
     open('Fix login');
-    expect(prompt().value).toBe('');
+    expect(promptText(prompt())).toBe('');
     startNew();
-    expect(prompt().value).toBe('Add dark mode');
+    expect(promptText(prompt())).toBe('Add dark mode');
     expect(within(composer().getByRole('list', { name: 'Attachments' })).getByRole('listitem').textContent).toContain('mock.png');
     // The branch is suggested from it, as from what is typed.
     expect((screen.getByRole('textbox', { name: 'Branch' }) as HTMLInputElement).value).toBe('loom/add-dark-mode');
@@ -160,7 +161,7 @@ describe("New Session's draft", () => {
     type('Add dark mode');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     startNew();
-    expect(prompt().value).toBe('');
+    expect(promptText(prompt())).toBe('');
   });
 
   it('is gone once a Session starts from it', async () => {
@@ -172,7 +173,7 @@ describe("New Session's draft", () => {
     await waitFor(() => expect(main.invoked.some((i) => i.command === 'sessions.create')).toBe(true));
     await screen.findByRole('heading', { name: 'Fix login' });
     startNew();
-    expect(prompt().value).toBe('');
+    expect(promptText(prompt())).toBe('');
     expect(composer().queryByRole('list', { name: 'Attachments' })).toBeNull();
   });
 

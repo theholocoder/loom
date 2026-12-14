@@ -4,6 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+import { promptText, selectIn, typeIn } from './prompt';
 
 const NOW = new Date(2026, 10, 11, 10, 42).getTime();
 const HOUR = 3_600_000;
@@ -171,7 +172,7 @@ describe("a Session's right-click menu", () => {
     pick('New Session in this worktree');
     const composer = screen.getByRole('form', { name: 'Composer' });
     expect(screen.getByRole('button', { name: 'Worktree' }).textContent).toContain('loom/fix-login');
-    fireEvent.change(within(composer).getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Also this' } });
+    typeIn(within(composer).getByRole('textbox', { name: 'Prompt' }), 'Also this');
     fireEvent.click(within(composer).getByRole('button', { name: 'Send' }));
     await waitFor(() =>
       expect(invoked(main, 'sessions.create')).toEqual([{ projectId: loom.id, workingCopy: 'worktree', agent: 'OpenCode', existing: { worktree: '/wt/fix-login' }, approvalMode: 'supervised', prompt: 'Also this' }]),
@@ -205,7 +206,7 @@ describe("a Session's right-click menu", () => {
 });
 
 describe("the composer's right-click menu", () => {
-  const prompt = () => screen.getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement;
+  const prompt = () => screen.getByRole('textbox', { name: 'Prompt' });
   function openSession() {
     const fix = session({ title: 'Fix login' });
     const main = renderApp([fix]);
@@ -215,38 +216,38 @@ describe("the composer's right-click menu", () => {
 
   it('cuts and copies what is selected in the prompt', async () => {
     openSession();
-    fireEvent.change(prompt(), { target: { value: 'Fix the login bug' } });
-    prompt().setSelectionRange(4, 13);
+    typeIn(prompt(), 'Fix the login bug');
+    selectIn(prompt(), 4, 13);
     fireEvent.contextMenu(prompt());
     expect(items()).toEqual(['Cut', 'Copy', 'Paste']);
     pick('Copy');
     await waitFor(() => expect(clipboard).toEqual(['the login']));
-    prompt().setSelectionRange(4, 14);
+    selectIn(prompt(), 4, 14);
     fireEvent.contextMenu(prompt());
     pick('Cut');
-    await waitFor(() => expect(prompt().value).toBe('Fix bug'));
+    await waitFor(() => expect(promptText(prompt())).toBe('Fix bug'));
     expect(clipboard).toEqual(['the login', 'the login ']);
   });
 
   it("pastes the clipboard's text in place of the selection", async () => {
     openSession();
-    fireEvent.change(prompt(), { target: { value: 'Fix the bug' } });
-    prompt().setSelectionRange(4, 7);
+    typeIn(prompt(), 'Fix the bug');
+    selectIn(prompt(), 4, 7);
     pasted = 'a login';
     fireEvent.contextMenu(prompt());
     pick('Paste');
-    await waitFor(() => expect(prompt().value).toBe('Fix a login bug'));
+    await waitFor(() => expect(promptText(prompt())).toBe('Fix a login bug'));
   });
 
   it('attaches an image on the clipboard, as Ctrl+V does, referring to it at the caret', async () => {
     openSession();
-    fireEvent.change(prompt(), { target: { value: 'Look' } });
+    typeIn(prompt(), 'Look');
     pastedImage = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
     fireEvent.contextMenu(prompt());
     pick('Paste');
     const attachments = await screen.findByRole('list', { name: 'Attachments' });
     expect(within(attachments).getByRole('listitem').textContent).toContain('image.png');
-    expect(prompt().value).toBe('Look[image.png]');
+    expect(promptText(prompt())).toBe('Look[image.png]');
   });
 
   it("can't cut or copy with nothing selected", () => {
@@ -278,7 +279,7 @@ describe('commenting on the conversation', () => {
 
     const chips = within(screen.getByRole('list', { name: 'Comments' }));
     expect(chips.getByRole('listitem').textContent).toContain('“The login form retries twice.”');
-    expect(screen.getByRole('textbox', { name: 'Prompt' }).getAttribute('placeholder')).toBe('Reply to OpenCode… @ to mention a file or Subagent');
+    expect(screen.getByRole('textbox', { name: 'Prompt' }).getAttribute('aria-placeholder')).toBe('Reply to OpenCode… @ to mention a file or Subagent');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(invoked(main, 'sessions.send')).toEqual([{ id: fix.id, prompt: '', comments: [{ quote: 'The login form retries twice.', note: 'Why twice?' }] }]));
   });

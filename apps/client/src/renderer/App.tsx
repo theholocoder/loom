@@ -490,7 +490,7 @@ function focusedElement(): HTMLElement | null {
 
 /** Whether a key goes to a text field, where it types rather than runs a shortcut. */
 function isTyping(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'));
+  return target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select, [contenteditable="true"]'));
 }
 
 /**
