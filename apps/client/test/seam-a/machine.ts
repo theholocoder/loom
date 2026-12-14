@@ -14,6 +14,7 @@ export interface OpencodeScript {
   subagents?: Array<{ id: string; name?: string; description?: string; mode: 'primary' | 'subagent' | 'all'; hidden?: boolean }>;
   noCatalog?: boolean;
   sessionList?: boolean;
+  serveCrash?: string;
   acp?: {
     turns: AcpTurn[];
     writeOnExit?: string;

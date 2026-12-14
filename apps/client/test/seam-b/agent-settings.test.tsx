@@ -51,6 +51,15 @@ describe("Settings' Agents page", () => {
     expect(agent('Claude Code').getByText('signed in')).toBeTruthy();
   });
 
+  it("says an agent that can't run in its Environment can't run there, and why, rather than that it is too old", () => {
+    const why = "OpenCode can't lock its database here: SQLite's WAL mode doesn't work on WSL 1.";
+    const agent = openAgents(new FakeMain({ environments: [environment([{ ...openCode, state: 'unsupported', version: '2.5.1', error: why }])] }));
+
+    expect(agent('OpenCode').getByText("can't run here")).toBeTruthy();
+    expect(agent('OpenCode').queryByText('too old')).toBeNull();
+    expect(agent('OpenCode').getByRole('alert').textContent).toBe(why);
+  });
+
   it('turns an agent off and on', async () => {
     const main = new FakeMain({ environments: [environment([openCode, claudeCode])] });
     const toggle = () => openedAgent('Claude Code').getByRole('checkbox', { name: 'Enable Claude Code' }) as HTMLInputElement;

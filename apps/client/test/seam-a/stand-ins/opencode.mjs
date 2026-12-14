@@ -4,7 +4,8 @@
 // <script.json>.log, one JSON argv per line.
 //
 // It fakes what Loom's detection uses: `opencode --version`, and
-// `opencode serve --stdio`, which prints {"url": ...} on stdout, serves
+// `opencode serve --stdio`, which prints {"url": ...} on stdout (with
+// `serveCrash`, prints that on stderr and exits instead), serves
 // `GET /api/integration`, `GET /api/model` (the script's `models`, in
 // OpenCode's shape), `GET /api/model/default` (the first of them, 404 with none), `GET /api/command` and `GET /api/skill` (none until
 // `/api/model` was asked, as OpenCode loads them with the checkout) behind Basic auth with OPENCODE_SERVER_PASSWORD, and
@@ -71,6 +72,9 @@ appendFileSync(`${scriptPath}.log`, JSON.stringify(args) + '\n');
 
 if (args[0] === '--version') {
   process.stdout.write(`${script.version}\n`);
+} else if (args[0] === 'serve' && args.includes('--stdio') && script.serveCrash) {
+  process.stderr.write(`${script.serveCrash}\n`);
+  process.exit(1);
 } else if (args[0] === 'serve' && args.includes('--stdio')) {
   serve();
 } else if (args[0] === 'acp') {
