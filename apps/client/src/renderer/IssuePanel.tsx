@@ -1,11 +1,11 @@
 // The Issue Panel (docs/prototypes/side-panels.html): the Session's linked
 // issue as its Forge has it, read when the Panel shows and again on asking.
 // Its state, `owner/repo#12`, labels, title, author and age, how many
-// comments it has, then its body; at the foot, opening it on the Forge or
-// unlinking it.
+// comments it has, then its body and its comments, oldest first; at the foot,
+// opening it on the Forge or unlinking it.
 import { CircleCheck, CircleDot, ExternalLink, Link2Off, MessageSquare, RotateCw, User } from 'lucide-react';
 import { useState } from 'react';
-import { forgeName as forgeNameOf, type Project, type Session } from '../shared/api';
+import { forgeName as forgeNameOf, type IssueComment, type Project, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi } from './api';
 import { useDates } from './dates';
@@ -15,6 +15,7 @@ import { countText } from '../shared/counted';
 import { useNow } from './now';
 import { attempt } from './attempt';
 import { ErrorAlert } from './action';
+import { Avatar } from './MergeRequestLooks';
 
 /**
  * The Issue Panel of `session`. What goes wrong running an action goes to
@@ -90,7 +91,7 @@ export function IssuePanel({ session, project, onUnlinked, onError }: { session:
               </span>
               <span className="row">
                 <MessageSquare className="sm" />
-                {countText(details.comments, 'comment')}
+                {countText(details.commentCount, 'comment')}
               </span>
             </div>
           )}
@@ -113,6 +114,12 @@ export function IssuePanel({ session, project, onUnlinked, onError }: { session:
             {details.body.trim() ? <Markdown text={details.body} flavour="forge" /> : <p className="muted">No description.</p>}
           </section>
         )}
+        {details && (
+          <section className="mr-sec" aria-label="Comments">
+            <Comments comments={details.comments} onOpen={(url) => attempt(onError, () => api.invoke('links.open', { url }))} />
+            {details.comments.length < details.commentCount && <p className="muted">{`Only the first ${countText(details.comments.length, 'comment')} show here; open it on ${forgeName} for the rest.`}</p>}
+          </section>
+        )}
       </div>
       <footer className="mr-foot">
         <button type="button" onClick={() => attempt(onError, () => api.invoke('links.open', { url: issue.url }))}>
@@ -127,5 +134,37 @@ export function IssuePanel({ session, project, onUnlinked, onError }: { session:
         )}
       </footer>
     </div>
+  );
+}
+
+function Comments({ comments, onOpen }: { comments: IssueComment[]; onOpen: (url: string) => void }) {
+  const now = useNow();
+  const dates = useDates();
+  if (!comments.length) return <p className="muted">No comments yet.</p>;
+  return (
+    <ul className="discussion">
+      {comments.map((comment) => (
+        <li key={comment.url} className="review-card" aria-label={`Comment by ${comment.author}`}>
+          <div className="rh">
+            <Avatar name={comment.author} />
+            <b>{comment.author}</b>
+            <span className="grow" />
+            {comment.at !== undefined && (
+              <time className="muted" dateTime={new Date(comment.at).toISOString()} title={dates.full(comment.at)}>
+                {dates.ago(comment.at, now)}
+              </time>
+            )}
+            <button type="button" className="icon-btn xs" title="Open on the Forge" aria-label={`Open the comment by ${comment.author}`} onClick={() => onOpen(comment.url)}>
+              <ExternalLink />
+            </button>
+          </div>
+          {comment.body.trim() && (
+            <div className="rb">
+              <Markdown text={comment.body} flavour="forge" />
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }

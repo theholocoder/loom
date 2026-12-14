@@ -82,7 +82,12 @@ export async function launchSandbox(options: SandboxOptions): Promise<Sandbox> {
     signedInHosts: ['github.com'],
     repoView: { stdout: { nameWithOwner: 'acme/billing-api', url: 'https://github.com/acme/billing-api' } },
     issues: [
-      { number: 12, title: 'Invoices show the wrong currency', body: 'When a customer is in EU the currency is USD.', url: 'https://github.com/acme/billing-api/issues/12', labels: ['bug'], author: 'aduval', createdAt: '2026-11-09T10:00:00Z', comments: 2 },
+      { number: 12, title: 'Invoices show the wrong currency', body: 'When a customer is in EU the currency is USD.', url: 'https://github.com/acme/billing-api/issues/12', labels: ['bug'], author: 'aduval', createdAt: '2026-11-09T10:00:00Z',
+        comments: [
+          { id: 501, author: 'mlefort', body: 'Only for customers billed in EUR; GBP looks right.', createdAt: '2026-11-09T11:00:00Z' },
+          { id: 502, author: 'aduval', body: 'The currency comes from `account.region`, not the invoice.', createdAt: '2026-11-10T09:30:00Z' },
+        ],
+      },
       { number: 15, title: 'Add CSV export', body: 'Export invoices to CSV.', url: 'https://github.com/acme/billing-api/issues/15' },
     ],
     mergeRequests: [
