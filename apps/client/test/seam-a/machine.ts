@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { accessSync, appendFileSync, constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -639,8 +639,17 @@ function onHostPath(tool: string): string {
   for (const dir of (process.env.PATH ?? '').split(delimiter)) {
     for (const name of names) {
       const candidate = join(dir, name);
-      if (dir && existsSync(candidate)) return candidate;
+      if (dir && isExecutable(candidate)) return candidate;
     }
   }
   throw new Error(`${tool} is not on this machine's PATH`);
+}
+
+function isExecutable(path: string): boolean {
+  try {
+    accessSync(path, process.platform === 'win32' ? constants.F_OK : constants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
 }
