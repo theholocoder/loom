@@ -3,7 +3,7 @@
 // it, @-mentions of the working copy's files and of Subagents, and `/` for the agent's skills
 // and commands.
 import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, FolderGit2, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Reply, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { attachmentFileName, attachmentReference, bytesLabel, diffCommentRange, isConversationComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type LoomApi, type MessageComment, type NewAttachment, type SkillSource, type SubagentType } from '../shared/api';
 import { useApi } from './api';
 import { AttachmentChip } from './Attachments';
@@ -154,7 +154,7 @@ export function Composer({
   latestFiles.current = files;
   const sendingFiles = useRef<AttachedFile[]>([]);
   const attachable = canAttach && !disabled;
-  const attached = attachable ? files : [];
+  const attached = attachable ? files : NO_FILES;
   const [sending, setSending] = useState(false);
   const canSend = !disabled && !held && !sending && (canSendEmpty || draft.trim() !== '' || attached.length > 0 || comments.length > 0);
   const picker = useRef<HTMLInputElement>(null);
@@ -199,6 +199,8 @@ export function Composer({
   useEffect(() => {
     if (typingCommand) refreshCommands?.();
   }, [typingCommand]);
+  const completing = menu.open?.start;
+  const known = useMemo(() => ({ commands, subagents: menu.subagents.map(({ mention }) => mention), attachments: attached.map(({ name }) => name), completing }), [commands, menu.subagents, attached, completing]);
   const fullPlaceholder = withTips(placeholder, {
     mentions: tips && !!loadFiles,
     commands: tips && commands.length > 0,
@@ -387,6 +389,7 @@ export function Composer({
             activeDescendant={menu.open?.options.length ? optionId(menu.open.active) : undefined}
             placeholder={fullPlaceholder}
             disabled={disabled}
+            known={known}
             value={draft}
             caret={caret}
             onChange={setDraft}
@@ -463,6 +466,9 @@ function withTips(placeholder: string, { mentions, commands, diffComments }: { m
 
 type LoadSubagentTypes = (fresh: boolean) => Promise<SubagentType[]>;
 
+const NO_SUBAGENTS: SubagentType[] = [];
+const NO_FILES: AttachedFile[] = [];
+
 const QUOTED_MENTION = /^@"\S+ \(\S+\)"/;
 
 type MentionOption = { kind: 'subagent'; mention: string; type: SubagentType } | { kind: 'file'; mention: string; path: string };
@@ -475,7 +481,7 @@ function keyOf(option: MenuOption): string {
 
 /** What the menu over the prompt offers, while open: the skills and commands `/` finds, or the Subagents and files an @-mention finds. */
 type OpenMenu =
-  | { kind: 'command'; options: AgentCommand[]; active: number }
+  | { kind: 'command'; options: AgentCommand[]; active: number; start: number }
   | { kind: 'mention'; options: MentionOption[]; active: number; start: number; loading: boolean; error?: string };
 
 /**
@@ -486,6 +492,8 @@ type OpenMenu =
  */
 function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { draft: string; caret: number; commands: AgentCommand[]; loadFiles?: () => Promise<string[]>; loadSubagentTypes?: LoadSubagentTypes }): {
   open: OpenMenu | undefined;
+  /** The agent's Subagents, as last listed. */
+  subagents: SubagentType[];
   setActive: (index: number) => void;
   dismiss: () => void;
 } {
@@ -499,6 +507,9 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
   const [activeKey, setActiveKey] = useState<string>();
   const [files, setFiles] = useState<{ list?: string[]; loading: boolean; error?: string }>({ loading: false });
   const [subagentTypes, setSubagentTypes] = useState<{ list?: SubagentType[]; loading: boolean }>({ loading: false });
+  /** The Subagents last listed, kept while they are listed again. */
+  const lastSubagents = useRef(NO_SUBAGENTS);
+  if (subagentTypes.list) lastSubagents.current = subagentTypes.list;
   // A new mention lists the files again: the agent may have added some.
   const mentionAt = mention ? trigger : undefined;
   useEffect(() => {
@@ -530,7 +541,7 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
   if (trigger !== undefined && dismissed !== trigger) {
     if (command) {
       const options = matchCommands(commands, query);
-      open = { kind: 'command', options, active: activeAmong(options) };
+      open = { kind: 'command', options, active: activeAmong(options), start: 0 };
     } else if (mention) {
       const options: MentionOption[] = [
         ...matchSubagentTypes(subagentTypes.list ?? [], query).map((type) => ({ kind: 'subagent' as const, mention: type.mention, type })),
@@ -543,7 +554,7 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
     const option = open?.options[index];
     if (option) setActiveKey(keyOf(option));
   };
-  return { open, setActive, dismiss: () => setDismissed(trigger) };
+  return { open, subagents: lastSubagents.current, setActive, dismiss: () => setDismissed(trigger) };
 }
 
 /**

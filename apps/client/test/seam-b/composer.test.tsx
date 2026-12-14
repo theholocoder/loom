@@ -5,7 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { AgentCommand, Attachment, Project, SendResult, Session, SubagentType } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
-import { promptText, typeIn } from './prompt';
+import { promptText, selectIn, typeAtCaret, typeIn } from './prompt';
 
 vi.mock('@pierre/diffs/react', () => ({
   File: ({ file, options }: { file: { name: string; contents: string }; options: { theme: string } }) => (
@@ -715,6 +715,71 @@ describe('Markdown in the prompt', () => {
     type(prompt, '- one');
     fireEvent.keyDown(prompt, { key: 'Enter', shiftKey: true });
     expect(promptText(prompt)).toBe('- one\n- ');
+  });
+});
+
+describe('pills in the prompt', () => {
+  const commands: AgentCommand[] = [
+    { kind: 'skill', name: 'tdd', description: 'Test-driven development.' },
+    { kind: 'command', name: 'init', description: 'guided AGENTS.md setup' },
+  ];
+  const subagents: SubagentType[] = [{ name: 'Explore', mention: '@"Explore (agent)"' }];
+  const open = () =>
+    openSession(new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => commands, 'sessions.files': () => ['src/billing/invoice.ts'], 'sessions.subagentTypes': () => subagents }));
+  const pills = (prompt: HTMLElement) => [...prompt.querySelectorAll<HTMLElement>('.prompt-pill')].map((pill) => [pill.dataset.kind, pill.textContent]);
+
+  it('shows a skill or command starting the prompt, a Subagent, a file, a folder and an attachment as pills', async () => {
+    const { composer, prompt } = open();
+    type(prompt, '/');
+    await composer.findByRole('option', { name: '/tdd' });
+    type(prompt, 'Ask @');
+    await composer.findByRole('option', { name: '@"Explore (agent)"' });
+    fireEvent.paste(prompt, { clipboardData: { files: [new File([new Uint8Array([1])], 'image.png', { type: 'image/png' })] } });
+
+    type(prompt, '/tdd with @"Explore (agent)" on @src/billing/invoice.ts in @src/billing/ as [image.png] shows, not /init or [other.png]');
+
+    expect(pills(prompt)).toEqual([
+      ['skill', 'tdd'],
+      ['subagent', 'Explore'],
+      ['file', 'src/billing/invoice.ts'],
+      ['folder', 'src/billing/'],
+      ['attachment', 'image.png'],
+    ]);
+    type(prompt, '/init the repo');
+    expect(pills(prompt)).toEqual([['command', 'init']]);
+  });
+
+  it('leaves what the menu completes as typed until it is picked or the menu closes', async () => {
+    const { composer, prompt } = open();
+
+    type(prompt, 'Look at @');
+    typeAtCaret(prompt, 'src/billing/invoice.ts');
+    await composer.findByRole('option', { name: 'src/billing/invoice.ts' });
+    expect(pills(prompt)).toEqual([]);
+    fireEvent.keyDown(prompt, { key: 'Escape' });
+    expect(pills(prompt)).toEqual([['file', 'src/billing/invoice.ts']]);
+
+    type(prompt, '/');
+    typeAtCaret(prompt, 'tdd');
+    await composer.findByRole('option', { name: '/tdd' });
+    expect(pills(prompt)).toEqual([]);
+  });
+
+  it('removes a pill whole on Backspace after it, or Delete before it', async () => {
+    const { composer, prompt } = open();
+    type(prompt, '/td');
+    await composer.findByRole('option', { name: '/tdd' });
+    fireEvent.keyDown(prompt, { key: 'Enter' });
+    expect(promptText(prompt)).toBe('/tdd ');
+
+    typeAtCaret(prompt, 'on @src/billing/invoice.ts ');
+    fireEvent.keyDown(prompt, { key: 'Backspace' });
+    fireEvent.keyDown(prompt, { key: 'Backspace' });
+    expect(promptText(prompt)).toBe('/tdd on ');
+
+    selectIn(prompt, 0);
+    fireEvent.keyDown(prompt, { key: 'Delete' });
+    expect(promptText(prompt)).toBe(' on ');
   });
 });
 

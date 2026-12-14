@@ -260,6 +260,9 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .composer .prompt .md-link { color: var(--accent); }
 .composer .prompt .md-quote { color: var(--muted); font-style: italic; }
 .composer .prompt .md-mark { color: var(--muted); }
+.composer .prompt .prompt-pill { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0 6px 0 4px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); font-weight: 500; vertical-align: baseline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer .prompt .prompt-pill svg { flex-shrink: 0; color: var(--accent); }
+.composer .prompt .prompt-pill[data-kind="file"], .composer .prompt .prompt-pill[data-kind="folder"], .composer .prompt .prompt-pill[data-kind="attachment"] { font-family: var(--mono); font-size: .9em; font-weight: 400; }
 .ctoolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; }
 .ctoolbar .sep { margin: 0 2px; }
 .setup-chat { display: flex; flex-direction: column; }

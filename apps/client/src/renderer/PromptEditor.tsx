@@ -4,10 +4,13 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { insertNewlineContinueMarkupCommand, markdown } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { Annotation, Compartment, EditorSelection, EditorState, Prec } from '@codemirror/state';
-import { EditorView, keymap, placeholder as placeholderText } from '@codemirror/view';
+import { Annotation, Compartment, EditorSelection, EditorState, Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { Decoration, EditorView, keymap, placeholder as placeholderText, WidgetType, type DecorationSet } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react';
+import { Bot, FileText, Folder, Paperclip, Sparkles, SquareSlash, type LucideIcon } from 'lucide-react';
+import { createElement, useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { promptTokens, type KnownTokens, type PromptToken, type PromptTokenKind } from './prompt-tokens';
 
 /** What the composer does to the prompt box's text. */
 export interface PromptHandle {
@@ -36,6 +39,58 @@ const markdownLooks = HighlightStyle.define([
   { tag: [tags.processingInstruction, tags.contentSeparator, tags.labelName], class: 'md-mark' },
 ]);
 
+const PILL_ICONS: Record<PromptTokenKind, LucideIcon> = { skill: Sparkles, command: SquareSlash, subagent: Bot, file: FileText, folder: Folder, attachment: Paperclip };
+/** Each pill's icon, as markup: the widget is plain DOM. */
+const pillIcons = Object.fromEntries(Object.entries(PILL_ICONS).map(([kind, icon]) => [kind, renderToStaticMarkup(createElement(icon, { className: 'sm', 'aria-hidden': true }))])) as Record<PromptTokenKind, string>;
+
+/** A skill, command, Subagent, file, folder or attachment named in the prompt, shown as a pill: its icon and name. */
+class Pill extends WidgetType {
+  constructor(readonly token: PromptToken) {
+    super();
+  }
+  override eq(other: Pill) {
+    return other.token.kind === this.token.kind && other.token.text === this.token.text;
+  }
+  toDOM() {
+    const pill = document.createElement('span');
+    pill.className = 'prompt-pill';
+    pill.dataset.kind = this.token.kind;
+    pill.title = this.token.text;
+    pill.innerHTML = pillIcons[this.token.kind];
+    pill.append(this.token.label);
+    return pill;
+  }
+}
+
+const setKnown = StateEffect.define<KnownTokens>();
+
+/** The pills, each one piece: the caret steps over it, and Backspace or Delete takes it whole. */
+function pills(known: KnownTokens): Extension {
+  const knownField = StateField.define<KnownTokens>({
+    create: () => known,
+    update: (value, transaction) => transaction.effects.reduce((was, effect) => (effect.is(setKnown) ? effect.value : was), value),
+  });
+  /** The pills in the prompt; the word the menu completes is one only if it already was, its text unchanged, so that Backspace still takes it whole. */
+  const decorate = (state: EditorState, before?: DecorationSet) => {
+    const { completing } = state.field(knownField);
+    const wasPill = (token: PromptToken) => {
+      let was = false;
+      before?.between(token.from, token.to, (from, to, { spec }) => {
+        if (from === token.from && to === token.to && (spec.widget as Pill).token.text === token.text) was = true;
+      });
+      return was;
+    };
+    const tokens = promptTokens(state.doc.toString(), state.field(knownField)).filter((token) => token.from !== completing || wasPill(token));
+    return Decoration.set(tokens.map((token) => Decoration.replace({ widget: new Pill(token) }).range(token.from, token.to)));
+  };
+  const field = StateField.define<DecorationSet>({
+    create: (state) => decorate(state),
+    update: (value, transaction) => (transaction.docChanged || transaction.effects.some((effect) => effect.is(setKnown)) ? decorate(transaction.state, value.map(transaction.changes)) : value),
+    provide: (self) => [EditorView.decorations.from(self), EditorView.atomicRanges.of((view) => view.state.field(self))],
+  });
+  return [knownField, field];
+}
+
 /**
  * The prompt's text, following `value` and reporting each change to it.
  * `caret` is where the caret goes when `value` changes from outside, as
@@ -50,6 +105,7 @@ export function PromptEditor({
   label,
   placeholder,
   disabled,
+  known,
   controls,
   activeDescendant,
   onChange,
@@ -65,6 +121,8 @@ export function PromptEditor({
   label: string;
   placeholder: string;
   disabled: boolean;
+  /** What the pills are known from: a change to it should be a new object. */
+  known: KnownTokens;
   controls?: string;
   activeDescendant?: string;
   onChange: (value: string, caret: number) => void;
@@ -119,6 +177,7 @@ export function PromptEditor({
           keymap.of([...defaultKeymap, ...historyKeymap]),
           markdown(),
           syntaxHighlighting(markdownLooks),
+          pills(known),
           EditorView.lineWrapping,
           editable.of(editability()),
           attributes.of(contentAttributes()),
@@ -152,6 +211,10 @@ export function PromptEditor({
   useEffect(() => {
     view.current!.dispatch({ effects: [editable.reconfigure(editability()), attributes.reconfigure(contentAttributes()), hint.reconfigure(placeholderText(placeholder))] });
   }, [disabled, label, placeholder, controls, activeDescendant]);
+
+  useEffect(() => {
+    view.current!.dispatch({ effects: setKnown.of(known) });
+  }, [known]);
 
   useImperativeHandle(ref, () => handle(view), []);
 
