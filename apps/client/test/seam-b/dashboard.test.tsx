@@ -209,7 +209,7 @@ describe('the dashboard', () => {
     expect(within(mix).getByText('output <1%').title).toBe(`${(4000).toLocaleString()} tokens`);
   });
 
-  it('shows use outside any Project with the rest, under its folder, and together as "Other projects" per Project', async () => {
+  it('shows use outside any Project with the rest, together as "Other projects", last', async () => {
     const base = dashboard();
     const withFolders: UsageDashboard = {
       ...base,
@@ -225,7 +225,11 @@ describe('the dashboard', () => {
     expect(within(perPlace).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['loom900k', 'docs300k', 'Other projects150k']);
     expect(within(perPlace).getByText('Other projects').title).toBe('/home/me/notes: 100k\nOther folders: 50k');
     expect(within(view).queryByRole('region', { name: 'Outside Loom' })).toBeNull();
-    expect(within(view).getByRole('img', { name: 'Tokens per day by Project' }).querySelectorAll('rect[fill]')).toHaveLength(4);
+    const legend = view.querySelector('.legend')!;
+    expect([...legend.children].map((i) => i.textContent)).toEqual(['loom', 'docs', 'Other projects']);
+    const chart = within(view).getByRole('img', { name: 'Tokens per day by Project' });
+    expect(chart.querySelectorAll('rect[fill]')).toHaveLength(3);
+    expect([...chart.querySelectorAll('title')].at(-1)!.textContent).toMatch(/\nOther projects: 150k$/);
   });
 
   it('shows no "Other projects" per Project when all use is in Projects', async () => {

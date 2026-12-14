@@ -85,6 +85,7 @@ function Content({
   onOpenSession: (session: Session) => void;
 }) {
   const { mix } = data;
+  const perProject = byProject(data);
   const mixParts = [
     { label: 'cache read', value: mix.cacheRead, color: 'var(--accent)' },
     { label: 'input', value: mix.input, color: 'color-mix(in srgb, var(--accent) 65%, var(--panel))' },
@@ -118,8 +119,8 @@ function Content({
           <div className="card-head">
             <h3 id="dash-per-day">Tokens per day</h3>
             <div className="legend">
-              {data.perPlace.map((place) => (
-                <span key={place.key} title={place.folder}>
+              {perProject.perPlace.map((place) => (
+                <span key={place.key} title={place.title}>
                   <span className="sw" style={{ background: colorOf(place) }} />
                   {place.label}
                   {place.removed && <RemovedTag />}
@@ -127,13 +128,13 @@ function Content({
               ))}
             </div>
           </div>
-          {data.tokens === 0 ? <div className="empty">No usage recorded in the last {data.days} days.</div> : <DayChart data={data} colorOf={colorOf} />}
+          {data.tokens === 0 ? <div className="empty">No usage recorded in the last {data.days} days.</div> : <DayChart data={perProject} colorOf={colorOf} />}
         </section>
         <section className="card" aria-labelledby="dash-per-project">
           <div className="card-head">
             <h3 id="dash-per-project">Tokens per Project</h3>
           </div>
-          <Bars label="Tokens per Project" rows={projectRowsThenOtherProjects(data.perPlace, colorOf)} format={formatTokens} />
+          <Bars label="Tokens per Project" rows={perProject.perPlace.map((p) => ({ key: p.key, label: p.label, title: p.title, removed: p.removed, value: p.tokens, color: colorOf(p) }))} format={formatTokens} />
         </section>
         <section className="card" aria-labelledby="dash-per-model">
           <div className="card-head">
@@ -313,17 +314,28 @@ function Bars({ label, rows, format }: { label: string; rows: Array<{ key?: stri
   );
 }
 
-function projectRowsThenOtherProjects(places: UsagePlace[], colorOf: (place: UsagePlace) => string) {
-  const rows: Array<{ key: string; label: string; title?: string; removed?: boolean; value: number; color: string }> = places
-    .filter((p) => p.projectId !== undefined)
-    .map((p) => ({ key: p.key, label: p.label, removed: p.removed, value: p.tokens, color: colorOf(p) }));
-  const others = places.filter((p) => p.projectId === undefined);
-  if (others.length) {
-    const title = others.map((p) => `${p.folder ?? p.label}: ${formatTokens(p.tokens)}`).join('\n');
-    rows.push({ key: 'other-projects', label: 'Other projects', title, value: others.reduce((sum, p) => sum + p.tokens, 0), color: 'var(--muted)' });
-  }
-  return rows;
+type ShownPlace = UsagePlace & { title?: string };
+
+function byProject(data: UsageDashboard): Omit<UsageDashboard, 'perPlace'> & { perPlace: ShownPlace[] } {
+  const others = data.perPlace.filter((p) => p.projectId === undefined);
+  if (!others.length) return data;
+  const otherKeys = new Set(others.map((p) => p.key));
+  const title = others.map((p) => `${p.folder ?? p.label}: ${formatTokens(p.tokens)}`).join('\n');
+  return {
+    ...data,
+    perPlace: [...data.perPlace.filter((p) => p.projectId !== undefined), { key: OTHER_PROJECTS, label: 'Other projects', title, tokens: others.reduce((sum, p) => sum + p.tokens, 0) }],
+    perDay: data.perDay.map((day) => {
+      const byPlace: Record<string, number> = {};
+      for (const [key, tokens] of Object.entries(day.byPlace)) {
+        const shown = otherKeys.has(key) ? OTHER_PROJECTS : key;
+        byPlace[shown] = (byPlace[shown] ?? 0) + tokens;
+      }
+      return { ...day, byPlace };
+    }),
+  };
 }
+
+const OTHER_PROJECTS = 'other-projects';
 
 /** Tokens per day as bars stacked by Project, with a tooltip per day. */
 function DayChart({ data, colorOf }: { data: UsageDashboard; colorOf: (place: UsagePlace) => string }) {
