@@ -208,6 +208,7 @@ export class FakeMain implements LoomApi {
       'sessions.setDiffBase': () => {},
       'sessions.retry': () => {},
       'sessions.continue': () => {},
+      'sessions.continueAtReset': () => {},
       'sessions.answer': () => {},
       'sessions.trust': () => {},
       'sessions.approve': () => {},

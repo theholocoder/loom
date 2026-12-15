@@ -180,6 +180,10 @@ _Avoid_: Status bar, Session info
 A share of an **Agent**'s subscription that refills when its window resets: Claude Code's 5-hour, weekly and Fable weekly limits, as last reported for its account in an **Environment**: by a run's usage update, or by Loom asking once it connects to the Environment and then every ten minutes (less often while Claude Code's usage endpoint refuses with a 429), while a Claude Code Session there is not archived and Claude Code is billed through a subscription. Loom shows what is left of each against the time left in its window, and when, at the pace so far, it runs out before it resets.
 _Avoid_: Quota, rate limit, plan usage
 
+**Continue at reset**:
+A **Session** set to go on by itself once the **Subscription limit** that refused its run resets. Claude Code says when, with the error the run ends on; the user picks it on that error, and the Session's Continue (or Retry, for a run refused before any work) is sent 30 seconds after that time, once its **Environment** is running: at the next start if the **Client** was closed then. It is per Session: a **Lead** and each of its Sessions are set apart. Anything that changes its status (a message from the user, archiving) cancels it, as does cancelling it by hand.
+_Avoid_: Auto-continue, scheduled prompt
+
 **Session details**:
 What rarely changes about a **Session** (its **Project**, **Environment**, working copy, branch, agent and model), shown on demand rather than kept on screen.
 _Avoid_: Session info

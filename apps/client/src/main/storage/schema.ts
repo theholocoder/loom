@@ -51,6 +51,7 @@ export interface SessionsTable {
   approval_mode: ApprovalMode;
   unread: number;
   snoozed_until: number | null;
+  continues_at: number | null;
   woke_at: number | null;
   branch: string | null;
   issue_number: number | null;

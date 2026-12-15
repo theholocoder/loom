@@ -34,6 +34,7 @@ export interface AcpProfile {
   backgroundCommand?: (update: SessionUpdate) => BackgroundCommandNews | undefined;
   usage?: AgentUsageSource;
   limits?: (update: SessionUpdate) => SubscriptionLimitReport | undefined;
+  limitResetOf?: (errorData: unknown) => number | undefined;
 }
 
 export interface AcpPrimaryAgents {
@@ -498,7 +499,8 @@ export class AcpAdapter implements AgentAdapter {
         },
         (error: Error) => {
           ended();
-          onEvent({ type: 'run-failed', error: error.message });
+          const limitResetsAt = error instanceof AcpError ? this.profile.limitResetOf?.(error.data) : undefined;
+          onEvent({ type: 'run-failed', error: error.message, ...(limitResetsAt === undefined ? {} : { limitResetsAt }) });
         },
       );
     };

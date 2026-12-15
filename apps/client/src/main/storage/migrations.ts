@@ -491,4 +491,7 @@ export const migrations: Migration[] = [
       await db.updateTable('session_panels').set({ state }).where('session_id', '=', row.session_id).execute();
     }
   },
+  async (db) => {
+    await db.schema.alterTable('sessions').addColumn('continues_at', 'integer').execute();
+  },
 ];

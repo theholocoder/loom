@@ -99,7 +99,15 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
     backgroundCommand,
     usage: claudeCodeUsage,
     limits,
+    limitResetOf,
   };
+}
+
+function limitResetOf(errorData: unknown): number | undefined {
+  const { errorKind, rateLimit } = (errorData ?? {}) as { errorKind?: unknown; rateLimit?: { resetsAt?: unknown } };
+  const resetsAt = rateLimit?.resetsAt;
+  if (errorKind !== 'rate_limit' || typeof resetsAt !== 'number' || !Number.isFinite(resetsAt)) return undefined;
+  return resetsAt * 1000;
 }
 
 function limits(update: SessionUpdate): SubscriptionLimitReport | undefined {

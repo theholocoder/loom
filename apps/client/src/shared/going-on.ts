@@ -46,3 +46,9 @@ export function goingOn(session: Pick<Session, 'status' | 'waitingReason' | 'wor
       return undefined;
   }
 }
+
+export function limitResetOf(session: Pick<Session, 'status' | 'waitingReason' | 'worktreeMissing'>, items: readonly TranscriptItem[]): number | undefined {
+  const last = items.at(-1);
+  if (last?.kind !== 'error' || goingOn(session, items) === undefined) return undefined;
+  return last.limitResetsAt;
+}

@@ -5,7 +5,7 @@ import { LEAD_DESCRIPTION } from '../shared/leads';
 import { BecameLead, LeadFilterBar, LeadIcon, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type LeadFilter } from './Leads';
 import { leadParts, needsYouOf, type LeadPart } from './lead-log';
 import { WAITING } from './status-looks';
-import { goingOn } from '../shared/going-on';
+import { goingOn, limitResetOf } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, namedByModel, suggestBranch } from '../shared/branches';
 import { splitDetails, withDetails } from '../shared/errors';
 import { panelsIn } from '../shared/panels';
@@ -602,6 +602,7 @@ export function SessionView({
   const starting = working && (environment?.state === 'idle' || environment?.state === 'starting' || environment?.state === 'disconnected');
   const going = goingOn(session, items);
   const retryable = going === 'retry';
+  const waitsOnLimit = limitResetOf(session, items) !== undefined;
   const firstAsked = session.status === 'waiting' ? items.find((i) => (i.kind === 'question' || i.kind === 'trust' || i.kind === 'approval') && i.state === 'asked') : undefined;
   const asked = firstAsked !== undefined;
   const pickersDisabled = working || asked || readOnly || !!session.worktreeMissing;
@@ -745,6 +746,14 @@ export function SessionView({
   const retry = () => runCommand(() => api.invoke('sessions.retry', { id: session.id }));
   const goOn = () => void runCommand(() => api.invoke('sessions.continue', { id: session.id }));
   const offeredOn = (item: TranscriptItem) => (item === items.at(-1) ? going : undefined);
+  const atLimitReset: AtLimitReset | undefined = waitsOnLimit
+    ? {
+        label: going === 'retry' ? 'Retry when the limit resets' : 'Continue when the limit resets',
+        continuesAt: session.continuesAt,
+        schedule: () => void runCommand(() => api.invoke('sessions.continueAtReset', { id: session.id, scheduled: true })),
+        cancel: () => void runCommand(() => api.invoke('sessions.continueAtReset', { id: session.id, scheduled: false })),
+      }
+    : undefined;
 
   const composerDisabled = readOnly || (asked && !freeAnswer) || !!session.worktreeMissing || setup === 'failed';
   const commentOnConversation = (event: ReactMouseEvent<HTMLElement>) => {
@@ -957,7 +966,13 @@ export function SessionView({
         <SessionAskCard item={item} onOpen={onOpenSession} />
       </div>
     ) : (
-      <ErrorCard key={item.id} message={item.message} onRetry={offeredOn(item) === 'retry' ? retry : undefined} onContinue={offeredOn(item) === 'continue' ? goOn : undefined} />
+      <ErrorCard
+        key={item.id}
+        message={item.message}
+        onRetry={offeredOn(item) === 'retry' ? retry : undefined}
+        onContinue={offeredOn(item) === 'continue' ? goOn : undefined}
+        atLimitReset={offeredOn(item) ? atLimitReset : undefined}
+      />
     );
   const StatusGlyph = status.icon;
   const statusIcon = <StatusGlyph className="sm" />;
@@ -1364,7 +1379,14 @@ function QueuedMessageEditor({ message, onSave, onCancel }: { message: QueuedMes
   );
 }
 
-function ErrorCard({ message, onRetry, onContinue }: { message: string; onRetry?: () => void; onContinue?: () => void }) {
+interface AtLimitReset {
+  label: string;
+  continuesAt?: number;
+  schedule: () => void;
+  cancel: () => void;
+}
+
+function ErrorCard({ message, onRetry, onContinue, atLimitReset }: { message: string; onRetry?: () => void; onContinue?: () => void; atLimitReset?: AtLimitReset }) {
   return (
     <div className="tools">
       <div className="tool failed">
@@ -1386,9 +1408,35 @@ function ErrorCard({ message, onRetry, onContinue }: { message: string; onRetry?
               Continue
             </button>
           )}
+          {atLimitReset && <ContinueAtLimitReset {...atLimitReset} />}
         </div>
       </div>
     </div>
+  );
+}
+
+function ContinueAtLimitReset({ label, continuesAt, schedule, cancel }: AtLimitReset) {
+  const dates = useDates();
+  const now = useNow();
+  if (continuesAt === undefined) {
+    return (
+      <button type="button" onClick={schedule}>
+        <AlarmClock className="sm" />
+        {label}
+      </button>
+    );
+  }
+  return (
+    <>
+      <span className="chip" role="status" aria-label="Continue scheduled" title={dates.full(continuesAt)}>
+        <AlarmClock className="sm" />
+        Continues {dates.upcoming(continuesAt, now)}
+      </span>
+      <button type="button" onClick={cancel}>
+        <AlarmClockOff className="sm" />
+        Cancel
+      </button>
+    </>
   );
 }
 

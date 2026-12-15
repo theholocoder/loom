@@ -111,6 +111,7 @@ export interface AcpTurn {
   hold?: string;
   settling?: string;
   error?: string;
+  errorData?: unknown;
   used?: number;
   cost?: number;
   tokens?: AcpTokens;

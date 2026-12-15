@@ -174,6 +174,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       if (isConnected && !wasConnected) {
         inBackground(projectService.checkForges(status.id).catch(() => {}).then(() => babysit?.pollAll()));
         inBackground(sessionService.lookUpBranches(status.id));
+        sessionService.continueDueAtLimitResets(status.id);
         refreshLeftovers();
         inBackground(sessionService.archiveLeftWaiting());
         const reading = usageSync.sync(status.id);
@@ -741,6 +742,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.diffFile': ({ id, path, scope }) => sessionService.diffFile(id, path, scope),
     'sessions.retry': (params) => sessionService.retry(params),
     'sessions.continue': (params) => sessionService.continue(params),
+    'sessions.continueAtReset': (params) => sessionService.continueAtReset(params),
     'sessions.answer': (params) => sessionService.answer(params),
     'sessions.trust': (params) => sessionService.trust(params),
     'sessions.approve': (params) => sessionService.approve(params),
