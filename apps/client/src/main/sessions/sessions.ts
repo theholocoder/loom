@@ -506,7 +506,7 @@ export class Sessions {
   private async namedBranch(id: number, worktree: Extract<NewWorktree['branch'], { new: string }>, names: Promise<SessionNames>): Promise<NewWorktree['branch']> {
     const { branch } = await names;
     const chosen = branch ?? worktree.new;
-    const { setup } = this.store.get(id);
+    const setup = this.store.find(id)?.setup;
     if (setup && !setupFailed(setup)) {
       this.store.update(id, { setup: named(setup, chosen), branch: chosen });
     }
