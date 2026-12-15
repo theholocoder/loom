@@ -18,7 +18,7 @@ const (
 	LinkMergeRequest = "link_merge_request"
 	LinkIssue        = "link_issue"
 	RenderHTML       = "render_html"
-	AttachFile       = "attach_file"
+	ShowImage        = "show_image"
 	ListSessions     = "list_sessions"
 	StartSession     = "start_session"
 	ReadSession      = "read_session"
@@ -93,9 +93,12 @@ var tools = []map[string]any{{
 		"required": []string{"title", "html"},
 	},
 }, {
-	"name":  AttachFile,
-	"title": "Attach file",
-	"description": "Show the user an image under your answer in this Loom conversation, as they attach files to their messages: a screenshot that proves UI work, or a diagram, chart or image you found or made. " +
+	"name":  ShowImage,
+	"title": "Show image",
+	"_meta": map[string]any{"anthropic/alwaysLoad": true},
+	"description": "Whenever you would give the user an image's path, show them the image with this tool instead: the user can't open local paths. " +
+		"Use it for a screenshot, picture, photo, diagram, chart or any image you took, found or made, such as a screenshot that proves UI work. " +
+		"It displays the image under your answer in this Loom conversation, as the user attaches files to their messages. " +
 		"Loom keeps a copy as the image is when you call it, so you can save the next screenshot to the same path. " +
 		"A Markdown image in your text, ![caption](path), shows where you write it and is attached too; use this tool for images that don't belong in the text.\n\n" +
 		"The image must be in the working copy (its path absolute, or relative to the working copy's root) or the temp directory: a PNG, JPEG, GIF, WebP or SVG of at most 10 MB. Loom says why if it refuses one.",
@@ -349,11 +352,11 @@ func (s *server) handle(line []byte) error {
 		if err := json.Unmarshal(m.Params, &call); err != nil {
 			return reply(nil, invalidParams(err))
 		}
-		if call.Name == AttachFile && !s.config.Loom.answers() {
+		if call.Name == ShowImage && !s.config.Loom.answers() {
 			answer := leadcall.Disconnected(call.Name)
 			return reply(toolResult(answer.Text, answer.IsError), nil)
 		}
-		if call.Name == AttachFile || (s.config.isLead() && isLeadTool(call.Name)) {
+		if call.Name == ShowImage || (s.config.isLead() && isLeadTool(call.Name)) {
 			go func() {
 				loom := s.config.Loom
 				answer := leadcall.Ask(loom.Address, leadcall.Call{Token: loom.Token, Tool: call.Name, Arguments: call.Arguments, TimeoutMs: loom.AnswerTimeout.Milliseconds()})

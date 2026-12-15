@@ -2,6 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AgentAttachment, EnvironmentStatus, TranscriptItem } from '../../src/shared/api';
+import { SESSION_INSTRUCTIONS } from '../../src/main/sessions/session-instructions';
 import { startMain, tempDir, tempMachine, waitFor, type AcpTurn } from './harness';
 
 type Chunk = NonNullable<AcpTurn['chunks']>[number];
@@ -9,10 +10,10 @@ type Agent = Extract<TranscriptItem, { kind: 'agent' }>;
 
 const PNG = Buffer.from('89504e470d0a1a0a00000001', 'hex');
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const attach = (args: Record<string, unknown>): Chunk => ({ loomTool: { name: 'attach_file', arguments: args } });
+const attach = (args: Record<string, unknown>): Chunk => ({ loomTool: { name: 'show_image', arguments: args } });
 const answers = (items: TranscriptItem[]) => items.filter((i): i is Agent => i.kind === 'agent');
 const attached = (items: TranscriptItem[]) => answers(items).flatMap((i) => i.attachments ?? []);
-const toolCards = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'tool' && i.title === 'loom_attach_file' ? [{ status: i.status, output: i.output }] : []));
+const toolCards = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'tool' && i.title === 'loom_show_image' ? [{ status: i.status, output: i.output }] : []));
 
 async function ran(turns: AcpTurn[], prepare: (checkout: string) => void = () => {}) {
   const machine = tempMachine();
@@ -31,6 +32,18 @@ function shoot(checkout: string, path: string, content: Buffer = PNG): void {
   mkdirSync(join(checkout, path, '..'), { recursive: true });
   writeFileSync(join(checkout, path), content);
 }
+
+describe("a Session's agent", () => {
+  it('is told the user sees its images only when it shows them, not their paths', async () => {
+    const { machine, settled } = await ran([{ chunks: ['On it.'] }]);
+    await settled();
+
+    const [opened] = machine.acpMessages().filter((m) => m.message.method === 'session/new');
+    const env = (opened!.message.params!.mcpServers as Array<{ env: Array<{ name: string; value: string }> }>)[0]!.env;
+    expect(env.find((v) => v.name === 'LOOM_MCP_INSTRUCTIONS')?.value).toBe(SESSION_INSTRUCTIONS);
+    expect(SESSION_INSTRUCTIONS).toContain('show_image');
+  });
+});
 
 describe('an image the agent attaches', () => {
   it('shows under the answer it ends its turn on, as the file was when attached', async () => {

@@ -92,7 +92,7 @@ A message the user, or **Babysit**'s auto-prompt, sent a **Working** Session, wa
 
 **Attachment**:
 A file or image the user sends with a message, or an image the agent shows in its answer. The user's is up to 1 GiB (32 MiB for one pasted, which has no path). Loom keeps it with the **Session**'s history on the **Client** machine. With that message, Loom puts a copy into the **Environment**'s cache folder for the agent to read, unless that copy is there already. The copy is removed when the **Session** is deleted.
-An agent's Attachment is an image it shows the user in its answer, with Loom's `attach_file` tool or as an image in its text, from the working copy or the temp directory. Loom copies it into the same cache folder, so the agent can't overwrite it, and the conversation reads it from there each time it shows it; the **Client** keeps no copy, except of an image the agent sent as data. One no longer there shows as unavailable.
+An agent's Attachment is an image it shows the user in its answer, with Loom's `show_image` tool or as an image in its text, from the working copy or the temp directory. Loom copies it into the same cache folder, so the agent can't overwrite it, and the conversation reads it from there each time it shows it; the **Client** keeps no copy, except of an image the agent sent as data. One no longer there shows as unavailable.
 One pasted gets a name no other Attachment of the message has (`image.png`, then `image-2.png`), and a **Reference** to it goes into the prompt where it was pasted.
 _Avoid_: Upload
 

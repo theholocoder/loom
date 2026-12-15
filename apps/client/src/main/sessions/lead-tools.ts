@@ -60,7 +60,7 @@ export interface LeadToolsOptions {
   archive: (id: number) => Promise<ArchiveResult>;
   report: (leadId: number, report: LeadReport) => boolean;
   onAction: (action: LeadAction) => void;
-  attachFile: (session: Session, args: Record<string, unknown>) => Promise<LeadAnswer>;
+  showImage: (session: Session, args: Record<string, unknown>) => Promise<LeadAnswer>;
 }
 
 class Refusal extends Error {}
@@ -188,7 +188,7 @@ export class LeadTools {
   async answer({ token, tool, arguments: args }: LeadCall): Promise<LeadAnswer> {
     const callerId = this.sessionOfToken.get(token);
     const caller = callerId === undefined ? undefined : this.sessionNamed(callerId);
-    if (tool === 'attach_file') return caller ? this.options.attachFile(caller, argumentsOf(args)) : NO_SESSION_OF_TOKEN;
+    if (tool === 'show_image') return caller ? this.options.showImage(caller, argumentsOf(args)) : NO_SESSION_OF_TOKEN;
     if (!caller?.lead) return NOT_A_LEAD;
     const lead = caller;
     if (tool === 'list_sessions') return answered(this.sessionsOf(lead).map(summaryOf));
