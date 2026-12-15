@@ -29,20 +29,53 @@ func TestClaudeLimitsAreTheWindowsTheUsageEndpointReportsForTheLogin(t *testing.
 	home := t.TempDir()
 	write(t, filepath.Join(home, ".claude", ".credentials.json"), `{"claudeAiOauth":{"accessToken":"sk-ant-oat-1","subscriptionType":"team"}}`, 0o600)
 	url := usageEndpoint(t, "sk-ant-oat-1", `{
-		"five_hour": {"utilization": 26.0, "utilization_precise": 25.5, "resets_at": "2026-12-04T13:20:00.371434+00:00"},
-		"seven_day": {"utilization": 50, "resets_at": "2026-12-09T11:00:00+00:00"},
+		"five_hour": {"utilization": 28.0, "utilization_precise": 27.3, "resets_at": "2026-12-15T12:00:00.283175+00:00"},
+		"seven_day": {"utilization": 40, "resets_at": "2026-12-15T23:00:00.283195+00:00"},
 		"seven_day_opus": null,
-		"seven_day_overage_included": {"utilization": 40, "resets_at": "not a time"},
+		"seven_day_sonnet": null,
 		"extra_usage": {"is_enabled": false},
-		"limits": [{"kind": "session"}]
+		"limits": [
+			{"kind": "session", "group": "session", "percent": 28, "percent_precise": 27.3, "resets_at": "2026-12-15T12:00:00.283175+00:00", "scope": null, "severity": "normal", "is_active": false},
+			{"kind": "weekly_all", "group": "weekly", "percent": 40, "percent_precise": 39.7, "resets_at": "2026-12-15T23:00:00.283195+00:00", "scope": null, "severity": "normal", "is_active": true},
+			{"kind": "weekly_scoped", "group": "weekly", "percent": 4, "percent_precise": 3.5, "resets_at": "2026-12-15T23:00:00.283365+00:00",
+				"scope": {"model": {"id": null, "display_name": "Fable"}, "surface": null}, "severity": "normal", "is_active": false}
+		]
 	}`)
 	p := startBridgeOn(t, protocol.Machine{Home: home, ClaudeUsageURL: url})
 
 	got := p.call(1, "claude.limits", nil)
 
 	want := map[string]any{"windows": map[string]any{
-		"five_hour": map[string]any{"utilization": 0.255, "resetsAt": float64(1796390400)},
-		"seven_day": map[string]any{"utilization": 0.5, "resetsAt": float64(1796814000)},
+		"five_hour":       map[string]any{"utilization": 0.273, "resetsAt": float64(1797336000)},
+		"seven_day":       map[string]any{"utilization": 0.4, "resetsAt": float64(1797375600)},
+		"seven_day_fable": map[string]any{"utilization": 0.035, "resetsAt": float64(1797375600)},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("claude.limits = %v, want %v", got, want)
+	}
+}
+
+func TestClaudeLimitsKeyEachScopedLimitByItsModelAndSkipWhatTheyCannotRead(t *testing.T) {
+	home := t.TempDir()
+	write(t, filepath.Join(home, ".claude", ".credentials.json"), `{"claudeAiOauth":{"accessToken":"sk-ant-oat-1"}}`, 0o600)
+	url := usageEndpoint(t, "sk-ant-oat-1", `{
+		"five_hour": {"utilization": 26.0, "utilization_precise": 25.5, "resets_at": "2026-12-04T13:20:00.371434+00:00"},
+		"seven_day": {"utilization": 40, "resets_at": "not a time"},
+		"limits": [
+			{"kind": "weekly_scoped", "percent": 4, "resets_at": "2026-12-09T11:00:00+00:00", "scope": {"model": {"id": null, "display_name": "Big Model 2"}}},
+			{"kind": "weekly_scoped", "percent": 9, "resets_at": "2026-12-09T11:00:00+00:00", "scope": {"model": null, "surface": "web"}},
+			{"kind": "weekly_scoped", "percent": -1, "resets_at": "2026-12-09T11:00:00+00:00", "scope": {"model": {"display_name": "Opus"}}},
+			{"kind": "weekly_scoped", "percent": 3, "resets_at": "soon", "scope": {"model": {"display_name": "Sonnet"}}},
+			{"kind": "session"}
+		]
+	}`)
+	p := startBridgeOn(t, protocol.Machine{Home: home, ClaudeUsageURL: url})
+
+	got := p.call(1, "claude.limits", nil)
+
+	want := map[string]any{"windows": map[string]any{
+		"five_hour":             map[string]any{"utilization": 0.255, "resetsAt": float64(1796390400)},
+		"seven_day_big_model_2": map[string]any{"utilization": 0.04, "resetsAt": float64(1796814000)},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("claude.limits = %v, want %v", got, want)

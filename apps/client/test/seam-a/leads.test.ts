@@ -975,6 +975,7 @@ describe('archiving or deleting a Lead', () => {
       {
         prompt: 'Lead the checkout redesign',
         chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), startSession({ prompt: 'Write the totals', title: 'Totals' }), 'Done.'],
+        then: [{ chunks: ['Noted.'] }],
       },
       { 'Write the cart': [{ chunks: [{ hold: 'cart' }, 'Cart written.'] }], 'Write the totals': [{ chunks: ['Totals written.'] }] },
     );
@@ -989,6 +990,8 @@ describe('archiving or deleting a Lead', () => {
     const totals = tasks.find((s) => s.title === 'Totals')!;
     await waitFor(main.api, 'sessions', session(cart.id, (s) => s.status === 'working'));
     await waitFor(main.api, 'sessions', session(totals.id, (s) => s.status === 'waiting'));
+    await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Noted.'), { sessionId: lead.id });
+    await waitFor(main.api, 'sessions', session(lead.id, (s) => s.status === 'waiting'));
     return { main, lead, cart, totals };
   }
 

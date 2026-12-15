@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -39,6 +40,20 @@ type claudeUsageWindow struct {
 	UtilizationPrecise *float64 `json:"utilization_precise"`
 	ResetsAt           *string  `json:"resets_at"`
 }
+
+type claudeUsageLimit struct {
+	Kind           string   `json:"kind"`
+	Percent        *float64 `json:"percent"`
+	PercentPrecise *float64 `json:"percent_precise"`
+	ResetsAt       *string  `json:"resets_at"`
+	Scope          *struct {
+		Model *struct {
+			DisplayName string `json:"display_name"`
+		} `json:"model"`
+	} `json:"scope"`
+}
+
+var nonAlphanumeric = regexp.MustCompile(`[^a-z0-9]+`)
 
 func claudeLimits(ctx context.Context, env shellenv.Env, home, url string) (*claudeLimitsResult, *Error) {
 	token, err := claudeAccessToken(ctx, env, home)
@@ -79,20 +94,41 @@ func claudeLimits(ctx context.Context, env shellenv.Env, home, url string) (*cla
 	result := &claudeLimitsResult{Windows: map[string]claudeLimitWindow{}}
 	for name, raw := range windows {
 		var window claudeUsageWindow
-		if json.Unmarshal(raw, &window) != nil || window.ResetsAt == nil {
+		if json.Unmarshal(raw, &window) != nil {
 			continue
 		}
-		percent := window.UtilizationPrecise
-		if percent == nil {
-			percent = window.Utilization
+		if limit, ok := claudeWindow(window.UtilizationPrecise, window.Utilization, window.ResetsAt); ok {
+			result.Windows[name] = limit
 		}
-		resetsAt, err := time.Parse(time.RFC3339Nano, *window.ResetsAt)
-		if percent == nil || *percent < 0 || err != nil {
-			continue
+	}
+	var limits []claudeUsageLimit
+	if json.Unmarshal(windows["limits"], &limits) == nil {
+		for _, scoped := range limits {
+			if scoped.Kind != "weekly_scoped" || scoped.Scope == nil || scoped.Scope.Model == nil {
+				continue
+			}
+			model := strings.Trim(nonAlphanumeric.ReplaceAllString(strings.ToLower(scoped.Scope.Model.DisplayName), "_"), "_")
+			if limit, ok := claudeWindow(scoped.PercentPrecise, scoped.Percent, scoped.ResetsAt); ok && model != "" {
+				result.Windows["seven_day_"+model] = limit
+			}
 		}
-		result.Windows[name] = claudeLimitWindow{Utilization: *percent / 100, ResetsAt: resetsAt.Unix()}
 	}
 	return result, nil
+}
+
+func claudeWindow(precise, rounded *float64, resets *string) (claudeLimitWindow, bool) {
+	percent := precise
+	if percent == nil {
+		percent = rounded
+	}
+	if percent == nil || *percent < 0 || resets == nil {
+		return claudeLimitWindow{}, false
+	}
+	resetsAt, err := time.Parse(time.RFC3339Nano, *resets)
+	if err != nil {
+		return claudeLimitWindow{}, false
+	}
+	return claudeLimitWindow{Utilization: *percent / 100, ResetsAt: resetsAt.Unix()}, true
 }
 
 func retryAfter(header string) time.Duration {

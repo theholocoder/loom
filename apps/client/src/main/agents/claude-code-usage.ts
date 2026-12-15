@@ -43,11 +43,11 @@ export const claudeCodeUsage: AgentUsageSource = {
   },
 };
 
-const UNIFIED_WINDOWS = { fiveHour: 'five_hour', weekly: 'seven_day', fableWeekly: 'seven_day_overage_included' } as const;
+const UNIFIED_WINDOWS = { fiveHour: ['five_hour'], weekly: ['seven_day'], fableWeekly: ['seven_day_fable', 'seven_day_overage_included'] } as const;
 
 export function unifiedWindowsReport(windows: Record<string, unknown>): SubscriptionLimitReport | undefined {
-  const found = Object.entries(UNIFIED_WINDOWS).flatMap(([key, name]) => {
-    const limit = unifiedWindow(windows[name]);
+  const found = Object.entries(UNIFIED_WINDOWS).flatMap(([key, names]) => {
+    const limit = names.map((name) => unifiedWindow(windows[name])).find((window) => window !== undefined);
     return limit ? [[key, limit] as const] : [];
   });
   return found.length ? Object.fromEntries(found) : undefined;
