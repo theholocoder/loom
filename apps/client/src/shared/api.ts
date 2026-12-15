@@ -395,14 +395,22 @@ export interface Issue extends ForgeLink {
   body: string;
 }
 
+export interface IssueComment {
+  author: string;
+  body: string;
+  at?: number;
+  url: string;
+}
+
 export interface IssueDetails extends ForgeLink {
   title: string;
   state: 'open' | 'closed';
   labels: string[];
   author: string;
   at?: number;
-  comments: number;
   body: string;
+  commentCount: number;
+  comments: IssueComment[];
 }
 
 export interface Branches {

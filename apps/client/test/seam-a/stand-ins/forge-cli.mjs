@@ -13,7 +13,9 @@
 // CLI it stands in for (named by the script file, gh.json or glab.json) does;
 // and the Issue Panel's read of one in any state, `api repos/<owner>/<repo>/
 // issues/<n>` for gh and `api projects/<id>/issues/<n>` for glab, failing
-// with a 404 like the real API when the script has none.
+// with a 404 like the real API when the script has none, and of its
+// `comments` (`…/comments?per_page=<n>` for gh, `…/notes` with a `per_page` field
+// for glab, which gives GitLab's own `system` notes too).
 // And Merge request linking: `pr list --head <branch>` / `mr list
 // --source-branch <branch>` list the script's open `mergeRequests` on that
 // branch, and `pr view <n>` / `mr view <n>` print one of them in any state,
@@ -76,6 +78,25 @@ if (args[0] === 'auth' && args[1] === 'status' && args.includes('--hostname') &&
       ? issues.map((i) => ({ id: 9000 + i.number, iid: i.number, title: i.title, description: i.body, state: 'opened', web_url: i.url }))
       : issues.map((i) => ({ number: i.number, title: i.title, body: i.body, url: i.url }));
   process.stdout.write(JSON.stringify(json));
+} else if (args[0] === 'api' && /^(repos\/[^/]+\/[^/]+|projects\/[^/]+)\/issues\/\d+\/(comments|notes)(\?|$)/.test(args[1])) {
+  const number = Number(/\/issues\/(\d+)\//.exec(args[1])[1]);
+  const found = (script.issues ?? []).find((i) => i.number === number);
+  const glab = basename(scriptPath, '.json') === 'glab';
+  if (!found) {
+    process.stderr.write(glab ? '404 Not found\n' : 'gh: Not Found (HTTP 404)\n');
+    process.exit(1);
+  }
+  const perPage = Number(new URLSearchParams(args[1].split('?')[1] ?? '').get('per_page') ?? fieldValue('per_page') ?? 30);
+  const comments = (found.comments ?? []).filter((c) => glab || !c.system).slice(0, perPage);
+  process.stdout.write(
+    JSON.stringify(
+      comments.map((c) =>
+        glab
+          ? { id: c.id, body: c.body, system: !!c.system, author: { username: c.author }, created_at: c.createdAt ?? '2026-11-01T00:00:00Z', noteable_iid: number }
+          : { id: c.id, body: c.body, user: c.author ? { login: c.author } : null, created_at: c.createdAt ?? '2026-11-01T00:00:00Z', html_url: `${found.url}#issuecomment-${c.id}` },
+      ),
+    ),
+  );
 } else if (args[0] === 'api' && /^(repos\/[^/]+\/[^/]+|projects\/[^/]+)\/issues\/\d+$/.test(args[1])) {
   const number = Number(/\/issues\/(\d+)$/.exec(args[1])[1]);
   const found = (script.issues ?? []).find((i) => i.number === number);
@@ -84,12 +105,13 @@ if (args[0] === 'auth' && args[1] === 'status' && args.includes('--hostname') &&
     process.stderr.write(glab ? '404 Not found\n' : 'gh: Not Found (HTTP 404)\n');
     process.exit(1);
   }
-  const { title, body, url, state = 'open', labels = [], author = 'octocat', createdAt = '2026-11-01T00:00:00Z', comments = 0, pullRequest = false } = found;
+  const { title, body, url, state = 'open', labels = [], author = 'octocat', createdAt = '2026-11-01T00:00:00Z', comments = [], pullRequest = false } = found;
+  const counted = comments.filter((c) => !c.system).length;
   process.stdout.write(
     JSON.stringify(
       glab
-        ? { id: 9000 + number, iid: number, title, description: body, state: state === 'open' ? 'opened' : 'closed', labels, author: { username: author }, created_at: createdAt, user_notes_count: comments, web_url: url }
-        : { number, title, body, state, labels: labels.map((name, n) => ({ id: n + 1, name })), user: { login: author }, created_at: createdAt, comments, html_url: url, ...(pullRequest ? { pull_request: { html_url: url } } : {}) },
+        ? { id: 9000 + number, iid: number, title, description: body, state: state === 'open' ? 'opened' : 'closed', labels, author: { username: author }, created_at: createdAt, user_notes_count: counted, web_url: url }
+        : { number, title, body, state, labels: labels.map((name, n) => ({ id: n + 1, name })), user: { login: author }, created_at: createdAt, comments: counted, html_url: url, ...(pullRequest ? { pull_request: { html_url: url } } : {}) },
     ),
   );
 } else if (args[0] === 'api' && script.offline) {

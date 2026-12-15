@@ -234,8 +234,12 @@ describe('the Issue Panel', () => {
     labels: ['bug', 'sso'],
     author: 'aduval',
     at: Date.now() - 3 * 60 * 60_000,
-    comments: 2,
     body: 'Signing in with **SSO** returns a 500.',
+    commentCount: 2,
+    comments: [
+      { author: 'mlefort', body: 'Only with *Okta*, not Google.', at: Date.now() - 2 * 60 * 60_000, url: `${loginBug.url}#issuecomment-501` },
+      { author: 'aduval', body: 'Logs attached.', url: `${loginBug.url}#issuecomment-502` },
+    ],
   };
   const panel = () => {
     if (!screen.queryByRole('tabpanel', { name: 'Issue' })) fireEvent.click(within(glance()).getByRole('button', { name: '#31' }));
@@ -256,6 +260,34 @@ describe('the Issue Panel', () => {
     expect(within(shown).getByText('2 comments')).toBeTruthy();
     expect(within(shown).getByText('SSO').tagName).toBe('STRONG');
     expect(main.invoked.some((i) => i.command === 'links.open')).toBe(false);
+  });
+
+  it('shows its comments, oldest first, each opening on the Forge', async () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [fromIssue] }, { 'sessions.issue': () => details }));
+    openSession(fromIssue.title);
+
+    const shown = panel();
+    const comments = await within(shown).findByRole('region', { name: 'Comments' });
+    const [first, second] = within(comments).getAllByRole('listitem');
+    expect(first!.getAttribute('aria-label')).toBe('Comment by mlefort');
+    expect(within(first!).getByText('2 h ago')).toBeTruthy();
+    expect(within(first!).getByText('Okta').tagName).toBe('EM');
+    expect(second!.getAttribute('aria-label')).toBe('Comment by aduval');
+    expect(within(second!).getByText('Logs attached.')).toBeTruthy();
+    expect(within(shown).queryByText(/Only the first/)).toBeNull();
+
+    fireEvent.click(within(first!).getByRole('button', { name: 'Open the comment by mlefort' }));
+    expect(main.invoked).toContainEqual({ command: 'links.open', params: { url: `${loginBug.url}#issuecomment-501` } });
+  });
+
+  it('says when only its first comments show', async () => {
+    renderApp(new FakeMain({ projects: [project], sessions: [fromIssue] }, { 'sessions.issue': () => ({ ...details, commentCount: 130 }) }));
+    openSession(fromIssue.title);
+
+    const shown = panel();
+    await within(shown).findByRole('region', { name: 'Comments' });
+    expect(within(shown).getByText('130 comments')).toBeTruthy();
+    expect(within(shown).getByText('Only the first 2 comments show here; open it on GitHub for the rest.')).toBeTruthy();
   });
 
   it('opens it on the Forge, and unlinks it, closing the Panel', async () => {
@@ -279,14 +311,15 @@ describe('the Issue Panel', () => {
 
   it('says it is closed, and on GitLab, opens it there', async () => {
     const gitlab: Project = { ...project, forge: { state: 'available', checking: false, kind: 'gitlab', repository: 'acme/billing-api' } };
-    renderApp(new FakeMain({ projects: [gitlab], sessions: [fromIssue] }, { 'sessions.issue': () => ({ ...details, state: 'closed', labels: [], comments: 1, body: '' }) }));
+    renderApp(new FakeMain({ projects: [gitlab], sessions: [fromIssue] }, { 'sessions.issue': () => ({ ...details, state: 'closed', labels: [], commentCount: 0, comments: [], body: '' }) }));
     openSession(fromIssue.title);
 
     const shown = panel();
     await within(shown).findByText('Closed');
     expect(within(shown).queryByRole('list', { name: 'Labels' })).toBeNull();
-    expect(within(shown).getByText('1 comment')).toBeTruthy();
+    expect(within(shown).getByText('0 comments')).toBeTruthy();
     expect(within(shown).getByText('No description.')).toBeTruthy();
+    expect(within(shown).getByText('No comments yet.')).toBeTruthy();
     expect(within(shown).getByRole('button', { name: 'Open on GitLab' })).toBeTruthy();
   });
 

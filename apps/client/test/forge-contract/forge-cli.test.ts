@@ -109,15 +109,30 @@ for (const kind of ['github', 'gitlab'] as const) {
       expect(issue.labels.every((label) => typeof label === 'string')).toBe(true);
       expect(typeof issue.author).toBe('string');
       expect(typeof issue.at).toBe('number');
-      expect(Number.isInteger(issue.comments)).toBe(true);
       expect(typeof issue.body).toBe('string');
+      expect(Number.isInteger(issue.commentCount)).toBe(true);
+      for (const comment of issue.comments) {
+        expect(typeof comment.author).toBe('string');
+        expect(typeof comment.body).toBe('string');
+        expect(typeof comment.at).toBe('number');
+        expect(comment.url.startsWith(issue.url)).toBe(true);
+      }
 
       // What the read printed, recorded, then the stand-in's answer to the same command.
-      const read = ran.find(({ args }) => args[0] === 'api')!;
+      const scriptedIssue = { number: first!.number, title: 'T', body: 'B', url: 'https://example.org/1', labels: ['bug'], comments: [{ id: 1, author: 'a', body: 'C' }] };
+      const read = ran.find(({ args }) => args[0] === 'api' && !/\/(comments|notes)(\?|$)/.test(args[1]!))!;
       record(`${cli}-issue.json`, read.args, read.stdout);
-      const scripted = await standInRun(cli, { signedInHosts: [host], issues: [{ number: first!.number, title: 'T', body: 'B', url: 'https://example.org/1', labels: ['bug'] }] }, read.args);
+      const scripted = await standInRun(cli, { signedInHosts: [host], issues: [scriptedIssue] }, read.args);
       // Both APIs print many fields, of which the stand-in fakes those Loom reads.
       expect(Object.keys(JSON.parse(read.stdout) as object)).toEqual(expect.arrayContaining(Object.keys(JSON.parse(scripted.stdout) as object)));
+
+      const commentsRead = ran.find(({ args }) => args[0] === 'api' && /\/(comments|notes)(\?|$)/.test(args[1]!))!;
+      record(`${cli}-issue-comments.json`, commentsRead.args, commentsRead.stdout);
+      const [realComment] = JSON.parse(commentsRead.stdout) as object[];
+      if (realComment) {
+        const [scriptedComment] = JSON.parse((await standInRun(cli, { signedInHosts: [host], issues: [scriptedIssue] }, commentsRead.args)).stdout) as object[];
+        expect(Object.keys(realComment)).toEqual(expect.arrayContaining(Object.keys(scriptedComment!)));
+      }
     });
 
     it("reads a Merge request as its Panel shows it, description and reviewers too, which the stand-in prints in the same shape", async () => {

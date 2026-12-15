@@ -269,9 +269,18 @@ describe("the agent's Link issue tool", () => {
 });
 
 describe("the Issue Panel's read of the linked issue", () => {
-  const scripted = { ...loginBug, labels: ['bug', 'sso'], author: 'aduval', createdAt: '2026-11-09T10:00:00Z', comments: 2 };
+  const scripted = {
+    ...loginBug,
+    labels: ['bug', 'sso'],
+    author: 'aduval',
+    createdAt: '2026-11-09T10:00:00Z',
+    comments: [
+      { id: 501, author: 'mlefort', body: 'Only with **Okta**, not Google.', createdAt: '2026-11-09T11:00:00Z' },
+      { id: 502, author: 'aduval', body: 'Logs attached.', createdAt: '2026-11-10T09:30:00Z' },
+    ],
+  };
 
-  it('reads its state, labels, title, author, age, comment count and body from GitHub', async () => {
+  it('reads its state, labels, title, author, age, body and comments, oldest first, from GitHub', async () => {
     const machine = tempMachine();
     machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['On it.'] }] } });
     machine.installForgeCli('gh', { signedInHosts: ['github.com'], issues: [scripted, { ...darkMode, state: 'closed' }] });
@@ -286,20 +295,26 @@ describe("the Issue Panel's read of the linked issue", () => {
       labels: ['bug', 'sso'],
       author: 'aduval',
       at: Date.parse('2026-11-09T10:00:00Z'),
-      comments: 2,
       body: loginBug.body,
+      commentCount: 2,
+      comments: [
+        { author: 'mlefort', body: 'Only with **Okta**, not Google.', at: Date.parse('2026-11-09T11:00:00Z'), url: `${loginBug.url}#issuecomment-501` },
+        { author: 'aduval', body: 'Logs attached.', at: Date.parse('2026-11-10T09:30:00Z'), url: `${loginBug.url}#issuecomment-502` },
+      ],
     });
-    const read = machine.forgeCliInvocations('gh').findLast((args) => args[0] === 'api')!;
-    expect(read).toEqual(expect.arrayContaining(['repos/theholocoder/loom/issues/31', '--hostname', 'github.com']));
+    const reads = machine.forgeCliInvocations('gh').filter((args) => args[0] === 'api');
+    expect(reads).toContainEqual(expect.arrayContaining(['repos/theholocoder/loom/issues/31', '--hostname', 'github.com']));
+    expect(reads).toContainEqual(expect.arrayContaining(['repos/theholocoder/loom/issues/31/comments?per_page=100', '--hostname', 'github.com']));
 
     // One closed since is read all the same.
     await main.api.invoke('sessions.linkIssue', { id: created.id, issue: { number: 7, url: darkMode.url } });
-    expect(await main.api.invoke('sessions.issue', { id: created.id })).toMatchObject({ number: 7, state: 'closed', labels: [], comments: 0 });
+    expect(await main.api.invoke('sessions.issue', { id: created.id })).toMatchObject({ number: 7, state: 'closed', labels: [], commentCount: 0, comments: [] });
   });
 
-  it('reads it from GitLab through glab, in the working copy', async () => {
+  it("reads it from GitLab through glab, in the working copy, leaving GitLab's own notes out", async () => {
     const { machine, checkout } = machineOn('glab', 'git@gitlab.example.org:acme/loom.git');
-    machine.installForgeCli('glab', { signedInHosts: ['gitlab.example.org'], issues: [scripted] });
+    const system = { id: 503, author: 'aduval', body: 'added ~bug label', createdAt: '2026-11-09T10:05:00Z', system: true };
+    machine.installForgeCli('glab', { signedInHosts: ['gitlab.example.org'], issues: [{ ...scripted, comments: [system, ...scripted.comments] }] });
     const { main, project } = await withProject(machine, checkout);
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', issue: loginBug, prompt: '' });
 
@@ -311,12 +326,32 @@ describe("the Issue Panel's read of the linked issue", () => {
       labels: ['bug', 'sso'],
       author: 'aduval',
       at: Date.parse('2026-11-09T10:00:00Z'),
-      comments: 2,
       body: loginBug.body,
+      commentCount: 2,
+      comments: [
+        { author: 'mlefort', body: 'Only with **Okta**, not Google.', at: Date.parse('2026-11-09T11:00:00Z'), url: `${loginBug.url}#note_501` },
+        { author: 'aduval', body: 'Logs attached.', at: Date.parse('2026-11-10T09:30:00Z'), url: `${loginBug.url}#note_502` },
+      ],
     });
-    const at = machine.forgeCliInvocations('glab').findLastIndex((args) => args[0] === 'api');
-    expect(machine.forgeCliInvocations('glab')[at]).toEqual(['api', 'projects/acme%2Floom/issues/31']);
-    expect(machine.forgeCliCwds('glab')[at]).toBe(checkout);
+    const invocations = machine.forgeCliInvocations('glab');
+    for (const read of [['api', 'projects/acme%2Floom/issues/31'], ['api', 'projects/acme%2Floom/issues/31/notes', '--method', 'GET', '-f', 'sort=asc', '-f', 'order_by=created_at', '-f', 'per_page=100']]) {
+      const at = invocations.findLastIndex((args) => JSON.stringify(args) === JSON.stringify(read));
+      expect(at, read.join(' ')).toBeGreaterThanOrEqual(0);
+      expect(machine.forgeCliCwds('glab')[at]).toBe(checkout);
+    }
+  });
+
+  it('reads the first 100 comments, and how many it has', async () => {
+    const { machine, checkout } = machineOn('gh', 'https://github.com/theholocoder/loom.git');
+    const many = Array.from({ length: 101 }, (_, n) => ({ id: 600 + n, author: 'mlefort', body: `Comment ${n + 1}` }));
+    machine.installForgeCli('gh', { signedInHosts: ['github.com'], issues: [{ ...loginBug, comments: many }] });
+    const { main, project } = await withProject(machine, checkout);
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', issue: loginBug, prompt: '' });
+
+    const read = await main.api.invoke('sessions.issue', { id: created.id });
+    expect(read.comments).toHaveLength(100);
+    expect(read.comments[0]!.body).toBe('Comment 1');
+    expect(read.commentCount).toBe(101);
   });
 
   it('rejects a Session with no issue, and says why the Forge could not answer', async () => {
