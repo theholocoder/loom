@@ -1856,10 +1856,6 @@ export class Sessions {
 
   private onAgentEvent(id: number, event: AgentEvent): void {
     if (this.usage.record(id, event)) return;
-    if (event.type === 'closed' && this.archiving.has(id)) {
-      this.live.delete(id);
-      return this.backgroundGone(id);
-    }
     if (this.shuttingDown || this.store.get(id).status === 'archived') return;
     this.watchStuck(id);
     if (this.isStuck(id) && !SETTLING_EVENTS.has(event.type)) this.setStatus(id, { status: 'working' });
