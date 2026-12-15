@@ -261,7 +261,6 @@ function toRow(sessionId: number, s: Subagent): SubagentsTable {
   };
 }
 
-/** Finishes what the Subagent left going as it ended: its streaming text, and its tool calls still running, which failed. */
 function endTranscript(transcript: Transcript): void {
   transcript.endStreaming();
   transcript.endGoingItems();
