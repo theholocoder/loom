@@ -495,6 +495,9 @@ button.search { border: 0; width: 100%; text-align: left; }
    branch gives way, with an ellipsis. */
 .B-item .l2 { min-width: 0; align-items: center; padding-left: 36px; }
 .B-item .l2 .ref, .B-item .l2 .chip { flex: none; }
+/* A Merge request's CI, as Babysit last read it, colours its number. */
+.B-item .l2 .ci-pending { color: var(--wait); } .B-item .l2 .ci-pending svg { animation: spin 1.4s linear infinite; }
+.B-item .l2 .ci-passed { color: var(--ok); } .B-item .l2 .ci-failed { color: var(--err); }
 .B-item.needs-you .title { font-weight: 700; }
 .B-item.needs-you .time { color: var(--wait); }
 /* The hover actions sit on the first line, at its end: the title gives them

@@ -176,6 +176,33 @@ describe('the Inbox', () => {
     expect(within(card).getByTitle('loom').textContent).toContain('LO');
   });
 
+  it('shows on a Pending approval card’s Merge request whether its CI is running, passed or failed', () => {
+    renderApp(
+      new FakeMain({
+        projects: [loom],
+        sessions: [
+          session({ title: 'Running', ...openMergeRequest, babysit: { stale: false, ci: { status: 'pending', checks: [] } } }),
+          session({ title: 'Green', ...openMergeRequest, babysit: { stale: false, ci: { status: 'passed', checks: [] } } }),
+          session({ title: 'Red', ...openMergeRequest, babysit: { stale: false, ci: { status: 'failed', checks: [] } } }),
+          session({ title: 'No CI', ...openMergeRequest, babysit: { stale: false, ci: { checks: [] } } }),
+          session({ title: 'Unread CI', ...openMergeRequest, babysit: { stale: false, ci: { error: 'gh failed' } } }),
+        ],
+      }),
+    );
+    fireEvent.click(within(inbox()).getByRole('button', { name: 'Pending approval' }));
+    const ref = (title: string) => within(within(inbox()).getByRole('listitem', { name: title })).getByText('#38').closest('[title]')!;
+
+    expect(['Running', 'Green', 'Red', 'No CI', 'Unread CI'].map((title) => ref(title).getAttribute('title'))).toEqual([
+      'Merge request, CI running',
+      'Merge request, CI passed',
+      'Merge request, CI failed',
+      'Merge request',
+      'Merge request',
+    ]);
+    expect(ref('Red').className).toContain('ci-failed');
+    expect(ref('No CI').className).not.toContain('ci-');
+  });
+
   it('keeps in the Inbox a Session with a Merge request that still needs the user: with feedback, a question, Babysit stopped, interrupted, or merged', () => {
             renderApp(
       new FakeMain({

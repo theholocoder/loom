@@ -2,9 +2,9 @@
 // its Project's avatar with its status on it, with Pending approval, Snoozed,
 // Working and Archived Sessions in collapsed sections together at the bottom, as
 // docs/prototypes/side-panels.html draws it. Every section shows the same cards.
-import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleDot, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { mergeRequestRef, type Project, type Session } from '../shared/api';
+import { mergeRequestRef, readCiOf, type BabysitCi, type Project, type Session } from '../shared/api';
 import { countText } from '../shared/counted';
 import { PROJECT_COLOR_NAMES } from '../shared/projects';
 import { ErrorText } from './ErrorText';
@@ -259,7 +259,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
             ) : (
               <>
                 {issue && <Ref title="Issue" icon={CircleDot} text={`#${issue.number}`} />}
-                {mergeRequestNumber && <Ref title="Merge request" icon={GitPullRequest} text={mergeRequestNumber} />}
+                {mergeRequestNumber && <MergeRequestRef session={session} text={mergeRequestNumber} />}
                 {branch && <Ref title="Branch" icon={GitBranch} text={branch} copy={copyable('branch name', branch)} branch />}
               </>
             )}
@@ -325,11 +325,26 @@ function CardTime({ session, now }: { session: Session; now: number }) {
   );
 }
 
+/** How a card's Merge request wears the state of its CI, as Babysit last read it. */
+const CI_LOOKS: Record<BabysitCi, { icon: LucideIcon; label: string }> = {
+  pending: { icon: LoaderCircle, label: 'CI running' },
+  passed: { icon: CircleCheck, label: 'CI passed' },
+  failed: { icon: CircleX, label: 'CI failed' },
+};
+
+/** A card's Merge request, its icon saying whether its CI is running, passed or failed. */
+function MergeRequestRef({ session, text }: { session: Session; text: string }) {
+  const ci = readCiOf(session.babysit?.ci)?.status;
+  if (!ci) return <Ref title="Merge request" icon={GitPullRequest} text={text} />;
+  const { icon, label } = CI_LOOKS[ci];
+  return <Ref title={`Merge request, ${label}`} icon={icon} text={text} className={`ci-${ci}`} />;
+}
+
 /** One of a card's issue, Merge request and branch. */
-function Ref({ title, icon: Icon, text, copy, branch = false }: { title: string; icon: LucideIcon; text: string; copy?: ReturnType<typeof copyable>; branch?: boolean }) {
+function Ref({ title, icon: Icon, text, copy, branch = false, className }: { title: string; icon: LucideIcon; text: string; copy?: ReturnType<typeof copyable>; branch?: boolean; className?: string }) {
   // The branch gives way, cut short with an ellipsis; the numbers keep their room.
   return (
-    <span className={branch ? 'row ellipsis' : 'row ref'} title={title} {...copy}>
+    <span className={[branch ? 'row ellipsis' : 'row ref', className].filter(Boolean).join(' ')} title={title} {...copy}>
       <Icon className="sm" />
       <span className="tech ellipsis">{text}</span>
     </span>
