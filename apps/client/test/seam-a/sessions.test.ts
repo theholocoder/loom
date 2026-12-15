@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync } from 'node:fs';
+import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
@@ -305,6 +305,24 @@ describe('Session status for the Inbox', () => {
     await processEnded(machine.acpMessages()[0]!.pid);
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'archived' });
     expect((await waitFor(main.api, 'transcript', () => true, { sessionId: id })).some((i) => i.kind === 'error')).toBe(false);
+  });
+
+  it('waits on an error when the agent process exits while an archive held back by unsaved work checks it', async () => {
+    const machine = tempMachine();
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Working on it'], hold: 'never' }] } });
+    const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
+    const { main, project } = await withProject(machine, checkout);
+    const { id, workingCopy } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Go' });
+    await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
+    writeFileSync(join(workingCopy.path, 'README.md'), 'half done\n');
+
+    process.kill(machine.acpMessages()[0]!.pid, 'SIGKILL');
+    const archiving = main.api.invoke('sessions.archive', { id });
+
+    expect(await archiving).toMatchObject({ archived: false });
+    const [failed] = (await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'))).filter((s) => s.id === id);
+    expect(failed).toMatchObject({ waitingReason: 'error' });
+    expect(failed!.error).toMatch(/^the agent (was killed|exited with code \d+)$/);
   });
 });
 
