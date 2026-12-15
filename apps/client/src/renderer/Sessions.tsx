@@ -987,6 +987,7 @@ export function SessionView({
         onShowIssue={() => panels.show('issue')}
         onShowSessions={() => panels.show('sessions')}
         onOpenSubagent={setViewing}
+        onArchive={() => void archiver.archive(session).catch((e: unknown) => actionFailed((e as Error).message))}
         onError={actionFailed}
       >
         {archiver.dialog}

@@ -1,6 +1,6 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
-import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Highlight, type HighlightCounts, type Issue, type LeadAction, type LeadReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Highlight, type HighlightCounts, type Issue, type LeadAction, type LeadReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
 import { heldBackTogether, startedByNotifications, type HeldBack } from '../../shared/leads';
 import { issueBranch, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type Steered } from '../agents/adapter';
@@ -37,6 +37,7 @@ import { SessionGit } from './session-git';
 import { SessionMergeRequests, worktreeBranch } from './merge-requests';
 import { MessageQueue } from './message-queue';
 import { Snoozes } from './snoozes';
+import { ArchiveProgressTracker } from './archive-progress';
 import { LeadAsks } from './lead-asks';
 import { LeadInbox } from './lead-inbox';
 import { RenderedPages } from './rendered-pages';
@@ -129,6 +130,7 @@ export class Sessions {
   private readonly claims: WorktreeClaims;
   private readonly queue: MessageQueue;
   private readonly snoozes: Snoozes;
+  private readonly archiveProgress: ArchiveProgressTracker;
   private readonly leadInbox: LeadInbox;
   private readonly leadAsks: LeadAsks;
   private readonly pages: RenderedPages;
@@ -188,6 +190,7 @@ export class Sessions {
     });
     this.claims = new WorktreeClaims({ projects: options.projects, project: options.project, environmentOf, worktreeRoot: options.worktreeRoot, sessions: () => store.values(), reopening: (id) => this.reopening.has(id) });
     this.queue = new MessageQueue({ db, clock, store });
+    this.archiveProgress = new ArchiveProgressTracker({ clock, perSession, store });
     this.snoozes = new Snoozes({
       clock,
       perSession,
@@ -1157,7 +1160,8 @@ export class Sessions {
     if (session.worktreeMissing) throw new UserError("This Session's worktree is missing; it can only be archived.");
   }
 
-  async archive({ id, discard = false, commitWork = false }: CloseSessionParams): Promise<ArchiveResult> {
+  /** Archives the Session, showing its progress; `after`, the steps its caller takes once it's archived, which then calls `archiveProgress.done`. */
+  async archive({ id, discard = false, commitWork = false }: CloseSessionParams, after: ArchiveStep[] = []): Promise<ArchiveResult> {
     const session = this.store.get(id);
     if (awaitsWorktree(session)) {
       if (!setupFailed(session.setup!)) throw new UserError(SETTING_UP);
@@ -1165,7 +1169,7 @@ export class Sessions {
       return { archived: true };
     }
     if (this.deleting.has(id)) throw new UserError('This Session is being deleted.');
-    return this.archiveTracked(id, { discard, commitWork });
+    return this.archiveTracked(id, { discard, commitWork }, { after });
   }
 
   /** Archives the Session as the user asked, saying so on the card of its Merge request that ended without Loom archiving it. */
@@ -1183,14 +1187,43 @@ export class Sessions {
     return result;
   }
 
-  private async archiveTracked(id: number, unsaved: UnsavedHandling): Promise<ArchiveResult> {
+  /** Archives the Session; with `progress`, showing its steps, then `progress.after` to come once it's archived. */
+  private async archiveTracked(id: number, unsaved: UnsavedHandling, progress?: { after: ArchiveStep[] }): Promise<ArchiveResult> {
+    if (progress) this.beginArchiveProgress(id, unsaved, progress.after);
     const archiving = this.store.get(id).lead ? this.archiveLead(id, unsaved) : this.archiveSession(id, unsaved);
     this.archiving.set(id, archiving);
     try {
-      return await archiving;
+      const result = await archiving;
+      if (progress && !result.archived) this.archiveProgress.clear(id);
+      else if (progress && !progress.after.length) this.archiveProgress.done(id);
+      return result;
+    } catch (error) {
+      if (progress) this.archiveProgress.fail(id, error);
+      throw error;
     } finally {
       if (this.archiving.get(id) === archiving) this.archiving.delete(id);
     }
+  }
+
+  /**
+   * Starts showing the steps archiving the Session takes, those that apply:
+   * none for one archived already. Once the user chose to keep or discard its
+   * unsaved work, the check for it is done.
+   */
+  private beginArchiveProgress(id: number, { discard, commitWork }: UnsavedHandling, after: ArchiveStep[]): void {
+    const session = this.store.get(id);
+    if (session.status === 'archived') return;
+    const removes = session.workingCopy.kind === 'worktree' && !this.worktreeShared(id);
+    const leadSessions = !!session.lead && this.list().some((s) => s.leadId === id && s.status !== 'archived');
+    const steps: ArchiveStep[] = [
+      ...(removes || session.lead ? (['unsaved-work'] as const) : []),
+      ...(leadSessions ? (['lead-sessions'] as const) : []),
+      ...(this.live.has(id) ? (['stop-agent'] as const) : []),
+      ...(removes && commitWork ? (['commit-work'] as const) : []),
+      ...(removes ? (['remove-worktree'] as const) : []),
+      ...after,
+    ];
+    this.archiveProgress.begin(id, steps, steps[0] === 'unsaved-work' && (discard || commitWork) ? 1 : 0);
   }
 
   async delete({ id, discard = false, commitWork = false }: CloseSessionParams): Promise<DeleteResult> {
@@ -1229,11 +1262,12 @@ export class Sessions {
   private async archiveLead(id: number, unsaved: UnsavedHandling): Promise<ArchiveResult> {
     const found = await this.unsavedBeforeClosingLead(id, unsaved);
     if (found.length) return { archived: false, ...heldBackTogether(found) };
+    this.archiveProgress.reach(id, 'lead-sessions');
     const sessionsHeldBack = await this.closeLeadSessions(
       id,
       (session) => session.status !== 'archived',
       async (sessionId) => {
-        const result = await this.archiveTracked(sessionId, unsaved);
+        const result = await this.archiveTracked(sessionId, unsaved, { after: [] });
         return result.archived ? undefined : result.unsavedWork;
       },
     );
@@ -1384,6 +1418,7 @@ export class Sessions {
     if (!environment || worktree === undefined) {
       this.denyApprovals(id);
       this.markArchived(id);
+      this.archiveProgress.reach(id, 'stop-agent');
       await this.stopAgent(id);
       return { archived: true };
     }
@@ -1394,8 +1429,10 @@ export class Sessions {
     }
     const evenIfWaiting = this.inRun(id);
     this.denyApprovals(id);
+    this.archiveProgress.reach(id, 'stop-agent');
     await this.stopAgent(id);
     if (keep && (await pathExists(environment, worktree))) {
+      this.archiveProgress.reach(id, 'commit-work');
       try {
         if ((await unsavedWork(environment, worktree))?.detached) throw new UserError(NO_BRANCH_TO_COMMIT_TO);
         await commitWork(environment, worktree, `WIP: ${session.title}`);
@@ -1404,6 +1441,7 @@ export class Sessions {
         throw error;
       }
     }
+    this.archiveProgress.reach(id, 'remove-worktree');
     if (!discard && (await pathExists(environment, worktree))) {
       const work = await unsavedWork(environment, worktree);
       const keptOnBranch = keep && work && !work.uncommitted && !work.detached;
@@ -1476,9 +1514,10 @@ export class Sessions {
     if (this.inRun(id)) return false;
     const branch = worktreeBranch(this.store.get(id));
     const card = { kind: 'merge-request-ended' as const, number: ended.number, url: ended.url, state, ...(branch && { branch }), ...(branch && state === 'merged' && head && { mergedHead: head }) };
+    const deletesBranch = state === 'merged' && this.mergeRequests.deletesMerged(id);
     let result: ArchiveResult;
     try {
-      result = await this.archive({ id });
+      result = await this.archive({ id }, deletesBranch ? ['delete-branch'] : []);
     } catch (error) {
       if (this.shuttingDown) return false;
       const message = (error as Error).message;
@@ -1492,7 +1531,9 @@ export class Sessions {
       this.setStatus(id, { status: 'waiting', waitingReason: 'unsaved-work' });
       return true;
     }
+    this.archiveProgress.reach(id, 'delete-branch');
     const branchDeleted = state === 'merged' ? await this.mergeRequests.deleteMerged(id) : undefined;
+    if (deletesBranch) this.archiveProgress.done(id);
     this.transcripts.add(id, { ...card, archived: true, ...(branchDeleted && { branchDeleted }) });
     if (state === 'closed') this.writeUnread(id, true);
     return true;
@@ -2111,6 +2152,8 @@ export class Sessions {
     if (status === 'archived' && was.status !== 'archived') this.store.save(id, { archived_at: updatedAt });
     if (status !== 'archived' && was.status === 'archived') this.store.save(id, { archived_at: null });
     this.snoozes.clearWake(id);
+    // Once archiving is over, its progress goes when the Session moves on: reopened, or working again; a failure stays until then.
+    if (!this.archiving.has(id) && (status === 'working' || !was.archiving?.error)) this.archiveProgress.clear(id);
     this.store.update(id, { status, waitingReason, error, unread, updatedAt, snoozedUntil: undefined });
     this.store.save(id, { status, waiting_reason: waitingReason ?? null, error: error ?? null, unread: unread ? 1 : 0, updated_at: updatedAt, snoozed_until: null });
     this.watchIdle(id);

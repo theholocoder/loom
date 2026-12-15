@@ -1,12 +1,14 @@
 // The archive command, shared by the Session header, the Inbox rows, the
 // palette and the `e` shortcut: archives a Session, warning first when its
 // worktree has uncommitted changes or unpushed commits (keep them as a commit,
-// or discard them), then says so in a toast with Undo. Also the dialog that
-// Delete shares, and the flags of archived and removed Sessions.
-import { Archive, FolderX, TriangleAlert } from 'lucide-react';
+// or discard them), then says so in a toast with Undo. Also how far an archive
+// has got, as its card and the header show it; the dialog that Delete shares;
+// and the flags of archived and removed Sessions.
+import { Archive, FolderX, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { CloseSessionParams, RemovedProject, Server, Session, UnsavedSession, UnsavedWork } from '../shared/api';
+import { ARCHIVE_STEPS, type ArchiveProgress, type ArchiveResult, type CloseSessionParams, type RemovedProject, type Server, type Session, type UnsavedSession, type UnsavedWork } from '../shared/api';
 import { countText } from '../shared/counted';
+import { splitDetails } from '../shared/errors';
 import { leadSessions, useUnsavedWork } from './Leads';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
@@ -25,12 +27,12 @@ export function useArchive(): Archiver {
   const api = useApi();
   const toast = useToast();
   const sessions = useTopic('sessions');
-  const [held, setHeld] = useState<{ session: Session; unsavedWork?: UnsavedWork; heldBack?: UnsavedSession[]; servers?: Server[]; withSessions?: true }>();
+  const [held, setHeld] = useState<{ session: Session; unsavedWork?: UnsavedWork; heldBack?: UnsavedSession[]; servers?: Server[]; withSessions?: true; error?: string }>();
   const archiving = useRef(new Set<number>());
   const unarchived = held?.session.lead ? leadSessions(held.session, sessions).filter((s) => s.status !== 'archived') : [];
   const { unsavedWork, heldBack } = useUnsavedWork(held?.withSessions && [...unarchived, held.session], held);
   const archive = async (session: Session) => {
-    if (archiving.current.has(session.id)) return;
+    if (archiving.current.has(session.id) || archiveRunning(session)) return;
     archiving.current.add(session.id);
     try {
       const servers = await worktreeServers(api, session.id);
@@ -67,12 +69,19 @@ export function useArchive(): Archiver {
       unsavedWork={unsavedWork}
       heldBack={heldBack}
       servers={held.servers}
+      error={held.error}
       onClose={async (choice) => {
         const sessionsArchived = unarchived.length;
-        const result = await api.invoke('sessions.archive', { id: held.session.id, ...choice });
-        // More came meanwhile, to ask about again.
-        if (!result.archived) return setHeld({ ...held, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, held.session.id) });
+        // The warning goes as soon as the user chose, for the card and the header to show the archive going on; it's back if that fails.
         setHeld(undefined);
+        let result: ArchiveResult;
+        try {
+          result = await api.invoke('sessions.archive', { id: held.session.id, ...choice });
+        } catch (e) {
+          return setHeld({ ...held, error: (e as Error).message });
+        }
+        // More came meanwhile, to ask about again.
+        if (!result.archived) return setHeld({ ...held, error: undefined, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, held.session.id) });
         // Kept, the work comes back with Undo; discarded, it wouldn't.
         if (!choice.discard) archived(held.session, sessionsArchived);
       }}
@@ -80,6 +89,97 @@ export function useArchive(): Archiver {
     />
   );
   return { archive, dialog };
+}
+
+/** Where archiving the Session is: running a step, failed at one, or done, its card leaving the Inbox; `undefined` when it isn't being archived. */
+export function archivePhase(session: Session): 'running' | 'failed' | 'done' | undefined {
+  const progress = session.archiving;
+  if (!progress) return undefined;
+  return progress.error ? 'failed' : progress.done < progress.steps.length ? 'running' : 'done';
+}
+
+/** Whether archiving the Session is under way, its steps not all done. */
+export function archiveRunning(session: Session): boolean {
+  return archivePhase(session) === 'running';
+}
+
+/** The step archiving runs now, in words; the last one once all are done. */
+function stepText({ steps, done }: ArchiveProgress): string {
+  return `${ARCHIVE_STEPS[steps[Math.min(done, steps.length - 1)]!].doing}…`;
+}
+
+/** Every step archiving takes, as the card's tooltip lists them: done, running or failed, or to come. */
+export function archiveStepsText({ steps, done, error }: ArchiveProgress): string {
+  return steps.map((step, i) => `${i < done ? '✓' : i > done ? '·' : error ? '✗' : '…'} ${ARCHIVE_STEPS[step].doing}`).join('\n');
+}
+
+/** A card's second line while it's archived: the step running and the count, or what failed. */
+export function ArchiveStepLine({ progress }: { progress: ArchiveProgress }) {
+  if (progress.error) {
+    const { message } = splitDetails(progress.error);
+    return (
+      <span className="archive-line failed ellipsis" title={progress.error}>
+        {message}
+      </span>
+    );
+  }
+  return (
+    <span className="archive-line" role="status">
+      <span className="ellipsis">{stepText(progress)}</span>
+      <span className="archive-count">
+        {Math.min(progress.done + 1, progress.steps.length)}/{progress.steps.length}
+      </span>
+    </span>
+  );
+}
+
+/** The hairline along a card's bottom edge: one part per step, the done ones filled, the running one pulsing. */
+export function ArchiveBar({ progress }: { progress: ArchiveProgress }) {
+  return (
+    <span className="archive-bar" aria-hidden="true">
+      {progress.steps.map((step, i) => (
+        <i key={step} className={i < progress.done ? 'done' : i === progress.done ? (progress.error ? 'failed' : 'now') : undefined} />
+      ))}
+    </span>
+  );
+}
+
+/** The Archive button while archiving runs: a disabled spinner. */
+export function ArchivingButton({ className = 'icon-btn sm' }: { className?: string }) {
+  return (
+    <button className={className} type="button" disabled title="Archiving…" aria-label="Archiving">
+      <span className="spin">
+        <LoaderCircle />
+      </span>
+    </button>
+  );
+}
+
+/** What the open Session's header shows while it's archived: the step running beside a disabled spinner, or what failed beside Archive to retry. */
+export function HeaderArchive({ session, onArchive }: { session: Session; onArchive: () => void }) {
+  const phase = archivePhase(session);
+  const progress = session.archiving;
+  if (!progress || phase === 'done') return null;
+  if (phase === 'running') {
+    return (
+      <>
+        <span className="archive-step" role="status">
+          {stepText(progress)}
+        </span>
+        <ArchivingButton className="icon-btn" />
+      </>
+    );
+  }
+  return (
+    <>
+      <span className="archive-step failed ellipsis" role="alert" title={progress.error}>
+        {splitDetails(progress.error!).message}
+      </span>
+      <button className="icon-btn" type="button" title="Retry archiving" aria-label="Retry archiving" onClick={onArchive}>
+        <Archive />
+      </button>
+    </>
+  );
 }
 
 const daysText = (days: number) => (days === 1 ? 'a day' : `${days} days`);
@@ -210,6 +310,7 @@ export function CloseSessionDialog({
   unsavedWork,
   heldBack,
   servers,
+  error: failed,
   onClose,
   onCancel,
 }: {
@@ -225,13 +326,18 @@ export function CloseSessionDialog({
   unsavedWork?: UnsavedWork;
   heldBack?: UnsavedSession[];
   servers?: Server[];
+  /** What went wrong closing it last time, if it did. */
+  error?: string;
   onClose: (choice: CloseChoice) => Promise<void>;
   onCancel: () => void;
 }) {
   const [stopServers, setStopServers] = useState(true);
-  const { busy, error, run } = useAction();
+  const { busy, error, setError, run } = useAction();
   const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => cancel.current?.focus(), []);
+  useEffect(() => {
+    cancel.current?.focus();
+    setError(failed);
+  }, []);
   const close = (choice: CloseChoice) => run(() => onClose(servers?.length ? { ...choice, stopServers } : choice));
   const choices = unsavedWork ? unsavedChoices(unsavedWork, verb) : plain ? [{ label: plain, className: verb === 'delete' ? 'danger' : 'primary', choice: {} }] : [];
   return (

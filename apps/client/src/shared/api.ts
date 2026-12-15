@@ -482,6 +482,33 @@ export type Server =
 export type EndedBranch = { state: 'gone' } | { state: 'checked-out' } | { state: 'kept'; unpushedCommits: number };
 export type ArchiveResult = { archived: true } | { archived: false; unsavedWork: UnsavedWork; heldBack?: UnsavedSession[] };
 
+/** A step archiving a Session takes, in this order; each archive takes only the ones that apply to it. */
+export type ArchiveStep = 'unsaved-work' | 'lead-sessions' | 'stop-agent' | 'commit-work' | 'remove-worktree' | 'delete-branch';
+
+/** Each archive step in words: while it runs, and when it fails. */
+export const ARCHIVE_STEPS: Record<ArchiveStep, { doing: string; failed: string }> = {
+  'unsaved-work': { doing: 'Checking for unsaved work', failed: "Couldn't check for unsaved work" },
+  'lead-sessions': { doing: 'Archiving its Sessions', failed: "Couldn't archive its Sessions" },
+  'stop-agent': { doing: 'Stopping the agent', failed: "Couldn't stop the agent" },
+  'commit-work': { doing: 'Committing the work', failed: "Couldn't commit the work" },
+  'remove-worktree': { doing: 'Removing the worktree', failed: "Couldn't remove the worktree" },
+  'delete-branch': { doing: 'Deleting the merged branch', failed: "Couldn't delete the merged branch" },
+};
+
+/**
+ * How far archiving a Session has got, while it runs and after it fails; never
+ * stored. `done` of its `steps` have ended, so `steps[done]` runs, or failed
+ * with `error` ("Couldn't remove the worktree: …"); all of them done, the
+ * Session is archived and its card leaves.
+ */
+export interface ArchiveProgress {
+  steps: ArchiveStep[];
+  done: number;
+  error?: string;
+  /** The Session's `updatedAt` when archiving began, which keeps its card's place in the Inbox meanwhile. */
+  since: number;
+}
+
 export interface LeftoverWorktree {
   projectId: number;
   path: string;
@@ -524,6 +551,7 @@ export interface Session {
   status: SessionStatus;
   setup?: SessionSetup;
   worktreeMissing?: boolean;
+  archiving?: ArchiveProgress;
   diffStat?: DiffStat;
   queue?: QueuedMessage[];
   canSteer?: boolean;

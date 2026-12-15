@@ -31,7 +31,7 @@ import { LeadIcon } from './Leads';
 import { LeadSessionsChip } from './LeadSessions';
 import { useApi } from './api';
 import { useDates } from './dates';
-import { ProjectRemoved, WorktreeMissing } from './Archive';
+import { HeaderArchive, ProjectRemoved, WorktreeMissing } from './Archive';
 import { copyable, copyText, MenuButtonMenu, type ContextMenuSection } from './ContextMenu';
 import { IssueSearch } from './IssuePicker';
 import { Popover } from './Popover';
@@ -75,6 +75,8 @@ export interface StatusLook {
  * `onPopover` changes (the palette and shortcuts open them too). `dock`
  * is absent for a Session that can't have Terminals. What goes wrong running
  * an action goes to `onError`; `flags` (a snooze, say) sit after the status.
+ * While the Session is archived, the step running shows before the icons, and
+ * if one fails, an Archive button to retry with `onArchive`.
  */
 export function SessionHeader({
   session,
@@ -92,6 +94,7 @@ export function SessionHeader({
   onShowIssue,
   onShowSessions,
   onOpenSubagent,
+  onArchive,
   onError,
   children,
 }: {
@@ -113,6 +116,7 @@ export function SessionHeader({
   onShowSessions: () => void;
   /** Opens one of the Session's Subagents, in place of its conversation. */
   onOpenSubagent: (subagentId: string) => void;
+  onArchive: () => void;
   onError: (message: string | undefined) => void;
   /** Rendered in the header: the dialogs its actions open. */
   children?: ReactNode;
@@ -183,6 +187,7 @@ export function SessionHeader({
           {session.worktreeMissing && <WorktreeMissing />}
           {flags}
         </div>
+        <HeaderArchive session={session} onArchive={onArchive} />
         {side && (
           <button
             className="icon-btn"

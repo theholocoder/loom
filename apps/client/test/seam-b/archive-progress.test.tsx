@@ -1,0 +1,180 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { App } from '../../src/renderer/App';
+import { ApiProvider } from '../../src/renderer/api';
+import type { ArchiveProgress, Project, Session } from '../../src/shared/api';
+import { withDetails } from '../../src/shared/errors';
+import { FakeMain } from './fake-main';
+import { openFromSidebar } from './sidebar';
+
+afterEach(cleanup);
+
+function renderApp(main: FakeMain) {
+  render(
+    <ApiProvider api={main}>
+      <App />
+    </ApiProvider>,
+  );
+  return main;
+}
+
+const project: Project = {
+  id: 1,
+  name: 'billing-api',
+  color: 'blue',
+  defaultAgent: 'OpenCode',
+  branchPrefix: 'loom',
+  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
+  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
+};
+
+const done: Session = {
+  id: 8,
+  projectId: 1,
+  title: 'Fix the login bug',
+  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/login' },
+  branch: 'loom/login',
+  agent: 'OpenCode',
+  status: 'waiting',
+  waitingReason: 'finished',
+  unread: false,
+  createdAt: 1,
+  updatedAt: 1_000,
+};
+const other: Session = { ...done, id: 9, title: 'Rate-limit webhooks', branch: 'loom/webhooks', updatedAt: 2_000 };
+
+const STEPS: ArchiveProgress['steps'] = ['unsaved-work', 'stop-agent', 'remove-worktree', 'delete-branch'];
+const archiving = (change: Partial<ArchiveProgress> = {}): Session => ({ ...done, archiving: { steps: STEPS, done: 2, since: done.updatedAt, ...change } });
+
+const inbox = () => within(screen.getByRole('complementary', { name: 'Inbox' }));
+const inboxCards = () => within(inbox().getByRole('list', { name: 'Inbox' })).getAllByRole('listitem');
+const card = () => inbox().getByRole('listitem', { name: done.title });
+const header = () => within(screen.getByRole('region', { name: 'Session header' }));
+
+describe('a Session being archived', () => {
+  it("shows the step running and its count on its card's second line, with no spinner before it, in place of its branch", () => {
+    renderApp(new FakeMain({ projects: [project], sessions: [archiving()] }));
+
+    const line = card().querySelector('.l2')!;
+    expect(line.textContent).toBe('Removing the worktree…3/4');
+    expect(line.querySelector('svg')).toBeNull();
+    expect(within(card()).queryByTitle('Branch')).toBeNull();
+  });
+
+  it('spins its status badge, fills a hairline in one part per step and lists every step in its tooltip', () => {
+    renderApp(new FakeMain({ projects: [project], sessions: [archiving()] }));
+
+    expect(within(within(card()).getByTitle('billing-api')).getByRole('img', { name: 'Archiving' }).querySelector('.spin')).not.toBeNull();
+    expect([...card().querySelectorAll('.archive-bar i')].map((part) => part.className)).toEqual(['done', 'done', 'now', '']);
+    expect(card().getAttribute('title')).toBe('✓ Checking for unsaved work\n✓ Stopping the agent\n… Removing the worktree\n· Deleting the merged branch');
+    expect(card().classList.contains('archive-running')).toBe(true);
+  });
+
+  it('keeps only its Archive action, a disabled spinner', () => {
+    renderApp(new FakeMain({ projects: [project], sessions: [archiving()] }));
+
+    const actions = within(card().querySelector<HTMLElement>('.hover-actions')!).getAllByRole('button');
+    expect(actions.map((b) => [b.getAttribute('aria-label'), (b as HTMLButtonElement).disabled])).toEqual([['Archiving', true]]);
+  });
+
+  it("shows the step running in the open Session's header, beside a disabled spinner, archiving from e or the palette alike", async () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [done] }, { 'sessions.archive': () => new Promise(() => {}) }));
+    openFromSidebar(done.title);
+
+    fireEvent.keyDown(document.body, { key: 'e' });
+    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toHaveLength(1));
+    act(() => main.publish('sessions', [archiving({ done: 1 })]));
+
+    expect(header().getByRole('status', { name: '' }).textContent).toBe('Stopping the agent…');
+    expect((header().getByRole('button', { name: 'Archiving' }) as HTMLButtonElement).disabled).toBe(true);
+    // A second press does nothing while it runs.
+    fireEvent.keyDown(document.body, { key: 'e' });
+    expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toHaveLength(1);
+  });
+
+  it('collapses out of the Inbox once archived, keeping its place meanwhile, then goes to Archived', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [archiving(), other] }));
+    expect(inboxCards().map((c) => c.getAttribute('aria-label'))).toEqual([other.title, done.title]);
+
+    act(() => main.publish('sessions', [{ ...archiving({ done: STEPS.length }), status: 'archived', waitingReason: undefined, updatedAt: 9_000 }, other]));
+
+    expect(inboxCards().map((c) => c.getAttribute('aria-label'))).toEqual([other.title, done.title]);
+    expect(card().classList.contains('archive-done')).toBe(true);
+    expect(inbox().getByRole('button', { name: 'Archived' }).textContent).toContain('0');
+
+    act(() => main.publish('sessions', [{ ...done, status: 'archived', waitingReason: undefined, updatedAt: 9_000 }, other]));
+
+    expect(inboxCards().map((c) => c.getAttribute('aria-label'))).toEqual([other.title]);
+    expect(inbox().getByRole('button', { name: 'Archived' }).textContent).toContain('1');
+  });
+});
+
+describe('archiving a Session with unsaved work', () => {
+  const unsaved = { archived: false as const, unsavedWork: { uncommitted: true, unpushedCommits: 0, detached: false } };
+
+  it('closes the warning once the user chose, the card going on from the step after the check', async () => {
+    let finish = () => {};
+    const main = renderApp(
+      new FakeMain({ projects: [project], sessions: [done] }, { 'sessions.archive': ({ commitWork }) => (commitWork ? new Promise((resolve) => (finish = () => resolve({ archived: true }))) : unsaved) }),
+    );
+    fireEvent.click(within(card()).getByRole('button', { name: 'Archive' }));
+
+    fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Archive with unsaved work?' })).getByRole('button', { name: 'Commit and archive' }));
+    act(() => main.publish('sessions', [archiving({ steps: ['unsaved-work', 'stop-agent', 'commit-work', 'remove-worktree'], done: 1 })]));
+
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(card().querySelector('.l2')!.textContent).toBe('Stopping the agent…2/4');
+    act(() => finish());
+    expect((await screen.findByRole('group', { name: 'What was done' })).textContent).toContain('Archived “Fix the login bug”');
+  });
+
+  it('brings the warning back, saying what went wrong, when keeping the work fails', async () => {
+    renderApp(
+      new FakeMain({ projects: [project], sessions: [done] }, { 'sessions.archive': ({ commitWork }) => (commitWork ? Promise.reject(new Error("Couldn't commit the work: no identity")) : unsaved) }),
+    );
+    fireEvent.click(within(card()).getByRole('button', { name: 'Archive' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Commit and archive' }));
+
+    const warning = await screen.findByRole('alertdialog', { name: 'Archive with unsaved work?' });
+    await waitFor(() => expect(within(warning).getByRole('alert').textContent).toBe("Couldn't commit the work: no identity"));
+  });
+});
+
+describe('an archive that failed', () => {
+  const failed = (): Session => ({
+    ...archiving({ error: withDetails("Couldn't remove the worktree: cannot remove a locked working tree", "fatal: cannot remove a locked working tree;\nuse 'remove -f -f' to override") }),
+    waitingReason: 'error',
+  });
+
+  it('says what failed in red on its card, with a red edge and Retry, which archives it again', async () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [failed()] }));
+
+    const failure = card().querySelector<HTMLElement>('.archive-failure')!;
+    expect(failure.querySelector('.archive-line.failed')!.textContent).toBe("Couldn't remove the worktree: cannot remove a locked working tree");
+    expect(card().classList.contains('archive-failed')).toBe(true);
+    expect([...card().querySelectorAll('.archive-bar i')].map((part) => part.className)).toEqual(['done', 'done', 'failed', '']);
+
+    fireEvent.click(within(failure).getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.archive').map((i) => i.params)).toEqual([{ id: done.id }]));
+  });
+
+  it("says what failed in the open Session's header too, where Archive retries", async () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [failed()] }));
+    openFromSidebar(done.title);
+
+    expect(header().getByRole('alert').textContent).toBe("Couldn't remove the worktree: cannot remove a locked working tree");
+    fireEvent.click(header().getByRole('button', { name: 'Retry archiving' }));
+
+    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.archive').map((i) => i.params)).toEqual([{ id: done.id }]));
+  });
+
+  it('shows the error once, not again under the card, when the retry fails too', async () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [failed()] }, { 'sessions.archive': () => Promise.reject(new Error("Couldn't remove the worktree: again")) }));
+
+    fireEvent.click(within(card()).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toHaveLength(1));
+
+    expect(card().querySelector('.row-error')).toBeNull();
+  });
+});
