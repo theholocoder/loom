@@ -5,7 +5,8 @@
 import { UserError } from '../../shared/errors';
 import type { ForgeStatus, MergeRequestComment, MergeRequestDetails, MergeRequestReview, ReviewVerdict } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
-import { authorOf, ciOf, gitHubCi, gitHubState, gitLabCi, gitLabState, lineOf, runJson, runJsonList, timeOf, type GitHubAuthored, type GitHubContext, type GitLabMergeRequest } from './merge-request-activity';
+import { authorOf, ciOf, gitHubCi, gitHubState, gitLabCi, gitLabState, lineOf, timeOf, type GitHubAuthored, type GitHubContext, type GitLabMergeRequest } from './merge-request-activity';
+import { runJson, runJsonList } from './forge-cli';
 import { mergeRequestForge } from './merge-requests';
 
 /** How many commits, files and notes one call lists, on GitLab: past that many commits or files, Loom says there are more. */
