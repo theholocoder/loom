@@ -308,6 +308,7 @@ function StepBody({ step, draft, disabled, onEdit }: { step: Step; draft: Draft;
           value={typeof value === 'string' ? value : ''}
           disabled={disabled}
           onChange={(e) => onEdit({ [main.key]: e.target.value }, false)}
+          // It sits in the composer's form: Enter mustn't send the prompt.
           onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
         />
       );

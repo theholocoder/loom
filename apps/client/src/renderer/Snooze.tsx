@@ -45,6 +45,7 @@ export function SnoozeButton({ session, onOpenChange, onError }: { session: Sess
       <button ref={trigger} className="icon-btn sm" type="button" title="Snooze" aria-label="Snooze" aria-haspopup="menu" aria-expanded={open} onClick={() => show(!open)}>
         <AlarmClock />
       </button>
+      {/* On the body: a fixed popover inside the row's actions would be placed against them, as they are transformed. */}
       {open && createPortal(<SnoozeMenu anchor={trigger} session={session} onClose={() => show(false)} onError={onError} />, document.body)}
     </>
   );

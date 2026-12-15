@@ -225,6 +225,7 @@ export function usePanels(sessionId: number): PanelsControl {
     onMoved: () => setMoved(undefined),
     areaFor: (kind) => panelArea(layout.value, kind),
     placeFor: (kind) => panelPlace(layout.value, kind),
+    // A tab gone mid-drag (its Terminal ended) never says the drag ended.
     dragging: dragging && placeOf(current, dragging) ? dragging : undefined,
     drag: setDragging,
     size: (kind, dimension) => panelSize(layout.value, kind, dimension),

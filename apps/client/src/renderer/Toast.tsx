@@ -45,6 +45,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
       display(content);
     };
     const hide = () => {
+      // Closing under the focus, it goes back where it was, rather than to the page, where keys would run shortcuts.
       if (element.current?.contains(document.activeElement) && shown.current?.returnFocus?.isConnected) shown.current.returnFocus.focus();
       shown.current = undefined;
       setToast(undefined);
@@ -76,6 +77,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={toaster}>
       {children}
+      {/* Always there, so that screen readers hear what is put in it. */}
       <div ref={element} className="toast-region" role="status" aria-live="polite">
         {toast && (
           <div

@@ -1245,6 +1245,7 @@ function AgentStatusLine({ agent }: { agent: AgentStatus }) {
   );
 }
 
+/** Native Windows has no login shell, so only other Environments warn. */
 function shellWarning(env: EnvironmentStatus): string | undefined {
   if (env.shellEnvironment !== 'bridge' || env.bridge?.os === 'windows') return undefined;
   return "Loom couldn't read your login shell's environment, so tools set up in your shell profile (mise, asdf, ~/.local/bin) may not be found.";
