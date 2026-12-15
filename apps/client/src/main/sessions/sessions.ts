@@ -12,7 +12,6 @@ import type { FeedbackDelivery } from './babysit';
 import { feedbackPrompt } from './feedback-prompt';
 import { mergeRequestForge } from '../projects/merge-requests';
 import type { LoomDatabase } from '../storage/database';
-import type { SessionKind } from '../storage/schema';
 import { branchWhere, checkBranchName, commitWork, createWorktree, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
 import { failedSetup, firstSetup, NO_WORKTREE_YET, progressed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
 import { checkAnswer } from '../../shared/answers';
@@ -28,7 +27,7 @@ import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
 import type { AskingSubagent, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
 import type { Agents } from '../agents/registry';
 import { PerSession } from './per-session';
-import { fromRow, SessionStore } from './session-store';
+import { fromRow, type NewSession, SessionStore } from './session-store';
 import { CHECKPOINT_MS, Transcripts, type NewItem, type ToolEvent } from './transcripts';
 import { NO_USAGE, SessionUsageMeter, type UsageFiling } from './session-usage';
 import { defaultBranchOf, SessionDiffs } from './session-diffs';
@@ -395,7 +394,7 @@ export class Sessions {
     const newAttachments = await checkAttachments(params.attachments);
     const text = promptText(issue ? [issuePrompt(issue), params.prompt.trim()].filter(Boolean).join('\n\n') : params.prompt, { attached: newAttachments.length > 0 });
     let path = project.checkout.path;
-    let branch: string | null = null;
+    let branch: string | undefined;
     let worktree: NewWorktree['branch'] | undefined;
     const claimed = existing && 'worktree' in existing;
     if (existing && 'worktree' in existing) {
@@ -405,7 +404,7 @@ export class Sessions {
         return worktree;
       });
       path = found.path;
-      branch = found.branch ?? null;
+      branch = found.branch;
     } else if (workingCopy === 'worktree') {
       path = NO_WORKTREE_YET;
       if (existing) {
@@ -418,53 +417,31 @@ export class Sessions {
       branch = 'new' in worktree ? worktree.new : worktree.existing.name;
     }
     const now = this.options.clock.now();
-    const kind: SessionKind = params.lead ? 'lead' : 'session';
-    const values = {
-      project_id: projectId,
+    const stored: NewSession = {
+      projectId,
       title: titleOf(title ?? (text || newAttachments[0]!.name)),
-      working_copy_kind: workingCopy,
-      working_copy_path: path,
+      workingCopy: { kind: workingCopy, path },
       agent,
-      agent_session_id: null,
-      status: 'working' as const,
-      waiting_reason: null,
-      error: null,
-      unread: 0,
-      snoozed_until: null,
-      woke_at: null,
+      status: 'working',
+      unread: false,
       branch,
-      issue_number: issue?.number ?? null,
-      issue_url: issue?.url ?? null,
-      merge_request_number: null,
-      merge_request_url: null,
-      merge_request_branch: null,
-      merge_request_by_hand: 0,
-      model: params.model ?? null,
-      effort: params.effort ?? null,
-      primary_agent: params.primaryAgent ?? null,
-      context_used: null,
-      context_size: null,
-      created_at: now,
-      updated_at: now,
-      reported_cost: 0,
-      wait_carried_ms: 0,
-      archived_at: null,
-      stuck_count: 0,
-      merge_request_state: null,
-      auto_prompt: this.options.autoPromptDefault() ? 1 : 0,
-      auto_prompts_in_a_row: 0,
-      babysit_off: 0,
-      approval_mode: params.approvalMode ?? this.options.approvalModeDefault(),
-      kind,
-      lead_id: leadId ?? null,
-      held_notifications: null,
-      notified_turns_in_a_row: 0,
+      issue: issue && { number: issue.number, url: issue.url },
+      model: params.model,
+      effort: params.effort,
+      primaryAgent: params.primaryAgent,
+      createdAt: now,
+      updatedAt: now,
+      autoPrompt: this.options.autoPromptDefault() || undefined,
+      fullAccess: (params.approvalMode ?? this.options.approvalModeDefault()) === 'full' || undefined,
+      lead: params.lead || undefined,
+      leadId,
     };
     const setup = firstSetup(worktree && { branch: branch!, fetches: 'new' in worktree || worktree.existing.remote });
     let id: number;
     try {
-      ({ id } = await this.options.db.insertInto('sessions').values(values).returning('id').executeTakeFirstOrThrow());
-      this.store.put(id, { ...this.withCapabilities(fromRow({ id, ...values })), setup, usage: { ...NO_USAGE, workingSince: now } });
+      const session = await this.store.insert(stored);
+      id = session.id;
+      this.store.put(id, { ...this.withCapabilities(session), setup, usage: { ...NO_USAGE, workingSince: now } });
       this.usage.started(id, now);
     } finally {
       if (claimed) this.claims.unclaim(path);
@@ -525,7 +502,6 @@ export class Sessions {
         });
         try {
           this.store.update(id, { workingCopy: { kind: 'worktree', path: made.path }, branch: made.branch });
-          this.store.save(id, { working_copy_path: made.path, branch: made.branch });
         } finally {
           this.claims.unclaim(made.path);
         }
@@ -946,7 +922,6 @@ export class Sessions {
     }
     if (this.store.get(id).status === 'archived' && !this.reopenable(id)) return;
     this.store.update(id, next);
-    this.store.save(id, { model: next.model ?? null, effort: next.effort ?? null, ...(newPrimaryAgent && { primary_agent: primaryAgent }) });
     this.transcripts.add(id, withoutUndefined({ kind: 'model' as const, model: newModel ? model : undefined, effort: newEffort ? effort : undefined, primaryAgent: newPrimaryAgent ? primaryAgentName(agentConfig?.primaryAgents, primaryAgent) : undefined }));
   }
 
@@ -1619,14 +1594,12 @@ export class Sessions {
     checkTrueOrFalse(on, 'Whether the Merge request is watched');
     if (this.store.get(id).status === 'archived') throw new UserError('This Session is archived.');
     this.store.update(id, { babysitOff: on ? undefined : true });
-    this.store.save(id, { babysit_off: on ? 0 : 1 });
   }
 
   setAutoPrompt({ id, on }: Commands['sessions.setAutoPrompt']['params']): void {
     checkTrueOrFalse(on, 'Whether auto-prompt is on');
     this.assertCanPrompt(id);
     this.store.update(id, { autoPrompt: on || undefined });
-    this.store.save(id, { auto_prompt: on ? 1 : 0 });
   }
 
   private autoPromptsSoFar(id: number): number {
@@ -1635,7 +1608,7 @@ export class Sessions {
 
   private setAutoPrompts(id: number, count: number): void {
     this.autoPromptsInARow.set(id, count);
-    this.store.save(id, { auto_prompts_in_a_row: count });
+    this.store.saveRowOnly(id, { auto_prompts_in_a_row: count });
   }
 
   private resetAutoPrompts(id: number): void {
@@ -1663,7 +1636,6 @@ export class Sessions {
 
   private writeUnread(id: number, unread: boolean): void {
     this.store.update(id, { unread });
-    this.store.save(id, { unread: unread ? 1 : 0 });
   }
 
   rename({ id, title }: Commands['sessions.rename']['params']): void {
@@ -1672,7 +1644,6 @@ export class Sessions {
     const trimmed = typeof title === 'string' ? title.trim() : '';
     if (!trimmed) throw new UserError('A Session needs a title.');
     this.store.update(id, { title: trimmed });
-    this.store.save(id, { title: trimmed });
   }
 
   async makeLead({ id }: Commands['sessions.makeLead']['params']): Promise<Session> {
@@ -1683,7 +1654,6 @@ export class Sessions {
     if (session.lead) throw new UserError('This Session is a Lead already.');
     if (session.leadId !== undefined) throw new UserError("This Session belongs to a Lead, so it can't be made one.");
     this.store.update(id, { lead: true });
-    this.store.save(id, { kind: 'lead' });
     this.transcripts.endStreaming(id);
     this.transcripts.add(id, { kind: 'became-lead' });
     if (this.live.has(id)) this.becomingLead.add(id);
@@ -1706,7 +1676,6 @@ export class Sessions {
     checkIssue(issue);
     const link = { number: issue.number, url: issue.url };
     this.store.update(id, { issue: link });
-    this.store.save(id, { issue_number: link.number, issue_url: link.url });
   }
 
   unlinkIssue({ id }: Commands['sessions.unlinkIssue']['params']): void {
@@ -1714,7 +1683,6 @@ export class Sessions {
     if (!this.options.project(session.projectId)) throw new UserError("This Session's Project was removed, so its issue can't be unlinked.");
     if (!session.issue) return;
     this.store.update(id, { issue: undefined });
-    this.store.save(id, { issue_number: null, issue_url: null });
   }
 
   snooze(params: Commands['sessions.snooze']['params']): void {
@@ -1790,7 +1758,6 @@ export class Sessions {
       } catch (error) {
         if (!(error instanceof ResumeRefused)) return this.fail(id, (error as Error).message);
         this.store.update(id, { agentSessionId: undefined });
-        this.store.save(id, { agent_session_id: null });
         return this.fail(id, `${error.message}. The next prompt starts a new conversation.`);
       }
     }
@@ -1861,7 +1828,6 @@ export class Sessions {
     if (!session.lead && this.store.get(id).lead) this.becomingLead.add(id);
     if (agent.id !== this.store.get(id).agentSessionId) this.usage.newConversation(id);
     this.store.update(id, { agentSessionId: agent.id, canStopSubagents: agent.stopSubagent ? true : undefined });
-    this.store.save(id, { agent_session_id: agent.id });
     if (recovered) this.options.onAgentRecovered?.({ sessionId: id, agent: session.agent });
     return agent;
   }
@@ -1920,10 +1886,8 @@ export class Sessions {
         return this.store.update(id, { agentCommands: event.commands });
       case 'usage': {
         if (event.limits) this.usage.reportLimits(id, event.limits);
-        const context = { used: event.used, size: event.size };
         this.runCards.contextUsed(id, event.used);
-        this.store.update(id, { context });
-        return this.store.save(id, { context_used: context.used, context_size: context.size });
+        return this.store.update(id, { context: { used: event.used, size: event.size } });
       }
       case 'text-delta':
         return this.appendText(id, 'agent', event.text);
@@ -2014,7 +1978,6 @@ export class Sessions {
     const running = agentConfig?.primaryAgent;
     if (primaryAgentFixed || running === undefined || running === primaryAgent) return;
     this.store.update(id, { primaryAgent: running });
-    this.store.save(id, { primary_agent: running });
   }
 
   private modelOf(id: number): string {
@@ -2173,14 +2136,13 @@ export class Sessions {
     if (status === 'waiting' && waitingReason === 'stuck' && !(was.status === 'waiting' && was.waitingReason === 'stuck')) {
       this.store.write((trx) => trx.updateTable('sessions').set((eb) => ({ stuck_count: eb('stuck_count', '+', 1) })).where('id', '=', id).execute());
     }
-    if (status === 'archived' && was.status !== 'archived') this.store.save(id, { archived_at: updatedAt });
-    if (status !== 'archived' && was.status === 'archived') this.store.save(id, { archived_at: null });
+    if (status === 'archived' && was.status !== 'archived') this.store.saveRowOnly(id, { archived_at: updatedAt });
+    if (status !== 'archived' && was.status === 'archived') this.store.saveRowOnly(id, { archived_at: null });
     this.snoozes.clearWake(id);
     // Once archiving is over, its progress goes when the Session moves on: reopened, or working again; a failure stays until then.
     const movesOn = status === 'working' || (was.status === 'archived' && status !== 'archived');
     if (!this.archiving.has(id) && (movesOn || !was.archiving?.error)) this.archiveProgress.clear(id);
     this.store.update(id, { status, waitingReason, error, unread, updatedAt, snoozedUntil: undefined });
-    this.store.save(id, { status, waiting_reason: waitingReason ?? null, error: error ?? null, unread: unread ? 1 : 0, updated_at: updatedAt, snoozed_until: null });
     this.watchIdle(id);
     this.watchStuck(id);
     const reason = waitingReason ?? 'finished';

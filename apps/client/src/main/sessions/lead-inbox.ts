@@ -11,7 +11,7 @@ export class LeadInbox {
   constructor(
     private readonly deps: {
       perSession: PerSession;
-      store: Pick<SessionStore, 'has' | 'find' | 'save'>;
+      store: Pick<SessionStore, 'has' | 'find' | 'saveRowOnly'>;
       transcripts: Pick<Transcripts, 'load' | 'of' | 'add'>;
       shuttingDown: () => boolean;
       settled: (id: number) => Promise<void>;
@@ -60,7 +60,7 @@ export class LeadInbox {
     if (notifications.length === 0 && !this.held.has(id)) return;
     if (notifications.length > 0) this.held.set(id, notifications);
     else this.held.delete(id);
-    this.deps.store.save(id, { held_notifications: notifications.length > 0 ? JSON.stringify(notifications) : null });
+    this.deps.store.saveRowOnly(id, { held_notifications: notifications.length > 0 ? JSON.stringify(notifications) : null });
   }
 
   private schedule(id: number): void {
@@ -92,6 +92,6 @@ export class LeadInbox {
 
   private setNotifiedTurns(id: number, count: number): void {
     this.notifiedTurnsInARow.set(id, count);
-    this.deps.store.save(id, { notified_turns_in_a_row: count });
+    this.deps.store.saveRowOnly(id, { notified_turns_in_a_row: count });
   }
 }

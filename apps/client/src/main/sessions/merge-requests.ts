@@ -22,7 +22,7 @@ export class SessionMergeRequests {
   constructor(
     private readonly deps: {
       perSession: PerSession;
-      store: Pick<SessionStore, 'get' | 'update' | 'save'>;
+      store: Pick<SessionStore, 'get' | 'update' | 'saveRowOnly'>;
       transcripts: Pick<Transcripts, 'load' | 'add' | 'replace' | 'endStreaming'>;
       git: SessionGit;
       diffs: Pick<SessionDiffs, 'possibleBaseBranches'>;
@@ -85,7 +85,6 @@ export class SessionMergeRequests {
   }
 
   setState(id: number, state: MergeRequestState): void {
-    this.deps.store.save(id, { merge_request_state: state });
     this.deps.store.update(id, { mergeRequestState: state });
   }
 
@@ -96,7 +95,6 @@ export class SessionMergeRequests {
     try {
       const found = await viewMergeRequest(this.deps.environmentOf(session).request, project.forge, project.checkout.path, session.mergeRequest.number);
       if (this.deps.shuttingDown() || found.url !== session.mergeRequest.url) return;
-      this.deps.store.save(id, { merge_request_state: found.state });
       this.deps.store.update(id, { mergeRequestState: found.state });
     } catch {
       return;
@@ -151,14 +149,7 @@ export class SessionMergeRequests {
     if (same && was?.branch === linkage?.branch && was?.byHand === linkage?.byHand) return;
     if (link) this.links.set(id, linkage!);
     else this.links.delete(id);
-    this.deps.store.save(id, {
-      merge_request_number: link?.number ?? null,
-      merge_request_url: link?.url ?? null,
-      merge_request_branch: link ? linkage!.branch : null,
-      merge_request_by_hand: link && linkage!.byHand ? 1 : 0,
-      merge_request_state: link ? 'open' : null,
-      ...(same ? {} : { babysit_off: 0 }),
-    });
+    this.deps.store.saveRowOnly(id, { merge_request_branch: link ? linkage!.branch : null, merge_request_by_hand: link && linkage!.byHand ? 1 : 0 });
     if (same) return;
     this.deps.store.update(id, { mergeRequest: link, mergeRequestState: link ? 'open' : undefined, babysitOff: undefined });
     if (link) {

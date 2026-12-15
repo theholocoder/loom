@@ -8,7 +8,7 @@ import type { SessionStore } from './session-store';
 export class SessionGit {
   constructor(
     private readonly deps: {
-      store: Pick<SessionStore, 'get' | 'update' | 'save'>;
+      store: Pick<SessionStore, 'get' | 'update'>;
       environmentOf: (session: Pick<Session, 'projectId'>) => SessionEnvironment;
       shuttingDown: () => boolean;
     },
@@ -28,7 +28,6 @@ export class SessionGit {
     }
     if (!branch || this.deps.shuttingDown() || branch === this.deps.store.get(id).branch) return;
     this.deps.store.update(id, { branch });
-    this.deps.store.save(id, { branch });
   }
 
   async currentBranch(id: number): Promise<string | undefined> {

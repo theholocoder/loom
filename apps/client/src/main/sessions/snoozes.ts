@@ -21,7 +21,7 @@ export class Snoozes {
     private readonly deps: {
       clock: Clock;
       perSession: PerSession;
-      store: Pick<SessionStore, 'get' | 'find' | 'list' | 'update' | 'save'>;
+      store: Pick<SessionStore, 'get' | 'find' | 'list' | 'update' | 'saveRowOnly'>;
       shuttingDown: () => boolean;
       autoArchive: () => AutoArchiveSettings;
       leftWaiting: (session: Session) => boolean;
@@ -55,7 +55,6 @@ export class Snoozes {
     if (session.status !== 'waiting') throw new UserError('Only a Waiting Session can be snoozed.');
     if (session.worktreeMissing) throw new UserError("This Session's worktree is missing; it can only be archived.");
     store.update(id, { snoozedUntil: until });
-    store.save(id, { snoozed_until: until });
     this.watchWake(id);
   }
 
@@ -64,9 +63,10 @@ export class Snoozes {
     this.clearWake(id);
     if (store.get(id).snoozedUntil === undefined) return;
     store.update(id, { snoozedUntil: undefined, ...(wake ? { unread: true } : {}) });
+    if (!wake) return;
     const now = clock.now();
-    store.save(id, { snoozed_until: null, ...(wake ? { unread: 1, woke_at: now } : {}) });
-    if (wake) this.wokeAt.set(id, now);
+    store.saveRowOnly(id, { woke_at: now });
+    this.wokeAt.set(id, now);
   }
 
   clearWake(id: number): void {
