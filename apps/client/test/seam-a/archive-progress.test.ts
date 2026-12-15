@@ -167,6 +167,25 @@ describe("a Session's archive progress", () => {
     expect(seen[1]).toEqual({ steps: ['unsaved-work', 'remove-worktree'], done: 0 });
   });
 
+  it('stops saying an archive failed once another, waiting behind it, archived the Session', async () => {
+    const { machine, checkout, main, id, path } = await worktreeSession();
+    git(checkout, 'worktree', 'lock', path);
+    const { held, release } = machine.holdCommand('git', 'worktree remove');
+    const first = main.api.invoke('sessions.archive', { id });
+    first.catch(() => {});
+    await until(held);
+    const second = main.api.invoke('sessions.archive', { id });
+    release();
+    await expect(first).rejects.toThrow('is still there');
+    git(checkout, 'worktree', 'unlock', path);
+
+    expect(await second).toEqual({ archived: true });
+
+    const archived = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
+    expect(archived.status).toBe('archived');
+    expect(archived.archiving).toBeUndefined();
+  });
+
   it('goes once a failed Session works again', async () => {
     const { checkout, main, id, path } = await worktreeSession();
     git(checkout, 'worktree', 'lock', path);

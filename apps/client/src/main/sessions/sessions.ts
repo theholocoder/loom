@@ -1190,7 +1190,7 @@ export class Sessions {
       if (tracked) {
         if (result.archived) this.archiveProgress.done(id);
         else this.archiveProgress.clear(id);
-      }
+      } else if (result.archived && this.store.find(id)?.archiving?.error) this.archiveProgress.clear(id);
       return result;
     } catch (error) {
       if (tracked) this.archiveProgress.fail(id, error);
