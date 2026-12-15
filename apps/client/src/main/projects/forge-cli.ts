@@ -13,8 +13,7 @@ export async function runForgeCli(call: BridgeCall, kind: ForgeKind, args: strin
   return result;
 }
 
-/** What the Forge's CLI printed was cut short by the bridge. */
-class TooMuchOutput extends Error {}
+class TruncatedOutput extends Error {}
 
 /**
  * Runs the Forge's CLI to list at most `size` items with the arguments
@@ -27,7 +26,7 @@ export async function runJsonList(call: BridgeCall, kind: ForgeKind, size: numbe
       const listed = await runJson(call, kind, argsOf(limit), workingCopy, '[]');
       return { listed, more: Array.isArray(listed) && listed.length >= limit };
     } catch (error) {
-      if (!(error instanceof TooMuchOutput) || limit === 1) throw error;
+      if (!(error instanceof TruncatedOutput) || limit === 1) throw error;
     }
   }
 }
@@ -36,7 +35,7 @@ export async function runJsonList(call: BridgeCall, kind: ForgeKind, size: numbe
 export async function runJson(call: BridgeCall, kind: ForgeKind, args: string[], workingCopy?: string, empty = ''): Promise<unknown> {
   const result = await runForgeCli(call, kind, args, JSON_TIMEOUT_MS, workingCopy);
   const what = `${FORGE_CLI[kind]} ${args[0]} ${args[1]}`;
-  if (result.stdoutTruncated) throw new TooMuchOutput(`${what} printed more than Loom can read.`);
+  if (result.stdoutTruncated) throw new TruncatedOutput(`${what} printed more than Loom can read.`);
   try {
     return JSON.parse(result.stdout || empty);
   } catch {
