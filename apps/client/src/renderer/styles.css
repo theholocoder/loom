@@ -532,13 +532,11 @@ button.search { border: 0; width: 100%; text-align: left; }
 .B-item.surfaced::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--wait); }
 /* A card being archived (docs: the archive progress): the step running and
    its count on the second line, a hairline along the bottom edge in one part
-   per step, the avatar and title muted. Only its Archive action shows, a
-   disabled spinner, over the time. Failed, the error and Retry in red, with a
-   red left edge; done, the card collapses out of the Inbox. */
+   per step, the avatar and title muted, its status badge spinning and no
+   hover actions. Failed, the error and Retry in red, with a red badge and left
+   edge; done, the card collapses out of the Inbox. */
 .B-item.archive-running .title, .B-item.archive-done .title { color: var(--muted); }
 .B-item.archive-running .av-badged > :first-child, .B-item.archive-done .av-badged > :first-child { opacity: .55; transition: opacity .2s; }
-.B-item:is(.archive-running, .archive-done) .hover-actions { display: flex; background: transparent; }
-.B-item:is(.archive-running, .archive-done) .l1 .time { visibility: hidden; }
 .B-item.archive-failed { box-shadow: inset 2px 0 0 var(--err); }
 .B-item.archive-failed > button.open { padding-bottom: 0; }
 .icon-btn:disabled, .icon-btn:disabled:hover { background: none; color: var(--muted); cursor: default; }
@@ -558,7 +556,7 @@ button.search { border: 0; width: 100%; text-align: left; }
 @keyframes archive-leave { from { max-height: 80px; } to { max-height: 0; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .archive-bar i.now { animation: none; } .B-item.archive-done { animation-duration: .01s; } }
 .archive-step { font-size: 12px; color: var(--muted); white-space: nowrap; }
-.archive-step.failed { color: var(--err); min-width: 0; max-width: 40%; }
+.archive-step.failed { color: var(--err); }
 .more-sessions { display: block; width: 100%; background: none; border: 0; border-radius: 0; padding: 4px 12px 8px var(--nested-indent); text-align: left; font-size: 12px; color: var(--muted); cursor: pointer; }
 .more-sessions:hover { background: none; color: var(--text); }
 .scrim { position: fixed; inset: 0; background: var(--shadow); display: grid; place-items: center; z-index: 50; }

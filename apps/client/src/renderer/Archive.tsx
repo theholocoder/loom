@@ -144,18 +144,11 @@ export function ArchiveBar({ progress }: { progress: ArchiveProgress }) {
   );
 }
 
-/** The Archive button while archiving runs: a disabled spinner. */
-export function ArchivingButton({ className = 'icon-btn sm' }: { className?: string }) {
-  return (
-    <button className={className} type="button" disabled title="Archiving…" aria-label="Archiving">
-      <span className="spin">
-        <LoaderCircle />
-      </span>
-    </button>
-  );
-}
-
-/** What the open Session's header shows while it's archived: the step running beside a disabled spinner, or what failed beside Archive to retry. */
+/**
+ * What the open Session's header shows while it's archived: the step running
+ * beside Archive as a disabled spinner, or, once a step failed, "Couldn't
+ * archive" (the error in its tooltip) beside Archive to retry.
+ */
 export function HeaderArchive({ session, onArchive }: { session: Session; onArchive: () => void }) {
   const phase = archivePhase(session);
   const progress = session.archiving;
@@ -166,14 +159,18 @@ export function HeaderArchive({ session, onArchive }: { session: Session; onArch
         <span className="archive-step" role="status">
           {stepText(progress)}
         </span>
-        <ArchivingButton className="icon-btn" />
+        <button className="icon-btn" type="button" disabled title="Archiving…" aria-label="Archiving">
+          <span className="spin">
+            <LoaderCircle />
+          </span>
+        </button>
       </>
     );
   }
   return (
     <>
-      <span className="archive-step failed ellipsis" role="alert" title={progress.error}>
-        {splitDetails(progress.error!).message}
+      <span className="archive-step failed" role="alert" title={progress.error}>
+        Couldn't archive
       </span>
       <button className="icon-btn" type="button" title="Retry archiving" aria-label="Retry archiving" onClick={onArchive}>
         <Archive />

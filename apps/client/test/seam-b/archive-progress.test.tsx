@@ -70,11 +70,13 @@ describe('a Session being archived', () => {
     expect(card().classList.contains('archive-running')).toBe(true);
   });
 
-  it('keeps only its Archive action, a disabled spinner', () => {
+  it('has no hover actions meanwhile, its badge the one spinner, its time showing as usual', () => {
     renderApp(new FakeMain({ projects: [project], sessions: [archiving()] }));
 
-    const actions = within(card().querySelector<HTMLElement>('.hover-actions')!).getAllByRole('button');
-    expect(actions.map((b) => [b.getAttribute('aria-label'), (b as HTMLButtonElement).disabled])).toEqual([['Archiving', true]]);
+    expect(card().querySelector('.hover-actions')).toBeNull();
+    expect(within(card()).queryByRole('button', { name: 'Archiving' })).toBeNull();
+    expect(card().querySelectorAll('.spin')).toHaveLength(1);
+    expect(card().querySelector('time')).not.toBeNull();
   });
 
   it("shows the step running in the open Session's header, beside a disabled spinner, archiving from e or the palette alike", async () => {
@@ -152,6 +154,8 @@ describe('an archive that failed', () => {
     const failure = card().querySelector<HTMLElement>('.archive-failure')!;
     expect(failure.querySelector('.archive-line.failed')!.textContent).toBe("Couldn't remove the worktree: cannot remove a locked working tree");
     expect(card().classList.contains('archive-failed')).toBe(true);
+    const badge = within(within(card()).getByTitle('billing-api')).getByRole('img', { name: "Couldn't archive" });
+    expect(badge.classList.contains('st-failed')).toBe(true);
     expect([...card().querySelectorAll('.archive-bar i')].map((part) => part.className)).toEqual(['done', 'done', 'failed', '']);
 
     fireEvent.click(within(failure).getByRole('button', { name: 'Retry' }));
@@ -159,11 +163,13 @@ describe('an archive that failed', () => {
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.archive').map((i) => i.params)).toEqual([{ id: done.id }]));
   });
 
-  it("says what failed in the open Session's header too, where Archive retries", async () => {
+  it("says it couldn't archive in the open Session's header too, the error in its tooltip, where Archive retries", async () => {
     const main = renderApp(new FakeMain({ projects: [project], sessions: [failed()] }));
     openFromSidebar(done.title);
 
-    expect(header().getByRole('alert').textContent).toBe("Couldn't remove the worktree: cannot remove a locked working tree");
+    const said = header().getByRole('alert');
+    expect(said.textContent).toBe("Couldn't archive");
+    expect(said.getAttribute('title')).toBe(failed().archiving!.error);
     fireEvent.click(header().getByRole('button', { name: 'Retry archiving' }));
 
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.archive').map((i) => i.params)).toEqual([{ id: done.id }]));

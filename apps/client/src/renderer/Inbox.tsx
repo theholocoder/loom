@@ -2,7 +2,7 @@
 // its Project's avatar with its status on it, with Pending approval, Snoozed,
 // Working and Archived Sessions in collapsed sections together at the bottom, as
 // docs/prototypes/side-panels.html draws it. Every section shows the same cards.
-import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { mergeRequestRef, readCiOf, type BabysitCi, type Project, type Session } from '../shared/api';
 import { countText } from '../shared/counted';
@@ -11,7 +11,7 @@ import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { useDates } from './dates';
 import { useNow } from './now';
-import { ArchiveBar, archivePhase, archiveStepsText, ArchiveStepLine, ArchivingButton, ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
+import { ArchiveBar, archivePhase, archiveStepsText, ArchiveStepLine, ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
 import { ProjectAvatar } from './ProjectAvatar';
 import { settingUp, StatusIcon } from './Sessions';
 import { LeadIcon, leadSessions } from './Leads';
@@ -220,10 +220,8 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
     setError(undefined);
     action().catch((e: unknown) => setError((e as Error).message));
   };
-  // Only a Waiting Session's card has actions, unless its setup failed; the others have their right-click menu. Archiving, only Archive shows, spinning.
-  const actions = archive === 'running' || archive === 'done'
-    ? [<ArchivingButton key="archive" />]
-    : !waiting || setup
+  // Only a Waiting Session's card has actions, unless its setup failed; the others have their right-click menu. Archiving, it has none: its badge spins.
+  const actions = archive === 'running' || archive === 'done' || !waiting || setup
     ? []
     : [
         // A Session whose worktree is missing can only be archived.
@@ -320,9 +318,16 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
   );
 }
 
-/** The card's status icon; while archiving runs, a spinner. */
+/** The card's status icon; while archiving runs, a spinner; once it failed, an alert, red as the error under it. */
 function CardStatus({ session }: { session: Session }) {
   const archive = archivePhase(session);
+  if (archive === 'failed') {
+    return (
+      <span className="st-failed" title="Couldn't archive" role="img" aria-label="Couldn't archive">
+        <CircleAlert className="sm" />
+      </span>
+    );
+  }
   if (archive !== 'running' && archive !== 'done') return <StatusIcon session={session} />;
   return (
     <span className="st-archived" title="Archiving" role="img" aria-label="Archiving">
