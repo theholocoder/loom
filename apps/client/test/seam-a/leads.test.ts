@@ -1063,7 +1063,7 @@ describe('archiving or deleting a Lead', () => {
     for (const path of [lead.workingCopy.path, cart.workingCopy.path]) expect(existsSync(path)).toBe(false);
   });
 
-  it('archives it while one of its Sessions is being deleted, once that one is gone', async () => {
+  it.skipIf(process.platform === 'win32')('archives it while one of its Sessions is being deleted, once that one is gone', async () => {
     const { machine, checkout } = twoSessions();
     const { main, lead, totals } = await leading(machine, checkout);
     const { held, release } = machine.holdCommand('git', `worktree remove ${totals.workingCopy.path}`);

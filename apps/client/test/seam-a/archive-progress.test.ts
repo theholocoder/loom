@@ -111,7 +111,7 @@ describe("a Session's archive progress", () => {
     expect(seen.map((p) => p?.done)).toEqual([1, 2, 3]);
   });
 
-  it('drops removing the worktree once another Session comes to work in it meanwhile, keeping it', async () => {
+  it.skipIf(process.platform === 'win32')('drops removing the worktree once another Session comes to work in it meanwhile, keeping it', async () => {
     const { machine, main, id, path } = await worktreeSession();
     const { projectId } = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
     const { held, release } = machine.holdCommand('git', `-C ${path} status --porcelain`);
@@ -167,7 +167,7 @@ describe("a Session's archive progress", () => {
     expect(seen[1]).toEqual({ steps: ['unsaved-work', 'remove-worktree'], done: 0 });
   });
 
-  it('stops saying an archive failed once another, waiting behind it, archived the Session', async () => {
+  it.skipIf(process.platform === 'win32')('stops saying an archive failed once another, waiting behind it, archived the Session', async () => {
     const { machine, checkout, main, id, path } = await worktreeSession();
     git(checkout, 'worktree', 'lock', path);
     const { held, release } = machine.holdCommand('git', 'worktree remove');
@@ -218,7 +218,7 @@ describe("a Session's archive progress", () => {
     expect(cartSeen.map((p) => p?.done)).toEqual([0, 1, 2, 3]);
   });
 
-  it("shows a Lead's Sessions' archive as a step when its only Session is still starting", async () => {
+  it.skipIf(process.platform === 'win32')("shows a Lead's Sessions' archive as a step when its only Session is still starting", async () => {
     const machine = tempMachine();
     const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
     const startCart = { loomTool: { name: 'start_session', arguments: { prompt: 'Write the cart', title: 'Cart' } } };

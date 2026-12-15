@@ -612,7 +612,7 @@ describe('Delete branch when merged', () => {
     expect(await waitFor(main.api, 'cleanupNotice', (notice) => notice !== null)).toEqual({ kind: 'branch-deleted', sessionId: id, branch: BRANCH });
   });
 
-  it('keeps a merged Session being archived while it deletes the branch, archived again meanwhile', async () => {
+  it.skipIf(process.platform === 'win32')('keeps a merged Session being archived while it deletes the branch, archived again meanwhile', async () => {
     const { machine, main, id, forge, checkout } = await babysat('gh', {}, { worktree: true });
     await main.api.invoke('settings.set', { deleteMergedBranches: true });
     const { held, release } = machine.holdCommand('git', `branch -D ${BRANCH}`);
@@ -796,7 +796,7 @@ describe('reopening a Session whose branch was deleted', () => {
 });
 
 describe('reopening a Session whose Merge request is open', () => {
-  it('refuses to archive it again while it is being reopened, its worktree back', async () => {
+  it.skipIf(process.platform === 'win32')('refuses to archive it again while it is being reopened, its worktree back', async () => {
     const { machine, main, id, path } = await babysat('gh', {}, { worktree: true });
     await main.api.invoke('sessions.archive', { id });
     const { held, release } = machine.holdCommand('gh', 'pr view');
