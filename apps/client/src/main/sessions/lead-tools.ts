@@ -20,6 +20,8 @@ function erred(text: string): LeadAnswer {
 
 const NOT_A_LEAD = erred("Loom refused this call: its token names no Lead. Only a Lead's own agent can use a Lead's tools.");
 
+const NO_SESSION_OF_TOKEN = erred('Loom refused this call: its token names no Session.');
+
 const NO_SESSION_NAMED = erred('Loom refused this call: name the Session by its id, as list_sessions gives it.');
 
 const notYours = (id: number) => erred(`Loom refused this call: Session ${id} isn't one of yours. You see and drive only the Sessions you started.`);
@@ -58,6 +60,7 @@ export interface LeadToolsOptions {
   archive: (id: number) => Promise<ArchiveResult>;
   report: (leadId: number, report: LeadReport) => boolean;
   onAction: (action: LeadAction) => void;
+  attachFile: (session: Session, args: Record<string, unknown>) => Promise<LeadAnswer>;
 }
 
 class Refusal extends Error {}
@@ -162,29 +165,33 @@ function unsavedText({ uncommitted, unpushedCommits }: UnsavedWork): string {
 }
 
 export class LeadTools {
-  private readonly leadOfToken = new Map<string, number>();
-  private readonly tokenOfLead = new Map<number, string>();
+  private readonly sessionOfToken = new Map<string, number>();
+  private readonly tokenOfSession = new Map<number, string>();
   private readonly starting = new Map<number, LeadsSessionRequest[]>();
 
   constructor(private readonly options: LeadToolsOptions) {}
 
-  env(leadId: number, bridgeAddress: string): EnvVariable[] {
-    const stale = this.tokenOfLead.get(leadId);
-    if (stale !== undefined) this.leadOfToken.delete(stale);
+  /** What a Session's Loom MCP server is given to send Loom the calls it answers: a Lead's tools, and attach_file. */
+  env(session: Pick<Session, 'id' | 'lead'>, bridgeAddress: string): EnvVariable[] {
+    const stale = this.tokenOfSession.get(session.id);
+    if (stale !== undefined) this.sessionOfToken.delete(stale);
     const token = randomBytes(16).toString('hex');
-    this.leadOfToken.set(token, leadId);
-    this.tokenOfLead.set(leadId, token);
+    this.sessionOfToken.set(token, session.id);
+    this.tokenOfSession.set(session.id, token);
     return [
       { name: 'LOOM_BRIDGE_ADDRESS', value: bridgeAddress },
-      { name: 'LOOM_LEAD_TOKEN', value: token },
-      { name: 'LOOM_LEAD_CALL_TIMEOUT_MS', value: String(LEAD_CALL_TIMEOUT_MS) },
+      { name: 'LOOM_SESSION_TOKEN', value: token },
+      { name: 'LOOM_CALL_TIMEOUT_MS', value: String(LEAD_CALL_TIMEOUT_MS) },
+      ...(session.lead ? [{ name: 'LOOM_LEAD', value: '1' }] : []),
     ];
   }
 
   async answer({ token, tool, arguments: args }: LeadCall): Promise<LeadAnswer> {
-    const leadId = this.leadOfToken.get(token);
-    const lead = leadId === undefined ? undefined : this.sessionNamed(leadId);
-    if (!lead?.lead) return NOT_A_LEAD;
+    const callerId = this.sessionOfToken.get(token);
+    const caller = callerId === undefined ? undefined : this.sessionNamed(callerId);
+    if (tool === 'attach_file') return caller ? this.options.attachFile(caller, argumentsOf(args)) : NO_SESSION_OF_TOKEN;
+    if (!caller?.lead) return NOT_A_LEAD;
+    const lead = caller;
     if (tool === 'list_sessions') return answered(this.sessionsOf(lead).map(summaryOf));
     if (tool === 'start_session') return this.startSession(lead, args);
     if (tool === 'report') return this.attempt('report on this turn', async () => this.report(lead, args));

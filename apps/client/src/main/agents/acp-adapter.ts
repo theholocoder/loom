@@ -2,7 +2,8 @@ import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
 import { attachmentReference, DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type AgentPick, type Answer, type CompactionStatus, type SubscriptionLimitReport, type ModelChoice, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
 import { slashed, within } from '../../shared/paths';
-import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type EnvVariable, type LoomTools, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
+import { localImagePath } from '../../shared/image-paths';
+import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentImage, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type EnvVariable, type LoomTools, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
 import { systemClock, type Clock, type TimerHandle } from '../clock';
 import { isNotFound } from '../environments/exec';
 import { tempDirOf } from '../environments/folders';
@@ -615,6 +616,17 @@ function childReport({ id, parentId, depth, status, title, toolCallId, descripti
   return withoutUndefined({ subagentId: id, parentId, depth, status, description: description ?? title, prompt, toolCallId, agent, model, error: status === 'failed' ? error : undefined });
 }
 
+const IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|svg)$/i;
+
+function imageIn(content: unknown): AgentImage | undefined {
+  const { type, mimeType, data, uri } = (content ?? {}) as { type?: unknown; mimeType?: unknown; data?: unknown; uri?: unknown };
+  const anImage = typeof mimeType === 'string' && /^image\/[\w.+-]+$/i.test(mimeType);
+  if (type === 'image' && anImage && typeof data === 'string' && data) return { mimeType: mimeType.toLowerCase(), data };
+  if (type !== 'resource_link' || typeof uri !== 'string' || !(anImage || (mimeType === undefined && IMAGE_FILE.test(uri)))) return undefined;
+  const path = localImagePath(uri);
+  return path ? { path } : undefined;
+}
+
 function translate(update: SessionUpdate, { calls, workingCopy, profile }: UpdateContext): AgentEvent | undefined {
   const { planTool, subagents } = profile;
   switch (update.sessionUpdate) {
@@ -633,6 +645,8 @@ function translate(update: SessionUpdate, { calls, workingCopy, profile }: Updat
     }
     case 'agent_message_chunk':
     case 'agent_thought_chunk': {
+      const image = update.sessionUpdate === 'agent_message_chunk' ? imageIn((update as ContentChunk).content) : undefined;
+      if (image) return { type: 'image', image };
       const text = (update as ContentChunk).content?.type === 'text' ? (update as ContentChunk).content?.text : undefined;
       if (!text) return undefined;
       return { type: update.sessionUpdate === 'agent_message_chunk' ? 'text-delta' : 'thinking-delta', text };

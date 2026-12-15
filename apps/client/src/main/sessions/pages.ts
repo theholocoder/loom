@@ -1,3 +1,4 @@
+import { localImagePath } from '../../shared/image-paths';
 import type { BridgeCall } from '../environments/exec';
 
 export const MAX_PAGE_BYTES = 1024 * 1024;
@@ -97,7 +98,7 @@ function localImages(html: string): LocalImageSource[] {
         at = attribute.end;
         if (sourced || attribute.name !== 'src' || attribute.value === undefined) continue;
         sourced = true;
-        const path = localPath(attribute.value.replace(/^(["'])(.*)\1$/s, '$2'));
+        const path = localImagePath(attribute.value.replace(/^(["'])(.*)\1$/s, '$2'));
         if (path) found.push({ start: attribute.end - attribute.value.length, end: attribute.end, path });
       }
     } else {
@@ -116,34 +117,6 @@ function attributeAt(html: string, at: number): { name: string; value?: string; 
   ATTRIBUTE.lastIndex = at;
   const match = ATTRIBUTE.exec(html);
   return match ? { name: match[1]!.toLowerCase(), ...(match[2] === undefined ? {} : { value: match[2] }), end: ATTRIBUTE.lastIndex } : undefined;
-}
-
-function localPath(src: string): string | undefined {
-  const decoded = src
-    .trim()
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&amp;/gi, '&');
-  if (!decoded || decoded.startsWith('#') || decoded.startsWith('//')) return undefined;
-  if (/^file:/i.test(decoded)) return fileUrlPath(decoded);
-  if (/^[a-z][a-z0-9+.-]+:/i.test(decoded)) return undefined;
-  return percentDecoded(decoded);
-}
-
-function percentDecoded(path: string): string {
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return path;
-  }
-}
-
-function fileUrlPath(url: string): string | undefined {
-  try {
-    return decodeURIComponent(new URL(url).pathname).replace(/^\/([a-z]:)/i, '$1');
-  } catch {
-    return undefined;
-  }
 }
 
 function placeholder(path: string): string {

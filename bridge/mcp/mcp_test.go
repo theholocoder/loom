@@ -124,7 +124,7 @@ func TestListsTheTools(t *testing.T) {
 		t.Fatalf("a notification was answered, or the id is wrong: %v", reply)
 	}
 	tools := reply["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 3 {
+	if len(tools) != 4 {
 		t.Fatalf("tools = %v", tools)
 	}
 	if issue := tools[1].(map[string]any); issue["name"] != "link_issue" {

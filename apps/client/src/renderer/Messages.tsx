@@ -1,7 +1,7 @@
 import { Reply } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { modelNameIn, type ModelChoice, type Session, type TranscriptItem } from '../shared/api';
-import { AttachmentList } from './Attachments';
+import { AgentAttachmentList, AttachmentList, InlineImages, type ImageSource, type ShownImage } from './Attachments';
 import { formatDuration } from './Dashboard';
 import { LeadNotificationLabels } from './Leads';
 import { Markdown } from './Markdown';
@@ -29,11 +29,34 @@ export function UserMessage({ sessionId, item, onOpenSession }: { sessionId: num
   );
 }
 
-export function AgentMessage({ said, footer, onReply }: { said: Said[]; footer?: { agent?: string; model?: string; models?: readonly ModelChoice[]; at?: number }; onReply?: (text: string) => void }) {
+export function AgentMessage({
+  said,
+  footer,
+  onReply,
+  imageSource: source,
+}: {
+  said: Said[];
+  footer?: { agent?: string; model?: string; models?: readonly ModelChoice[]; at?: number };
+  onReply?: (text: string) => void;
+  imageSource?: ImageSource;
+}) {
   const text = said.flatMap((item) => (item.kind === 'agent' ? [item.text] : [])).join('\n\n');
+  const shownBy = (item: Said): ShownImage[] => (item.kind === 'agent' ? (item.attachments ?? []).map((image, index) => ({ itemId: item.id, index, image })) : []);
+  const shown = said.flatMap(shownBy);
   return (
     <div className="msg agent">
-      {said.map((item) => (item.kind === 'thinking' ? <ThinkingBlock key={item.id} item={item} /> : <Markdown key={item.id} text={item.text} />))}
+      {said.map((item) =>
+        item.kind === 'thinking' ? (
+          <ThinkingBlock key={item.id} item={item} />
+        ) : source && item.attachments ? (
+          <InlineImages key={item.id} value={{ source, images: shownBy(item) }}>
+            <Markdown text={item.text} />
+          </InlineImages>
+        ) : (
+          <Markdown key={item.id} text={item.text} />
+        ),
+      )}
+      {source && shown.length > 0 && <AgentAttachmentList source={source} images={shown} />}
       {footer && text && (
         <div className="msg-actions">
           <CopyAction text={text} label="Copy message" />

@@ -608,7 +608,7 @@ describe("the agent's Link merge request tool", () => {
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
 
     const created = machine.acpMessages().find((m) => m.message.method === 'session/new')!;
-    expect(created.message.params!.mcpServers).toEqual([{ name: 'loom', command: expect.stringMatching(/loom-bridge/), args: ['mcp'], env: [] }]);
+    expect(created.message.params!.mcpServers).toEqual([{ name: 'loom', command: expect.stringMatching(/loom-bridge/), args: ['mcp'], env: [{ name: 'LOOM_BRIDGE_ADDRESS', value: expect.any(String) }, { name: 'LOOM_SESSION_TOKEN', value: expect.any(String) }, { name: 'LOOM_CALL_TIMEOUT_MS', value: expect.any(String) }] }]);
   });
 
   it('links the Merge request the agent names when it calls the tool', async () => {

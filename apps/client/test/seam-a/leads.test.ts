@@ -131,15 +131,12 @@ describe("a Lead's tools", () => {
       .filter((m) => m.message.method === 'session/new')
       .map(mcpEnv)
       .sort((a, b) => a.length - b.length);
-    expect(envs).toEqual([
-      [],
-      [
-        { name: 'LOOM_BRIDGE_ADDRESS', value: expect.stringMatching(/^127\.0\.0\.1:\d+$/) },
-        { name: 'LOOM_LEAD_TOKEN', value: expect.stringMatching(/^[0-9a-f]{32,}$/) },
-        { name: 'LOOM_LEAD_CALL_TIMEOUT_MS', value: String(LEAD_CALL_TIMEOUT_MS) },
-        { name: 'LOOM_MCP_INSTRUCTIONS', value: LEAD_INSTRUCTIONS },
-      ],
-    ]);
+    const calls = [
+      { name: 'LOOM_BRIDGE_ADDRESS', value: expect.stringMatching(/^127\.0\.0\.1:\d+$/) },
+      { name: 'LOOM_SESSION_TOKEN', value: expect.stringMatching(/^[0-9a-f]{32,}$/) },
+      { name: 'LOOM_CALL_TIMEOUT_MS', value: String(LEAD_CALL_TIMEOUT_MS) },
+    ];
+    expect(envs).toEqual([calls, [...calls, { name: 'LOOM_LEAD', value: '1' }, { name: 'LOOM_MCP_INSTRUCTIONS', value: LEAD_INSTRUCTIONS }]]);
   });
 });
 
@@ -378,7 +375,7 @@ describe('a Lead starting Sessions', () => {
       .acpMessages()
       .filter((m) => m.message.method === 'session/new')
       .map((m) => mcpEnv(m).map((v) => v.name));
-    expect(envs.filter((names) => names.includes('LOOM_LEAD_TOKEN'))).toHaveLength(1);
+    expect(envs.filter((names) => names.includes('LOOM_LEAD'))).toHaveLength(1);
     expect(envs).toHaveLength(2);
   });
 
@@ -1069,7 +1066,7 @@ describe('making a Session a Lead', () => {
     const items = await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Leading now.'), { sessionId: plain.id });
     expect(items.map((i) => i.kind)).toEqual(['user', 'agent', 'became-lead', 'user', 'tool', 'agent']);
     expect(items.find((i) => i.kind === 'tool')).toMatchObject({ title: 'loom_list_sessions', status: 'completed', output: '[]' });
-    expect(opened(machine).map((m) => [m.message.method, instructionsOf(m), mcpEnv(m).some((v) => v.name === 'LOOM_LEAD_TOKEN')])).toEqual([
+    expect(opened(machine).map((m) => [m.message.method, instructionsOf(m), mcpEnv(m).some((v) => v.name === 'LOOM_LEAD')])).toEqual([
       ['session/new', undefined, false],
       ['session/resume', LEAD_INSTRUCTIONS, true],
     ]);
