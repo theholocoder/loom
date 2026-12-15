@@ -45,6 +45,7 @@ export interface ClaudeScript {
     refuse?: boolean;
     failNew?: { data: unknown };
     holdConfig?: string;
+    stderr?: string;
   };
 }
 

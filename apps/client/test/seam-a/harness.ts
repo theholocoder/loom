@@ -81,6 +81,7 @@ export interface MainHarness {
   api: LoomApi;
   clock: ManualClock;
   userDataDir: string;
+  agentLogsDir: string;
   machine: Machine;
   opened: string[];
   notifications: ShownNotification[];
@@ -191,8 +192,10 @@ export async function startMain(
   const bridgeAnswered = async () => {
     for (let quiet = 0; quiet < 3; quiet = unanswered.size ? 0 : quiet + 1) await new Promise((resolve) => setImmediate(resolve));
   };
+  const agentLogsDir = join(userDataDir, 'agent-logs');
   const loom: Loom = await createLoom({
     userDataDir,
+    agentLogsDir,
     appVersion: options.appVersion ?? appVersion,
     clock,
     pingIntervalMs: options.pingIntervalMs,
@@ -239,6 +242,7 @@ export async function startMain(
     api: loom.api,
     clock,
     userDataDir,
+    agentLogsDir,
     machine,
     opened,
     notifications,

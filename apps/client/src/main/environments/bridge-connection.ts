@@ -25,7 +25,7 @@ export type AnswerLeadCall = (call: LeadCall) => Promise<LeadAnswer>;
 
 type LeadCallEvent = LeadCall & { call: number };
 
-type ChannelEvent = { event: 'channel.data'; params: { channel: number; data: string } } | { event: 'channel.exit'; params: { channel: number; exitCode: number; stderr: string } };
+type ChannelEvent = { event: 'channel.data'; params: { channel: number; data: string } } | { event: 'channel.stderr'; params: { channel: number; data: string } } | { event: 'channel.exit'; params: { channel: number; exitCode: number; stderr: string } };
 
 type BridgeEvent = ChannelEvent | { event: 'lead.call'; params: LeadCallEvent };
 
@@ -170,6 +170,8 @@ export class BridgeConnection {
     }
     if (event.event === 'channel.data') {
       channel.receiveData(Buffer.from(event.params.data, 'base64'));
+    } else if (event.event === 'channel.stderr') {
+      channel.receiveStderr(Buffer.from(event.params.data, 'base64'));
     } else {
       this.channels.delete(event.params.channel);
       channel.receiveExit({ exitCode: event.params.exitCode, stderr: event.params.stderr });

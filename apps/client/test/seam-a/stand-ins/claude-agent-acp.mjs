@@ -200,6 +200,7 @@ lines.on('line', async (line) => {
   if (method === 'initialize') {
     send({ id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true, embeddedContext: true }, loadSession: true, sessionCapabilities: { additionalDirectories: {}, close: {}, resume: {} } }, agentInfo: { name: '@agentclientprotocol/claude-agent-acp', version: '0.113.0' }, authMethods: [] } });
   } else if (method === 'session/new') {
+    if (script.stderr) process.stderr.write(script.stderr);
     if (!installed) return send({ id, error: cliMissing });
     if (script.failNew) return send({ id, error: { code: -32603, message: 'Internal error', data: script.failNew.data } });
     start(params);
