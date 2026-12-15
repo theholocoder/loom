@@ -26,7 +26,7 @@ import {
   SquareTerminal,
 } from 'lucide-react';
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { ciErrorOf, mergeRequestRef, readCiOf, type BabysitCi, type DiffStat, type ForgeLink, type Project, type RemovedProject, type Session } from '../shared/api';
+import { awaitsWorktree, ciErrorOf, mergeRequestRef, readCiOf, type BabysitCi, type DiffStat, type ForgeLink, type Project, type RemovedProject, type Session } from '../shared/api';
 import { LeadIcon } from './Leads';
 import { LeadSessionsChip } from './LeadSessions';
 import { useApi } from './api';
@@ -102,7 +102,7 @@ export function SessionHeader({
   flags?: ReactNode;
   popover: HeaderPopover | undefined;
   onPopover: (popover: HeaderPopover | undefined) => void;
-  side: { shown: boolean; onToggle: () => void };
+  side?: { shown: boolean; onToggle: () => void };
   dock?: { shown: boolean; onToggle: () => void };
   menu: SessionMenu;
   onShowChanges: () => void;
@@ -129,6 +129,7 @@ export function SessionHeader({
     if (!serversShown && popover?.kind === 'servers') onPopover(undefined);
   }, [serversShown, popover?.kind, onPopover]);
   const close = () => onPopover(undefined);
+  const noWorktree = awaitsWorktree(session);
   const details = popover?.kind === 'details' ? popover.from : undefined;
   const toggleDetails = (from: DetailsAnchor) => onPopover(details === from ? undefined : { kind: 'details', from });
   const canOpen = openable(session);
@@ -182,17 +183,19 @@ export function SessionHeader({
           {session.worktreeMissing && <WorktreeMissing />}
           {flags}
         </div>
-        <button
-          className="icon-btn"
-          type="button"
-          title={side.shown ? 'Hide the Side area' : 'Show the Side area'}
-          aria-label={side.shown ? 'Hide the Side area' : 'Show the Side area'}
-          aria-expanded={side.shown}
-          aria-controls="session-side"
-          onClick={side.onToggle}
-        >
-          <PanelRight />
-        </button>
+        {side && (
+          <button
+            className="icon-btn"
+            type="button"
+            title={side.shown ? 'Hide the Side area' : 'Show the Side area'}
+            aria-label={side.shown ? 'Hide the Side area' : 'Show the Side area'}
+            aria-expanded={side.shown}
+            aria-controls="session-side"
+            onClick={side.onToggle}
+          >
+            <PanelRight />
+          </button>
+        )}
         {dock && (
           <button
             className="icon-btn"
@@ -224,38 +227,46 @@ export function SessionHeader({
         {popover?.kind === 'rename' && <RenameSession anchor={anchors.title} session={session} onClose={close} onError={onError} />}
         {children}
       </div>
-      <div className="glance" role="group" aria-label="Session at a glance" onContextMenu={menu.onContextMenu}>
-        <span className="g-chip">
-          <button
-            ref={anchors.branch}
-            type="button"
-            title={session.branch ? `${session.branch} · Session details` : 'Session details'}
-            aria-haspopup="dialog"
-            aria-expanded={details === 'branch'}
-            onClick={() => toggleDetails('branch')}
-            {...copyable('branch name', session.branch)}
-          >
-            <GitBranch className="sm" />
-            {session.branch ? <span className="tech branch">{session.branch}</span> : <span className="muted">No branch yet</span>}
-          </button>
-        </span>
-        <LeadSessionsChip lead={session} onShow={onShowSessions} />
-        <ChangesChip stat={session.diffStat} onClick={onShowChanges} />
-        <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
-        <MergeRequestChip session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />
-        <UsageChip session={session} project={project} open={popover?.kind === 'usage'} onToggle={() => onPopover(popover?.kind === 'usage' ? undefined : { kind: 'usage' })} />
-        <SubagentsChip
-          session={session}
-          open={popover?.kind === 'subagents'}
-          onToggle={() => onPopover(popover?.kind === 'subagents' ? undefined : { kind: 'subagents' })}
-          onOpen={(subagentId) => {
-            close();
-            onOpenSubagent(subagentId);
-          }}
-        />
-        <ServersChip session={session} servers={servers} open={popover?.kind === 'servers'} onToggle={() => onPopover(popover?.kind === 'servers' ? undefined : { kind: 'servers' })} onError={onError} />
-        <BackgroundCommandsChip count={session.backgroundCommands} />
-      </div>
+      {noWorktree ? (
+        session.issue && (
+          <div className="glance" role="group" aria-label="Session at a glance" onContextMenu={menu.onContextMenu}>
+            <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
+          </div>
+        )
+      ) : (
+        <div className="glance" role="group" aria-label="Session at a glance" onContextMenu={menu.onContextMenu}>
+          <span className="g-chip">
+            <button
+              ref={anchors.branch}
+              type="button"
+              title={session.branch ? `${session.branch} · Session details` : 'Session details'}
+              aria-haspopup="dialog"
+              aria-expanded={details === 'branch'}
+              onClick={() => toggleDetails('branch')}
+              {...copyable('branch name', session.branch)}
+            >
+              <GitBranch className="sm" />
+              {session.branch ? <span className="tech branch">{session.branch}</span> : <span className="muted">No branch yet</span>}
+            </button>
+          </span>
+          <LeadSessionsChip lead={session} onShow={onShowSessions} />
+          <ChangesChip stat={session.diffStat} onClick={onShowChanges} />
+          <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
+          <MergeRequestChip session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />
+          <UsageChip session={session} project={project} open={popover?.kind === 'usage'} onToggle={() => onPopover(popover?.kind === 'usage' ? undefined : { kind: 'usage' })} />
+          <SubagentsChip
+            session={session}
+            open={popover?.kind === 'subagents'}
+            onToggle={() => onPopover(popover?.kind === 'subagents' ? undefined : { kind: 'subagents' })}
+            onOpen={(subagentId) => {
+              close();
+              onOpenSubagent(subagentId);
+            }}
+          />
+          <ServersChip session={session} servers={servers} open={popover?.kind === 'servers'} onToggle={() => onPopover(popover?.kind === 'servers' ? undefined : { kind: 'servers' })} onError={onError} />
+          <BackgroundCommandsChip count={session.backgroundCommands} />
+        </div>
+      )}
     </>
   );
 }

@@ -4,7 +4,8 @@
 // Loom quits; nothing of them outlives Loom.
 import { UserError } from '../../shared/errors';
 import type { Channel, ChannelParams } from '../environments/channel';
-import { TERMINAL_REPLAY_BYTES, type Session, type TerminalInfo, type TerminalOutput, type TerminalSize } from '../../shared/api';
+import { SETTING_UP } from './session-setup';
+import { awaitsWorktree, TERMINAL_REPLAY_BYTES, type Session, type TerminalInfo, type TerminalOutput, type TerminalSize } from '../../shared/api';
 
 /** What a terminal needs from its Session's Environment. */
 export interface TerminalEnvironment {
@@ -50,6 +51,7 @@ export class Terminals {
     if (!session) throw new Error(`unknown Session ${sessionId}`);
     if (session.status === 'archived') throw new UserError('The Session is archived, so it has no terminal.');
     if (session.worktreeMissing) throw new UserError("The Session's worktree is missing, so a terminal can't open in it.");
+    if (awaitsWorktree(session)) throw new UserError(SETTING_UP);
     const pty = cells(size);
     const environment = this.options.environment(session);
     if (!environment) throw new Error(`unknown Environment for Session ${sessionId}`);

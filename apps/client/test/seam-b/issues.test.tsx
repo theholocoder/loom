@@ -50,7 +50,7 @@ describe('starting a Session from an issue', () => {
     const main = renderApp(
       new FakeMain({ projects: [project] }, {
         'projects.issues': ({ search }) => [loginBug, darkMode].filter((i) => !search || i.title.toLowerCase().includes(search.toLowerCase())),
-        'sessions.create': () => {
+        'sessions.start': () => {
           main.publish('sessions', [fromIssue]);
           return fromIssue;
         },
@@ -69,7 +69,7 @@ describe('starting a Session from an issue', () => {
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy());
-    expect(main.invoked.find((i) => i.command === 'sessions.create')?.params).toEqual({ projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', issue: loginBug, approvalMode: 'supervised', prompt: '' });
+    expect(main.invoked.find((i) => i.command === 'sessions.start')?.params).toEqual({ projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', issue: loginBug, approvalMode: 'supervised', prompt: '' });
     expect(main.invoked.find((i) => i.command === 'projects.issues')?.params).toEqual({ id: 1 });
   });
 
@@ -77,7 +77,7 @@ describe('starting a Session from an issue', () => {
     const main = renderApp(
       new FakeMain({ projects: [project] }, {
         'projects.issues': ({ search }) => [loginBug, darkMode].filter((i) => !search || i.title.toLowerCase().includes(search.toLowerCase())),
-        'sessions.create': () => {
+        'sessions.start': () => {
           main.publish('sessions', [fromIssue]);
           return fromIssue;
         },
@@ -100,7 +100,7 @@ describe('starting a Session from an issue', () => {
     fireEvent.keyDown(prompt, { key: 'Enter' });
 
     await waitFor(() => expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy());
-    expect(main.invoked.find((i) => i.command === 'sessions.create')?.params).toMatchObject({ issue: loginBug, prompt: '' });
+    expect(main.invoked.find((i) => i.command === 'sessions.start')?.params).toMatchObject({ issue: loginBug, prompt: '' });
   });
 
   it('can be unlinked before starting, going back to the branch from the prompt', async () => {

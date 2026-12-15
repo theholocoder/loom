@@ -80,7 +80,7 @@ describe('the model and Effort before a Session exists', () => {
         { projects: [project] },
         {
           'projects.models': () => probed,
-          'sessions.create': (params) => {
+          'sessions.start': (params) => {
             created.push(params);
             return finished;
           },
@@ -108,13 +108,13 @@ describe('the model and Effort before a Session exists', () => {
   });
 
   it("leaves the model to the agent when none is picked, and offers no Effort for a model that takes none", async () => {
-    const created: Array<Commands['sessions.create']['params']> = [];
+    const created: Array<Commands['sessions.start']['params']> = [];
     renderApp(
       new FakeMain(
         { projects: [project] },
         {
           'projects.models': () => probed,
-          'sessions.create': (params) => {
+          'sessions.start': (params) => {
             created.push(params);
             return finished;
           },
@@ -175,13 +175,13 @@ describe("a Project's default model", () => {
   const withDefault: Project = { ...project, defaultModel: { model: 'anthropic/claude-sonnet-5-5', effort: 'max' } };
 
   it('is what a new Session in it starts on, with its Effort', async () => {
-    const created: Array<Commands['sessions.create']['params']> = [];
+    const created: Array<Commands['sessions.start']['params']> = [];
     renderApp(
       new FakeMain(
         { projects: [withDefault] },
         {
           'projects.models': () => probed,
-          'sessions.create': (params) => {
+          'sessions.start': (params) => {
             created.push(params);
             return finished;
           },
@@ -198,13 +198,13 @@ describe("a Project's default model", () => {
   });
 
   it('gives way to a model picked, which starts on its own default Effort', async () => {
-    const created: Array<Commands['sessions.create']['params']> = [];
+    const created: Array<Commands['sessions.start']['params']> = [];
     renderApp(
       new FakeMain(
         { projects: [withDefault] },
         {
           'projects.models': () => probed,
-          'sessions.create': (params) => {
+          'sessions.start': (params) => {
             created.push(params);
             return finished;
           },
@@ -318,7 +318,7 @@ describe('the agent options before a Session exists', () => {
 
   it('picks the model, Effort and primary agent in one opening, and starts the Session on them', async () => {
     const created: unknown[] = [];
-    renderApp(new FakeMain({ projects: [project] }, { 'projects.models': () => probed, 'projects.primaryAgents': () => primaryAgents, 'sessions.create': (params) => (created.push(params), finished) }));
+    renderApp(new FakeMain({ projects: [project] }, { 'projects.models': () => probed, 'projects.primaryAgents': () => primaryAgents, 'sessions.start': (params) => (created.push(params), finished) }));
     const pane = startNewSession();
     const options = agentOptions(pane);
 
@@ -337,7 +337,7 @@ describe('the agent options before a Session exists', () => {
 
   it('leaves the primary agent to the agent by default, and offers none when it has none', async () => {
     const created: unknown[] = [];
-    renderApp(new FakeMain({ projects: [project] }, { 'projects.models': () => probed, 'sessions.create': (params) => (created.push(params), finished) }));
+    renderApp(new FakeMain({ projects: [project] }, { 'projects.models': () => probed, 'sessions.start': (params) => (created.push(params), finished) }));
     const pane = startNewSession();
     fireEvent.click(agentOptions(pane));
     await waitFor(() => screen.getByRole('option', { name: /pulse-free/ }));

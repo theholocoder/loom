@@ -61,7 +61,7 @@ import { ProjectPicker } from './ProjectPicker';
 import { Dashboard } from './Dashboard';
 import { Projects, useProjectAdder } from './Projects';
 import { DraftsProvider } from './drafts';
-import { NewSession, SessionView, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
+import { NewSession, SessionView, useSetupDraftsCleanup, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
 import { NewSessionContext } from './SessionMenu';
 import { ContextMenuHost } from './ContextMenu';
 import { GIT_PAGE_ID, Settings } from './Settings';
@@ -131,6 +131,7 @@ function Workspace() {
   const adder = useProjectAdder();
   const toast = useToast();
   const sessions = useTopic('sessions') ?? [];
+  useSetupDraftsCleanup(sessions);
   const loadedProjects = useTopic('projects');
   const projects = loadedProjects ?? [];
   const [selectedId, setSelectedId] = useState<number>();
@@ -143,7 +144,7 @@ function Workspace() {
   const [retryable, setRetryable] = useState(false);
   /** The Project picked for the New Session view; each pick starts it afresh. */
   /** `from` is the view it was started from, and the Page open over it, which Cancel goes back to. */
-  const [newSession, setNewSession] = useState<{ projectId?: number; fromIssue?: boolean; workingCopy?: NewSessionWorkingCopy; from: { view: View; page?: OpenPage }; generation: number }>({
+  const [newSession, setNewSession] = useState<{ projectId?: number; fromIssue?: boolean; workingCopy?: NewSessionWorkingCopy; restore?: NewSessionRestore; from: { view: View; page?: OpenPage }; generation: number }>({
     from: { view: 'session' },
     generation: 0,
   });
@@ -183,7 +184,7 @@ function Workspace() {
     setReplyRequest((n) => n + 1);
   };
   /** Starts the New Session view afresh, Cancel going back to the view before it. */
-  const openNewSession = (start: { projectId?: number; fromIssue?: boolean; workingCopy?: NewSessionWorkingCopy }) => {
+  const openNewSession = (start: { projectId?: number; fromIssue?: boolean; workingCopy?: NewSessionWorkingCopy; restore?: NewSessionRestore }) => {
     setNewSession((n) => ({ ...start, from: view === 'new-session' ? n.from : { view, page }, generation: n.generation + 1 }));
     setView('new-session');
     setPage(undefined);
@@ -396,6 +397,7 @@ function Workspace() {
             initialProjectId={newSession.projectId}
             pickIssue={newSession.fromIssue}
             initialWorkingCopy={newSession.workingCopy}
+            restore={newSession.restore}
             onStarted={select}
             onCancel={() => {
               // Back to the Page it was started from, focus going back on closing it where it was before that.
@@ -413,6 +415,7 @@ function Workspace() {
             onCommandDone={() => setCommand(undefined)}
             onRetryableChange={setRetryable}
             onOpenSession={select}
+            onBackToForm={(projectId, restore) => openNewSession({ projectId, restore })}
           />
         ) : loadedProjects?.length === 0 ? (
           <Welcome onAddProject={addProject} />

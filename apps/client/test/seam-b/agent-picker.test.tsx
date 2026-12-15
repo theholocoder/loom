@@ -46,13 +46,13 @@ const MODELS: Record<string, ModelChoice[]> = {
 };
 
 function renderNewSession(environment: EnvironmentStatus, primaryAgents: Record<string, PrimaryAgent[]> = {}) {
-  const created: Array<Commands['sessions.create']['params']> = [];
+  const created: Array<Commands['sessions.start']['params']> = [];
   const main = new FakeMain(
     { projects: [project], environments: [environment] },
     {
       'projects.models': ({ agent }) => MODELS[agent ?? 'OpenCode'] ?? [],
       'projects.primaryAgents': ({ agent }) => primaryAgents[agent ?? 'OpenCode'] ?? [],
-      'sessions.create': (params) => {
+      'sessions.start': (params) => {
         created.push(params);
         return started;
       },

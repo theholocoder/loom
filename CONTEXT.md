@@ -77,6 +77,9 @@ A running Docker container that is one of a **Session**'s **Servers**: its compo
 **Working** (Session status):
 The agent is currently running, or any of the **Session**'s **Subagents** or **Background commands** is; the Session does not need the user's attention. While only Subagents or Background commands run, a message to the Session goes to its agent at once rather than being queued, and **Stop** has no run to interrupt: it ends the Background commands when no Subagent runs.
 
+**Setup** (of a Session):
+What Loom does for a new **Session** before its agent runs, shown step by step in its conversation: fetching `origin`, creating its worktree on its branch, starting its agent. A Session started from the New Session form opens at once, **Working**, its prompt its first message, while setup goes on. Setup isn't a status. A failed setup leaves the Session **Waiting** in the **Inbox**, until the user goes back to the form with the draft, or discards it; either way the Session is gone. One whose setup was cut short by a quit, or never discarded, is gone when Loom starts again; a worktree git had already made for it by then is a **Leftover worktree**. Starting the agent can't fail setup: an agent that doesn't start leaves a real Session **Waiting** on the error, as before.
+
 **Waiting** (Session status):
 The agent has finished, was stopped or interrupted, hit an error, is stuck, has asked a question, is held on an **Approval request**, its **Merge request** has new feedback from **Babysit**, or was merged or closed while its worktree has uncommitted changes or unpushed commits; the **Session** needs the user's attention.
 

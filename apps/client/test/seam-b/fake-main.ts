@@ -227,6 +227,10 @@ export class FakeMain implements LoomApi {
       'sessions.create': () => {
         throw new Error('sessions.create is not scripted');
       },
+      'sessions.start': () => {
+        throw new Error('sessions.start is not scripted');
+      },
+      'sessions.discardSetup': () => {},
       'sessions.send': () => ({ sent: true }),
       'sessions.stop': () => {},
       'sessions.stopSubagent': () => {},

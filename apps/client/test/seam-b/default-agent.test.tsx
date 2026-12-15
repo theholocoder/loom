@@ -62,13 +62,13 @@ function renderApp(main: FakeMain) {
 }
 
 function newSession(environment: EnvironmentStatus, projects: Project[] = [project]) {
-  const created: Array<Commands['sessions.create']['params']> = [];
+  const created: Array<Commands['sessions.start']['params']> = [];
   const main = renderApp(
     new FakeMain(
       { projects, environments: [environment] },
       {
         'projects.models': ({ agent }) => MODELS[agent ?? 'OpenCode'] ?? [],
-        'sessions.create': (params) => {
+        'sessions.start': (params) => {
           created.push(params);
           return started;
         },

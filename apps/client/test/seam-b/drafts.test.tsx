@@ -165,12 +165,12 @@ describe("New Session's draft", () => {
   });
 
   it('is gone once a Session starts from it', async () => {
-    const main = renderApp({ 'sessions.create': () => login });
+    const main = renderApp({ 'sessions.start': () => login });
     startNew();
     type('Add dark mode');
     fireEvent.change(composer().getByLabelText('Attach files or images'), { target: { files: [new File(['a'], 'mock.png', { type: 'image/png' })] } });
     fireEvent.click(composer().getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(main.invoked.some((i) => i.command === 'sessions.create')).toBe(true));
+    await waitFor(() => expect(main.invoked.some((i) => i.command === 'sessions.start')).toBe(true));
     await screen.findByRole('heading', { name: 'Fix login' });
     startNew();
     expect(promptText(prompt())).toBe('');

@@ -67,7 +67,9 @@ const MAX_SUFFIX = 100;
  * Rejects an existing branch checked out in another worktree, naming it;
  * one whose folder was deleted outside git is pruned first, unless locked.
  */
-export async function createWorktree(environment: GitEnvironment, worktree: NewWorktree): Promise<{ path: string; branch: string }> {
+export type WorktreeProgress = { fetched: Fetched } | { creating: string };
+
+export async function createWorktree(environment: GitEnvironment, worktree: NewWorktree, progress: (event: WorktreeProgress) => void = () => {}): Promise<{ path: string; branch: string }> {
   const { checkout } = worktree;
   const place = { ...worktree, root: expandRoot(environment, worktree.root) };
   let branch: string;
@@ -77,11 +79,13 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
   if ('new' in worktree.branch) {
     await checkBranchName(environment, worktree.branch.new);
     const fetched = await tryFetchOrigin(environment, checkout);
+    progress({ fetched });
     const picked = worktree.branch.base ?? (await defaultBase(environment, checkout, fetched, worktree.defaultBranch));
     if (!picked) throw new UserError("There's no branch to start the worktree from: commit on a branch first");
     if (!(await hasRef(environment, checkout, refOf(picked)))) throw missingBranch(picked, fetched);
     const base = branchName(picked);
     ({ branch, path } = worktree.at ? { branch: worktree.branch.new, path: worktree.at } : await freeName(environment, checkout, place, worktree.branch.new));
+    progress({ creating: branch });
     await gitOrThrow(environment, ['-C', checkout, 'worktree', 'add', '--quiet', '--no-track', '-b', branch, path, refOf(picked)], "Couldn't create the worktree");
     created = true;
     // Where the Session's diff starts from, whatever `origin/HEAD` says later, as git names it
@@ -91,6 +95,8 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
     const { name, remote } = worktree.branch.existing;
     branch = name;
     const fetched: Fetched = remote ? await tryFetchOrigin(environment, checkout) : { state: 'none' };
+    progress({ fetched });
+    progress({ creating: name });
     const local = await hasRef(environment, checkout, refOf({ name, remote: false }));
     if (!local && !(remote && (await hasRef(environment, checkout, refOf({ name, remote: true }))))) throw missingBranch(worktree.branch.existing, fetched);
     let holder = (await worktreesOf(environment, checkout)).find((listed) => listed.branch === name);
@@ -292,7 +298,7 @@ export async function branchWhere(environment: GitRunner, checkout: string, name
 }
 
 /** How fetching `origin` went: fetched, failed with git's message saying why, or not tried as there's no `origin`. */
-type Fetched = { state: 'fetched' } | { state: 'failed'; error: string } | { state: 'none' };
+export type Fetched = { state: 'fetched' } | { state: 'failed'; error: string } | { state: 'none' };
 
 /** Fetches `origin` into the checkout, if it has one; a failure is reported, not thrown, as the checkout's refs will do. */
 async function tryFetchOrigin(environment: GitRunner, checkout: string): Promise<Fetched> {
@@ -335,7 +341,7 @@ export function expandRoot(environment: GitEnvironment, root: string): string {
   return expandHome(checked, home);
 }
 
-async function checkBranchName(environment: GitEnvironment, branch: string): Promise<void> {
+export async function checkBranchName(environment: GitEnvironment, branch: string): Promise<void> {
   const result = await git(environment, ['check-ref-format', '--branch', branch]);
   if (result.exitCode !== 0 || branch.startsWith('-')) throw new UserError(`"${branch}" can't be a branch name`);
 }

@@ -144,7 +144,7 @@ describe('starting a Lead', () => {
   });
 
   it('starts a Lead when the Lead switch is on', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], settings: { ...DEFAULT_SETTINGS, leads: true } }, { 'sessions.create': () => lead }));
+    const main = renderApp(new FakeMain({ projects: [project], settings: { ...DEFAULT_SETTINGS, leads: true } }, { 'sessions.start': () => lead }));
     const pane = startNewSession();
     const toggle = within(pane).getByRole('switch', { name: 'Lead' });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
@@ -156,7 +156,7 @@ describe('starting a Lead', () => {
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() =>
-      expect(main.calls('sessions.create')).toEqual([{ projectId: 1, workingCopy: 'checkout', agent: 'OpenCode', approvalMode: 'supervised', lead: true, prompt: 'Follow the billing issues' }]),
+      expect(main.calls('sessions.start')).toEqual([{ projectId: 1, workingCopy: 'checkout', agent: 'OpenCode', approvalMode: 'supervised', lead: true, prompt: 'Follow the billing issues' }]),
     );
   });
 });
