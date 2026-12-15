@@ -554,10 +554,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     clock: options.clock,
     sessions: () => sessionService.list(),
     environmentId: (session) => environmentIdOf(session.projectId),
-    call: (id) => {
-      const environment = environmentById(id);
-      return environment?.status.state === 'connected' ? environment.request : undefined;
-    },
+    call: connectedCall,
     focused: () => options.windowFocused?.() ?? false,
     worktreeGoesOnClose: (id) => sessionService.worktreeGoesOnClose(id),
   });
