@@ -1111,7 +1111,7 @@ describe('archiving or deleting a Lead', () => {
   it.skipIf(process.platform === 'win32')('archives it while one of its Sessions is being deleted, once that one is gone', async () => {
     const { machine, checkout } = twoSessions();
     const { main, lead, totals } = await leading(machine, checkout);
-    const { held, release } = machine.holdCommand('git', `-C ${totals.workingCopy.path} status --porcelain --ignore-submodules=none`);
+    const { held, release } = machine.holdCommand('git', `worktree remove ${totals.workingCopy.path}`);
     const deleting = main.api.invoke('sessions.delete', { id: totals.id });
     await until(held);
 
