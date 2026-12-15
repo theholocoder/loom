@@ -1,7 +1,3 @@
-// Picking an open issue, for a new Session to start from or for a Session to
-// link: a searchable list of the Project's open issues, listed by main through
-// the Forge's CLI. Only offered when the Project's Forge features are on.
-// Pasting an issue's number or URL finds that issue (main does: searchIssues).
 import { ChevronDown, CircleDot, X } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { FORGE_CLI, type ForgeStatus, type Issue, type Project } from '../shared/api';
@@ -13,7 +9,6 @@ import { ErrorAlert } from './action';
 
 const SEARCH_DELAY_MS = 250;
 
-/** `defaultOpen` shows the list from the start. */
 export function IssuePicker({ project, issue, defaultOpen = false, onChange }: { project: Project; issue?: Issue; defaultOpen?: boolean; onChange: (issue: Issue | undefined) => void }) {
   const [open, setOpen] = useState(defaultOpen);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -60,15 +55,12 @@ export function IssuePicker({ project, issue, defaultOpen = false, onChange }: {
   );
 }
 
-/** The Project's open issues beside `anchor`, searched as the user types; picking one closes it. */
 export function IssueSearch({ project, anchor, onPick, onClose }: { project: Project; anchor: RefObject<HTMLElement | null>; onPick: (issue: Issue) => void; onClose: () => void }) {
   const api = useApi();
   const [search, setSearch] = useState('');
-  // The issues found, and the search they were found for.
   const [found, setFound] = useState<{ search: string; issues: Issue[] }>();
   const issues = found?.issues;
   const [error, setError] = useState<string>();
-  // Enter, pressed before the search's own issues came: the first of them is picked once they do.
   const [picking, setPicking] = useState(false);
   const pick = (issue: Issue) => {
     onClose();
@@ -109,7 +101,6 @@ export function IssueSearch({ project, anchor, onPick, onClose }: { project: Pro
         onChange={(event) => setSearch(event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== 'Enter') return;
-          // Enter in the search picks the first issue it finds, with no ↓ first.
           event.preventDefault();
           if (!listedForSearch) setPicking(true);
           else if (issues?.[0]) pick(issues[0]);
@@ -128,7 +119,6 @@ export function IssueSearch({ project, anchor, onPick, onClose }: { project: Pro
   );
 }
 
-/** Why the Issue button is off, and what to do about it. */
 function unavailableHint(forge: ForgeStatus): string {
   const said = forge.error && splitDetails(forge.error).message;
   const cli = forge.kind ? FORGE_CLI[forge.kind] : 'gh or glab';

@@ -1,5 +1,3 @@
-// The blocking screen main's damaged database shows instead of the window.
-// Loom never repairs the file: the user restores a snapshot, or deals with it.
 import { DatabaseBackup, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import type { DatabaseStatus } from '../shared/api';

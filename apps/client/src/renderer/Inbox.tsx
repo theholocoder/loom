@@ -1,7 +1,3 @@
-// The sidebar's Inbox: Waiting Sessions and Leads as one list, each card wearing
-// its Project's avatar with its status on it, with Pending approval, Snoozed,
-// Working and Archived Sessions in collapsed sections together at the bottom, as
-// docs/prototypes/side-panels.html draws it. Every section shows the same cards.
 import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { mergeRequestRef, readCiOf, type BabysitCi, type Project, type Session } from '../shared/api';
@@ -23,14 +19,12 @@ import { copyable } from './ContextMenu';
 export interface InboxProps {
   sessions: Session[];
   projects: Project[];
-  /** The Session open in the main pane, if any. */
   selectedId: number | undefined;
   onSelect: (session: Session) => void;
 }
 
 export function InboxList({ sessions: current, projects, selectedId, onSelect }: InboxProps) {
   const now = useNow();
-  // Sections and order go by where each card was; the cards show each Session as it is.
   const sessions = current.map(placedWhereItWas);
   const asItIs = new Map(current.map((s) => [s.id, s]));
   const removed = useTopic('removedProjects');
@@ -87,7 +81,6 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect }:
   const viewedArchived = archived.filter((s) => s.id === selectedId || s.id === viewedLeadId);
   return (
     <>
-      {/* The Inbox scrolls in the space between the search box and the sections below. */}
       <div className="side-list">
         <div className="section-head">
           <InboxIcon className="sm" /> Inbox<span className="grow" />
@@ -105,7 +98,6 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect }:
         <Section label="Working" icon={LoaderCircle} sessions={working} opensOn={holdsViewed(working)}>
           {sectionCards('Working', working)}
         </Section>
-        {/* Archived Sessions pile up, so viewing one leaves the section collapsed, showing just its card. */}
         <Section label="Archived" icon={Archive} sessions={archived} opensOn={false} collapsed={viewedArchived.length > 0 && sectionCards('Archived', viewedArchived)}>
           {sectionCards('Archived', archived)}
         </Section>
@@ -114,7 +106,6 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect }:
   );
 }
 
-/** The Session as its card is placed: archived but its archive not over, or failed, where it was, until the card has left or archiving goes again. */
 function placedWhereItWas(session: Session): Session {
   const { archiving } = session;
   if (session.status !== 'archived' || !archiving) return session;
@@ -122,13 +113,11 @@ function placedWhereItWas(session: Session): Session {
   return { ...rest, ...archiving.before };
 }
 
-/** Whether the Session is in the Inbox: a Working Lead, or Waiting, neither Snoozed nor Pending approval, and a Lead's only while held on an Approval request. */
 function inInbox(session: Session): boolean {
   if (session.lead && session.status === 'working') return true;
   return session.status === 'waiting' && !isSnoozed(session) && !isPendingApproval(session) && (session.leadId === undefined || session.waitingReason === 'approval');
 }
 
-/** The Leads and Sessions not started by one in the order the Inbox lists them: what `j` and `k` step through, and Ctrl+1 to Ctrl+9 count. */
 export function inboxOrder(sessions: Session[]): Session[] {
   return inboxEntries(sessions).filter((s) => s.leadId === undefined);
 }
@@ -141,15 +130,8 @@ function inboxEntries(sessions: Session[]): Session[] {
   return [...leads, ...latestFirst(entries.filter((s) => !s.lead))];
 }
 
-/** Waiting reasons that leave nothing for the user to do but wait on the Merge request's reviewers: the agent's run ended as it should. */
 const AGENT_DONE = new Set<Session['waitingReason']>(['finished', 'stopped']);
 
-/**
- * Whether the Session is Pending approval: Waiting, not Snoozed, its agent
- * finished or stopped, its worktree there, and its open Merge request watched
- * by Babysit, read or not. Feedback, a question or anything else that needs
- * the user brings it back to the Inbox.
- */
 function isPendingApproval(session: Session): boolean {
   return (
     session.status === 'waiting' &&
@@ -166,12 +148,10 @@ function latestFirst(sessions: Session[]): Session[] {
   return [...sessions].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-/** The Project with this id, or a stand-in until the projects topic reports it. */
 function projectOf(id: number, projects: Project[]): Project {
   return projects.find((p) => p.id === id) ?? unknownProject(id);
 }
 
-/** Stands in for a Project the projects topic hasn't reported yet. */
 function unknownProject(id: number): Project {
   return { id, name: `Project ${id}`, color: PROJECT_COLOR_NAMES[id % PROJECT_COLOR_NAMES.length]!, branchPrefix: '', checkout: { environmentId: '', path: '' }, forge: { state: 'unknown', checking: false } };
 }
@@ -179,7 +159,6 @@ function unknownProject(id: number): Project {
 interface SessionCardProps {
   session: Session;
   project: Project;
-  /** Whether the user removed its Project. */
   projectRemoved?: boolean;
   now: number;
   selected: boolean;
@@ -195,20 +174,16 @@ interface SessionsPillProps {
   onToggle: () => void;
 }
 
-/** Waiting reasons the agent can't go on from without the user (an Approval request, a question), which their cards make stand out. */
 const NEEDS_YOU = new Set<Session['waitingReason']>(['question', 'approval']);
 
-/** A Session's card, the same in every section: its Project's avatar wearing its status, title, unread and time, then its issue, Merge request and branch. */
 function SessionCard({ session, project, projectRemoved = false, now, selected, onSelect, listItem = true, nested = false, pill }: SessionCardProps) {
   const api = useApi();
   const [error, setError] = useState<string>();
-  // A failure is about the Session as it was; once its status changes, it's stale.
   useEffect(() => {
     setError(undefined);
     setArchiveError(undefined);
   }, [session.updatedAt]);
   const card = useRef<HTMLDivElement>(null);
-  // The Session being viewed stays in sight, wherever its card moves.
   useEffect(() => {
     if (selected) card.current?.scrollIntoView?.({ block: 'nearest' });
   }, [selected, session.status, session.snoozedUntil]);
@@ -222,16 +197,10 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
   const [snoozing, setSnoozing] = useState(false);
   const archiving = session.archiving;
   const archive = archivePhase(session);
-  /** A click handler running a card action, saying on the card why it failed. */
   const withRowError = (action: () => Promise<unknown>) => () => {
     setError(undefined);
     action().catch((e: unknown) => setError((e as Error).message));
   };
-  /**
-   * Why archiving from the card failed, apart from its other actions' errors:
-   * shown unless the archive it asked for began and its failure shows on the
-   * card instead, telling archives apart by when they began.
-   */
   const [archiveError, setArchiveError] = useState<{ text: string; startedAt: number | undefined }>();
   const archiveNow = () => {
     const startedAt = archiving?.startedAt;
@@ -239,11 +208,9 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
     archiver.archive(session).catch((e: unknown) => setArchiveError({ text: (e as Error).message, startedAt }));
   };
   const archiveErrorShown = archiveError && (!archiving?.error || archiveError.startedAt === archiving.startedAt) ? archiveError.text : undefined;
-  // Only a Waiting Session's card has actions, unless its setup failed; the others have their right-click menu. Archiving, it has none: its badge spins.
   const actions = archive === 'running' || archive === 'done' || !waiting || setup
     ? []
     : [
-        // A Session whose worktree is missing can only be archived.
         session.worktreeMissing
           ? null
           : mergeRequest
@@ -288,7 +255,6 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
           {session.unread && <UnreadDot />}
           <CardTime session={session} now={now} />
         </div>
-        {/* Archiving, the step running takes the second line's place. */}
         {archiving ? (
           archive !== 'failed' && (
             <div className="l2">
@@ -314,7 +280,6 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
           )
         )}
       </button>
-      {/* The failure sits outside the open button, to hold its Retry. */}
       {archiving && archive === 'failed' && (
         <div className="l2 archive-failure">
           <ArchiveStepLine progress={archiving} />
@@ -342,7 +307,6 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
   );
 }
 
-/** The card's status icon; while archiving runs, a spinner; once it failed, an alert, red as the error under it. */
 function CardStatus({ session }: { session: Session }) {
   const archive = archivePhase(session);
   if (archive === 'failed') {
@@ -385,10 +349,6 @@ function SessionsPill({ sessions, expanded, onToggle }: SessionsPillProps) {
   );
 }
 
-/**
- * When the card's Session wakes (Snoozed), how long it has run (Working),
- * when it was archived (Archived), or how long it has been Waiting.
- */
 function CardTime({ session, now }: { session: Session; now: number }) {
   const dates = useDates();
   const snoozed = isSnoozed(session);
@@ -408,14 +368,12 @@ function CardTime({ session, now }: { session: Session; now: number }) {
   );
 }
 
-/** How a card's Merge request wears the state of its CI, as Babysit last read it. */
 const CI_LOOKS: Record<BabysitCi, { icon: LucideIcon; label: string }> = {
   pending: { icon: LoaderCircle, label: 'CI running' },
   passed: { icon: CircleCheck, label: 'CI passed' },
   failed: { icon: CircleX, label: 'CI failed' },
 };
 
-/** A card's Merge request, its icon saying whether its CI is running, passed or failed. */
 function MergeRequestRef({ session, text }: { session: Session; text: string }) {
   const ci = readCiOf(session.babysit?.ci)?.status;
   if (!ci) return <Ref title="Merge request" icon={GitPullRequest} text={text} />;
@@ -423,9 +381,7 @@ function MergeRequestRef({ session, text }: { session: Session; text: string }) 
   return <Ref title={`Merge request, ${label}`} icon={icon} text={text} className={`ci-${ci}`} />;
 }
 
-/** One of a card's issue, Merge request and branch. */
 function Ref({ title, icon: Icon, text, copy, branch = false, className }: { title: string; icon: LucideIcon; text: string; copy?: ReturnType<typeof copyable>; branch?: boolean; className?: string }) {
-  // The branch gives way, cut short with an ellipsis; the numbers keep their room.
   return (
     <span className={[branch ? 'row ellipsis' : 'row ref', className].filter(Boolean).join(' ')} title={title} {...copy}>
       <Icon className="sm" />
@@ -444,7 +400,6 @@ function Action({ label, icon: Icon, onClick }: { label: string; icon: LucideIco
 
 const MINUTE = 60_000;
 
-/** How long a Working Session has run: "<1m", "4m", "1h 12m". */
 function elapsed(ms: number): string {
   if (ms < MINUTE) return '<1m';
   const minutes = Math.floor(ms / MINUTE);
@@ -452,16 +407,10 @@ function elapsed(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-/** The mark of news the user hasn't opened yet. */
 function UnreadDot() {
   return <span className="unread-dot" role="img" aria-label="Unread" />;
 }
 
-/**
- * A collapsible sidebar section (Pending approval, Snoozed, Working, Archived) below the Inbox,
- * showing `children` when open and `collapsed`, if any, when not. It opens
- * when `opensOn` turns true: when the Session being viewed moves in.
- */
 function Section({ label, icon: Icon, sessions, opensOn, collapsed, children }: { label: string; icon: LucideIcon; sessions: Session[]; opensOn: boolean; collapsed?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {

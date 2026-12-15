@@ -6,25 +6,21 @@ import { AttachmentViewer, type PreviewContent } from './AttachmentViewer';
 
 const TEXT_PREVIEW_CHARACTERS = 600;
 
-/** An agent's image whose copy is gone is `gone`; one whose Environment isn't running, `stopped`. */
 type AttachmentContent = Blob | 'loading' | 'unavailable' | 'gone' | 'stopped';
 
 const MISSING: Partial<Record<AttachmentContent & string, string>> = { gone: 'Image unavailable', stopped: 'Environment not running' };
 
-/** An image the agent showed, by the message it is listed with. */
 export interface ShownImage {
   itemId: number;
   index: number;
   image: AgentAttachment;
 }
 
-/** Where an agent's images are read from: its Session, and whether its Environment is running. */
 export interface ImageSource {
   sessionId: number;
   running: boolean;
 }
 
-/** The images a message shows in its text, and where to read them, for its Markdown. */
 export const InlineImages = createContext<{ source: ImageSource; images: ShownImage[] } | undefined>(undefined);
 
 export function AgentAttachmentList({ source, images }: { source: ImageSource; images: ShownImage[] }) {
@@ -46,7 +42,6 @@ function AgentAttachmentChip({ source, shown }: { source: ImageSource; shown: Sh
   );
 }
 
-/** A Markdown image in the agent's text: shown when Loom filed it, else its caption. */
 export function InlineImage({ path, alt }: { path: string | undefined; alt: string }) {
   const shown = useContext(InlineImages);
   const found = path === undefined ? undefined : shown?.images.find(({ image }) => image.inline && image.path === path);

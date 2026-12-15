@@ -12,8 +12,6 @@ import '@fontsource/inter/600.css';
 import '@fontsource/inter/700.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
-// The other fonts Settings offers (shared/appearance.ts), bundled: the
-// renderer loads nothing from the network.
 import '@fontsource/ibm-plex-sans/400.css';
 import '@fontsource/ibm-plex-sans/500.css';
 import '@fontsource/ibm-plex-sans/600.css';
@@ -38,7 +36,6 @@ declare global {
   }
 }
 
-// Before anything else runs, so its errors are reported too.
 startTelemetry();
 
 const api = connect(window.loom);
@@ -56,16 +53,11 @@ const render = (systemLocale?: string) => {
   );
 };
 
-// The first paint already has the saved theme and fonts, and the system's
-// regional format for dates: wait for both before rendering. The App keeps them in step after that. A damaged
-// database serves no settings, so its blocking screen renders straight away,
-// with the default look.
 let waitingForSettings = false;
 api.subscribe('database', (database) => {
   if (database.state === 'damaged') return render();
   if (waitingForSettings || rendered) return;
   waitingForSettings = true;
-  // Without it, the App asks again, and writes dates in the renderer's own format meanwhile.
   const systemLocale = api.invoke('settings.systemLocale').catch(() => undefined);
   const unsubscribe = api.subscribe('settings', (settings) => {
     applyAppearance(settings);

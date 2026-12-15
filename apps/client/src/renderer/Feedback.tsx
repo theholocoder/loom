@@ -1,7 +1,3 @@
-// The feedback form (issue #126): a bug or an idea, in the user's own words,
-// sent to Loom's makers through main (`feedback.send`), with an email address
-// to answer at if they want one. Only Loom's version and the system's
-// details go with it; the form says so, and asks for nothing private.
 import { Bug, Lightbulb, MessageSquareText, Send } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -16,7 +12,6 @@ const KINDS: { kind: FeedbackKind; label: string; icon: typeof Bug; placeholder:
   { kind: 'idea', label: 'An idea', icon: Lightbulb, placeholder: 'What would make Loom better for you?' },
 ];
 
-/** The form, over the window; `onClose` once it's sent or cancelled. */
 export function FeedbackDialog({ onClose }: { onClose: () => void }) {
   const api = useApi();
   const toast = useToast();

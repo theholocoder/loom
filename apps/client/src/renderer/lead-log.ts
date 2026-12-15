@@ -23,7 +23,6 @@ function holdsSomethingToAnswer(turn: TranscriptItem[]): boolean {
   return turn.some((item) => (item.kind === 'session-ask' && item.ask.state === 'asked') || item.kind === 'error' || ((item.kind === 'question' || item.kind === 'approval' || item.kind === 'trust') && item.state === 'asked'));
 }
 
-/** How a Lead's turn shows: quiet in the log, in full as needing the user, or in full as any other turn. */
 export function lookOf(turn: TranscriptItem[]): 'quiet' | 'needs' | undefined {
   const [asked] = turn;
   if (asked?.kind !== 'user' || !startedByNotifications(asked)) return undefined;
@@ -41,7 +40,6 @@ function noteOf(turn: TranscriptItem[]): string {
 
 const answeredByTheUser = (turns: TranscriptItem[][], at: number) => turns.slice(at + 1).some(([first]) => first?.kind === 'user' && !startedByNotifications(first));
 
-/** A Lead's conversation: its turns Lead notifications started folded into quiet logs, but for those that need the user. */
 export function leadParts<P>(turns: TranscriptItem[][], partsOf: (turn: TranscriptItem[], at: number) => P[], live: (turn: TranscriptItem[], at: number) => boolean): LeadPart<P>[] {
   const parts: LeadPart<P>[] = [];
   let quiet: QuietTurn<P>[] = [];
@@ -64,7 +62,6 @@ export function leadParts<P>(turns: TranscriptItem[][], partsOf: (turn: Transcri
   return parts;
 }
 
-/** What in a Lead's conversation needs the user: its turns that do, and its Sessions' questions and Approval requests. */
 export function needsYouOf(items: TranscriptItem[]): NeedsYou[] {
   const turns = turnsOf(items);
   const turnsNeeding = turns.flatMap((turn, at) => (lookOf(turn) === 'needs' ? [{ itemId: turn[0]!.id, resolved: answeredByTheUser(turns, at) }] : []));
