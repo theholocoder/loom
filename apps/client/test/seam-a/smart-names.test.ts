@@ -11,7 +11,7 @@ const answer = (value: unknown): AcpTurn => ({ chunks: ['```json\n', JSON.string
 
 async function started(namingTurns: AcpTurn[], { smartNames = true, holdNew }: { smartNames?: boolean; holdNew?: string } = {}) {
   const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models: MODELS, acp: { turns: [], highlightTurns: namingTurns, ...(holdNew && { holdNew }) } });
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models: MODELS, acp: { turns: [], toolLessTurns: namingTurns, ...(holdNew && { holdNew }) } });
   const origin = machine.gitOrigin('billing-api');
   const checkout = machine.gitClone(origin, 'billing-api');
   const main = await startMain({ machine });

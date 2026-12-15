@@ -1,3 +1,7 @@
+---
+status: superseded: Session highlights were removed (#471); Smart names still run this way
+---
+
 # Session highlights run as a second agent conversation with every tool refused
 
 **Session highlights** has a model read each turn of a Session and note the **Highlights**: what the user should know about the work (something left for them, something not done, a risk, an assumption, a decision). Loom has no model provider of its own and never holds the user's credentials (ADR 0003), so the model has to be reached through the user's agent. We considered three ways:

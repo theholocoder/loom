@@ -148,7 +148,7 @@ var leadTools = []map[string]any{{
 }, {
 	"name":  ReadSession,
 	"title": "Read Session",
-	"description": "Read what one of your Sessions did. By default, a summary: the Session as list_sessions shows it, its last message, its open Highlights, a summary of its changes and its Merge request's state. " +
+	"description": "Read what one of your Sessions did. By default, a summary: the Session as list_sessions shows it, its last message, a summary of its changes and its Merge request's state. " +
 		"The summary names where its conversation ends, as conversationBefore: pass it as before for the latest turns of its conversation, then each page's own before for older ones.",
 	"inputSchema": map[string]any{
 		"type": "object",

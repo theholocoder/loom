@@ -1,4 +1,4 @@
-import { DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, DEFAULT_DIFF_COLLAPSED_PATTERNS, DEFAULT_DIFF_VIEW, DEFAULT_HIGHLIGHTS, DEFAULT_NOTIFICATIONS, DEFAULT_SMART_NAMES, isApprovalMode, isUsageChipLimit, isUsageRange, MODEL_PRICE_KINDS, modelKey, type ApprovalSetting, type CommandName, type Commands, type HelperModelSettings, type ModelPrice, type Settings } from './api';
+import { DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, DEFAULT_DIFF_COLLAPSED_PATTERNS, DEFAULT_DIFF_VIEW, DEFAULT_NOTIFICATIONS, DEFAULT_SMART_NAMES, isApprovalMode, isUsageChipLimit, isUsageRange, MODEL_PRICE_KINDS, modelKey, type ApprovalSetting, type CommandName, type Commands, type HelperModelSettings, type ModelPrice, type Settings } from './api';
 import { DEFAULT_APPEARANCE, isAccent, isDarkTheme, isDensity, isFontSize, isLightTheme, isMonoFont, isThemeChoice, isUiFont } from './appearance';
 import { checkTrueOrFalse } from './checks';
 import { splitCommandLine } from './command-line';
@@ -60,7 +60,6 @@ const SETTINGS = {
   inbox: fields(DEFAULT_INBOX, { width: inboxWidth, open: trueOrFalse('Whether the Inbox is shown') }, { what: "The Inbox's settings", part: "part of the Inbox's settings" }),
   keybindings: { default: DEFAULT_KEYBINDINGS, read: readKeybindings },
   diffView: whole(DEFAULT_DIFF_VIEW, eachPart(DEFAULT_DIFF_VIEW, trueOrFalse("Each part of the Changes view's layout"))),
-  highlights: checked(DEFAULT_HIGHLIGHTS, helperModel({ what: 'Session highlights', does: 'checks Sessions for highlights' })),
   smartNames: checked(DEFAULT_SMART_NAMES, helperModel({ what: 'Smart names', does: 'names new Sessions' })),
   modelPrices: {
     default: {},

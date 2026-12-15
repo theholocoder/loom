@@ -101,14 +101,6 @@ export class UsageSync {
     this.options.onStatus(status);
   }
 
-  async registerHighlights(agent: string, environmentId: string, id: string, sessionId: number): Promise<void> {
-    await this.options.db
-      .insertInto('agent_conversations')
-      .values({ agent, environment_id: environmentId, id, owner: 'highlights', session_id: sessionId, seen_through: 0, counted_through: 0, counted_step: '', backfill_through: null, model: null, past_total: null, recount: 0, started_at: null, run_started_at: null, ...columnsOf(NOTHING, 0) })
-      .onConflict((oc) => oc.columns(['agent', 'environment_id', 'id']).doUpdateSet({ owner: 'highlights', session_id: sessionId }))
-      .execute();
-  }
-
   sync(environmentId: string, agent?: string): Promise<void> {
     const agents = this.options.agents.filter((a) => agent === undefined || a.name === agent);
     return Promise.all(agents.map((a) => this.syncOne(a, environmentId))).then(() => {});
@@ -377,11 +369,11 @@ export class UsageSync {
     let cost: number | null = 0;
     for (const entry of tally.values()) {
       const turn = { sessionId: owner.sessionId!, projectId: session.projectId, projectName: session.projectName, model: entry.model, modelName: session.modelName(agent, entry.model), endedAt: noonOf(entry.day), tokens: entry.tokens, cost: entry.cost };
-      await recordTurn(trx, turn, owner.owner === 'highlights' ? 'highlight_usage' : 'usage_buckets');
+      await recordTurn(trx, turn);
       tokens = plus(tokens, entry.tokens);
       cost = plusCost(cost, entry.cost);
     }
-    return owner.owner === 'session' ? { session: { tokens, cost } } : {};
+    return { session: { tokens, cost } };
   }
 
   private backfill(agent: UsageAgent, environmentId: string): void {
@@ -478,7 +470,7 @@ export class UsageSync {
       if (startedAt !== null) await recordRuns(trx, agent.name, environmentId, group[0]!.id, runsOf(fresh, null).done);
       tally = merged(tallyOf(fresh), tally);
       if (owner.owner === 'session' && owner.sessionId !== null) tally = await beyondRecorded(trx, agent.name, environmentId, owner.sessionId, tally);
-      const added = owner.owner === 'highlights' ? undefined : await this.record(trx, agent.name, environmentId, owner, tally, directory);
+      const added = await this.record(trx, agent.name, environmentId, owner, tally, directory);
       const ids = group.map((r) => r.id);
       for (const batch of batches(ids)) await trx.updateTable('agent_conversations').set({ backfill_through: null, past_total: null, recount: 0, ...(owner.owner === 'outside' ? { started_at: startedAt } : {}) }).where('agent', '=', agent.name).where('environment_id', '=', environmentId).where('id', 'in', batch).execute();
       return added;

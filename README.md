@@ -42,7 +42,6 @@ Loom has no server and no account of its own. It drives the agents you already h
 - **Subagents and background runs** show in the Session, each with its prompt and the tokens it used. Type `@` to ask for one by type. On Claude Code, a message queued while the agent works can steer its current turn.
 - **Pages**: the agent can show you a chart, a table or a small app as live HTML right in the conversation, sandboxed away from Loom and your files.
 - **Attachments**: paste or drop images and files of up to 1 GiB into the prompt; images and text files show a preview, opened with a click.
-- **Highlights**: once turned on, a cheap model of your choice reads each turn and notes what is left for you to do, what wasn't done, risks, assumptions and decisions.
 - **Usage at a glance**: the context used and, on Claude Code, what is left of your 5-hour and weekly subscription limits, with when they reset.
 
 ### Reviewing and shipping
@@ -54,7 +53,7 @@ Loom has no server and no account of its own. It drives the agents you already h
 
 ### Around the conversation
 
-- **Panels** (Changes, Merge request, Issue, Highlights, Terminal) that you arrange in a Side area and a Dock.
+- **Panels** (Changes, Merge request, Issue, Terminal) that you arrange in a Side area and a Dock.
 - **Terminal** in the Session's working copy, "Open in editor" with your own editor, and the dev servers and containers the Session started, listed and stopped from its header.
 - **Command palette** and search across every conversation.
 - **Usage dashboard** per Project, counted from the agents' own records, so it includes Subagents, background runs and use outside Loom, priced where the agent reports no cost.

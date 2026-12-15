@@ -1,9 +1,8 @@
-import { CircleDot, FileDiff, GitPullRequest, Sparkles, SquareTerminal, type LucideIcon } from 'lucide-react';
+import { CircleDot, FileDiff, GitPullRequest, SquareTerminal, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Project, Session, TerminalInfo } from '../shared/api';
 import { PANEL_SPECS, terminalOf, type PanelId, type PanelKind, type PanelKindSpec } from '../shared/panels';
 import { ChangesView } from './Changes';
-import { HighlightsPanel } from './HighlightsPanel';
 import { IssuePanel } from './IssuePanel';
 import { LeadIcon } from './Leads';
 import { LeadSessionsPanel } from './LeadSessions';
@@ -78,13 +77,6 @@ export const PANELS: Record<PanelKind, PanelKindView> = {
     offered: (session) => !!session.issue,
     render: ({ session, project, control, onError }) => <IssuePanel session={session} project={project} onUnlinked={() => control.close('issue')} onError={onError} />,
   },
-  highlights: {
-    ...PANEL_SPECS.highlights,
-    label: 'Highlights',
-    icon: Sparkles,
-    badge: ({ highlights }) => (highlights?.unseen ? { text: String(highlights.unseen), description: `${highlights.unseen} new ${highlights.unseen === 1 ? 'highlight' : 'highlights'}` } : undefined),
-    render: (props) => <Highlights {...props} />,
-  },
   terminal: {
     ...PANEL_SPECS.terminal,
     label: 'Terminal',
@@ -118,19 +110,6 @@ function MergeRequest({ session, project, control, onError }: PanelProps) {
       onLeftDiff={() => {
         if (control.review === 'merge-request') control.leaveReview();
       }}
-      onError={onError}
-    />
-  );
-}
-
-function Highlights({ session, onError }: PanelProps) {
-  const { showTurn, askAboutHighlight, show } = useSessionPanels();
-  return (
-    <HighlightsPanel
-      session={session}
-      onShowTurn={showTurn}
-      onShowFile={(path) => show('changes', path)}
-      onAsk={askAboutHighlight}
       onError={onError}
     />
   );

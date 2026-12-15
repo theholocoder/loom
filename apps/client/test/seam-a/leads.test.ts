@@ -491,8 +491,6 @@ describe('a Lead starting Sessions', () => {
 });
 
 describe('a Lead driving its Sessions', () => {
-  const CHEAP = 'anthropic/claude-haiku-5-5';
-  const highlightsAnswer = (value: unknown): AcpTurn => ({ chunks: [JSON.stringify(value)] });
   const parsed = (output: { output: string }) => JSON.parse(output.output) as Record<string, unknown>;
 
   it('reads a summary of one of its Sessions, then its conversation in pages, newest first, and sends it a message at once when it is not running', async () => {
@@ -514,26 +512,15 @@ describe('a Lead driving its Sessions', () => {
         ],
       },
       { 'Write the cart': [{ chunks: [cart] }, { chunks: [totals] }] },
-      {
-        highlightTurns: [
-          highlightsAnswer({ add: [{ kind: 'not-done', text: 'The cart has no tests.' }, { kind: 'decision', text: 'Kept the old cart API.' }], resolve: [] }),
-          highlightsAnswer({ add: [], resolve: [] }),
-        ],
-      },
     );
     const { main, project } = await withLeads(machine, checkout);
-    await main.api.invoke('settings.set', { highlights: { on: true, agent: 'OpenCode', model: CHEAP } });
-    const checked = (id: number, count: number) => waitFor(main.api, 'highlights', (h) => !h.checking && !h.pending && h.highlights.length === count, { sessionId: id });
 
     const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
     const task = (await waitFor(main.api, 'sessions', (list) => list.some((s) => s.leadId === lead.id && s.status === 'waiting'))).find((s) => s.leadId === lead.id)!;
-    const [, decided] = (await checked(task.id, 2)).highlights;
-    await main.api.invoke('sessions.resolveHighlight', { id: task.id, highlightId: decided!.id, resolved: true });
     writeFileSync(join(task.workingCopy.path, 'cart.ts'), 'export const cart = [];\nexport const total = 0;\nexport const items = 0;\n');
     machine.release('written');
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === totals), { sessionId: task.id });
     await waitFor(main.api, 'sessions', session(task.id, (s) => s.status === 'waiting'));
-    await checked(task.id, 2);
     machine.release('totals');
 
     const [, sent, summary, latest, older, badPage] = toolOutputs(await leadDone(main, lead.id));
@@ -547,7 +534,6 @@ describe('a Lead driving its Sessions', () => {
       waitingReason: 'finished',
       branch: task.branch,
       lastMessage: totals,
-      highlights: [{ kind: 'not-done', text: 'The cart has no tests.' }],
       changes: { base: expect.any(String), files: 1, added: 3, removed: 0, list: ['cart.ts +3 -0 (untracked)'] },
       conversationBefore: expect.any(Number),
     });
@@ -664,7 +650,7 @@ describe('a Lead driving its Sessions', () => {
     const [, , stopped, again, read] = toolOutputs(await leadDone(main, lead.id));
     expect(parsed(stopped!)).toMatchObject({ id: 2, title: 'Cart' });
     expect(again).toEqual({ status: 'failed', output: "Loom couldn't stop this Session: The agent is not working on this Session." });
-    expect(parsed(read!)).toMatchObject({ status: 'waiting', waitingReason: 'stopped', highlights: [] });
+    expect(parsed(read!)).toMatchObject({ status: 'waiting', waitingReason: 'stopped' });
     expect(parsed(read!)).not.toHaveProperty('lastMessage');
     expect((await waitFor(main.api, 'transcript', () => true, { sessionId: 2 })).filter((i) => i.kind === 'interruption')).toEqual([expect.objectContaining({ by: 'stop' })]);
   });

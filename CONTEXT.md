@@ -38,7 +38,7 @@ Where a **Project** checkout's development work runs on a **Client** machine: th
 _Avoid_: Host, runtime, target
 
 **Agent**:
-The coding agent a **Session** runs on (OpenCode, or Claude Code beside it), installed on the developer's machine and signed in to their own model providers. Loom drives it with the user's own setup (skills, extensions, MCP servers), but never configures its providers or holds its credentials. Settings can turn one off (no new **Session** or Session highlights check starts on it; the Sessions already on it carry on) and, per **Environment**, say which binary to run in place of the one on the PATH.
+The coding agent a **Session** runs on (OpenCode, or Claude Code beside it), installed on the developer's machine and signed in to their own model providers. Loom drives it with the user's own setup (skills, extensions, MCP servers), but never configures its providers or holds its credentials. Settings can turn one off (no new **Session** starts on it; the Sessions already on it carry on) and, per **Environment**, say which binary to run in place of the one on the PATH.
 
 **Default agent**:
 The **Agent** a **Project**'s new **Sessions** start on. A new Project takes the one Settings picks, which is the first Agent found ready until the user picks another. A Project added before any Agent is ready has none: its new Sessions start on the first Agent ready, and its first Session's Agent becomes its Default agent. While it is turned off, new Sessions start on the first Agent ready, and a new Project has none.
@@ -151,7 +151,7 @@ A merged Session's conversation offers what is left to clean up: Archive, while 
 _Avoid_: Watch, monitor
 
 **Panel**:
-One tool shown in a tab beside an open **Session**'s conversation: a **Lead**'s Sessions, Changes, the **Merge request**, the issue, **Highlights**, a **Terminal**. Each kind has its own size, wherever it sits, and every Terminal shares one.
+One tool shown in a tab beside an open **Session**'s conversation: a **Lead**'s Sessions, Changes, the **Merge request**, the issue, a **Terminal**. Each kind has its own size, wherever it sits, and every Terminal shares one.
 _Avoid_: Applet, widget, view, tab (the tab is only its handle)
 
 **Panel area**:
@@ -188,15 +188,8 @@ _Avoid_: Session info
 A **Panel** with a large work surface (Changes, the **Merge request**'s diff) taking the main area of the **Session**, the conversation narrowed beside it, until the user leaves it. The **Side area** is hidden meanwhile.
 _Avoid_: Fullscreen, zen mode
 
-**Highlight**:
-Something the user should know about a **Session**'s work, which **Session highlights** noted after a turn: something left for them to do, something not done, a risk, an assumption or a decision. Never rewritten: only resolved (by the model, saying why, or by the user) or reopened. A record, not an alert: a new one doesn't make the Session **Waiting**. They are shown in the Session's **Highlights** **Panel**.
-_Avoid_: Note (a review comment on a diff line), summary, notification
-
-**Session highlights**:
-The setting that has a model of the user's picking, usually a cheap one, check each turn of every **Session** for **Highlights**, as a conversation of its own with every tool refused. The user picks the **Agent**, then one of its models: checks run on it whichever agent a Session runs on. Off until turned on with both. Its usage counts on the dashboard under its model, but isn't the Session's own.
-
 **Smart names**:
-The setting that has a model of the user's picking name each new **Session** from its first message, as a conversation of its own with every tool refused, like **Session highlights**: a title, and, for a new worktree, a branch made of a semantic prefix and a short slug (`feat/smart-branch-names`) in place of the **Project**'s branch prefix. Naming the branch is a step of **Setup**, run while `origin` is fetched; the title comes while the agent already runs. A branch the user typed, an issue's branch and the Sessions a Lead starts keep their names (a Lead the user starts is named like any Session), and so does a title the user changed meanwhile. A model that doesn't answer in time, or answers something else, leaves the names Loom makes from the prompt. Off until turned on with its agent and a model.
+The setting that has a model of the user's picking name each new **Session** from its first message, as a conversation of its own with every tool refused: a title, and, for a new worktree, a branch made of a semantic prefix and a short slug (`feat/smart-branch-names`) in place of the **Project**'s branch prefix. Naming the branch is a step of **Setup**, run while `origin` is fetched; the title comes while the agent already runs. A branch the user typed, an issue's branch and the Sessions a Lead starts keep their names (a Lead the user starts is named like any Session), and so does a title the user changed meanwhile. A model that doesn't answer in time, or answers something else, leaves the names Loom makes from the prompt. Off until turned on with its agent and a model.
 _Avoid_: Auto-title, AI names
 
 **Use outside Loom**:

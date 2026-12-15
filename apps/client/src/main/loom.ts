@@ -24,7 +24,6 @@ import { Projects } from './projects/projects';
 import { Attachments } from './sessions/attachments';
 import { Babysit } from './sessions/babysit';
 import { searchConversations } from './sessions/conversation-search';
-import { Highlights } from './sessions/highlights';
 import { namer } from './sessions/smart-names';
 import { Notifications, type DesktopNotification } from './notifications';
 import { openIn, type Opener } from './sessions/open-in';
@@ -275,13 +274,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   }
 
   const about = await About.load(db, options.appVersion);
-  let highlights: Highlights | undefined;
   const panels = await Panels.load(db, { layout: () => settingsService.value.layout, ended: (id) => terminals.ended(id) });
   const settingsService = await Settings.load(
     db,
     (value) => {
       settings.set(value);
-      highlights?.settingsChanged();
       panels.settingsChanged();
     },
     {
@@ -476,15 +473,12 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       sessions.set(list);
       babysit?.sessionsChanged(list);
       terminals.sessionsChanged(list);
-      highlights?.sessionsChanged(list);
     },
-    onTurnEnded: (id, through) => highlights?.turnEnded(id, through),
     linkNamedIssue: (id, issue) => sessionForge.linkNamedIssue(id, issue),
     onNews: (id, reason) => notifications.news(id, reason),
     usage: { covers: (agent, environmentId) => usageSync.covers(agent, environmentId), changed: (agent, environmentId) => void usageSync.sync(environmentId, agent) },
     onLimits: reportLimits,
     onCleanup: (notice) => cleanupNotice.set(notice),
-    openHighlights: (id) => highlights?.open(id) ?? [],
     namer: namer({
       agents,
       clock: options.clock,
@@ -528,27 +522,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     onLimits: reportLimits,
   });
   limitsPoll.start();
-  highlights = await Highlights.load({
-    db,
-    clock: options.clock,
-    agents,
-    settings: () => withAgentOn(settingsService.value.highlights),
-    session: sessionOf,
-    sessions: () => sessionService.list(),
-    environment: environmentForSession,
-    transcript: (id) => sessionService.transcriptItems(id),
-    projectName,
-    onCounts: (id, counts) => sessionService.setHighlightCounts(id, counts),
-    usage: {
-      covers: (session, agent) => {
-        const environmentId = environmentIdOf(session.projectId);
-        return environmentId !== undefined && usageSync.covers(agent, environmentId);
-      },
-      register: (session, agent, conversationId) => usageSync.registerHighlights(agent, environmentIdOf(session.projectId)!, conversationId, session.id),
-      changed: (session, agent) => void usageSync.sync(environmentIdOf(session.projectId)!, agent),
-    },
-  });
-  const highlighter = highlights;
 
   babysit = await Babysit.load({
     db,
@@ -604,7 +577,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const paramTopics: { [T in keyof TopicParams]: (params: TopicParams[T], listener: (value: Topics[T]) => void) => () => void } = {
     transcript: ({ sessionId }, listener) => sessionService.subscribeTranscript(sessionId, listener),
     panels: ({ sessionId }, listener) => panels.subscribe(sessionId, listener),
-    highlights: ({ sessionId }, listener) => highlighter.subscribe(sessionId, listener),
     reviewThreads: ({ sessionId }, listener) => babysitter.subscribeThreads(sessionId, listener),
     terminals: ({ sessionId }, listener) => terminals.subscribeList(sessionId, listener),
     terminalOutput: ({ id }, listener) => terminals.subscribeOutput(id, listener),
@@ -757,8 +729,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       await settingsService.kept();
       return panels.set(id, state);
     },
-    'sessions.resolveHighlight': (params) => highlighter.resolve(params),
-    'sessions.seeHighlights': (params) => highlighter.see(params),
     'sessions.openInEditor': ({ id, file }) => openInSession(id, 'editor', file),
     'sessions.openInTerminal': ({ id }) => openInSession(id, 'terminal'),
     'terminals.open': (params) => terminals.open(params),
@@ -824,7 +794,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       await adoptingDefaultAgent;
       updates.stop();
       await babysitter.stop();
-      await highlighter.stop();
       await terminals.closeAll();
       sessionForge.stop();
       servers.close();

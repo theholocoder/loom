@@ -479,9 +479,9 @@ describe("usage from OpenCode's own records", () => {
   const SONNET = { providerID: 'anthropic', id: 'claude-sonnet-5-5' };
   const HAIKU = { providerID: 'anthropic', id: 'claude-haiku-5-5' };
 
-  function recordsMachine(turns: AcpTurn[], highlightTurns: AcpTurn[] = [], sessionList = true): { machine: Machine; checkout: string } {
+  function recordsMachine(turns: AcpTurn[], sessionList = true): { machine: Machine; checkout: string } {
     const machine = tempMachine();
-    machine.installOpencode({ version: 'opencode v2.4.2', integrations: signedIn, models, sessionList, acp: { turns, highlightTurns } });
+    machine.installOpencode({ version: 'opencode v2.4.2', integrations: signedIn, models, sessionList, acp: { turns } });
     const { checkout } = machine.setUp('loom', (m) => {
       const checkout = m.gitRepo('loom');
       m.commit(checkout, 'README.md', '# loom\n');
@@ -811,6 +811,7 @@ describe("usage from OpenCode's own records", () => {
     db.prepare('alter table sessions drop column held_notifications').run();
     db.prepare('alter table sessions drop column notified_turns_in_a_row').run();
     for (const column of ['avatar_image', 'avatar_image_type', 'avatar_image_at', 'default_working_copy', 'on_dashboard']) db.prepare(`alter table projects drop column ${column}`).run();
+    for (const table of ['highlights', 'highlight_checks', 'highlight_usage']) db.prepare(`create table ${table} (session_id integer)`).run();
     db.pragma(`user_version = ${REPOSITORIES_MIGRATION - 1}`);
     db.close();
 
@@ -845,9 +846,10 @@ describe("usage from OpenCode's own records", () => {
     expect(later).toMatchObject({ sessionsStarted: 0, outsideConversationsStarted: 4, medianRunMs: 8000 });
   });
 
-  it("leaves out what ran in Loom's own folders outside its Sessions", async () => {
+  it("leaves out what ran in Loom's own folders outside its Sessions, Session highlights' long gone too", async () => {
     const { machine, checkout } = recordsMachine([]);
     const { main } = await startNow(machine, checkout);
+    machine.useOpencodeOutsideLoom('ses_name', { inputTokens: 40, outputTokens: 4 }, HAIKU, { directory: '/tmp/loom-names' });
     machine.useOpencodeOutsideLoom('ses_check', { inputTokens: 70, outputTokens: 7 }, HAIKU, { directory: '/tmp/loom-highlights' });
     machine.useOpencodeOutsideLoom('ses_mine', { inputTokens: 10, outputTokens: 1 }, HAIKU);
 
@@ -926,7 +928,7 @@ describe("usage from OpenCode's own records", () => {
         ],
       },
     ];
-    const { machine, checkout } = recordsMachine(turns, [], false);
+    const { machine, checkout } = recordsMachine(turns, false);
     const userDataDir = tempDir('loom-usage-');
     const first = await startNow(machine, checkout, { userDataDir });
     const { id } = await first.main.api.invoke('sessions.create', { projectId: first.project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
@@ -986,40 +988,6 @@ describe("usage from OpenCode's own records", () => {
     const dashboard = await settled(main);
 
     expect(dashboard.tokens).toBe(1144);
-  });
-
-  it("counts Session highlights' checks as theirs, not as use outside Loom", async () => {
-    const { machine, checkout } = recordsMachine(
-      [{ chunks: ['Done.'], tokens: { inputTokens: 1000, outputTokens: 200 } }],
-      [{ chunks: ['{"add":[{"kind":"risk","text":"Watch the cache."}],"resolve":[]}'], tokens: { inputTokens: 300, outputTokens: 50 } }],
-    );
-    const { main, project } = await startNow(machine, checkout);
-    await main.api.invoke('settings.set', { highlights: { on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' } });
-    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
-    await waitFor(main.api, 'highlights', (h) => !h.checking && h.highlights.length === 1, { sessionId: id });
-
-    const dashboard = await settled(main);
-
-    expect(dashboard.tokens).toBe(1550);
-    expect(dashboard.topSessions.map((s) => s.tokens)).toEqual([1200]);
-    expect(dashboard.perPlace.map((p) => p.key)).toEqual([`project:${project.id}`]);
-  });
-
-  it.skipIf(process.platform === 'win32')("files the OpenCode check of a Claude Code Session as Session highlights'", async () => {
-    const { machine, checkout } = recordsMachine([], [{ chunks: ['{"add":[{"kind":"risk","text":"Watch the cache."}],"resolve":[]}'], tokens: { inputTokens: 300, outputTokens: 50 } }]);
-    machine.installClaude({ version: '2.1.332', signedIn: true, acp: { models: [{ value: 'haiku', name: 'Haiku' }], turns: [{ chunks: ['Done.'] }] } });
-    const { main, project } = await startNow(machine, checkout);
-    await waitFor(main.api, 'environments', (envs) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready');
-    await main.api.invoke('settings.set', { highlights: { on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' } });
-    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the login bug' });
-    await waitFor(main.api, 'highlights', (h) => !h.checking && h.highlights.length === 1, { sessionId: id });
-
-    const dashboard = await settled(main);
-
-    expect(dashboard.tokens).toBe(350);
-    expect(dashboard.topSessions).toEqual([]);
-    expect(dashboard.perPlace.map((p) => p.key)).toEqual([`project:${project.id}`]);
-    expect(dashboard.perModel.map(({ model, tokens }) => ({ model, tokens }))).toEqual([{ model: 'anthropic/claude-haiku-5-5', tokens: 350 }]);
   });
 
   it('counts nothing again after a restart', async () => {

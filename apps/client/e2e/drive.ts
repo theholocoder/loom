@@ -86,28 +86,10 @@ function subagentsTurn(): AcpTurn {
   };
 }
 
-const highlightTurns: AcpTurn[] = [
-  {
-    chunks: [
-      JSON.stringify({
-        add: [
-          { kind: 'for-you', text: 'Run the currency migration before deploying: `src/currency.ts:2` now falls back to EUR.' },
-          { kind: 'risk', text: 'Invoices cached before the change keep their old currency.' },
-          { kind: 'assumption', text: 'Assumed every EU customer bills in EUR.' },
-          { kind: 'not-done', text: 'The failing test was skipped rather than fixed.' },
-        ],
-        resolve: [],
-      }),
-    ],
-    tokens: { inputTokens: 900, outputTokens: 120 },
-  },
-  { chunks: [JSON.stringify({ add: [{ kind: 'decision', text: 'Kept the old API for one more release.' }], resolve: [{ id: 4, reason: 'The test was fixed in this turn.' }] })] },
-];
-
 const sandbox = await launchSandbox({
   out: process.env.LOOM_DRIVE_OUT,
   headed: !!process.env.LOOM_DRIVE_HEADED,
-  opencode: opencodeScript({ images: true, turns, highlightTurns }),
+  opencode: opencodeScript({ images: true, turns }),
   env: process.env.LOOM_SENTRY ? { LOOM_SENTRY: process.env.LOOM_SENTRY } : {},
 });
 const { window, app, machine, shot, state, logs, consoleErrors } = sandbox;

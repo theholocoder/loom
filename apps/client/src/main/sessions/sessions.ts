@@ -1,6 +1,6 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
-import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Highlight, type HighlightCounts, type Issue, type LeadAction, type LeadReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type LeadAction, type LeadReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
 import { heldBackTogether, startedByNotifications, type HeldBack } from '../../shared/leads';
 import { issueBranch, namedByModel, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type Steered } from '../agents/adapter';
@@ -76,7 +76,6 @@ export interface SessionsOptions {
   stuckAfterMs: () => number;
   offered: (projectId: number, agent: string) => Promise<{ models: ModelChoice[]; primaryAgents: PrimaryAgent[] }>;
   attachments: Attachments;
-  onTurnEnded?: (id: number, throughItem: number) => void;
   linkNamedIssue: (id: number, issue: string) => Promise<void>;
   onNews?: (id: number, reason: WaitingReason) => void;
   usage?: {
@@ -85,7 +84,6 @@ export interface SessionsOptions {
   };
   onLimits?: (agent: string, environmentId: string, limits: SubscriptionLimitReport) => void;
   onCleanup?: (notice: CleanupNotice) => void;
-  openHighlights: (id: number) => Highlight[];
   namer?: Namer;
   onLeadAction: (action: LeadAction) => void;
   onAgentRecovered?: (recovery: AgentRecovery) => void;
@@ -231,7 +229,6 @@ export class Sessions {
       start: (lead, request) => this.startLeadsSession(lead, request),
       transcript: (id) => this.transcriptItems(id),
       changes: (id) => this.diff(id),
-      openHighlights: (id) => options.openHighlights(id),
       send: (id, text) => this.sendFromLead(id, text),
       stop: (id) => this.stop({ id }),
       archive: (id) => this.archiveAsUser({ id }),
@@ -1513,13 +1510,6 @@ export class Sessions {
     return (await this.transcripts.load(id)).value;
   }
 
-  setHighlightCounts(id: number, counts: HighlightCounts | undefined): void {
-    if (!this.store.has(id)) return;
-    const was = this.store.get(id).highlights;
-    if (was?.count === counts?.count && was?.unseen === counts?.unseen) return;
-    this.store.update(id, { highlights: counts });
-  }
-
   setBabysit(id: number, status: BabysitStatus | undefined): void {
     this.store.update(id, { babysit: status });
   }
@@ -1983,7 +1973,6 @@ export class Sessions {
         this.live.delete(id);
         this.fail(id, event.error ?? `${this.store.get(id).agent} stopped`);
         this.backgroundGone(id);
-        return this.turnEnded(id);
     }
   }
 
@@ -2024,17 +2013,11 @@ export class Sessions {
   }
 
   private afterTurn(id: number): void {
-    this.turnEnded(id);
     const looking = this.git.lookUpBranch(id).then(() => Promise.all([this.diffs.lookUpStat(id), this.mergeRequests.lookUp(id)]));
     this.afterTurns.set(id, looking);
     void looking.finally(() => {
       if (this.afterTurns.get(id) === looking) this.afterTurns.delete(id);
     });
-  }
-
-  private turnEnded(id: number): void {
-    const through = this.transcripts.loaded(id)?.value.at(-1)?.id;
-    if (through !== undefined) this.options.onTurnEnded?.(id, through);
   }
 
   private sendNext(id: number, message: Message): void {

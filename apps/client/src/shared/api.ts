@@ -560,7 +560,6 @@ export interface Session {
   agentCommands?: AgentCommand[];
   context?: ContextUsage;
   usage?: SessionUsage;
-  highlights?: HighlightCounts;
   waitingReason?: WaitingReason;
   error?: string;
   unread: boolean;
@@ -573,44 +572,6 @@ export function stopsBackgroundCommands({ status, backgroundOnly, backgroundComm
   return status === 'working' && backgroundOnly === true && (backgroundCommands ?? 0) > 0 && !runningSubagents;
 }
 
-export interface HighlightCounts {
-  count: number;
-  unseen: number;
-}
-
-export const HIGHLIGHT_KINDS = ['for-you', 'not-done', 'risk', 'assumption', 'decision'] as const;
-export type HighlightKind = (typeof HIGHLIGHT_KINDS)[number];
-
-export const HIGHLIGHT_LABELS: Record<HighlightKind, string> = { 'for-you': 'For you', 'not-done': 'Not done', risk: 'Risk', assumption: 'Assumption', decision: 'Decision' };
-
-export function isHighlightKind(value: unknown): value is HighlightKind {
-  return typeof value === 'string' && (HIGHLIGHT_KINDS as readonly string[]).includes(value);
-}
-
-export interface Highlight {
-  id: number;
-  kind: HighlightKind;
-  text: string;
-  itemId: number;
-  createdAt: number;
-  resolved?: HighlightResolution;
-}
-
-export interface HighlightResolution {
-  by: 'model' | 'user';
-  reason?: string;
-  itemId?: number;
-  at: number;
-}
-
-export interface SessionHighlights {
-  highlights: Highlight[];
-  seenThrough: number;
-  pending: boolean;
-  checking: boolean;
-  error?: string;
-}
-
 export interface HelperModelSettings {
   on: boolean;
   agent?: string;
@@ -621,10 +582,6 @@ export interface HelperModelSettings {
 export function helperModelOn({ on, agent, model }: HelperModelSettings, agentOn: (name: string) => boolean): boolean {
   return on && !!agent && !!model && agentOn(agent);
 }
-
-export type HighlightsSettings = HelperModelSettings;
-
-export const DEFAULT_HIGHLIGHTS: HighlightsSettings = { on: false };
 
 export type SmartNamesSettings = HelperModelSettings;
 
@@ -817,7 +774,6 @@ export interface Settings extends Appearance, DateSettings {
   layout: LayoutSettings;
   inbox: InboxSettings;
   diffView: DiffViewSettings;
-  highlights: HighlightsSettings;
   smartNames: SmartNamesSettings;
   notifications: NotificationSettings;
   keybindings: KeybindingSettings;
@@ -1310,8 +1266,6 @@ export interface Commands {
   'sessions.unlinkIssue': { params: { id: number }; result: void };
   'sessions.issue': { params: { id: number }; result: IssueDetails };
   'sessions.setPanels': { params: { id: number; panels: SessionPanels }; result: void };
-  'sessions.resolveHighlight': { params: { id: number; highlightId: number; resolved: boolean }; result: void };
-  'sessions.seeHighlights': { params: { id: number }; result: void };
   'sessions.setUnread': { params: { id: number; unread: boolean }; result: boolean };
   'sessions.snooze': { params: { id: number; until: number | null }; result: void };
   'usage.dashboard': { params: { days: UsageRange }; result: UsageDashboard };
@@ -1336,7 +1290,6 @@ export interface Topics {
   subagents: Subagent[];
   subagentTranscript: TranscriptItem[];
   panels: SessionPanels;
-  highlights: SessionHighlights;
   reviewThreads: ReviewThread[];
   terminals: TerminalInfo[];
   terminalOutput: TerminalOutput;
@@ -1374,7 +1327,6 @@ export interface OpenSessionRequest {
 export interface TopicParams {
   transcript: { sessionId: number };
   panels: { sessionId: number };
-  highlights: { sessionId: number };
   reviewThreads: { sessionId: number };
   terminals: { sessionId: number };
   terminalOutput: { id: number };

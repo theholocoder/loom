@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { embedImages, type LocalImage } from '../../src/main/sessions/pages';
 import { isPrivateHost } from '../../src/main/private-hosts';
-import { turnsOf } from '../../src/main/sessions/highlight-check';
+import { turnsOf } from '../../src/main/sessions/turn-digest';
 import type { EnvironmentStatus, TranscriptItem } from '../../src/shared/api';
 import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
 
@@ -160,7 +160,7 @@ describe('a page the agent renders', () => {
     expect(await main.api.invoke('sessions.page', { id, itemId: page.id, key: page.key })).toContain(`<img src="data:image/png;base64,${PNG.toString('base64')}">`);
   });
 
-  it("gives Session highlights' checks its title only", () => {
+  it("gives a Lead reading a Session's turns its title only", () => {
     const [turn] = turnsOf([{ kind: 'user', id: 0, text: 'Chart it' }, { kind: 'html', id: 1, title: 'Sales', key: 'c0ffee', source: 'a', page: 'b' }], -1);
     expect(turn!.lines).toEqual(['User: Chart it', 'Agent showed the user a page: Sales']);
   });

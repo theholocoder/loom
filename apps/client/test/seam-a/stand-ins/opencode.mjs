@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } f
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { nextHighlightTurn } from './highlight-turns.mjs';
+import { nextToolLessTurn } from './tool-less-turns.mjs';
 
 const [scriptPath, ...args] = process.argv.slice(2);
 const script = JSON.parse(readFileSync(scriptPath, 'utf8'));
@@ -180,7 +180,7 @@ function acp() {
   let prompted;
   const turns = () => (resumed && script.acp?.resumedTurns) || prompted || script.acp?.turns || [];
   let prompts = 0;
-  const checksHighlights = (() => {
+  const toolLess = (() => {
     try {
       return JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? '{}')?.permission?.['*'] === 'deny';
     } catch {
@@ -327,7 +327,7 @@ function acp() {
         const text = (params?.prompt ?? []).map((block) => block.text ?? '').join('');
         prompted = Object.entries(script.acp?.promptTurns ?? {}).find(([start]) => text.includes(start))?.[1];
       }
-      const turn = checksHighlights ? nextHighlightTurn(scriptPath, script.acp?.highlightTurns) : (turns()[prompts++] ?? { chunks: [] });
+      const turn = toolLess ? nextToolLessTurn(scriptPath, script.acp?.toolLessTurns) : (turns()[prompts++] ?? { chunks: [] });
       const current = { cancelled: false };
       current.stopped = new Promise((resolve) => (current.stop = resolve));
       running = current;
