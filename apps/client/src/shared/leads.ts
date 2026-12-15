@@ -1,9 +1,17 @@
 import type { LeadNotificationKind, TranscriptItem, UnsavedSession, UnsavedWork } from './api';
+import { UserError } from './errors';
 
 export const LEAD_INSTRUCTIONS_MAX = 10_000;
 
 export function leadInstructionsError(instructions: string): string | undefined {
   if (instructions.trim().length > LEAD_INSTRUCTIONS_MAX) return `Lead instructions are at most ${LEAD_INSTRUCTIONS_MAX.toLocaleString('en')} characters.`;
+}
+
+export function checkLeadInstructions(instructions: unknown): string {
+  if (typeof instructions !== 'string') throw new Error('Lead instructions must be text.');
+  const error = leadInstructionsError(instructions);
+  if (error) throw new UserError(error);
+  return instructions.trim();
 }
 
 export const LEAD_INSTRUCTIONS_EXAMPLE = 'For example: write the spec first, then the tasks; implement each in its own Session, then review it before telling me.';

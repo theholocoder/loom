@@ -5,8 +5,8 @@ import { clampPanelSize, isPanelArea, isPanelDimension, isPanelKind, isPanelStac
 import { DEFAULT_KEYBINDINGS, readKeybindings, remap, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { clampInboxWidth, readInbox, type InboxSettings } from '../shared/window';
 import { checkTrueOrFalse } from '../shared/checks';
-import { splitCommandLine } from './command-line';
-import { checkLeadInstructions } from './sessions/lead-instructions';
+import { splitCommandLine } from '../shared/command-line';
+import { checkLeadInstructions } from '../shared/leads';
 import { isDateFormat, isHourCycle, type DateSettings } from '../shared/dates';
 import { isAccent, isDarkTheme, isDensity, isFontSize, isLightTheme, isMonoFont, isThemeChoice, isUiFont, type Appearance } from '../shared/appearance';
 import type { Agents } from './agents/registry';
