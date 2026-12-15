@@ -165,7 +165,7 @@ describe("a Session's archive progress", () => {
   it.skipIf(process.platform === 'win32')('stops saying an archive failed once another, waiting behind it, archived the Session', async () => {
     const { machine, checkout, main, id, path } = await worktreeSession();
     git(checkout, 'worktree', 'lock', path);
-    const { held, release } = machine.holdCommand('git', 'worktree remove');
+    const { held, release } = machine.holdCommand('git', 'worktree list --porcelain -z');
     const first = main.api.invoke('sessions.archive', { id });
     first.catch(() => {});
     await until(held);

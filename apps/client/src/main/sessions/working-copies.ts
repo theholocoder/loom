@@ -86,7 +86,7 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
   try {
     await copyIncluded(environment, checkout, path);
   } catch (error) {
-    await git(environment, ['-C', checkout, 'worktree', 'remove', '--force', path], WORKTREE_REMOVE_TIMEOUT_MS).catch(() => {});
+    await removeWorktree(environment, { checkout, path, force: true }).catch(() => {});
     if (created) await git(environment, ['-C', checkout, 'branch', '-D', branch]).catch(() => {});
     throw error;
   }
@@ -125,9 +125,9 @@ export async function findWorktree(environment: GitRunner, checkout: string, pat
 }
 
 export async function worktreesUnder(environment: GitRunner, checkout: string, root: string): Promise<ExistingWorktree[]> {
-  return workable(await worktreesOf(environment, checkout), checkout)
-    .filter((worktree) => !worktree.locked && within(worktree.path, root))
-    .map(({ path, branch }) => (branch ? { path, branch } : { path }));
+  const under = (await worktreesOf(environment, checkout)).filter((worktree) => !worktree.main && !worktree.locked && worktree.path !== checkout && within(worktree.path, root));
+  const left = await Promise.all(under.map(async (worktree) => (worktree.gone ? pathExists(environment, worktree.path) : !worktree.unusable)));
+  return under.filter((_, i) => left[i]).map(({ path, branch }) => (branch ? { path, branch } : { path }));
 }
 
 interface ListedWorktree extends ExistingWorktree {
@@ -184,38 +184,38 @@ export async function commitWork(environment: GitEnvironment, path: string, mess
   await gitOrThrow(environment, ['-C', path, 'commit', '--quiet', '--no-verify', '-m', message], "Couldn't commit the worktree's changes");
 }
 
-export async function removeWorktree(environment: GitEnvironment, { checkout, path, force }: { checkout: string; path: string; force: boolean }): Promise<void> {
-  if (!(await pathExists(environment, path))) {
-    await gitOrThrow(environment, ['-C', checkout, 'worktree', 'prune'], "Couldn't forget the missing worktree");
-    return;
+export async function removeWorktree(environment: GitRunner, { checkout, path, force }: { checkout: string; path: string; force: boolean }): Promise<void> {
+  if (await pathExists(environment, path)) {
+    const listed = (await worktreesOf(environment, checkout)).find((worktree) => samePath(worktree.path, path));
+    if (listed?.locked) throw new UserError(`Couldn't remove the worktree: cannot remove a locked working tree; unlock it with \`git worktree unlock\``);
+    if (await isWorkingTree(environment, path)) {
+      if (!listed || listed.main) throw new UserError(`Couldn't remove the worktree: ${path} isn't a worktree of ${checkout}`);
+      if (!force) await checkClean(environment, path);
+      await deleteFiles(environment, `${path}/.git`);
+    }
+    await deleteFiles(environment, path);
   }
-  if (await halfDeleted(environment, checkout, path)) {
-    await deleteFolder(environment, path);
-    await gitOrThrow(environment, ['-C', checkout, 'worktree', 'prune'], "Couldn't forget the deleted worktree");
-    return;
-  }
-  await gitOrThrow(environment, ['-C', checkout, 'worktree', 'remove', ...(force ? ['--force'] : []), path], "Couldn't remove the worktree", WORKTREE_REMOVE_TIMEOUT_MS);
+  await gitOrThrow(environment, ['-C', checkout, 'worktree', 'prune'], "Couldn't forget the removed worktree");
 }
 
 export async function isWorkingTree(environment: GitRunner, path: string): Promise<boolean> {
   return pathExists(environment, `${path}/.git`);
 }
 
-async function halfDeleted(environment: GitRunner, checkout: string, path: string): Promise<boolean> {
-  if (await isWorkingTree(environment, path)) return false;
-  const listed = (await worktreesOf(environment, checkout)).find((worktree) => samePath(worktree.path, path));
-  return !listed || prunable(listed);
-}
-
 function prunable(worktree: ListedWorktree): boolean {
   return worktree.gone && !worktree.locked;
 }
 
-async function deleteFolder(environment: GitRunner, path: string): Promise<void> {
+async function checkClean(environment: GitRunner, path: string): Promise<void> {
+  const status = await gitOrThrow(environment, ['-C', path, 'status', '--porcelain', '--ignore-submodules=none'], "Couldn't check the worktree for changes");
+  if (status.stdout.trim() !== '') throw new UserError(`Couldn't remove the worktree: ${path} has uncommitted changes`);
+}
+
+async function deleteFiles(environment: GitRunner, path: string): Promise<void> {
   try {
     await environment.request('files.remove', WORKTREE_REMOVE_TIMEOUT_MS, { path });
   } catch (error) {
-    throw new Error(`Couldn't delete what is left of the worktree: ${(error as Error).message}`, { cause: error });
+    throw new Error(`Couldn't delete the worktree's files: ${(error as Error).message}`, { cause: error });
   }
 }
 
