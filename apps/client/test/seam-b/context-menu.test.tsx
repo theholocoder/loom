@@ -136,6 +136,16 @@ describe("a Session's right-click menu", () => {
     expect(items()).toContain('(Mark unread)');
   });
 
+  it("can't mark unread a Session being archived, as main refuses it", () => {
+    renderApp([session({ title: 'Going', archiving: { steps: ['unsaved-work', 'stop-agent', 'remove-worktree'], done: 1, before: { status: 'waiting', waitingReason: 'finished', updatedAt: NOW }, startedAt: NOW } })]);
+    fireEvent.contextMenu(card('Going'));
+    expect(items()).toContain('(Mark unread)');
+    fireEvent.keyDown(menu(), { key: 'Escape' });
+    fireEvent.click(within(card('Going')).getByRole('button', { name: 'Going' }));
+    fireEvent.contextMenu(screen.getByRole('heading', { name: 'Going' }));
+    expect(items()).toContain('(Mark unread)');
+  });
+
   it('snoozes from the snooze times the Inbox card offers', async () => {
     const later = session({ title: 'Later' });
     const main = renderApp([later]);

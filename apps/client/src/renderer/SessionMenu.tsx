@@ -2,7 +2,7 @@ import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, Mail, MessageSquare
 import { createContext, useContext, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Session } from '../shared/api';
 import { useApi, useTopic } from './api';
-import { useArchive } from './Archive';
+import { archiveRunning, useArchive } from './Archive';
 import { useReopen } from './Reopen';
 import { addToContextMenu, type ContextMenuItem, type ContextMenuSection } from './ContextMenu';
 import { useDelete } from './Delete';
@@ -32,7 +32,7 @@ export function sameWorkingCopy(session: Session, sessions: Session[]): { label:
 }
 
 export function canMarkUnread(session: Session): boolean {
-  return session.status !== 'archived' && !session.worktreeMissing && !session.unread;
+  return session.status !== 'archived' && !archiveRunning(session) && !session.worktreeMissing && !session.unread;
 }
 
 export interface SessionMenu {
