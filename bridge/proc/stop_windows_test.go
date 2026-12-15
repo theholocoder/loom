@@ -18,7 +18,6 @@ func TestStopAfterExitDoesNotKillByPID(t *testing.T) {
 	if err := group.Wait(); err != nil {
 		t.Fatal(err)
 	}
-	// Even without a Job Object (the fallback), a finished group is not killed.
 	group.job = 0
 	group.Stop()
 	if killed {

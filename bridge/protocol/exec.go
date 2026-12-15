@@ -13,22 +13,18 @@ import (
 	"github.com/theholocoder/loom/bridge/shellenv"
 )
 
-// defaultExecTimeout bounds a command whose request doesn't say otherwise.
 const defaultExecTimeout = 30 * time.Second
 
 const (
-	// maxStdout bounds what is kept of an exec command's stdout.
 	maxStdout = 6 << 20
 	// maxEncodedStdout and maxEncodedStderr bound what each takes in the
 	// answer's JSON, together within MaxFrameSize.
 	maxEncodedStdout = 13 << 20
 	maxEncodedStderr = 2 << 20
-	// maxOutput bounds what is kept of any other output.
-	maxOutput = 1 << 20
+	maxOutput        = 1 << 20
 )
 
 type execParams struct {
-	// Command is looked up on the Environment's PATH.
 	Command   string   `json:"command"`
 	Args      []string `json:"args"`
 	TimeoutMs int      `json:"timeoutMs"`
@@ -38,13 +34,11 @@ type execParams struct {
 }
 
 type execResult struct {
-	// Path is where Command was found.
-	Path     string `json:"path"`
-	ExitCode int    `json:"exitCode"`
-	Stdout   string `json:"stdout"`
-	Stderr   string `json:"stderr"`
-	// StdoutTruncated says Stdout is only the start of what the command printed.
-	StdoutTruncated bool `json:"stdoutTruncated,omitempty"`
+	Path            string `json:"path"`
+	ExitCode        int    `json:"exitCode"`
+	Stdout          string `json:"stdout"`
+	Stderr          string `json:"stderr"`
+	StdoutTruncated bool   `json:"stdoutTruncated,omitempty"`
 }
 
 // runCommand runs a command to completion in env, with no stdin, in the C
@@ -92,8 +86,6 @@ func runCommand(ctx context.Context, env shellenv.Env, params execParams) (*exec
 	return &execResult{Path: path, ExitCode: cmd.ProcessState.ExitCode(), Stdout: out, Stderr: errOut, StdoutTruncated: stdout.truncated || !whole}, nil
 }
 
-// fitEncoded is as much of the start of text as JSON writes in limit bytes,
-// and whether that is all of it.
 func fitEncoded(text string, limit int) (string, bool) {
 	size := 0
 	for i := 0; i < len(text); {
@@ -107,7 +99,6 @@ func fitEncoded(text string, limit int) (string, bool) {
 	return text, true
 }
 
-// encodedSize is the most bytes JSON writes a rune of width bytes in.
 func encodedSize(r rune, width int) int {
 	switch {
 	case r == '"' || r == '\\' || r == '\n' || r == '\r' || r == '\t':

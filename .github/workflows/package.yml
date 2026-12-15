@@ -1,9 +1,5 @@
 name: Package
 
-# Builds the Linux AppImage and the Windows installer, and launches each one
-# once headless in self-test mode: Loom starts, opens its database, connects
-# its bridge and quits. Called by CI on every change, and by Release, which
-# publishes what it uploads.
 on:
   workflow_call:
     inputs:
@@ -44,7 +40,6 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
-      # Go, Node and pnpm at the versions pinned in mise.toml.
       - uses: jdx/mise-action@v2
 
       - name: Install dependencies

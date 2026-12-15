@@ -22,52 +22,31 @@ import (
 // own pipe instead of filling the bridge's memory.
 const ChannelWindow = 256 << 10
 
-// channelChunk bounds the data in a single channel.data event.
 const channelChunk = 32 << 10
 
-// maxExitStderr is how much of the end of a process's stderr its exit event
-// carries.
 const maxExitStderr = 4 << 10
 
-// A channel is a long-lived process whose stdin and stdout main drives over
-// the bridge's stream, multiplexed with every other channel's: an agent's
-// ACP stdio, or the shell of a terminal in Loom. A terminal channel's process
-// runs on a pseudo-terminal, whose master is both its stdin and its stdout,
-// and gets the stderr too: its exit carries none. Main writes with channel.write, which is answered once the bytes
-// are in the process's stdin, and acknowledges what it has read with
-// channel.ack. The bridge sends what the process prints as channel.data
-// events, then a channel.exit event once it has exited.
 type channel struct {
-	id    int
-	group *proc.Group
-	stdin io.WriteCloser
-	// terminal is the pseudo-terminal's master, for a terminal channel.
+	id       int
+	group    *proc.Group
+	stdin    io.WriteCloser
 	terminal *os.File
-	// writing keeps writes in the order main sent them.
-	writing sync.Mutex
+	writing  sync.Mutex
 
-	mu     sync.Mutex
-	credit int
-	// stopped is set when the channel is killed: its output is dropped.
+	mu      sync.Mutex
+	credit  int
 	stopped bool
-	// changed is signalled when credit or stopped change.
 	changed *sync.Cond
 }
 
 type openParams struct {
-	// Command is looked up on the Environment's PATH.
 	Command string            `json:"command"`
 	Args    []string          `json:"args"`
 	Cwd     string            `json:"cwd"`
 	Env     map[string]string `json:"env"`
-	// Pty makes it a terminal channel: the process runs on a pseudo-terminal
-	// of this size, with the Environment's full environment, as in the
-	// user's own terminal. Command is then looked up on the full PATH, and
-	// defaults to the user's login shell.
-	Pty *terminalSize `json:"pty"`
+	Pty     *terminalSize     `json:"pty"`
 }
 
-// terminalSize is a terminal's size in character cells.
 type terminalSize struct {
 	Cols int `json:"cols"`
 	Rows int `json:"rows"`
@@ -79,9 +58,8 @@ type resizeParams struct {
 }
 
 type openResult struct {
-	Channel int `json:"channel"`
-	// Path is where Command was found.
-	Path string `json:"path"`
+	Channel int    `json:"channel"`
+	Path    string `json:"path"`
 }
 
 type channelParams struct {
@@ -114,12 +92,8 @@ type exitEvent struct {
 	Stderr   string `json:"stderr"`
 }
 
-// channels holds the bridge's open channels. Each process runs in its own
-// process group (proc.Group) with whatever it starts, and every group is
-// stopped when ctx ends, which is when the bridge shuts down.
 type channels struct {
-	ctx context.Context
-	// shell is what a terminal channel runs when given no command.
+	ctx     context.Context
 	shell   string
 	out     *writer
 	grace   time.Duration
@@ -245,8 +219,6 @@ func (cs *channels) pids() map[int]bool {
 	return pids
 }
 
-// wait returns once every channel's process group has gone and its exit been
-// reported.
 func (cs *channels) wait() {
 	cs.running.Wait()
 }
@@ -289,7 +261,6 @@ func (cs *channels) ack(params ackParams) (any, *Error) {
 	return struct{}{}, nil
 }
 
-// closeStdin closes the process's stdin, which tells most processes to exit.
 func (cs *channels) closeStdin(params channelParams) (any, *Error) {
 	c, err := cs.get(params.Channel)
 	if err != nil {
@@ -301,7 +272,6 @@ func (cs *channels) closeStdin(params channelParams) (any, *Error) {
 	return struct{}{}, nil
 }
 
-// resize sets a terminal channel's size, which sends its process SIGWINCH.
 func (cs *channels) resize(params resizeParams) (any, *Error) {
 	c, err := cs.get(params.Channel)
 	if err != nil {
@@ -328,8 +298,6 @@ func (cs *channels) kill(params channelParams) (any, *Error) {
 	return struct{}{}, nil
 }
 
-// stop stops the process's group (SIGTERM, then SIGKILL once the grace is
-// up) and drops whatever it still prints. It doesn't wait for the group.
 func (c *channel) stop() {
 	c.mu.Lock()
 	c.stopped = true
@@ -338,8 +306,6 @@ func (c *channel) stop() {
 	c.group.Stop()
 }
 
-// pump sends the process's stdout as channel.data events, never more than the
-// credit main has given, until it reaches EOF or the channel is stopped.
 func (c *channel) pump(stdout io.Reader, out *writer) {
 	buf := make([]byte, channelChunk)
 	for {
@@ -377,7 +343,6 @@ func spawnFailed(err error) *Error {
 	return &Error{Code: "spawn_failed", Message: err.Error()}
 }
 
-// tailBuffer keeps the last maxExitStderr bytes written to it.
 type tailBuffer struct {
 	mu  sync.Mutex
 	buf []byte

@@ -20,19 +20,12 @@ import (
 	"github.com/theholocoder/loom/bridge/shellenv"
 )
 
-// probeTimeout bounds the whole OpenCode probe.
 const probeTimeout = 15 * time.Second
 
-// probeSettleTimeout bounds how long the probe waits for OpenCode's plugins to
-// settle in the location it asks about; it asks anyway after that, within
-// probeTimeout. A variable for tests.
 var probeSettleTimeout = 10 * time.Second
 
-// probeSettlePoll is how often the probe asks whether they have.
 const probeSettlePoll = 100 * time.Millisecond
 
-// probeGrace is how long the probe server gets to exit once its stdin is
-// closed before it is killed.
 const probeGrace = 5 * time.Second
 
 // maxModelsOutput bounds what `GET /api/model` may answer: about 1 KB a model,
@@ -47,28 +40,15 @@ const maxAgentsOutput = 32 << 20
 const maxSkillsOutput = 32 << 20
 
 type probeParams struct {
-	Command string `json:"command,omitempty"`
-	// Directory, when given, is a checkout to list the models of.
+	Command   string `json:"command,omitempty"`
 	Directory string `json:"directory,omitempty"`
 }
 
 type probeResult struct {
-	// Integrations is OpenCode's `GET /api/integration` list, as it reported it.
-	Integrations json.RawMessage `json:"integrations"`
-	// Models is OpenCode's `GET /api/model` list for the checkout params.Directory,
-	// as it reported it; absent without a directory.
-	Models json.RawMessage `json:"models,omitempty"`
-	// DefaultModel is which model OpenCode's `GET /api/model/default` says a
-	// session runs without one picked, for params.Directory; absent without a
-	// directory, or when OpenCode doesn't say.
-	DefaultModel *modelRef `json:"defaultModel,omitempty"`
-	// Commands is OpenCode's `GET /api/command` list for params.Directory, as
-	// it reported it; absent without a directory, or when OpenCode can't list
-	// them.
-	Commands json.RawMessage `json:"commands,omitempty"`
-	// Skills is OpenCode's `GET /api/skill` list for params.Directory, each
-	// with only its id, name, description and where it comes from; absent when there are none, or as
-	// Commands is.
+	Integrations  json.RawMessage     `json:"integrations"`
+	Models        json.RawMessage     `json:"models,omitempty"`
+	DefaultModel  *modelRef           `json:"defaultModel,omitempty"`
+	Commands      json.RawMessage     `json:"commands,omitempty"`
 	Skills        []probeSkill        `json:"skills,omitempty"`
 	PrimaryAgents []probePrimaryAgent `json:"primaryAgents,omitempty"`
 }
@@ -114,18 +94,12 @@ type modelRef struct {
 
 // probeSkill is what the probe reports of a skill: not its path or content.
 type probeSkill struct {
-	// ID is OpenCode's id for it.
-	ID string `json:"id"`
-	// Name is what the user types after `/`.
-	Name string `json:"name"`
-	// Description says what it does, as its SKILL.md does.
+	ID          string `json:"id"`
+	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
-	// Source is where it comes from (see skillSource); absent when unknown.
-	Source string `json:"source,omitempty"`
+	Source      string `json:"source,omitempty"`
 }
 
-// apiSkill is a skill as OpenCode's `GET /api/skill` lists it: only what the
-// probe reads.
 type apiSkill struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -134,10 +108,6 @@ type apiSkill struct {
 	Path string `json:"path"`
 }
 
-// skillSource says where the skill at path comes from: "project" when it is
-// in the checkout directory, "built-in" for OpenCode's own (`skill://…`), and
-// "personal" when it is elsewhere on the machine; "" without a path. Symlinks
-// are resolved on both sides, and case is ignored where the OS does.
 func skillSource(path, directory string) string {
 	switch {
 	case path == "":
@@ -152,8 +122,6 @@ func skillSource(path, directory string) string {
 	return "project"
 }
 
-// resolved is path with its symlinks resolved, as far as it exists: what
-// doesn't exist (any more) is kept as written.
 func resolved(path string) string {
 	path = filepath.Clean(path)
 	rest := ""
@@ -195,14 +163,12 @@ func probeOpencode(ctx context.Context, env shellenv.Env, params probeParams) (*
 				return failure
 			}
 			result.Models = models
-			// Without a default the models are still worth having.
 			if model, failure := get("/api/model/default", maxOutput); failure == nil {
 				var ref modelRef
 				if json.Unmarshal(model, &ref) == nil && ref.ID != "" && ref.ProviderID != "" {
 					result.DefaultModel = &ref
 				}
 			}
-			// Without commands and skills the models are still worth having.
 			if commands, failure := get("/api/command", maxOutput); failure == nil {
 				result.Commands = commands
 			}

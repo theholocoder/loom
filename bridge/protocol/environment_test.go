@@ -12,9 +12,6 @@ import (
 	"github.com/theholocoder/loom/bridge/protocol"
 )
 
-// fakeShell writes a stand-in for the user's login shell. Loom runs it as
-// `$SHELL -ilc <command>`, then `$SHELL -lc <command>`; the script body sees
-// the flags as $1 and the command as $2.
 func fakeShell(t *testing.T, body string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -27,8 +24,6 @@ func fakeShell(t *testing.T, body string) string {
 	return path
 }
 
-// run asks the bridge to run a command in the Environment and returns its
-// result, failing the test on an error reply.
 func (p *peer) run(id int, command string, args ...string) map[string]any {
 	p.t.Helper()
 	p.send(map[string]any{"id": id, "method": "exec", "params": map[string]any{"command": command, "args": args}})
@@ -51,7 +46,6 @@ func (p *peer) environment(id int, method string) map[string]any {
 	return result
 }
 
-// A desktop launcher's environment: no shell PATH additions, no FOO.
 var launcherEnv = []string{"PATH=/usr/bin:/bin", "HOME=/nonexistent"}
 
 func TestCommandsRunWithTheInteractiveLoginShellsEnvironment(t *testing.T) {
@@ -198,7 +192,6 @@ func TestShuttingDownStopsAShellStillResolving(t *testing.T) {
 	p := startBridgeOn(t, protocol.Machine{Shell: shell, Environ: launcherEnv})
 	p.send(map[string]any{"id": 1, "method": "environment.get"})
 
-	// main reads replies until the bridge exits.
 	go io.Copy(io.Discard, p.stdout)
 	started := time.Now()
 	p.stdin.Close()

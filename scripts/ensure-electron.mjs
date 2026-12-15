@@ -4,7 +4,6 @@
 // machine is then never retried, and electron-vite fails with "Electron
 // uninstall". This runs Electron's own install.js, which does nothing when
 // the binary is already there, so it is cheap to run before every launch.
-// Runs on `pnpm install` (root postinstall) and before `dev` and `test:e2e`.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -12,7 +11,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-// Electron is the Client's dependency: resolved from there, as electron-vite does.
 const require = createRequire(join(root, 'apps/client/package.json'));
 
 let electronDir;
@@ -23,7 +21,6 @@ try {
   process.exit(0);
 }
 
-/** The Electron executable path.txt names, if it and the binary are there. */
 function installedBinary() {
   const pathFile = join(electronDir, 'path.txt');
   if (!existsSync(pathFile)) return undefined;

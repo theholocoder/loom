@@ -12,9 +12,6 @@ import (
 	"github.com/theholocoder/loom/bridge/proc"
 )
 
-// startTerminal starts cmd as a new process group on a new pseudo-terminal of
-// the given size, as its controlling terminal, and returns the terminal's
-// master. The process's stderr goes to the terminal too.
 func startTerminal(cmd *exec.Cmd, size terminalSize, grace time.Duration) (*os.File, *proc.Group, error) {
 	master, tty, err := pty.Open()
 	if err != nil {

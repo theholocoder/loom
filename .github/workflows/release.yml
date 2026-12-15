@@ -1,10 +1,5 @@
 name: Release
 
-# Run by hand from main (Actions → Release → Run workflow). It sets the new
-# version in apps/client/package.json, commits that to main, tags the commit
-# vX.Y.Z, then builds, self-tests and publishes both installers to GitHub
-# Releases, where electron-updater finds them. Loom offers stable releases
-# only: every version is a plain X.Y.Z, with no prereleases.
 on:
   workflow_dispatch:
     inputs:

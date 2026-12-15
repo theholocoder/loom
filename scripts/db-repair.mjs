@@ -85,7 +85,6 @@ if (version > migrations.length) {
   console.log(`  Checking against the ${migrations.length} this checkout knows; Loom from this checkout will still refuse the newer version.`);
 }
 
-// The schema version `upto` should have, built from this checkout's migrations.
 const fresh = new Database(':memory:');
 const kysely = new Kysely({ dialect: new SqliteDialect({ database: fresh }) });
 for (const migration of migrations.slice(0, upto)) await migration(kysely);

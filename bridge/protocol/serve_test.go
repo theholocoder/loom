@@ -11,10 +11,6 @@ import (
 	"github.com/theholocoder/loom/bridge/protocol"
 )
 
-// peer is main's side of the bridge's stdio, speaking raw frames: a 4-byte
-// big-endian length followed by that many bytes of JSON. A goroutine reads
-// every frame the bridge sends; responses and events can then be taken in
-// whatever order a test needs.
 type peer struct {
 	t         *testing.T
 	stdin     *io.PipeWriter
@@ -80,7 +76,6 @@ func (p *peer) send(msg any) {
 	p.sendRaw(payload)
 }
 
-// frameWithin is the next frame the bridge sent, if one arrives within d.
 func (p *peer) frameWithin(d time.Duration) (map[string]any, bool) {
 	p.t.Helper()
 	select {
@@ -94,7 +89,6 @@ func (p *peer) frameWithin(d time.Duration) (map[string]any, bool) {
 	}
 }
 
-// receive is the next frame the bridge sends, whatever it is.
 func (p *peer) receive() map[string]any {
 	p.t.Helper()
 	msg, ok := p.frameWithin(5 * time.Second)
@@ -104,7 +98,6 @@ func (p *peer) receive() map[string]any {
 	return msg
 }
 
-// response is the response to request id, keeping events that arrive first.
 func (p *peer) response(id float64) map[string]any {
 	p.t.Helper()
 	for {
@@ -116,7 +109,6 @@ func (p *peer) response(id float64) map[string]any {
 	}
 }
 
-// call sends a request and returns its result, failing the test on an error.
 func (p *peer) call(id int, method string, params any) map[string]any {
 	p.t.Helper()
 	p.send(map[string]any{"id": id, "method": method, "params": params})
@@ -128,7 +120,6 @@ func (p *peer) call(id int, method string, params any) map[string]any {
 	return result
 }
 
-// eventWithin is the next event the bridge sends, if one arrives within d.
 func (p *peer) eventWithin(d time.Duration) (map[string]any, bool) {
 	p.t.Helper()
 	deadline := time.Now().Add(d)

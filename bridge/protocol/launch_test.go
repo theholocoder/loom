@@ -10,8 +10,6 @@ import (
 	"github.com/theholocoder/loom/bridge/protocol"
 )
 
-// launchHelper asks the bridge to launch this test binary as the helper
-// named mode, in cwd, and returns the result.
 func (p *peer) launchHelper(id int, mode, cwd, record string) map[string]any {
 	p.t.Helper()
 	return p.call(id, "launch", map[string]any{
@@ -61,7 +59,6 @@ func liveDir(t *testing.T) string {
 	return dir
 }
 
-// recorded waits for the record helper's file and returns its two lines.
 func recorded(t *testing.T, file string) (cwd, path string) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -96,7 +93,6 @@ func TestLaunchRepliesWithoutWaitingForTheProgram(t *testing.T) {
 	// The helper outlives the test, so it runs somewhere never deleted.
 	p.launchHelper(1, "linger", os.TempDir(), finished)
 
-	// The reply is in, but the program is still sleeping: launch didn't wait.
 	if _, err := os.Stat(finished); err == nil {
 		t.Error("the program had already finished when launch replied; launch waited for it")
 	}

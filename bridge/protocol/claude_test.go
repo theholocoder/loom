@@ -21,7 +21,6 @@ func userLine(session, cwd string, at time.Time) transcriptLine {
 	return transcriptLine{"type": "user", "sessionId": session, "cwd": cwd, "timestamp": at.UTC().Format(time.RFC3339Nano), "message": map[string]any{"role": "user", "content": "Fix the login bug"}}
 }
 
-// assistantLines are the lines Claude Code writes for one API message: one per content block, each with the message's usage.
 func assistantLines(session, cwd, id, model, stop string, at time.Time, usage map[string]any, blocks ...string) []transcriptLine {
 	var lines []transcriptLine
 	for i, block := range blocks {

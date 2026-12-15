@@ -21,7 +21,6 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      # Go, Node and pnpm at the versions pinned in mise.toml.
       - uses: jdx/mise-action@v2
 
       - name: Install dependencies

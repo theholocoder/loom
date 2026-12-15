@@ -9,17 +9,10 @@ import (
 )
 
 type environmentResult struct {
-	// Source is where the environment came from: "interactive", "login" or
-	// "bridge" (see shellenv).
 	Source string `json:"source"`
 }
 
-// environment holds the Environment's resolved shell environment. It is
-// resolved once in the background when the bridge starts, and again on
-// reload; commands started after a reload get the new one, and those already
-// running keep theirs.
 type environment struct {
-	// ctx ends when the bridge shuts down, which stops a resolution in flight.
 	ctx     context.Context
 	machine Machine
 	ready   chan struct{}
@@ -40,7 +33,6 @@ func newEnvironment(ctx context.Context, machine Machine) *environment {
 	return e
 }
 
-// get waits for the first resolution and returns the current environment.
 func (e *environment) get() shellenv.Env {
 	<-e.ready
 	e.mu.Lock()
@@ -48,7 +40,6 @@ func (e *environment) get() shellenv.Env {
 	return e.env
 }
 
-// reload re-resolves the environment and makes it the current one.
 func (e *environment) reload() shellenv.Env {
 	env := e.resolve()
 	<-e.ready

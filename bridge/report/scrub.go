@@ -7,15 +7,12 @@ import (
 	"github.com/getsentry/sentry-go"
 )
 
-// Machine is what names this machine and its user, taken out wherever it
-// shows up.
 type Machine struct {
 	Home string
 	User string
 	Host string
 }
 
-// MaxMessage is the longest message kept, after its first line is taken.
 const MaxMessage = 300
 
 var (
@@ -34,8 +31,6 @@ var (
 	host = regexp.MustCompile(`(?i)\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|app|ai|co|me|sh|cloud|tech|site|xyz|info|biz|local|lan|internal|intranet|corp|home|example|test|localdomain|eu|de|fr|uk|nl|ch|be|es|it|pt|ca|us|jp|cn|ru|br|in|au|nz|se|no|fi|dk|pl|cz|at|ie|il|kr|tw|sg)\b`)
 )
 
-// ScrubText takes the machine's names, quoted text, paths, URLs and email addresses out
-// of text.
 func ScrubText(text string, machine Machine) string {
 	out := quoted.ReplaceAllLiteralString(text, `"<redacted>"`)
 	out = singleQuoted.ReplaceAllString(out, `${1}"<redacted>"${2}`)
@@ -54,8 +49,6 @@ func ScrubText(text string, machine Machine) string {
 	return out
 }
 
-// ScrubMessage is a message as it may be sent: its first line, with no
-// quoted text or paths, and no longer than MaxMessage.
 func ScrubMessage(text string, machine Machine) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
 	line = strings.TrimRight(line, "\r")
@@ -68,9 +61,6 @@ func ScrubMessage(text string, machine Machine) string {
 	return line
 }
 
-// Scrub is an event as it may be sent: without who and where the user is,
-// or what the SDK gathered besides the error and where in the bridge it was,
-// and with its messages scrubbed.
 func Scrub(event *sentry.Event, machine Machine) *sentry.Event {
 	event.ServerName = ""
 	// Not where the event came from either: an address set here is one Sentry
@@ -98,7 +88,6 @@ func Scrub(event *sentry.Event, machine Machine) *sentry.Event {
 	return event
 }
 
-// scrubMap scrubs every string in m, however deep.
 func scrubMap(m map[string]any, machine Machine) {
 	for key, value := range m {
 		m[key] = scrubAny(value, machine)

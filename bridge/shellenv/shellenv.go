@@ -20,29 +20,19 @@ import (
 	"github.com/theholocoder/loom/bridge/proc"
 )
 
-// DefaultTimeout bounds each attempt at running the user's shell.
 const DefaultTimeout = 5 * time.Second
 
-// Where an Env came from.
 const (
-	// SourceInteractive is `$SHELL -ilc`, an interactive login shell.
 	SourceInteractive = "interactive"
-	// SourceLogin is `$SHELL -lc`, used when the interactive shell fails.
-	SourceLogin = "login"
-	// SourceBridge is the bridge's own environment, used when there is no
-	// shell to ask (native Windows) or both attempts fail.
-	SourceBridge = "bridge"
+	SourceLogin       = "login"
+	SourceBridge      = "bridge"
 )
 
-// Env is a resolved environment.
 type Env struct {
 	Source string
 	vars   []string
 }
 
-// Resolve asks shell for its environment with `-ilc 'env -0'`, then `-lc`,
-// giving each attempt timeout, and falls back to own. An empty shell means
-// there is none to ask. Cancelling ctx stops the attempt in flight.
 func Resolve(ctx context.Context, shell string, own []string, timeout time.Duration) Env {
 	if shell != "" {
 		for _, attempt := range []struct{ flags, source string }{{"-ilc", SourceInteractive}, {"-lc", SourceLogin}} {
@@ -54,8 +44,6 @@ func Resolve(ctx context.Context, shell string, own []string, timeout time.Durat
 	return Env{Source: SourceBridge, vars: append([]string(nil), own...)}
 }
 
-// fromShell runs `env -0` in shell between two markers, so whatever the
-// user's profile prints around it is ignored.
 func fromShell(ctx context.Context, shell, flags string, own []string, timeout time.Duration) ([]string, error) {
 	mark := make([]byte, 8)
 	if _, err := rand.Read(mark); err != nil {
@@ -110,12 +98,10 @@ func (e Env) Full() []string {
 	return append([]string(nil), e.vars...)
 }
 
-// LookPath finds name on the PATH of ForTools, the way a shell would.
 func (e Env) LookPath(name string) (string, error) {
 	return e.lookPath(name, stripMnt(e.get("PATH")))
 }
 
-// LookPathFull finds name on the PATH of Full.
 func (e Env) LookPathFull(name string) (string, error) {
 	return e.lookPath(name, e.get("PATH"))
 }
@@ -140,12 +126,10 @@ func (e Env) lookPath(name, pathList string) (string, error) {
 	return firstExecutable(candidates, exts)
 }
 
-// Get is the value of the variable key, "" when unset.
 func (e Env) Get(key string) string {
 	return e.get(key)
 }
 
-// get is the value of the variable key, compared as Windows does on Windows.
 func (e Env) get(key string) string {
 	for _, entry := range e.vars {
 		name, value, _ := strings.Cut(entry, "=")
@@ -171,8 +155,6 @@ func firstExecutable(candidates, exts []string) (string, error) {
 	return "", exec.ErrNotFound
 }
 
-// sameName compares variable names the way the OS does: case-insensitively on
-// Windows.
 func sameName(a, b string) bool {
 	if runtime.GOOS == "windows" {
 		return strings.EqualFold(a, b)

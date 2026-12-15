@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// frames reads back what a writer wrote, frame by frame, as the bridge
-// reads main's: each one within MaxFrameSize.
 func frames(t *testing.T, written []byte) [][]byte {
 	t.Helper()
 	r := bytes.NewReader(written)
@@ -23,9 +21,6 @@ func frames(t *testing.T, written []byte) [][]byte {
 	return payloads
 }
 
-// An answer too big for a frame would make main drop the bridge, and every
-// Session of its Environment with it (issue #260): the request is answered
-// with an error instead, and the bridge carries on.
 func TestAnswerTooBigForAFrameIsAnError(t *testing.T) {
 	var written bytes.Buffer
 	out := &writer{w: &written}
@@ -61,8 +56,6 @@ func TestAnswerTooBigForAFrameIsAnError(t *testing.T) {
 	}
 }
 
-// Main reads JSON, not HTML: `<`, `>` and `&` go as they are, not as six
-// bytes each, so output full of them (a diff of markup) stays small.
 func TestFramesLeaveHTMLUnescaped(t *testing.T) {
 	var written bytes.Buffer
 	out := &writer{w: &written}

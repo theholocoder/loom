@@ -1,7 +1,3 @@
-// Launches a packaged build once in self-test mode: Loom starts, opens its
-// database, connects its bridge, says so and quits (see
-// apps/client/src/main/self-test.ts). Exits with Loom's exit code.
-//
 //   node scripts/self-test-package.mjs <Loom-….AppImage | Loom-Setup-….exe>
 //
 // The Windows installer is installed first, silently and for this user only,
@@ -20,7 +16,6 @@ if (!artifact || !existsSync(artifact)) {
   process.exit(2);
 }
 
-/** The executable to launch, and its arguments. */
 function launchLine() {
   if (artifact.endsWith('.AppImage')) {
     // GitHub's runners have no FUSE to mount it, nor a display, nor Chromium's sandbox.

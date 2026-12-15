@@ -1,5 +1,3 @@
-// Package proc starts the bridge's child processes in their own process group,
-// so killing one also kills whatever it started.
 package proc
 
 import (
@@ -16,7 +14,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Isolate makes cancelling cmd's context kill cmd's whole process tree.
 func Isolate(cmd *exec.Cmd) {
 	cmd.Cancel = func() error { return Kill(cmd) }
 }
@@ -35,8 +32,6 @@ func Kill(cmd *exec.Cmd) error {
 	return nil
 }
 
-// Detach starts cmd in its own process group, so that it outlives the bridge
-// and doesn't get the bridge's console signals.
 func Detach(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP}
 }
@@ -57,7 +52,6 @@ type Group struct {
 	done bool
 }
 
-// killTree is Kill, replaceable by tests.
 var killTree = Kill
 
 // Start starts cmd as a new Group. It starts cmd suspended and only resumes
@@ -103,8 +97,6 @@ func Start(cmd *exec.Cmd, grace time.Duration) (*Group, error) {
 	return &Group{cmd: cmd, job: job}, nil
 }
 
-// Stop ends the whole job: there is no gentler signal to send on Windows.
-// It returns at once; Wait returns once the command has exited.
 func (g *Group) Stop() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -118,8 +110,6 @@ func (g *Group) Stop() {
 	_ = killTree(g.cmd)
 }
 
-// Wait waits for the command to exit, then ends whatever it left running in
-// its job. It returns the command's error.
 func (g *Group) Wait() error {
 	err := g.cmd.Wait()
 	g.mu.Lock()
@@ -133,8 +123,6 @@ func (g *Group) Wait() error {
 	return err
 }
 
-// newJob creates a Job Object that kills its processes when its last handle
-// closes.
 func newJob() (windows.Handle, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
@@ -158,8 +146,6 @@ func assign(job windows.Handle, pid uint32) error {
 	return windows.AssignProcessToJobObject(job, process)
 }
 
-// resume resumes the main thread of a process started suspended, its only
-// thread.
 func resume(pid uint32) error {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)
 	if err != nil {

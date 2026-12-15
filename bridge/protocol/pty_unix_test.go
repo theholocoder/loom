@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// openTerminal starts `sh -c script` on a new terminal channel of the given
-// size and returns the channel's id.
 func (p *peer) openTerminal(id int, script string, cols, rows int) float64 {
 	p.t.Helper()
 	result := p.call(id, "channel.open", map[string]any{
@@ -24,8 +22,6 @@ func (p *peer) openTerminal(id int, script string, cols, rows int) float64 {
 	return channel
 }
 
-// until collects what the channel prints until it contains want, failing
-// the test if it hasn't within 5 s.
 func (p *peer) until(channel float64, want string) string {
 	p.t.Helper()
 	var out strings.Builder
@@ -65,7 +61,6 @@ func TestATerminalChannelRunsItsProcessOnATerminalOfTheGivenSize(t *testing.T) {
 
 func TestResizingATerminalChannelChangesTheSizeItsProcessSees(t *testing.T) {
 	p := helperBridge(t)
-	// Prints its size, then again on each line it reads.
 	channel := p.openTerminal(1, `stty size; while read line; do stty size; done`, 80, 24)
 	p.until(channel, "24 80")
 

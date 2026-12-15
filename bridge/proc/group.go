@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-// DefaultGrace is how long a stopped Group has to exit on its own before it
-// is killed.
 const DefaultGrace = 5 * time.Second
 
 // waitDelay bounds how long a Group's Wait waits for its command's output

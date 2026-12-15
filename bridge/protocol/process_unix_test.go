@@ -20,7 +20,6 @@ func running(pid int) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
-// killStray kills a tool this test started that is still running.
 func killStray(pid int) {
 	if running(pid) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
