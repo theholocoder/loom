@@ -2250,7 +2250,6 @@ function beingRemoved(project: Pick<Project, 'name'>): Error {
   return new UserError(`The Project "${project.name}" is being removed.`);
 }
 
-
 function isSlashCommand(text: string): boolean {
-  return text.startsWith('/');
+  return /^\/[\w:-]+(\s|$)/.test(text);
 }
