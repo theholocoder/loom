@@ -690,12 +690,12 @@ describe('/ skills and commands', () => {
     await waitFor(() => expect(main.invoked.find((i) => i.command === 'sessions.send')?.params).toEqual({ id: finished.id, prompt: '/usr/bin is missing' }));
   });
 
-  it('lists the skills, not the commands, after a / further in the prompt, and puts the one picked there', async () => {
+  it('lists the skills and commands after a / further in the prompt, and puts the one picked there', async () => {
     const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
     const { composer, prompt } = openSession(main);
 
     type(prompt, 'Fix the refund, then /');
-    await waitFor(() => expect(options(composer)).toEqual(['/tdd', '/grill-me']));
+    await waitFor(() => expect(options(composer)).toEqual(['/init', '/tdd', '/grill-me']));
     expect(main.invoked.filter((i) => i.command === 'projects.commands').some((i) => (i.params as { fresh?: boolean }).fresh)).toBe(true);
 
     typeIn(prompt, 'Fix the refund, then /gr and test', 'Fix the refund, then /gr'.length);
@@ -707,13 +707,27 @@ describe('/ skills and commands', () => {
     expect([...prompt.querySelectorAll<HTMLElement>('.prompt-pill')].map((pill) => [pill.dataset.kind, pill.textContent])).toEqual([['skill', 'grill-me']]);
   });
 
-  it('lists nothing after a / further in the prompt that no skill matches, such as a path', async () => {
+  it("lists a Claude Code skill further in the prompt, which its agent announces as a command", async () => {
+    const main = new FakeMain({ projects: [project], sessions: [running] }, { 'projects.commands': () => [] });
+    const { composer, prompt } = openSession(main);
+
+    type(prompt, 'Check it, then /rev');
+    await waitFor(() => expect(options(composer)).toEqual(['/review']));
+    fireEvent.keyDown(prompt, { key: 'Enter' });
+
+    expect(promptText(prompt)).toBe('Check it, then /review ');
+    expect([...prompt.querySelectorAll<HTMLElement>('.prompt-pill')].map((pill) => [pill.dataset.kind, pill.textContent])).toEqual([['command', 'review']]);
+  });
+
+  it('lists nothing after a / further in the prompt that nothing matches, such as a path', async () => {
     const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
     const { composer, prompt } = openSession(main);
     type(prompt, 'Look in /');
-    await waitFor(() => expect(options(composer)).toEqual(['/tdd', '/grill-me']));
+    await waitFor(() => expect(options(composer)).toEqual(['/init', '/tdd', '/grill-me']));
 
     type(prompt, 'Look in /tmp');
+    expect(composer.queryByRole('listbox', { name: 'Skills and commands' })).toBeNull();
+    type(prompt, 'Look in /dev');
     expect(composer.queryByRole('listbox', { name: 'Skills and commands' })).toBeNull();
     type(prompt, 'Look in /td');
     expect(options(composer)).toEqual(['/tdd']);
@@ -791,7 +805,7 @@ describe('pills in the prompt', () => {
     openSession(new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => commands, 'sessions.files': () => ['src/billing/invoice.ts'], 'sessions.subagentTypes': () => subagents }));
   const pills = (prompt: HTMLElement) => [...prompt.querySelectorAll<HTMLElement>('.prompt-pill')].map((pill) => [pill.dataset.kind, pill.textContent]);
 
-  it('shows a skill or command starting the prompt, a Subagent, a file, a folder and an attachment as pills', async () => {
+  it('shows a skill or command, a Subagent, a file, a folder and an attachment as pills', async () => {
     const { composer, prompt } = open();
     type(prompt, '/');
     await composer.findByRole('option', { name: '/tdd' });
@@ -799,7 +813,7 @@ describe('pills in the prompt', () => {
     await composer.findByRole('option', { name: '@"Explore (agent)"' });
     fireEvent.paste(prompt, { clipboardData: { files: [new File([new Uint8Array([1])], 'image.png', { type: 'image/png' })] } });
 
-    type(prompt, '/tdd with @"Explore (agent)" on @src/billing/invoice.ts in @src/billing/ as [image.png] shows, not /init or [other.png]');
+    type(prompt, '/tdd with @"Explore (agent)" on @src/billing/invoice.ts in @src/billing/ as [image.png] shows, then /init and not /other or [other.png]');
 
     expect(pills(prompt)).toEqual([
       ['skill', 'tdd'],
@@ -807,6 +821,7 @@ describe('pills in the prompt', () => {
       ['file', 'src/billing/invoice.ts'],
       ['folder', 'src/billing/'],
       ['attachment', 'image.png'],
+      ['command', 'init'],
     ]);
     type(prompt, '/init the repo');
     expect(pills(prompt)).toEqual([['command', 'init']]);

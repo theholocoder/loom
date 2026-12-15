@@ -31,8 +31,7 @@ export interface KnownTokens {
 const TOKEN = /(?<=^|\s)(?:\/[^\s/]+|@"[^"\n]+"|@[^\s@"]+|\[[^\]\n]+\])(?=\s|$)/g;
 
 /**
- * The pills in `text`: a skill or command known, by its `/` name, at its
- * start, and a skill further on; a Subagent known by its mention; a file or
+ * The pills in `text`: a skill or command known, by its `/` name; a Subagent known by its mention; a file or
  * folder known by its @-mention; and a reference to a file attached.
  */
 export function promptTokens(text: string, known: KnownTokens): PromptToken[] {
@@ -47,7 +46,7 @@ export function promptTokens(text: string, known: KnownTokens): PromptToken[] {
     const token = (kind: PromptTokenKind, label: string) => tokens.push({ from, to: from + word.length, kind, text: word, label });
     if (word.startsWith('/')) {
       const kind = commands.get(word.slice(1));
-      if (kind && (from === 0 || kind === 'skill')) token(kind, word.slice(1));
+      if (kind) token(kind, word.slice(1));
     } else if (word.startsWith('@')) {
       if (subagents.has(word)) token('subagent', subagentName(word));
       else if (paths.has(word.slice(1))) token(word.endsWith('/') ? 'folder' : 'file', word.slice(1));
