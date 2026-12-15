@@ -765,7 +765,6 @@ export class Sessions {
 
   private interrupted(id: number): void {
     const { sendNow } = this.interrupting.get(id)!;
-    this.denyMessages.delete(id);
     this.endRun(id);
     const message = sendNow === undefined ? undefined : this.queue.dequeue(id, sendNow);
     this.transcripts.add(id, { kind: 'interruption', by: message ? 'send-now' : 'stop' });
@@ -1473,7 +1472,6 @@ export class Sessions {
     if (was.status === 'archived') return;
     this.archivedFrom.set(id, inRunOrAsking(was) ? 'stopped' : (was.waitingReason ?? 'finished'));
     this.endRun(id);
-    this.denyMessages.delete(id);
     this.leadInbox.drop(id);
     this.setStatus(id, { status: 'archived' });
     this.store.update(id, { worktreeMissing: undefined, diffStat: undefined });
@@ -1927,7 +1925,6 @@ export class Sessions {
       case 'run-settled': {
         if (this.interrupting.has(id)) return this.interrupted(id);
         const followUp = this.denyMessages.get(id);
-        this.denyMessages.delete(id);
         this.endRun(id);
         this.transcripts.markRunEnd(id);
         this.afterTurn(id);
@@ -2093,7 +2090,6 @@ export class Sessions {
     if (!inRun && !(evenIfWaiting && status === 'waiting')) return;
     this.leaveBetweenRuns(id);
     this.endRun(id);
-    this.denyMessages.delete(id);
     this.transcripts.add(id, { kind: 'error', message: error, ...(inRun ? {} : { betweenRuns: true as const }) });
     this.setStatus(id, { status: 'waiting', waitingReason: 'error', error });
   }
@@ -2115,6 +2111,7 @@ export class Sessions {
     if (kept.size) this.asks.set(id, kept);
     else this.asks.delete(id);
     this.approvedCalls.delete(id);
+    this.denyMessages.delete(id);
     this.linkCalls.endRun(id);
     this.pages.endRun(id);
     this.agentImages.endRun(id);
