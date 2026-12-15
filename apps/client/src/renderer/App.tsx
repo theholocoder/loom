@@ -63,6 +63,7 @@ import { Projects, useProjectAdder } from './Projects';
 import { DraftsProvider } from './drafts';
 import { NewSession, SessionView, useSetupDraftsCleanup, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
 import { canMarkUnread, NewSessionContext } from './SessionMenu';
+import { openable } from './SessionDetails';
 import { ContextMenuHost } from './ContextMenu';
 import { GIT_PAGE_ID, Settings } from './Settings';
 import { useLeftoverNotice } from './LeftoverWorktrees';
@@ -572,9 +573,9 @@ function paletteActions(app: {
       run: () => app.command('requestMergeRequest'),
     },
     active && project?.forge.state === 'available' && { label: 'Link Merge request…', icon: Link, run: () => app.command('linkMergeRequest') },
-    open && shortcutAction('openInEditor', CodeXml, () => app.command('openInEditor')),
+    session && openable(session) && shortcutAction('openInEditor', CodeXml, () => app.command('openInEditor')),
     // The user's own terminal app, which Ctrl+` no longer opens.
-    open && { label: 'Open in terminal', icon: ExternalLink, run: () => app.command('openInTerminal') },
+    session && openable(session) && { label: 'Open in terminal', icon: ExternalLink, run: () => app.command('openInTerminal') },
     active && shortcutAction('toggleTerminal', SquareTerminal, () => app.command('toggleTerminal')),
     shortcutAction('toggleInbox', PanelLeftClose, app.toggleInbox),
     // The Side area is the open Session's: with none, there is none to toggle.
