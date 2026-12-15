@@ -6,7 +6,7 @@ import { BecameLead, LeadFilterBar, LeadIcon, NeedsYouTurn, NotificationsPaused,
 import { leadParts, needsYouOf, type LeadPart } from './lead-log';
 import { WAITING } from './status-looks';
 import { goingOn } from '../shared/going-on';
-import { branchName, branchNameProblem, issueBranch, suggestBranch } from '../shared/branches';
+import { branchName, branchNameProblem, issueBranch, modelNames, suggestBranch } from '../shared/branches';
 import { splitDetails, withDetails } from '../shared/errors';
 import { panelsIn } from '../shared/panels';
 import { replyExcerpt, replyPrompt } from '../shared/quotes';
@@ -235,7 +235,7 @@ export function NewSession({
   const leadsOn = settings?.leads ?? false;
   const [pickedLead, setLead] = useState(restored?.lead ?? false);
   const lead = leadsOn && pickedLead;
-  const namesBranch = !issue && !lead && !!settings && helperModelOn(settings.smartNames, (name) => !agentsOff.includes(name));
+  const namesBranch = modelNames({ smartNamesOn: !!settings && helperModelOn(settings.smartNames, (name) => !agentsOff.includes(name)), lead, issue: !!issue }).branch;
   const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const forgetDraft = useForgetDraft();
   const drafts = useDraftKeeper();

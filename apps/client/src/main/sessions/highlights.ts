@@ -13,7 +13,6 @@ export const CHECK_TIMEOUT_MS = 5 * 60_000;
 
 export const MAX_CHECKS = 2;
 
-
 export interface HighlightsOptions {
   db: LoomDatabase;
   clock: Clock;

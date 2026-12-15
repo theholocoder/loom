@@ -11,6 +11,7 @@ import { CLAUDE_AGENT_ACP, GITHUB_RELEASES, WrapperInstaller, type ReleaseSource
 import { claudeCodeAcp, claudeCodeAgent } from './agents/claude-code';
 import { About } from './about';
 import { Agents, type Agent } from './agents/registry';
+import { isToolLessFolder } from './agents/tool-less-run';
 import type { Clock } from './clock';
 import { distroOf, NATIVE_ENVIRONMENT_ID, wslEnvironmentId } from '../shared/environment-ids';
 import { windowsPath } from '../shared/environment-paths';
@@ -24,7 +25,6 @@ import { Babysit } from './sessions/babysit';
 import { searchConversations } from './sessions/conversation-search';
 import { Highlights } from './sessions/highlights';
 import { namer } from './sessions/smart-names';
-import { isToolLessFolder } from './agents/tool-less-run';
 import { Notifications, type DesktopNotification } from './notifications';
 import { openIn, type Opener } from './sessions/open-in';
 import { Panels } from './sessions/panels';

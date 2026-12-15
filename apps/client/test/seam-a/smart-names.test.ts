@@ -9,9 +9,9 @@ const HAIKU = 'anthropic/claude-haiku-5-5';
 
 const answer = (value: unknown): AcpTurn => ({ chunks: ['```json\n', JSON.stringify(value), '\n```'] });
 
-async function started(namingTurns: AcpTurn[], { smartNames = true }: { smartNames?: boolean } = {}) {
+async function started(namingTurns: AcpTurn[], { smartNames = true, holdNew }: { smartNames?: boolean; holdNew?: string } = {}) {
   const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models: MODELS, acp: { turns: [], highlightTurns: namingTurns } });
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models: MODELS, acp: { turns: [], highlightTurns: namingTurns, ...(holdNew && { holdNew }) } });
   const origin = machine.gitOrigin('billing-api');
   const checkout = machine.gitClone(origin, 'billing-api');
   const main = await startMain({ machine });
@@ -98,6 +98,18 @@ describe('a new worktree Session with smart names on', () => {
 
     const done = await waitFor(main.api, 'sessions', session(start.id, (s) => !s.setup));
     expect(done.find((s) => s.id === start.id)).toMatchObject({ branch: 'loom/fix-login-bug', title: 'Fix the login bug' });
+  });
+
+  it("falls back to Loom's own names when the naming agent doesn't even start within 30 seconds", async () => {
+    const { machine, main, project } = await started([answer({ branch: 'fix/late', title: 'Late title' })], { holdNew: 'start' });
+
+    const start = await main.api.invoke('sessions.start', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
+    await main.elapse(31_000);
+
+    const named = await waitFor(main.api, 'sessions', session(start.id, (s) => s.setup?.steps[0]?.state === 'done'));
+    expect(named.find((s) => s.id === start.id)).toMatchObject({ branch: 'loom/fix-login-bug', title: 'Fix the login bug' });
+    machine.release('start');
+    await waitFor(main.api, 'sessions', session(start.id, (s) => !s.setup));
   });
 
   it('keeps a branch name the user typed, and only takes the title', async () => {
