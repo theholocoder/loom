@@ -453,6 +453,27 @@ exec "$@"
     return readLines(join(this.binDir(), `${name}.json.log`)).map((line) => JSON.parse(line) as EditorInvocation);
   }
 
+  /** Holds `command` run with `args` until released, through a launcher ahead of it on the PATH: its stand-in's, or one of its own. Unix only. */
+  holdCommand(command: string, args: string): { held: () => boolean; release: () => void } {
+    const dir = mkdtempSync(join(this.dir, `hold-${command}-`));
+    const [heldAt, releaseAt] = [join(dir, 'held'), join(dir, 'release')];
+    const launcher = join(this.binDir(), command);
+    const run = existsSync(launcher) ? readFileSync(launcher, 'utf8').replace('#!/bin/sh\n', '') : `exec '${onHostPath(command)}' "$@"\n`;
+    writeFileSync(
+      launcher,
+      `#!/bin/sh
+case " $* " in
+  *" ${args} "*)
+    : > '${heldAt}'
+    i=0
+    while [ ! -e '${releaseAt}' ] && [ $i -lt 400 ]; do '${onHostPath('sleep')}' 0.05; i=$((i + 1)); done ;;
+esac
+${run}`,
+      { mode: 0o755 },
+    );
+    return { held: () => existsSync(heldAt), release: () => writeFileSync(releaseAt, '') };
+  }
+
   gitRepo(name: string, options: { origin?: string } = {}): string {
     const dir = this.folder(name);
     cpSync(template('repo', (t) => execFileSync('git', ['init', '--quiet', t])), dir, { recursive: true });

@@ -2,7 +2,7 @@ import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { git, processEnded, startMain, tempDir, tempMachine, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type MainHarness, type Machine, type OpencodeScript } from './harness';
+import { git, processEnded, startMain, tempDir, tempMachine, until, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type MainHarness, type Machine, type OpencodeScript } from './harness';
 import type { EnvironmentStatus, Session, SessionAskItem, TranscriptItem } from '../../src/shared/api';
 import { LEAD_INSTRUCTIONS_MAX } from '../../src/shared/leads';
 import { LEAD_INSTRUCTIONS } from '../../src/main/sessions/lead-instructions';
@@ -1042,6 +1042,22 @@ describe('archiving or deleting a Lead', () => {
     expect(await main.api.invoke('sessions.delete', { id: lead.id, discard: true })).toEqual({ deleted: true });
     expect(await main.api.invoke('sessions.list')).toEqual([]);
     for (const path of [lead.workingCopy.path, cart.workingCopy.path]) expect(existsSync(path)).toBe(false);
+  });
+
+  it('archives it while one of its Sessions is being deleted, once that one is gone', async () => {
+    const { machine, checkout } = twoSessions();
+    const { main, lead, totals } = await leading(machine, checkout);
+    const { held, release } = machine.holdCommand('git', `worktree remove ${totals.workingCopy.path}`);
+    const deleting = main.api.invoke('sessions.delete', { id: totals.id });
+    await until(held);
+
+    const archiving = main.api.invoke('sessions.archive', { id: lead.id, discard: true });
+    await waitFor(main.api, 'sessions', session(lead.id, (s) => s.archiving?.steps[s.archiving.done] === 'lead-sessions'));
+    release();
+
+    expect(await deleting).toEqual({ deleted: true });
+    expect(await archiving).toEqual({ archived: true });
+    expect(await statuses(main)).toEqual({ 'Lead the checkout redesign': 'archived', Cart: 'archived' });
   });
 });
 

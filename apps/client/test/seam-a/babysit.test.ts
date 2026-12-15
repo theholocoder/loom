@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ForgeCli, type ForgeCliScript, type Machine, type MainHarness } from './harness';
+import { git, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type ForgeCli, type ForgeCliScript, type Machine, type MainHarness } from './harness';
 import { readCiOf, type EnvironmentStatus, type ReviewThread, type Session, type TranscriptItem } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -612,6 +612,24 @@ describe('Delete branch when merged', () => {
     expect(await waitFor(main.api, 'cleanupNotice', (notice) => notice !== null)).toEqual({ kind: 'branch-deleted', sessionId: id, branch: BRANCH });
   });
 
+  it('keeps a merged Session being archived while it deletes the branch, archived again meanwhile', async () => {
+    const { machine, main, id, forge, checkout } = await babysat('gh', {}, { worktree: true });
+    await main.api.invoke('settings.set', { deleteMergedBranches: true });
+    const { held, release } = machine.holdCommand('git', `branch -D ${BRANCH}`);
+    forge({ state: 'merged' });
+    const polled = pollEnded(main);
+    await until(held);
+
+    const again = main.api.invoke('sessions.archive', { id }).then((result) => ({ result, branchKept: hasBranch(checkout, BRANCH) }));
+    await expect(main.api.invoke('sessions.delete', { id })).rejects.toThrow('This Session is being archived.');
+    release();
+
+    expect(await again).toEqual({ result: { archived: true }, branchKept: false });
+    await polled;
+    const items = await waitFor(main.api, 'transcript', (all) => endedCards(all).length > 0, { sessionId: id });
+    expect(endedCards(items)[0]).toMatchObject({ archived: true, branchDeleted: BRANCH });
+  });
+
   it('deletes the kept branch when the user says so from the card', async () => {
     const { main, id, forge, checkout } = await babysat('gh', {}, { worktree: true });
     forge({ state: 'merged' });
@@ -774,6 +792,23 @@ describe('reopening a Session whose branch was deleted', () => {
 
     expect(await main.api.invoke('sessions.send', { id, prompt: 'One more thing', startFresh: true })).toEqual({ sent: true });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Back at it.'), { sessionId: id });
+  });
+});
+
+describe('reopening a Session whose Merge request is open', () => {
+  it('refuses to archive it again while it is being reopened, its worktree back', async () => {
+    const { machine, main, id, path } = await babysat('gh', {}, { worktree: true });
+    await main.api.invoke('sessions.archive', { id });
+    const { held, release } = machine.holdCommand('gh', 'pr view');
+
+    const reopened = main.api.invoke('sessions.unarchive', { id });
+    await until(held);
+    await expect(main.api.invoke('sessions.archive', { id })).rejects.toThrow('This Session is being reopened.');
+    release();
+
+    expect(await reopened).toEqual({ reopened: true });
+    expect(await sessionNow(main, id)).toMatchObject({ status: 'waiting' });
+    expect(existsSync(path)).toBe(true);
   });
 });
 

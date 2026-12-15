@@ -299,11 +299,11 @@ export class Sessions {
     return session.workingCopy.kind === 'worktree' && !this.worktreeShared(id) && !!this.options.project(session.projectId);
   }
 
-  private worktreeShared(id: number): boolean {
+  private worktreeShared(id: number, closedFirst: (other: Session) => boolean = () => false): boolean {
     const { workingCopy } = this.store.get(id);
     if (workingCopy.kind !== 'worktree') return false;
     if (this.claims.isClaimed(workingCopy.path)) return true;
-    const inUse = (other: Session) => !awaitsWorktree(other) && (other.status !== 'archived' || this.reopening.has(other.id));
+    const inUse = (other: Session) => !awaitsWorktree(other) && (other.status !== 'archived' || this.reopening.has(other.id)) && !closedFirst(other);
     return [...this.store.values()].some((other) => other.id !== id && inUse(other) && other.workingCopy.kind === 'worktree' && other.workingCopy.path === workingCopy.path);
   }
 
@@ -1150,6 +1150,7 @@ export class Sessions {
       return { archived: true };
     }
     if (this.deleting.has(id)) throw new UserError('This Session is being deleted.');
+    if (this.reopening.has(id)) throw new UserError('This Session is being reopened.');
     return this.archiveTracked(id, { discard, commitWork }, { after });
   }
 
@@ -1174,8 +1175,9 @@ export class Sessions {
    * steps show, `after`'s among them.
    */
   private async archiveTracked(id: number, unsaved: UnsavedHandling, progress?: { after?: AfterArchive }): Promise<ArchiveResult> {
-    // An archive already running keeps the progress: this one, joining it, mustn't restart or end it.
-    const tracked = progress && !this.archiving.has(id);
+    const behindAnother = this.archiving.has(id);
+    const tracked = progress && !behindAnother;
+    while (this.archiving.has(id)) await this.archiving.get(id)!.catch(() => {});
     if (tracked) this.beginArchiveProgress(id, unsaved, progress.after?.steps ?? []);
     const archiving = this.archiveThen(id, unsaved, progress?.after);
     this.archiving.set(id, archiving);
@@ -1190,7 +1192,7 @@ export class Sessions {
       if (tracked) this.archiveProgress.fail(id, error);
       throw error;
     } finally {
-      if (this.archiving.get(id) === archiving) this.archiving.delete(id);
+      this.archiving.delete(id);
     }
   }
 
@@ -1208,8 +1210,8 @@ export class Sessions {
   private beginArchiveProgress(id: number, { discard, commitWork }: UnsavedHandling, after: ArchiveStep[]): void {
     const session = this.store.get(id);
     if (session.status === 'archived') return this.archiveProgress.clear(id);
-    const removes = session.workingCopy.kind === 'worktree' && !this.worktreeShared(id);
-    const leadSessions = !!session.lead && this.list().some((s) => s.leadId === id && s.status !== 'archived');
+    const removes = session.workingCopy.kind === 'worktree' && !this.worktreeShared(id, (other) => other.leadId === id);
+    const leadSessions = !!session.lead && (this.leadStarts.has(id) || this.list().some((s) => s.leadId === id && s.status !== 'archived'));
     const steps: ArchiveStep[] = [
       ...(removes || session.lead ? (['unsaved-work'] as const) : []),
       ...(leadSessions ? (['lead-sessions'] as const) : []),
