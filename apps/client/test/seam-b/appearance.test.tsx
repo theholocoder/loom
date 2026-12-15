@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS } from '../../src/shared/api';
+import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
 
 afterEach(() => {
@@ -123,7 +123,7 @@ describe('Settings: appearance', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Paper' }));
 
     await waitFor(() => expect(root().dataset.theme).toBe('paper'));
-    expect(main.invoked.filter((i) => i.command === 'settings.setAppearance')).toEqual([{ command: 'settings.setAppearance', params: { theme: 'paper' } }]);
+    expect(main.invoked.filter((i) => i.command === 'settings.set')).toEqual([{ command: 'settings.set', params: { theme: 'paper' } }]);
     expect((screen.getByRole('radio', { name: 'Paper' }) as HTMLInputElement).checked).toBe(true);
     await waitFor(() => expect(within(rowOf(screen.getByRole('radiogroup', { name: 'Theme' }))).getByRole('status').textContent).toBe('Saved'));
   });
@@ -135,7 +135,7 @@ describe('Settings: appearance', () => {
 
     fireEvent.click(screen.getByRole('radio', { name: 'Match system' }));
 
-    await waitFor(() => expect(main.invoked.at(-1)).toEqual({ command: 'settings.setAppearance', params: { theme: 'system' } }));
+    await waitFor(() => expect(main.invoked.at(-1)).toEqual({ command: 'settings.set', params: { theme: 'system' } }));
     expect(root().dataset.theme).toBe('midnight');
     setDark(false);
     expect(root().dataset.theme).toBe('daylight');
@@ -151,7 +151,7 @@ describe('Settings: appearance', () => {
     fireEvent.click(within(screen.getByRole('listbox', { name: 'Dark theme' })).getByRole('option', { name: 'Mocha' }));
     setDark(true);
     await waitFor(() => expect(root().dataset.theme).toBe('mocha'));
-    expect(main.invoked.filter((i) => i.command === 'settings.setAppearance').map((i) => i.params)).toEqual([{ theme: 'system' }, { lightTheme: 'paper' }, { darkTheme: 'mocha' }]);
+    expect(main.calls('settings.set')).toEqual([{ theme: 'system' }, { lightTheme: 'paper' }, { darkTheme: 'mocha' }]);
   });
 
   it('saves the font size, Default until set', async () => {
@@ -160,7 +160,7 @@ describe('Settings: appearance', () => {
 
     choose('Font size', 'Large (110%)');
 
-    await waitFor(() => expect(main.invoked.at(-1)).toEqual({ command: 'settings.setAppearance', params: { fontSize: 'large' } }));
+    await waitFor(() => expect(main.invoked.at(-1)).toEqual({ command: 'settings.set', params: { fontSize: 'large' } }));
     await waitFor(() => expect(pick('Font size').textContent).toBe('Large (110%)'));
   });
 
@@ -172,7 +172,7 @@ describe('Settings: appearance', () => {
     choose('Density', 'Compact');
 
     await waitFor(() => expect(root().dataset.density).toBe('compact'));
-    expect(main.invoked.at(-1)).toEqual({ command: 'settings.setAppearance', params: { density: 'compact' } });
+    expect(main.invoked.at(-1)).toEqual({ command: 'settings.set', params: { density: 'compact' } });
   });
 
   it('saves an accent colour, in the shade for the theme shown, and the theme’s own puts its accent back', async () => {
@@ -186,7 +186,7 @@ describe('Settings: appearance', () => {
 
     await waitFor(() => expect(root().style.getPropertyValue('--accent')).toBe('#0b6a6a'));
     expect(root().style.getPropertyValue('--accent-text')).toBe('#ffffff');
-    expect(main.invoked.at(-1)).toEqual({ command: 'settings.setAppearance', params: { accent: 'teal' } });
+    expect(main.invoked.at(-1)).toEqual({ command: 'settings.set', params: { accent: 'teal' } });
     act(() => main.publish('settings', { ...main.value('settings'), theme: 'nord' }));
     expect(root().style.getPropertyValue('--accent')).toBe('#5fd6c8');
     expect(root().style.getPropertyValue('--accent-text')).toBe('#111318');
@@ -205,13 +205,13 @@ describe('Settings: appearance', () => {
 
     await waitFor(() => expect(root().style.getPropertyValue('--mono')).toMatch(/^"JetBrains Mono"/));
     expect(root().style.getPropertyValue('--font')).toMatch(/^"Figtree"/);
-    expect(main.invoked.filter((i) => i.command === 'settings.setAppearance').map((i) => i.params)).toEqual([{ uiFont: 'Figtree' }, { monoFont: 'JetBrains Mono' }]);
+    expect(main.calls('settings.set')).toEqual([{ uiFont: 'Figtree' }, { monoFont: 'JetBrains Mono' }]);
   });
 
   it('says why a setting was refused', async () => {
     openSettings(
       new FakeMain({}, {
-        'settings.setAppearance': () => {
+        'settings.set': () => {
           throw new Error('"neon" is not a theme');
         },
       }),

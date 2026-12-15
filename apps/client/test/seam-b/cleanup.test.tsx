@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, type LeftoverWorktree, type Project, type Session, type TranscriptItem } from '../../src/shared/api';
+import { type LeftoverWorktree, type Project, type Session, type TranscriptItem } from '../../src/shared/api';
+import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
 import { promptText, typeIn } from './prompt';
@@ -224,13 +225,13 @@ describe('Settings: Sessions', () => {
     expect(screen.queryByRole('textbox', { name: 'Days of inactivity before auto-archive' })).toBeNull();
 
     fireEvent.click(box);
-    expect(main.calls('settings.setAutoArchive')).toEqual([{ on: true }]);
+    expect(main.calls('settings.set')).toEqual([{ autoArchive: { on: true } }]);
     const days = (await screen.findByRole('textbox', { name: 'Days of inactivity before auto-archive' })) as HTMLInputElement;
     expect(days.value).toBe('7');
 
     fireEvent.change(days, { target: { value: '14' } });
     fireEvent.submit(days);
-    await waitFor(() => expect(main.calls('settings.setAutoArchive')).toEqual([{ on: true }, { days: 14 }]));
+    await waitFor(() => expect(main.calls('settings.set')).toEqual([{ autoArchive: { on: true } }, { autoArchive: { days: 14 } }]));
   });
 });
 
@@ -251,7 +252,7 @@ describe('Settings: Git', () => {
     expect(box.checked).toBe(false);
 
     fireEvent.click(box);
-    expect(main.calls('settings.setDeleteMergedBranches')).toEqual([{ on: true }]);
+    expect(main.calls('settings.set')).toEqual([{ deleteMergedBranches: true }]);
   });
 
   it('removes a leftover worktree when told to', async () => {

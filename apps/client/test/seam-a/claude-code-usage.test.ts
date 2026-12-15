@@ -152,7 +152,7 @@ describe.skipIf(windows)("usage from Claude Code's transcripts", () => {
     );
     const { main, project } = await start(machine, checkout);
     await settled(main);
-    await main.api.invoke('settings.setHighlights', { on: true, agent: 'Claude Code', model: 'haiku' });
+    await main.api.invoke('settings.set', { highlights: { on: true, agent: 'Claude Code', model: 'haiku' } });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Add the column' });
 
     const dashboard = await settledAt(main, 132);
@@ -225,7 +225,7 @@ describe.skipIf(windows)('pricing what Claude Code reports no cost for', () => {
     machine.useClaudeCodeOutsideLoom('mine', { inputTokens: 1000, outputTokens: 100 }, 'claude-sonnet-5-5', { at: Date.now() - 60_000, directory: checkout });
     const { main, project } = await start(machine, checkout);
     await settled(main);
-    await main.api.invoke('settings.setHighlights', { on: true, agent: 'Claude Code', model: 'haiku' });
+    await main.api.invoke('settings.set', { highlights: { on: true, agent: 'Claude Code', model: 'haiku' } });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Add the column' });
 
     const dashboard = await settledAt(main, 1100 + 132);
@@ -278,13 +278,13 @@ describe.skipIf(windows)('pricing what Claude Code reports no cost for', () => {
     ]);
 
     const { revision } = await waitFor(main.api, 'usage', (u) => !u.counting);
-    await main.api.invoke('settings.setModelPrice', { model: 'anthropic/claude-unreleased-9', price: { input: 1, output: 3, cacheRead: 0, cacheWrite: 0 } });
-    await main.api.invoke('settings.setModelPrice', { model: 'claude-sonnet-5-5', price: { input: 10, output: 0, cacheRead: 0, cacheWrite: 0 } });
+    await main.api.invoke('settings.set', { modelPrices: { 'anthropic/claude-unreleased-9': { input: 1, output: 3, cacheRead: 0, cacheWrite: 0 } } });
+    await main.api.invoke('settings.set', { modelPrices: { 'claude-sonnet-5-5': { input: 10, output: 0, cacheRead: 0, cacheWrite: 0 } } });
     await waitFor(main.api, 'usage', (u) => u.revision > revision);
     const priced = await main.api.invoke('usage.dashboard', { days: 7 });
     expect(priced.cost).toEqual({ reported: 0, estimated: 1000 * 10 / 1e6 + (300 * 1 + 100 * 3) / 1e6, apiEquivalent: 0, unknownTokens: 0 });
 
-    const settings = await main.api.invoke('settings.setModelPrice', { model: 'claude-sonnet-5-5', price: null });
+    const settings = await main.api.invoke('settings.set', { modelPrices: { 'claude-sonnet-5-5': null } });
     expect(settings.modelPrices).toEqual({ 'claude-unreleased-9': { input: 1, output: 3, cacheRead: 0, cacheWrite: 0 } });
     expect((await main.api.invoke('usage.dashboard', { days: 7 })).cost.estimated).toBeCloseTo((1000 * 2 + 100 * 10) / 1e6 + (300 * 1 + 100 * 3) / 1e6, 12);
   });

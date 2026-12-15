@@ -31,7 +31,7 @@ async function startSession({ turns, settings, resumedTurns }: Setup, options: {
   machine.installClaude({ version: '2.1.332', signedIn: true, ...(settings ? { settings } : {}), acp: { turns: typeof turns === 'function' ? turns(checkout, machine.home) : turns, ...(resumedTurns ? { resumedTurns } : {}) } });
   const main = await startMain({ machine });
   await waitFor(main.api, 'environments', claudeReady);
-  for (const [category, setting] of Object.entries(options.policy ?? {})) await main.api.invoke('settings.setApproval', { category: category as ApprovalCategory, setting });
+  for (const [category, setting] of Object.entries(options.policy ?? {})) await main.api.invoke('settings.set', { approvals: { [category as ApprovalCategory]: setting } });
   const project = await main.api.invoke('projects.link', { path: checkout });
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: options.workingCopy ?? 'worktree', agent: 'Claude Code', prompt: 'Ship it', ...(options.approvalMode ? { approvalMode: options.approvalMode } : {}) });
   const stopped = await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));

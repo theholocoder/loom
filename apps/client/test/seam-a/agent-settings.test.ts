@@ -21,7 +21,7 @@ describe('turning an agent off', () => {
     await waitFor(first.api, 'environments', (e) => settled('OpenCode', 'ready')(e) && settled('Claude Code', 'ready')(e));
     const { id } = await first.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
     await first.api.invoke('projects.edit', { id, defaultAgent: 'OpenCode' });
-    await first.api.invoke('settings.setDefaultAgent', { agent: 'OpenCode' });
+    await first.api.invoke('settings.set', { defaultAgent: 'OpenCode' });
 
     await first.api.invoke('settings.setAgentOn', { agent: 'OpenCode', on: false });
 

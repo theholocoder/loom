@@ -9,7 +9,7 @@ describe('the range the Dashboard shows', () => {
     const main = await startMain({ userDataDir });
     expect((await waitFor(main.api, 'settings', () => true)).dashboardRange).toBe(7);
 
-    expect((await main.api.invoke('settings.setDashboardRange', { days: 90 })).dashboardRange).toBe(90);
+    expect((await main.api.invoke('settings.set', { dashboardRange: 90 })).dashboardRange).toBe(90);
     await main.close();
 
     const again = await startMain({ userDataDir });
@@ -19,7 +19,7 @@ describe('the range the Dashboard shows', () => {
 
   it('refuses a range the Dashboard does not offer', async () => {
     const main = await startMain({ userDataDir: tempDir('loom-dashboard-range-') });
-    await expect(main.api.invoke('settings.setDashboardRange', { days: 14 as never })).rejects.toThrow('not a range the Dashboard offers');
+    await expect(main.api.invoke('settings.set', { dashboardRange: 14 as never })).rejects.toThrow('not a range the Dashboard offers');
     await main.close();
   });
 

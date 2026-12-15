@@ -281,6 +281,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     {
       checkWorktreeRootFolder: (root) => (native.status.state === 'connected' ? checkWorktreeRootFolder(forSessions(native), root) : Promise.resolve()),
       agents,
+      onSet: {
+        autoArchive: () => void sessionService.archiveLeftWaiting(),
+        agentsOff: () => adoptFirstReady(),
+        modelPrices: () => usageSync.repriced(),
+      },
     },
   );
   const settings = new Topic<SettingsValues>(settingsService.value);
@@ -662,53 +667,13 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       await Promise.all(environments.value.map((e) => sessionService.lookUpBranches(e.id)));
       babysitter.pollAll();
     },
-    'settings.setWorktreeRoot': ({ worktreeRoot }) => settingsService.setWorktreeRoot(worktreeRoot),
-    'settings.setEditorCommand': ({ editorCommand }) => settingsService.setEditorCommand(editorCommand),
-    'settings.setTerminalCommand': ({ terminalCommand }) => settingsService.setTerminalCommand(terminalCommand),
-    'settings.setStuckAfterMinutes': ({ minutes }) => settingsService.setStuckAfterMinutes(minutes),
-    'settings.setAutoPromptDefault': ({ on }) => settingsService.setAutoPromptDefault(on),
-    'settings.setDeleteMergedBranches': ({ on }) => settingsService.setDeleteMergedBranches(on),
-    'settings.setLeads': ({ on }) => settingsService.setLeads(on),
-    'settings.setLeadInstructions': ({ instructions }) => settingsService.setLeadInstructions(instructions),
-    'settings.setLeadRunningLimit': ({ limit }) => settingsService.setLeadRunningLimit(limit),
-    'settings.setAutoArchive': async (params) => {
-      const settings = await settingsService.setAutoArchive(params);
-      void sessionService.archiveLeftWaiting();
-      return settings;
-    },
-    'settings.setApprovalModeDefault': ({ mode }) => settingsService.setApprovalModeDefault(mode),
-    'settings.setDefaultAgent': ({ agent }) => settingsService.setDefaultAgent(agent),
-    'settings.setAgentOn': async ({ agent, on }) => {
-      const changed = await settingsService.setAgentOn(agent, on);
-      adoptFirstReady();
-      return changed;
-    },
-    'settings.setAgentPath': async ({ agent, environmentId, path }) => {
-      const environment = knownEnvironment(environmentId);
-      const changed = await settingsService.setAgentPath(agent, environmentId, path);
+    ...settingsService.commands,
+    'settings.setAgentPath': async (params) => {
+      const environment = knownEnvironment(params.environmentId);
+      const changed = await settingsService.run('settings.setAgentPath', params);
       void environment.redetectAgents();
       return changed;
     },
-    'settings.setDiffCollapsedPatterns': ({ patterns }) => settingsService.setDiffCollapsedPatterns(patterns),
-    'settings.setAppearance': (appearance) => settingsService.setAppearance(appearance),
-    'settings.setPanelSize': ({ kind, dimension, size }) => settingsService.setPanelSize(kind, dimension, size),
-    'settings.setPanelPlace': ({ kind, area, stack }) => settingsService.setPanelPlace(kind, area, stack),
-    'settings.setInbox': (inbox) => settingsService.setInbox(inbox),
-    'settings.setDiffView': (diffView) => settingsService.setDiffView(diffView),
-    'settings.setUsageChipLimit': ({ limit }) => settingsService.setUsageChipLimit(limit),
-    'settings.setDashboardRange': ({ days }) => settingsService.setDashboardRange(days),
-    'settings.setHighlights': (value) => settingsService.setHighlights(value),
-    'settings.setModelPrice': async ({ model, price }) => {
-      const changed = await settingsService.setModelPrice(model, price);
-      usageSync.repriced();
-      return changed;
-    },
-    'settings.setApproval': ({ category, setting }) => settingsService.setApproval(category, setting),
-    'settings.setNotification': ({ kind, on }) => settingsService.setNotification(kind, on),
-    'settings.setKeybinding': ({ name, shortcut }) => settingsService.setKeybinding(name, shortcut),
-    'settings.setSingleKeyShortcuts': ({ on }) => settingsService.setSingleKeyShortcuts(on),
-    'settings.resetKeybindings': () => settingsService.resetKeybindings(),
-    'settings.setDateFormat': (dates) => settingsService.setDateFormat(dates),
     'settings.systemLocale': () => options.systemLocale || ownLocale(),
     'window.showing': ({ sessionId }) => {
       if (sessionId !== null && typeof sessionId !== 'number') throw new Error('The Session shown is a Session id, or null for none.');
@@ -794,7 +759,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.issue': (params) => sessionForge.issue(params),
     'sessions.setPanels': async ({ id, panels: state }) => {
       if (!sessionService.list().some((s) => s.id === id)) throw new Error(`unknown Session ${id}`);
-      await settingsService.layoutKept();
+      await settingsService.kept();
       return panels.set(id, state);
     },
     'sessions.resolveHighlight': (params) => highlighter.resolve(params),

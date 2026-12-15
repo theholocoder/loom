@@ -247,17 +247,17 @@ async function open(title: string): Promise<void> {
 
 async function both(name: string): Promise<void> {
   for (const [scheme, theme] of Object.entries(themes)) {
-    await invoke('settings.setAppearance', { theme });
+    await invoke('settings.set', { theme });
     await window.mouse.move(1_000, 1_075);
     await window.waitForTimeout(1_200);
     await window.screenshot({ path: join(target, `${name}-${scheme}.png`) });
   }
-  await invoke('settings.setAppearance', { theme: themes.light });
+  await invoke('settings.set', { theme: themes.light });
 }
 
 try {
   await until('environments', (environments) => ready('Claude Code')(environments) && ready('OpenCode')(environments), 'the agents');
-  await invoke('settings.setAppearance', { theme: themes.light });
+  await invoke('settings.set', { theme: themes.light });
   const billing = await invoke('projects.link', { path: repos.billing });
   const web = await invoke('projects.link', { path: repos.web });
   const docs = await invoke('projects.link', { path: repos.docs });

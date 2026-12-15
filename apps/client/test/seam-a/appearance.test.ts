@@ -23,8 +23,8 @@ describe('the theme and fonts', () => {
     const main = await startMain({ userDataDir });
     expect(appearance(await waitFor(main.api, 'settings', () => true))).toEqual({ theme: 'midnight', uiFont: 'Inter', monoFont: 'IBM Plex Mono' });
 
-    await main.api.invoke('settings.setAppearance', { theme: 'mocha' });
-    const set = await main.api.invoke('settings.setAppearance', { uiFont: 'Figtree', monoFont: 'Fira Code' });
+    await main.api.invoke('settings.set', { theme: 'mocha' });
+    const set = await main.api.invoke('settings.set', { uiFont: 'Figtree', monoFont: 'Fira Code' });
     expect(appearance(set)).toEqual({ theme: 'mocha', uiFont: 'Figtree', monoFont: 'Fira Code' });
     await main.close();
 
@@ -36,9 +36,9 @@ describe('the theme and fonts', () => {
   it('refuses a theme or font Loom does not offer', async () => {
     const main = await startMain({ userDataDir: tempUserData() });
 
-    await expect(main.api.invoke('settings.setAppearance', { theme: 'neon' as never })).rejects.toThrow('"neon" is not a theme');
-    await expect(main.api.invoke('settings.setAppearance', { uiFont: 'Comic Sans' as never })).rejects.toThrow('not a UI font');
-    await expect(main.api.invoke('settings.setAppearance', { monoFont: 'Courier' as never })).rejects.toThrow('not a monospace font');
+    await expect(main.api.invoke('settings.set', { theme: 'neon' as never })).rejects.toThrow('"neon" is not a theme');
+    await expect(main.api.invoke('settings.set', { uiFont: 'Comic Sans' as never })).rejects.toThrow('not a UI font');
+    await expect(main.api.invoke('settings.set', { monoFont: 'Courier' as never })).rejects.toThrow('not a monospace font');
     expect(appearance(await waitFor(main.api, 'settings', () => true))).toEqual({ theme: 'midnight', uiFont: 'Inter', monoFont: 'IBM Plex Mono' });
     await main.close();
   });
@@ -67,7 +67,7 @@ describe('matching the system, the font size, density and accent', () => {
     const main = await startMain({ userDataDir });
     expect(look(await waitFor(main.api, 'settings', () => true))).toEqual({ theme: 'midnight', lightTheme: 'daylight', darkTheme: 'midnight', fontSize: 'default', density: 'comfortable', accent: 'theme' });
 
-    const set = await main.api.invoke('settings.setAppearance', { theme: 'system', lightTheme: 'paper', darkTheme: 'nord', fontSize: 'large', density: 'compact', accent: 'teal' });
+    const set = await main.api.invoke('settings.set', { theme: 'system', lightTheme: 'paper', darkTheme: 'nord', fontSize: 'large', density: 'compact', accent: 'teal' });
     expect(look(set)).toEqual({ theme: 'system', lightTheme: 'paper', darkTheme: 'nord', fontSize: 'large', density: 'compact', accent: 'teal' });
     await main.close();
 
@@ -79,11 +79,11 @@ describe('matching the system, the font size, density and accent', () => {
   it('refuses a dark theme for light mode, a light one for dark mode, and a size, density or accent Loom does not offer, setting none of what was asked', async () => {
     const main = await startMain({ userDataDir: tempUserData() });
 
-    await expect(main.api.invoke('settings.setAppearance', { lightTheme: 'nord' as never })).rejects.toThrow('"nord" is not a light theme');
-    await expect(main.api.invoke('settings.setAppearance', { darkTheme: 'paper' as never })).rejects.toThrow('"paper" is not a dark theme');
-    await expect(main.api.invoke('settings.setAppearance', { fontSize: 'huge' as never })).rejects.toThrow('"huge" is not a font size');
-    await expect(main.api.invoke('settings.setAppearance', { density: 'roomy' as never })).rejects.toThrow('"roomy" is not a density');
-    await expect(main.api.invoke('settings.setAppearance', { theme: 'system', accent: 'gold' as never })).rejects.toThrow('"gold" is not an accent colour');
+    await expect(main.api.invoke('settings.set', { lightTheme: 'nord' as never })).rejects.toThrow('"nord" is not a light theme');
+    await expect(main.api.invoke('settings.set', { darkTheme: 'paper' as never })).rejects.toThrow('"paper" is not a dark theme');
+    await expect(main.api.invoke('settings.set', { fontSize: 'huge' as never })).rejects.toThrow('"huge" is not a font size');
+    await expect(main.api.invoke('settings.set', { density: 'roomy' as never })).rejects.toThrow('"roomy" is not a density');
+    await expect(main.api.invoke('settings.set', { theme: 'system', accent: 'gold' as never })).rejects.toThrow('"gold" is not an accent colour');
     expect(look(await waitFor(main.api, 'settings', () => true))).toEqual({ theme: 'midnight', lightTheme: 'daylight', darkTheme: 'midnight', fontSize: 'default', density: 'comfortable', accent: 'theme' });
     await main.close();
   });

@@ -68,7 +68,7 @@ async function started(acp: OpencodeScript['acp'], { userDataDir, notify = true,
   const { machine, checkout } = machineWith(acp);
   const main = await startMain({ machine, userDataDir, adapter });
   await waitFor(main.api, 'environments', ready);
-  if (notify) await main.api.invoke('settings.setNotification', { kind: 'finished', on: true });
+  if (notify) await main.api.invoke('settings.set', { notifications: { finished: true } });
   const project = await main.api.invoke('projects.link', { path: checkout });
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
   return { machine, main, id, project };

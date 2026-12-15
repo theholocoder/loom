@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, type Project, type Session, type TranscriptItem } from '../../src/shared/api';
+import { type Project, type Session, type TranscriptItem } from '../../src/shared/api';
+import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { settingsPage } from './settings-page';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
@@ -156,7 +157,7 @@ describe('Approval requests', () => {
 
     await act(async () => fireEvent.click(toggle('MCP and extension tools')));
     await act(async () => fireEvent.click(within(screen.getByRole('listbox', { name: 'MCP and extension tools' })).getByRole('option', { name: 'Ask' })));
-    expect(main.invoked.filter((i) => i.command === 'settings.setApproval').map((i) => i.params)).toEqual([{ category: 'mcp', setting: 'ask' }]);
+    expect(main.calls('settings.set')).toEqual([{ approvals: { mcp: 'ask' } }]);
     expect(toggle('MCP and extension tools').textContent).toContain('Ask');
   });
 
@@ -173,7 +174,7 @@ describe('Approval requests', () => {
     expect(picker().textContent).toContain('Supervised');
     await act(async () => fireEvent.click(picker()));
     await act(async () => fireEvent.click(within(screen.getByRole('listbox', { name: 'Default Approval mode' })).getByRole('option', { name: 'Full access' })));
-    expect(main.invoked.filter((i) => i.command === 'settings.setApprovalModeDefault').map((i) => i.params)).toEqual([{ mode: 'full' }]);
+    expect(main.calls('settings.set')).toEqual([{ approvalModeDefault: 'full' }]);
     expect(picker().textContent).toContain('Full access');
   });
 });

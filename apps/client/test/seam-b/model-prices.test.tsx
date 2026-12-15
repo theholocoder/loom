@@ -72,12 +72,12 @@ describe('Model prices in Settings', () => {
     fireEvent.change(field(table, 'Claude Sonnet 5.5: Input, dollars per million tokens'), { target: { value: '1.5' } });
     fireEvent.keyDown(field(table, 'Claude Sonnet 5.5: Input, dollars per million tokens'), { key: 'Enter' });
 
-    await waitFor(() => expect(main.invoked).toContainEqual({ command: 'settings.setModelPrice', params: { model: 'claude-sonnet-5-5', price: { ...SONNET, input: 1.5 } } }));
+    await waitFor(() => expect(main.invoked).toContainEqual({ command: 'settings.set', params: { modelPrices: { 'claude-sonnet-5-5': { ...SONNET, input: 1.5 } } } }));
     await waitFor(() => expect(rowOf(table, 'Claude Sonnet 5.5').textContent).toContain('Your price'));
 
     fireEvent.click(within(table).getByRole('button', { name: 'Remove the price for Claude Sonnet 5.5' }));
 
-    await waitFor(() => expect(main.invoked).toContainEqual({ command: 'settings.setModelPrice', params: { model: 'claude-sonnet-5-5', price: null } }));
+    await waitFor(() => expect(main.invoked).toContainEqual({ command: 'settings.set', params: { modelPrices: { 'claude-sonnet-5-5': null } } }));
     await waitFor(() => expect(screen.queryByRole('table', { name: 'Model prices' })).toBeNull());
   });
 
@@ -90,6 +90,6 @@ describe('Model prices in Settings', () => {
     fireEvent.submit(rowOf(table, 'claude-unreleased-9'));
 
     expect((await within(table).findByRole('alert')).textContent).toContain('Each price is a number of dollars');
-    expect(main.invoked.filter((i) => i.command === 'settings.setModelPrice')).toEqual([]);
+    expect(main.calls('settings.set')).toEqual([]);
   });
 });

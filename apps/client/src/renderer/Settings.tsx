@@ -2,7 +2,8 @@ import { withoutUndefined } from '../shared/objects';
 import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Sparkles, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { agentWarning } from '../shared/agent-warnings';
-import { APPROVAL_CATEGORIES, APPROVAL_MODES, DEFAULT_SETTINGS, MAX_AUTO_PROMPTS, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
+import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
+import { DEFAULT_SETTINGS } from '../shared/settings';
 import { assignedBindings, checkShortcut, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
 import { ErrorText } from './ErrorText';
@@ -235,7 +236,7 @@ function SelectSetting<T extends string>({ label, value, options, className, cha
 function AppearanceSelect<K extends keyof Appearance>({ label, field, options, className }: { label: string; field: K; options: { value: Appearance[K]; label: string }[]; className?: string }) {
   const settings = useTopic('settings');
   if (!settings) return null;
-  return <SelectSetting label={label} className={className} value={settings[field]} options={options} change={(api, value) => api.invoke('settings.setAppearance', { [field]: value })} />;
+  return <SelectSetting label={label} className={className} value={settings[field]} options={options} change={(api, value) => api.invoke('settings.set', { [field]: value })} />;
 }
 
 /** The moment each date format option is shown writing: a Monday afternoon. */
@@ -254,7 +255,7 @@ function DateSelect<K extends keyof DateSettings>({ label, field }: { label: str
     const dates = new Dates(systemLocale, { ...dateSettingsOf(settings), [field]: value });
     return { value, label: `${(choices as Record<DateSettings[K], { label: string }>)[value].label} (${sample(dates)})` };
   });
-  return <SelectSetting label={label} value={settings[field]} options={options} change={(api, value) => api.invoke('settings.setDateFormat', { [field]: value })} />;
+  return <SelectSetting label={label} value={settings[field]} options={options} change={(api, value) => api.invoke('settings.set', { [field]: value })} />;
 }
 
 /** Each date setting's choices, and what its options show of the sample moment: a clock only the time, a format all of it. */
@@ -293,7 +294,7 @@ function ThemePicker({ label }: { label: string }) {
   const { save, saved, error } = useSaving();
   const name = useId();
   if (!settings) return null;
-  const set = (appearance: Partial<Appearance>) => void save(api.invoke('settings.setAppearance', appearance));
+  const set = (appearance: Partial<Appearance>) => void save(api.invoke('settings.set', appearance));
   const choices: ThemeChoice[] = ['system', ...THEME_NAMES];
   return (
     <>
@@ -340,7 +341,7 @@ function AccentPicker({ label }: { label: string }) {
           const colours = accentColours(choice, theme);
           return (
             <label key={choice} className="accent-option">
-              <input type="radio" className="sr-only" name={name} checked={accent === choice} onChange={() => void save(api.invoke('settings.setAppearance', { accent: choice }))} />
+              <input type="radio" className="sr-only" name={name} checked={accent === choice} onChange={() => void save(api.invoke('settings.set', { accent: choice }))} />
               {/* The theme's own swatch takes the theme's accent from its own data-theme. */}
               <span className="accent-swatch" aria-hidden="true" data-theme={colours ? undefined : theme} style={colours && { background: colours.accent }} />
               {ACCENTS[choice].label}
@@ -363,21 +364,21 @@ const APPROVAL_MODE_OPTIONS = (Object.keys(APPROVAL_MODES) as ApprovalMode[]).ma
 function ApprovalModeDefault() {
   const mode = useTopic('settings')?.approvalModeDefault;
   if (!mode) return null;
-  return <SelectSetting label="Default Approval mode" value={mode} options={APPROVAL_MODE_OPTIONS} change={(api, next) => api.invoke('settings.setApprovalModeDefault', { mode: next })} />;
+  return <SelectSetting label="Default Approval mode" value={mode} options={APPROVAL_MODE_OPTIONS} change={(api, next) => api.invoke('settings.set', { approvalModeDefault: next })} />;
 }
 
 function DefaultAgent({ label }: { label: string }) {
   const settings = useTopic('settings');
   const options = useAgentOptions(undefined, settings?.defaultAgent);
   if (!settings) return null;
-  return <SelectSetting label={label} value={settings.defaultAgent ?? FIRST_READY} options={options} change={(api, next) => api.invoke('settings.setDefaultAgent', { agent: next })} />;
+  return <SelectSetting label={label} value={settings.defaultAgent ?? FIRST_READY} options={options} change={(api, next) => api.invoke('settings.set', { defaultAgent: next })} />;
 }
 
 /** Whether the agent asks before one category of action beyond its working copy. */
 function ApprovalCategorySetting({ label, category }: { label: string; category: ApprovalCategory }) {
   const setting = useTopic('settings')?.approvals[category];
   if (!setting) return null;
-  return <SelectSetting label={label} value={setting} options={APPROVAL_OPTIONS} change={(api, next) => api.invoke('settings.setApproval', { category, setting: next })} />;
+  return <SelectSetting label={label} value={setting} options={APPROVAL_OPTIONS} change={(api, next) => api.invoke('settings.set', { approvals: { [category]: next } })} />;
 }
 
 function wholeNumberSetting(read: (settings: SettingsValues) => number, save: (api: LoomApi, value: number) => Promise<SettingsValues>) {
@@ -395,9 +396,9 @@ function wholeNumberSetting(read: (settings: SettingsValues) => number, save: (a
   };
 }
 
-const StuckAfter = wholeNumberSetting((s) => s.stuckAfterMinutes, (api, minutes) => api.invoke('settings.setStuckAfterMinutes', { minutes }));
-const AutoArchiveDays = wholeNumberSetting((s) => s.autoArchive.days, (api, days) => api.invoke('settings.setAutoArchive', { days }));
-const LeadRunningLimit = wholeNumberSetting((s) => s.leadRunningLimit, (api, limit) => api.invoke('settings.setLeadRunningLimit', { limit }));
+const StuckAfter = wholeNumberSetting((s) => s.stuckAfterMinutes, (api, minutes) => api.invoke('settings.set', { stuckAfterMinutes: minutes }));
+const AutoArchiveDays = wholeNumberSetting((s) => s.autoArchive.days, (api, days) => api.invoke('settings.set', { autoArchive: { days } }));
+const LeadRunningLimit = wholeNumberSetting((s) => s.leadRunningLimit, (api, limit) => api.invoke('settings.set', { leadRunningLimit: limit }));
 
 /** A checkbox setting, saved as soon as it is ticked or unticked. */
 function Toggle({ label, on, disabled, change }: { label: string; on: boolean; disabled?: boolean; change: (api: LoomApi, on: boolean) => Promise<unknown> }) {
@@ -411,25 +412,23 @@ function Toggle({ label, on, disabled, change }: { label: string; on: boolean; d
   );
 }
 
-type OnOffCommand = 'settings.setAutoPromptDefault' | 'settings.setSingleKeyShortcuts' | 'settings.setAutoArchive' | 'settings.setLeads' | 'settings.setDeleteMergedBranches';
-
-function onOffSetting(read: (settings: SettingsValues) => boolean, command: OnOffCommand) {
+function onOffSetting(read: (settings: SettingsValues) => boolean, change: (api: LoomApi, on: boolean) => Promise<unknown>) {
   return function OnOffSetting({ label }: { label: string }) {
     const settings = useTopic('settings') ?? DEFAULT_SETTINGS;
-    return <Toggle label={label} on={read(settings)} change={(api, next) => api.invoke(command, { on: next })} />;
+    return <Toggle label={label} on={read(settings)} change={change} />;
   };
 }
 
-const AutoPromptDefault = onOffSetting((s) => s.autoPromptDefault, 'settings.setAutoPromptDefault');
-const SingleKeyShortcuts = onOffSetting((s) => s.keybindings.singleKeys, 'settings.setSingleKeyShortcuts');
-const AutoArchiveOn = onOffSetting((s) => s.autoArchive.on, 'settings.setAutoArchive');
-const Leads = onOffSetting((s) => s.leads, 'settings.setLeads');
-const DeleteMergedBranches = onOffSetting((s) => s.deleteMergedBranches, 'settings.setDeleteMergedBranches');
+const AutoPromptDefault = onOffSetting((s) => s.autoPromptDefault, (api, on) => api.invoke('settings.set', { autoPromptDefault: on }));
+const SingleKeyShortcuts = onOffSetting((s) => s.keybindings.singleKeys, (api, on) => api.invoke('settings.setSingleKeyShortcuts', { on }));
+const AutoArchiveOn = onOffSetting((s) => s.autoArchive.on, (api, on) => api.invoke('settings.set', { autoArchive: { on } }));
+const Leads = onOffSetting((s) => s.leads, (api, on) => api.invoke('settings.set', { leads: on }));
+const DeleteMergedBranches = onOffSetting((s) => s.deleteMergedBranches, (api, on) => api.invoke('settings.set', { deleteMergedBranches: on }));
 
 /** Whether one kind of news shows a desktop notification. */
 function NotificationToggle({ label, kind }: { label: string; kind: NotificationKind }) {
   const on = useTopic('settings')?.notifications[kind] ?? false;
-  return <Toggle label={label} on={on} change={(api, next) => api.invoke('settings.setNotification', { kind, on: next })} />;
+  return <Toggle label={label} on={on} change={(api, next) => api.invoke('settings.set', { notifications: { [kind]: next } })} />;
 }
 
 /** Each kind of desktop notification, as Settings lists it. */
@@ -574,7 +573,7 @@ function HighlightsOn({ label }: { label: string }) {
       label={label}
       on={highlights.on}
       disabled={!highlights.on && !(highlights.agent && highlights.model)}
-      change={(api, on) => api.invoke('settings.setHighlights', withoutUndefined({ ...highlights, on }))}
+      change={(api, on) => api.invoke('settings.set', { highlights: withoutUndefined({ ...highlights, on }) })}
     />
   );
 }
@@ -590,7 +589,7 @@ function HighlightsAgent({ label }: { label: string }) {
       label={label}
       value={highlights.agent ?? NO_AGENT}
       options={highlights.agent ? options : [{ value: NO_AGENT, label: 'Pick an agent' }, ...options]}
-      change={(api, agent) => (agent === NO_AGENT || agent === highlights.agent ? Promise.resolve() : api.invoke('settings.setHighlights', { on: false, agent }))}
+      change={(api, agent) => (agent === NO_AGENT || agent === highlights.agent ? Promise.resolve() : api.invoke('settings.set', { highlights: { on: false, agent } }))}
     />
   );
 }
@@ -609,7 +608,7 @@ function HighlightsModelOf({ highlights, agent, projectId }: { highlights: Highl
   const api = useApi();
   const models = useCheckoutModels(projectId, agent);
   const { save, saved, error } = useSaving();
-  const change = (change: Partial<HighlightsSettings>) => void save(api.invoke('settings.setHighlights', withoutUndefined({ ...highlights, ...change })));
+  const change = (change: Partial<HighlightsSettings>) => void save(api.invoke('settings.set', { highlights: withoutUndefined({ ...highlights, ...change }) }));
   return (
     <>
       <div className="row">
@@ -634,13 +633,13 @@ function HighlightsModelOf({ highlights, agent, projectId }: { highlights: Highl
 /** Where new worktrees go; `~` is the home in each Project's Environment. */
 function WorktreeRoot({ label }: { label: string }) {
   const stored = useTopic('settings')?.worktreeRoot ?? '';
-  return <TextSetting label={label} stored={stored} placeholder="~/loom/worktrees" save={(api, worktreeRoot) => api.invoke('settings.setWorktreeRoot', { worktreeRoot }).then((s) => s.worktreeRoot)} />;
+  return <TextSetting label={label} stored={stored} placeholder="~/loom/worktrees" save={(api, worktreeRoot) => api.invoke('settings.set', { worktreeRoot }).then((s) => s.worktreeRoot)} />;
 }
 
 /** How Loom runs the user's editor, in each Session's Environment. */
 function EditorCommand({ label }: { label: string }) {
   const stored = useTopic('settings')?.editorCommand ?? '';
-  return <TextSetting label={label} stored={stored} placeholder="code" save={(api, editorCommand) => api.invoke('settings.setEditorCommand', { editorCommand }).then((s) => s.editorCommand)} />;
+  return <TextSetting label={label} stored={stored} placeholder="code" save={(api, editorCommand) => api.invoke('settings.set', { editorCommand }).then((s) => s.editorCommand)} />;
 }
 
 /** A terminal command to start from, for the native Environment's system. */
@@ -655,7 +654,7 @@ function TerminalCommand({ label }: { label: string }) {
       label={label}
       stored={stored}
       placeholder={`For example: ${(os && TERMINAL_EXAMPLES[os]) ?? 'kitty --directory {path}'}`}
-      save={(api, terminalCommand) => api.invoke('settings.setTerminalCommand', { terminalCommand }).then((s) => s.terminalCommand)}
+      save={(api, terminalCommand) => api.invoke('settings.set', { terminalCommand }).then((s) => s.terminalCommand)}
     />
   );
 }
@@ -669,14 +668,14 @@ function DiffCollapsedPatterns({ label }: { label: string }) {
       stored={stored}
       multiline
       placeholder="*.lock"
-      save={(api, value) => api.invoke('settings.setDiffCollapsedPatterns', { patterns: value.split(/[\n,]/) }).then((s) => s.diffCollapsedPatterns.join('\n'))}
+      save={(api, value) => api.invoke('settings.set', { diffCollapsedPatterns: value.split(/[\n,]/) }).then((s) => s.diffCollapsedPatterns.join('\n'))}
     />
   );
 }
 
 function DefaultLeadInstructions() {
   const stored = useTopic('settings')?.leadInstructions ?? '';
-  return <LeadInstructionsSetting stored={stored} placeholder={LEAD_INSTRUCTIONS_EXAMPLE} save={(api, instructions) => api.invoke('settings.setLeadInstructions', { instructions }).then((s) => s.leadInstructions)} />;
+  return <LeadInstructionsSetting stored={stored} placeholder={LEAD_INSTRUCTIONS_EXAMPLE} save={(api, instructions) => api.invoke('settings.set', { leadInstructions: instructions }).then((s) => s.leadInstructions)} />;
 }
 
 /** Each Environment, its bridge and agent, and a way to read the shell's environment again. */

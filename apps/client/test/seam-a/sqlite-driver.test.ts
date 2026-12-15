@@ -13,7 +13,7 @@ describe('the node:sqlite driver', () => {
   it('runs main, keeping what it is given across a restart, in the same file better-sqlite3 reads', async () => {
     const userDataDir = tempDir('loom-node-sqlite-');
     const main = await startMain({ userDataDir, sqliteDriver: 'node:sqlite' });
-    await main.api.invoke('settings.setStuckAfterMinutes', { minutes: 42 });
+    await main.api.invoke('settings.set', { stuckAfterMinutes: 42 });
     await main.close();
 
     const again = await startMain({ userDataDir, sqliteDriver: 'node:sqlite' });

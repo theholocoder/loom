@@ -57,13 +57,13 @@ describe('the Session highlights setting', () => {
     const { machine, checkout } = machineWithBoth({});
     const { main } = await start(machine, checkout);
 
-    await expect(main.api.invoke('settings.setHighlights', { on: true, model: 'haiku' })).rejects.toThrow(/Pick the agent/);
-    await expect(main.api.invoke('settings.setHighlights', { on: false, agent: 'Codex', model: 'haiku' })).rejects.toThrow("Loom can't run Codex.");
-    await expect(main.api.invoke('settings.setHighlights', { on: true, agent: 'Claude Code' })).rejects.toThrow(/Pick the model/);
+    await expect(main.api.invoke('settings.set', { highlights: { on: true, model: 'haiku' } })).rejects.toThrow(/Pick the agent/);
+    await expect(main.api.invoke('settings.set', { highlights: { on: false, agent: 'Codex', model: 'haiku' } })).rejects.toThrow("Loom can't run Codex.");
+    await expect(main.api.invoke('settings.set', { highlights: { on: true, agent: 'Claude Code' } })).rejects.toThrow(/Pick the model/);
 
-    const settings = await main.api.invoke('settings.setHighlights', { on: true, agent: 'Claude Code', model: 'haiku', effort: 'low' });
+    const settings = await main.api.invoke('settings.set', { highlights: { on: true, agent: 'Claude Code', model: 'haiku', effort: 'low' } });
     expect(settings.highlights).toEqual({ on: true, agent: 'Claude Code', model: 'haiku', effort: 'low' });
-    expect((await main.api.invoke('settings.setHighlights', { on: false, agent: 'OpenCode' })).highlights).toEqual({ on: false, agent: 'OpenCode' });
+    expect((await main.api.invoke('settings.set', { highlights: { on: false, agent: 'OpenCode' } })).highlights).toEqual({ on: false, agent: 'OpenCode' });
   });
 });
 
@@ -74,7 +74,7 @@ describe.skipIf(windows)('Session highlights on an agent other than the Sessionâ
       opencode: { highlightTurns: [noted('Run the migration.')] },
     });
     const { main, project } = await start(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' });
+    await main.api.invoke('settings.set', { highlights: { on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' } });
 
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Add the column' });
     const found = await highlightsWhere(main, id, (h) => h.highlights.length > 0);
@@ -92,7 +92,7 @@ describe.skipIf(windows)('Session highlights on an agent other than the Sessionâ
       claude: { highlightTurns: [noted('A test was skipped.')] },
     });
     const { main, project } = await start(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, agent: 'Claude Code', model: 'haiku', effort: 'low' });
+    await main.api.invoke('settings.set', { highlights: { on: true, agent: 'Claude Code', model: 'haiku', effort: 'low' } });
 
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'OpenCode', prompt: 'Fix the tests' });
     const found = await highlightsWhere(main, id, (h) => h.highlights.length > 0);
@@ -116,7 +116,7 @@ describe.skipIf(windows)('Session highlights on an agent other than the Sessionâ
     const main = await startMain({ machine });
     await waitFor(main.api, 'environments', (envs) => ready('OpenCode')(envs) && envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'signed-out');
     const project = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
-    await main.api.invoke('settings.setHighlights', { on: true, agent: 'Claude Code', model: 'haiku' });
+    await main.api.invoke('settings.set', { highlights: { on: true, agent: 'Claude Code', model: 'haiku' } });
 
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'OpenCode', prompt: 'Hi' });
     const failed = await highlightsWhere(main, id, (h) => h.error !== undefined);

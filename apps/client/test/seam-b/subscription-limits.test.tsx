@@ -150,7 +150,7 @@ describe('picking the limit the usage chip shows', () => {
   it('shows the limit picked, kept in the settings', () => {
     const main = renderApp();
     fireEvent.click(within(rightClickChip()).getByRole('menuitem', { name: 'Weekly limit' }));
-    expect(main.invoked.filter((call) => call.command === 'settings.setUsageChipLimit').map((call) => call.params)).toEqual([{ limit: 'weekly' }]);
+    expect(main.calls('settings.set')).toEqual([{ usageChipLimit: 'weekly' }]);
     expect(usageChip().getAttribute('aria-label')).toBe('Context 25% used · Weekly limit 66% left');
     expect(usageChip().textContent).toBe('25%wk66%');
   });

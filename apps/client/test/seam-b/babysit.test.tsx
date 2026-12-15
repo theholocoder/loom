@@ -315,7 +315,7 @@ describe('the auto-prompt default in Settings', () => {
     expect(box.checked).toBe(false);
 
     fireEvent.click(box);
-    await waitFor(() => expect(main.calls('settings.setAutoPromptDefault')).toEqual([{ on: true }]));
+    await waitFor(() => expect(main.calls('settings.set')).toEqual([{ autoPromptDefault: true }]));
     await waitFor(() => expect(box.checked).toBe(true));
   });
 });

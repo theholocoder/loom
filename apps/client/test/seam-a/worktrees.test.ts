@@ -147,8 +147,8 @@ describe('a worktree Session', () => {
     expect(await waitFor(main.api, 'settings', () => true)).toMatchObject({ worktreeRoot: '~/loom/worktrees' });
     const root = machine.folder('elsewhere');
 
-    expect(await main.api.invoke('settings.setWorktreeRoot', { worktreeRoot: `${root}/` })).toMatchObject({ worktreeRoot: `${root}/` });
-    await expect(main.api.invoke('settings.setWorktreeRoot', { worktreeRoot: 'relative/path' })).rejects.toThrow('must be an absolute path or start with ~');
+    expect(await main.api.invoke('settings.set', { worktreeRoot: `${root}/` })).toMatchObject({ worktreeRoot: `${root}/` });
+    await expect(main.api.invoke('settings.set', { worktreeRoot: 'relative/path' })).rejects.toThrow('must be an absolute path or start with ~');
     await main.close();
 
     const again = await startMain({ machine, userDataDir });
@@ -169,10 +169,10 @@ describe('the worktree root setting', () => {
     const taken = join(machine.folder('roots-taken'), 'a-file');
     writeFileSync(taken, 'not a folder\n');
 
-    expect(await main.api.invoke('settings.setWorktreeRoot', { worktreeRoot: root })).toMatchObject({ worktreeRoot: root });
+    expect(await main.api.invoke('settings.set', { worktreeRoot: root })).toMatchObject({ worktreeRoot: root });
     expect(existsSync(`${machine.folder('roots')}/new`)).toBe(false);
 
-    await expect(main.api.invoke('settings.setWorktreeRoot', { worktreeRoot: `${taken}/worktrees` })).rejects.toThrow(`"${taken}/worktrees" can't be the worktree root: there can't be a folder there in Native`);
+    await expect(main.api.invoke('settings.set', { worktreeRoot: `${taken}/worktrees` })).rejects.toThrow(`"${taken}/worktrees" can't be the worktree root: there can't be a folder there in Native`);
     expect((await waitFor(main.api, 'settings', () => true)).worktreeRoot).toBe(root);
   });
 });

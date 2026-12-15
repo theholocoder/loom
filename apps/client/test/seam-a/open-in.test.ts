@@ -25,13 +25,13 @@ describe('open in editor and terminal', () => {
     const main = await startMain({ machine: tempMachine(), userDataDir });
     expect(await waitFor(main.api, 'settings', () => true)).toMatchObject({ editorCommand: 'code', terminalCommand: '' });
 
-    await main.api.invoke('settings.setEditorCommand', { editorCommand: ' my-editor --new-window ' });
-    expect(await main.api.invoke('settings.setTerminalCommand', { terminalCommand: 'my-term -d {path}' })).toMatchObject({
+    await main.api.invoke('settings.set', { editorCommand: ' my-editor --new-window ' });
+    expect(await main.api.invoke('settings.set', { terminalCommand: 'my-term -d {path}' })).toMatchObject({
       editorCommand: 'my-editor --new-window',
       terminalCommand: 'my-term -d {path}',
     });
-    await expect(main.api.invoke('settings.setEditorCommand', { editorCommand: '  ' })).rejects.toThrow('The editor command is empty');
-    await expect(main.api.invoke('settings.setEditorCommand', { editorCommand: 'code "unclosed' })).rejects.toThrow('unclosed quote');
+    await expect(main.api.invoke('settings.set', { editorCommand: '  ' })).rejects.toThrow('The editor command is empty');
+    await expect(main.api.invoke('settings.set', { editorCommand: 'code "unclosed' })).rejects.toThrow('unclosed quote');
     await main.close();
 
     const again = await startMain({ machine: tempMachine(), userDataDir });
@@ -40,7 +40,7 @@ describe('open in editor and terminal', () => {
 
   it("opens the Session's working copy in the editor, run in its Environment", async () => {
     const { machine, main, checkout, id } = await withSession();
-    await main.api.invoke('settings.setEditorCommand', { editorCommand: 'my-editor --new-window' });
+    await main.api.invoke('settings.set', { editorCommand: 'my-editor --new-window' });
 
     await main.api.invoke('sessions.openInEditor', { id });
 
@@ -49,7 +49,7 @@ describe('open in editor and terminal', () => {
 
   it('opens a file of the working copy in the editor', async () => {
     const { machine, main, checkout, id } = await withSession();
-    await main.api.invoke('settings.setEditorCommand', { editorCommand: 'my-editor --goto "{path}"' });
+    await main.api.invoke('settings.set', { editorCommand: 'my-editor --goto "{path}"' });
 
     await main.api.invoke('sessions.openInEditor', { id, file: 'src/app.ts' });
 
@@ -63,9 +63,9 @@ describe('open in editor and terminal', () => {
 
     await expect(main.api.invoke('sessions.openInTerminal', { id })).rejects.toThrow('Set a terminal command in Settings');
 
-    await main.api.invoke('settings.setTerminalCommand', { terminalCommand: 'my-term' });
+    await main.api.invoke('settings.set', { terminalCommand: 'my-term' });
     await main.api.invoke('sessions.openInTerminal', { id });
-    await main.api.invoke('settings.setTerminalCommand', { terminalCommand: 'my-term --working-directory {path}' });
+    await main.api.invoke('settings.set', { terminalCommand: 'my-term --working-directory {path}' });
     await main.api.invoke('sessions.openInTerminal', { id });
 
     // Launches don't wait for the program, so the two runs may log in either order.
@@ -81,7 +81,7 @@ describe('open in editor and terminal', () => {
 
   it("says so when the editor isn't on the Environment's PATH", async () => {
     const { main, id } = await withSession();
-    await main.api.invoke('settings.setEditorCommand', { editorCommand: 'no-such-editor' });
+    await main.api.invoke('settings.set', { editorCommand: 'no-such-editor' });
 
     await expect(main.api.invoke('sessions.openInEditor', { id })).rejects.toThrow(
       "no-such-editor isn't installed in Native, or isn't on your shell's PATH. Check the editor command in Settings.",

@@ -38,7 +38,7 @@ export function useInbox(): InboxControl {
   const value = local ?? stored ?? DEFAULT_INBOX;
   const keep = (next: InboxSettings, change: Partial<InboxSettings>) => {
     setLocal(next);
-    api.invoke('settings.setInbox', change).catch((e: unknown) => {
+    api.invoke('settings.set', { inbox: change }).catch((e: unknown) => {
       console.error('could not keep the Inbox:', e);
       setLocal((pending) => (pending === next ? undefined : pending));
     });

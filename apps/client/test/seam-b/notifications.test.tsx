@@ -45,7 +45,7 @@ describe('notifications in Settings', () => {
     expect(boxes.map((box) => box.checked)).toEqual([false, false, false, false, false]);
 
     fireEvent.click(boxes[1]!);
-    await waitFor(() => expect(main.calls('settings.setNotification')).toEqual([{ kind: 'question', on: true }]));
+    await waitFor(() => expect(main.calls('settings.set')).toEqual([{ notifications: { question: true } }]));
     await waitFor(() => expect(boxes[1]!.checked).toBe(true));
   });
 

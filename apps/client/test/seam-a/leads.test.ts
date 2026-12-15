@@ -39,8 +39,8 @@ describe('the Leads experiment', () => {
     const main = await started(machine, userDataDir);
     expect(await waitFor(main.api, 'settings', () => true)).toMatchObject({ leads: false, leadRunningLimit: 4 });
 
-    expect((await main.api.invoke('settings.setLeads', { on: true })).leads).toBe(true);
-    await expect(main.api.invoke('settings.setLeads', { on: 'yes' as never })).rejects.toThrow();
+    expect((await main.api.invoke('settings.set', { leads: true })).leads).toBe(true);
+    await expect(main.api.invoke('settings.set', { leads: 'yes' as never })).rejects.toThrow();
     await main.close();
 
     expect((await waitFor((await started(machine, userDataDir)).api, 'settings', () => true)).leads).toBe(true);
@@ -63,7 +63,7 @@ describe('starting a Lead', () => {
     const { machine, checkout } = machineWith([{ chunks: ['On it.'] }, { chunks: ['On it.'] }, { chunks: ['Done.'] }]);
     const userDataDir = tempDir('loom-user-data-');
     const main = await started(machine, userDataDir);
-    await main.api.invoke('settings.setLeads', { on: true });
+    await main.api.invoke('settings.set', { leads: true });
     const project = await main.api.invoke('projects.link', { path: checkout });
 
     const inWorktree = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
@@ -84,12 +84,12 @@ describe('starting a Lead', () => {
   it('keeps existing Leads working once turned off, and only blocks new ones', async () => {
     const { machine, checkout } = machineWith([{ chunks: ['On it.'] }, { chunks: ['Still on it.'] }]);
     const main = await started(machine, tempDir('loom-user-data-'));
-    await main.api.invoke('settings.setLeads', { on: true });
+    await main.api.invoke('settings.set', { leads: true });
     const project = await main.api.invoke('projects.link', { path: checkout });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Lead the checkout redesign', lead: true });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
 
-    await main.api.invoke('settings.setLeads', { on: false });
+    await main.api.invoke('settings.set', { leads: false });
 
     expect(await main.api.invoke('sessions.send', { id, prompt: 'And the cart too' })).toMatchObject({ sent: true });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Still on it.'), { sessionId: id });
@@ -104,7 +104,7 @@ describe("a Lead's tools", () => {
   it("are answered by the Client through the bridge, for the Lead's own token only", async () => {
     const { machine, checkout } = machineWith([{ chunks: [{ loomTool: { name: 'list_sessions' } }, { loomTool: { name: 'list_sessions', token: 'not-a-lead' } }, 'Done.'] }]);
     const main = await started(machine, tempDir('loom-user-data-'));
-    await main.api.invoke('settings.setLeads', { on: true });
+    await main.api.invoke('settings.set', { leads: true });
     const project = await main.api.invoke('projects.link', { path: checkout });
 
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'What are you leading?', lead: true });
@@ -119,7 +119,7 @@ describe("a Lead's tools", () => {
   it("are given only to a Lead's agent: the bridge's address and the Lead's token in its MCP server's env", async () => {
     const { machine, checkout } = machineWith([{ chunks: ['On it.'] }, { chunks: ['On it.'] }]);
     const main = await started(machine, tempDir('loom-user-data-'));
-    await main.api.invoke('settings.setLeads', { on: true });
+    await main.api.invoke('settings.set', { leads: true });
     const project = await main.api.invoke('projects.link', { path: checkout });
 
     const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Lead the checkout redesign', lead: true });
@@ -146,11 +146,11 @@ describe("a Lead's instructions", () => {
   it("follow Loom's own with the user's: the Project's own, or else the default set in Settings", async () => {
     const { machine, checkout } = machineWith([{ chunks: ['On it.'] }, { chunks: ['On it.'] }]);
     const main = await started(machine, tempDir('loom-user-data-'));
-    await main.api.invoke('settings.setLeads', { on: true });
-    expect((await main.api.invoke('settings.setLeadInstructions', { instructions: '  Write the spec first, then the tasks.\n' })).leadInstructions).toBe('Write the spec first, then the tasks.');
+    await main.api.invoke('settings.set', { leads: true });
+    expect((await main.api.invoke('settings.set', { leadInstructions: '  Write the spec first, then the tasks.\n' })).leadInstructions).toBe('Write the spec first, then the tasks.');
     const project = await main.api.invoke('projects.link', { path: checkout });
     const tooLong = 'x'.repeat(LEAD_INSTRUCTIONS_MAX + 1);
-    await expect(main.api.invoke('settings.setLeadInstructions', { instructions: tooLong })).rejects.toThrow(`at most ${LEAD_INSTRUCTIONS_MAX.toLocaleString('en')} characters`);
+    await expect(main.api.invoke('settings.set', { leadInstructions: tooLong })).rejects.toThrow(`at most ${LEAD_INSTRUCTIONS_MAX.toLocaleString('en')} characters`);
     await expect(main.api.invoke('projects.edit', { id: project.id, leadInstructions: tooLong })).rejects.toThrow(`at most ${LEAD_INSTRUCTIONS_MAX.toLocaleString('en')} characters`);
     expect(await main.api.invoke('projects.edit', { id: project.id, leadInstructions: '  ' })).not.toHaveProperty('leadInstructions');
 
@@ -168,7 +168,7 @@ describe("a Lead's instructions", () => {
     const { machine, checkout } = machineWith([{ chunks: ['On it.'] }], { resumedTurns: [{ chunks: ['Still on it.'] }], refuse: ['session/resume'] });
     const userDataDir = tempDir('loom-user-data-');
     const main = await started(machine, userDataDir);
-    await main.api.invoke('settings.setLeads', { on: true });
+    await main.api.invoke('settings.set', { leads: true });
     const project = await main.api.invoke('projects.link', { path: checkout });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Lead the checkout redesign', lead: true });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
@@ -195,8 +195,8 @@ describe.skipIf(windows)("a Lead on Claude Code", () => {
     machine.installClaude({ version: '2.1.332', signedIn: true, acp: { turns: [{ chunks: ['On it.'] }, { chunks: ['On it.'] }] } });
     const main = await startMain({ machine, userDataDir: tempDir('loom-user-data-') });
     await waitFor(main.api, 'environments', (envs) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready');
-    await main.api.invoke('settings.setLeads', { on: true });
-    await main.api.invoke('settings.setLeadInstructions', { instructions: 'Écris la spécification d’abord.' });
+    await main.api.invoke('settings.set', { leads: true });
+    await main.api.invoke('settings.set', { leadInstructions: 'Écris la spécification d’abord.' });
     const project = await main.api.invoke('projects.link', { path: checkout });
 
     const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Lead the checkout redesign', lead: true });
@@ -216,7 +216,7 @@ describe("a Lead's Session", () => {
     const { machine, checkout } = machineWith([{ chunks: ['On it.'] }, { chunks: ['Done.'] }]);
     const userDataDir = tempDir('loom-user-data-');
     const main = await started(machine, userDataDir);
-    await main.api.invoke('settings.setLeads', { on: true });
+    await main.api.invoke('settings.set', { leads: true });
     const project = await main.api.invoke('projects.link', { path: checkout });
     const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Lead the checkout redesign', lead: true });
     const task = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Spec the checkout steps' });
@@ -252,7 +252,7 @@ function leadMachine(lead: { prompt: string; chunks: NonNullable<AcpTurn['chunks
 
 async function withLeads(machine: Machine, checkout: string) {
   const main = await started(machine, tempDir('loom-user-data-'));
-  await main.api.invoke('settings.setLeads', { on: true });
+  await main.api.invoke('settings.set', { leads: true });
   const project = await main.api.invoke('projects.link', { path: checkout });
   return { main, project };
 }
@@ -274,7 +274,7 @@ describe("a Lead's Sessions' desktop Notifications", () => {
       },
     );
     const { main, project } = await withLeads(machine, checkout);
-    for (const kind of ['finished', 'question', 'approval', 'feedback', 'stuck'] as const) await main.api.invoke('settings.setNotification', { kind, on: true });
+    for (const kind of ['finished', 'question', 'approval', 'feedback', 'stuck'] as const) await main.api.invoke('settings.set', { notifications: { [kind]: true } });
 
     const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
     for (const [id, reason] of [[2, 'finished'], [3, 'error'], [4, 'question'], [5, 'approval']] as const) await waitFor(main.api, 'sessions', session(id, (s) => s.waitingReason === reason));
@@ -468,8 +468,8 @@ describe('a Lead starting Sessions', () => {
       { 'Fix the invoice totals': [{ chunks: [{ hold: 'invoices' }, 'Fixed.'] }] },
     );
     const { main, project } = await withLeads(machine, checkout);
-    await expect(main.api.invoke('settings.setLeadRunningLimit', { limit: 0 })).rejects.toThrow('A Lead runs a whole number of Sessions at once, at least 1.');
-    expect((await main.api.invoke('settings.setLeadRunningLimit', { limit: 1 })).leadRunningLimit).toBe(1);
+    await expect(main.api.invoke('settings.set', { leadRunningLimit: 0 })).rejects.toThrow('A Lead runs a whole number of Sessions at once, at least 1.');
+    expect((await main.api.invoke('settings.set', { leadRunningLimit: 1 })).leadRunningLimit).toBe(1);
 
     const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Follow the billing issues', lead: true });
 
@@ -515,7 +515,7 @@ describe('a Lead driving its Sessions', () => {
       },
     );
     const { main, project } = await withLeads(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: CHEAP });
+    await main.api.invoke('settings.set', { highlights: { on: true, agent: 'OpenCode', model: CHEAP } });
     const checked = (id: number, count: number) => waitFor(main.api, 'highlights', (h) => !h.checking && !h.pending && h.highlights.length === count, { sessionId: id });
 
     const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
@@ -947,7 +947,7 @@ describe("a Lead's reports", () => {
     );
     const userDataDir = tempDir('loom-user-data-');
     const main = await started(machine, userDataDir);
-    await main.api.invoke('settings.setLeads', { on: true });
+    await main.api.invoke('settings.set', { leads: true });
     const project = await main.api.invoke('projects.link', { path: checkout });
 
     const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
@@ -1053,7 +1053,7 @@ describe('making a Session a Lead', () => {
     const { machine, checkout } = machineWith([{ chunks: ['On it.'] }], { resumedTurns: [{ chunks: [{ loomTool: { name: 'list_sessions' } }, 'Leading now.'] }] });
     const userDataDir = tempDir('loom-user-data-');
     const main = await started(machine, userDataDir);
-    await main.api.invoke('settings.setLeads', { on: true });
+    await main.api.invoke('settings.set', { leads: true });
     const project = await main.api.invoke('projects.link', { path: checkout });
     const plain = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout', prompt: 'Build the checkout', approvalMode: 'full' });
     await waitFor(main.api, 'sessions', session(plain.id, (s) => s.status === 'waiting'));
@@ -1079,7 +1079,7 @@ describe('making a Session a Lead', () => {
   it("stores it at once while its agent runs, and restarts the agent with the Lead tools only once its run ends, before the message queued behind it", async () => {
     const { machine, checkout } = machineWith([{ chunks: [{ hold: 'busy' }, 'Done.'] }], { resumedTurns: [{ chunks: ['Leading now.'] }] });
     const main = await started(machine, tempDir('loom-user-data-'));
-    await main.api.invoke('settings.setLeads', { on: true });
+    await main.api.invoke('settings.set', { leads: true });
     const project = await main.api.invoke('projects.link', { path: checkout });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Build the checkout' });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working'));
@@ -1106,7 +1106,7 @@ describe('making a Session a Lead', () => {
     const { machine, checkout } = machineWith([{ chunks: ['On it.'] }]);
     const userDataDir = tempDir('loom-user-data-');
     const main = await started(machine, userDataDir);
-    await main.api.invoke('settings.setLeads', { on: true });
+    await main.api.invoke('settings.set', { leads: true });
     const project = await main.api.invoke('projects.link', { path: checkout });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Build the checkout' });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
@@ -1132,7 +1132,7 @@ describe('making a Session a Lead', () => {
     await expect(main.api.invoke('sessions.makeLead', { id: archived.id })).rejects.toThrow('This Session is archived.');
     await expect(main.api.invoke('sessions.makeLead', { id: lead.id })).rejects.toThrow('This Session is a Lead already.');
     await expect(main.api.invoke('sessions.makeLead', { id: task.id })).rejects.toThrow("This Session belongs to a Lead, so it can't be made one.");
-    await main.api.invoke('settings.setLeads', { on: false });
+    await main.api.invoke('settings.set', { leads: false });
     await expect(main.api.invoke('sessions.makeLead', { id: plain.id })).rejects.toThrow('Leads are turned off in Settings.');
 
     const listed = await main.api.invoke('sessions.list');

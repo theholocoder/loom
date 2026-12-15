@@ -168,7 +168,7 @@ describe("a Session's archive progress", () => {
     machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Started.'] }], promptTurns: { 'Lead the checkout': [{ chunks: [startCart, 'Done.'] }], 'Write the cart': [{ chunks: ['Cart written.'] }] } } });
     const main = await startMain({ machine });
     await waitFor(main.api, 'environments', ready);
-    await main.api.invoke('settings.setLeads', { on: true });
+    await main.api.invoke('settings.set', { leads: true });
     const project = await main.api.invoke('projects.link', { path: checkout });
     const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Lead the checkout', lead: true });
     const [cart] = (await waitFor(main.api, 'sessions', (sessions) => sessions.some((s) => s.leadId === lead.id && s.status === 'waiting') && sessions.some((s) => s.id === lead.id && s.status === 'waiting'))).filter((s) => s.leadId === lead.id);
