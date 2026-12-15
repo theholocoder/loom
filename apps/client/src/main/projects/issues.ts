@@ -10,7 +10,8 @@ import type { ForgeKind, ForgeStatus, Issue, IssueDetails } from '../../shared/a
 import { FORGE_CLI } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import { forgeItemNamed, isPageOf, isWebLink, type ForgeItemName } from './merge-requests';
-import { runJson, runJsonList, timeOf } from './merge-request-activity';
+import { runJson, runJsonList } from './forge-cli';
+import { timeOf } from './merge-request-activity';
 
 const ISSUES_LISTED = 100;
 const COMMENTS_READ = 100;

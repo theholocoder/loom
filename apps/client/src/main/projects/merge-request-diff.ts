@@ -6,7 +6,7 @@
 import type { ForgeStatus, MergeRequestDiff, MergeRequestDiffFile } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import { MAX_FILE_DIFF_CHARS } from '../sessions/diff';
-import { runJsonList } from './merge-request-activity';
+import { runJsonList } from './forge-cli';
 import { mergeRequestForge } from './merge-requests';
 
 /** How many files one call lists at most: past what it lists, Loom says there are more. */
