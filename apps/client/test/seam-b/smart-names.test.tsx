@@ -89,14 +89,14 @@ describe('the New Session form with smart names on', () => {
     ]);
   });
 
-  it("suggests a Lead's branch from the prompt, as Leads aren't named by the model", () => {
+  it('leaves the branch of a Lead started here for the model to name too', () => {
     renderApp(ON, { leads: true });
     const pane = startNewSession();
     fireEvent.click(within(pane).getByRole('switch', { name: 'Lead' }));
 
     typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Fix the login bug');
 
-    expect(branchInput(pane).value).toBe('loom/fix-login-bug');
+    expect(branchInput(pane).value).toBe('');
   });
 
   it('still suggests a branch from the prompt with smart names off', () => {

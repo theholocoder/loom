@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
-import type { EnvironmentStatus, Session, SessionSetup } from '../../src/shared/api';
+import { git, startMain, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import type { EnvironmentStatus, Session } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
@@ -26,15 +26,6 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
   return !!found && check(found);
 };
 
-function recordSetups(main: MainHarness): () => Array<SessionSetup | undefined> {
-  const seen: Array<SessionSetup | undefined> = [];
-  main.api.subscribe('sessions', (sessions) => {
-    const setup = sessions.length ? sessions[0]!.setup : undefined;
-    if (JSON.stringify(seen.at(-1)) !== JSON.stringify(setup)) seen.push(setup);
-  });
-  return () => seen.slice(1);
-}
-
 function namingPrompts(machine: Machine): string[] {
   return machine
     .acpMessages()
@@ -56,9 +47,8 @@ describe('the smart names setting', () => {
 });
 
 describe('a new worktree Session with smart names on', () => {
-  it('asks the model for its branch and title first, then creates the worktree on that branch and starts its agent', async () => {
-    const { machine, main, project } = await started([answer({ branch: 'fix/login-redirect', title: 'Fix the login redirect loop' })]);
-    const setups = recordSetups(main);
+  it('fetches origin while the model names the branch and title, then creates the worktree on that branch and starts its agent', async () => {
+    const { machine, main, project } = await started([{ chunks: [{ hold: 'naming' }, JSON.stringify({ branch: 'fix/login-redirect', title: 'Fix the login redirect loop' })] }]);
 
     const start = await main.api.invoke('sessions.start', { projectId: project.id, workingCopy: 'worktree', prompt: 'the login page keeps redirecting to itself after I sign in, please look' });
 
@@ -67,26 +57,27 @@ describe('a new worktree Session with smart names on', () => {
       setup: {
         steps: [
           { kind: 'name', state: 'running' },
-          { kind: 'fetch', state: 'waiting' },
+          { kind: 'fetch', state: 'running' },
           { kind: 'worktree', state: 'waiting' },
           { kind: 'agent', state: 'waiting' },
         ],
       },
     });
     expect(start.setup!.steps[2]!.branch).toBeUndefined();
+    const fetched = await waitFor(main.api, 'sessions', session(start.id, (s) => s.setup?.steps[1]?.state === 'done'));
+    expect(fetched.find((s) => s.id === start.id)!.setup!.steps.map((step) => [step.kind, step.state])).toEqual([
+      ['name', 'running'],
+      ['fetch', 'done'],
+      ['worktree', 'waiting'],
+      ['agent', 'waiting'],
+    ]);
+
+    machine.release('naming');
 
     const done = await waitFor(main.api, 'sessions', session(start.id, (s) => !s.setup));
     const named = done.find((s) => s.id === start.id)!;
     expect(named).toMatchObject({ branch: 'fix/login-redirect', title: 'Fix the login redirect loop' });
     expect(git(named.workingCopy.path, 'symbolic-ref', '--short', 'HEAD')).toBe('fix/login-redirect');
-    expect(setups()[0]).toEqual({
-      steps: [
-        { kind: 'name', state: 'done' },
-        { kind: 'fetch', state: 'running' },
-        { kind: 'worktree', state: 'waiting', branch: 'fix/login-redirect' },
-        { kind: 'agent', state: 'waiting' },
-      ],
-    });
     const [prompt] = namingPrompts(machine);
     expect(prompt).toContain('the login page keeps redirecting to itself after I sign in, please look');
   });
@@ -100,7 +91,7 @@ describe('a new worktree Session with smart names on', () => {
     expect(done.find((s) => s.id === start.id)).toMatchObject({ branch: 'loom/fix-login-bug', title: 'Fix the login bug' });
   });
 
-  it("falls back to Loom's own names when the naming agent doesn't even start within 30 seconds", async () => {
+  it("falls back to Loom's own names when the naming agent doesn't even start within 30 seconds, and never prompts it once it does", async () => {
     const { machine, main, project } = await started([answer({ branch: 'fix/late', title: 'Late title' })], { holdNew: 'start' });
 
     const start = await main.api.invoke('sessions.start', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
@@ -109,7 +100,8 @@ describe('a new worktree Session with smart names on', () => {
     const named = await waitFor(main.api, 'sessions', session(start.id, (s) => s.setup?.steps[0]?.state === 'done'));
     expect(named.find((s) => s.id === start.id)).toMatchObject({ branch: 'loom/fix-login-bug', title: 'Fix the login bug' });
     machine.release('start');
-    await waitFor(main.api, 'sessions', session(start.id, (s) => !s.setup));
+    await waitFor(main.api, 'sessions', session(start.id, (s) => s.status === 'waiting'));
+    expect(namingPrompts(machine)).toEqual([]);
   });
 
   it('keeps a branch name the user typed, and only takes the title', async () => {
@@ -129,6 +121,18 @@ describe('a new worktree Session with smart names on', () => {
 
     const done = await waitFor(main.api, 'sessions', session(start.id, (s) => !s.setup && s.title === 'Fix the login redirect'));
     expect(done.find((s) => s.id === start.id)).toMatchObject({ branch: 'loom/fix-login-bug' });
+  });
+});
+
+describe('a Lead started from the New Session form with smart names on', () => {
+  it('gets its branch and title from the model too', async () => {
+    const { main, project } = await started([answer({ branch: 'feat/billing-export', title: 'Export billing data' })]);
+    await main.api.invoke('settings.set', { leads: true });
+
+    const start = await main.api.invoke('sessions.start', { projectId: project.id, workingCopy: 'worktree', prompt: 'Lead the billing export work', lead: true });
+
+    const done = await waitFor(main.api, 'sessions', session(start.id, (s) => !s.setup));
+    expect(done.find((s) => s.id === start.id)).toMatchObject({ lead: true, branch: 'feat/billing-export', title: 'Export billing data' });
   });
 });
 

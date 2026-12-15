@@ -28,6 +28,7 @@ export interface NewWorktree extends WorktreePlace {
   branch: { new: string; base?: ExistingBranch } | { existing: ExistingBranch };
   defaultBranch?: string;
   at?: string;
+  fetched?: Fetched;
 }
 
 export const FETCH_TIMEOUT_MS = 120_000;
@@ -46,7 +47,7 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
   let created: boolean;
   if ('new' in worktree.branch) {
     await checkBranchName(environment, worktree.branch.new);
-    const fetched = await tryFetchOrigin(environment, checkout);
+    const fetched = worktree.fetched ?? (await tryFetchOrigin(environment, checkout));
     progress({ fetched });
     const picked = worktree.branch.base ?? (await defaultBase(environment, checkout, fetched, worktree.defaultBranch));
     if (!picked) throw new UserError("There's no branch to start the worktree from: commit on a branch first");
@@ -220,7 +221,7 @@ export async function branchWhere(environment: GitRunner, checkout: string, name
 
 export type Fetched = { state: 'fetched' } | { state: 'failed'; error: string } | { state: 'none' };
 
-async function tryFetchOrigin(environment: GitRunner, checkout: string): Promise<Fetched> {
+export async function tryFetchOrigin(environment: GitRunner, checkout: string): Promise<Fetched> {
   if ((await git(environment, ['-C', checkout, 'remote', 'get-url', 'origin'])).exitCode !== 0) return { state: 'none' };
   const result = await git(environment, ['-C', checkout, 'fetch', '--quiet', 'origin'], FETCH_TIMEOUT_MS);
   return result.exitCode === 0 ? { state: 'fetched' } : { state: 'failed', error: describeFailure('git', result) };

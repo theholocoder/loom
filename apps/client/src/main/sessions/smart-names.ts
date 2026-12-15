@@ -1,7 +1,7 @@
 import type { SmartNamesSettings } from '../../shared/api';
 import type { Agents } from '../agents/registry';
 import { askToolLess, TOOL_LESS_FOLDERS, type ToolLessEnvironment } from '../agents/tool-less-run';
-import type { Clock, TimerHandle } from '../clock';
+import type { Clock } from '../clock';
 import { titleOf } from './session-inputs';
 
 export const NAMING_TIMEOUT_MS = 30_000;
@@ -30,8 +30,7 @@ export interface NamerOptions {
 }
 
 export function namer({ agents, clock, settings, environment: environmentOf }: NamerOptions): Namer {
-  const late = `It didn't name the Session within ${NAMING_TIMEOUT_MS / 1000} seconds.`;
-  const ask = async (projectId: number, request: string): Promise<SessionNames> => {
+  const name = async (projectId: number, request: string): Promise<SessionNames> => {
     const { agent: agentName, model, effort } = settings();
     if (!agentName) throw new Error('Smart names has no agent picked.');
     const environment = environmentOf(projectId);
@@ -44,22 +43,11 @@ export function namer({ agents, clock, settings, environment: environmentOf }: N
       pick: { model, effort },
       clock,
       timeoutMs: NAMING_TIMEOUT_MS,
-      timeoutError: late,
+      timeoutError: `It didn't name the Session within ${NAMING_TIMEOUT_MS / 1000} seconds.`,
     });
     return readNames(reply);
   };
-  return {
-    on: () => settings().on,
-    async name(projectId, request) {
-      let timer: TimerHandle | undefined;
-      const timedOut = new Promise<never>((_, reject) => (timer = clock.setTimeout(() => reject(new Error(late)), NAMING_TIMEOUT_MS)));
-      try {
-        return await Promise.race([ask(projectId, request), timedOut]);
-      } finally {
-        clock.clearTimeout(timer!);
-      }
-    },
-  };
+  return { on: () => settings().on, name };
 }
 
 export function namingPrompt(request: string): string {

@@ -46,11 +46,33 @@ export interface ToolLessRun {
   onClosed?: (spent: { tokens?: TokenCounts; cost: number }) => Promise<void> | void;
 }
 
-export async function askToolLess({ adapter, environment, folder, prompt, pick, clock, timeoutMs, timeoutError, onOpened, onClosed }: ToolLessRun): Promise<string> {
+export function askToolLess(run: ToolLessRun): Promise<string> {
+  const { clock, timeoutMs, timeoutError } = run;
+  const deadline: Deadline = { passed: false, stop: () => {} };
+  let timer: TimerHandle | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = clock.setTimeout(() => {
+      deadline.passed = true;
+      deadline.stop();
+      reject(new Error(timeoutError));
+    }, timeoutMs);
+  });
+  const asked = ask(run, deadline);
+  asked.catch(() => {});
+  return Promise.race([asked, late]).finally(() => clock.clearTimeout(timer!));
+}
+
+interface Deadline {
+  passed: boolean;
+  stop: () => void;
+}
+
+async function ask({ adapter, environment, folder, prompt, pick, timeoutError, onOpened, onClosed }: ToolLessRun, deadline: Deadline): Promise<string> {
   await environment.ready();
   const tempDir = environment.tempDir();
   const workingCopy = `${tempDir}/${folder.name}`;
   await writeFolder(environment, workingCopy, folder.readme);
+  if (deadline.passed) throw new Error(timeoutError);
   let reply = '';
   let settle: (outcome: { error?: string }) => void = () => {};
   const done = new Promise<{ error?: string }>((resolve) => (settle = resolve));
@@ -84,20 +106,19 @@ export async function askToolLess({ adapter, environment, folder, prompt, pick, 
   };
   // `toolsOff` stands in for any approval policy; the adapter still takes one.
   agent = await adapter.open({ environment, workingCopy, tempDir, approvals: DEFAULT_APPROVALS, toolsOff: true, onEvent });
-  let timer: TimerHandle | undefined;
   try {
     await onOpened?.(agent.id);
     await agent.configure(pick);
-    timer = clock.setTimeout(() => {
+    if (deadline.passed) throw new Error(timeoutError);
+    deadline.stop = () => {
       agent!.cancel();
       settle({ error: timeoutError });
-    }, timeoutMs);
+    };
     agent.prompt({ text: prompt, files: [] });
     const outcome = await done;
     if (outcome.error) throw new Error(outcome.error);
     return reply;
   } finally {
-    if (timer !== undefined) clock.clearTimeout(timer);
     await agent.close().catch(() => {});
     await onClosed?.({ tokens, cost });
   }

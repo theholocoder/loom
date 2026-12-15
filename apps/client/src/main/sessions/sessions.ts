@@ -12,7 +12,7 @@ import type { FeedbackDelivery } from './babysit';
 import { feedbackPrompt } from './feedback-prompt';
 import { mergeRequestForge } from '../projects/merge-requests';
 import type { LoomDatabase } from '../storage/database';
-import { branchWhere, checkBranchName, commitWork, createWorktree, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
+import { branchWhere, checkBranchName, commitWork, createWorktree, tryFetchOrigin, type Fetched, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
 import { failedSetup, firstSetup, named, NO_WORKTREE_YET, progressed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
 import { checkAnswer } from '../../shared/answers';
 import { goingOn } from '../../shared/going-on';
@@ -401,7 +401,7 @@ export class Sessions {
     let branch: string | undefined;
     let worktree: NewWorktree['branch'] | undefined;
     const { namer } = this.options;
-    const byModel = namedByModel({ smartNamesOn: namer?.on() === true, lead: title !== undefined || !!leadId || !!params.lead, issue: !!issue, typedBranch: params.branch });
+    const byModel = namedByModel({ smartNamesOn: namer?.on() === true, startedByLead: title !== undefined || leadId !== undefined, issue: !!issue, typedBranch: params.branch });
     const namesBranch = byModel.branch && workingCopy === 'worktree' && existing === undefined;
     const claimed = existing && 'worktree' in existing;
     if (existing && 'worktree' in existing) {
@@ -515,14 +515,22 @@ export class Sessions {
     const { projectId } = this.store.get(id);
     if (worktree) {
       try {
-        const branch = 'new' in worktree && names ? await this.namedBranch(id, worktree, names) : worktree;
         const project = this.options.project(projectId);
         if (!project) throw new UserError('The Project was removed.');
         const environment = this.environmentOf({ projectId });
+        let branch = worktree;
+        let fetched: Fetched | undefined;
+        if ('new' in worktree && names) {
+          const fetching = this.claims.inGitQueue(projectId, () => tryFetchOrigin(environment, project.checkout.path)).then((result) => {
+            this.changeSetup(id, (setup) => progressed(setup, { fetched: result }));
+            return result;
+          });
+          [branch, fetched] = await Promise.all([this.namedBranch(id, worktree, names), fetching]);
+        }
         const made = await this.claims.inGitQueue(projectId, async () => {
           const made = await createWorktree(
             environment,
-            { checkout: project.checkout.path, projectName: project.name, branchPrefix: project.branchPrefix, ...defaultBranchOf(project), branch, root: this.options.worktreeRoot() },
+            { checkout: project.checkout.path, projectName: project.name, branchPrefix: project.branchPrefix, ...defaultBranchOf(project), branch, fetched, root: this.options.worktreeRoot() },
             (event) => this.changeSetup(id, (setup) => progressed(setup, event)),
           );
           this.claims.claim(made.path);

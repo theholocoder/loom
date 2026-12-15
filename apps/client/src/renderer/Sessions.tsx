@@ -235,7 +235,7 @@ export function NewSession({
   const leadsOn = settings?.leads ?? false;
   const [pickedLead, setLead] = useState(restored?.lead ?? false);
   const lead = leadsOn && pickedLead;
-  const namesBranch = namedByModel({ smartNamesOn: !!settings && helperModelOn(settings.smartNames, (name) => !agentsOff.includes(name)), lead, issue: !!issue }).branch;
+  const namesBranch = namedByModel({ smartNamesOn: !!settings && helperModelOn(settings.smartNames, (name) => !agentsOff.includes(name)), startedByLead: false, issue: !!issue }).branch;
   const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const forgetDraft = useForgetDraft();
   const drafts = useDraftKeeper();
