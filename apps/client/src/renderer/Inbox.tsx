@@ -2,7 +2,7 @@
 // its Project's avatar with its status on it, with Pending approval, Snoozed,
 // Working and Archived Sessions in collapsed sections together at the bottom, as
 // docs/prototypes/side-panels.html draws it. Every section shows the same cards.
-import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { mergeRequestRef, readCiOf, type BabysitCi, type Project, type Session } from '../shared/api';
 import { countText } from '../shared/counted';
@@ -11,7 +11,7 @@ import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { useDates } from './dates';
 import { useNow } from './now';
-import { ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
+import { ArchiveBar, archivePhase, archiveStepsText, ArchiveStepLine, ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
 import { ProjectAvatar } from './ProjectAvatar';
 import { settingUp, StatusIcon } from './Sessions';
 import { LeadIcon, leadSessions } from './Leads';
@@ -28,8 +28,11 @@ export interface InboxProps {
   onSelect: (session: Session) => void;
 }
 
-export function InboxList({ sessions, projects, selectedId, onSelect }: InboxProps) {
+export function InboxList({ sessions: current, projects, selectedId, onSelect }: InboxProps) {
   const now = useNow();
+  // Sections and order go by where each card was; the cards show each Session as it is.
+  const sessions = current.map(placedWhereItWas);
+  const asItIs = new Map(current.map((s) => [s.id, s]));
   const removed = useTopic('removedProjects');
   const removedIds = useRemovedProjectIds();
   const projectsWithRemoved = [...projects, ...(removed ?? []).map((p) => ({ ...unknownProject(p.id), name: p.name, color: p.color }))];
@@ -41,7 +44,7 @@ export function InboxList({ sessions, projects, selectedId, onSelect }: InboxPro
       else next.delete(lead.id);
       return next;
     });
-  const needingYou = sessions.filter((s) => inInbox(s) && s.status === 'waiting').length;
+  const needingYou = current.filter((s) => inInbox(s) && s.status === 'waiting').length;
   const entries = inboxEntries(sessions);
   const listed = sessions.filter((s) => s.leadId === undefined);
   const pending = latestFirst(listed.filter(isPendingApproval));
@@ -50,7 +53,7 @@ export function InboxList({ sessions, projects, selectedId, onSelect }: InboxPro
   const archived = latestFirst(listed.filter((s) => s.status === 'archived'));
   const viewedLeadId = sessions.find((s) => s.id === selectedId)?.leadId;
   const card = (session: Session, props: Partial<SessionCardProps> = {}) => (
-    <SessionCard key={session.id} session={session} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} {...props} />
+    <SessionCard key={session.id} session={asItIs.get(session.id)!} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} {...props} />
   );
   const leadEntry = (lead: Session) => {
     const own = leadSessions(lead, sessions);
@@ -109,6 +112,14 @@ export function InboxList({ sessions, projects, selectedId, onSelect }: InboxPro
       </div>
     </>
   );
+}
+
+/** The Session as its card is placed: archived but its archive not over, or failed, where it was, until the card has left or archiving goes again. */
+function placedWhereItWas(session: Session): Session {
+  const { archiving } = session;
+  if (session.status !== 'archived' || !archiving) return session;
+  const { snoozedUntil: _, ...rest } = session;
+  return { ...rest, ...archiving.before };
 }
 
 /** Whether the Session is in the Inbox: a Working Lead, or Waiting, neither Snoozed nor Pending approval, and a Lead's only while held on an Approval request. */
@@ -192,7 +203,10 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
   const api = useApi();
   const [error, setError] = useState<string>();
   // A failure is about the Session as it was; once its status changes, it's stale.
-  useEffect(() => setError(undefined), [session.updatedAt]);
+  useEffect(() => {
+    setError(undefined);
+    setArchiveError(undefined);
+  }, [session.updatedAt]);
   const card = useRef<HTMLDivElement>(null);
   // The Session being viewed stays in sight, wherever its card moves.
   useEffect(() => {
@@ -206,13 +220,27 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
   const archiver = useArchive();
   const menu = useSessionMenu(session, setError);
   const [snoozing, setSnoozing] = useState(false);
+  const archiving = session.archiving;
+  const archive = archivePhase(session);
   /** A click handler running a card action, saying on the card why it failed. */
   const withRowError = (action: () => Promise<unknown>) => () => {
     setError(undefined);
     action().catch((e: unknown) => setError((e as Error).message));
   };
-  // Only a Waiting Session's card has actions, unless its setup failed; the others have their right-click menu.
-  const actions = !waiting || setup
+  /**
+   * Why archiving from the card failed, apart from its other actions' errors:
+   * shown unless the archive it asked for began and its failure shows on the
+   * card instead, telling archives apart by when they began.
+   */
+  const [archiveError, setArchiveError] = useState<{ text: string; startedAt: number | undefined }>();
+  const archiveNow = () => {
+    const startedAt = archiving?.startedAt;
+    setArchiveError(undefined);
+    archiver.archive(session).catch((e: unknown) => setArchiveError({ text: (e as Error).message, startedAt }));
+  };
+  const archiveErrorShown = archiveError && (!archiving?.error || archiveError.startedAt === archiving.startedAt) ? archiveError.text : undefined;
+  // Only a Waiting Session's card has actions, unless its setup failed; the others have their right-click menu. Archiving, it has none: its badge spins.
+  const actions = archive === 'running' || archive === 'done' || !waiting || setup
     ? []
     : [
         // A Session whose worktree is missing can only be archived.
@@ -226,24 +254,32 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
         ) : (
           !session.worktreeMissing && <SnoozeButton key="snooze" session={session} onOpenChange={setSnoozing} onError={setError} />
         ),
-        <Action key="archive" label="Archive" icon={Archive} onClick={withRowError(() => archiver.archive(session))} />,
+        <Action key="archive" label="Archive" icon={Archive} onClick={archiveNow} />,
         !session.worktreeMissing && !session.unread && <Action key="unread" label="Mark unread" icon={Mail} onClick={withRowError(() => api.invoke('sessions.setUnread', { id: session.id, unread: true }))} />,
       ].filter(Boolean);
   const needsYou = waiting && !snoozed && NEEDS_YOU.has(session.waitingReason);
-  const className = ['item', 'B-item', session.unread && 'unread', selected && 'sel', snoozing && 'menu-open', needsYou && 'needs-you', nested && 'nested', nested && inInbox(session) && 'surfaced', pill && 'lead', setup === 'running' && 'setting-up']
+  const className = ['item', 'B-item', session.unread && 'unread', selected && 'sel', snoozing && 'menu-open', needsYou && 'needs-you', nested && 'nested', nested && inInbox(session) && 'surfaced', pill && 'lead', setup === 'running' && 'setting-up', archive && `archive-${archive}`]
     .filter(Boolean)
     .join(' ');
   return (
-    <div ref={card} role={listItem ? 'listitem' : undefined} aria-label={listItem ? session.title : undefined} className={className} style={{ '--actions': actions.length } as CSSProperties} onContextMenu={menu.onContextMenu}>
+    <div
+      ref={card}
+      role={listItem ? 'listitem' : undefined}
+      aria-label={listItem ? session.title : undefined}
+      className={className}
+      style={{ '--actions': actions.length } as CSSProperties}
+      title={archiving && archive !== 'done' ? archiveStepsText(archiving) : undefined}
+      onContextMenu={menu.onContextMenu}
+    >
       <button type="button" className="open" aria-label={session.title} aria-current={selected ? 'true' : undefined} onClick={() => onSelect(session)}>
         <div className="l1">
           {nested ? (
-            <StatusIcon session={session} />
+            <CardStatus session={session} />
           ) : (
             <span className="av-badged" title={project.name}>
               <ProjectAvatar project={project} size={26} />
               <span className="av-status">
-                <StatusIcon session={session} />
+                <CardStatus session={session} />
               </span>
             </span>
           )}
@@ -252,33 +288,77 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
           {session.unread && <UnreadDot />}
           <CardTime session={session} now={now} />
         </div>
-        {(projectRemoved || pill || issue || mergeRequest || branch || setup) && (
-          <div className="l2">
-            {projectRemoved && <ProjectRemoved />}
-            {pill ? (
-              <LeadLine sessions={pill.sessions} />
-            ) : setup ? (
-              <span className={setup === 'failed' ? 'st-setup-failed' : undefined}>{setup === 'failed' ? "Couldn't start" : 'Setting up…'}</span>
-            ) : (
-              <>
-                {issue && <Ref title="Issue" icon={CircleDot} text={`#${issue.number}`} />}
-                {mergeRequestNumber && <MergeRequestRef session={session} text={mergeRequestNumber} />}
-                {branch && <Ref title="Branch" icon={GitBranch} text={branch} copy={copyable('branch name', branch)} branch />}
-              </>
-            )}
-          </div>
+        {/* Archiving, the step running takes the second line's place. */}
+        {archiving ? (
+          archive !== 'failed' && (
+            <div className="l2">
+              <ArchiveStepLine progress={archiving} />
+            </div>
+          )
+        ) : (
+          (projectRemoved || pill || issue || mergeRequest || branch || setup) && (
+            <div className="l2">
+              {projectRemoved && <ProjectRemoved />}
+              {pill ? (
+                <LeadLine sessions={pill.sessions} />
+              ) : setup ? (
+                <span className={setup === 'failed' ? 'st-setup-failed' : undefined}>{setup === 'failed' ? "Couldn't start" : 'Setting up…'}</span>
+              ) : (
+                <>
+                  {issue && <Ref title="Issue" icon={CircleDot} text={`#${issue.number}`} />}
+                  {mergeRequestNumber && <MergeRequestRef session={session} text={mergeRequestNumber} />}
+                  {branch && <Ref title="Branch" icon={GitBranch} text={branch} copy={copyable('branch name', branch)} branch />}
+                </>
+              )}
+            </div>
+          )
         )}
       </button>
+      {/* The failure sits outside the open button, to hold its Retry. */}
+      {archiving && archive === 'failed' && (
+        <div className="l2 archive-failure">
+          <ArchiveStepLine progress={archiving} />
+          <button type="button" className="retry" onClick={archiveNow}>
+            Retry
+          </button>
+        </div>
+      )}
+      {archiving && <ArchiveBar progress={archiving} />}
       {pill && pill.sessions.length > 0 && <SessionsPill {...pill} />}
       {error && (
         <div className="err row-error" role="alert">
           <ErrorText text={error} />
         </div>
       )}
+      {archiveErrorShown && (
+        <div className="err row-error" role="alert">
+          <ErrorText text={archiveErrorShown} />
+        </div>
+      )}
       {actions.length > 0 && <div className="hover-actions">{actions}</div>}
       {archiver.dialog}
       {menu.dialogs}
     </div>
+  );
+}
+
+/** The card's status icon; while archiving runs, a spinner; once it failed, an alert, red as the error under it. */
+function CardStatus({ session }: { session: Session }) {
+  const archive = archivePhase(session);
+  if (archive === 'failed') {
+    return (
+      <span className="st-failed" title="Couldn't archive" role="img" aria-label="Couldn't archive">
+        <CircleAlert className="sm" />
+      </span>
+    );
+  }
+  if (archive !== 'running' && archive !== 'done') return <StatusIcon session={session} />;
+  return (
+    <span className="st-archived" title="Archiving" role="img" aria-label="Archiving">
+      <span className="spin">
+        <LoaderCircle className="sm" />
+      </span>
+    </span>
   );
 }
 

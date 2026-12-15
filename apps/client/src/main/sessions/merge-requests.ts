@@ -103,11 +103,17 @@ export class SessionMergeRequests {
     }
   }
 
+  /** Whether `deleteMerged` would try to delete the Session's branch. */
+  deletesMerged(id: number): boolean {
+    const session = this.deps.store.get(id);
+    return this.deps.deleteMergedBranches() && !!worktreeBranch(session) && !!this.deps.project(session.projectId);
+  }
+
   async deleteMerged(id: number): Promise<string | undefined> {
     const session = this.deps.store.get(id);
     const project = this.deps.project(session.projectId);
     const name = worktreeBranch(session);
-    if (!this.deps.deleteMergedBranches() || !name || !project) return undefined;
+    if (!this.deletesMerged(id) || !name || !project) return undefined;
     try {
       const deleted = await this.deps.inGitQueue(project.id, () => deleteBranch(this.deps.environmentOf(session), project.checkout.path, name));
       if (!deleted) return undefined;
