@@ -1174,8 +1174,9 @@ export class Sessions {
    * steps show, `after`'s among them.
    */
   private async archiveTracked(id: number, unsaved: UnsavedHandling, progress?: { after?: AfterArchive }): Promise<ArchiveResult> {
-    // An archive already running keeps the progress: this one, joining it, mustn't restart or end it.
-    const tracked = progress && !this.archiving.has(id);
+    const behindAnother = this.archiving.has(id);
+    const tracked = progress && !behindAnother;
+    while (this.archiving.has(id)) await this.archiving.get(id)!.catch(() => {});
     if (tracked) this.beginArchiveProgress(id, unsaved, progress.after?.steps ?? []);
     const archiving = this.archiveThen(id, unsaved, progress?.after);
     this.archiving.set(id, archiving);
@@ -1190,7 +1191,7 @@ export class Sessions {
       if (tracked) this.archiveProgress.fail(id, error);
       throw error;
     } finally {
-      if (this.archiving.get(id) === archiving) this.archiving.delete(id);
+      this.archiving.delete(id);
     }
   }
 
