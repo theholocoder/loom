@@ -295,7 +295,7 @@ export class Sessions {
     const { workingCopy } = this.store.get(id);
     if (workingCopy.kind !== 'worktree') return false;
     if (this.claims.isClaimed(workingCopy.path)) return true;
-    const inUse = (other: Session) => other.status !== 'archived' || this.reopening.has(other.id);
+    const inUse = (other: Session) => !awaitsWorktree(other) && (other.status !== 'archived' || this.reopening.has(other.id));
     return [...this.store.values()].some((other) => other.id !== id && inUse(other) && other.workingCopy.kind === 'worktree' && other.workingCopy.path === workingCopy.path);
   }
 
@@ -354,7 +354,7 @@ export class Sessions {
   }
 
   async create(params: Commands['sessions.create']['params'], options: { title?: string; leadId?: number } = {}): Promise<Session> {
-    const { session, ready } = await this.start(params, options);
+    const { session, ready } = await this.start(params, { ...options, awaited: true });
     try {
       await ready;
     } catch (error) {
@@ -364,7 +364,7 @@ export class Sessions {
     return this.store.find(session.id) ?? session;
   }
 
-  async start(params: Commands['sessions.create']['params'], { title, leadId }: { title?: string; leadId?: number } = {}): Promise<{ session: Session; ready: Promise<void> }> {
+  async start(params: Commands['sessions.create']['params'], { title, leadId, awaited = false }: { title?: string; leadId?: number; awaited?: boolean } = {}): Promise<{ session: Session; ready: Promise<void> }> {
     const { projectId, workingCopy, issue } = params;
     const project = this.options.project(projectId);
     if (!project) throw new Error(`unknown Project ${projectId}`);
@@ -472,7 +472,7 @@ export class Sessions {
     this.transcripts.add(id, { kind: 'user', ...message });
     this.store.publish();
     const session = this.store.get(id);
-    return { session, ready: this.setUp(id, worktree, message) };
+    return { session, ready: this.setUp(id, worktree, message, { awaited }) };
   }
 
   private assertSetUp(id: number): void {
@@ -481,13 +481,24 @@ export class Sessions {
   }
 
   async discardSetup({ id }: { id: number }): Promise<void> {
+    const discarding = this.deleting.get(id);
+    if (discarding && !this.store.has(id)) {
+      await discarding;
+      return;
+    }
     const { setup } = this.store.get(id);
     if (!setup) throw new UserError('This Session is set up already.');
     if (!setupFailed(setup)) throw new UserError(SETTING_UP);
-    await this.forget(id);
+    const forgetting = this.forget(id);
+    this.deleting.set(id, forgetting);
+    try {
+      await forgetting;
+    } finally {
+      this.deleting.delete(id);
+    }
   }
 
-  private async setUp(id: number, worktree: NewWorktree['branch'] | undefined, message: Message): Promise<void> {
+  private async setUp(id: number, worktree: NewWorktree['branch'] | undefined, message: Message, { awaited }: { awaited: boolean }): Promise<void> {
     const { projectId } = this.store.get(id);
     if (worktree) {
       try {
@@ -510,7 +521,9 @@ export class Sessions {
           this.claims.unclaim(made.path);
         }
       } catch (error) {
-        this.changeSetup(id, (setup) => failedSetup(setup, (error as Error).message));
+        const message = (error as Error).message;
+        this.changeSetup(id, (setup) => failedSetup(setup, message));
+        if (!awaited) this.setStatus(id, { status: 'waiting', waitingReason: 'error', error: message });
         throw error;
       }
     }
@@ -950,7 +963,7 @@ export class Sessions {
   }
 
   async retry({ id }: { id: number }): Promise<void> {
-    this.store.get(id);
+    this.assertSetUp(id);
     const items = (await this.transcripts.load(id)).value;
     await this.switched(id);
     const session = this.store.get(id);
@@ -965,7 +978,7 @@ export class Sessions {
   }
 
   async continue({ id }: { id: number }): Promise<void> {
-    this.store.get(id);
+    this.assertSetUp(id);
     const items = (await this.transcripts.load(id)).value;
     await this.switched(id);
     const session = this.store.get(id);
@@ -1145,6 +1158,12 @@ export class Sessions {
   }
 
   async archive({ id, discard = false, commitWork = false }: CloseSessionParams): Promise<ArchiveResult> {
+    const session = this.store.get(id);
+    if (awaitsWorktree(session)) {
+      if (!setupFailed(session.setup!)) throw new UserError(SETTING_UP);
+      await this.discardSetup({ id });
+      return { archived: true };
+    }
     if (this.deleting.has(id)) throw new UserError('This Session is being deleted.');
     return this.archiveTracked(id, { discard, commitWork });
   }
@@ -1175,6 +1194,11 @@ export class Sessions {
   }
 
   async delete({ id, discard = false, commitWork = false }: CloseSessionParams): Promise<DeleteResult> {
+    const discarding = this.deleting.get(id);
+    if (discarding && !this.store.has(id)) {
+      await discarding;
+      return { deleted: true };
+    }
     const session = this.store.get(id);
     if (awaitsWorktree(session)) {
       await this.discardSetup({ id });
@@ -1629,6 +1653,7 @@ export class Sessions {
   }
 
   snooze(params: Commands['sessions.snooze']['params']): void {
+    this.assertSetUp(params.id);
     this.snoozes.snooze(params);
   }
 
@@ -1638,7 +1663,7 @@ export class Sessions {
 
   private isLeftWaiting(session: Session): boolean {
     const { id, status, snoozedUntil, mergeRequestState } = session;
-    if (status !== 'waiting' || inRunOrAsking(session) || snoozedUntil !== undefined || mergeRequestState === 'open') return false;
+    if (status !== 'waiting' || inRunOrAsking(session) || snoozedUntil !== undefined || mergeRequestState === 'open' || awaitsWorktree(session)) return false;
     return !this.archiving.has(id) && !this.deleting.has(id) && !this.reopening.has(id);
   }
 

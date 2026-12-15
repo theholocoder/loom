@@ -45,7 +45,7 @@ import { isSnoozed } from './Snooze';
 import { withDays } from './MessageTimes';
 import { useNow } from './now';
 import { ContextGauge, effortsOf, effortTaken, listedModels, ModelMarker } from './ModelPicker';
-import { CommentNoteForm, Composer, type SentDraft } from './Composer';
+import { CommentNoteForm, Composer, joinedFiles, type SentDraft } from './Composer';
 import { startsSubagent, SubagentCard, subagentOfCall, SubagentView } from './Subagents';
 import { withNote, type PendingComment } from './diff-comments';
 import { useSessionMenu } from './SessionMenu';
@@ -84,6 +84,17 @@ export function StatusIcon({ session }: { session: Session }) {
       {spins(session) ? <span className="spin">{icon}</span> : icon}
     </span>
   );
+}
+
+export function useSetupDraftsCleanup(sessions: Session[]): void {
+  const drafts = useDraftKeeper();
+  useEffect(() => {
+    for (const owner of drafts.owners()) {
+      const id = owner.startsWith('setup:') ? Number(owner.slice('setup:'.length)) : undefined;
+      const session = id === undefined ? undefined : sessions.find((listed) => listed.id === id);
+      if (session && !session.setup) drafts.take(owner);
+    }
+  }, [sessions]);
 }
 
 export function spins(session: Session): boolean {
@@ -585,7 +596,7 @@ export function SessionView({
   const working = session.status === 'working';
   const agentWorking = working && !session.backgroundOnly && !noWorktree;
   const stopSubagent = session.canStopSubagents ? (subagentId: string) => void runCommand(() => api.invoke('sessions.stopSubagent', { id: session.id, subagentId })) : undefined;
-  const unshownError = session.waitingReason === 'error' && session.error && !items.some((i) => i.kind === 'error') ? session.error : undefined;
+  const unshownError = !session.setup && session.waitingReason === 'error' && session.error && !items.some((i) => i.kind === 'error') ? session.error : undefined;
   const environment = useTopic('environments')?.find((e) => e.id === project?.checkout.environmentId);
   const environmentRunning = environment?.state === 'connected';
   const imageSource = useMemo(() => ({ sessionId: session.id, running: environmentRunning }), [session.id, environmentRunning]);
@@ -692,19 +703,20 @@ export function SessionView({
   const drafts = useDraftKeeper();
   const discardSetup = async () => {
     await api.invoke('sessions.discardSetup', { id: session.id });
-    drafts.take(sessionDraft(session.id));
-    return drafts.take(setupDraft(session.id));
+    return { sent: drafts.take(setupDraft(session.id)), followUp: drafts.take(sessionDraft(session.id)) };
   };
   const backToForm = async () => {
     const failure = session.setup?.steps.find((step) => step.state === 'failed')?.error;
-    const kept = await discardSetup();
-    const first = items.find((item) => item.kind === 'user');
-    const sent = (kept?.get('text') as string | undefined) ?? (first?.kind === 'user' ? first.text : '');
+    const { sent, followUp } = await discardSetup();
     const typed = drafts.take(NEW_SESSION_DRAFT);
-    const text = [sent, typed?.get('text') as string | undefined].filter(Boolean).join('\n');
-    const files = [...((kept?.get('files') as SentDraft['files'] | undefined) ?? []), ...((typed?.get('files') as SentDraft['files'] | undefined) ?? [])];
+    const drafted = [sent, followUp, typed];
+    const text = drafted
+      .map((parts) => parts?.get('text') as string | undefined)
+      .filter(Boolean)
+      .join('\n');
+    const files = joinedFiles(...drafted.map((parts) => (parts?.get('files') as SentDraft['files'] | undefined) ?? []));
     drafts.keep(NEW_SESSION_DRAFT, { text, caret: text.length, files });
-    onBackToForm?.(session.projectId, { choices: kept?.get('choices') as NewSessionChoices | undefined, error: failure });
+    onBackToForm?.(session.projectId, { choices: sent?.get('choices') as NewSessionChoices | undefined, error: failure });
   };
 
   const composerSituation = (): string | undefined => {

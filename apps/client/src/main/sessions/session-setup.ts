@@ -28,7 +28,12 @@ export function startingAgent(setup: SessionSetup): SessionSetup {
 }
 
 export function failedSetup(setup: SessionSetup, error: string): SessionSetup {
-  return { steps: setup.steps.map((step) => (step.state === 'running' ? { ...step, state: 'failed', error } : step)) };
+  return {
+    steps: setup.steps.map((step) => {
+      if (step.kind === 'worktree') return { ...step, state: 'failed', error };
+      return step.kind === 'fetch' && step.state === 'running' ? { ...step, state: 'waiting' } : step;
+    }),
+  };
 }
 
 function reached(setup: SessionSetup, kind: SetupStepKind, change: Partial<SetupStep> = {}): SessionSetup {

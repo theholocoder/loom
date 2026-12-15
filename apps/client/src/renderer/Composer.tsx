@@ -861,6 +861,15 @@ export interface SentDraft {
   files: AttachedFile[];
 }
 
+export function joinedFiles(...lists: AttachedFile[][]): AttachedFile[] {
+  const taken = new Set<string>();
+  return lists.flat().map((entry, key) => {
+    const name = unusedName(entry.name, taken);
+    taken.add(name);
+    return { ...entry, key, name };
+  });
+}
+
 /** `name`, or if taken, `name` numbered before its extension: `image-2.png`, `image-3.png`… */
 function unusedName(name: string, taken: Set<string>): string {
   if (!taken.has(name)) return name;

@@ -156,24 +156,59 @@ describe('a Session whose setup failed', () => {
     return { machine, checkout, main, project, started, elsewhere };
   }
 
-  it('turns the failing step red with the error, staying listed until the user discards it', async () => {
+  it('turns the failing step red with the error, Waiting on it until the user discards it', async () => {
     const { main, started, elsewhere } = await failedStart();
 
-    const [failed] = await waitFor(main.api, 'sessions', session(started.id, (s) => s.setup?.steps.some((step) => step.state === 'failed') === true));
+    const [failed] = await waitFor(main.api, 'sessions', session(started.id, (s) => s.status === 'waiting' && s.setup?.steps.some((step) => step.state === 'failed') === true));
 
     expect(failed).toMatchObject({
-      status: 'working',
+      status: 'waiting',
+      waitingReason: 'error',
+      unread: true,
       setup: { steps: [{ kind: 'worktree', state: 'failed', branch: 'feature/busy', error: `"feature/busy" is checked out in ${elsewhere}; work there instead` }, { kind: 'agent', state: 'waiting' }] },
     });
     await expect(main.api.invoke('sessions.send', { id: started.id, prompt: 'More' })).rejects.toThrow("This Session couldn't be set up");
     await expect(main.api.invoke('sessions.archive', { id: started.id })).rejects.toThrow("This Session couldn't be set up");
     await expect(main.api.invoke('terminals.open', { sessionId: started.id, cols: 80, rows: 24 })).rejects.toThrow('still being set up');
+    await expect(main.api.invoke('sessions.snooze', { id: started.id, until: Date.now() + 60_000 })).rejects.toThrow("This Session couldn't be set up");
+  });
+
+  it('is discarded once when asked twice at once', async () => {
+    const { main, started } = await failedStart();
+    await waitFor(main.api, 'sessions', session(started.id, (s) => s.status === 'waiting' && s.setup?.steps.some((step) => step.state === 'failed') === true));
+
+    await Promise.all([main.api.invoke('sessions.discardSetup', { id: started.id }), main.api.invoke('sessions.delete', { id: started.id })]);
+
+    expect(await main.api.invoke('sessions.list')).toEqual([]);
+  });
+
+  it('is discarded with its Project', async () => {
+    const { main, project, started } = await failedStart();
+    await waitFor(main.api, 'sessions', session(started.id, (s) => s.status === 'waiting' && s.setup?.steps.some((step) => step.state === 'failed') === true));
+
+    expect(await main.api.invoke('projects.remove', { id: project.id })).toEqual({ removed: true });
+
+    expect(await main.api.invoke('sessions.list')).toEqual([]);
+  });
+
+  it("doesn't share a worktree with another Session being set up", async () => {
+    const { machine, checkout } = machineWithClone();
+    git(checkout, 'worktree', 'add', '--quiet', '-b', 'feature/busy', machine.folder('elsewhere'));
+    const { main, project } = await withProject(machine, checkout);
+    const failed = await main.api.invoke('sessions.start', { projectId: project.id, workingCopy: 'worktree', existing: { branch: { name: 'feature/busy', remote: false } }, prompt: 'Carry on' });
+    await waitFor(main.api, 'sessions', session(failed.id, (s) => s.status === 'waiting'));
+    const other = await main.api.invoke('sessions.start', { projectId: project.id, workingCopy: 'worktree', existing: { branch: { name: 'feature/busy', remote: false } }, prompt: 'Carry on too' });
+    await waitFor(main.api, 'sessions', session(other.id, (s) => s.status === 'waiting'));
+
+    await main.api.invoke('sessions.discardSetup', { id: failed.id });
+
+    expect((await main.api.invoke('sessions.list')).map((s) => s.id)).toEqual([other.id]);
   });
 
   it('leaves nothing behind once discarded: no Session, no worktree, not after a restart either', async () => {
     const userDataDir = tempDir('loom-setup-');
     const { machine, checkout, main, started } = await failedStart(userDataDir);
-    await waitFor(main.api, 'sessions', session(started.id, (s) => s.setup?.steps.some((step) => step.state === 'failed') === true));
+    await waitFor(main.api, 'sessions', session(started.id, (s) => s.status === 'waiting' && s.setup?.steps.some((step) => step.state === 'failed') === true));
 
     await main.api.invoke('sessions.discardSetup', { id: started.id });
 
@@ -187,7 +222,7 @@ describe('a Session whose setup failed', () => {
 
   it('is discarded by Delete too', async () => {
     const { main, started } = await failedStart();
-    await waitFor(main.api, 'sessions', session(started.id, (s) => s.setup?.steps.some((step) => step.state === 'failed') === true));
+    await waitFor(main.api, 'sessions', session(started.id, (s) => s.status === 'waiting' && s.setup?.steps.some((step) => step.state === 'failed') === true));
 
     expect(await main.api.invoke('sessions.delete', { id: started.id })).toEqual({ deleted: true });
 
@@ -197,7 +232,7 @@ describe('a Session whose setup failed', () => {
   it('is gone when Loom starts again without it being discarded', async () => {
     const userDataDir = tempDir('loom-setup-');
     const { machine, main, started } = await failedStart(userDataDir);
-    await waitFor(main.api, 'sessions', session(started.id, (s) => s.setup?.steps.some((step) => step.state === 'failed') === true));
+    await waitFor(main.api, 'sessions', session(started.id, (s) => s.status === 'waiting' && s.setup?.steps.some((step) => step.state === 'failed') === true));
     await main.close();
 
     const again = await startMain({ machine, userDataDir });

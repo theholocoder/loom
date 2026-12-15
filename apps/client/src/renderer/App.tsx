@@ -61,7 +61,7 @@ import { ProjectPicker } from './ProjectPicker';
 import { Dashboard } from './Dashboard';
 import { Projects, useProjectAdder } from './Projects';
 import { DraftsProvider } from './drafts';
-import { NewSession, SessionView, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
+import { NewSession, SessionView, useSetupDraftsCleanup, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
 import { NewSessionContext } from './SessionMenu';
 import { ContextMenuHost } from './ContextMenu';
 import { GIT_PAGE_ID, Settings } from './Settings';
@@ -131,6 +131,7 @@ function Workspace() {
   const adder = useProjectAdder();
   const toast = useToast();
   const sessions = useTopic('sessions') ?? [];
+  useSetupDraftsCleanup(sessions);
   const loadedProjects = useTopic('projects');
   const projects = loadedProjects ?? [];
   const [selectedId, setSelectedId] = useState<number>();

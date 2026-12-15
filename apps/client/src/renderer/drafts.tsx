@@ -50,9 +50,10 @@ export function useForgetDraft(): (owner: string) => void {
   return (owner) => void drafts?.delete(owner);
 }
 
-export function useDraftKeeper(): { keep: (owner: string, parts: Record<string, unknown>) => void; take: (owner: string) => Map<string, unknown> | undefined } {
+export function useDraftKeeper(): { keep: (owner: string, parts: Record<string, unknown>) => void; take: (owner: string) => Map<string, unknown> | undefined; owners: () => string[] } {
   const drafts = useContext(DraftsContext);
   return {
+    owners: () => [...(drafts?.keys() ?? [])],
     keep: (owner, parts) => void drafts?.set(owner, new Map(Object.entries(parts))),
     take: (owner) => {
       const parts = drafts?.get(owner);

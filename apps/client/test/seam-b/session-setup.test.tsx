@@ -95,7 +95,7 @@ function stepLines(): Array<[string | null, string]> {
 }
 
 function fail(main: FakeMain) {
-  act(() => main.publish('sessions', [{ ...settingUp, setup: failedSetup }]));
+  act(() => main.publish('sessions', [{ ...settingUp, status: 'waiting', waitingReason: 'error', error: 'Branch feature/loading already exists', setup: failedSetup }]));
 }
 
 describe('starting a Session from the New Session form', () => {
@@ -167,6 +167,7 @@ describe('a Session whose setup failed', () => {
     fail(main);
 
     expect(within(setupCard()).getByRole('heading').textContent).toBe("Couldn't set up this Session");
+    expect(screen.queryByText('Retry')).toBeNull();
     expect(stepLines()).toEqual([
       ['done', 'Fetching origin'],
       ['failed', 'Creating worktree on feature/loading: Branch feature/loading already exists'],
@@ -202,6 +203,27 @@ describe('a Session whose setup failed', () => {
 
     await send(form, 'Add a loading state');
     expect(main.invoked.filter((i) => i.command === 'sessions.start').at(-1)?.params).toMatchObject({ branch: 'feature/loading', approvalMode: 'full', attachments: [{ name: 'rows.csv' }] });
+  });
+
+  it('keeps on the form what was typed in the Session while it set up, and what the form had since, each attachment under a name of its own', async () => {
+    const main = renderStarting();
+    const pane = startNewSession();
+    fireEvent.change(within(pane).getByLabelText('Attach files or images'), { target: { files: [new File(['a'], 'rows.csv', { type: 'text/csv' })] } });
+    await send(pane, 'Add a loading state');
+    const session = await screen.findByRole('main', { name: 'Session' });
+    typeIn(within(session).getByRole('textbox', { name: 'Prompt' }), 'And a test');
+    const again = startNewSession();
+    fireEvent.change(within(again).getByLabelText('Attach files or images'), { target: { files: [new File(['b'], 'rows.csv', { type: 'text/csv' })] } });
+    typeIn(within(again).getByRole('textbox', { name: 'Prompt' }), 'Something else');
+    fireEvent.click(inbox().getByRole('button', { name: 'Add a loading state' }));
+    fail(main);
+
+    await act(async () => fireEvent.click(within(setupCard()).getByRole('button', { name: 'Back to the form' })));
+
+    const form = await screen.findByRole('main', { name: 'New Session' });
+    expect(promptText(within(form).getByRole('textbox', { name: 'Prompt' }))).toBe('Add a loading state\nAnd a test\nSomething else');
+    expect(within(form).getByRole('button', { name: 'Remove rows.csv' })).toBeTruthy();
+    expect(within(form).getByRole('button', { name: 'Remove rows-2.csv' })).toBeTruthy();
   });
 
   it('is discarded, leaving no form and no draft behind', async () => {
