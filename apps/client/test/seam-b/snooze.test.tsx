@@ -61,6 +61,10 @@ const openMenu = (title: string) => {
   fireEvent.click(within(row(title)).getByRole('button', { name: 'Snooze' }));
   return screen.getByRole('menu', { name: 'Snooze' });
 };
+const openCustom = (title: string) => {
+  fireEvent.click(within(openMenu(title)).getByRole('menuitem', { name: 'Custom…' }));
+  return screen.getByRole('dialog', { name: 'Snooze' });
+};
 
 describe('snoozing a Session from its Inbox row', () => {
   it('offers 1 hour, 3 hours, tomorrow and next week at 9:00, and custom', () => {
@@ -115,6 +119,51 @@ describe('snoozing a Session from its Inbox row', () => {
     fireEvent.change(time, { target: { value: '14:30' } });
     fireEvent.click(within(custom).getByRole('button', { name: 'Snooze' }));
     await waitFor(() => expect(main.calls('sessions.snooze')).toEqual([{ id: later.id, until: new Date(2026, 11, 3, 14, 30).getTime() }]));
+  });
+
+  it.each([
+    ['sv-SE', 'yyyy-mm-dd', '2026-12-03'],
+    ['ja-JP', 'yyyy/mm/dd', '2026/12/03'],
+    ['zh-CN', 'yyyy/mm/dd', '2026/12/03'],
+    ['ko-KR', 'yyyy/mm/dd', '2026/12/03'],
+  ] as const)('asks for the year first where the %s format writes it first', async (dateFormat, pattern, typed) => {
+    const later = session({ title: 'Later' });
+    const main = renderApp([later], { dateFormat, hourCycle: '24h' });
+    const custom = openCustom('Later');
+    expect(within(custom).getByLabelText<HTMLInputElement>('Date').placeholder).toBe(pattern);
+    fireEvent.change(within(custom).getByLabelText('Date'), { target: { value: typed } });
+    fireEvent.change(within(custom).getByLabelText('Time'), { target: { value: '14:30' } });
+    fireEvent.click(within(custom).getByRole('button', { name: 'Snooze' }));
+    await waitFor(() => expect(main.calls('sessions.snooze')).toEqual([{ id: later.id, until: new Date(2026, 11, 3, 14, 30).getTime() }]));
+  });
+
+  it.each([
+    ['12h', 'h:mm\u202fAM'],
+    ['24h', 'hh:mm'],
+  ] as const)('shows the %s clock the time is asked on', (hourCycle, pattern) => {
+    renderApp([session({ title: 'Later' })], { dateFormat: 'en-US', hourCycle });
+    expect(within(openCustom('Later')).getByLabelText<HTMLInputElement>('Time').placeholder).toBe(pattern);
+  });
+
+  const typeTime = (typed: string) => {
+    renderApp([session({ title: 'Later' })], { dateFormat: 'en-US', hourCycle: '12h' });
+    const custom = openCustom('Later');
+    fireEvent.change(within(custom).getByLabelText('Date'), { target: { value: '12/03/2026' } });
+    fireEvent.change(within(custom).getByLabelText('Time'), { target: { value: typed } });
+    return within(custom).queryByRole('status')?.textContent;
+  };
+
+  it.each([
+    { typed: '2pm', hours: 14, minutes: 0 },
+    { typed: '14:30', hours: 14, minutes: 30 },
+    { typed: '12:05 am', hours: 0, minutes: 5 },
+  ])('on a 12-hour clock, reads $typed', ({ typed, hours, minutes }) => {
+    const dates = new Dates('en-US', { dateFormat: 'en-US', hourCycle: '12h' });
+    expect(typeTime(typed)).toBe(`Comes back ${dates.upcoming(new Date(2026, 11, 3, hours, minutes).getTime(), NOW)}`);
+  });
+
+  it.each(['2:30', '13:00 pm', '0:30 am'])('on a 12-hour clock, refuses %s, which could be morning or afternoon or is no time', (typed) => {
+    expect(typeTime(typed)).toBeUndefined();
   });
 
   it('snoozes for a duration given', async () => {

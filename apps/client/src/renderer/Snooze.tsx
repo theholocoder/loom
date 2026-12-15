@@ -2,7 +2,6 @@ import { AlarmClock } from 'lucide-react';
 import { useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { Session } from '../shared/api';
-import type { Dates } from '../shared/dates';
 import { useApi } from './api';
 import { useDates } from './dates';
 import { Popover } from './Popover';
@@ -10,7 +9,6 @@ import { Popover } from './Popover';
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
 const MORNING = 9;
-const PLACEHOLDER_TIME = new Date(2026, 0, 1, 9, 0).getTime();
 
 export function isSnoozed(session: Session): boolean {
   return session.status === 'waiting' && session.snoozedUntil !== undefined;
@@ -89,7 +87,7 @@ function CustomSnooze({ now, onSnooze }: { now: number; onSnooze: (until: number
   const [time, setTime] = useState(() => dates.time(inAnHour.getTime()));
   const [hours, setHours] = useState('1');
   const [minutes, setMinutes] = useState('0');
-  const until = mode === 'until' ? untilAt(dates, date, time) : untilAfter(Date.now(), hours, minutes);
+  const until = mode === 'until' ? dates.at(date, time) : untilAfter(Date.now(), hours, minutes);
   const valid = until !== undefined && until > Date.now();
   return (
     <form
@@ -110,7 +108,7 @@ function CustomSnooze({ now, onSnooze }: { now: number; onSnooze: (until: number
       {mode === 'until' ? (
         <div className="row">
           <input type="text" className="snooze-date" aria-label="Date" placeholder={dates.dayPattern()} value={date} autoFocus onChange={(e) => setDate(e.target.value)} />
-          <input type="text" className="snooze-time" aria-label="Time" placeholder={dates.time(PLACEHOLDER_TIME)} value={time} onChange={(e) => setTime(e.target.value)} />
+          <input type="text" className="snooze-time" aria-label="Time" placeholder={dates.timePattern()} value={time} onChange={(e) => setTime(e.target.value)} />
         </div>
       ) : (
         <div className="row">
@@ -130,11 +128,6 @@ function CustomSnooze({ now, onSnooze }: { now: number; onSnooze: (until: number
       </button>
     </form>
   );
-}
-
-function untilAt(dates: Dates, date: string, time: string): number | undefined {
-  const at = dates.timeOfDay(time);
-  return at && dates.dayAt(date, at.hours, at.minutes);
 }
 
 function untilAfter(now: number, hours: string, minutes: string): number | undefined {

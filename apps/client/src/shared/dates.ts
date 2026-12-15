@@ -54,11 +54,27 @@ export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 
+const NUMERIC_DAY: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit', day: '2-digit' };
+
+const DAY_PLACEHOLDERS = { year: 'yyyy', month: 'mm', day: 'dd' } as const;
+
+type DayField = keyof typeof DAY_PLACEHOLDERS;
+
+function isDayField(type: string): type is DayField {
+  return type in DAY_PLACEHOLDERS;
+}
+
+const ENGLISH_BY_FIRST_FIELD: Record<DayField, string> = { day: `${UI_LANGUAGE}-150`, month: UI_LANGUAGE, year: `${UI_LANGUAGE}-JP` };
+
+const CLOCK: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
+
+const A_MORNING = new Date(2026, 0, 1, 9, 0).getTime();
+
 export function formattingLocale(regional: string, hourCycle: HourCycle = 'system'): { locale: string; hourCycle: 'h12' | 'h23' } {
   const tag = canonical(regional);
   const region = new Intl.Locale(tag).maximize().region;
   const own = region && `${UI_LANGUAGE}-${region}`;
-  const locale = own && supported(own) ? own : dayFirst(tag) ? `${UI_LANGUAGE}-150` : UI_LANGUAGE;
+  const locale = own && supported(own) ? own : ENGLISH_BY_FIRST_FIELD[firstDayField(tag)];
   const twelve = hourCycle === 'system' ? isTwelveHour(tag) : hourCycle === '12h';
   return { locale, hourCycle: twelve ? 'h12' : 'h23' };
 }
@@ -75,9 +91,15 @@ function supported(locale: string): boolean {
   return new Intl.DateTimeFormat(locale).resolvedOptions().locale === locale;
 }
 
-function dayFirst(locale: string): boolean {
-  const parts = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'numeric' }).formatToParts(new Date(2026, 10, 9)).map((p) => p.type);
-  return parts.indexOf('day') < parts.indexOf('month');
+function firstDayField(locale: string): DayField {
+  return dayFields(new Intl.DateTimeFormat(locale, NUMERIC_DAY))[0] ?? 'month';
+}
+
+function dayFields(format: Intl.DateTimeFormat): DayField[] {
+  return format
+    .formatToParts(0)
+    .map((part) => part.type)
+    .filter(isDayField);
 }
 
 function isTwelveHour(locale: string): boolean {
@@ -93,12 +115,6 @@ function daysFrom(now: number, at: number): number {
   return Math.round((startOfDay(at) - startOfDay(now)) / DAY);
 }
 
-const NUMERIC_DAY: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit', day: '2-digit' };
-
-type DayField = 'year' | 'month' | 'day';
-
-const DAY_PLACEHOLDERS: Record<DayField, string> = { year: 'yyyy', month: 'mm', day: 'dd' };
-
 export class Dates {
   readonly locale: string;
   private readonly formats = new Map<string, Intl.DateTimeFormat>();
@@ -111,7 +127,7 @@ export class Dates {
     this.hourCycle = hourCycle;
   }
 
-  private format(at: number, options: Intl.DateTimeFormatOptions): string {
+  private formatter(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
     const key = JSON.stringify(options);
     let format = this.formats.get(key);
     if (!format) {
@@ -119,11 +135,15 @@ export class Dates {
       format = new Intl.DateTimeFormat(this.locale, options.hour ? { ...options, hour, hourCycle: this.hourCycle } : options);
       this.formats.set(key, format);
     }
-    return format.format(at);
+    return format;
+  }
+
+  private format(at: number, options: Intl.DateTimeFormatOptions): string {
+    return this.formatter(options).format(at);
   }
 
   time(at: number): string {
-    return this.format(at, { hour: 'numeric', minute: '2-digit' });
+    return this.format(at, CLOCK);
   }
 
   day(at: number, now: number): string {
@@ -171,32 +191,39 @@ export class Dates {
   }
 
   dayPattern(): string {
-    return this.dayParts()
-      .map((part) => (part.type === 'literal' ? part.value : DAY_PLACEHOLDERS[part.type as DayField]))
+    return this.formatter(NUMERIC_DAY)
+      .formatToParts(0)
+      .map((part) => (isDayField(part.type) ? DAY_PLACEHOLDERS[part.type] : part.value))
       .join('');
   }
 
-  dayAt(text: string, hours: number, minutes: number): number | undefined {
-    const numbers = text.match(/\d+/g);
-    const order = this.dayParts().flatMap((part) => (part.type === 'literal' ? [] : [part.type as DayField]));
-    if (numbers?.length !== order.length) return undefined;
-    const field = (name: DayField) => Number(numbers[order.indexOf(name)]);
-    const [year, month, day] = [field('year'), field('month') - 1, field('day')];
-    const at = new Date(year, month, day, hours, minutes);
-    return at.getFullYear() === year && at.getMonth() === month && at.getDate() === day ? at.getTime() : undefined;
+  timePattern(): string {
+    const hour = this.hourCycle === 'h23' ? 'hh' : 'h';
+    return this.formatter(CLOCK)
+      .formatToParts(A_MORNING)
+      .map((part) => (part.type === 'hour' ? hour : part.type === 'minute' ? 'mm' : part.value))
+      .join('');
   }
 
-  timeOfDay(text: string): { hours: number; minutes: number } | undefined {
-    const match = /^\s*(\d{1,2})\s*[:.h]\s*(\d{2})\s*(?:([ap])\.?\s*m\.?)?\s*$/i.exec(text);
-    if (!match) return undefined;
-    const [hour, minutes, half] = [Number(match[1]), Number(match[2]), match[3]?.toLowerCase()];
-    if (minutes > 59 || (half ? hour < 1 || hour > 12 : hour > 23)) return undefined;
-    const hours = half ? (hour % 12) + (half === 'p' ? 12 : 0) : hour;
-    return { hours, minutes };
+  at(day: string, time: string): number | undefined {
+    const clock = this.clockTime(time);
+    const numbers = day.match(/\d+/g);
+    const fields = dayFields(this.formatter(NUMERIC_DAY));
+    if (!clock || numbers?.length !== fields.length) return undefined;
+    const field = (name: DayField) => Number(numbers[fields.indexOf(name)]);
+    const [year, month, date] = [field('year'), field('month') - 1, field('day')];
+    const at = new Date(year, month, date, clock.hours, clock.minutes);
+    return at.getFullYear() === year && at.getMonth() === month && at.getDate() === date ? at.getTime() : undefined;
   }
 
-  private dayParts(): Intl.DateTimeFormatPart[] {
-    return new Intl.DateTimeFormat(this.locale, NUMERIC_DAY).formatToParts(0);
+  private clockTime(text: string): { hours: number; minutes: number } | undefined {
+    const match = /^\s*(\d{1,2})(?:\s*[:.h]\s*(\d{2}))?\s*(?:([ap])\.?\s*m\.?)?\s*$/i.exec(text);
+    if (!match || (match[2] === undefined && match[3] === undefined)) return undefined;
+    const [hour, minutes, half] = [Number(match[1]), Number(match[2] ?? 0), match[3]?.toLowerCase()];
+    if (minutes > 59) return undefined;
+    if (half) return hour >= 1 && hour <= 12 ? { hours: (hour % 12) + (half === 'p' ? 12 : 0), minutes } : undefined;
+    const eitherHalf = this.hourCycle === 'h12' && hour >= 1 && hour <= 12;
+    return hour <= 23 && !eitherHalf ? { hours: hour, minutes } : undefined;
   }
 
   upcoming(at: number, now: number): string {
