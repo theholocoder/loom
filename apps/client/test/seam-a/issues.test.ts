@@ -334,7 +334,7 @@ describe("the Issue Panel's read of the linked issue", () => {
       ],
     });
     const invocations = machine.forgeCliInvocations('glab');
-    for (const read of [['api', 'projects/acme%2Floom/issues/31'], ['api', 'projects/acme%2Floom/issues/31/notes?sort=asc&order_by=created_at&per_page=100']]) {
+    for (const read of [['api', 'projects/acme%2Floom/issues/31'], ['api', 'projects/acme%2Floom/issues/31/notes', '--method', 'GET', '-f', 'sort=asc', '-f', 'order_by=created_at', '-f', 'per_page=100']]) {
       const at = invocations.findLastIndex((args) => JSON.stringify(args) === JSON.stringify(read));
       expect(at, read.join(' ')).toBeGreaterThanOrEqual(0);
       expect(machine.forgeCliCwds('glab')[at]).toBe(checkout);

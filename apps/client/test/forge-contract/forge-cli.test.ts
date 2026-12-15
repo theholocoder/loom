@@ -120,13 +120,13 @@ for (const kind of ['github', 'gitlab'] as const) {
 
       // What the read printed, recorded, then the stand-in's answer to the same command.
       const scriptedIssue = { number: first!.number, title: 'T', body: 'B', url: 'https://example.org/1', labels: ['bug'], comments: [{ id: 1, author: 'a', body: 'C' }] };
-      const read = ran.find(({ args }) => args[0] === 'api' && !/\/(comments|notes)\?/.test(args[1]!))!;
+      const read = ran.find(({ args }) => args[0] === 'api' && !/\/(comments|notes)(\?|$)/.test(args[1]!))!;
       record(`${cli}-issue.json`, read.args, read.stdout);
       const scripted = await standInRun(cli, { signedInHosts: [host], issues: [scriptedIssue] }, read.args);
       // Both APIs print many fields, of which the stand-in fakes those Loom reads.
       expect(Object.keys(JSON.parse(read.stdout) as object)).toEqual(expect.arrayContaining(Object.keys(JSON.parse(scripted.stdout) as object)));
 
-      const commentsRead = ran.find(({ args }) => args[0] === 'api' && /\/(comments|notes)\?/.test(args[1]!))!;
+      const commentsRead = ran.find(({ args }) => args[0] === 'api' && /\/(comments|notes)(\?|$)/.test(args[1]!))!;
       record(`${cli}-issue-comments.json`, commentsRead.args, commentsRead.stdout);
       const [realComment] = JSON.parse(commentsRead.stdout) as object[];
       if (realComment) {

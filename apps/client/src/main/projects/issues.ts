@@ -172,7 +172,7 @@ export async function readIssue(call: BridgeCall, status: ForgeStatus | undefine
   // glab resolves the host from the working copy, knowing the SSH/web host mapping.
   const path = `projects/${encodeURIComponent(forge.repository)}/issues/${number}`;
   const run = (args: string[]) => runJson(call, 'gitlab', args, workingCopy);
-  const [issue, notes] = (await issueAndComments(run(['api', path]), run(['api', `${path}/notes?sort=asc&order_by=created_at&per_page=${COMMENTS_READ}`]))) as [GitLabIssue, GitLabIssueNote[]];
+  const [issue, notes] = (await issueAndComments(run(['api', path]), run(['api', `${path}/notes`, '--method', 'GET', '-f', 'sort=asc', '-f', 'order_by=created_at', '-f', `per_page=${COMMENTS_READ}`]))) as [GitLabIssue, GitLabIssueNote[]];
   return {
     number: issue.iid,
     url: issue.web_url,
