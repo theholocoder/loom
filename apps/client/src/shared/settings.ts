@@ -64,14 +64,16 @@ const SETTINGS = {
   modelPrices: {
     default: {},
     read: (stored) => (isObject(stored) ? Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, ModelPrice] => isModelPrice(entry[1]))) : {}),
-    change: (change: Record<string, ModelPrice | null>, current) =>
-      Object.entries(change).reduce((prices, [model, price]) => {
+    change: (change: Record<string, ModelPrice | null>, current) => {
+      if (!isObject(change)) throw new Error('The Model prices to change must be an object.');
+      return Object.entries(change).reduce((prices, [model, price]) => {
         if (model.trim() === '') throw new Error('A Model price needs the model it prices.');
         if (price !== null && !isModelPrice(price)) throw new Error('A Model price is a number of dollars, zero or more, per million tokens of each kind.');
         const key = modelKey(model.trim());
         const others = Object.fromEntries(Object.entries(prices).filter(([priced]) => priced !== key));
         return price === null ? others : { ...others, [key]: pickPrice(price) };
-      }, current),
+      }, current);
+    },
   } satisfies ChangeableSetting<Record<string, ModelPrice>, Record<string, ModelPrice | null>>,
   usageChipLimit: checked('auto', oneOf(isUsageChipLimit, 'a subscription limit the usage chip can show')),
   dashboardRange: checked(7, oneOf(isUsageRange, 'a range the Dashboard offers')),

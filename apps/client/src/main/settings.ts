@@ -40,16 +40,12 @@ export class Settings {
     return this.current;
   }
 
-  run<C extends SettingsCommandName>(command: C, params: Commands[C]['params']): Promise<SettingsValues> {
-    const changing = this.changes.then(async () => {
-      const values = SETTINGS_COMMANDS[command](params as never, this.current, this.context);
-      if (values.worktreeRoot !== undefined) await this.options.checkWorktreeRootFolder?.(values.worktreeRoot);
-      const settings = await this.setAll(values);
-      for (const key of Object.keys(values) as (keyof SettingsValues)[]) this.options.onSet?.[key]?.();
-      return settings;
-    });
-    this.changes = changing.catch(() => {});
-    return changing;
+  async run<C extends SettingsCommandName>(command: C, params: Commands[C]['params']): Promise<SettingsValues> {
+    if ((params as { worktreeRoot?: unknown } | null)?.worktreeRoot !== undefined) {
+      const { worktreeRoot } = SETTINGS_COMMANDS[command](params as never, this.current, this.context);
+      if (worktreeRoot !== undefined) await this.options.checkWorktreeRootFolder?.(worktreeRoot);
+    }
+    return this.inTurn(() => this.change(command, params));
   }
 
   kept(): Promise<void> {
@@ -58,13 +54,25 @@ export class Settings {
 
   adoptDefaultAgent(agent: string): Promise<void> | undefined {
     if (this.current.defaultAgent !== undefined || this.adopting) return this.adopting;
-    this.adopting = this.run('settings.set', { defaultAgent: agent })
-      .then(
-        () => {},
-        (error: unknown) => console.error('could not keep the default agent:', error),
-      )
+    this.adopting = this.inTurn(async () => {
+      if (this.current.defaultAgent === undefined) await this.change('settings.set', { defaultAgent: agent });
+    })
+      .catch((error: unknown) => console.error('could not keep the default agent:', error))
       .finally(() => (this.adopting = undefined));
     return this.adopting;
+  }
+
+  private inTurn<T>(change: () => Promise<T>): Promise<T> {
+    const changing = this.changes.then(change);
+    this.changes = changing.catch(() => {});
+    return changing;
+  }
+
+  private async change<C extends SettingsCommandName>(command: C, params: Commands[C]['params']): Promise<SettingsValues> {
+    const values = SETTINGS_COMMANDS[command](params as never, this.current, this.context);
+    const settings = await this.setAll(values);
+    for (const key of Object.keys(values) as (keyof SettingsValues)[]) this.options.onSet?.[key]?.();
+    return settings;
   }
 
   /** Keeps every setting given, then tells of the change once, so no one sees only some of them. */
