@@ -15,11 +15,11 @@ describe.skipIf(process.platform !== 'linux')('restarting into the updated AppIm
     dir = tempDir('loom-restart-');
     appImage = join(dir, 'Loom 0.1.1.AppImage');
     record = join(dir, 'started');
-    writeFileSync(appImage, `#!/bin/sh\n{ printf '%s\\n' "$@"; echo "--env"; env | grep -E '^(APPDIR|APPIMAGE|ARGV0|OWD|APPIMAGE_[A-Z_]*|LOOM_KEPT)=' | sort; } > '${record}'\n`);
+    writeFileSync(appImage, `#!/bin/sh\n{ printf '%s\\n' "$@"; echo "--env"; env | grep -E '^(APPDIR|APPIMAGE|ARGV0|OWD|APPIMAGE_[A-Z_]*|LOOM_KEPT)=' | sort; echo "--end"; } > '${record}'\n`);
     chmodSync(appImage, 0o755);
   });
 
-  const standInStarted = () => existsSync(record) && readFileSync(record, 'utf8').includes('--env');
+  const standInStarted = () => existsSync(record) && readFileSync(record, 'utf8').includes('--end');
 
   it('starts it once this Loom has exited, with its arguments', async () => {
     const loomUntilKilled = spawn('sleep', ['60']);
@@ -43,7 +43,7 @@ describe.skipIf(process.platform !== 'linux')('restarting into the updated AppIm
     restartAppImage({ pid: loom.pid!, appImage, args: [], env });
 
     await until(standInStarted);
-    expect(readFileSync(record, 'utf8').split('--env\n')[1]?.trim()).toBe('LOOM_KEPT=1');
+    expect(readFileSync(record, 'utf8').split('--env\n')[1]?.replace('--end\n', '').trim()).toBe('LOOM_KEPT=1');
   });
 
   it('passes on none of the descriptors Electron has open', async () => {

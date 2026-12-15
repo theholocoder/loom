@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
 import { comparable } from '../../src/main/usage/outside-places';
-import { git, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { git, startMain, tempDir, tempMachine, WAIT_MS, waitFor, waitWithin, type AcpTurn, type MainHarness, type Machine } from './harness';
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -500,9 +500,9 @@ describe("usage from OpenCode's own records", () => {
   const startNow = (machine: Machine, checkout: string, options: { userDataDir?: string } = {}) => start(machine, checkout, { now: Date.now(), ...options });
 
   /** The dashboard once Loom has read the records the dashboard asks it to, and counted the past. */
-  async function settled(main: MainHarness, days: 7 | 30 | 90 = 7) {
+  async function settled(main: MainHarness, days: 7 | 30 | 90 = 7, waitMs = WAIT_MS) {
     await main.api.invoke('usage.read');
-    await waitFor(main.api, 'usage', (u) => !u.counting);
+    await waitWithin(waitMs, main.api, 'usage', (u) => !u.counting);
     return main.api.invoke('usage.dashboard', { days });
   }
 
@@ -975,11 +975,11 @@ describe("usage from OpenCode's own records", () => {
   it('counts a conversation too big to list at once step by step, from smaller pages', async () => {
     const { machine, checkout } = recordsMachine([]);
     const now = Date.now();
-    const content = '"'.repeat(300_000);
+    const content = 'x'.repeat(700_000);
     for (let i = 0; i < 11; i++) machine.useOpencodeOutsideLoom('ses_long', { inputTokens: 100, outputTokens: 10 }, SONNET, { at: now - (i < 5 ? 2 * DAY_MS : 0) + i, content });
     const { main } = await startNow(machine, checkout);
 
-    const dashboard = await settled(main);
+    const dashboard = await settled(main, 7, 2 * WAIT_MS);
 
     expect(dashboard.tokens).toBe(1210);
     expect(dashboard.perDay.slice(-3).map((d) => d.tokens)).toEqual([550, 0, 660]);
