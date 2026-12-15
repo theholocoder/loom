@@ -1150,6 +1150,7 @@ export class Sessions {
       return { archived: true };
     }
     if (this.deleting.has(id)) throw new UserError('This Session is being deleted.');
+    if (this.reopening.has(id)) throw new UserError('This Session is being reopened.');
     return this.archiveTracked(id, { discard, commitWork }, { after });
   }
 

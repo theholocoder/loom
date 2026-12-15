@@ -795,6 +795,23 @@ describe('reopening a Session whose branch was deleted', () => {
   });
 });
 
+describe('reopening a Session whose Merge request is open', () => {
+  it('refuses to archive it again while it is being reopened, its worktree back', async () => {
+    const { machine, main, id, path } = await babysat('gh', {}, { worktree: true });
+    await main.api.invoke('sessions.archive', { id });
+    const { held, release } = machine.holdCommand('gh', 'pr view');
+
+    const reopened = main.api.invoke('sessions.unarchive', { id });
+    await until(held);
+    await expect(main.api.invoke('sessions.archive', { id })).rejects.toThrow('This Session is being reopened.');
+    release();
+
+    expect(await reopened).toEqual({ reopened: true });
+    expect(await sessionNow(main, id)).toMatchObject({ status: 'waiting' });
+    expect(existsSync(path)).toBe(true);
+  });
+});
+
 describe('Send to agent', () => {
   it('sends one message with everything on the card, and only once', async () => {
     const { machine, main, id, forge } = await babysat('gh', {}, { turns: [{ chunks: ['Done.'] }, { chunks: ['Fixed.'] }] });
