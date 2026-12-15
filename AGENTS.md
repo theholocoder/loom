@@ -4,6 +4,17 @@
 
 Don't add AI attribution to commits or pull requests: no `Co-Authored-By: Claude` trailer, no "Generated with Claude Code" line.
 
+## Comments
+
+Don't write code comments. Say it with a name, a type or a test instead. The exceptions are a directive a tool reads (`@ts-expect-error`, `//go:build`) and a reason the code can't state: a platform quirk, a protocol requirement, a link to an upstream bug. Never use a comment to describe a past change, to repeat the code, or to justify breaking a rule.
+
+## Working cheaply
+
+- While you work, run only the test file that covers your change, from `apps/client`: `pnpm test:seam-a test/seam-a/<file>.test.ts` or `pnpm test:seam-b test/seam-b/<file>.test.tsx` (seconds). Don't put `--` before the path: the whole seam then runs. Run the full seams once, before you push; a full seam A run takes about 3 minutes.
+- To review a branch, start with `git diff --stat`, then read the diff one file at a time. Don't print the diff of the whole branch.
+- Search `CONTEXT.md`, `docs/adr/` and `docs/development.md` for the entry you need (`grep -n`), then read those lines. Don't print them whole.
+- Read part of a long file (`sessions.ts` is over 2,000 lines): find the line with a search, then read around it.
+
 ## Real Claude Code contract tests
 
 Don't run `apps/client/test/claude-code-contract` unless the user asks: each test starts real `claude` sessions on the user's own subscription. Seam A's stand-ins cover day-to-day work. On an integration branch such as `feat/leads`, the real-instance check happens once, at the end, before the PR to `main`.
