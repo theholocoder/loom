@@ -1,4 +1,4 @@
-import type { SessionSetup, SetupStep, SetupStepKind } from '../../shared/api';
+import { setupFailed, type SessionSetup, type SetupStep, type SetupStepKind } from '../../shared/api';
 import type { WorktreeProgress } from './working-copies';
 
 export const SETTING_UP = 'This Session is still being set up.';
@@ -17,6 +17,7 @@ export function firstSetup(worktree: { branch?: string; fetches: boolean; namesB
 }
 
 export function progressed(setup: SessionSetup, event: WorktreeProgress): SessionSetup {
+  if (setupFailed(setup)) return setup;
   if ('creating' in event) return reached(setup, 'worktree', { branch: event.creating });
   const { fetched } = event;
   const steps =
@@ -27,6 +28,7 @@ export function progressed(setup: SessionSetup, event: WorktreeProgress): Sessio
 }
 
 export function named(setup: SessionSetup, branch: string): SessionSetup {
+  if (setupFailed(setup)) return setup;
   const steps = setup.steps.map((step) => {
     if (step.kind === 'name') return { ...step, state: 'done' as const };
     return step.kind === 'worktree' ? { ...step, branch } : step;
@@ -46,7 +48,7 @@ export function failedSetup(setup: SessionSetup, error: string): SessionSetup {
   return {
     steps: setup.steps.map((step) => {
       if (step.kind === 'worktree') return { ...step, state: 'failed', error };
-      return step.kind === 'fetch' && step.state === 'running' ? { ...step, state: 'waiting' } : step;
+      return (step.kind === 'fetch' || step.kind === 'name') && step.state === 'running' ? { ...step, state: 'waiting' } : step;
     }),
   };
 }
