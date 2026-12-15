@@ -73,7 +73,9 @@ describe('an image the agent attaches', () => {
   });
 
   it('is refused, saying why, when it is no image or outside the working copy and the temp directory', async () => {
-    const { main, id, settled } = await ran([{ chunks: [attach({ path: 'README.md' }), attach({ path: '/etc/hosts' }), attach({ path: 'gone.png' }), attach({}), attach({ path: 'big.png' }), 'Done.'] }], (checkout) => {
+    const outside = process.platform === 'win32' ? join(tempDir('loom-elsewhere-'), 'secret.png') : '/etc/hosts';
+    if (process.platform === 'win32') writeFileSync(outside, PNG);
+    const { main, id, settled } = await ran([{ chunks: [attach({ path: 'README.md' }), attach({ path: outside }), attach({ path: 'gone.png' }), attach({}), attach({ path: 'big.png' }), 'Done.'] }], (checkout) => {
       writeFileSync(join(checkout, 'README.md'), '# Web app');
       writeFileSync(join(checkout, 'big.png'), Buffer.concat([PNG, Buffer.alloc(10 * 1024 * 1024)]));
     });
