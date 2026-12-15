@@ -352,6 +352,7 @@ export class AcpAdapter implements AgentAdapter {
     };
     const connection = new AcpConnection(channel, {
       onStderr: (chunk) => log?.stderr(chunk),
+      onProcessEnd: (how) => log?.end(how),
       onNotification: (method, params) => {
         if (method === 'session/update' && !replaying && sessionId !== undefined) noteBackgroundCommand((params as { update?: SessionUpdate }).update);
         if (subagents && !replaying && sessionId !== undefined) {
@@ -402,7 +403,6 @@ export class AcpAdapter implements AgentAdapter {
         );
       },
       onClose: (reason) => {
-        log?.end(reason);
         asked.clear();
         endBackground({ settle: false });
         if (abandoned) return;

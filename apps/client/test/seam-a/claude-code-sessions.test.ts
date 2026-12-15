@@ -80,9 +80,9 @@ describe.skipIf(windows)('a Session on Claude Code', () => {
     expect(dirname(logPath!)).toBe(main.agentLogsDir);
     const log = await eventually(() => {
       const text = readFileSync(logPath!, 'utf8');
-      return /^loom: the agent (was killed|exited with code \d+)/m.test(text) ? text : undefined;
+      return /^loom: the agent (was killed|exited with code \d+)$/m.test(text) ? text : undefined;
     });
-    expect(log).toContain('\n[session/create] phase=spawn\n');
+    expect(log.split('[session/create] phase=spawn')).toHaveLength(2);
   });
 
   it("logs the Session's agent session id and working copy next to Claude Code's stderr", async () => {

@@ -24,6 +24,7 @@ export interface AcpHandlers {
   onNotification(method: string, params: unknown): void;
   onRequest?(method: string, params: unknown): Promise<unknown> | undefined;
   onStderr?(chunk: Buffer): void;
+  onProcessEnd?(how: string): void;
   onClose(reason: string): void;
 }
 
@@ -50,7 +51,10 @@ export class AcpConnection {
         for (const line of lines) if (line.trim()) this.receive(line);
       },
       onStderr: (chunk) => handlers.onStderr?.(chunk),
-      onExit: (exit) => this.close(new Error(describeExit(exit), { cause: exit.cause })),
+      onExit: (exit) => {
+        handlers.onProcessEnd?.(howEnded(exit));
+        this.close(new Error(describeExit(exit), { cause: exit.cause }));
+      },
     });
   }
 
@@ -129,8 +133,12 @@ function withDetails({ message, data }: NonNullable<Message['error']>): string {
   return typeof details === 'string' && details.trim() ? `${message}: ${details.trim()}` : message;
 }
 
-function describeExit(exit: ChannelExit): string {
+function howEnded(exit: ChannelExit): string {
   if (exit.error) return `the agent's Environment went away: ${exit.error}`;
-  const how = exit.exitCode === -1 ? 'was killed' : `exited with code ${exit.exitCode}`;
-  return exit.stderr ? `the agent ${how}: ${exit.stderr}` : `the agent ${how}`;
+  return exit.exitCode === -1 ? 'the agent was killed' : `the agent exited with code ${exit.exitCode}`;
+}
+
+function describeExit(exit: ChannelExit): string {
+  const how = howEnded(exit);
+  return exit.error || !exit.stderr ? how : `${how}: ${exit.stderr}`;
 }
