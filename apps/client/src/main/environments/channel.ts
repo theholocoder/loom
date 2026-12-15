@@ -17,6 +17,7 @@ export interface ChannelExit {
 
 export interface ChannelListener {
   onData(chunk: Buffer): void;
+  onStderr?(chunk: Buffer): void;
   onExit(exit: ChannelExit): void;
 }
 
@@ -37,7 +38,7 @@ const ACK_THRESHOLD = 64 << 10;
 
 export class Channel {
   private listener: ChannelListener | undefined;
-  private early: Array<{ data: Buffer } | { exit: ChannelExit }> = [];
+  private early: Array<{ data: Buffer } | { stderr: Buffer } | { exit: ChannelExit }> = [];
   private unacknowledged = 0;
   private exited = false;
   /** Writes go one at a time: the bridge handles requests concurrently. */
@@ -56,6 +57,7 @@ export class Channel {
     this.manualAck = options.manualAck ?? false;
     for (const item of this.early.splice(0)) {
       if ('data' in item) this.deliver(item.data);
+      else if ('stderr' in item) listener.onStderr?.(item.stderr);
       else listener.onExit(item.exit);
     }
   }
@@ -95,6 +97,11 @@ export class Channel {
   receiveData(data: Buffer): void {
     if (this.listener) this.deliver(data);
     else this.early.push({ data });
+  }
+
+  receiveStderr(stderr: Buffer): void {
+    if (this.listener) this.listener.onStderr?.(stderr);
+    else this.early.push({ stderr });
   }
 
   receiveExit(exit: ChannelExit): void {

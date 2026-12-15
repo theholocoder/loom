@@ -141,6 +141,10 @@ func (cs *channels) start(env shellenv.Env, params openParams) (*openResult, *Er
 	for name, value := range params.Env {
 		cmd.Env = append(cmd.Env, name+"="+value)
 	}
+	cs.mu.Lock()
+	cs.nextID++
+	id := cs.nextID
+	cs.mu.Unlock()
 	stderr := &tailBuffer{}
 	var (
 		stdin    io.WriteCloser
@@ -168,7 +172,7 @@ func (cs *channels) start(env shellenv.Env, params openParams) (*openResult, *Er
 			return nil, spawnFailed(err)
 		}
 		cmd.Stdout = stdoutW
-		cmd.Stderr = stderr
+		cmd.Stderr = io.MultiWriter(stderr, &stderrStream{out: cs.out, channel: id})
 		group, err = proc.Start(cmd, cs.grace)
 		_ = stdoutW.Close()
 		if err != nil {
@@ -178,10 +182,9 @@ func (cs *channels) start(env shellenv.Env, params openParams) (*openResult, *Er
 		stdin, stdout = pipeIn, pipeOut
 	}
 
-	cs.mu.Lock()
-	cs.nextID++
-	c := &channel{id: cs.nextID, group: group, stdin: stdin, terminal: terminal, credit: ChannelWindow}
+	c := &channel{id: id, group: group, stdin: stdin, terminal: terminal, credit: ChannelWindow}
 	c.changed = sync.NewCond(&c.mu)
+	cs.mu.Lock()
 	cs.open[c.id] = c
 	cs.mu.Unlock()
 
@@ -341,6 +344,19 @@ func spawnFailed(err error) *Error {
 		return &Error{Code: "not_found", Message: err.Error()}
 	}
 	return &Error{Code: "spawn_failed", Message: err.Error()}
+}
+
+type stderrStream struct {
+	out     *writer
+	channel int
+}
+
+func (s *stderrStream) Write(p []byte) (int, error) {
+	data := make([]byte, len(p))
+	copy(data, p)
+	// An error here would make exec close the pipe, and the process would die on its next write to stderr.
+	_ = s.out.write(event{Event: "channel.stderr", Params: dataEvent{Channel: s.channel, Data: data}})
+	return len(p), nil
 }
 
 type tailBuffer struct {

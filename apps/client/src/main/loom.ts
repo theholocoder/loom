@@ -6,6 +6,7 @@ import { awaitsWorktree, helperModelOn, modelNameIn } from '../shared/api';
 import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
 import { AcpAdapter } from './agents/acp-adapter';
+import { AgentLogs } from './agents/agent-logs';
 import { OPENCODE_ACP, openCodeAgent } from './agents/opencode';
 import { CLAUDE_AGENT_ACP, GITHUB_RELEASES, WrapperInstaller, type ReleaseSource, type WrapperRelease } from './agents/claude-agent-acp';
 import { claudeCodeAcp, claudeCodeAgent } from './agents/claude-code';
@@ -48,6 +49,7 @@ import { ownLocale } from '../shared/dates';
 
 export interface LoomOptions {
   userDataDir: string;
+  agentLogsDir: string;
   appVersion: string;
   bridgePath: string;
   clock: Clock;
@@ -145,9 +147,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const spawnBridge: SpawnBridge = options.spawnBridge ?? ((command, args, env) => spawn(command, args, { stdio: 'pipe', env: { ...process.env, ...env } }));
 
   const claudeWrapper = new WrapperInstaller({ ...(options.claudeWrapper ?? { release: CLAUDE_AGENT_ACP, source: GITHUB_RELEASES }), userDataDir: options.userDataDir });
+  const agentLogs = new AgentLogs(options.agentLogsDir, options.clock);
+  void agentLogs.prune();
   const agents = new Agents([
-    ...(options.openCodeStandIns?.length ? options.openCodeStandIns : [new AcpAdapter(OPENCODE_ACP, options.appVersion, options.clock)]).map(openCodeAgent),
-    claudeCodeAgent(claudeWrapper, new AcpAdapter(claudeCodeAcp((bridge) => claudeWrapper.path(bridge)), options.appVersion, options.clock)),
+    ...(options.openCodeStandIns?.length ? options.openCodeStandIns : [new AcpAdapter(OPENCODE_ACP, options.appVersion, options.clock, agentLogs)]).map(openCodeAgent),
+    claudeCodeAgent(claudeWrapper, new AcpAdapter(claudeCodeAcp((bridge) => claudeWrapper.path(bridge)), options.appVersion, options.clock, agentLogs)),
     ...(options.otherAgents ?? []),
   ]);
   const environments = new Topic<EnvironmentStatus[]>([]);

@@ -1,7 +1,9 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-import { processEnded, startMain, tempMachine, waitFor, type ClaudeScript, type Machine } from './harness';
+import { eventually, processEnded, startMain, tempMachine, waitFor, type ClaudeScript, type Machine } from './harness';
 
 const windows = process.platform === 'win32';
 
@@ -65,7 +67,38 @@ describe.skipIf(windows)('a Session on Claude Code', () => {
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
 
     const [failed] = (await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'))).filter((s) => s.id === created.id);
-    expect(failed).toMatchObject({ waitingReason: 'error', error: `Claude Code could not start a session: ${reason}` });
+    expect(failed).toMatchObject({ waitingReason: 'error', error: expect.stringMatching(new RegExp(`^Claude Code could not start a session: ${reason}\\. Its log is at \\S+\\.log$`)) });
+  });
+
+  it('keeps what Claude Code printed to stderr in a log file, and says where when it could not start', async () => {
+    const { main, project } = await withClaudeCode({ stderr: '[session/create] phase=spawn\n', failNew: { data: {} } });
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
+
+    const [failed] = (await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'))).filter((s) => s.id === created.id);
+    const [, logPath] = failed!.error!.match(/^Claude Code could not start a session: Internal error\. Its log is at (.+)$/) ?? [];
+    expect(dirname(logPath!)).toBe(main.agentLogsDir);
+    const log = await eventually(() => {
+      const text = readFileSync(logPath!, 'utf8');
+      return /^loom: the agent (was killed|exited with code \d+)/m.test(text) ? text : undefined;
+    });
+    expect(log).toContain('\n[session/create] phase=spawn\n');
+  });
+
+  it("logs the Session's agent session id and working copy next to Claude Code's stderr", async () => {
+    const { main, project, checkout } = await withClaudeCode({ stderr: 'starting up\n', turns: [{ chunks: ['Done.'] }] });
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
+
+    const [done] = (await waitFor(main.api, 'sessions', session(created.id, finished))).filter((s) => s.id === created.id);
+    const [file] = readdirSync(main.agentLogsDir);
+    const log = await eventually(() => {
+      const text = readFileSync(join(main.agentLogsDir, file!), 'utf8');
+      return text.includes('starting up') ? text : undefined;
+    });
+    expect(log).toMatch(/^loom: Claude Code in Native\n/);
+    expect(log).toContain(`loom: working copy ${checkout}\n`);
+    expect(log).toContain(`loom: session ${done!.agentSessionId}\n`);
   });
 });
 
@@ -438,7 +471,7 @@ describe.skipIf(windows)('a Claude Code Session after claude moved', () => {
 
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
 
-    expect((await failedWith(main, created.id)).error).toBe('Claude Code could not start a session: Internal error');
+    expect((await failedWith(main, created.id)).error).toMatch(/^Claude Code could not start a session: Internal error\. Its log is at /);
     expect(machine.claudeAcpMessages().filter((m) => m.message.method === 'session/new')).toHaveLength(1);
     expect(versionChecks(machine)).toBe(checked + 1);
   });

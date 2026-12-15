@@ -19,7 +19,7 @@ import (
 	"github.com/theholocoder/loom/bridge/report"
 )
 
-const ProtocolVersion = 7
+const ProtocolVersion = 8
 
 // MaxFrameSize bounds a single frame so a corrupt length can't make the
 // bridge allocate without limit.

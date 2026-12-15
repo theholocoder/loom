@@ -254,6 +254,30 @@ func TestAChannelsExitReportsItsCodeAndStderr(t *testing.T) {
 	}
 }
 
+func TestAChannelStreamsItsStderrBeforeItsExit(t *testing.T) {
+	p := helperBridge(t)
+	channel := p.open(1, "fail", nil)
+
+	var stderr bytes.Buffer
+	for {
+		event := p.nextEvent()
+		params := event["params"].(map[string]any)
+		if params["channel"] != channel {
+			continue
+		}
+		if event["event"] == "channel.stderr" {
+			stderr.Write(decode(t, params["data"]))
+		}
+		if event["event"] == "channel.exit" {
+			break
+		}
+	}
+
+	if stderr.String() != "something broke" {
+		t.Errorf("streamed stderr = %q, want %q", stderr.String(), "something broke")
+	}
+}
+
 func TestKillingAChannelStopsItsProcess(t *testing.T) {
 	p := helperBridge(t)
 	channel := p.open(1, "hang", nil)

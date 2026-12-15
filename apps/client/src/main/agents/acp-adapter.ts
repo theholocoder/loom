@@ -9,6 +9,7 @@ import { isNotFound } from '../environments/exec';
 import { tempDirOf } from '../environments/folders';
 import type { CheckoutOffer } from './registry';
 import { AcpConnection, AcpError } from './acp';
+import type { AgentLogs } from './agent-logs';
 import { agentCommandsOf } from './commands';
 
 export interface AcpProfile {
@@ -121,6 +122,7 @@ export class AcpAdapter implements AgentAdapter {
     private readonly profile: AcpProfile,
     private readonly clientVersion: string,
     private readonly clock: Clock = systemClock,
+    private readonly logs?: AgentLogs,
   ) {}
 
   get name(): string {
@@ -171,10 +173,12 @@ export class AcpAdapter implements AgentAdapter {
     const settings: SessionSettings = { approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}), ...(primaryAgent ? { primaryAgent } : {}), ...(loomTools ? { loomTools } : {}) };
     const launch = this.profile.launch?.(environment);
     const env = { ...this.profile.env?.(settings), ...launch?.env };
-    const channel = await environment.openChannel({ command: launch?.command ?? this.profile.command, args: this.profile.args, cwd: workingCopy, ...(Object.keys(env).length ? { env } : {}) }).catch((error: unknown) => {
+    const command = launch?.command ?? this.profile.command;
+    const channel = await environment.openChannel({ command, args: this.profile.args, cwd: workingCopy, ...(Object.keys(env).length ? { env } : {}) }).catch((error: unknown) => {
       if (isNotFound(error)) throw new UserError(`${this.profile.name} isn't installed in ${environment.label}, or isn't on your shell's PATH.`);
       throw error;
     });
+    const log = this.logs?.open({ agent: this.profile.name, environment: environment.label, command, args: this.profile.args, workingCopy });
     let sessionId: string | undefined;
     let earlyCommands: { forSession: string; update: SessionUpdate } | undefined;
     let replaying = false;
@@ -347,6 +351,7 @@ export class AcpAdapter implements AgentAdapter {
       onEvent({ type: 'background-commands', running: backgroundCommands.size });
     };
     const connection = new AcpConnection(channel, {
+      onStderr: (chunk) => log?.stderr(chunk),
       onNotification: (method, params) => {
         if (method === 'session/update' && !replaying && sessionId !== undefined) noteBackgroundCommand((params as { update?: SessionUpdate }).update);
         if (subagents && !replaying && sessionId !== undefined) {
@@ -397,6 +402,7 @@ export class AcpAdapter implements AgentAdapter {
         );
       },
       onClose: (reason) => {
+        log?.end(reason);
         asked.clear();
         endBackground({ settle: false });
         if (abandoned) return;
@@ -451,11 +457,13 @@ export class AcpAdapter implements AgentAdapter {
       }
       if (earlyCommands?.forSession === sessionId) report(earlyCommands.update);
       earlyCommands = undefined;
+      log?.note(`session ${sessionId}`);
     } catch (error) {
       abandoned = true;
       await channel.kill().catch(() => {});
       if (error instanceof ResumeRefused) throw error;
-      throw new Error(`${this.profile.name} could not start a session: ${(error as Error).message}`, { cause: error });
+      const whereLogged = log ? `. Its log is at ${log.path}` : '';
+      throw new Error(`${this.profile.name} could not start a session: ${(error as Error).message.replace(/\.$/, '')}${whereLogged}`, { cause: error });
     }
     const id = sessionId;
     const name = this.profile.name;

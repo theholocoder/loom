@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, Menu, nativeTheme, Notification, shell } from 'electron';
 import electronUpdater from 'electron-updater';
@@ -218,6 +219,7 @@ if (!app.requestSingleInstanceLock()) {
     try {
       loom = await createLoom({
         userDataDir: app.getPath('userData'),
+        agentLogsDir: agentLogsDir(),
         appVersion: app.getVersion(),
         bridgePath: bridgeBinaryPath(bridgeDir()),
         clock: systemClock,
@@ -284,4 +286,9 @@ if (!app.requestSingleInstanceLock()) {
       for (const stop of stopWatching ?? []) stop();
     });
   });
+}
+
+function agentLogsDir(): string {
+  if (process.platform !== 'linux') return join(app.getPath('logs'), 'agents');
+  return join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'loom', 'logs', 'agents');
 }

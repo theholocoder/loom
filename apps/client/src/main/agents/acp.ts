@@ -23,6 +23,7 @@ interface Message {
 export interface AcpHandlers {
   onNotification(method: string, params: unknown): void;
   onRequest?(method: string, params: unknown): Promise<unknown> | undefined;
+  onStderr?(chunk: Buffer): void;
   onClose(reason: string): void;
 }
 
@@ -48,6 +49,7 @@ export class AcpConnection {
         partial = lines.pop()!;
         for (const line of lines) if (line.trim()) this.receive(line);
       },
+      onStderr: (chunk) => handlers.onStderr?.(chunk),
       onExit: (exit) => this.close(new Error(describeExit(exit), { cause: exit.cause })),
     });
   }
