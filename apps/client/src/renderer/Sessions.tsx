@@ -5,7 +5,7 @@ import { LEAD_DESCRIPTION } from '../shared/leads';
 import { BecameLead, LeadFilterBar, LeadIcon, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type LeadFilter } from './Leads';
 import { leadParts, needsYouOf, type LeadPart } from './lead-log';
 import { WAITING } from './status-looks';
-import { goingOn, limitResetOf } from '../shared/going-on';
+import { goingOn, awaitedLimitReset } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, namedByModel, suggestBranch } from '../shared/branches';
 import { splitDetails, withDetails } from '../shared/errors';
 import { panelsIn } from '../shared/panels';
@@ -602,7 +602,7 @@ export function SessionView({
   const starting = working && (environment?.state === 'idle' || environment?.state === 'starting' || environment?.state === 'disconnected');
   const going = goingOn(session, items);
   const retryable = going === 'retry';
-  const waitsOnLimit = limitResetOf(session, items) !== undefined;
+  const waitsOnLimit = awaitedLimitReset(session, items) !== undefined;
   const firstAsked = session.status === 'waiting' ? items.find((i) => (i.kind === 'question' || i.kind === 'trust' || i.kind === 'approval') && i.state === 'asked') : undefined;
   const asked = firstAsked !== undefined;
   const pickersDisabled = working || asked || readOnly || !!session.worktreeMissing;

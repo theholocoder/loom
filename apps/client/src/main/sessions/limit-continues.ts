@@ -14,7 +14,7 @@ export class LimitContinues {
     private readonly deps: {
       clock: Clock;
       perSession: PerSession;
-      store: Pick<SessionStore, 'get' | 'find' | 'list' | 'update'>;
+      store: Pick<SessionStore, 'find' | 'list' | 'update'>;
       shuttingDown: () => boolean;
       continueNow: (id: number) => Promise<void>;
     },

@@ -15,7 +15,7 @@ import type { LoomDatabase } from '../storage/database';
 import { branchWhere, checkBranchName, commitWork, createWorktree, tryFetchOrigin, type Fetched, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
 import { failedSetup, firstSetup, named, NO_WORKTREE_YET, progressed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
 import { checkAnswer } from '../../shared/answers';
-import { goingOn, limitResetOf } from '../../shared/going-on';
+import { goingOn, awaitedLimitReset } from '../../shared/going-on';
 import { classifyApproval, mayPush, type ApprovalContext, type ApprovalVerdict } from './approvals';
 import { checkAttachments, type Attachments } from './attachments';
 import { Subagents } from './subagents';
@@ -1018,7 +1018,7 @@ export class Sessions {
   async continueAtReset({ id, scheduled }: Commands['sessions.continueAtReset']['params']): Promise<void> {
     if (!scheduled) return this.limitContinues.cancel(id);
     const items = (await this.transcripts.load(id)).value;
-    const limitResetsAt = limitResetOf(this.store.get(id), items);
+    const limitResetsAt = awaitedLimitReset(this.store.get(id), items);
     if (limitResetsAt === undefined) throw new UserError('This Session is not waiting for a Subscription limit to reset.');
     this.limitContinues.schedule(id, limitResetsAt);
   }
@@ -1031,9 +1031,9 @@ export class Sessions {
     } catch {
       return;
     }
-    if (this.store.find(id)?.continuesAt === undefined) return;
-    const items = (await this.transcripts.load(id)).value;
     try {
+      if (this.store.find(id)?.continuesAt === undefined) return;
+      const items = (await this.transcripts.load(id)).value;
       if (goingOn(this.store.get(id), items) === 'retry') await this.retry({ id });
       else await this.continue({ id });
     } catch (error) {
