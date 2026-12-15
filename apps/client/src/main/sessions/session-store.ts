@@ -7,6 +7,84 @@ import type { PerSession } from './per-session';
 
 export type Write = (trx: Transaction<Schema>) => Promise<unknown>;
 
+type Row = Omit<SessionsTable, 'id'>;
+
+export type NewSession = Omit<Session, 'id'>;
+
+export type RowOnly = Pick<Row, 'woke_at' | 'merge_request_branch' | 'merge_request_by_hand' | 'reported_cost' | 'wait_carried_ms' | 'archived_at' | 'stuck_count' | 'auto_prompts_in_a_row' | 'held_notifications' | 'notified_turns_in_a_row'>;
+
+const NEW_ROW_ONLY: RowOnly = {
+  woke_at: null,
+  merge_request_branch: null,
+  merge_request_by_hand: 0,
+  reported_cost: 0,
+  wait_carried_ms: 0,
+  archived_at: null,
+  stuck_count: 0,
+  auto_prompts_in_a_row: 0,
+  held_notifications: null,
+  notified_turns_in_a_row: 0,
+};
+
+const LIVE = 'live';
+
+const COLUMNS = {
+  projectId: (projectId) => ({ project_id: projectId }),
+  title: (title) => ({ title }),
+  workingCopy: ({ kind, path }) => ({ working_copy_kind: kind, working_copy_path: path }),
+  agent: (agent) => ({ agent }),
+  agentSessionId: (agentSessionId) => ({ agent_session_id: agentSessionId ?? null }),
+  branch: (branch) => ({ branch: branch ?? null }),
+  issue: (issue) => ({ issue_number: issue?.number ?? null, issue_url: issue?.url ?? null }),
+  mergeRequest: (mergeRequest) => ({ merge_request_number: mergeRequest?.number ?? null, merge_request_url: mergeRequest?.url ?? null }),
+  mergeRequestState: (state) => ({ merge_request_state: state ?? null }),
+  babysit: LIVE,
+  babysitOff: (off) => ({ babysit_off: off ? 1 : 0 }),
+  autoPrompt: (on) => ({ auto_prompt: on ? 1 : 0 }),
+  fullAccess: (full) => ({ approval_mode: full ? 'full' : 'supervised' }),
+  lead: (lead) => ({ kind: lead ? 'lead' : 'session' }),
+  leadId: (leadId) => ({ lead_id: leadId ?? null }),
+  status: (status) => ({ status }),
+  setup: LIVE,
+  worktreeMissing: LIVE,
+  archiving: LIVE,
+  diffStat: LIVE,
+  queue: LIVE,
+  canSteer: LIVE,
+  canStopSubagents: LIVE,
+  runningSubagents: LIVE,
+  backgroundCommands: LIVE,
+  backgroundOnly: LIVE,
+  model: (model) => ({ model: model ?? null }),
+  effort: (effort) => ({ effort: effort ?? null }),
+  primaryAgent: (primaryAgent) => ({ primary_agent: primaryAgent ?? null }),
+  primaryAgentFixed: LIVE,
+  agentConfig: LIVE,
+  agentCommands: LIVE,
+  context: (context) => ({ context_used: context?.used ?? null, context_size: context?.size ?? null }),
+  usage: LIVE,
+  highlights: LIVE,
+  waitingReason: (reason) => ({ waiting_reason: reason ?? null }),
+  error: (error) => ({ error: error ?? null }),
+  unread: (unread) => ({ unread: unread ? 1 : 0 }),
+  snoozedUntil: (until) => ({ snoozed_until: until ?? null }),
+  createdAt: (createdAt) => ({ created_at: createdAt }),
+  updatedAt: (updatedAt) => ({ updated_at: updatedAt }),
+} satisfies { [K in keyof NewSession]-?: ((value: Session[K]) => Partial<Row>) | typeof LIVE };
+
+export type StoredField = { [K in keyof typeof COLUMNS]: (typeof COLUMNS)[K] extends typeof LIVE ? never : K }[keyof typeof COLUMNS];
+
+const FIELDS = Object.keys(COLUMNS) as Array<keyof NewSession>;
+
+function columnsOf(change: Partial<NewSession>, fields = Object.keys(change) as Array<keyof NewSession>): Partial<Row> {
+  const columns: Partial<Row> = {};
+  for (const field of fields) {
+    const column = COLUMNS[field] as ((value: unknown) => Partial<Row>) | typeof LIVE | undefined;
+    if (column && column !== LIVE) Object.assign(columns, column(change[field]));
+  }
+  return columns;
+}
+
 export class SessionStore {
   private readonly sessions: Map<number, Session>;
   private readonly deleted = new Set<number>();
@@ -51,14 +129,26 @@ export class SessionStore {
     this.sessions.delete(id);
   }
 
-  update(id: number, change: Partial<Session>): void {
+  async insert(session: NewSession): Promise<Session> {
+    const row = { ...(columnsOf(session, FIELDS) as Row), ...NEW_ROW_ONLY };
+    const { id } = await this.db.insertInto('sessions').values(row).returning('id').executeTakeFirstOrThrow();
+    return fromRow({ id, ...row });
+  }
+
+  update(id: number, change: Partial<NewSession>): void {
     if (this.deleted.has(id)) return;
     this.sessions.set(id, withoutUndefined({ ...this.get(id), ...change }));
+    const columns = columnsOf(change);
+    if (Object.keys(columns).length > 0) this.saveColumns(id, columns);
     this.publish();
   }
 
-  save(id: number, change: Partial<Omit<SessionsTable, 'id'>>): void {
-    this.write((trx) => trx.updateTable('sessions').set(change).where('id', '=', id).execute());
+  saveRowOnly(id: number, change: Partial<RowOnly>): void {
+    this.saveColumns(id, change);
+  }
+
+  private saveColumns(id: number, columns: Partial<Row>): void {
+    this.write((trx) => trx.updateTable('sessions').set(columns).where('id', '=', id).execute());
   }
 
   write(write: Write): void {
@@ -100,7 +190,7 @@ export class SessionStore {
   }
 }
 
-export function fromRow(row: Omit<SessionsTable, 'id'> & { id: number }): Session {
+export function fromRow(row: Row & { id: number }): Session {
   return withoutUndefined({
     id: row.id,
     projectId: row.project_id,
