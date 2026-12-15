@@ -38,7 +38,6 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect }:
       else next.delete(lead.id);
       return next;
     });
-  const needingYou = current.filter((s) => inInbox(s) && s.status === 'waiting').length;
   const entries = inboxEntries(sessions);
   const listed = sessions.filter((s) => s.leadId === undefined);
   const pending = latestFirst(listed.filter(isPendingApproval));
@@ -84,7 +83,7 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect }:
       <div className="side-list">
         <div className="section-head">
           <InboxIcon className="sm" /> Inbox<span className="grow" />
-          {needingYou}
+          {entries.length}
         </div>
         {entries.length === 0 ? <div className="empty">Nothing needs you right now.</div> : sectionCards('Inbox', entries)}
       </div>

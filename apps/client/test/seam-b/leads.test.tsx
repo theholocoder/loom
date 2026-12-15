@@ -525,6 +525,7 @@ describe("a Lead's Sessions in the sidebar", () => {
   const leadItem = () => inbox().getByRole('listitem', { name: lead.title });
   const nested = () => within(leadItem()).queryByRole('list', { name: `${lead.title}’s Sessions` });
   const pill = () => within(leadItem()).getByRole('button', { name: /its Sessions$/ });
+  const inboxNumber = () => inbox().getByText(/^Inbox\d+$/).textContent?.trim();
 
   it('leave the Inbox and its sections for a collapsed list under their Lead, which says it is a Lead, counts their Merge requests and expands from a pill', () => {
     const sessions = [
@@ -605,6 +606,28 @@ describe("a Lead's Sessions in the sidebar", () => {
     expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title, 'Search revamp', 'Fix login']);
     expect(within(leadItem()).getByRole('img', { name: 'Working' })).toBeTruthy();
     expect(titles(inbox().getByRole('list', { name: 'Working' }))).toEqual(['Refactor']);
+  });
+
+  it('count their Lead once in the Inbox number, Working or Waiting, and nothing under it', () => {
+    const working = { ...lead, status: 'working' as const, waitingReason: undefined };
+    const pendingApproval = (id: number, title: string, unread: boolean) => task(id, title, { status: 'waiting', waitingReason: 'finished', unread, mergeRequest: mergeRequest(id), mergeRequestState: 'open' });
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [working, pendingApproval(9, 'Cart', true), pendingApproval(10, 'Payment', false)], settings: DEFAULT_SETTINGS }));
+    fireEvent.click(pill());
+
+    expect(titles(nested()!)).toEqual(['Cart', 'Payment']);
+    expect(inboxNumber()).toBe('Inbox1');
+
+    act(() => main.publish('sessions', [lead, task(9, 'Cart', { status: 'waiting', waitingReason: 'approval' }), task(10, 'Payment', { status: 'waiting', waitingReason: 'question' })]));
+
+    expect(inboxNumber()).toBe('Inbox1');
+  });
+
+  it('count one held on an Approval request in the Inbox number while it is listed on its own, its Lead Snoozed', () => {
+    const other: Session = { ...lead, id: 20, title: 'Fix login', lead: undefined, branch: 'loom/fix-login', createdAt: 20, updatedAt: 5 };
+    const sessions = [{ ...lead, snoozedUntil: Date.now() + 3_600_000 }, task(10, 'Payment', { status: 'waiting', waitingReason: 'approval', updatedAt: 20 }), other];
+    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+
+    expect(inboxNumber()).toBe('Inbox2');
   });
 
   it('keep a finished Lead whose own open Merge request Babysit watches in the Inbox, never Pending approval', () => {
