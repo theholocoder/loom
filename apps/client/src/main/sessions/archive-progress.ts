@@ -2,6 +2,7 @@
 // (its `archiving`) for its card and header to show, and never stored: the
 // steps that apply, which one runs, and what went wrong if one failed. Once
 // all are done, it stays a moment for the card to leave the Inbox.
+import { withoutUndefined } from '../../shared/objects';
 import { ARCHIVE_STEPS, type ArchiveProgress, type ArchiveStep } from '../../shared/api';
 import type { Clock, TimerHandle } from '../clock';
 import type { PerSession } from './per-session';
@@ -21,7 +22,9 @@ export class ArchiveProgressTracker {
   begin(id: number, steps: ArchiveStep[], done: number): void {
     this.stopLeaving(id);
     const session = this.deps.store.find(id);
-    this.set(id, session && steps.length ? { steps, done, since: session.updatedAt } : undefined);
+    if (!session || !steps.length) return this.set(id, undefined);
+    const { status, waitingReason, snoozedUntil, updatedAt } = session;
+    this.set(id, { steps, done, before: withoutUndefined({ status, waitingReason, snoozedUntil, updatedAt }), startedAt: this.deps.clock.now() });
   }
 
   /** Moves on to `step`, if it's ahead. */
@@ -45,7 +48,8 @@ export class ArchiveProgressTracker {
   done(id: number): void {
     const progress = this.deps.store.find(id)?.archiving;
     if (!progress) return;
-    this.set(id, { steps: progress.steps, done: progress.steps.length, since: progress.since });
+    const { error: _, ...going } = progress;
+    this.set(id, { ...going, done: progress.steps.length });
     this.stopLeaving(id);
     this.leaving.set(
       id,

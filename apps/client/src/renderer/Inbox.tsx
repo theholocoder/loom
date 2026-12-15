@@ -28,8 +28,11 @@ export interface InboxProps {
   onSelect: (session: Session) => void;
 }
 
-export function InboxList({ sessions, projects, selectedId, onSelect }: InboxProps) {
+export function InboxList({ sessions: current, projects, selectedId, onSelect }: InboxProps) {
   const now = useNow();
+  // Sections and order go by where each card was; the cards show each Session as it is.
+  const sessions = current.map(placedWhereItWas);
+  const asItIs = new Map(current.map((s) => [s.id, s]));
   const removed = useTopic('removedProjects');
   const removedIds = useRemovedProjectIds();
   const projectsWithRemoved = [...projects, ...(removed ?? []).map((p) => ({ ...unknownProject(p.id), name: p.name, color: p.color }))];
@@ -41,16 +44,16 @@ export function InboxList({ sessions, projects, selectedId, onSelect }: InboxPro
       else next.delete(lead.id);
       return next;
     });
-  const needingYou = sessions.filter((s) => inInbox(s) && s.status === 'waiting').length;
+  const needingYou = current.filter((s) => inInbox(s) && s.status === 'waiting').length;
   const entries = inboxEntries(sessions);
   const listed = sessions.filter((s) => s.leadId === undefined);
   const pending = latestFirst(listed.filter(isPendingApproval));
   const snoozed = [...listed.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
   const working = listed.filter((s) => s.status === 'working' && !s.lead);
-  const archived = latestFirst(listed.filter((s) => s.status === 'archived' && !inInbox(s)));
+  const archived = latestFirst(listed.filter((s) => s.status === 'archived'));
   const viewedLeadId = sessions.find((s) => s.id === selectedId)?.leadId;
   const card = (session: Session, props: Partial<SessionCardProps> = {}) => (
-    <SessionCard key={session.id} session={session} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} {...props} />
+    <SessionCard key={session.id} session={asItIs.get(session.id)!} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} {...props} />
   );
   const leadEntry = (lead: Session) => {
     const own = leadSessions(lead, sessions);
@@ -111,14 +114,17 @@ export function InboxList({ sessions, projects, selectedId, onSelect }: InboxPro
   );
 }
 
-/**
- * Whether the Session is in the Inbox: a Working Lead, or Waiting, neither
- * Snoozed nor Pending approval, and a Lead's only while held on an Approval
- * request. Archived, its card stays until archiving is over, then leaves.
- */
+/** The Session as its card is placed: archived but its archive not over, where it was until the card has left. */
+function placedWhereItWas(session: Session): Session {
+  const { archiving } = session;
+  if (session.status !== 'archived' || !archiving || archiving.error) return session;
+  const { snoozedUntil: _, ...rest } = session;
+  return { ...rest, ...archiving.before };
+}
+
+/** Whether the Session is in the Inbox: a Working Lead, or Waiting, neither Snoozed nor Pending approval, and a Lead's only while held on an Approval request. */
 function inInbox(session: Session): boolean {
   if (session.lead && session.status === 'working') return true;
-  if (session.status === 'archived') return session.leadId === undefined && session.archiving !== undefined && !session.archiving.error;
   return session.status === 'waiting' && !isSnoozed(session) && !isPendingApproval(session) && (session.leadId === undefined || session.waitingReason === 'approval');
 }
 
@@ -156,10 +162,8 @@ function isPendingApproval(session: Session): boolean {
   );
 }
 
-/** Latest changed first; a Session being archived keeps its place while it is. */
 function latestFirst(sessions: Session[]): Session[] {
-  const at = (session: Session) => session.archiving?.since ?? session.updatedAt;
-  return [...sessions].sort((a, b) => at(b) - at(a));
+  return [...sessions].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 /** The Project with this id, or a stand-in until the projects topic reports it. */
@@ -220,6 +224,14 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
     setError(undefined);
     action().catch((e: unknown) => setError((e as Error).message));
   };
+  // After a failed archive, the failure shows in place of the card's errors; one archiving again can't begin with shows under it, until another archive begins.
+  const [retryFailed, setRetryFailed] = useState<{ text: string; startedAt: number }>();
+  const archiveAgain = () => {
+    const { startedAt } = archiving!;
+    setRetryFailed(undefined);
+    archiver.archive(session).catch((e: unknown) => setRetryFailed({ text: (e as Error).message, startedAt }));
+  };
+  const archiveNow = archive === 'failed' ? archiveAgain : withRowError(() => archiver.archive(session));
   // Only a Waiting Session's card has actions, unless its setup failed; the others have their right-click menu. Archiving, it has none: its badge spins.
   const actions = archive === 'running' || archive === 'done' || !waiting || setup
     ? []
@@ -235,7 +247,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
         ) : (
           !session.worktreeMissing && <SnoozeButton key="snooze" session={session} onOpenChange={setSnoozing} onError={setError} />
         ),
-        <Action key="archive" label="Archive" icon={Archive} onClick={withRowError(() => archiver.archive(session))} />,
+        <Action key="archive" label="Archive" icon={Archive} onClick={archiveNow} />,
         !session.worktreeMissing && !session.unread && <Action key="unread" label="Mark unread" icon={Mail} onClick={withRowError(() => api.invoke('sessions.setUnread', { id: session.id, unread: true }))} />,
       ].filter(Boolean);
   const needsYou = waiting && !snoozed && NEEDS_YOU.has(session.waitingReason);
@@ -299,7 +311,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
       {archiving && archive === 'failed' && (
         <div className="l2 archive-failure">
           <ArchiveStepLine progress={archiving} />
-          <button type="button" className="retry" onClick={withRowError(() => archiver.archive(session))}>
+          <button type="button" className="retry" onClick={archiveNow}>
             Retry
           </button>
         </div>
@@ -309,6 +321,11 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
       {error && archive !== 'failed' && (
         <div className="err row-error" role="alert">
           <ErrorText text={error} />
+        </div>
+      )}
+      {retryFailed && archive === 'failed' && retryFailed.startedAt === archiving?.startedAt && (
+        <div className="err row-error" role="alert">
+          <ErrorText text={retryFailed.text} />
         </div>
       )}
       {actions.length > 0 && <div className="hover-actions">{actions}</div>}

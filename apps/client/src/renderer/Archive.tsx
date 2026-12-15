@@ -75,10 +75,13 @@ export function useArchive(): Archiver {
         // The warning goes as soon as the user chose, for the card and the header to show the archive going on; it's back if that fails.
         setHeld(undefined);
         let result: ArchiveResult;
+        archiving.current.add(held.session.id);
         try {
           result = await api.invoke('sessions.archive', { id: held.session.id, ...choice });
         } catch (e) {
           return setHeld({ ...held, error: (e as Error).message });
+        } finally {
+          archiving.current.delete(held.session.id);
         }
         // More came meanwhile, to ask about again.
         if (!result.archived) return setHeld({ ...held, error: undefined, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, held.session.id) });
@@ -159,7 +162,7 @@ export function HeaderArchive({ session, onArchive }: { session: Session; onArch
         <span className="archive-step" role="status">
           {stepText(progress)}
         </span>
-        <button className="icon-btn" type="button" disabled title="Archiving…" aria-label="Archiving">
+        <button className="icon-btn archiving-spinner" type="button" disabled title="Archiving…" aria-label="Archiving">
           <span className="spin">
             <LoaderCircle />
           </span>

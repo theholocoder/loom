@@ -26,9 +26,9 @@ async function worktreeSession() {
   return { machine, checkout, main, id: created.id, path: created.workingCopy.path };
 }
 
-/** Every change to the Session's archive progress from now on, `undefined` when none shows, leaving out when archiving began. */
-function progressOf(api: LoomApi, id: number): Array<Omit<ArchiveProgress, 'since'> | undefined> {
-  const seen: Array<Omit<ArchiveProgress, 'since'> | undefined> = [];
+/** Every change to the Session's archive progress from now on, `undefined` when none shows, leaving out the Session as archiving found it and when it began. */
+function progressOf(api: LoomApi, id: number): Array<Pick<ArchiveProgress, 'steps' | 'done' | 'error'> | undefined> {
+  const seen: Array<Pick<ArchiveProgress, 'steps' | 'done' | 'error'> | undefined> = [];
   api.subscribe('sessions', (sessions) => {
     const progress = sessions.find((s) => s.id === id)?.archiving;
     const now = progress && { steps: progress.steps, done: progress.done, ...(progress.error && { error: progress.error }) };
@@ -53,8 +53,21 @@ describe("a Session's archive progress", () => {
       { steps, done: 2 },
       { steps, done: 3 },
     ]);
-    // Archived, it keeps when it was last Waiting, for its card to leave from its place.
-    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'archived', archiving: { done: 3, since: waitingSince } });
+    // Archived, it keeps the Session as archiving found it, for its card to leave from where it was.
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'archived', archiving: { done: 3, before: { status: 'waiting', waitingReason: 'finished', updatedAt: waitingSince } } });
+    await main.elapse(ARCHIVE_LEAVE_MS);
+    expect(seen.at(-1)).toBeUndefined();
+  });
+
+  it('keeps the first archive\'s progress when a second one overlaps it, then ends', async () => {
+    const { main, id } = await worktreeSession();
+    const seen = progressOf(main.api, id);
+
+    await Promise.all([main.api.invoke('sessions.archive', { id }), main.api.invoke('sessions.archive', { id })]);
+
+    const done = seen.map((p) => p?.done);
+    expect(done).toEqual([...done].sort());
+    expect(seen.at(-1)).toEqual({ steps: ['unsaved-work', 'stop-agent', 'remove-worktree'], done: 3 });
     await main.elapse(ARCHIVE_LEAVE_MS);
     expect(seen.at(-1)).toBeUndefined();
   });

@@ -539,7 +539,7 @@ button.search { border: 0; width: 100%; text-align: left; }
 .B-item.archive-running .av-badged > :first-child, .B-item.archive-done .av-badged > :first-child { opacity: .55; transition: opacity .2s; }
 .B-item.archive-failed { box-shadow: inset 2px 0 0 var(--err); }
 .B-item.archive-failed > button.open { padding-bottom: 0; }
-.icon-btn:disabled, .icon-btn:disabled:hover { background: none; color: var(--muted); cursor: default; }
+.icon-btn.archiving-spinner, .icon-btn.archiving-spinner:hover { background: none; color: var(--muted); cursor: default; }
 .archive-line { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .archive-count { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; }
 .archive-line.failed { display: block; color: var(--err); }

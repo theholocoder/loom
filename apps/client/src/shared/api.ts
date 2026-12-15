@@ -505,8 +505,10 @@ export interface ArchiveProgress {
   steps: ArchiveStep[];
   done: number;
   error?: string;
-  /** The Session's `updatedAt` when archiving began, which keeps its card's place in the Inbox meanwhile. */
-  since: number;
+  /** The Session as archiving found it, which keeps its card where it was, in its section and its place, until the card leaves. */
+  before: Pick<Session, 'status' | 'waitingReason' | 'snoozedUntil' | 'updatedAt'>;
+  /** When archiving began, telling one archive from the next. */
+  startedAt: number;
 }
 
 export interface LeftoverWorktree {

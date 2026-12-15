@@ -1189,16 +1189,18 @@ export class Sessions {
 
   /** Archives the Session; with `progress`, showing its steps, then `progress.after` to come once it's archived. */
   private async archiveTracked(id: number, unsaved: UnsavedHandling, progress?: { after: ArchiveStep[] }): Promise<ArchiveResult> {
-    if (progress) this.beginArchiveProgress(id, unsaved, progress.after);
+    // An archive already running keeps the progress: this one, joining it, mustn't restart or end it.
+    const tracked = progress && !this.archiving.has(id) ? progress : undefined;
+    if (tracked) this.beginArchiveProgress(id, unsaved, tracked.after);
     const archiving = this.store.get(id).lead ? this.archiveLead(id, unsaved) : this.archiveSession(id, unsaved);
     this.archiving.set(id, archiving);
     try {
       const result = await archiving;
-      if (progress && !result.archived) this.archiveProgress.clear(id);
-      else if (progress && !progress.after.length) this.archiveProgress.done(id);
+      if (tracked && !result.archived) this.archiveProgress.clear(id);
+      else if (tracked && !tracked.after.length) this.archiveProgress.done(id);
       return result;
     } catch (error) {
-      if (progress) this.archiveProgress.fail(id, error);
+      if (tracked) this.archiveProgress.fail(id, error);
       throw error;
     } finally {
       if (this.archiving.get(id) === archiving) this.archiving.delete(id);
@@ -1212,7 +1214,7 @@ export class Sessions {
    */
   private beginArchiveProgress(id: number, { discard, commitWork }: UnsavedHandling, after: ArchiveStep[]): void {
     const session = this.store.get(id);
-    if (session.status === 'archived') return;
+    if (session.status === 'archived') return this.archiveProgress.clear(id);
     const removes = session.workingCopy.kind === 'worktree' && !this.worktreeShared(id);
     const leadSessions = !!session.lead && this.list().some((s) => s.leadId === id && s.status !== 'archived');
     const steps: ArchiveStep[] = [
@@ -1533,7 +1535,7 @@ export class Sessions {
     }
     this.archiveProgress.reach(id, 'delete-branch');
     const branchDeleted = state === 'merged' ? await this.mergeRequests.deleteMerged(id) : undefined;
-    if (deletesBranch) this.archiveProgress.done(id);
+    if (this.store.get(id).archiving?.steps.at(-1) === 'delete-branch') this.archiveProgress.done(id);
     this.transcripts.add(id, { ...card, archived: true, ...(branchDeleted && { branchDeleted }) });
     if (state === 'closed') this.writeUnread(id, true);
     return true;
@@ -2153,7 +2155,8 @@ export class Sessions {
     if (status !== 'archived' && was.status === 'archived') this.store.save(id, { archived_at: null });
     this.snoozes.clearWake(id);
     // Once archiving is over, its progress goes when the Session moves on: reopened, or working again; a failure stays until then.
-    if (!this.archiving.has(id) && (status === 'working' || !was.archiving?.error)) this.archiveProgress.clear(id);
+    const movesOn = status === 'working' || (was.status === 'archived' && status !== 'archived');
+    if (!this.archiving.has(id) && (movesOn || !was.archiving?.error)) this.archiveProgress.clear(id);
     this.store.update(id, { status, waitingReason, error, unread, updatedAt, snoozedUntil: undefined });
     this.store.save(id, { status, waiting_reason: waitingReason ?? null, error: error ?? null, unread: unread ? 1 : 0, updated_at: updatedAt, snoozed_until: null });
     this.watchIdle(id);

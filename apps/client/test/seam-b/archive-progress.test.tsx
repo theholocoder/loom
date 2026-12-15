@@ -44,7 +44,10 @@ const done: Session = {
 const other: Session = { ...done, id: 9, title: 'Rate-limit webhooks', branch: 'loom/webhooks', updatedAt: 2_000 };
 
 const STEPS: ArchiveProgress['steps'] = ['unsaved-work', 'stop-agent', 'remove-worktree', 'delete-branch'];
-const archiving = (change: Partial<ArchiveProgress> = {}): Session => ({ ...done, archiving: { steps: STEPS, done: 2, since: done.updatedAt, ...change } });
+const archiving = (change: Partial<ArchiveProgress> = {}): Session => ({
+  ...done,
+  archiving: { steps: STEPS, done: 2, before: { status: 'waiting', waitingReason: 'finished', updatedAt: done.updatedAt }, startedAt: 5_000, ...change },
+});
 
 const inbox = () => within(screen.getByRole('complementary', { name: 'Inbox' }));
 const inboxCards = () => within(inbox().getByRole('list', { name: 'Inbox' })).getAllByRole('listitem');
@@ -109,6 +112,16 @@ describe('a Session being archived', () => {
     expect(inboxCards().map((c) => c.getAttribute('aria-label'))).toEqual([other.title]);
     expect(inbox().getByRole('button', { name: 'Archived' }).textContent).toContain('1');
   });
+
+  it('stays in the section it was in, Working say, until archiving is over, out of the Inbox', () => {
+    const busy: Session = { ...archiving({ steps: ['stop-agent'], done: 0, before: { status: 'working', updatedAt: done.updatedAt } }), status: 'archived', waitingReason: undefined, updatedAt: 9_000 };
+    renderApp(new FakeMain({ projects: [project], sessions: [busy, other] }));
+
+    expect(inboxCards().map((c) => c.getAttribute('aria-label'))).toEqual([other.title]);
+    fireEvent.click(inbox().getByRole('button', { name: 'Working' }));
+    expect(within(inbox().getByRole('list', { name: 'Working' })).getByRole('listitem', { name: done.title }).querySelector('.l2')!.textContent).toBe('Stopping the agent…1/1');
+    expect(inbox().getByRole('button', { name: 'Archived' }).textContent).toContain('0');
+  });
 });
 
 describe('archiving a Session with unsaved work', () => {
@@ -128,6 +141,19 @@ describe('archiving a Session with unsaved work', () => {
     expect(card().querySelector('.l2')!.textContent).toBe('Stopping the agent…2/4');
     act(() => finish());
     expect((await screen.findByRole('group', { name: 'What was done' })).textContent).toContain('Archived “Fix the login bug”');
+  });
+
+  it('archives once, however often e is pressed while the archive the warning started runs', async () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [done] }, { 'sessions.archive': ({ commitWork }) => (commitWork ? new Promise(() => {}) : unsaved) }));
+    openFromSidebar(done.title);
+    fireEvent.keyDown(document.body, { key: 'e' });
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Commit and archive' }));
+    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toHaveLength(2));
+
+    fireEvent.keyDown(document.body, { key: 'e' });
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(main.invoked.filter((i) => i.command === 'sessions.archive').map((i) => i.params)).toEqual([{ id: done.id }, { id: done.id, commitWork: true }]);
   });
 
   it('brings the warning back, saying what went wrong, when keeping the work fails', async () => {
@@ -176,11 +202,28 @@ describe('an archive that failed', () => {
   });
 
   it('shows the error once, not again under the card, when the retry fails too', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [failed()] }, { 'sessions.archive': () => Promise.reject(new Error("Couldn't remove the worktree: again")) }));
+    const again = (): Session => ({ ...failed(), archiving: { ...failed().archiving!, startedAt: 6_000, error: "Couldn't remove the worktree: again" } });
+    const main: FakeMain = renderApp(
+      new FakeMain({ projects: [project], sessions: [failed()] }, {
+        'sessions.archive': () => {
+          main.publish('sessions', [again()]);
+          return Promise.reject(new Error('The worktree is still there. again'));
+        },
+      }),
+    );
 
     fireEvent.click(within(card()).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toHaveLength(1));
+    await waitFor(() => expect(card().querySelector('.archive-line.failed')!.textContent).toBe("Couldn't remove the worktree: again"));
 
     expect(card().querySelector('.row-error')).toBeNull();
+  });
+
+  it('says under the failure why archiving again could not begin', async () => {
+    renderApp(new FakeMain({ projects: [project], sessions: [failed()] }, { 'sessions.archive': () => Promise.reject(new Error('This Session is being deleted.')) }));
+
+    fireEvent.click(within(card()).getByRole('button', { name: 'Retry' }));
+
+    expect((await within(card()).findByRole('alert')).textContent).toBe('This Session is being deleted.');
+    expect(card().querySelector('.archive-line.failed')!.textContent).toBe("Couldn't remove the worktree: cannot remove a locked working tree");
   });
 });
