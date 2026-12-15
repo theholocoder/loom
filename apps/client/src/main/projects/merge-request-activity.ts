@@ -2,12 +2,11 @@
 // user's login (ADR 0002), in terms Babysit needs: who said what, its CI, and
 // whether it conflicts or must be rebased. The user's own comments are
 // already left out.
-import { FORGE_CLI, type BabysitCheck, type BabysitCheckState, type FeedbackCheck, type FeedbackItem, type ForgeStatus, type MergeRequestCi, type MergeRequestState, type ReadCi, type ReviewCount, type ReviewThread, type UnreadableCi } from '../../shared/api';
-import { exec, type BridgeCall } from '../environments/exec';
-import { commandFailure } from '../environments/failures';
-import { isExpected, UserError, withDetails } from '../../shared/errors';
+import type { BabysitCheck, BabysitCheckState, FeedbackCheck, FeedbackItem, ForgeStatus, MergeRequestCi, MergeRequestState, ReadCi, ReviewCount, ReviewThread, UnreadableCi } from '../../shared/api';
+import type { BridgeCall } from '../environments/exec';
+import { isExpected, UserError } from '../../shared/errors';
+import { runJson } from './forge-cli';
 
-const ACTIVITY_TIMEOUT_MS = 30_000;
 /** How much of a comment Loom quotes: the agent gets a link to the rest. */
 const EXCERPT_LENGTH = 400;
 
@@ -378,37 +377,4 @@ export function lineOf(line: number | null | undefined): { line?: number } {
 function excerptOf(text: string): string {
   const oneLine = text.replace(/\s+/g, ' ').trim();
   return oneLine.length > EXCERPT_LENGTH ? `${oneLine.slice(0, EXCERPT_LENGTH)}…` : oneLine;
-}
-
-/** What the Forge's CLI printed was cut short by the bridge. */
-class TooMuchOutput extends Error {}
-
-/**
- * Runs the Forge's CLI to list at most `size` items with the arguments
- * `argsOf` gives, or as many fewer, halved each time, as the bridge passes on
- * whole. `more` is whether there may be more.
- */
-export async function runJsonList(call: BridgeCall, kind: keyof typeof FORGE_CLI, size: number, argsOf: (limit: number) => string[], workingCopy?: string): Promise<{ listed: unknown; more: boolean }> {
-  for (let limit = size; ; limit = Math.ceil(limit / 2)) {
-    try {
-      const listed = await runJson(call, kind, argsOf(limit), workingCopy, '[]');
-      return { listed, more: Array.isArray(listed) && listed.length >= limit };
-    } catch (error) {
-      if (!(error instanceof TooMuchOutput) || limit === 1) throw error;
-    }
-  }
-}
-
-/** Runs the Forge's CLI and parses the JSON it prints, or `empty` when it prints nothing. */
-export async function runJson(call: BridgeCall, kind: keyof typeof FORGE_CLI, args: string[], workingCopy?: string, empty = ''): Promise<unknown> {
-  const cli = FORGE_CLI[kind];
-  const result = await exec(call, cli, args, ACTIVITY_TIMEOUT_MS, workingCopy);
-  const what = `${cli} ${args[0]} ${args[1]}`;
-  if (result.exitCode !== 0) throw commandFailure(`${what} failed`, cli, result);
-  if (result.stdoutTruncated) throw new TooMuchOutput(`${what} printed more than Loom can read.`);
-  try {
-    return JSON.parse(result.stdout || empty);
-  } catch {
-    throw new Error(withDetails(`${what} printed something other than JSON`, result.stdout.slice(0, 200)));
-  }
 }
