@@ -255,10 +255,24 @@ func removePath(params removeParams) (*struct{}, *Error) {
 	if params.Path == "" {
 		return nil, &Error{Code: "bad_params", Message: "files.remove needs a path"}
 	}
-	if err := os.RemoveAll(params.Path); err != nil {
+	if err := removeAll(params.Path); err != nil {
 		return nil, &Error{Code: "remove_failed", Message: err.Error()}
 	}
 	return &struct{}{}, nil
+}
+
+var removeRetryWaits = []time.Duration{10 * time.Millisecond, 100 * time.Millisecond, 500 * time.Millisecond, time.Second, 2 * time.Second, 4 * time.Second}
+
+func removeAll(path string) error {
+	err := os.RemoveAll(path)
+	for _, wait := range removeRetryWaits {
+		if err == nil || !isBusy(err) {
+			return err
+		}
+		time.Sleep(wait)
+		err = os.RemoveAll(path)
+	}
+	return err
 }
 
 func isPresent(path string, size int64, sha string) bool {
