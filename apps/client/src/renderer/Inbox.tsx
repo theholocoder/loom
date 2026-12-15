@@ -211,8 +211,8 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
     setError(undefined);
     action().catch((e: unknown) => setError((e as Error).message));
   };
-  // Only a Waiting Session's card has actions; the others have their right-click menu.
-  const actions = !waiting
+  // Only a Waiting Session's card has actions, unless its setup failed; the others have their right-click menu.
+  const actions = !waiting || setup
     ? []
     : [
         // A Session whose worktree is missing can only be archived.

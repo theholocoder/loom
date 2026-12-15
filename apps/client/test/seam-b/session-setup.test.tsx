@@ -118,6 +118,9 @@ describe('starting a Session from the New Session form', () => {
     expect(card.textContent).toContain('Setting up…');
     expect(within(card).getByRole('img', { name: 'Setting up' })).toBeTruthy();
     expect(main.invoked.filter((i) => i.command === 'sessions.files')).toEqual([]);
+    expect(screen.queryByRole('group', { name: 'Session at a glance' })).toBeNull();
+    expect(within(session).queryByRole('button', { name: 'feature/loading' })).toBeNull();
+    expect(within(session).queryByRole('button', { name: /^Show changes/ })).toBeNull();
 
     act(() =>
       main.publish('sessions', [
@@ -141,6 +144,9 @@ describe('starting a Session from the New Session form', () => {
 
     act(() => main.publish('sessions', [{ ...settingUp, workingCopy: { kind: 'worktree', path: '/wt/loading' }, setup: undefined }]));
     expect(screen.queryByRole('region', { name: 'Setup' })).toBeNull();
+    const glance = within(screen.getByRole('group', { name: 'Session at a glance' }));
+    expect(glance.getByRole('button', { name: 'feature/loading' })).toBeTruthy();
+    expect(glance.getByRole('button', { name: 'Show changes' })).toBeTruthy();
     expect(within(session).getByRole('status', { name: 'Session status' }).textContent).toBe('Working');
   });
 
@@ -159,7 +165,18 @@ describe('starting a Session from the New Session form', () => {
 });
 
 describe('a Session whose setup failed', () => {
-  it('shows the failing step in red with its error, Couldn’t start in the sidebar', async () => {
+  it('keeps only the issue it was started from at a glance until its worktree exists', async () => {
+    const main = renderStarting();
+    await send(startNewSession(), 'Add a loading state');
+    await screen.findByRole('region', { name: 'Setup' });
+
+    act(() => main.publish('sessions', [{ ...settingUp, issue: { number: 49, url: 'https://github.com/acme/billing-api/issues/49' } }]));
+
+    const glance = within(screen.getByRole('group', { name: 'Session at a glance' }));
+    expect(glance.getAllByRole('button').map((button) => button.textContent)).toEqual([expect.stringContaining('#49')]);
+  });
+
+  it('shows the failing step in red with its error, and Couldn’t start on its Inbox card, out of Working', async () => {
     const main = renderStarting();
     await send(startNewSession(), 'Add a loading state');
     await screen.findByRole('region', { name: 'Setup' });
@@ -174,7 +191,43 @@ describe('a Session whose setup failed', () => {
       ['waiting', 'Starting OpenCode'],
     ]);
     expect(screen.getByRole('status', { name: 'Session status' }).textContent).toBe("Couldn't start");
-    expect(workingCard('Add a loading state').textContent).toContain("Couldn't start");
+    const working = inbox().getByRole('button', { name: 'Working' });
+    if (working.getAttribute('aria-expanded') === 'false') fireEvent.click(working);
+    expect(within(inbox().getByRole('list', { name: 'Working' })).queryByRole('listitem')).toBeNull();
+    const card = within(inbox().getByRole('list', { name: 'Inbox' })).getByRole('listitem', { name: 'Add a loading state' });
+    expect(card.textContent).toContain("Couldn't start");
+    expect(within(card).getByRole('img', { name: "Couldn't start" }).getAttribute('class')).toBe('st-setup-failed');
+    expect(within(card).queryByRole('button', { name: 'Archive' })).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Snooze' })).toBeNull();
+  });
+
+  it('goes back to the form from its Inbox card', async () => {
+    const main = renderStarting();
+    await send(startNewSession(), 'Add a loading state');
+    await screen.findByRole('region', { name: 'Setup' });
+    fail(main);
+    startNewSession();
+    fireEvent.click(within(inbox().getByRole('list', { name: 'Inbox' })).getByRole('button', { name: 'Add a loading state' }));
+
+    await act(async () => fireEvent.click(within(setupCard()).getByRole('button', { name: 'Back to the form' })));
+
+    const form = await screen.findByRole('main', { name: 'New Session' });
+    expect(promptText(within(form).getByRole('textbox', { name: 'Prompt' }))).toBe('Add a loading state');
+    expect(inbox().queryByRole('listitem', { name: 'Add a loading state' })).toBeNull();
+  });
+
+  it('is discarded from its Inbox card', async () => {
+    const main = renderStarting();
+    await send(startNewSession(), 'Add a loading state');
+    await screen.findByRole('region', { name: 'Setup' });
+    fail(main);
+    startNewSession();
+    fireEvent.click(within(inbox().getByRole('list', { name: 'Inbox' })).getByRole('button', { name: 'Add a loading state' }));
+
+    await act(async () => fireEvent.click(within(setupCard()).getByRole('button', { name: 'Discard' })));
+
+    expect(main.invoked.filter((i) => i.command === 'sessions.discardSetup').map((i) => i.params)).toEqual([{ id: settingUp.id }]);
+    expect(inbox().queryByRole('listitem', { name: 'Add a loading state' })).toBeNull();
   });
 
   it('goes back to the form with the draft, its attachment, the setup choices and the error, the Session discarded', async () => {
