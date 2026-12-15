@@ -1,12 +1,12 @@
 import { UserError } from '../../shared/errors';
-import { CLAUDE_CODE_NAME, type AgentStatus, type ApprovalPolicy, type BridgeInfo, type SubscriptionLimitReport, type SubagentStatus } from '../../shared/api';
+import { CLAUDE_CODE_NAME, type AgentCommand, type AgentStatus, type SkillSource, type ApprovalPolicy, type BridgeInfo, type SubscriptionLimitReport, type SubagentStatus } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import { CLAUDE_CODE_LOOM_TOOLS, type AcpAdapter, type AcpProfile, type AcpSteering, type AcpSubagents, type BackgroundCommandNews, type SessionUpdate, type SubagentNews } from './acp-adapter';
 import { askedCommands } from './asked-commands';
 import { claudeCodeSubagentTypes } from './claude-code-subagent-types';
 import { claudeCodeUsage, unifiedWindowsReport } from './claude-code-usage';
 import type { WrapperInstaller } from './claude-agent-acp';
-import type { Agent, DetectContext } from './registry';
+import type { Agent, CheckoutOffer, DetectContext } from './registry';
 import { isOlder, parseVersion } from './version';
 
 export const CLAUDE_CODE_MIN_VERSION = '2.1.332';
@@ -15,6 +15,7 @@ const CLAUDE_CODE = { name: CLAUDE_CODE_NAME, minVersion: CLAUDE_CODE_MIN_VERSIO
 const CLAUDE_COMMAND = 'claude';
 const COMMAND_TIMEOUT_MS = 10_000;
 const SKILL_TIMEOUT_MS = 30_000;
+const SKILLS_TIMEOUT_MS = 5_000;
 
 const CLAUDE_CODE_TOOLS = [
   'agent',
@@ -218,7 +219,7 @@ export function claudeCodeAgent(wrapper: WrapperInstaller, adapter: AcpAdapter):
     command: CLAUDE_COMMAND,
     adapter,
     detect: (call, context) => detectClaudeCode(call, context, wrapper),
-    probeCheckout: (_call, directory, environment) => adapter.probe(environment, directory),
+    probeCheckout: (call, directory, environment) => probeClaudeCheckout(call, directory, adapter.probe(environment, directory)),
     listSubagentTypes: (_call, directory, environment) => claudeCodeSubagentTypes(environment, directory),
     readSkill: readClaudeSkill,
   };
@@ -261,6 +262,24 @@ async function detectClaudeCode(call: BridgeCall, { bridge, local, report }: Det
     return { ...status, state: 'error', error: `could not install the Claude Code wrapper ${wrapper.version}: ${(error as Error).message}` };
   }
   return { ...status, state: 'ready' };
+}
+
+async function probeClaudeCheckout(call: BridgeCall, directory: string, probed: Promise<CheckoutOffer>): Promise<CheckoutOffer> {
+  const [offer, skills] = await Promise.all([probed, claudeSkillsIn(call, directory)]);
+  return { ...offer, commands: offer.commands.map((command) => asSkillIfListed(command, skills.get(command.name))) };
+}
+
+async function claudeSkillsIn(call: BridgeCall, directory: string): Promise<Map<string, SkillSource>> {
+  try {
+    const { skills } = await call<{ skills: { name: string; source: SkillSource }[] }>('claude.skills', SKILLS_TIMEOUT_MS, { directory });
+    return new Map(skills.map(({ name, source }) => [name, source]));
+  } catch {
+    return new Map();
+  }
+}
+
+function asSkillIfListed(command: AgentCommand, source: SkillSource | undefined): AgentCommand {
+  return source ? { ...command, kind: 'skill', source } : command;
 }
 
 /**

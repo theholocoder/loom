@@ -67,11 +67,15 @@ type transcript struct {
 	updatedAt int64
 }
 
-func claudeProjects(env shellenv.Env, home string) string {
+func claudeConfigDir(env shellenv.Env, home string) string {
 	if dir := env.Get("CLAUDE_CONFIG_DIR"); dir != "" {
-		return filepath.Join(dir, "projects")
+		return dir
 	}
-	return filepath.Join(home, ".claude", "projects")
+	return filepath.Join(home, ".claude")
+}
+
+func claudeProjects(env shellenv.Env, home string) string {
+	return filepath.Join(claudeConfigDir(env, home), "projects")
 }
 
 func claudeConversations(env shellenv.Env, home string, params claudeConversationsParams) (*claudeConversationsResult, *Error) {
