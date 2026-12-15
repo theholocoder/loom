@@ -3,32 +3,27 @@
 // is, but readonly: a Subagent asks nothing of the user in it. Both are kept in
 // the database with the Session, and go with it.
 import { withoutUndefined } from '../../shared/objects';
-import { keepsWhenSaid, type PlanEntry, type Subagent, type TranscriptItem } from '../../shared/api';
+import type { Subagent, TranscriptItem } from '../../shared/api';
 import type { SubagentEvent, SubagentReport } from '../agents/adapter';
-import type { Clock, TimerHandle } from '../clock';
+import type { Clock } from '../clock';
 import type { LoomDatabase } from '../storage/database';
-import type { SubagentEventsTable, SubagentsTable } from '../storage/schema';
+import type { SubagentsTable } from '../storage/schema';
 import { Topic } from '../topic';
-import { capToolDiffs, capToolOutput } from './tool-output';
 import type { Write } from './session-store';
-
-type NewItem = TranscriptItem extends infer I ? (I extends TranscriptItem ? Omit<I, 'id'> : never) : never;
+import { Transcript, type TranscriptOptions } from './transcripts';
 
 export interface SubagentsOptions {
   db: LoomDatabase;
   clock: Clock;
   /** Queues a write, committed with the Session service's own. */
   write: (write: Write) => void;
-  /** How often streaming text is written. */
-  checkpointMs: number;
 }
 
 /** One Subagent's transcript while Loom holds it: read from the database, or new. */
 interface Held {
-  topic: Topic<TranscriptItem[]>;
+  transcript: Transcript;
   /** Its plan card's place, once it has one. */
   plan?: number;
-  checkpoint?: TimerHandle;
 }
 
 export class Subagents {
@@ -74,7 +69,7 @@ export class Subagents {
     let unsubscribe: (() => void) | undefined;
     let cancelled = false;
     this.withTranscript(sessionId, subagentId, (held) => {
-      if (!cancelled) unsubscribe = held.topic.subscribe(listener);
+      if (!cancelled) unsubscribe = held.transcript.topic.subscribe(listener);
     });
     return () => {
       cancelled = true;
@@ -109,9 +104,9 @@ export class Subagents {
     });
     if (was && same(was, subagent)) return false;
     // A new one has no transcript yet to read.
-    if (!was && !this.held.has(key(sessionId, subagent.id)) && !this.reading.has(key(sessionId, subagent.id))) this.held.set(key(sessionId, subagent.id), { topic: new Topic<TranscriptItem[]>([]) });
+    if (!was && !this.held.has(key(sessionId, subagent.id)) && !this.reading.has(key(sessionId, subagent.id))) this.held.set(key(sessionId, subagent.id), { transcript: new Transcript(this.transcriptOptions(sessionId, subagent.id)) });
     this.keep(sessionId, was, subagent);
-    if (ended) this.withTranscript(sessionId, subagent.id, (held) => this.endTranscript(sessionId, subagent.id, held));
+    if (ended) this.withTranscript(sessionId, subagent.id, ({ transcript }) => endTranscript(transcript));
     return true;
   }
 
@@ -127,14 +122,15 @@ export class Subagents {
     this.withTranscript(sessionId, subagentId, (held) => {
       switch (event.type) {
         case 'text-delta':
-          return this.appendText(sessionId, subagentId, held, 'agent', event.text);
+          return held.transcript.appendText('agent', event.text);
         case 'thinking-delta':
-          return this.appendText(sessionId, subagentId, held, 'thinking', event.text);
+          return held.transcript.appendText('thinking', event.text);
         case 'plan':
-          return this.recordPlan(sessionId, subagentId, held, event.entries);
+          held.plan = held.transcript.plan(held.plan, event.entries);
+          return;
         case 'tool-started':
         case 'tool-updated':
-          return this.recordTool(sessionId, subagentId, held, event);
+          return held.transcript.recordTool(event);
       }
     });
   }
@@ -151,10 +147,7 @@ export class Subagents {
 
   /** Writes every streaming text as it is now, as the Client stops. */
   checkpointAll(): void {
-    for (const [key, held] of this.held) {
-      const [sessionId, subagentId] = parseKey(key);
-      this.checkpoint(sessionId, subagentId, held);
-    }
+    for (const held of this.held.values()) held.transcript.checkpoint();
   }
 
   /** Forgets a deleted Session's Subagents; their rows go with the Session's. */
@@ -163,7 +156,7 @@ export class Subagents {
     for (const key of [...this.reading.keys()]) if (parseKey(key)[0] === sessionId) this.reading.delete(key);
     for (const [key, held] of [...this.held]) {
       if (parseKey(key)[0] !== sessionId) continue;
-      if (held.checkpoint !== undefined) this.options.clock.clearTimeout(held.checkpoint);
+      held.transcript.cancelCheckpoint();
       this.held.delete(key);
     }
   }
@@ -182,22 +175,14 @@ export class Subagents {
     const reading = this.reading.get(id);
     if (reading) return void reading.later.push(then);
     const later = [then];
-    const read = this.options.db
-      .selectFrom('subagent_events')
-      .selectAll()
-      .where('session_id', '=', sessionId)
-      .where('subagent_id', '=', subagentId)
-      .orderBy('seq')
-      .execute()
-      .then((rows) => {
-        const items = rows.map(itemOf);
-        const plan = items.findLastIndex((i) => i.kind === 'plan');
-        const loaded: Held = { topic: new Topic(items), ...(plan >= 0 ? { plan } : {}) };
-        this.held.set(id, loaded);
-        this.reading.delete(id);
-        for (const next of later) next(loaded);
-        return loaded;
-      });
+    const read = Transcript.read(this.options.db, this.transcriptOptions(sessionId, subagentId)).then((transcript) => {
+      const plan = transcript.items.findLastIndex((i) => i.kind === 'plan');
+      const loaded: Held = { transcript, ...(plan >= 0 ? { plan } : {}) };
+      this.held.set(id, loaded);
+      this.reading.delete(id);
+      for (const next of later) next(loaded);
+      return loaded;
+    });
     read.catch((error: unknown) => {
       this.reading.delete(id);
       console.error(`could not read a Subagent's transcript of Session ${sessionId}:`, error);
@@ -205,75 +190,14 @@ export class Subagents {
     this.reading.set(id, { read, later });
   }
 
-  private appendText(sessionId: number, subagentId: string, held: Held, kind: 'agent' | 'thinking', text: string): void {
-    const items = held.topic.value;
-    const last = items.at(-1);
-    if (last?.kind === kind && last.streaming) {
-      held.topic.set([...items.slice(0, -1), { ...last, text: last.text + text }]);
-      if (held.checkpoint === undefined) held.checkpoint = this.options.clock.setTimeout(() => this.checkpoint(sessionId, subagentId, held), this.options.checkpointMs);
-      return;
-    }
-    this.endStreaming(sessionId, subagentId, held);
-    this.addItem(sessionId, subagentId, held, { kind, text, streaming: true });
-  }
-
-  private recordPlan(sessionId: number, subagentId: string, held: Held, entries: PlanEntry[]): void {
-    if (held.plan !== undefined) return this.replaceItem(sessionId, subagentId, held, { kind: 'plan', id: held.plan, entries });
-    if (entries.length === 0) return;
-    this.endStreaming(sessionId, subagentId, held);
-    held.plan = held.topic.value.length;
-    this.addItem(sessionId, subagentId, held, { kind: 'plan', entries });
-  }
-
-  private recordTool(sessionId: number, subagentId: string, held: Held, { type: _type, scriptCalls: _scriptCalls, ...call }: Extract<SubagentEvent, { type: 'tool-started' | 'tool-updated' }>): void {
-    const input = call.input === undefined ? undefined : capToolOutput(call.input);
-    const output = call.output === undefined ? undefined : capToolOutput(call.output);
-    const diffs = call.diffs === undefined ? undefined : capToolDiffs(call.diffs);
-    const changes = withoutUndefined({ ...call, input: input?.text, output: output?.text, diffs: diffs?.diffs });
-    const items = held.topic.value;
-    const card = items.findLast((i) => i.kind === 'tool' && i.toolCallId === call.toolCallId);
-    const truncated = (card?.kind === 'tool' && card.truncated) || input?.truncated || output?.truncated || diffs?.truncated;
-    if (card?.kind !== 'tool') {
-      this.endStreaming(sessionId, subagentId, held);
-      return this.addItem(sessionId, subagentId, held, { kind: 'tool', title: 'Tool call', status: 'running', ...changes, ...(truncated ? { truncated } : {}) });
-    }
-    this.replaceItem(sessionId, subagentId, held, { ...card, ...changes, ...(truncated ? { truncated } : {}) });
-  }
-
-  /** Finishes what the Subagent left going as it ended: its streaming text, and its tool calls still running, which failed. */
-  private endTranscript(sessionId: number, subagentId: string, held: Held): void {
-    this.endStreaming(sessionId, subagentId, held);
-    for (const item of held.topic.value) if (item.kind === 'tool' && item.status === 'running') this.replaceItem(sessionId, subagentId, held, { ...item, status: 'failed' });
-  }
-
-  private checkpoint(sessionId: number, subagentId: string, held: Held): void {
-    if (held.checkpoint !== undefined) this.options.clock.clearTimeout(held.checkpoint);
-    held.checkpoint = undefined;
-    const last = held.topic.value.at(-1);
-    if ((last?.kind === 'agent' || last?.kind === 'thinking') && last.streaming) this.writeItem(sessionId, subagentId, last);
-  }
-
-  private endStreaming(sessionId: number, subagentId: string, held: Held): void {
-    const items = held.topic.value;
-    const last = items.at(-1);
-    if (!((last?.kind === 'agent' || last?.kind === 'thinking') && last.streaming)) return;
-    if (held.checkpoint !== undefined) this.options.clock.clearTimeout(held.checkpoint);
-    held.checkpoint = undefined;
-    const ended = { ...last, streaming: false };
-    held.topic.set([...items.slice(0, -1), ended]);
-    this.writeItem(sessionId, subagentId, ended);
-  }
-
-  private addItem(sessionId: number, subagentId: string, held: Held, item: NewItem): void {
-    const items = held.topic.value;
-    const added = { ...item, ...(keepsWhenSaid(item) ? { at: this.options.clock.now() } : {}), id: items.length } as TranscriptItem;
-    held.topic.set([...items, added]);
-    this.writeItem(sessionId, subagentId, added);
-  }
-
-  private replaceItem(sessionId: number, subagentId: string, held: Held, item: TranscriptItem): void {
-    held.topic.set(held.topic.value.map((i) => (i.id === item.id ? item : i)));
-    this.writeItem(sessionId, subagentId, item);
+  private transcriptOptions(sessionId: number, subagentId: string): TranscriptOptions {
+    return {
+      key: { sessionId, subagentId },
+      clock: this.options.clock,
+      write: (write) => {
+        if (this.lists.has(sessionId)) this.options.write(write);
+      },
+    };
   }
 
   private keep(sessionId: number, was: Subagent | undefined, subagent: Subagent): void {
@@ -285,18 +209,6 @@ export class Subagents {
         .insertInto('subagents')
         .values(row)
         .onConflict((oc) => oc.columns(['session_id', 'id']).doUpdateSet({ ...row }))
-        .execute(),
-    );
-  }
-
-  private writeItem(sessionId: number, subagentId: string, { id: seq, kind, ...data }: TranscriptItem): void {
-    if (!this.lists.has(sessionId)) return;
-    const row: SubagentEventsTable = { session_id: sessionId, subagent_id: subagentId, seq, kind, data: JSON.stringify(data) };
-    this.options.write((trx) =>
-      trx
-        .insertInto('subagent_events')
-        .values(row)
-        .onConflict((oc) => oc.columns(['session_id', 'subagent_id', 'seq']).doUpdateSet({ kind: row.kind, data: row.data }))
         .execute(),
     );
   }
@@ -349,8 +261,9 @@ function toRow(sessionId: number, s: Subagent): SubagentsTable {
   };
 }
 
-function itemOf(row: SubagentEventsTable): TranscriptItem {
-  return { ...(JSON.parse(row.data) as object), kind: row.kind, id: row.seq } as TranscriptItem;
+function endTranscript(transcript: Transcript): void {
+  transcript.endStreaming();
+  transcript.endGoingItems();
 }
 
 function same(a: Subagent, b: Subagent): boolean {

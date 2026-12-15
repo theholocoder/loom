@@ -176,7 +176,7 @@ export class Sessions {
     const store = (this.store = new SessionStore(db, perSession, options.onChange));
     const transcripts = (this.transcripts = new Transcripts({ db, clock, perSession, store, onAsk: (id, ask) => this.leadAsks.changed(id, ask) }));
     this.leadAsks = new LeadAsks({ perSession, store, transcripts });
-    this.subagents = new Subagents({ db, clock, write: (write) => store.write(write), checkpointMs: CHECKPOINT_MS });
+    this.subagents = new Subagents({ db, clock, write: (write) => store.write(write) });
     this.usage = new SessionUsageMeter({ db, clock, perSession, store, subagents: this.subagents, project: options.project, runModel: (id) => this.runModels.get(id) ?? this.modelOf(id), usage: options.usage, onLimits: options.onLimits });
     this.diffs = new SessionDiffs({ store, project: options.project, environmentOf, maxUntrackedCounted: options.maxUntrackedCounted, shuttingDown });
     const git = (this.git = new SessionGit({ store, environmentOf, shuttingDown }));
@@ -1346,6 +1346,7 @@ export class Sessions {
   }
 
   private async forget(id: number): Promise<void> {
+    this.transcripts.forget(id);
     this.perSession.forget(id);
     this.subagents.forget(id);
     await this.store.delete(id);

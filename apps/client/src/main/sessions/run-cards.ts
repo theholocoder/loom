@@ -18,7 +18,7 @@ export class RunCards {
     private readonly deps: {
       perSession: PerSession;
       store: Pick<SessionStore, 'get'>;
-      transcripts: Pick<Transcripts, 'of' | 'add' | 'replace' | 'endStreaming'>;
+      transcripts: Pick<Transcripts, 'of' | 'add' | 'replace' | 'endStreaming' | 'plan'>;
     },
   ) {
     this.plans = deps.perSession.map();
@@ -40,12 +40,8 @@ export class RunCards {
   }
 
   plan(id: number, entries: PlanEntry[]): void {
-    const card = this.plans.get(id);
-    if (card !== undefined) return this.deps.transcripts.replace(id, { kind: 'plan', id: card, entries });
-    if (entries.length === 0) return;
-    this.deps.transcripts.endStreaming(id);
-    this.plans.set(id, this.deps.transcripts.of(id).value.length);
-    this.deps.transcripts.add(id, { kind: 'plan', entries });
+    const card = this.deps.transcripts.plan(id, this.plans.get(id), entries);
+    if (card !== undefined) this.plans.set(id, card);
   }
 
   compaction(id: number, { compactionId, status, summary, error }: Extract<AgentEvent, { type: 'compaction' }>): void {
