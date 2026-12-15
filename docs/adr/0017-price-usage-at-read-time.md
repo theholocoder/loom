@@ -1,3 +1,7 @@
+---
+status: amended: Session highlights were removed (#471), with their checks' usage; their old folder still counts as Loom's own
+---
+
 # Usage an agent reports no cost for is priced when the Dashboard is worked out
 
 Some agents report tokens but no cost: Claude Code's transcripts carry none (ADR 0012), so its usage is kept with its cost null. OpenCode records $0 for a model whose price it doesn't know, a custom provider's or a gateway's, as for a free one: Loom can't tell them apart, so it keeps no $0 an agent reports as a reported cost: it is null too. Loom prices it from its tokens with a **Model price**: Loom's own, kept in the code for the most used models from the providers' pricing pages (and the date they were checked), or the user's, set in Settings over Loom's. A model is priced under one id whichever agent names it (`modelKey`: no `provider/` prefix, no dated suffix), as the Dashboard already counts it as one model.

@@ -1,3 +1,7 @@
+---
+status: amended: Session highlights were removed (#471), with their checks' usage; their old folder still counts as Loom's own
+---
+
 # Usage is counted from the agent's own records, step by step
 
 Loom first counted tokens only from what the agent reports over ACP at the end of a prompt (`PromptResponse.usage`). With OpenCode 2.4.2 that misses four things (#274):
