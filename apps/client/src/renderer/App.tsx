@@ -49,7 +49,7 @@ import { DatesProvider } from './dates';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { DatabaseProblem } from './DatabaseProblem';
 import { FeedbackDialog } from './Feedback';
-import { inboxOrder, InboxList } from './Inbox';
+import { inboxCount, inboxOrder, InboxList } from './Inbox';
 import { Logo } from './Logo';
 import { Popover } from './Popover';
 import { PageWindow, type Page } from './PageWindow';
@@ -191,6 +191,7 @@ function Workspace() {
   const layout = { ...windowLayout(windowSize.width, inbox.value), height: windowSize.height };
 
   const waiting = inboxOrder(sessions);
+  const inInbox = inboxCount(sessions);
   const bindings = useBindings();
   const actions = paletteActions({
     bindings,
@@ -335,17 +336,17 @@ function Workspace() {
             <button
               className="icon-btn"
               type="button"
-              title={`Show the Inbox: ${waiting.length} Waiting`}
+              title={`Show the Inbox (${inInbox})`}
               aria-label="Show the Inbox"
-              aria-description={`${waiting.length} Waiting`}
+              aria-description={`${inInbox} in the Inbox`}
               aria-expanded="false"
               aria-controls="inbox"
               onClick={inbox.toggle}
             >
               <PanelLeftOpen />
-              {waiting.length > 0 && (
+              {inInbox > 0 && (
                 <span className="badge" aria-hidden="true">
-                  {waiting.length}
+                  {inInbox}
                 </span>
               )}
             </button>
