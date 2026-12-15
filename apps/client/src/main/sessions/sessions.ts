@@ -66,6 +66,7 @@ export interface SessionsOptions {
   autoArchive: () => AutoArchiveSettings;
   approvalModeDefault: () => ApprovalMode;
   approvals: () => ApprovalPolicy;
+  leads: () => boolean;
   leadInstructions: () => string;
   leadRunningLimit: () => number;
   agentOn: (agent: string) => boolean;
@@ -374,6 +375,7 @@ export class Sessions {
   }
 
   async start(params: Commands['sessions.create']['params'], { title, leadId, awaited = false }: { title?: string; leadId?: number; awaited?: boolean } = {}): Promise<{ session: Session; ready: Promise<void> }> {
+    if (params.lead) this.requireLeads();
     const { projectId, workingCopy, issue } = params;
     const project = this.options.project(projectId);
     if (!project) throw new Error(`unknown Project ${projectId}`);
@@ -1650,7 +1652,12 @@ export class Sessions {
     this.store.update(id, { title: trimmed });
   }
 
+  private requireLeads(): void {
+    if (!this.options.leads()) throw new UserError('Leads are turned off in Settings.');
+  }
+
   async makeLead({ id }: Commands['sessions.makeLead']['params']): Promise<Session> {
+    this.requireLeads();
     this.store.get(id);
     await this.transcripts.load(id);
     const session = this.store.get(id);

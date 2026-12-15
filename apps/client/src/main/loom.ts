@@ -289,9 +289,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
   );
   const settings = new Topic<SettingsValues>(settingsService.value);
-  const requireLeads = () => {
-    if (!settingsService.value.leads) throw new UserError('Leads are turned off in Settings.');
-  };
   const firstReady = (statuses: AgentStatus[]) => agents.all().find(({ name }) => agentOn(name) && statuses.some((status) => status.name === name && status.state === 'ready'))?.name;
   let adoptingDefaultAgent: Promise<void> | undefined;
   const adoptFirstReady = () => {
@@ -337,7 +334,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     if (environment?.status.state === 'idle') await environment.ready();
   };
   const knownProject = (id: number) => {
-    const project = projectService.list().find((p) => p.id === id);
+    const project = projectService.get(id);
     if (!project) throw new Error(`unknown Project ${id}`);
     return project;
   };
@@ -395,7 +392,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const openSession = new Topic<OpenSessionRequest | null>(null);
   let showing: number | null = null;
   const sessionOf = (id: number) => sessionService.list().find((s) => s.id === id);
-  const projectName = (id: number) => projectService.list().find((p) => p.id === id)?.name ?? `Project ${id}`;
+  const projectName = (id: number) => projectService.get(id)?.name ?? `Project ${id}`;
   const notifications = new Notifications({
     settings: () => settingsService.value.notifications,
     session: sessionOf,
@@ -404,7 +401,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     show: (notification) => options.notify?.(notification),
     open: (sessionId) => openSession.set({ sessionId, click: (openSession.value?.click ?? 0) + 1 }),
   });
-  const environmentIdOf = (projectId: number) => projectService.list().find((p) => p.id === projectId)?.checkout.environmentId;
+  const environmentIdOf = (projectId: number) => projectService.get(projectId)?.checkout.environmentId;
   const environmentForSession = (session: Session) => sessionEnvironmentById(environmentIdOf(session.projectId));
   const sessionEnvironment = (session: Session) => environmentById(environmentIdOf(session.projectId));
   const terminals = new Terminals({
@@ -417,7 +414,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   });
   const sessionForge = new SessionForge({
     session: sessionOf,
-    project: (id) => projectService.list().find((p) => p.id === id),
+    project: (id) => projectService.get(id),
     environment: environmentForSession,
     linkIssue: (id, issue) => sessionService.linkIssue({ id, issue }),
   });
@@ -463,7 +460,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     db,
     clock: options.clock,
     agents,
-    project: (id) => projectService.list().find((p) => p.id === id),
+    project: (id) => projectService.get(id),
     projects: () => projectService.list(),
     newSessionAgent,
     adoptDefaultAgent: (projectId, agent) => projectService.adoptDefaultAgent(projectId, agent),
@@ -487,6 +484,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     maxUntrackedCounted: options.maxUntrackedCounted,
     projectTrust: { get: (id) => projectService.trusted(id), set: (id, trusted) => projectService.setTrusted(id, trusted) },
     approvals: () => settingsService.value.approvals,
+    leads: () => settingsService.value.leads,
     leadInstructions: () => settingsService.value.leadInstructions,
     leadRunningLimit: () => settingsService.value.leadRunningLimit,
     agentOn,
@@ -547,7 +545,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     db,
     clock: options.clock,
     sessions: sessionService,
-    project: (id) => projectService.list().find((p) => p.id === id),
+    project: (id) => projectService.get(id),
     call: (id) => environmentById(id)?.request,
   });
   const babysitter = babysit;
@@ -556,10 +554,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     clock: options.clock,
     sessions: () => sessionService.list(),
     environmentId: (session) => environmentIdOf(session.projectId),
-    call: (id) => {
-      const environment = environmentById(id);
-      return environment?.status.state === 'connected' ? environment.request : undefined;
-    },
+    call: connectedCall,
     focused: () => options.windowFocused?.() ?? false,
     worktreeGoesOnClose: (id) => sessionService.worktreeGoesOnClose(id),
   });
@@ -648,8 +643,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'projects.setBranchPrefix': ({ id, branchPrefix }) => projectService.setBranchPrefix(id, branchPrefix),
     'projects.edit': (params) => projectService.edit(params),
     'projects.chooseAvatarImage': async ({ id }) => {
-      const project = projects.value.find((p) => p.id === id);
-      if (!project) throw new Error(`unknown Project ${id}`);
+      const project = knownProject(id);
       if (!options.chooseImage) return null;
       const path = await options.chooseImage(await rootToChooseIn(project.checkout));
       return path === null ? null : projectService.setAvatarImage(id, path);
@@ -680,12 +674,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       showing = sessionId;
     },
     'sessions.list': () => sessions.value,
-    'sessions.create': (params) => {
-      if (params.lead) requireLeads();
-      return sessionService.create(params);
-    },
+    'sessions.create': (params) => sessionService.create(params),
     'sessions.start': async (params) => {
-      if (params.lead) requireLeads();
       const { session, ready } = await sessionService.start(params);
       ready.catch(() => {});
       return session;
@@ -745,10 +735,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.setUnread': (params) => sessionService.setUnread(params),
     'sessions.snooze': (params) => sessionService.snooze(params),
     'sessions.rename': (params) => sessionService.rename(params),
-    'sessions.makeLead': (params) => {
-      requireLeads();
-      return sessionService.makeLead(params);
-    },
+    'sessions.makeLead': (params) => sessionService.makeLead(params),
     'sessions.searchConversations': async ({ words }) => {
       if (!Array.isArray(words)) throw new Error('A search needs the words to look for.');
       await sessionService.flush();
