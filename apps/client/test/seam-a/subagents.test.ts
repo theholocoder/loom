@@ -281,6 +281,25 @@ describe('a Session with Subagents', () => {
     expect(machine.acpMessages().filter((m) => m.message.method === 'session/prompt')).toHaveLength(2);
   });
 
+  it("ends its running Subagents and their questions once archived, leaving it free to change model", async () => {
+    const form = { toolCallId: 'call_q', message: 'Which color?', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Color' } }, required: [] } };
+    const { main, id } = await started({
+      turns: [{ chunks: [...startsSubagent('call_sub', 'ses_child1', EXPLORE), 'Waiting on it.'], after: [{ elicit: form, from: 'ses_child1' }, { hold: 'never' }] }],
+    });
+    await waitFor(main.api, 'sessions', session(id, waiting('question')));
+
+    expect(await main.api.invoke('sessions.archive', { id })).toEqual({ archived: true });
+
+    const archived = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
+    expect(archived).toMatchObject({ status: 'archived' });
+    expect(archived.runningSubagents).toBeUndefined();
+    expect(archived.backgroundOnly).toBeUndefined();
+    expect((await subagentsOf(main, id, (list) => list.length === 1))[0]!.status).toBe('interrupted');
+    const items = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'question'), { sessionId: id });
+    expect(items.find((i) => i.kind === 'question')).not.toMatchObject({ state: 'asked' });
+    await main.api.invoke('sessions.setModel', { id, model: 'opencode/pulse-free' });
+  });
+
   it("counts a Subagent's tokens, when the agent reports them, as the Session's", async () => {
     const { main, id } = await started({
       turns: [

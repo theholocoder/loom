@@ -1252,9 +1252,9 @@ export class Sessions {
     }
   }
 
-  async unsavedWork({ id }: { id: number }): Promise<UnsavedWork | null> {
+  async unsavedWork({ id }: { id: number }, closedFirst?: (other: Session) => boolean): Promise<UnsavedWork | null> {
     const session = this.store.get(id);
-    if (session.workingCopy.kind !== 'worktree' || this.worktreeShared(id) || !this.options.project(session.projectId)) return null;
+    if (session.workingCopy.kind !== 'worktree' || this.worktreeShared(id, closedFirst) || !this.options.project(session.projectId)) return null;
     const environment = this.environmentOf(session);
     if (!(await pathExists(environment, session.workingCopy.path))) return null;
     return (await unsavedWork(environment, session.workingCopy.path)) ?? null;
@@ -1296,7 +1296,7 @@ export class Sessions {
     const unarchived = this.list().filter((s) => s.leadId === id && s.status !== 'archived');
     const found = await Promise.all(
       [...unarchived, this.store.get(id)].map(async ({ id: sessionId, title }) => {
-        const work = await this.unsavedWork({ id: sessionId });
+        const work = await this.unsavedWork({ id: sessionId }, sessionId === id ? (other) => other.leadId === id : undefined);
         return work ? [{ sessionId, title, unsavedWork: work }] : [];
       }),
     );
@@ -1460,6 +1460,7 @@ export class Sessions {
         return true;
       });
       if (!removed) {
+        this.archiveProgress.drop(id, 'remove-worktree');
         this.markArchived(id);
         return { archived: true };
       }
@@ -1627,6 +1628,7 @@ export class Sessions {
   }
 
   private async stopAgent(id: number): Promise<void> {
+    this.backgroundGone(id);
     this.endRun(id);
     const agent = this.live.get(id);
     this.live.delete(id);
