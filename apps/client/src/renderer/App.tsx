@@ -62,7 +62,7 @@ import { Dashboard } from './Dashboard';
 import { Projects, useProjectAdder } from './Projects';
 import { DraftsProvider } from './drafts';
 import { NewSession, SessionView, useSetupDraftsCleanup, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
-import { NewSessionContext } from './SessionMenu';
+import { canMarkUnread, NewSessionContext } from './SessionMenu';
 import { ContextMenuHost } from './ContextMenu';
 import { GIT_PAGE_ID, Settings } from './Settings';
 import { useLeftoverNotice } from './LeftoverWorktrees';
@@ -582,7 +582,7 @@ function paletteActions(app: {
     session && shortcutAction('toggleDiff', FileDiff, () => app.command('toggleChanges')),
     session && shortcutAction('reviewChanges', Maximize2, () => app.command('reviewChanges')),
     session && shortcutAction('sessionDetails', Info, () => app.command('sessionDetails')),
-    active && !active.unread && shortcutAction('markUnread', Mail, () => app.command('markUnread')),
+    session && canMarkUnread(session) && shortcutAction('markUnread', Mail, () => app.command('markUnread')),
     session && canSnooze(session) && { label: 'Snooze this Session…', icon: AlarmClock, run: () => app.command('snooze') },
     session && isSnoozed(session) && { label: 'Wake this Session', icon: AlarmClockOff, run: () => app.command('wake') },
     // A removed Project's Sessions are read-only.

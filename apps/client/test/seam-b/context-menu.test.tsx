@@ -121,6 +121,21 @@ describe("a Session's right-click menu", () => {
     await waitFor(() => expect(invoked(main, 'sessions.unarchive')).toEqual([{ id: main.value('sessions').find((s) => s.title === 'Done')!.id }]));
   });
 
+  it("can't mark unread an archived Session, nor one whose worktree is missing, as main refuses the one and the palette the other", () => {
+    renderApp([session({ title: 'Gone', worktreeMissing: true }), session({ title: 'Done', status: 'archived', waitingReason: undefined })]);
+    fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Done' }));
+    expect(items()).toContain('(Mark unread)');
+    fireEvent.keyDown(menu(), { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.contextMenu(screen.getByRole('heading', { name: 'Done' }));
+    expect(items()).toContain('(Mark unread)');
+    fireEvent.keyDown(menu(), { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
+    fireEvent.contextMenu(card('Gone'));
+    expect(items()).toContain('(Mark unread)');
+  });
+
   it('snoozes from the snooze times the Inbox card offers', async () => {
     const later = session({ title: 'Later' });
     const main = renderApp([later]);
