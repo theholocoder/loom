@@ -98,7 +98,6 @@ describe('a new message to an archived Session', () => {
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'archived' });
   });
 
-  /** An archived worktree Session, its worktree gone, its branch kept. */
   async function archivedWorktreeSession(acp: OpencodeScript['acp'] = { turns: [{ chunks: ['Done.'] }], resumedTurns: [{ chunks: ['Back at it.'] }] }) {
     const { machine, checkout } = machineWith(acp);
     const { main, project } = await withProject(machine, checkout);
@@ -182,7 +181,6 @@ describe('undoing an archive', () => {
     expect(git(path, 'branch', '--show-current')).toBe('loom/fix-login-bug');
     expect(texts(await waitFor(main.api, 'transcript', () => true, { sessionId: created.id })).filter(([kind]) => kind === 'user')).toEqual([['user', 'Fix the login bug']]);
 
-    // A reply goes on with the conversation, as to any Waiting Session.
     await main.api.invoke('sessions.send', { id: created.id, prompt: 'One more thing' });
     await waitFor(main.api, 'transcript', (items) => items.filter((i) => i.kind === 'agent').length === 2, { sessionId: created.id });
   });

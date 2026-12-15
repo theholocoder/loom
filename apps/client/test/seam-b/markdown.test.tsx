@@ -8,7 +8,6 @@ import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
 
-/** What the app put on the clipboard, latest last. */
 let clipboard: string[];
 beforeEach(() => {
   clipboard = [];
@@ -40,7 +39,6 @@ const finished: Session = {
   updatedAt: 1,
 };
 
-/** The app with the Session open; `show` publishes its transcript. */
 function openSession(session: Session = finished) {
   const main = new FakeMain({ projects: [project], sessions: [session] });
   render(
@@ -201,7 +199,7 @@ describe('Markdown in chat messages', () => {
     show(user('Where?'), agent('See [the issue](https://github.com/acme/billing-api/issues/12) or https://example.com/docs.'));
 
     const issue = within(chat()).getByRole('link', { name: 'the issue' });
-    expect(fireEvent.click(issue)).toBe(false); // the click's default, navigating, was prevented
+    expect(fireEvent.click(issue)).toBe(false);
     fireEvent.click(within(chat()).getByRole('link', { name: 'https://example.com/docs' }));
     expect(main.invoked.filter((i) => i.command === 'links.open').map((i) => i.params)).toEqual([
       { url: 'https://github.com/acme/billing-api/issues/12' },
@@ -218,7 +216,7 @@ describe('Markdown in chat messages', () => {
     expect(within(chat()).getByText('the readme').getAttribute('title')).toBe('./README.md');
     expect(within(chat()).queryByRole('link', { name: 'mail' })).toBeNull();
     const note = within(chat()).getByRole('link', { name: '1' });
-    expect(fireEvent.click(note)).toBe(true); // left to jump within the page
+    expect(fireEvent.click(note)).toBe(true);
     expect(main.invoked.filter((i) => i.command === 'links.open')).toEqual([]);
   });
 

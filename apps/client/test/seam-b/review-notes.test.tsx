@@ -11,7 +11,6 @@ type Handlers = NonNullable<ConstructorParameters<typeof FakeMain>[1]>;
 
 type Annotation = { side: string; lineNumber: number; metadata?: string };
 type DiffProps = { patch: string; lineAnnotations?: Annotation[]; renderAnnotation?: (annotation: Annotation) => ReactNode };
-/** What each patch was last drawn with, by its text. */
 const drawn = vi.hoisted(() => new Map<string, DiffProps>());
 
 // The library draws in a shadow DOM; these tests stop at the notes Loom hands it, drawn as it would under their lines.
@@ -217,7 +216,6 @@ describe("the Merge request's review comments, as notes on the diff", () => {
     await waitFor(() => expect(within(changes()).queryByRole('note', { name: noteName })).toBeNull());
     expect(main.calls('sessions.resolveReviewThread')).toEqual([{ id: 7, thread: 'PRRT_1' }]);
 
-    // Unresolved on the Forge since: the next read has it again.
     act(() => {
       main.publish('sessions', [{ ...session, babysit: { stale: false, lastPollAt: 2 } }]);
       main.publish('reviewThreads', [thread], { sessionId: session.id });

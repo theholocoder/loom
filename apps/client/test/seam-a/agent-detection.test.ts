@@ -86,7 +86,6 @@ describe('detecting OpenCode at startup', () => {
     await detectedAtStartup(machine);
 
     const invocations = machine.opencodeInvocations();
-    // Reading its sessions' usage (ADR 0012) starts no shared background service either.
     const [usage, others] = [invocations.filter((argv) => argv[0] === 'api'), invocations.filter((argv) => argv[0] !== 'api')];
     expect(others.map((argv) => argv.slice(0, 2))).toEqual([['--version'], ['serve', '--stdio']]);
     expect(usage.every((argv) => argv[1] === '--standalone' && argv[2] === 'session.list')).toBe(true);
@@ -194,7 +193,6 @@ describe('re-checking OpenCode', () => {
 });
 
 describe('several agents', () => {
-  /** An agent found by running `beta --version`, offering one model and one command in every checkout. */
   const beta = (probed: string[] = []): Agent => ({
     name: 'Beta',
     adapter: { name: 'Beta', open: () => Promise.reject(new Error('Beta runs no Session here')) },

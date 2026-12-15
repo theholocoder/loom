@@ -1,6 +1,3 @@
-// The stuck watchdog: a Working Session whose agent says nothing for a while
-// (15 minutes by default, a setting) goes Waiting as stuck. Waiting on the
-// user never counts.
 import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
@@ -25,13 +22,11 @@ const waiting = (reason: string) => (s: Session) => s.status === 'waiting' && s.
 const working = (s: Session) => s.status === 'working';
 
 async function statusOf(main: Awaited<ReturnType<typeof startMain>>, id: number) {
-  // What the agent sent before lands first.
   await new Promise((resolve) => setTimeout(resolve, 100));
   const { status, waitingReason } = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
   return { status, waitingReason };
 }
 
-/** A checkout Session whose agent is mid-run, as `acp` scripts it. */
 async function running(
   acp: OpencodeScript['acp'],
   { started = working, userDataDir, stuckAfterMinutes }: { started?: (s: Session) => boolean; userDataDir?: string; stuckAfterMinutes?: number } = {},
@@ -43,7 +38,6 @@ async function running(
   const project = await main.api.invoke('projects.link', { path: checkout });
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'First' });
   await waitFor(main.api, 'sessions', session(id, started));
-  // The agent's first words are in.
   await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
   return { machine, main, project, id };
 }
@@ -100,7 +94,6 @@ describe('the stuck watchdog', () => {
     const { machine, main, id } = await running({ turns: [{ chunks: ['On it.', { hold: 'more' }, ' Back.'], hold: 'end' }] });
     await main.elapse(15 * MINUTE);
     await waitFor(main.api, 'sessions', session(id, waiting('stuck')));
-    // A stuck run is in flight: its agent isn't stopped as idle.
     await main.elapse(2 * IDLE_STOP_MS);
 
     machine.release('more');

@@ -8,7 +8,6 @@ import { splitDetails } from '../../src/shared/errors';
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
-/** A machine with a ready OpenCode, a Forge repository and the user's clone of it. */
 function machineWithClone(defaultBranch = 'main'): { machine: Machine; origin: string; checkout: string } {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [] } });
@@ -28,7 +27,6 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
   return !!found && check(found);
 };
 
-/** A commit pushed to `origin`'s `branch` by someone else, after the user cloned it. */
 function pushedByOthers(machine: Machine, origin: string, branch = 'main'): string {
   const other = machine.gitClone(origin, `other-${Math.random().toString(36).slice(2)}`);
   const commit = machine.commit(other, 'CHANGELOG.md', 'Newer\n');
@@ -40,7 +38,6 @@ describe('a worktree Session', () => {
   it("branches from a freshly fetched origin/<default>, whatever the checkout's state, under ~/loom/worktrees", async () => {
     const { machine, origin, checkout } = machineWithClone('trunk');
     const newest = pushedByOthers(machine, origin, 'trunk');
-    // The user's checkout is behind, on another branch, with uncommitted work.
     git(checkout, 'switch', '--quiet', '-c', 'experiment');
     machine.commit(checkout, 'experiment.txt', 'local only\n');
     writeFileSync(join(checkout, 'README.md'), 'dirty\n');
@@ -53,9 +50,7 @@ describe('a worktree Session', () => {
     expect(git(path, 'rev-parse', 'HEAD')).toBe(newest);
     expect(git(path, 'symbolic-ref', '--short', 'HEAD')).toBe('loom/fix-login-bug');
     expect(git(path, 'status', '--porcelain')).toBe('');
-    // Not tracking origin/trunk, so a plain push never goes to the default branch.
     expect(() => git(path, 'rev-parse', '--abbrev-ref', '@{upstream}')).toThrow();
-    // The checkout is left as it was.
     expect(git(checkout, 'symbolic-ref', '--short', 'HEAD')).toBe('experiment');
     expect(readFileSync(join(checkout, 'README.md'), 'utf8')).toBe('dirty\n');
 
@@ -123,9 +118,7 @@ describe('a worktree Session', () => {
     writeFileSync(join(checkout, '.env.local'), 'LOCAL=1\n');
     mkdirSync(join(checkout, 'config', 'local'), { recursive: true });
     writeFileSync(join(checkout, 'config', 'local', 'db.json'), '{}');
-    // Listed but not ignored: a real change, which the worktree must not get.
     writeFileSync(join(checkout, 'notes.txt'), 'draft\n');
-    // Ignored but not listed.
     mkdirSync(join(checkout, 'node_modules', 'left-pad'), { recursive: true });
     writeFileSync(join(checkout, 'node_modules', 'left-pad', 'index.js'), '');
     const { main, project } = await withProject(machine, checkout);
@@ -182,20 +175,16 @@ describe('the branches a worktree Session can start from', () => {
     const { machine, origin, checkout } = machineWithClone('trunk');
     pushedByOthers(machine, origin, 'release/1.2');
     pushedByOthers(machine, origin, 'shared');
-    // The checkout stays on trunk: neither it nor origin/trunk can be checked out again, but origin/trunk is still a base.
-    // On origin too: offered once, as the local branch a checkout would reuse.
     git(checkout, 'branch', 'mine');
     git(checkout, 'push', '--quiet', 'origin', 'mine');
     git(checkout, 'branch', 'busy');
     git(checkout, 'push', '--quiet', 'origin', 'busy');
-    // Checked out in another worktree.
     const busyWorktree = machine.folder('busy-wt');
     git(checkout, 'worktree', 'add', '--quiet', busyWorktree, 'busy');
     const elsewhere = machine.folder('elsewhere-wt');
     git(checkout, 'worktree', 'add', '--quiet', '-b', 'elsewhere', elsewhere);
     const detached = machine.folder('detached-wt');
     git(checkout, 'worktree', 'add', '--quiet', '--detach', detached);
-    // Locked: git won't remove it, so archiving would fail.
     git(checkout, 'worktree', 'add', '--quiet', '--lock', '-b', 'locked', machine.folder('locked-wt'));
     const { main, project } = await withProject(machine, checkout);
 
@@ -254,7 +243,6 @@ describe("a Project's own default branch", () => {
     machine.commit(other, 'CHANGELOG.md', 'Started\n');
     git(other, 'push', '--quiet', 'origin', 'HEAD:develop');
     git(checkout, 'fetch', '--quiet', 'origin');
-    // Pushed since: the new Session's branch starts from origin's newest.
     const newest = machine.commit(other, 'CHANGELOG.md', 'Newer\n');
     git(other, 'push', '--quiet', 'origin', 'HEAD:develop');
     const { main, project } = await withProject(machine, checkout);
@@ -419,7 +407,6 @@ describe('a worktree Session in an existing worktree', () => {
 });
 
 describe('a worktree Session in a worktree another Session works in', () => {
-  /** Two Sessions in one worktree: the first made it, the second joined it. */
   async function sharing() {
     const { machine, checkout } = machineWithClone();
     machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['ok'] }, { chunks: ['ok'] }, { chunks: ['ok'] }] } });
@@ -506,7 +493,6 @@ describe('a worktree Session branching from another base', () => {
   });
 });
 
-/** The user's clone of a Forge repository whose `origin` can't be reached now: offline, or gone. */
 function offlineClone(): { machine: Machine; checkout: string } {
   const { machine, origin, checkout } = machineWithClone();
   pushedByOthers(machine, origin, 'release/1.2');
@@ -620,7 +606,6 @@ describe("a Session's branch", () => {
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.branch === 'start'));
 
-    // The agent switches branch during its turn.
     git(checkout, 'switch', '--quiet', '-c', 'agent-made');
     machine.release('first');
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting' && s.branch === 'agent-made'));
@@ -651,7 +636,6 @@ describe("a Session's branch", () => {
 });
 
 describe('archiving a worktree Session', () => {
-  /** A Waiting worktree Session, its agent done. */
   async function worktreeSession() {
     const { machine, origin, checkout } = machineWithClone();
     machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }, { chunks: ['Again.'] }] } });
@@ -815,7 +799,6 @@ describe('archiving a worktree Session whose agent is working', () => {
     const { main, project } = await withProject(machine, checkout);
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'working'));
-    // The agent is running once it has received its 3 messages: initialize, session/new, prompt.
     const deadline = Date.now() + 5000;
     while (machine.acpMessages().length < 3) {
       if (Date.now() > deadline) throw new Error('the agent never received its prompt');
@@ -878,7 +861,6 @@ describe('archiving a worktree Session whose agent is working', () => {
 
     expect(await main.api.invoke('sessions.archive', { id })).toEqual({ archived: false, unsavedWork: { uncommitted: true, unpushedCommits: 0, detached: false } });
     expect(existsSync(path)).toBe(true);
-    // Cancel keeps the agent: the Session is still working, with its run going.
     expect(await statusOf(main, id)).toBe('working');
     await main.api.invoke('sessions.send', { id, prompt: 'more' });
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)?.queue?.map((m) => m.text)).toEqual(['more']);
@@ -903,7 +885,6 @@ describe('archiving a worktree Session whose agent is working', () => {
     writeFileSync(hook, `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(machine.releaseFile('start'))}, '');\nsetTimeout(() => {}, 1000);\n`);
     git(workingCopy.path, 'config', 'core.fsmonitor', `"${process.execPath.replaceAll('\\', '/')}" "${hook.replaceAll('\\', '/')}"`);
 
-    // The archive is held back while the agent is still starting; once started, it carries on.
     const archiving = main.api.invoke('sessions.archive', { id });
     expect(await archiving).toMatchObject({ archived: false, unsavedWork: { uncommitted: true } });
     // Where git couldn't run the hook, the agent starts now, after the archive.

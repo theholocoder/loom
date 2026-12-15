@@ -13,7 +13,6 @@ const models = [
 ];
 const CHEAP = 'anthropic/claude-haiku-5-5';
 
-/** A check's answer, as the model gives it. */
 const answer = (value: unknown, extra: Partial<AcpTurn> = {}): AcpTurn => ({ chunks: ['```json\n', JSON.stringify(value), '\n```'], ...extra });
 
 function machineWith(turns: AcpTurn[], highlightTurns: AcpTurn[] = []): { machine: Machine; checkout: string } {
@@ -41,10 +40,8 @@ const sessionWhere = (id: number, check: (s: Session) => boolean) => (sessions: 
 
 const waiting = (main: MainHarness, id: number) => waitFor(main.api, 'sessions', sessionWhere(id, (s) => s.status === 'waiting'));
 
-/** Waits until the Session's Highlights satisfy `check`, no check running. */
 const highlightsWhere = (main: MainHarness, id: number, check: (h: SessionHighlights) => boolean) => waitFor(main.api, 'highlights', (h) => !h.checking && check(h), { sessionId: id });
 
-/** The prompts Session highlights' checks were sent, in order: those of the processes with every tool denied. */
 function checkPrompts(machine: Machine): string[] {
   return checkMessages(machine)
     .filter((m) => m.message.method === 'session/prompt')
@@ -55,7 +52,6 @@ function checkMessages(machine: Machine): AcpMessage[] {
   return machine.acpMessages().filter((m) => m.config && JSON.parse(m.config).permission?.['*'] === 'deny');
 }
 
-/** The check processes started so far. */
 const checkPids = (machine: Machine) => [...new Set(checkMessages(machine).map((m) => m.pid))];
 
 function alive(pid: number): boolean {
@@ -67,7 +63,6 @@ function alive(pid: number): boolean {
   }
 }
 
-/** Watches how many check processes are open at once, until stopped: the most it saw. */
 function watchOpenChecks(machine: Machine): () => number {
   let most = 0;
   const timer = setInterval(() => (most = Math.max(most, checkPids(machine).filter(alive).length)), 10);
@@ -77,7 +72,6 @@ function watchOpenChecks(machine: Machine): () => number {
   };
 }
 
-/** A check's answer that holds until `machine.release(name)`. */
 const held = (name: string) => answer({ add: [{ kind: 'decision', text: `Noted by ${name}.` }], resolve: [] }, { hold: name });
 
 describe('Session highlights', () => {
@@ -115,14 +109,12 @@ describe('Session highlights', () => {
     const messages = checkMessages(machine);
     const configs = messages.filter((m) => m.message.method === 'session/set_config_option').map((m) => m.message.params?.value);
     expect(configs).toEqual([CHEAP, 'low']);
-    // Away from the working copy and its instructions, in the Environment's temp directory.
     expect(messages.length).toBeGreaterThan(0);
     expect(messages.every((m) => m.cwd !== checkout && m.cwd.endsWith('/loom-highlights'))).toBe(true);
     const [prompt] = checkPrompts(machine);
     expect(prompt).toContain('User: Move sessions to Redis');
     expect(prompt).toContain('Agent: I switched the session store to Redis; you need to set REDIS_URL.');
     expect(prompt).toContain('Open Highlights:\n(none)');
-    // The Session's own conversation is left as it was.
     expect(items.filter((i) => i.kind === 'agent').map((i) => (i as { text: string }).text)).toEqual(['I switched the session store to Redis; you need to set REDIS_URL.']);
 
     await main.api.invoke('sessions.seeHighlights', { id });
@@ -134,7 +126,6 @@ describe('Session highlights', () => {
       [{ chunks: ['Skipped the e2e tests for now.'] }, { chunks: ['Added the e2e tests.'] }],
       [
         answer({ add: [{ kind: 'not-done', text: 'The e2e tests were skipped.' }, { kind: 'decision', text: 'Kept the old API.' }], resolve: [] }),
-        // The first Highlight of a new database is 1.
         answer({ add: [], resolve: [{ id: 1, reason: 'The e2e tests were added.' }, { id: 999, reason: 'No such Highlight.' }] }),
       ],
     );
@@ -193,7 +184,6 @@ describe('Session highlights', () => {
     await first.main.api.invoke('settings.set', { highlights: { on: true, agent: 'OpenCode', model: CHEAP } });
     const { id } = await first.main.api.invoke('sessions.create', { projectId: first.project.id, workingCopy: 'checkout', prompt: 'Add tests' });
     const before = structuredClone((await highlightsWhere(first.main, id, (h) => h.highlights.length === 1)).highlights);
-    // The disk refuses the resolution, after the new Highlight was written in the same transaction.
     const db = new Database(join(userDataDir, 'loom.db'));
     db.exec("create trigger refuse before update of resolved_by on highlights begin select raise(abort, 'disk I/O error'); end");
     db.close();
@@ -268,7 +258,6 @@ describe('Session highlights', () => {
     expect(views.every((h) => !(h.checking && h.pending))).toBe(true);
     expect(checkPids(machine)).toHaveLength(MAX_CHECKS);
 
-    // A slot freeing starts the next check, and only then.
     machine.release('check-1');
     await until(() => checkPrompts(machine).length === MAX_CHECKS + 1);
     expect(checkPids(machine)).toHaveLength(MAX_CHECKS + 1);
@@ -296,7 +285,6 @@ describe('Session highlights', () => {
     const deleted = await create('Prompt C');
     await waitFor(main.api, 'highlights', (h) => h.pending, { sessionId: deleted });
     await main.api.invoke('sessions.delete', { id: deleted });
-    // Queued after the deleted one: once it is checked, the deleted one's turn would have been.
     const last = await create('Prompt D');
     await waitFor(main.api, 'highlights', (h) => h.pending, { sessionId: last });
 
@@ -351,7 +339,6 @@ describe('Session highlights', () => {
     const { machine, checkout } = machineWith([{ chunks: ['Done.'] }], [answer({ highlights: [], resolved: [] })]);
     const { main, project } = await start(machine, checkout);
     await main.api.invoke('settings.set', { highlights: { on: true, agent: 'OpenCode', model: CHEAP } });
-    // Looked at as soon as it is made, before its first turn has ended and been checked.
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
     const sessions = await main.api.invoke('sessions.list');
     expect(sessions.find((s) => s.id === id)!.highlights).toEqual({ count: 0, unseen: 0 });

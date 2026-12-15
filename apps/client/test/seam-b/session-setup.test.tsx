@@ -49,7 +49,6 @@ const failedSetup: SessionSetup = {
   ],
 };
 
-/** The app with a main whose `sessions.start` opens `settingUp` and shows its prompt, and whose `sessions.discardSetup` takes it away. */
 function renderStarting({ discardFails = false } = {}) {
   const main: FakeMain = new FakeMain(
     { projects: [project] },

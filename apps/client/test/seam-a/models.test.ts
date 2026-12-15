@@ -5,14 +5,12 @@ import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/share
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
-// The first is OpenCode's default for a new session.
 const models: StandInModel[] = [
   { providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free', context: 128_000 },
   { providerID: 'anthropic', id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', variants: ['low', 'high', 'max'], context: 200_000 },
   { providerID: 'openai', id: 'gpt-old', name: 'GPT Old', enabled: false },
 ];
 
-/** A machine with a ready OpenCode offering `models` and playing `turns`, and a git checkout. */
 function machineWith(turns: AcpTurn[] = [], acp: { holdConfig?: string } = {}): { machine: Machine; checkout: string } {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models, acp: { turns, ...acp } });
@@ -75,7 +73,6 @@ describe('the models before a Session exists', () => {
   });
 });
 
-/** What the agent was asked, in order: ACP methods, config options with their values. */
 const asked = (machine: Machine) =>
   machine
     .acpMessages()
@@ -134,7 +131,6 @@ describe('the model and Effort a Session starts on', () => {
   });
 });
 
-/** A checkout Session started without a pick, once its first run has finished. */
 async function finishedSession(machine: Machine, checkout: string) {
   const { main, project } = await withProject(machine, checkout);
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'First' });
@@ -154,7 +150,6 @@ describe('changing the model and Effort between runs', () => {
 
     const picked = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
     expect(picked).toMatchObject({ model: 'anthropic/claude-sonnet-5-5', effort: 'max' });
-    // The new model's own Effort levels are offered at once.
     expect(picked.agentConfig).toMatchObject({ model: 'anthropic/claude-sonnet-5-5', effort: 'max', efforts: ['low', 'high', 'max', 'default'] });
     const items = await waitFor(main.api, 'transcript', (all) => markers(all).length === 2, { sessionId: id });
     expect(markers(items).map(({ id: _, ...marker }) => marker)).toEqual([
@@ -315,7 +310,6 @@ describe('changing the model and Effort between runs', () => {
   it("checks a change against the checkout's models while no agent runs, and applies it once one does", async () => {
     const { machine, checkout } = machineWith();
     const { main, id } = await finishedSession(machine, checkout);
-    // The bridge dies with the agent, and comes back without it.
     const bridge = main.bridge();
     const exited = new Promise((resolve) => bridge.once('exit', resolve));
     bridge.kill();

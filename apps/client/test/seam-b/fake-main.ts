@@ -1,11 +1,8 @@
-// Seam B: a fake main implementing the same typed API the real one does, so
-// renderer tests control exactly what main reports.
 import { ownLocale } from '../../src/shared/dates';
 import { type CommandName, type Settings, Commands, LoomApi, TopicArgs, TopicName, Topics, type UsageDashboard, type UsageRange } from '../../src/shared/api';
 import { DEFAULT_SETTINGS, SETTINGS_COMMANDS, type SettingsContext } from '../../src/shared/settings';
 import { servedPanels, type SessionPanels } from '../../src/shared/panels';
 
-/** A dashboard with nothing recorded, over `days` days ending 5 November 2026. */
 export function emptyDashboard(days: UsageRange): UsageDashboard {
   const perDay = Array.from({ length: days }, (_, i) => {
     const day = new Date(2026, 10, 5 - (days - 1 - i));
@@ -28,19 +25,12 @@ export function emptyDashboard(days: UsageRange): UsageDashboard {
   };
 }
 
-/**
- * A Session's Panels with the Side area shown on Changes, as a user who opened
- * it left them. The fake serves these for a Session it wasn't given any for, as
- * most tests start there; a new Session's are DEFAULT_SESSION_PANELS, hidden.
- */
 export const SHOWN_PANELS: SessionPanels = { side: { panels: ['changes'], shown: 'changes', open: true }, dock: { panels: [], shown: null, open: false } };
 
-/** A Session's Panels with both areas hidden: Changes open in the Side area, but not shown, as in a new Session. */
 export const HIDDEN_PANELS: SessionPanels = { side: { panels: ['changes'], shown: 'changes', open: false }, dock: { panels: [], shown: null, open: false } };
 
 type Handlers = { [C in CommandName]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> };
 
-/** Topics that need no parameters, which the constructor can seed. */
 type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice' | 'leadAction' | 'agentRecovered'>;
 
 const EMPTY: { [T in TopicName]: Topics[T] } = {
@@ -71,16 +61,13 @@ const EMPTY: { [T in TopicName]: Topics[T] } = {
 };
 
 export class FakeMain implements LoomApi {
-  /** Each topic's value, by topic and parameters. */
   private values = new Map<string, unknown>();
   private listeners = new Map<string, Set<(value: never) => void>>();
   readonly invoked: Array<{ command: CommandName; params: unknown }> = [];
-  /** The path on this machine of each file a test gives one, as the preload says; files with none have no path. */
   readonly paths = new Map<File, string>();
   pathOf = (file: File) => this.paths.get(file) ?? '';
   private handlers: Handlers;
 
-  /** `handlers` replaces what the given commands do; the rest do nothing. */
   constructor(initial: Partial<PlainTopics> = {}, handlers: Partial<Handlers> = {}) {
     for (const [topic, value] of Object.entries(initial)) this.values.set(key(topic as TopicName, []), value);
     this.handlers = {
@@ -97,7 +84,6 @@ export class FakeMain implements LoomApi {
       'projects.restorable': () => null,
       'projects.remove': () => ({ removed: true }),
       'projects.setBranchPrefix': ({ id }) => this.value('projects').find((p) => p.id === id)!,
-      // Applies the edit, as main does once it has checked it.
       'projects.edit': ({ id, name, color, avatar, avatarImage, defaultAgent, defaultModel, defaultWorkingCopy, offDashboard, defaultBranch, leadInstructions }) => {
         const projects = this.value('projects').map((p) => {
           if (p.id !== id) return p;
@@ -155,7 +141,6 @@ export class FakeMain implements LoomApi {
         throw new Error('sessions.issue is not scripted');
       },
       ...this.settingsCommands(),
-      // The runner's own regional format, as the renderer takes it before main says.
       'settings.systemLocale': ownLocale,
       'window.showing': () => {},
       'sessions.list': () => this.value('sessions'),
@@ -243,11 +228,6 @@ export class FakeMain implements LoomApi {
     };
   }
 
-  /**
-   * The topic's current value. A Session's Panels are served as main serves
-   * them: each where the Layout has its kind, without the Terminals the
-   * Session's list doesn't have.
-   */
   value<T extends TopicName>(topic: T, ...params: TopicArgs<T>): Topics[T] {
     const k = key(topic, params);
     const value = (this.values.has(k) ? this.values.get(k) : EMPTY[topic]) as Topics[T];
@@ -271,7 +251,6 @@ export class FakeMain implements LoomApi {
     return settings;
   }
 
-  /** Publishes a new value on `topic`, as main does when its state changes; the Panels it changes with it too. */
   publish<T extends TopicName>(topic: T, value: Topics[T], ...params: TopicArgs<T>): void {
     const k = key(topic, params);
     this.values.set(k, value);

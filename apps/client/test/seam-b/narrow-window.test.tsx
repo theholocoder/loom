@@ -8,7 +8,6 @@ import { type PanelAreaState, type SessionPanels } from '../../src/shared/panels
 import type { InboxSettings } from '../../src/shared/window';
 import { FakeMain, SHOWN_PANELS } from './fake-main';
 
-/** Makes the window `width` wide, as a user resizing it would. */
 function resizeWindow(width: number) {
   act(() => {
     window.innerWidth = width;
@@ -62,7 +61,6 @@ const header = () => screen.getByRole('region', { name: 'Session header' });
 const sideArea = () => screen.queryByRole('complementary', { name: 'Side area' });
 const scrim = () => document.querySelector<HTMLElement>('.drawer-scrim');
 const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(document.activeElement ?? document.body, { key, ...init });
-/** What the renderer asked main to keep of Session 7's Side area. */
 const kept = (main: FakeMain) =>
   main.invoked.filter((c) => c.command === 'sessions.setPanels' && (c.params as { id: number }).id === session.id).map((c) => (c.params as { panels: SessionPanels }).panels.side);
 const inboxCalls = (main: FakeMain) => main.calls('settings.set').map((change) => (change as SettingsChange).inbox);
@@ -80,16 +78,13 @@ describe('in a narrow window, the Side area', () => {
     fireEvent.click(toggle);
     expect(sideArea()!.classList.contains('drawer')).toBe(true);
     expect(within(header()).getByRole('button', { name: 'Hide the Side area' }).getAttribute('aria-expanded')).toBe('true');
-    // The focus goes into it.
     expect(document.activeElement).toBe(within(sideArea()!).getByRole('tab', { name: 'Changes' }));
 
     fireEvent.pointerDown(scrim()!);
     expect(sideArea()).toBeNull();
     expect(scrim()).toBeNull();
-    // Only the drawer closed: the Session's Panels are as they were.
     expect(kept(main)).toEqual([]);
 
-    // A click on the Inbox, outside the scrim, closes it too; one in it doesn't.
     fireEvent.click(within(header()).getByRole('button', { name: 'Show the Side area' }));
     fireEvent.pointerDown(within(sideArea()!).getByRole('tab', { name: 'Changes' }));
     expect(sideArea()).toBeTruthy();
@@ -151,7 +146,6 @@ describe('in a narrow window, the Side area', () => {
     expect(sideArea()).toBeNull();
     press('b', { ctrlKey: true });
     expect(sideArea()).toBeTruthy();
-    // Showing a Panel shows the area for the Session in a wide window too.
     expect(kept(main).at(0)).toEqual({ panels: ['changes'], shown: 'changes', open: true });
   });
 
@@ -167,10 +161,8 @@ describe('in a narrow window, the Side area', () => {
     openSession();
     expect(sideArea()).toBeNull();
     fireEvent.click(within(header()).getByRole('button', { name: 'Show the Side area' }));
-    // Wider: beside the conversation again, as the Session has it.
     resizeWindow(1200);
     expect(sideArea()!.classList.contains('drawer')).toBe(false);
-    // Narrower again: the drawer starts closed.
     resizeWindow(1000);
     expect(sideArea()).toBeNull();
   });
@@ -192,7 +184,6 @@ describe('the Inbox', () => {
     expect(inbox().classList.contains('rail')).toBe(true);
     expect(within(inbox()).queryByRole('button', { name: 'Fix login' })).toBeNull();
     expect(inboxWidth()).toBe('48px');
-    // Its actions stay at hand.
     expect(within(inbox()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Show the Inbox', 'New', 'Search Sessions and actions', 'Settings', 'Projects', 'Send feedback', 'Dashboard']);
     expect(within(inbox()).getByRole('button', { name: 'Show the Inbox' }).getAttribute('aria-description')).toBe('2 Waiting');
 
@@ -235,7 +226,6 @@ describe('the Inbox', () => {
 
   it('gives way to the conversation, and in a wide window to the Side area, in a smaller window', () => {
     renderApp({ inbox: { width: 560, open: true } });
-    // 1440px: room for all of it.
     expect(inboxWidth()).toBe('560px');
     // 1100px: the conversation's 360px and a Panel's least, 320px, come first.
     resizeWindow(1100);
@@ -253,7 +243,6 @@ describe('the Inbox', () => {
     // 1100 - 240 - 360.
     expect(sideArea()!.style.width).toBe('500px');
     fireEvent.click(within(inbox()).getByRole('button', { name: 'Collapse the Inbox' }));
-    // Changes at its preferred 640px fits beside the rail.
     expect(sideArea()!.style.width).toBe('640px');
   });
 });

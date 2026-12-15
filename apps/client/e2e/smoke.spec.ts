@@ -56,12 +56,10 @@ test('launches into the three-pane window and connects the native Environment', 
 
   await expect(window.getByRole('complementary', { name: 'Inbox' })).toBeVisible();
   await expect(window.getByRole('main', { name: 'Session' })).toBeVisible();
-  // The Side area is the open Session's: this empty start screen has none, nor its toggle.
   await expect(window.getByRole('button', { name: /Side area/ })).toHaveCount(0);
   await expect(window.getByRole('complementary', { name: 'Side area' })).toHaveCount(0);
 
   await window.getByRole('button', { name: 'Settings' }).click();
-  // Each section of Settings is a page of its own.
   await window.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Environments' }).click();
   const native = window.getByRole('row', { name: /Native/ });
   await expect(native.getByText('connected')).toBeVisible();
@@ -101,7 +99,6 @@ test('the window has no menu bar, and only macOS keeps an application menu', asy
 });
 
 test('the composer pickers open inside the window, themed', async () => {
-  // A throwaway clone to link as the Project, removed once the app has exited.
   const repo = join(userDataDir, 'picker-repo');
   mkdirSync(repo);
   const git = (...gitArgs: string[]) => execFileSync('git', gitArgs, { cwd: repo, stdio: 'ignore' });
@@ -117,7 +114,6 @@ test('the composer pickers open inside the window, themed', async () => {
   }, repo);
   await window.getByRole('button', { name: 'New', exact: true }).click();
   await window.getByRole('menuitem', { name: 'Add a Project…' }).click();
-  // Linked once Projects lists it; New Session only asks for a Project when there is one.
   await expect(window.getByRole('navigation', { name: 'Projects' }).getByRole('button', { name: /picker-repo/ })).toBeVisible();
   await window.getByRole('button', { name: 'New', exact: true }).click();
   await window.getByRole('menuitem', { name: 'New Session' }).click();
@@ -146,7 +142,6 @@ test('the composer pickers open inside the window, themed', async () => {
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
-  // Themed, not the OS popup: the panel colour comes from the theme variable.
   const [background, panel2] = await listbox.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--panel2').trim()]);
   expect(background).not.toBe('rgba(0, 0, 0, 0)');
   expect(panel2).not.toBe('');
@@ -159,7 +154,6 @@ test('the composer pickers open inside the window, themed', async () => {
   await window.keyboard.press('Escape');
   await expect(listbox).toBeHidden();
   if (dir) {
-    // The theme is plain CSS variables on <html>: swap it to see the toolbar in both.
     for (const theme of ['midnight', 'paper']) {
       await window.evaluate((name) => document.documentElement.setAttribute('data-theme', name), theme);
       await window.screenshot({ path: join(dir, `composer-${theme}.png`) });
@@ -167,7 +161,6 @@ test('the composer pickers open inside the window, themed', async () => {
   }
 });
 
-/** The relative luminance (0 black – 1 white) of a computed `rgb(...)` colour. */
 function luminance(color: string): number {
   const [r = 0, g = 0, b = 0] = (color.match(/[\d.]+/g) ?? []).map(Number);
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
@@ -189,12 +182,10 @@ test('the Settings dropdowns take on the theme', async () => {
     ['Mocha', 'dark'],
     ['Daylight', 'light'],
   ] as const) {
-    // Each theme is picked from its preview.
     await themes.getByText(label, { exact: true }).click();
     await expect(window.locator('html')).toHaveAttribute('data-theme', label.toLowerCase());
     await expect(themes.getByRole('radio', { name: label })).toBeChecked();
 
-    // A dropdown's trigger reads as a field: a themed border or background, a pointer.
     const field = await dropdown.evaluate((element) => {
       const style = getComputedStyle(element);
       return { border: style.borderTopWidth, borderColor: style.borderTopColor, background: style.backgroundColor, cursor: style.cursor, chevron: !!element.querySelector('svg.chev') };
@@ -221,7 +212,6 @@ test('the Settings dropdowns take on the theme', async () => {
     await window.keyboard.press('Escape');
     await expect(listbox).toBeHidden();
   }
-  // Each test gets its own profile, so the theme needs no restoring for the others.
 });
 
 test('closing the window with a Working Session asks first, and quitting stops its agent', async () => {
@@ -253,7 +243,6 @@ test('closing the window with a Working Session asks first, and quitting stops i
     const pid = machine.acpMessages()[0]!.pid;
     agent = pid;
 
-    // The question is answered Cancel, then Quit.
     await app!.evaluate(({ dialog }) => {
       const answers = [1, 0];
       const asked: string[] = [];
@@ -336,7 +325,6 @@ test('Ctrl+` opens a terminal in the dock, which takes what is typed, Ctrl+C inc
           }),
       );
 
-    // The focus is in the terminal, so typing goes to its shell.
     await window.keyboard.type('echo "[$((6*7))]"');
     await window.keyboard.press('Enter');
     await expect.poll(printed).toContain('[42]');
@@ -350,12 +338,10 @@ test('Ctrl+` opens a terminal in the dock, which takes what is typed, Ctrl+C inc
     await window.keyboard.press('Enter');
     await expect.poll(printed, { timeout: 5_000 }).toContain('[after]');
 
-    // Ctrl+` from inside the terminal hides the dock, its terminal still running.
     await window.keyboard.press('Control+Backquote');
     await expect(dock).toHaveCount(0);
     await window.keyboard.press('Control+Backquote');
     await expect(dock.getByRole('tab', { name: 'Terminal 1' })).toBeVisible();
-    // The same Terminal, no new one.
     await expect(dock.getByRole('tab')).toHaveCount(1);
   } finally {
     await app?.close();

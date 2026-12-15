@@ -9,7 +9,6 @@ import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/share
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
-/** A machine with a ready OpenCode playing `turns`, and a git checkout. */
 function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
@@ -22,7 +21,6 @@ async function started(machine: Machine, userDataDir?: string) {
   return main;
 }
 
-/** Main with a Project on `checkout`. */
 async function withProject(machine: Machine, checkout: string, userDataDir?: string) {
   const main = await started(machine, userDataDir);
   const project = await main.api.invoke('projects.link', { path: checkout });
@@ -40,9 +38,7 @@ const agentText = (items: TranscriptItem[]) =>
     .map((i) => i.text)
     .join('');
 
-/** Each item's kind, and when it was said for one that keeps it. */
 const timesOf = (items: TranscriptItem[]) => items.map((i) => ('at' in i ? [i.kind, i.at] : [i.kind]));
-/** Whether the agent has finished its reply. */
 const settled = (items: TranscriptItem[]) => items.some((i) => i.kind === 'agent' && !i.streaming);
 
 describe('a checkout Session', () => {
@@ -284,7 +280,6 @@ describe('Session status for the Inbox', () => {
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
     await main.api.invoke('sessions.setUnread', { id, unread: false });
 
-    // Pressed just after Archive, before it is done.
     const archiving = main.api.invoke('sessions.archive', { id });
     expect(await main.api.invoke('sessions.setUnread', { id, unread: true })).toBe(false);
     await archiving;
@@ -397,7 +392,6 @@ describe('Merge requests and links', () => {
     const { id } = await first.main.api.invoke('sessions.create', { projectId: first.project.id, workingCopy: 'checkout', prompt: 'Go' });
     await waitFor(first.main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
     await first.main.close();
-    // With no bridge, the Environment never connects, so no Forge is checked.
     const again = await startMain({ machine, userDataDir, bridgePath: '/nonexistent/loom-bridge' });
     await waitFor(again.api, 'environments', (envs) => envs[0]?.state === 'failed');
     expect((await again.api.invoke('projects.list'))[0]?.forge.state).toBe('unknown');
@@ -413,7 +407,6 @@ describe('Merge requests and links', () => {
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).not.toHaveProperty('issue');
     await main.close();
-    // Linking issues and Merge requests comes later (#65, #66); until then, the database is the only way in.
     const db = new Database(join(userDataDir, 'loom.db'));
     db.prepare('update sessions set issue_number = 31, issue_url = ?, merge_request_number = 40, merge_request_url = ? where id = ?').run(
       'https://github.com/theholocoder/loom/issues/31',
@@ -441,7 +434,6 @@ describe('Merge requests and links', () => {
   });
 });
 
-/** Resolves once the process with `pid` has exited. */
 async function processEnded(pid: number): Promise<void> {
   await eventually(() => {
     try {
@@ -498,7 +490,6 @@ describe("a Session's transcript", () => {
   });
 });
 
-/** A copy of main's database files as they are on disk now, as a kill would leave them. */
 function killedCopy(userDataDir: string): string {
   const copy = tempDir('loom-killed-');
   for (const file of ['loom.db', 'loom.db-wal']) {
@@ -507,7 +498,6 @@ function killedCopy(userDataDir: string): string {
   return copy;
 }
 
-/** The agent text main has written so far for the Session, read as another process would. */
 function savedAgentText(userDataDir: string, sessionId: number): string {
   const db = new Database(join(userDataDir, 'loom.db'), { readonly: true });
   try {

@@ -6,7 +6,6 @@ const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const HOUR = 3_600_000;
 
-/** Main with a Project, and a Session on it Waiting as finished, read. */
 async function waitingSession(turns: AcpTurn[] = [{ chunks: ['Done.'] }], userDataDir?: string) {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });

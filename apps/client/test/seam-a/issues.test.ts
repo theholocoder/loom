@@ -84,7 +84,6 @@ describe('the issue picker', () => {
     expect(await main.api.invoke('projects.issues', { id: project.id, search: '#7' })).toEqual([darkModeFound, mentions]);
     expect(await main.api.invoke('projects.issues', { id: project.id, search: ' 31 ' })).toEqual([loginBug]);
     expect(await main.api.invoke('projects.issues', { id: project.id, search: `${loginBug.url}#issuecomment-1` })).toEqual([loginBug]);
-    // A number that's no issue is searched for as words.
     expect(await main.api.invoke('projects.issues', { id: project.id, search: '99' })).toEqual([]);
   });
 
@@ -95,7 +94,6 @@ describe('the issue picker', () => {
     await expect(main.api.invoke('projects.issues', { id: project.id, search: 'https://github.com/someone/else/issues/31' })).rejects.toThrow(
       "https://github.com/someone/else/issues/31 isn't an issue of this Project's repository.",
     );
-    // Refused before reading this repository's issue of that number, which there isn't.
     await expect(main.api.invoke('projects.issues', { id: project.id, search: 'https://github.com/someone/else/issues/9999' })).rejects.toThrow(
       "https://github.com/someone/else/issues/9999 isn't an issue of this Project's repository.",
     );
@@ -114,7 +112,6 @@ describe('the issue picker', () => {
     const { main, project } = await withProject(machine, checkout);
 
     expect(await main.api.invoke('projects.issues', { id: project.id, search: onGitLab.url })).toEqual([onGitLab]);
-    // Newer GitLab's page for it.
     expect(await main.api.invoke('projects.issues', { id: project.id, search: 'https://gitlab.example.org/acme/loom/-/work_items/31' })).toEqual([onGitLab]);
     expect(machine.forgeCliInvocations('glab').filter((args) => args[0] === 'issue')).toEqual([]);
   });
@@ -145,7 +142,6 @@ describe('a Session started from an issue', () => {
       },
     ]);
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'));
-    // Kept when main starts again.
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === created.id)?.issue).toEqual({ number: 31, url: loginBug.url });
   });
 
@@ -181,7 +177,6 @@ describe('a Session started from an issue', () => {
     expect(first).toMatchObject({ branch: 'loom/31-fix-login-bug', issue: { number: 31 } });
     expect(git(first.workingCopy.path, 'symbolic-ref', '--short', 'HEAD')).toBe('loom/31-fix-login-bug');
     expect(second).toMatchObject({ branch: 'loom/31-fix-login-bug-2', issue: { number: 31 } });
-    // The branch the user typed wins.
     const third = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', issue: loginBug, branch: 'loom/sso', prompt: '' });
     expect(third.branch).toBe('loom/sso');
   });
@@ -306,7 +301,6 @@ describe("the Issue Panel's read of the linked issue", () => {
     expect(reads).toContainEqual(expect.arrayContaining(['repos/theholocoder/loom/issues/31', '--hostname', 'github.com']));
     expect(reads).toContainEqual(expect.arrayContaining(['repos/theholocoder/loom/issues/31/comments?per_page=100', '--hostname', 'github.com']));
 
-    // One closed since is read all the same.
     await main.api.invoke('sessions.linkIssue', { id: created.id, issue: { number: 7, url: darkMode.url } });
     expect(await main.api.invoke('sessions.issue', { id: created.id })).toMatchObject({ number: 7, state: 'closed', labels: [], commentCount: 0, comments: [] });
   });

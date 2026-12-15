@@ -5,10 +5,8 @@ import type { AgentAdapter, AgentEvent, AgentSession, OpenOptions } from '../../
 import type { Session, TranscriptItem } from '../../src/shared/api';
 import { startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
 
-/** An agent that, on each prompt, asks whether to trust the Project's files, then replies once answered. */
 class TrustAskingAgent implements AgentAdapter {
   readonly name = 'OpenCode';
-  /** What each of its sessions was told, in order. */
   readonly answers: boolean[] = [];
   private opened = 0;
 
@@ -34,7 +32,6 @@ class TrustAskingAgent implements AgentAdapter {
         if (!resume || response.kind !== 'trust') return;
         waiting.delete(requestId);
         this.answers.push(response.trusted);
-        // The run goes on after the answer, as an agent's would.
         setTimeout(resume, 0);
       },
       cancel: () => {},
@@ -63,7 +60,6 @@ describe("trusting a Project's local files", () => {
     const billing = await main.api.invoke('projects.edit', { id: (await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') })).id, defaultAgent: 'OpenCode' });
     const create = (projectId: number) => main.api.invoke('sessions.create', { projectId, workingCopy: 'checkout', prompt: 'Fix the tests' });
 
-    // Two Sessions of the Project ask at once: both show the card.
     const first = await create(billing.id);
     const second = await create(billing.id);
     await waitFor(main.api, 'sessions', asking(first.id));
@@ -71,7 +67,6 @@ describe("trusting a Project's local files", () => {
     const card = trustCard(await waitFor(main.api, 'transcript', (list) => !!trustCard(list), { sessionId: first.id }))!;
     expect(card).toEqual({ kind: 'trust', id: 1, message: 'Trust the plugins in .opencode/?', state: 'asked' });
 
-    // Answering one answers both, and the Sessions go on.
     await main.api.invoke('sessions.trust', { id: first.id, itemId: card.id, trusted: true });
     await waitFor(main.api, 'sessions', finished(first.id));
     await waitFor(main.api, 'sessions', finished(second.id));
@@ -82,7 +77,6 @@ describe("trusting a Project's local files", () => {
     }
     await expect(main.api.invoke('sessions.trust', { id: first.id, itemId: card.id, trusted: false })).rejects.toThrow('no longer asking');
 
-    // Later Sessions of the Project aren't asked, even after a restart.
     const third = await create(billing.id);
     await waitFor(main.api, 'sessions', finished(third.id));
     await main.close();
@@ -95,7 +89,6 @@ describe("trusting a Project's local files", () => {
     }
     expect(agent.answers).toEqual([true, true, true, true]);
 
-    // Another Project is asked on its own, and keeps a refusal as well.
     const shop = await again.api.invoke('projects.edit', { id: (await again.api.invoke('projects.link', { path: machine.gitRepo('shop') })).id, defaultAgent: 'OpenCode' });
     const other = await again.api.invoke('sessions.create', { projectId: shop.id, workingCopy: 'checkout', prompt: 'Fix the tests' });
     await waitFor(again.api, 'sessions', asking(other.id));

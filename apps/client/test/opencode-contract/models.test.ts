@@ -21,7 +21,6 @@ describe.skipIf(!enabled)('real OpenCode: model and Effort config options', () =
     for (const model of first.models) expect(model.id).toMatch(/^[^/]+\/.+/);
     expect(first.models.map((m) => m.id)).toContain(first.model);
 
-    // Any model taking Effort levels will do: switch to it, then to its last level that isn't the default.
     let switched: AgentConfig | undefined;
     for (const { id } of first.models) {
       await agent.configure({ model: id });
@@ -30,7 +29,7 @@ describe.skipIf(!enabled)('real OpenCode: model and Effort config options', () =
         break;
       }
     }
-    if (!switched) return; // the user's providers have no model with Effort levels
+    if (!switched) return;
     expect(switched.efforts).toContain('default');
     expect(switched.effort).toBe('default');
     const level = switched.efforts.filter((e) => e !== 'default').at(-1)!;

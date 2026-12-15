@@ -1,63 +1,3 @@
-// A scripted stand-in for the user's `opencode`, put on the Environment's
-// PATH by the seam A harness. Usage: node opencode.mjs <script.json> <args...>
-// The script says what it reports; every invocation is appended to
-// <script.json>.log, one JSON argv per line.
-//
-// It fakes what Loom's detection uses: `opencode --version`, and
-// `opencode serve --stdio`, which prints {"url": ...} on stdout (with
-// `serveCrash`, prints that on stderr and exits instead), serves
-// `GET /api/integration`, `GET /api/model` (the script's `models`, in
-// OpenCode's shape), `GET /api/model/default` (the first of them, 404 with none), `GET /api/command` and `GET /api/skill` (none until
-// `/api/model` was asked, as OpenCode loads them with the checkout) behind Basic auth with OPENCODE_SERVER_PASSWORD, and
-// exits when its stdin closes. Each request is appended to
-// <script.json>.http.log as {method, path, directory}, `directory` being its
-// x-opencode-directory header.
-//
-// `opencode acp` speaks ACP v1 (newline-delimited JSON-RPC) on its stdio, as
-// OpenCode 2.1.4 does: `initialize` (taking images in prompts with `images`), `session/new`, which answers a `ses_…`
-// id and the `model` and `effort` config options (the script's `models`, the
-// first one current), `session/set_config_option`, which answers them as
-// changed (a new model goes back to the default Effort; with `holdConfig`,
-// only once the test releases it), and `session/prompt`, which plays the script's `turns` one per prompt
-// (see OpencodeScript in harness.ts); an `elicit` chunk sends Loom an
-// `elicitation/create` request and waits for its response, a `permission`
-// chunk a `session/request_permission` one (a reject ends the turn as
-// cancelled, as OpenCode does). A `session/cancel` notification ends the
-// running turn as cancelled, cutting short what it holds on; a
-// `session/prompt` while a turn runs is refused, as OpenCode 2.1.4's ACP
-// bridge does. A turn with `used` ends with a `usage_update` of that many
-// context tokens, out of the current model's `context`; with `cost`, that
-// `usage_update` carries it as the session's cumulative cost (0 until a turn
-// gives one). A turn with `tokens` answers its `session/prompt` with them as
-// ACP's (unstable) `usage`, cancelled turns included, as OpenCode does. `session/resume` and
-// `session/load` take up the session they name (see `refuse`); a load first
-// replays its history as `session/update`s, as OpenCode does, and a process
-// that took one up plays `resumedTurns`, if given, instead of `turns`. A
-// process with every tool denied (a Session highlights check) plays the next
-// of `highlightTurns` instead, counted across processes; past their end, an
-// answer with nothing to add.
-// A `{ notify }` chunk sends that notification as it is, `"$ROOT"` in its
-// params standing for the session's id: OpenCode 2.4.2's
-// `opencode/session/child_update`, which goes to a client that opted in.
-// A turn's `after` chunks play once its `session/prompt` has been answered:
-// what a subagent and the run its result starts send with no prompt open.
-// `session/load` of a subagent's id (one that a `{ notify }` named as a
-// `childSessionId`) is answered without taking it up, and `session/close` of
-// it sends its `interrupted` status, as OpenCode 2.4.2 does. A `{ permission }`
-// or `{ elicit }` chunk with `from` asks as that subagent, the way OpenCode
-// 2.4.2 does (under the session's own id: see asChild); in `after`, its
-// answer ends nothing.
-// Every message it receives is appended to
-// <script.json>.acp.log as {pid, cwd, config, message}, `config` being its
-// OPENCODE_CONFIG_CONTENT. It exits when its stdin closes.
-//
-// Like OpenCode, it keeps each session's usage: a turn adds its `tokens` and
-// sets its `cost` in <script.json>.sessions.json, before answering its
-// `session/prompt`, and adds its `records` (a Subagent's, or a background
-// run's, `"$ROOT"` standing for the session's id) once it has played. With
-// `sessionList`, `opencode api --standalone session.list` lists them as
-// OpenCode 2.4.2 does: newest change first, paged by `limit` and `cursor`.
-// Without it, it fails as an OpenCode without that command would.
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -88,13 +28,11 @@ if (args[0] === '--version') {
   process.exit(1);
 }
 
-/** The sessions' usage as OpenCode keeps it, by id. */
 function readSessions() {
   const file = `${scriptPath}.sessions.json`;
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
 }
 
-/** Adds a step of session `id` that used `tokens` (ACP's shape), completed now or `at`, and sets the session's cumulative `cost`, if given. */
 function recordUsage(id, { parentID, model, tokens, cost, at }) {
   const sessions = readSessions();
   const was = sessions[id] ?? { id, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0, steps: [] };
@@ -135,12 +73,10 @@ function replace(from, to) {
   }
 }
 
-/** The `--param key=value`s of an `opencode api` command. */
 function apiParams() {
   return Object.fromEntries(args.flatMap((arg, i) => (args[i - 1] === '--param' ? [arg.split('=')] : [])).map(([k, ...v]) => [k, v.join('=')]));
 }
 
-/** Prints a page of `items`, as `opencode api` does, its cursor the offset of the next. */
 function printPage(items, params) {
   if (params.cursor !== undefined && params.order !== undefined) {
     process.stderr.write('{"_tag":"InvalidCursorError","message":"Cursor cannot be combined with order"}\nHTTP 400 Bad Request\n');
@@ -151,7 +87,6 @@ function printPage(items, params) {
   process.stdout.write(JSON.stringify({ data: items.slice(offset, offset + limit), cursor: { next: String(offset + limit), previous: String(offset) } }, null, 2) + '\n');
 }
 
-/** `opencode api --standalone session.list`, as OpenCode 2.4.2 prints it: newest change first. */
 function listSessions() {
   const all = Object.values(readSessions()).sort((a, b) => b.time.updated - a.time.updated);
   printPage(
@@ -160,7 +95,6 @@ function listSessions() {
   );
 }
 
-/** `opencode api --standalone session.message.list --param sessionID=… --param type=assistant`: its steps, newest first. */
 function listMessages() {
   const params = apiParams();
   const session = readSessions()[params.sessionID];
@@ -174,7 +108,6 @@ function listMessages() {
 }
 
 function serve() {
-  /** Whether the checkout is loaded, as OpenCode's first `/api/model` does: skills are listed from then on. */
   let loaded = false;
   const expected = 'Basic ' + Buffer.from(`opencode:${process.env.OPENCODE_SERVER_PASSWORD}`).toString('base64');
   const server = createServer((req, res) => {
@@ -226,7 +159,6 @@ function serve() {
   process.stdin.resume();
 }
 
-/** A script model as OpenCode 2.2.5's `GET /api/model` lists it (the fields Loom reads, and some it doesn't). */
 function apiModel({ providerID, id, name, variants = [], context, enabled = true }) {
   return {
     id,
@@ -258,14 +190,10 @@ function acp() {
   let sessionId;
   let mcpServers = [];
   let loomToolCalls = 0;
-  // The model and variant the session runs with, as OpenCode's ACP bridge keeps them.
   const models = (script.models ?? []).filter((m) => m.enabled !== false);
   let selection = { model: models[0], variant: undefined };
-  // The turn running, if any: `cancelled` once Loom cancels it, `stopped` resolving then.
   let running;
-  /** The session's cumulative cost, as the last turn that gave one said. */
   let cost = 0;
-  // Requests this agent sent Loom, waiting on Loom's response.
   let nextRequestId = 1000;
   const responses = new Map();
   const ask = (method, params) =>
@@ -274,19 +202,16 @@ function acp() {
       responses.set(id, resolve);
       send({ id, method, params });
     });
-  /** OpenCode's ACP bridge announces its commands once a session is up, with its own `compact`. */
   const announceCommands = () => {
     const availableCommands = [...(script.commands ?? []).map(({ name, description }) => ({ name, description: description ?? '' })), { name: 'compact', description: 'Compact the session' }];
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'available_commands_update', availableCommands } } });
   };
-  /** The subagents `{ notify }` chunks named, by id: what their status notifications said of them. */
   const children = new Map();
   const notifyOf = ({ method, params }) => {
     const filled = JSON.parse(JSON.stringify(params).replaceAll('"$ROOT"', JSON.stringify(sessionId)));
     if (method === 'opencode/session/child_update' && filled.childSessionId) children.set(filled.childSessionId, filled);
     send({ method, params: filled });
   };
-  /** Plays chunks that send no request of their own: notifications, updates and holds. */
   const play = async (chunks, current) => {
     for (const chunk of chunks) {
       if (current?.cancelled) break;
@@ -319,20 +244,17 @@ function acp() {
       _meta: { 'opencode/child-session': { id: from, parentID: child?.parentSessionId ?? sessionId, depth: child?.depth ?? 1, ...(child?.title ? { title: child.title } : {}) } },
     };
   };
-  /** An elicitation, from the session or, `from`, one of its subagents (as OpenCode 2.4.2 sends it: see asChild). */
   const elicit = (form, from) => {
     if (!from) return ask('elicitation/create', { sessionId, mode: 'form', ...form });
     const title = children.get(from)?.title;
     const { toolCallId, message, ...rest } = form;
     return ask('elicitation/create', { sessionId, mode: 'form', ...rest, ...(toolCallId ? { toolCallId: `${from}:${toolCallId}` } : {}), message: title ? `${title}: ${message}` : message });
   };
-  /** OpenCode's permission options. */
   const OPENCODE_OPTIONS = [
     { optionId: 'once', kind: 'allow_once', name: 'Allow once' },
     { optionId: 'always', kind: 'allow_always', name: 'Always allow' },
     { optionId: 'reject', kind: 'reject_once', name: 'Reject' },
   ];
-  /** A permission request, with OpenCode's options or `options`, from the session or, `from`, one of its subagents: resolves with whether it was allowed. */
   const askPermission = async (toolCall, from, options = OPENCODE_OPTIONS) => {
     const reply = await ask('session/request_permission', { sessionId, toolCall: { status: 'pending', ...asChild(toolCall, from) }, options });
     const picked = options.find((o) => o.optionId === reply.result?.outcome?.optionId);
@@ -416,9 +338,7 @@ function acp() {
         if (typeof text === 'object') {
           if (text.hold) await hold(text.hold);
           if (current.cancelled) break;
-          // An elicitation (a question, or a plugin's form): the turn goes on once Loom answers it.
           if (text.elicit) await elicit(text.elicit, text.from);
-          // A permission request, with OpenCode's options; a reject cancels the rest of the turn.
           if (text.permission && !(await askPermission(text.permission, text.from, text.options))) rejected = true;
           if (text.update) send({ method: 'session/update', params: { sessionId, update: text.update } });
           if (text.loomTool) {
@@ -432,7 +352,6 @@ function acp() {
             selection = { ...selection, mode: text.switchMode };
             send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'config_option_update', configOptions: configOptions(models, selection) } } });
           }
-          // A tool output of `bytes` bytes, made here so the script stays small: HEAD>, x's, <TAIL.
           if (text.bigOutput) {
             const { toolCallId, bytes } = text.bigOutput;
             const output = 'HEAD>' + 'x'.repeat(bytes - 10) + '<TAIL';
@@ -465,7 +384,6 @@ function acp() {
     }
   });
   lines.on('close', () => {
-    // An agent that writes in its last moment, as Loom stops it.
     if (script.acp?.writeOnExit) writeFileSync(join(process.cwd(), script.acp.writeOnExit), 'written on the way out\n');
     process.exit(0);
   });
@@ -490,7 +408,6 @@ function callLoomTool(servers, { name, arguments: args = {}, token }) {
   });
 }
 
-/** The config options OpenCode 2.1.4's ACP bridge reports, for the models it offers and the selection. */
 function configOptions(models, { model, variant, mode }) {
   const variants = model?.variants ?? [];
   const title = (id) => id.split(/[_-]/).map((part) => (part ? part[0].toUpperCase() + part.slice(1) : part)).join(' ');
@@ -520,7 +437,6 @@ function configOptions(models, { model, variant, mode }) {
   ];
 }
 
-/** Resolves once the test releases the hold `name` (see Machine.release). */
 function released(name) {
   const file = join(dirname(scriptPath), `release-${name}`);
   return new Promise((resolve) => {

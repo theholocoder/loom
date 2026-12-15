@@ -53,13 +53,11 @@ function open(main: FakeMain) {
 
 const glance = () => screen.getByRole('group', { name: 'Session at a glance' });
 
-/** The Merge request Panel, shown from its chip in the Glance strip (named `chip`) if it isn't shown. */
 function panel(chip?: string): HTMLElement {
   if (!screen.queryByRole('tabpanel', { name: 'Merge request' })) fireEvent.click(within(glance()).getByRole('button', { name: chip ?? /^Merge request [#!]\d+$/ }));
   return screen.getByRole('tabpanel', { name: 'Merge request' });
 }
 
-/** Merge request !12 as main reads it from GitLab. */
 function details(fields: Partial<MergeRequestDetails> = {}): MergeRequestDetails {
   return {
     number: 12,
@@ -151,12 +149,10 @@ describe("the Session's Merge request", () => {
 
     const reviews = within(shown).getByRole('region', { name: 'Reviews and comments' });
     const entries = within(reviews).getAllByRole('listitem');
-    // Oldest first, reviews and comments together.
     expect(entries.map((li) => li.getAttribute('aria-label'))).toEqual(['Review by erin: Changes requested', 'Comment by carol', 'Review by frank: Approved']);
     expect(entries[0]!.textContent).toContain('Needs work');
     expect(within(entries[0]!).getByRole('button', { name: 'src/a.ts:3' })).toBeTruthy();
     expect(entries[0]!.textContent).toContain('Off by one');
-    // Markdown, rendered.
     expect(within(entries[1]!).getByText('Ship it').tagName).toBe('STRONG');
     fireEvent.click(within(entries[1]!).getByRole('button', { name: 'Open the comment by carol' }));
     await waitFor(() => expect(main.calls('links.open')).toContainEqual({ url: `${url}#note_2` }));
@@ -176,7 +172,6 @@ describe("the Session's Merge request", () => {
     expect(section.textContent).not.toContain('Say what this changes');
     const diagram = await within(section).findByRole('img', { name: 'Diagram' });
     expect(diagram.querySelector('svg')!.textContent).toContain('currencyFor');
-    // Drawn instead of shown as code: its code is copied from its right-click menu.
     expect(within(section).queryByRole('button', { name: 'Copy code' })).toBeNull();
     const copied: string[] = [];
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
@@ -338,7 +333,6 @@ describe("the Session's Merge request", () => {
     fireEvent.click(within(panel('No Merge request yet')).getByRole('button', { name: 'Create Merge request' }));
     expect(main.calls('sessions.requestMergeRequest')).toEqual([{ id: 1 }]);
     expect(main.calls('sessions.mergeRequest')).toEqual([]);
-    // The + menu offers it only with one linked.
     fireEvent.click(screen.getByRole('button', { name: 'Add a Panel to the Side area' }));
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Changes', 'Highlights', 'Terminal']);
     cleanup();
@@ -408,7 +402,6 @@ describe('Squash and merge, from the Merge request Panel', () => {
     open(main);
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
-    // Next to it, opening it on the Forge.
     const foot = shown.querySelector('.mr-foot')!;
     expect([...foot.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Squash and merge', 'Open on GitLab', 'Update Merge request', 'Link Merge request…']);
 
@@ -425,7 +418,6 @@ describe('Squash and merge, from the Merge request Panel', () => {
     fireEvent.click(within(asked).getByRole('button', { name: 'Squash and merge' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(main.calls('sessions.squashAndMerge')).toEqual([{ id: 1, title: 'fix(login): Fix the login bug', head: 'abc123' }]);
-    // Read again, to show it merged.
     await waitFor(() => expect(main.calls('sessions.mergeRequest')).toHaveLength(2));
   });
 
@@ -451,7 +443,6 @@ describe('Squash and merge, from the Merge request Panel', () => {
     fireEvent.click(within(shown).getByRole('button', { name: 'Squash and merge' }));
     fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    // Esc closed the dialog only, not the Panel.
     expect(screen.getByRole('tabpanel', { name: 'Merge request' })).toBeTruthy();
     expect(main.calls('sessions.squashAndMerge')).toEqual([]);
   });

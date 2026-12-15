@@ -16,7 +16,6 @@ const thought = (text: string) => ({ update: { sessionUpdate: 'agent_thought_chu
 const tool = (sessionUpdate: string, fields: Record<string, unknown>) => ({ update: { sessionUpdate, ...fields } });
 const text = (value: string) => [{ type: 'content', content: { type: 'text', text: value } }];
 
-/** What each agent process plays, one turn per prompt (see the skill). */
 const turns: AcpTurn[] = [
   {
     chunks: [
@@ -87,7 +86,6 @@ function subagentsTurn(): AcpTurn {
   };
 }
 
-/** What Session highlights' checks answer, one per check: notes on the first turn, then a resolution. */
 const highlightTurns: AcpTurn[] = [
   {
     chunks: [
@@ -110,7 +108,6 @@ const sandbox = await launchSandbox({
   out: process.env.LOOM_DRIVE_OUT,
   headed: !!process.env.LOOM_DRIVE_HEADED,
   opencode: opencodeScript({ images: true, turns, highlightTurns }),
-  // LOOM_SENTRY=1 makes the app report to Sentry, to see what it sends (src/main/telemetry.ts).
   env: process.env.LOOM_SENTRY ? { LOOM_SENTRY: process.env.LOOM_SENTRY } : {},
 });
 const { window, app, machine, shot, state, logs, consoleErrors } = sandbox;

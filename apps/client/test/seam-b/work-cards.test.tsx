@@ -39,7 +39,6 @@ const working: Session = {
   updatedAt: 1,
 };
 
-/** The app with the Working Session open; `show` publishes its transcript. */
 function openSession(session: Session = working, handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
   const main = new FakeMain({ projects: [project], sessions: [session] }, handlers);
   render(
@@ -109,7 +108,6 @@ describe("how a Session's agent worked", () => {
   it('shows each tool call on one line: its tool in mono, what it worked on, then its status', () => {
     const { show } = openSession();
 
-    // Words between them: each call alone, not a run.
     show(
       { kind: 'tool', id: 1, toolCallId: 'call_1', title: 'read', name: 'read', toolKind: 'read', subject: 'src/app.ts', status: 'completed' },
       { kind: 'agent', id: 2, text: 'Now the tests.', streaming: false },
@@ -125,7 +123,6 @@ describe("how a Session's agent worked", () => {
       ['tool-title', 'src/app.ts'],
       ['tool-status', 'Completed'],
     ]);
-    // Without its name, its kind; a shell call says its command.
     expect(within(header(/pnpm test/)).getByText('execute').className).toContain('tool-name');
     expect(within(header(/pnpm test/)).getByText('pnpm test').className).toContain('tool-title');
     expect(within(header(/Look it up/)).getByText('tool').className).toContain('tool-name');

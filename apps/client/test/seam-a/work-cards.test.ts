@@ -8,7 +8,6 @@ import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/share
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
-/** A machine whose OpenCode plays `turns`, given as such or made for the checkout's path. */
 function machineWith(turns: AcpTurn[] | ((checkout: string) => AcpTurn[])): { machine: Machine; checkout: string } {
   const machine = tempMachine();
   const checkout = machine.gitRepo('billing-api');
@@ -28,7 +27,6 @@ const thought = (text: string) => ({ update: { sessionUpdate: 'agent_thought_chu
 const tool = (sessionUpdate: 'tool_call' | 'tool_call_update', fields: Record<string, unknown>) => ({ update: { sessionUpdate, ...fields } });
 const text = (value: string) => [{ type: 'content', content: { type: 'text', text: value } }];
 
-/** Runs one Session through `turns`' first turn until it is Waiting; main is closed, its database kept. */
 async function ranThrough(turns: AcpTurn[] | ((checkout: string) => AcpTurn[])) {
   const { machine, checkout } = machineWith(turns);
   const userDataDir = tempDir('loom-work-');

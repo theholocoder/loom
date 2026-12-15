@@ -1,6 +1,3 @@
-// First run: the empty states lead somewhere. With no Project, a welcome
-// with one way forward, Add a Project…, and a check of the Environments and
-// their agent; after adding a Project, a way to start a Session in it.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
@@ -38,7 +35,6 @@ const native = (...agents: AgentStatus[]): EnvironmentStatus => ({
   agents,
 });
 
-/** Main linking `/home/dev/code/loom` as the loom Project, and publishing it as main does. */
 function linking(initial: ConstructorParameters<typeof FakeMain>[0] = {}): FakeMain {
   const main: FakeMain = new FakeMain(initial, {
     'dialogs.chooseFolder': () => '/home/dev/code/loom',
@@ -121,7 +117,6 @@ describe('with no Session selected', () => {
     const pane = screen.getByRole('main', { name: 'Session' });
     expect(within(pane).getByText('No Session selected.')).toBeTruthy();
     fireEvent.click(within(pane).getByRole('button', { name: 'New Session' }));
-    // As Ctrl+N does: the Project first.
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter Projects' }), { key: 'Enter' });
 
     expect(within(screen.getByRole('main', { name: 'New Session' })).getByRole('button', { name: 'Project' }).textContent).toBe('loom');

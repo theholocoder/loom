@@ -10,12 +10,10 @@ const waitingOn = (id: number, reason: Session['waitingReason']) => session(id, 
 type Approval = Extract<TranscriptItem, { kind: 'approval' }>;
 const approvals = (items: TranscriptItem[]) => items.filter((i): i is Approval => i.kind === 'approval');
 
-/** A shell tool call, as OpenCode 2.2.5 asks permission for it. */
 function shell(command: string, cwd: string, toolCallId = 'call_sh'): { permission: PermissionToolCall } {
   return { permission: { toolCallId, name: 'shell', title: command, kind: 'execute', locations: [{ path: cwd }], rawInput: { command, cwd } } };
 }
 
-/** A write tool call outside the working copy, as OpenCode asks for its external directory. */
 function write(path: string, toolCallId = 'call_w'): { permission: PermissionToolCall } {
   return { permission: { toolCallId, name: 'write', title: path, kind: 'edit', locations: [{ path }], rawInput: { path, content: 'hi\n' } } };
 }
@@ -25,7 +23,6 @@ interface Setup {
   checkout: string;
 }
 
-/** A machine with OpenCode playing `turns`, and a clone of a Forge repository whose default branch is `main`. */
 function machineWith(turns: AcpTurn[] | ((checkout: string) => AcpTurn[])): Setup {
   const machine = tempMachine();
   const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
@@ -39,7 +36,6 @@ async function started(machine: Machine, userDataDir?: string) {
   return main;
 }
 
-/** Starts a Session and waits until its agent stops: on an Approval request, or finished. */
 async function startSession({ machine, checkout }: Setup, workingCopy: 'checkout' | 'worktree', userDataDir?: string) {
   const main = await started(machine, userDataDir);
   const project = await main.api.invoke('projects.link', { path: checkout });
@@ -49,7 +45,6 @@ async function startSession({ machine, checkout }: Setup, workingCopy: 'checkout
   return { main, id, session: stopped.find((s) => s.id === id)!, items };
 }
 
-/** What Loom answered the agent's permission requests with, by option id. */
 const permissionAnswers = (machine: Machine) => {
   const asked = new Set(machine.acpMessages().filter((m) => m.message.method === undefined && m.message.id !== undefined && m.message.id >= 1000).map((m) => m.message.id));
   const seen = new Set<number>();
@@ -59,12 +54,9 @@ const permissionAnswers = (machine: Machine) => {
     .map(({ message }) => (message.result as { outcome?: { optionId?: string } } | undefined)?.outcome?.optionId);
 };
 
-/** The OPENCODE_CONFIG_CONTENT each agent process started with. */
 const configs = (machine: Machine) => [...new Set(machine.acpMessages().map((m) => m.config))].map((c) => (c === undefined ? undefined : (JSON.parse(c) as Record<string, unknown>)));
 
-/** The temp directory Loom gives the agent: `/tmp`, or on Windows its usual place under the home. */
 const tempOf = (machine: Machine) => (process.platform === 'win32' ? `${machine.home.replaceAll('\\', '/')}/AppData/Local/Temp` : '/tmp');
-/** Where Loom puts the agent's copies of attachments, under the home. */
 const attachmentsOf = (machine: Machine) => {
   const home = machine.home.replaceAll('\\', '/');
   if (process.platform === 'win32') return `${home}/AppData/Local/loom/attachments`;
@@ -79,12 +71,9 @@ describe('Approval requests', () => {
     const [config] = configs(setup.machine);
     expect(Object.keys(config!)).toEqual(['permission']);
     const permission = config!.permission as Record<string, Record<string, string>>;
-    // Writing elsewhere asks, but not in the working copy (the worktree) or the temp directory.
     expect(permission.external_directory).toEqual({ '*': 'ask', [`${s.workingCopy.path}/*`]: 'allow', [`${tempOf(setup.machine)}/*`]: 'allow', [`${attachmentsOf(setup.machine)}/*`]: 'allow' });
-    // OpenCode's shell rule is `shell`; pushes, Forge CLIs and sudo ask, and Loom answers what its policy allows.
     expect(permission.shell).toMatchObject({ 'git push': 'ask', 'git push *': 'ask', 'gh *': 'ask', 'glab *': 'ask', 'sudo *': 'ask', 'npm * -g': 'ask' });
     expect(permission.shell!['*']).toBeUndefined();
-    // MCP and extension tools are allowed: no rule for them.
     expect(permission['*']).toBeUndefined();
   });
 
@@ -114,13 +103,11 @@ describe('Approval requests', () => {
   });
 
   it("always asks before a push to the Project's default branch, which can't be approved for the Session", async () => {
-    // A checkout Session on main: its own branch is the default one.
     const setup = machineWith((checkout) => [{ chunks: [shell('git push', checkout), 'Pushed.'] }]);
     const { main, id, items } = await startSession(setup, 'checkout');
     const [card] = approvals(items);
     expect(card).toMatchObject({ category: 'otherPush', defaultBranch: 'main', detail: 'git push', state: 'asked' });
     await expect(main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'session' })).rejects.toThrow('always asks');
-    // Even with pushes to other branches allowed.
     await main.api.invoke('settings.set', { approvals: { otherPush: 'allow' } });
     await main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'once' });
     await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
@@ -136,7 +123,6 @@ describe('Approval requests', () => {
     const [card] = approvals(first);
     expect(card).toMatchObject({ tool: 'write', detail: '/home/elsewhere/a.txt', category: 'writeElsewhere' });
     await main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'session' });
-    // The second write goes through; sudo is another category, so it asks.
     const items = await waitFor(main.api, 'transcript', (list) => approvals(list).length === 2, { sessionId: id });
     expect(approvals(items).map((a) => [a.category, a.state])).toEqual([
       ['writeElsewhere', 'approved-session'],
@@ -146,17 +132,14 @@ describe('Approval requests', () => {
     await main.api.invoke('sessions.approve', { id, itemId: approvals(items)[1]!.id, decision: 'once' });
     await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
 
-    // The next run's writes elsewhere go through too.
     await main.api.invoke('sessions.send', { id, prompt: 'Once more' });
     await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
     expect(permissionAnswers(setup.machine)).toEqual(['once', 'once', 'once', 'once']);
     expect(approvals(await waitFor(main.api, 'transcript', () => true, { sessionId: id }))).toHaveLength(2);
-    // Loom answers "once" itself: OpenCode's config never holds the grant.
     for (const config of configs(setup.machine)) expect(JSON.stringify(config)).not.toContain('elsewhere');
   });
 
   it("Approve always, on what Loom can't place, answers with the agent's own allow_always option", async () => {
-    // The user's own OpenCode rules ask for npm: Loom has no category for it.
     const setup = machineWith((checkout) => [{ chunks: [shell('npm test && npx biome check src/', checkout, 'call_npm'), shell('git push --force origin HEAD', checkout, 'call_push'), 'Done.'] }]);
     const { main, id, items } = await startSession(setup, 'worktree');
     const [card] = approvals(items);
@@ -164,7 +147,6 @@ describe('Approval requests', () => {
     await expect(main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'session' })).rejects.toThrow('only be approved once');
     await main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'always' });
 
-    // A card in one of Loom's categories has its own grant for the Session, never the agent's "always".
     const later = await waitFor(main.api, 'transcript', (list) => approvals(list).length === 2, { sessionId: id });
     expect(approvals(later).map((a) => [a.state, a.always])).toEqual([
       ['approved-always', true],
@@ -201,7 +183,6 @@ describe('Approval requests', () => {
     await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
     expect(permissionAnswers(setup.machine)).toEqual(['reject']);
     expect(approvals(done)[0]).toMatchObject({ state: 'denied', message: 'Leave the PR open for review.' });
-    // The rejected turn ended without the agent's "Merged."; the message was the next prompt.
     expect(done.filter((i) => i.kind === 'user' || i.kind === 'agent').map((i) => ('text' in i ? i.text : ''))).toEqual(['Ship it', 'Leave the PR open for review.', 'Understood, leaving it open.']);
     const prompts = setup.machine.acpMessages().filter((m) => m.message.method === 'session/prompt');
     expect((prompts.at(-1)?.message.params?.prompt as Array<{ text: string }>)[0]!.text).toBe('Leave the PR open for review.');
@@ -221,7 +202,6 @@ describe('Approval requests', () => {
     await waitFor(main.api, 'sessions', waitingOn(id, 'approval'));
     await main.api.invoke('sessions.archive', { id });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'archived'));
-    // The archive shows before the agent, stopping, has read the answer.
     await until(() => permissionAnswers(setup.machine).length > 0);
     expect(permissionAnswers(setup.machine)).toEqual(['reject']);
     const after = await waitFor(main.api, 'transcript', () => true, { sessionId: id });
@@ -256,7 +236,6 @@ describe('Approval requests', () => {
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Ship it' });
     await waitFor(main.api, 'sessions', waitingOn(id, 'approval'));
     const items = await waitFor(main.api, 'transcript', (list) => approvals(list).length > 0, { sessionId: id });
-    // The write elsewhere went through; the MCP tool asks.
     expect(approvals(items)).toMatchObject([{ tool: 'github_create_issue', category: 'mcp', detail: 'github_create_issue' }]);
     const permission = configs(setup.machine)[0]!.permission as Record<string, unknown>;
     expect(Object.keys(permission)[0]).toBe('*');
@@ -266,14 +245,12 @@ describe('Approval requests', () => {
     await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
     expect(permissionAnswers(setup.machine)).toEqual(['once', 'once']);
 
-    // Kept across a restart.
     await main.close();
     const again = await started(setup.machine, userDataDir);
     expect((await waitFor(again.api, 'settings', () => true)).approvals).toMatchObject({ writeElsewhere: 'allow', mcp: 'ask', ownPush: 'allow' });
   });
 
   it('tells the categories apart from the command, on a best-effort basis', async () => {
-    // Asks, by category; each is answered "once" and the agent goes on.
     const asks: Array<[string, string, string?]> = [
       ['git push --force-with-lease', 'otherPush'],
       ['git push origin +HEAD', 'otherPush'],
@@ -295,8 +272,6 @@ describe('Approval requests', () => {
       ['rm -rf /srv/other-project', 'writeElsewhere'],
       ['echo hi > /etc/motd', 'writeElsewhere'],
     ];
-    // Allowed by Loom's policy, whatever the settings: answered without a card.
-    // Plain commands around them, and redirections, don't stop that.
     const allowed = [
       'gh pr view 3',
       'gh api repos/acme/billing-api/pulls',
@@ -309,14 +284,11 @@ describe('Approval requests', () => {
       'glab issue view 5 2>/dev/null | cat',
       'glab api projects/1/merge_requests &>/dev/null | jq .',
     ];
-    // One turn, so the test doesn't pay for Loom's after-turn lookups once per command.
     const setup = machineWith((checkout) => [{ chunks: [...asks.map(([command], i) => shell(command, checkout, `call_ask${i}`)), ...allowed.map((command, i) => shell(command, checkout, `call_ok${i}`)), 'Done.'] }]);
     const main = await started(setup.machine);
-    // Ask for every category, so the ones allowed by default show too.
     for (const category of ['ownPush', 'ownMergeRequest'] as const) await main.api.invoke('settings.set', { approvals: { [category]: 'ask' } });
     const project = await main.api.invoke('projects.link', { path: setup.checkout });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Ship it' });
-    // One subscription, as the renderer has: opening the conversation again would read the branch and diff again each time.
     let items: TranscriptItem[] = [];
     const unsubscribe = main.api.subscribe('transcript', (list) => (items = list), { sessionId: id });
     const seen: Array<[string, string | undefined, string?]> = [];
@@ -342,7 +314,6 @@ describe('Approval requests', () => {
     await waitFor(main.api, 'sessions', waitingOn(id, 'approval'));
     const items = await waitFor(main.api, 'transcript', (list) => approvals(list).length > 0, { sessionId: id });
     expect(approvals(items)).toMatchObject([{ category: 'otherPush', defaultBranch: 'main', detail: 'sudo true && git push origin HEAD:main' }]);
-    // Approved once, with the whole command line shown: another ask for the same call goes through.
     await main.api.invoke('sessions.approve', { id, itemId: approvals(items)[0]!.id, decision: 'once' });
     await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
     expect(permissionAnswers(setup.machine)).toEqual(['once', 'once']);
@@ -359,7 +330,6 @@ describe('Approval requests', () => {
     expect(approvals(await waitFor(main.api, 'transcript', () => true, { sessionId: id }))).toEqual([]);
     expect(permissionAnswers(setup.machine)).toEqual(['once', 'once', 'once']);
     await main.close();
-    // Kept with the Session.
     const again = await started(setup.machine, userDataDir);
     expect((await waitFor(again.api, 'sessions', session(id, () => true))).find((s) => s.id === id)?.fullAccess).toBe(true);
   });
@@ -375,7 +345,6 @@ describe('Approval requests', () => {
     expect((await main.api.invoke('settings.set', { approvalModeDefault: 'full' })).approvalModeDefault).toBe('full');
     const second = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Two' });
     expect(second.fullAccess).toBe(true);
-    // A mode picked wins over the default.
     const third = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Three', approvalMode: 'supervised' });
     expect(third.fullAccess).toBeUndefined();
     await expect(main.api.invoke('settings.set', { approvalModeDefault: 'yolo' as never })).rejects.toThrow('not an Approval mode');

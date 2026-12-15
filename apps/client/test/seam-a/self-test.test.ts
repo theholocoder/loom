@@ -4,8 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { appVersion, startMain, tempDir } from './harness';
 import { selfTest } from '../../src/main/self-test';
 
-// What CI runs on each packaged build: Loom starts, opens its database and
-// connects its bridge, then says so and quits.
 describe('the self-test', () => {
   it('passes once the database is open and the native Environment is connected, naming the bridge', async () => {
     const main = await startMain();

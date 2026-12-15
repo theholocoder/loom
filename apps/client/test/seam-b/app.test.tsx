@@ -9,7 +9,6 @@ import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
 
-/** Projects' own Add a Project…, rather than the welcome's behind it. */
 const addProjectButton = () => within(screen.getByRole('dialog', { name: 'Projects' })).getByRole('button', { name: 'Add a Project…' });
 
 function renderApp(main = new FakeMain()) {
@@ -41,9 +40,7 @@ describe('the window', () => {
       expect(within(inbox).getByRole('button', { name: section }).getAttribute('aria-expanded')).toBe('false');
     }
     expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy();
-    // No Project yet: the welcome, in the main pane.
     expect(within(screen.getByRole('main', { name: 'Session' })).getByRole('region', { name: 'Welcome' })).toBeTruthy();
-    // No Session selected: no header, so no diff toggle, and no panel or rail taking space.
     expect(screen.queryByRole('button', { name: /changes/i })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Changes' })).toBeNull();
 
@@ -308,7 +305,6 @@ describe('Projects', () => {
 
   const page = () => screen.getByRole('dialog', { name: 'Projects' });
   const list = () => within(page()).getByRole('navigation', { name: 'Projects' });
-  /** One of the picked Project's cards of settings. */
   const card = (title: string) => within(page()).getByRole('region', { name: title });
   const field = (name: string) => within(page()).getByRole('textbox', { name }) as HTMLInputElement;
 
@@ -941,7 +937,6 @@ describe('Settings: sections, search and feedback', () => {
   const sections = () => within(screen.getByRole('navigation', { name: 'Settings sections' })).queryAllByRole('link');
   const sectionNames = () => sections().map((link) => link.textContent);
   const search = (query: string) => fireEvent.change(screen.getByRole('searchbox', { name: 'Search settings' }), { target: { value: query } });
-  /** The setting row holding the named control. */
   const rowOf = (control: HTMLElement) => control.closest('.setting') as HTMLElement;
 
   const currentPage = () => sections().filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent);
@@ -997,7 +992,6 @@ describe('Settings: sections, search and feedback', () => {
     expect(screen.getByRole('button', { name: 'sudo and global installs' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'MCP and extension tools' })).toBeNull();
 
-    // A section's own name finds all of it.
     search('appearance');
     expect(['UI font', 'Monospace font', 'Font size', 'Density'].map((name) => !!screen.queryByRole('button', { name }))).toEqual([true, true, true, true]);
     expect(['Theme', 'Accent colour'].map((name) => !!screen.queryByRole('radiogroup', { name }))).toEqual([true, true]);

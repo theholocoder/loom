@@ -57,7 +57,6 @@ function openSession(main: FakeMain, session: Session = finished) {
   return { composer, prompt };
 }
 
-/** Types `text` into the prompt, the caret at its end. */
 function type(prompt: HTMLElement, text: string) {
   typeIn(prompt, text);
 }
@@ -83,7 +82,6 @@ describe('attachments in the composer', () => {
     expect(sent.prompt).toBe('Why?');
     expect(sent.attachments.map(({ name, mimeType }) => ({ name, mimeType }))).toEqual([{ name: 'crash.log', mimeType: 'text/plain' }]);
     expect(new TextDecoder().decode(sent.attachments[0]!.data)).toBe('panic: timeout\n');
-    // Sent: the composer is empty again.
     await waitFor(() => expect(composer.queryByRole('list', { name: 'Attachments' })).toBeNull());
   });
 
@@ -409,7 +407,6 @@ describe('@-mentions', () => {
 
     expect(promptText(prompt)).toBe('Look at @test/invoice.test.ts ');
     expect(composer.queryByRole('listbox', { name: 'Files and Subagents' })).toBeNull();
-    // Enter picked the file: nothing was sent.
     expect(main.invoked.some((i) => i.command === 'sessions.send')).toBe(false);
   });
 
@@ -549,7 +546,6 @@ describe('/ skills and commands', () => {
     { kind: 'skill', name: 'tdd', description: 'Test-driven development.' },
     { kind: 'skill', name: 'grill-me', description: 'A relentless interview.' },
   ];
-  /** A Session whose agent announced its commands: these replace the checkout's commands, its skills stay. */
   const running: Session = {
     ...finished,
     agentCommands: [
@@ -581,7 +577,6 @@ describe('/ skills and commands', () => {
 
     await waitFor(() => expect(options(composer)).toEqual(['/init', '/tdd', '/grill-me', '/release']));
     expect(main.invoked.filter((i) => i.command === 'projects.commands').map((i) => i.params)).toEqual([{ id: project.id, agent: 'OpenCode' }, { id: project.id, agent: 'OpenCode', fresh: true }]);
-    // Typing on after `/` doesn't ask again.
     type(prompt, '/re');
     type(prompt, '');
     type(prompt, '/');

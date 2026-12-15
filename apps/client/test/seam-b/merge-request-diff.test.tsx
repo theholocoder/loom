@@ -10,7 +10,6 @@ import { openFromSidebar } from './sidebar';
 type DiffProps = { patch: string; options: { onGutterUtilityClick?: (range: SelectedLineRange) => void } };
 const drawn = vi.hoisted(() => new Map<string, DiffProps>());
 
-// The Diff tab draws its diffs as Changes does: they stop at the patch.
 vi.mock('@pierre/diffs/react', () => ({
   PatchDiff: (props: DiffProps & { lineAnnotations?: Array<{ metadata?: string }>; renderAnnotation?: (a: unknown) => React.ReactNode }) => {
     drawn.set(props.patch, props);
@@ -110,7 +109,6 @@ describe("the Merge request Panel's Diff tab", () => {
     const main = renderApp();
     const overview = await screen.findByRole('tabpanel', { name: 'Overview' });
     await within(overview).findByText('What it does.');
-    // Not read until the tab shows.
     expect(reads(main)).toHaveLength(0);
     const diffTab = within(mrTabs()).getByRole('tab', { name: 'Diff' });
     expect(diffTab.getAttribute('aria-description')).toBe('2 files');
@@ -121,9 +119,7 @@ describe("the Merge request Panel's Diff tab", () => {
     expect(screen.queryByRole('tabpanel', { name: 'Overview' })).toBeNull();
     const file = await within(tab).findByRole('region', { name: currency });
     expect((await within(file).findByTestId('patch-diff')).textContent).toBe(patchOf(currency, 'new'));
-    // Its files aren't the working copy's: none opens in the editor.
     expect(within(file).queryByRole('button', { name: `Open ${currency} in the editor` })).toBeNull();
-    // A binary file starts collapsed, as on Changes.
     expect(within(within(tab).getByRole('region', { name: 'logo.png' })).getByRole('button', { name: 'logo.png' }).getAttribute('aria-expanded')).toBe('false');
     expect(within(tab).getByRole('navigation', { name: 'Changed files' })).toBeTruthy();
     expect(within(tab).getByRole('button', { name: 'Side by side' })).toBeTruthy();
@@ -224,7 +220,6 @@ describe("the Merge request Panel's Diff tab", () => {
     expect(sideArea()).toBeNull();
     fireEvent.keyDown(document.body, { key: 'b', ctrlKey: true });
     expect(within(mrTabs()).getByRole('tab', { name: 'Diff' }).getAttribute('aria-selected')).toBe('true');
-    // Review mode is still offered, from the tab it is on.
     expect(within(sideArea()!).getByRole('button', { name: 'Review Merge request' })).toBeTruthy();
   });
 

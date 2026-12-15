@@ -9,7 +9,6 @@ import { bridgeBinaryPath } from '../src/main/environments/bridge-path';
 import type { Channel, ChannelParams } from '../src/main/environments/channel';
 import { DEFAULT_APPROVALS } from '../src/shared/api';
 
-/** Runs the agent on this machine, as the bridge's channel would in the native Environment. */
 export const local: AgentEnvironment = {
   label: 'Native',
   openChannel: async ({ command, args = [], cwd, env }: ChannelParams) => {

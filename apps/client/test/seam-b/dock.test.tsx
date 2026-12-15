@@ -76,7 +76,6 @@ const session = (id: number, title: string): Session => ({
 const login = session(7, 'Fix login');
 const billing = session(8, 'Fix billing');
 
-/** A main whose terminals open, list and close as the real one's do. */
 function fakeMain(sessions: Session[] = [login, billing]) {
   let next = 1;
   const opened = new Map<number, number>();
@@ -130,7 +129,6 @@ describe('the dock', () => {
     await waitFor(() => expect(terminalTabs().map((t) => t.textContent)).toEqual(['Terminal 1']));
     expect(main.calls('terminals.open')).toEqual([{ sessionId: 7, cols: 80, rows: 24 }]);
     await waitFor(() => expect(document.activeElement).toBe(focusedInput()));
-    // Fitted to the dock once shown.
     expect(main.calls('terminals.resize')).toEqual([{ id: 1, cols: 100, rows: 20 }]);
   });
 
@@ -180,7 +178,6 @@ describe('the dock', () => {
     const kept = main.calls('sessions.setPanels').length;
     fireEvent.click(within(dock()!).getByRole('button', { name: 'Close Terminal 1' }));
     await waitFor(() => expect(terminalTabs().map((t) => t.textContent)).toEqual(['Terminal 2']));
-    // Main drops the Panel of a Terminal that ends: nothing for the renderer to keep.
     expect(main.calls('sessions.setPanels')).toHaveLength(kept);
     expect(screens[0]!.disposed).toBe(true);
     fireEvent.click(within(dock()!).getByRole('button', { name: 'Close Terminal 2' }));
@@ -219,7 +216,6 @@ describe('the dock', () => {
 
     openSession('Fix login');
     expect(dock()).toBeTruthy();
-    // The same screen, still showing all it was given.
     expect(screens).toHaveLength(1);
     expect(screens[0]!.shown).toBe('built');
     expect(within(dock()!).getByRole('tabpanel').contains(screens[0]!.element)).toBe(true);
@@ -234,7 +230,6 @@ describe('the dock', () => {
     fireEvent.keyDown(focusedInput(), { key: 'b', ctrlKey: true });
     fireEvent.keyDown(focusedInput(), { key: 'e' });
     expect(screen.queryByRole('dialog')).toBeNull();
-    // Ctrl+B left the Side area as it was.
     expect(screen.getByRole('complementary', { name: 'Side area' })).toBeTruthy();
 
     fireEvent.keyDown(focusedInput(), { key: 'k', ctrlKey: true });
@@ -275,7 +270,6 @@ describe('the dock', () => {
 
     expect(Number(edge.getAttribute('aria-valuenow'))).toBe(height + 24);
     expect(dock()!.style.height).toBe(`${height + 24}px`);
-    // One height for every Terminal, kept in the Layout.
     expect(main.calls('settings.setPanelSize')).toEqual([{ kind: 'terminal', dimension: 'height', size: height + 24 }]);
   });
 

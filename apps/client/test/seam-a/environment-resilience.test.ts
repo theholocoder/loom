@@ -30,7 +30,6 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
 const sessionNow = async (main: MainHarness, id: number) => (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
 const envNow = async (main: MainHarness) => native(await main.api.invoke('environments.list'));
 
-/** Kills the bridge this main started, and waits until main has noticed. */
 async function killBridge(main: MainHarness): Promise<void> {
   const bridge = main.bridge();
   const exited = new Promise<void>((resolve) => bridge.once('exit', () => resolve()));
@@ -55,7 +54,6 @@ describe('a native bridge that dies', () => {
   });
 });
 
-/** A path where no bridge is: starting it fails at once. */
 const missingBridge = '/nonexistent/loom-bridge';
 
 const launchesSettled = () => new Promise((resolve) => setImmediate(resolve));
@@ -132,7 +130,6 @@ describe('the Sessions of a bridge that dies', () => {
   });
 });
 
-/** A bridge that starts but never answers its handshake: node, reading a script from its stdin. */
 const silentBridge = process.execPath;
 
 describe('a native bridge starting again', () => {

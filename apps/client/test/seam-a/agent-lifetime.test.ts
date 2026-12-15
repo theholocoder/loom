@@ -1,6 +1,3 @@
-// A Session's agent process: started when it's needed, stopped once the
-// Session has waited 10 minutes with nothing in flight, and its conversation
-// resumed when it's needed again.
 import { describe, expect, it } from 'vitest';
 import { processEnded, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine, type OpencodeScript } from './harness';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
@@ -33,7 +30,6 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
 };
 const waiting = (reason: string) => (s: Session) => s.status === 'waiting' && s.waitingReason === reason;
 
-/** The pids of the agent processes that have been sent anything, in order. */
 function agentPids(machine: Machine): number[] {
   return [...new Set(machine.acpMessages().map((m) => m.pid))];
 }
@@ -47,14 +43,12 @@ function alive(pid: number): boolean {
   }
 }
 
-/** The ACP methods the agents were sent, leaving out notifications and responses. */
 function methods(machine: Machine): string[] {
   return machine.acpMessages().flatMap((m) => (m.message.method && m.message.id !== undefined ? [m.message.method] : []));
 }
 
 const texts = (items: TranscriptItem[]) => items.map((i) => [i.kind, 'text' in i ? i.text : 'by' in i ? i.by : '']);
 
-/** A finished checkout Session, its agent still running. */
 async function finishedSession(acp: OpencodeScript['acp'], userDataDir?: string) {
   const { machine, checkout } = machineWith(acp);
   const { main, project } = await withProject(machine, checkout, userDataDir);
@@ -236,7 +230,6 @@ describe('a run in flight when Loom quit', () => {
 });
 
 describe('a run that ended early', () => {
-  /** The prompts the agent was sent, in order. */
   const prompts = (machine: Machine) =>
     machine
       .acpMessages()

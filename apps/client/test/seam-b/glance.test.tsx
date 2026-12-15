@@ -63,14 +63,12 @@ const header = () => screen.getByRole('region', { name: 'Session header' });
 const glance = () => screen.getByRole('group', { name: 'Session at a glance' });
 const details = () => screen.getByRole('dialog', { name: 'Session details' });
 const group = (name: string) => within(details()).getByRole('region', { name });
-/** The value a fact in `g` shows, by its name. */
 const fact = (g: HTMLElement, name: string) => {
   const term = within(g).getAllByRole('term').find((t) => t.textContent === name);
   if (!term) throw new Error(`no fact ${name}`);
   return term.nextElementSibling as HTMLElement;
 };
 const value = (g: HTMLElement, name: string) => fact(g, name).querySelector('.value')!.textContent;
-/** Opens the header's ⋯ menu, giving its items' names and whether each is on. */
 const openMenu = () => {
   fireEvent.click(within(header()).getByRole('button', { name: 'More actions' }));
   return screen.getByRole('menu', { name: 'Session actions' });
@@ -85,7 +83,6 @@ describe('the Session header', () => {
     expect(h.querySelector('.proj-tag')!.textContent).toBe('billing-api');
     expect(within(h).getByRole('status', { name: 'Session status' }).textContent).toBe('Finished');
     expect(within(h).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Fix login', 'Hide the Side area', 'Show the Dock', 'More actions']);
-    // The branch, the repository and the working copy are elsewhere.
     expect(h.textContent).not.toContain('loom/12-invoices');
     expect(h.textContent).not.toContain('acme/billing-api');
     expect(h.textContent).not.toContain('worktree');
@@ -181,7 +178,6 @@ describe('Session details', () => {
     expect(value(where, 'Environment')).toBe('Native (Linux)');
     expect(value(where, 'Working copy')).toBe('worktree');
     expect(value(where, 'Path')).toBe('/home/dev/loom/worktrees/billing-api/fix-login');
-    // Long paths and branches wrap between their parts, not mid-word.
     expect(fact(where, 'Path').querySelectorAll('wbr').length).toBe(8);
     fireEvent.click(within(fact(where, 'Path')).getByRole('button', { name: 'Copy path' }));
     expect(writeText).toHaveBeenCalledWith('/home/dev/loom/worktrees/billing-api/fix-login');
@@ -225,7 +221,6 @@ describe('Session details', () => {
     await waitFor(() => expect(value(group('Agent'), 'Model')).toBe("Pulse Free, the agent's default"));
     cleanup();
 
-    // Running, the agent says which it runs with.
     renderApp({ ...full, model: undefined, agentConfig: { model: 'anthropic/claude-sonnet-5-5', models: [{ id: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }], efforts: [] } });
     fireEvent.keyDown(document.body, { key: 'i', ctrlKey: true });
     expect(value(group('Agent'), 'Model')).toBe("Claude Sonnet 5.5, the agent's default");

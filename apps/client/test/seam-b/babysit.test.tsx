@@ -143,7 +143,6 @@ describe('info cards', () => {
 describe("the Glance strip's Merge request", () => {
   const glance = () => screen.getByRole('group', { name: 'Session at a glance' });
   const ciButton = (name: string) => within(glance()).getByRole('button', { name });
-  /** The Merge request Panel, shown from its chip if it isn't shown. */
   const panel = () => {
     if (!screen.queryByRole('tabpanel', { name: 'Merge request' })) fireEvent.click(within(glance()).getByRole('button', { name: 'Merge request #12' }));
     return screen.getByRole('tabpanel', { name: 'Merge request' });
@@ -156,7 +155,6 @@ describe("the Glance strip's Merge request", () => {
     open(new FakeMain({ projects: [project], sessions: [session({ babysit: { ci: { status: 'pending', checks: [] }, lastPollAt: at, stale: false } })] }));
 
     expect(ciButton('CI running').textContent).toBe('CI running');
-    // In the runner's regional format, which the fake main reports.
     const checked = `Checked ${new Dates(ownLocale()).time(at)}`;
     expect(glance().textContent).not.toContain('Checked');
     fireEvent.click(ciButton('CI running'));
@@ -242,7 +240,6 @@ describe("the Glance strip's Merge request", () => {
     open(main);
     expect(watch()!.getAttribute('aria-checked')).toBe('true');
     expect(watch()!.getAttribute('aria-description')).toBe('New reviews, failed checks and conflicts put the Session in the Inbox.');
-    // Labelled: what it means shows under its name.
     expect(watch()!.textContent).toBe('BabysitNew reviews, failed checks and conflicts put the Session in the Inbox.');
     fireEvent.click(watch()!);
     await waitFor(() => expect(main.calls('sessions.setBabysitting')).toEqual([{ id: 1, on: false }]));

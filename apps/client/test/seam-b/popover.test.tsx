@@ -18,7 +18,6 @@ const project: Project = {
 const issues: Issue[] = [1, 2, 3].map((n) => ({ number: n, title: `Issue ${n}`, body: '', url: `https://github.com/acme/billing-api/issues/${n}` }));
 
 const VIEWPORT = { width: 800, height: 300 };
-/** Where the composer's trigger buttons sit, set per test. */
 let triggerTop = 0;
 
 beforeEach(() => {

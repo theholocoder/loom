@@ -1,6 +1,3 @@
-// Desktop notifications: a Session gone Waiting notifies, for each kind of
-// news the user turned on (none are by default), unless the window has the
-// focus on that Session. A click asks the window to open it.
 import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, tempMachine, waitFor, type MainHarness, type OpencodeScript } from './harness';
 import { DEFAULT_NOTIFICATIONS, type EnvironmentStatus, type NotificationKind, type Session } from '../../src/shared/api';
@@ -18,7 +15,6 @@ const waiting = (reason: string) => (s: Session) => s.status === 'waiting' && s.
 const question = { elicit: { message: 'Which color?', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Color' } }, required: [] } } };
 const write = { permission: { toolCallId: 'call_w', name: 'write', title: '/home/elsewhere/a.txt', kind: 'edit', locations: [{ path: '/home/elsewhere/a.txt' }], rawInput: { path: '/home/elsewhere/a.txt', content: 'hi\n' } } };
 
-/** Main with a Project, the given kinds of notification on, ready to start Sessions whose agent `acp` scripts. */
 async function withProject(acp: OpencodeScript['acp'], on: NotificationKind[], { userDataDir }: { userDataDir?: string } = {}) {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp });
@@ -31,7 +27,6 @@ async function withProject(acp: OpencodeScript['acp'], on: NotificationKind[], {
   return { machine, main, start };
 }
 
-/** Lets what the agent sent land. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 
 const shown = (main: MainHarness) => main.notifications.map(({ title, body }) => ({ title, body }));
@@ -76,14 +71,12 @@ describe('desktop notifications', () => {
     await finishes(id, 'first');
     expect(main.notifications).toEqual([]);
 
-    // Another Session, or none, shown.
     await main.api.invoke('window.showing', { sessionId: null });
     await main.api.invoke('sessions.send', { id, prompt: 'Again' });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Again.'), { sessionId: id });
     await finishes(id, 'second');
     expect(main.notifications).toHaveLength(1);
 
-    // Shown, but the window is in the background.
     await main.api.invoke('window.showing', { sessionId: id });
     main.setWindowFocused(false);
     await main.api.invoke('sessions.send', { id, prompt: 'Once more' });

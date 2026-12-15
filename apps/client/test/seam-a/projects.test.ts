@@ -450,7 +450,6 @@ describe("a Project's name, colour, avatar, default model and default branch", (
     const { id } = await first.api.invoke('projects.link', { path: checkout });
     expect((await first.api.invoke('projects.list'))[0]?.defaultBranch).toBeUndefined();
 
-    // As origin's, the branch is named without it.
     expect((await first.api.invoke('projects.edit', { id, defaultBranch: '  origin/develop ' })).defaultBranch).toBe('develop');
     await first.close();
     const second = await started(machine, userDataDir);
@@ -536,7 +535,6 @@ describe('Projects from before they had a colour', () => {
   it('keep the colour each had, by id, among the first three', async () => {
     const machine = tempMachine();
     const userDataDir = tempDir('loom-projects-');
-    // The migration before colours, avatars and default models came in.
     await (await openDatabase(userDataDir, { migrations: migrations.slice(0, COLOR_MIGRATION - 1) })).destroy();
     const db = new Database(join(userDataDir, 'loom.db'));
     for (const [i, name] of ['a', 'b', 'c', 'd'].entries()) {
@@ -553,5 +551,4 @@ describe('Projects from before they had a colour', () => {
   });
 });
 
-/** The migration that brought in Projects' colours, avatars and default models (with the Panel model and Session highlights). */
 const COLOR_MIGRATION = 18;

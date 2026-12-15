@@ -34,7 +34,6 @@ const session: Session = {
 };
 const other: Session = { ...session, id: 8, title: 'Fix billing', workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-billing' } };
 
-/** A main where Session 7's Side area is `side` (shown on Changes until given), and the Layout `layout`. */
 function fakeMain({ side, layout, sessions = [session] }: { side?: Partial<PanelAreaState>; layout?: Partial<LayoutSettings>; sessions?: Session[] } = {}) {
   const main = new FakeMain({ projects: [project], sessions, settings: { ...DEFAULT_SETTINGS, layout: { ...DEFAULT_SETTINGS.layout, ...layout } } });
   if (side) main.publish('panels', { ...SHOWN_PANELS, side: { ...SHOWN_PANELS.side, ...side } }, { sessionId: session.id });
@@ -53,14 +52,12 @@ function renderApp(main: FakeMain) {
 const openSession = (title = session.title) => openFromSidebar(title);
 const header = () => screen.getByRole('region', { name: 'Session header' });
 const sideArea = () => screen.queryByRole('complementary', { name: 'Side area' });
-/** What the renderer asked main to keep of Session `id`'s Side area. */
 const kept = (main: FakeMain, id = session.id) =>
   main.invoked.filter((c) => c.command === 'sessions.setPanels' && (c.params as { id: number }).id === id).map((c) => (c.params as { panels: SessionPanels }).panels.side);
 const sizes = (main: FakeMain) => main.invoked.filter((c) => c.command === 'settings.setPanelSize').map((c) => c.params);
 const tab = (name: string) => within(sideArea()!).getByRole('tab', { name });
 const tabNames = () => within(sideArea()!).queryAllByRole('tab').map((t) => t.getAttribute('aria-label'));
 const view = () => within(sideArea()!).getByRole('tabpanel');
-/** The shown Panel's name, as its tab gives it. */
 const viewName = () => document.getElementById(view().getAttribute('aria-labelledby')!)!.getAttribute('aria-label');
 const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(document.body, { key, ...init });
 
@@ -101,7 +98,6 @@ describe('the Side area', () => {
     expect(within(header()).getByRole('button', { name: 'Show the Side area' }).getAttribute('aria-expanded')).toBe('false');
     expect(kept(main)).toEqual([{ panels: ['changes'], shown: 'changes', open: false }]);
 
-    // Another Session has its own.
     openSession('Fix billing');
     expect(sideArea()).toBeTruthy();
     openSession();
@@ -178,7 +174,6 @@ describe("the Side area's Panels", () => {
     expect(sideArea()).toBeNull();
     expect(kept(main)).toEqual([{ panels: [], shown: null, open: false }]);
 
-    // Shown empty, it says how to add one.
     press('b', { ctrlKey: true });
     expect(within(sideArea()!).getByRole('tabpanel', { name: 'Side area' }).textContent).toBe('No Panels here. Add one with +, or drag a tab here.');
     press('d');
@@ -271,7 +266,6 @@ describe("the Side area's shortcuts", () => {
     expect(viewName()).toBe('Changes');
     press('d');
     expect(sideArea()).toBeNull();
-    // Ctrl+I is Session details, a popover, which leaves the Side area be.
     press('i', { ctrlKey: true });
     expect(screen.getByRole('dialog', { name: 'Session details' })).toBeTruthy();
     expect(sideArea()).toBeNull();

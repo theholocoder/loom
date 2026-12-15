@@ -7,7 +7,6 @@ import type { EnvironmentStatus, Session } from '../../src/shared/api';
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
-/** A machine with a ready OpenCode, a Forge repository and the user's clone of it. */
 function machineWithClone(): { machine: Machine; origin: string; checkout: string } {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }, { chunks: ['Again.'] }] } });
@@ -47,7 +46,6 @@ describe('deleting a Session', () => {
     expect(branches(checkout)).toContain('loom/fix-login-bug');
     await processEnded(machine.acpMessages()[0]!.pid);
 
-    // Gone from the database too: a restart doesn't bring it back.
     await main.close();
     const again = await startMain({ machine, userDataDir });
     expect((await again.api.invoke('sessions.list')).map((s) => s.id)).not.toContain(created.id);

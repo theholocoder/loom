@@ -1,7 +1,3 @@
-// Seam A: drives main in-process through the same typed API the renderer
-// uses. Everything below the API is real: SQLite in a temporary userData and
-// the real loom-bridge binary. Time is a manual clock the test advances, and
-// the user's machine is a temporary one (see Machine).
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,10 +18,8 @@ import { standInWrapper, type StandInWrapper } from './wrapper';
 
 export const appVersion = clientPackage.version;
 
-/** The loom-bridge binary built for this machine. */
 export const realBridgePath = bridgeBinaryPath(fileURLToPath(new URL('../../../../bridge/dist', import.meta.url)));
 
-/** A clock that only moves when the test calls `advance`. */
 export class ManualClock implements Clock {
   private nextId = 1;
   private timers = new Map<number, { at: number; fn: () => void }>();
@@ -51,7 +45,6 @@ export class ManualClock implements Clock {
     return times.length ? Math.min(...times) : undefined;
   }
 
-  /** Moves time forward, firing every timer that falls due on the way. */
   advance(ms: number): void {
     const end = this.time + ms;
     for (;;) {
@@ -74,7 +67,6 @@ import { Machine, removeTemplates, type EditorInvocation } from './machine';
 
 afterAll(removeTemplates);
 
-/** Waits for the stub `name` to have been run `count` times, and returns its runs. */
 export async function launched(machine: Machine, name: string, count = 1): Promise<EditorInvocation[]> {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
@@ -90,17 +82,11 @@ export interface MainHarness {
   clock: ManualClock;
   userDataDir: string;
   machine: Machine;
-  /** Every URL main has opened in the user's browser, in order. */
   opened: string[];
-  /** Every desktop notification main has shown, in order; `click` clicks it. */
   notifications: ShownNotification[];
-  /** Gives Loom's window the focus, or takes it away: it starts without. */
   setWindowFocused(focused: boolean): void;
-  /** The native Environment's bridge process: the one started last. */
   bridge(): ChildProcess;
-  /** How many times main has started a bridge. */
   bridgeStarts(): number;
-  /** Starts bridges from `path` from now on; undefined goes back to the real one. */
   setBridgePath(path: string | undefined): void;
   /**
    * Moves the clock forward `ms` as time passes for real: what the bridges
@@ -108,7 +94,6 @@ export interface MainHarness {
    * answers each ping it is sent on the way, so it isn't taken for frozen.
    */
   elapse(ms: number): Promise<void>;
-  /** Shuts main down; the harness also does this after each test. */
   close(): Promise<void>;
 }
 
@@ -121,21 +106,18 @@ afterEach(async () => {
   if (errors.length) throw errors[0];
 });
 
-/** A temporary folder for a test, removed after the mains started after it close. */
 export function tempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   open.push(async () => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
-/** A Machine a test shares between mains, removed after they close. */
 export function tempMachine(): Machine {
   const machine = new Machine();
   open.push(async () => machine.remove());
   return machine;
 }
 
-/** A desktop notification main showed. */
 export interface ShownNotification {
   title: string;
   body: string;
@@ -149,26 +131,18 @@ export async function startMain(
     appVersion?: string;
     machine?: Machine;
     maxUntrackedCounted?: number;
-    /** An agent standing in for OpenCode over ACP, for what no ACP agent does yet. */
     adapter?: AgentAdapter;
     adapters?: AgentAdapter[];
     otherAgents?: Agent[];
     claudeWrapper?: Pick<StandInWrapper, 'release' | 'source'>;
-    /** The clock time main starts at. */
     now?: number;
     pingIntervalMs?: number;
-    /** The system's regional format, as Electron reports it. */
     systemLocale?: string;
-    /** What stands in for electron-updater; main looks for no updates without one. */
     updater?: Updater;
-    /** The SQLite driver the database is opened with; better-sqlite3 when it loads, as in the app. */
     sqliteDriver?: SqliteDriver;
-    /** Where the user's feedback goes; main sends none without it. */
     sendFeedback?: (feedback: Feedback) => void;
-    /** The folder picker, given the folder it opens in; main has none without it. */
     chooseFolder?: (defaultPath?: string) => Promise<string | null>;
     chooseImage?: (defaultPath?: string) => Promise<string | null>;
-    /** Whether main reads the agents' own usage records when an Environment connects: off unless a test counts usage from them. */
     readUsage?: boolean;
   } = {},
 ): Promise<MainHarness> {
@@ -293,7 +267,6 @@ export async function startMain(
 
 export const WAIT_MS = process.platform === 'win32' ? 20_000 : 5_000;
 
-/** Resolves with the first value of `topic` that satisfies `predicate`. */
 export function waitFor<T extends TopicName>(
   api: LoomApi,
   topic: T,
@@ -334,7 +307,6 @@ export function waitWithin<T extends TopicName>(
   });
 }
 
-/** Resolves once `check` holds, looking every 20 ms: for what only the stand-ins' logs show. */
 export async function until(check: () => boolean, timeoutMs = WAIT_MS): Promise<void> {
   for (const deadline = Date.now() + timeoutMs; !check(); ) {
     if (Date.now() > deadline) throw new Error('timed out');
@@ -342,7 +314,6 @@ export async function until(check: () => boolean, timeoutMs = WAIT_MS): Promise<
   }
 }
 
-/** Resolves once the process with `pid` has exited. */
 export async function processEnded(pid: number): Promise<void> {
   const deadline = Date.now() + WAIT_MS;
   for (;;) {
@@ -356,7 +327,6 @@ export async function processEnded(pid: number): Promise<void> {
   }
 }
 
-/** Resolves with what `check` returns once it returns something. */
 export async function eventually<T>(check: () => T | undefined): Promise<T> {
   const deadline = Date.now() + WAIT_MS;
   for (;;) {

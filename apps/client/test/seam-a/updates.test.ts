@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, waitFor } from './harness';
 import { UPDATE_CHECK_INTERVAL_MS, type Updater } from '../../src/main/updates';
 
-/** Stands in for electron-updater: each check waits for the test to say what GitHub Releases has. */
 class StandInUpdater implements Updater {
   checks: Array<(version: string | null) => void> = [];
   installs = 0;
@@ -18,7 +17,6 @@ class StandInUpdater implements Updater {
     return Promise.resolve();
   }
 
-  /** Answers the check still going. */
   answer(version: string | null): void {
     const check = this.checks.shift();
     if (!check) throw new Error('no check is going');
@@ -41,7 +39,6 @@ describe('updates', () => {
     const updater = new StandInUpdater();
     const main = await startMain({ updater });
 
-    // Still checking at startup: the next check waits for it.
     main.clock.advance(UPDATE_CHECK_INTERVAL_MS);
     expect(updater.checks).toHaveLength(1);
     updater.answer('fail');

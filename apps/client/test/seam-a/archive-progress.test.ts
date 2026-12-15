@@ -15,7 +15,6 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
   return !!found && check(found);
 };
 
-/** A Waiting worktree Session, its agent done and still running. */
 async function worktreeSession() {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }, { chunks: ['Again.'] }] } });
@@ -28,7 +27,6 @@ async function worktreeSession() {
   return { machine, checkout, main, id: created.id, path: created.workingCopy.path };
 }
 
-/** Every change to the Session's archive progress from now on, `undefined` when none shows, leaving out the Session as archiving found it and when it began. */
 function progressOf(api: LoomApi, id: number): Array<Pick<ArchiveProgress, 'steps' | 'done' | 'error'> | undefined> {
   const seen: Array<Pick<ArchiveProgress, 'steps' | 'done' | 'error'> | undefined> = [];
   api.subscribe('sessions', (sessions) => {
@@ -55,7 +53,6 @@ describe("a Session's archive progress", () => {
       { steps, done: 2 },
       { steps, done: 3 },
     ]);
-    // Archived, it keeps the Session as archiving found it, for its card to leave from where it was.
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'archived', archiving: { done: 3, before: { status: 'waiting', waitingReason: 'finished', updatedAt: waitingSince } } });
     await main.elapse(ARCHIVE_LEAVE_MS);
     expect(seen.at(-1)).toBeUndefined();
@@ -76,7 +73,6 @@ describe("a Session's archive progress", () => {
 
   it('skips stopping an agent that no longer runs', async () => {
     const { main, id } = await worktreeSession();
-    // Reopening an archived Session leaves its agent stopped until the next message.
     await main.api.invoke('sessions.archive', { id, discard: true });
     await main.api.invoke('sessions.unarchive', { id });
     const seen = progressOf(main.api, id);
@@ -130,7 +126,6 @@ describe("a Session's archive progress", () => {
   it('names committing the work when that fails, once kept', async () => {
     const { main, id, path } = await worktreeSession();
     writeFileSync(join(path, 'README.md'), 'half done\n');
-    // Another git holds the worktree's index: staging the work fails.
     writeFileSync(join(git(path, 'rev-parse', '--absolute-git-dir'), 'index.lock'), '');
 
     await expect(main.api.invoke('sessions.archive', { id, commitWork: true })).rejects.toThrow();

@@ -8,7 +8,6 @@ import { typeIn } from './prompt';
 
 afterEach(cleanup);
 
-/** Projects' own Add a Project…, rather than the welcome's behind it. */
 const addProjectButton = () => within(screen.getByRole('dialog', { name: 'Projects' })).getByRole('button', { name: 'Add a Project…' });
 
 function renderApp(main: FakeMain) {

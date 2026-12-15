@@ -7,7 +7,6 @@ import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
 
-// Wednesday 2026-11-11, 10:42 local time.
 const NOW = new Date(2026, 10, 11, 10, 42).getTime();
 const HOUR = 3_600_000;
 
@@ -45,14 +44,12 @@ function session(change: Partial<Session> = {}): Session {
   };
 }
 
-/** Sessions Snoozed until tomorrow, Friday and the end of the month, each at 9:00. */
 const snoozed = () => [
   session({ title: 'Tomorrow', snoozedUntil: new Date(2026, 10, 12, 9, 0).getTime() }),
   session({ title: 'Friday', snoozedUntil: new Date(2026, 10, 13, 9, 0).getTime() }),
   session({ title: 'Later', snoozedUntil: new Date(2026, 10, 30, 9, 0).getTime() }),
 ];
 
-/** The app on a system whose regional format is `systemLocale`, as main reports it. */
 function renderApp({ systemLocale, settings = {}, sessions = [] }: { systemLocale: string; settings?: Partial<Settings>; sessions?: Session[] }) {
   const main = new FakeMain({ projects: [loom], sessions, settings: { ...DEFAULT_SETTINGS, ...settings } }, { 'settings.systemLocale': () => systemLocale });
   render(
@@ -64,7 +61,6 @@ function renderApp({ systemLocale, settings = {}, sessions = [] }: { systemLocal
 }
 
 const inbox = () => screen.getByRole('complementary', { name: 'Inbox' });
-/** When each Snoozed card's Session comes back, by title. */
 function wakeTimes(): Record<string, string | null> {
   if (!within(inbox()).queryByRole('list', { name: 'Snoozed' })) fireEvent.click(within(inbox()).getByRole('button', { name: 'Snoozed' }));
   const list = within(inbox()).getByRole('list', { name: 'Snoozed' });

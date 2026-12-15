@@ -9,7 +9,6 @@ import { openCodeUsage } from '../../src/main/agents/opencode-usage';
 import type { BridgeCall, ExecResult } from '../../src/main/environments/exec';
 import { enabled } from './local';
 
-/** Runs `exec` on this machine, as the bridge's would in the native Environment. */
 const call: BridgeCall = async <T,>(method: string, _timeoutMs: number, params?: unknown): Promise<T> => {
   if (method !== 'exec') throw new Error(`unexpected bridge method ${method}`);
   const { command, args, timeoutMs } = params as { command: string; args: string[]; timeoutMs: number };
@@ -25,7 +24,6 @@ describe.skipIf(!enabled)("real OpenCode: its sessions' usage", () => {
   it('lists its sessions, newest change first, each with when it changed', async () => {
     const sessions = await openCodeUsage.conversations(call);
 
-    // A user who runs this suite has used OpenCode at least once.
     expect(sessions.length).toBeGreaterThan(0);
     for (const session of sessions) {
       expect(session.id).toMatch(/^ses_/);

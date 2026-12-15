@@ -7,7 +7,6 @@ import type { EnvironmentStatus, Session } from '../../src/shared/api';
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
-/** A machine with a ready OpenCode, a Forge repository and the user's clone of it. */
 function machineWithClone(): { machine: Machine; origin: string; checkout: string } {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }, { chunks: ['Done.'] }] } });
@@ -15,7 +14,6 @@ function machineWithClone(): { machine: Machine; origin: string; checkout: strin
   return { machine, origin, checkout: machine.gitClone(origin, 'billing-api') };
 }
 
-/** A machine with a ready OpenCode. */
 function readyMachine(): Machine {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }] } });
@@ -138,7 +136,6 @@ describe('removing a Project', () => {
 });
 
 describe('adding back a removed Project', () => {
-  /** A checkout whose origin is on GitHub, though never fetched from. */
   function onGithub(machine: Machine, name: string): string {
     const checkout = machine.gitRepo(name);
     git(checkout, 'remote', 'add', 'origin', 'git@github.com:acme/billing-api.git');
