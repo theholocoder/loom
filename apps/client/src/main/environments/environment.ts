@@ -27,7 +27,7 @@ export const PING_INTERVAL_MS = 30_000;
 export const PING_TIMEOUT_MS = 10_000;
 export const RESTART_BACKOFF_MS = [1_000, 5_000, 30_000];
 export const SHELL_ENVIRONMENT_TIMEOUT_MS = 15_000;
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 const AGENT_METHODS = new Set(['exec', 'opencode.probe', 'opencode.subagents']);
 

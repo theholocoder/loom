@@ -3,6 +3,7 @@ package protocol_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -108,72 +109,88 @@ func TestFilesCheckFolderUnderAFileIsAnError(t *testing.T) {
 	}
 }
 
-func TestFilesCopyCopiesRelativePathsIntoAnotherFolder(t *testing.T) {
-	from, to := t.TempDir(), t.TempDir()
-	write(t, filepath.Join(from, ".env"), "SECRET=1\n", 0o600)
-	write(t, filepath.Join(from, "config", "local", "settings.json"), "{}", 0o644)
-	write(t, filepath.Join(from, "not-asked"), "no", 0o644)
-	p := startBridge(t)
-
-	result := p.call(1, "files.copy", map[string]any{"from": from, "to": to, "paths": []string{".env", "config/local/settings.json"}})
-
-	if result["copied"] != float64(2) {
-		t.Fatalf("copied = %v, want 2", result["copied"])
+func gitRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	cmd := exec.Command("git", "init", "--quiet", dir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
 	}
-	for path, want := range map[string]string{".env": "SECRET=1\n", "config/local/settings.json": "{}"} {
-		got, err := os.ReadFile(filepath.Join(to, path))
+	return dir
+}
+
+func startBridgeWithGit(t *testing.T) *peer {
+	t.Helper()
+	return startBridgeOn(t, protocol.Machine{Environ: os.Environ()})
+}
+
+func TestFilesCopyIncludedCopiesTheFilesAWorktreeincludeMatchesThatGitIgnores(t *testing.T) {
+	checkout, worktree := gitRepo(t), t.TempDir()
+	write(t, filepath.Join(checkout, ".gitignore"), ".env*\n!.env.example\nnode_modules/\ncache/\n", 0o644)
+	write(t, filepath.Join(checkout, ".worktreeinclude"), ".env*\nnotes.txt\n", 0o644)
+	write(t, filepath.Join(checkout, "web", ".worktreeinclude"), "node_modules/\n", 0o644)
+	write(t, filepath.Join(checkout, ".env"), "SECRET=1\n", 0o600)
+	write(t, filepath.Join(checkout, ".env.example"), "SECRET=\n", 0o644)
+	write(t, filepath.Join(checkout, "notes.txt"), "draft\n", 0o644)
+	write(t, filepath.Join(checkout, "web", "node_modules", "left-pad", "index.js"), "pad\n", 0o644)
+	write(t, filepath.Join(checkout, "node_modules", "react", "index.js"), "react\n", 0o644)
+	write(t, filepath.Join(checkout, "cache", ".env"), "CACHED=1\n", 0o644)
+	write(t, filepath.Join(checkout, "cache", ".env ünï cödé"), "ODD=1\n", 0o644)
+	p := startBridgeWithGit(t)
+
+	result := p.call(1, "files.copyIncluded", map[string]any{"checkout": checkout, "worktree": worktree})
+
+	if result["copied"] != float64(4) {
+		t.Errorf("copied = %v, want 4", result["copied"])
+	}
+	for path, want := range map[string]string{".env": "SECRET=1\n", "web/node_modules/left-pad/index.js": "pad\n", "cache/.env": "CACHED=1\n", "cache/.env ünï cödé": "ODD=1\n"} {
+		got, err := os.ReadFile(filepath.Join(worktree, filepath.FromSlash(path)))
 		if err != nil || string(got) != want {
-			t.Errorf("%s = %q (%v), want %q", path, got, err, want)
+			t.Errorf("%q = %q (%v), want %q", path, got, err, want)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(to, "not-asked")); !os.IsNotExist(err) {
-		t.Errorf("a path not asked for was copied")
-	}
-	if runtime.GOOS != "windows" {
-		if info, _ := os.Stat(filepath.Join(to, ".env")); info.Mode().Perm() != 0o600 {
-			t.Errorf(".env mode = %v, want 0600", info.Mode().Perm())
+	for _, path := range []string{".env.example", "notes.txt", "node_modules"} {
+		if _, err := os.Lstat(filepath.Join(worktree, path)); !os.IsNotExist(err) {
+			t.Errorf("%s was copied", path)
 		}
 	}
 }
 
-func TestFilesCopyRecreatesSymlinks(t *testing.T) {
+func TestFilesCopyIncludedKeepsModesRecreatesSymlinksAndTakesNamesLiterally(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("creating symlinks needs privileges on Windows")
+		t.Skip("creating symlinks needs privileges on Windows, and file names can't have a ':'")
 	}
-	from, to := t.TempDir(), t.TempDir()
-	if err := os.Symlink("../shared/.env", filepath.Join(from, ".env")); err != nil {
+	checkout, worktree := gitRepo(t), t.TempDir()
+	write(t, filepath.Join(checkout, ".gitignore"), ".env*\n:*\n", 0o644)
+	write(t, filepath.Join(checkout, ".worktreeinclude"), ".env*\n:*\n", 0o644)
+	write(t, filepath.Join(checkout, ".env.secret"), "SECRET=1\n", 0o600)
+	write(t, filepath.Join(checkout, ":(icase).env"), "MAGIC=1\n", 0o644)
+	if err := os.Symlink("../shared/.env", filepath.Join(checkout, ".env")); err != nil {
 		t.Fatal(err)
 	}
-	p := startBridge(t)
+	p := startBridgeWithGit(t)
 
-	p.call(1, "files.copy", map[string]any{"from": from, "to": to, "paths": []string{".env"}})
+	p.call(1, "files.copyIncluded", map[string]any{"checkout": checkout, "worktree": worktree})
 
-	if target, err := os.Readlink(filepath.Join(to, ".env")); err != nil || target != "../shared/.env" {
-		t.Fatalf("link = %q (%v), want ../shared/.env", target, err)
+	if target, err := os.Readlink(filepath.Join(worktree, ".env")); err != nil || target != "../shared/.env" {
+		t.Errorf("link = %q (%v), want ../shared/.env", target, err)
+	}
+	if info, err := os.Stat(filepath.Join(worktree, ".env.secret")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf(".env.secret = %v (%v), want mode 0600", info, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(worktree, ":(icase).env")); err != nil || string(got) != "MAGIC=1\n" {
+		t.Errorf(":(icase).env = %q (%v), want MAGIC=1", got, err)
 	}
 }
 
-func TestFilesCopyRefusesPathsOutsideItsFolders(t *testing.T) {
-	from, to := t.TempDir(), t.TempDir()
-	p := startBridge(t)
+func TestFilesCopyIncludedOutsideARepositoryIsAnError(t *testing.T) {
+	p := startBridgeWithGit(t)
 
-	p.send(map[string]any{"id": 1, "method": "files.copy", "params": map[string]any{"from": from, "to": to, "paths": []string{"../escape"}}})
-
-	errObj, ok := p.response(1)["error"].(map[string]any)
-	if !ok || errObj["code"] != "bad_params" {
-		t.Fatalf("reply error = %v, want bad_params", errObj)
-	}
-}
-
-func TestFilesCopyOfAMissingFileIsAnError(t *testing.T) {
-	from, to := t.TempDir(), t.TempDir()
-	p := startBridge(t)
-
-	p.send(map[string]any{"id": 1, "method": "files.copy", "params": map[string]any{"from": from, "to": to, "paths": []string{"gone"}}})
+	p.send(map[string]any{"id": 1, "method": "files.copyIncluded", "params": map[string]any{"checkout": t.TempDir(), "worktree": t.TempDir()}})
 
 	errObj, ok := p.response(1)["error"].(map[string]any)
-	if !ok || errObj["code"] != "copy_failed" {
-		t.Fatalf("reply error = %v, want copy_failed", errObj)
+	if !ok || errObj["code"] != "list_failed" {
+		t.Fatalf("reply error = %v, want list_failed", errObj)
 	}
 }
 

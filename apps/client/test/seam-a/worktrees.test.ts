@@ -133,6 +133,52 @@ describe('a worktree Session', () => {
     expect(git(workingCopy.path, 'status', '--porcelain')).toBe('');
   });
 
+  it.skipIf(process.platform === 'win32')('gets all the files .worktreeinclude lists, more than 6 MiB of their paths', async () => {
+    const { machine, checkout } = machineWithClone();
+    writeFileSync(join(checkout, '.gitignore'), 'node_modules/\n');
+    writeFileSync(join(checkout, '.worktreeinclude'), 'node_modules/\n');
+    machine.commit(checkout, '.gitignore', 'node_modules/\n');
+    machine.commit(checkout, '.worktreeinclude', 'node_modules/\n');
+    git(checkout, 'push', '--quiet', 'origin', 'HEAD:main');
+    const packages = 800;
+    const filesPerPackage = 100;
+    const fileName = (n: number) => `a-rather-long-module-file-name-to-make-paths-long-${String(n).padStart(3, '0')}.js`;
+    for (let p = 0; p < packages; p++) {
+      const folder = join(checkout, 'node_modules', `package-${p}`, 'lib');
+      mkdirSync(folder, { recursive: true });
+      for (let f = 0; f < filesPerPackage; f++) writeFileSync(join(folder, fileName(f)), `${p}/${f}`);
+    }
+    const { main, project } = await withProject(machine, checkout);
+
+    const { workingCopy } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Go' });
+
+    expect(readdirSync(join(workingCopy.path, 'node_modules'))).toHaveLength(packages);
+    expect(readdirSync(join(workingCopy.path, 'node_modules', 'package-799', 'lib'))).toHaveLength(filesPerPackage);
+    expect(readFileSync(join(workingCopy.path, 'node_modules', 'package-799', 'lib', fileName(99)), 'utf8')).toBe('799/99');
+  }, 120_000);
+
+  it("removes the worktree and its new branch when .worktreeinclude's files can't be copied, never overwriting a checked-out file", async () => {
+    const { machine, origin, checkout } = machineWithClone();
+    writeFileSync(join(checkout, '.gitignore'), '.env\n');
+    writeFileSync(join(checkout, '.worktreeinclude'), '.env\n');
+    machine.commit(checkout, '.gitignore', '.env\n');
+    machine.commit(checkout, '.worktreeinclude', '.env\n');
+    git(checkout, 'push', '--quiet', 'origin', 'HEAD:main');
+    const other = machine.gitClone(origin, 'other');
+    writeFileSync(join(other, '.env'), 'COMMITTED=1\n');
+    git(other, 'add', '--force', '.env');
+    git(other, 'commit', '--quiet', '-m', 'Commit .env');
+    git(other, 'push', '--quiet', 'origin', 'HEAD:main');
+    writeFileSync(join(checkout, '.env'), 'SECRET=1\n');
+    const { main, project } = await withProject(machine, checkout);
+
+    await expect(main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Go' })).rejects.toThrow("Couldn't copy the files .worktreeinclude asks for");
+
+    expect(existsSync(`${machine.home}/loom/worktrees/billing-api/go`)).toBe(false);
+    expect(git(checkout, 'branch', '--list', 'loom/go')).toBe('');
+    expect(await main.api.invoke('sessions.list')).toEqual([]);
+  });
+
   it('goes under the worktree root setting, which is kept', async () => {
     const { machine, checkout } = machineWithClone();
     const userDataDir = tempDir('loom-worktrees-');

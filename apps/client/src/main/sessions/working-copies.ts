@@ -1,5 +1,6 @@
 import { UserError, withDetails } from '../../shared/errors';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
+import { BridgeRequestError } from '../environments/bridge-connection';
 import { commandFailure, describeFailure } from '../environments/failures';
 import { expandHome } from '../environments/folders';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
@@ -32,9 +33,9 @@ export interface NewWorktree extends WorktreePlace {
 }
 
 export const FETCH_TIMEOUT_MS = 120_000;
-const FILES_TIMEOUT_MS = 60_000;
-/** How many paths one `git ls-files` is given, to stay under command-line limits. */
-const IGNORED_BATCH = 500;
+const COPY_INCLUDED_TIMEOUT_MS = 5 * 60_000;
+/** The bridge stops between two files, so the one it is copying at its deadline still has to finish before the worktree is removed. */
+const COPY_INCLUDED_GRACE_MS = 60_000;
 const MAX_SUFFIX = 100;
 
 export type WorktreeProgress = { fetched: Fetched } | { creating: string };
@@ -325,33 +326,26 @@ async function hasRef(environment: GitRunner, checkout: string, ref: string): Pr
 }
 
 async function copyIncluded(environment: GitEnvironment, checkout: string, worktree: string): Promise<void> {
-  const listed = await gitOrThrow(
-    environment,
-    ['-C', checkout, 'ls-files', '-z', '--others', '--ignored', '--exclude-per-directory=.worktreeinclude'],
-    "Couldn't list the files .worktreeinclude asks for",
-  );
-  if (listed.stdoutTruncated) throw new UserError("Couldn't list the files .worktreeinclude asks for: there are too many.");
-  const matching = listed.stdout.split('\0').filter(Boolean);
-  const ignored: string[] = [];
-  for (let i = 0; i < matching.length; i += IGNORED_BATCH) {
-    const batch = matching.slice(i, i + IGNORED_BATCH);
-    const result = await gitOrThrow(
-      environment,
-      ['--literal-pathspecs', '-C', checkout, 'ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--', ...batch],
-      "Couldn't tell which files git ignores",
-    );
-    ignored.push(...result.stdout.split('\0').filter(Boolean));
+  try {
+    await environment.request('files.copyIncluded', COPY_INCLUDED_TIMEOUT_MS + COPY_INCLUDED_GRACE_MS, { checkout, worktree, timeoutMs: COPY_INCLUDED_TIMEOUT_MS });
+  } catch (error) {
+    if (isNotFound(error)) throw gitMissing(environment);
+    if (error instanceof BridgeRequestError) throw new Error(`Couldn't copy the files .worktreeinclude asks for: ${error.message}`);
+    throw error;
   }
-  if (ignored.length) await environment.request('files.copy', FILES_TIMEOUT_MS, { from: checkout, to: worktree, paths: ignored });
 }
 
 async function git(environment: GitRunner, args: string[], timeoutMs = GIT_TIMEOUT_MS): Promise<ExecResult> {
   try {
     return await exec(environment.request, 'git', args, timeoutMs);
   } catch (error) {
-    if (isNotFound(error)) throw new UserError(`git isn't installed in ${environment.label}, or isn't on your shell's PATH`);
+    if (isNotFound(error)) throw gitMissing(environment);
     throw error;
   }
+}
+
+function gitMissing(environment: GitRunner): UserError {
+  return new UserError(`git isn't installed in ${environment.label}, or isn't on your shell's PATH`);
 }
 
 async function gitOrThrow(environment: GitRunner, args: string[], what: string, timeoutMs?: number): Promise<ExecResult> {

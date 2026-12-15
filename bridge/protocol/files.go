@@ -65,35 +65,6 @@ func checkFolder(params folderParams) (*struct{}, *Error) {
 	return &struct{}{}, nil
 }
 
-type copyParams struct {
-	From string `json:"from"`
-	To   string `json:"to"`
-	// Paths are relative to both From and To, with `/` separators.
-	Paths []string `json:"paths"`
-}
-
-type copyResult struct {
-	Copied int `json:"copied"`
-}
-
-func copyFiles(params copyParams) (*copyResult, *Error) {
-	if params.From == "" || params.To == "" {
-		return nil, &Error{Code: "bad_params", Message: "files.copy needs from and to"}
-	}
-	for _, path := range params.Paths {
-		if !filepath.IsLocal(filepath.FromSlash(path)) {
-			return nil, &Error{Code: "bad_params", Message: fmt.Sprintf("%q is not a path inside the folder", path)}
-		}
-	}
-	for i, path := range params.Paths {
-		local := filepath.FromSlash(path)
-		if err := copyPath(filepath.Join(params.From, local), filepath.Join(params.To, local)); err != nil {
-			return nil, &Error{Code: "copy_failed", Message: fmt.Sprintf("copied %d of %d files, then: %v", i, len(params.Paths), err)}
-		}
-	}
-	return &copyResult{Copied: len(params.Paths)}, nil
-}
-
 func copyPath(from, to string) error {
 	info, err := os.Lstat(from)
 	if err != nil {
