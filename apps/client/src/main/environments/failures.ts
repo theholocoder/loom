@@ -28,7 +28,8 @@ const EXPLAINERS: Explainer[] = [
   (out) => (/Please tell me who you are|unable to auto-detect email address/.test(out) ? "git doesn't know who you are: set your user.name and user.email" : undefined),
   (out) => (/nothing to commit/.test(out) ? "there's nothing to commit" : undefined),
   (out) => quoted(/Could not resolve host(?:name)?:? '?([^\s':]+)/i.exec(out) ?? /dial tcp: lookup ([^\s:]+)/.exec(out), (host) => `couldn't reach ${host}: check your network connection`),
-  (out) => (/Connection (?:timed out|refused)|Operation timed out|Network is unreachable|i\/o timeout|no route to host/i.test(out) ? "couldn't connect to the server: check your network connection" : undefined),
+  (out) => (/Connection (?:timed out|refused)|Operation timed out|Network is unreachable|i\/o timeout|no route to host|connection reset by peer/i.test(out) ? "couldn't connect to the server: check your network connection" : undefined),
+  (out, cli) => (cli !== 'git' && /context deadline exceeded|TLS handshake timeout|": (?:unexpected )?EOF/.test(out) ? "couldn't connect to the server: check your network connection" : undefined),
   (out) => (/Permission denied \(publickey/.test(out) ? 'the server refused your SSH key' : undefined),
   (out) => (/Host key verification failed/.test(out) ? "the server's SSH host key isn't one you have accepted" : undefined),
   (out) => (/Authentication failed|could not read Username|terminal prompts disabled/i.test(out) ? "the server didn't accept your credentials" : undefined),
@@ -63,13 +64,15 @@ export function commandFailure(what: string, command: string, result: ExecResult
 }
 
 const PREFIX = /^(?:fatal|error|ERROR|gh|glab|GraphQL|remote)\s*:\s*/;
+const HEADING = /^(?:fatal|error|ERROR)\s*:?$/;
 
 export function describeFailure(command: string, result: ExecResult): string {
   const output = outputOf(result);
   if (!output) return `${command} exited with code ${result.exitCode}`;
   const explained = explanation(command, output);
   if (explained) return withDetails(explained, output);
-  const first = output.split('\n').find((line) => line.trim())!.trim();
+  const lines = output.split('\n').map((line) => line.trim()).filter(Boolean);
+  const first = lines.find((line) => !HEADING.test(line)) ?? lines[0]!;
   let said = first;
   while (PREFIX.test(said)) said = said.replace(PREFIX, '');
   said = said.replace(/\s*\(\w+\)$/, '').replace(/\.$/, '');
