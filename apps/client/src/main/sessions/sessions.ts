@@ -1626,6 +1626,7 @@ export class Sessions {
   }
 
   private async stopAgent(id: number): Promise<void> {
+    this.backgroundGone(id);
     this.endRun(id);
     const agent = this.live.get(id);
     this.live.delete(id);
