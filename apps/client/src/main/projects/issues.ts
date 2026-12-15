@@ -91,7 +91,7 @@ export async function listIssues(call: BridgeCall, status: ForgeStatus, checkout
       ? ['issue', 'list', '--repo', `${forge.host}/${forge.repository}`, '--state', 'open', '--json', 'number,title,body,url', '--limit', String(limit), ...query]
       : ['issue', 'list', ...(checkoutPath ? [] : ['--repo', `https://${forge.host}/${forge.repository}`]), '--output', 'json', '--per-page', String(limit), ...query];
   // glab resolves the repository from the checkout when given one; it knows the SSH/web host mapping.
-  const { listed } = await runJsonList(call, forge.kind, ISSUES_LISTED, argsOf, forge.kind === 'gitlab' ? checkoutPath : undefined);
+  const { listed } = await runJsonList(call, forge.kind, ISSUES_LISTED, argsOf, checkoutPath);
   if (!Array.isArray(listed)) throw new Error(`${cli} issue list printed something other than a list.`);
   return listed
     .filter((item: unknown): item is Record<string, unknown> => typeof item === 'object' && item !== null)
