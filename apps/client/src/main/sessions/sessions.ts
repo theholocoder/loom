@@ -106,6 +106,7 @@ export { AUTO_ARCHIVE_CHECK_MS } from './snoozes';
 export { CONTINUE_AFTER_STOP_PROMPT, CONTINUE_PROMPT, continueAfterErrorPrompt };
 
 type Interruption = { sendNow?: number };
+type Run = { interruption?: Interruption };
 const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed', 'closed', 'question-asked']);
 type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; error?: string };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
@@ -159,7 +160,7 @@ export class Sessions {
   private readonly approvedCalls: Map<number, Set<string>>;
   private readonly denyMessages: Map<number, string>;
   private readonly switching: Map<number, Promise<void>>;
-  private readonly interrupting: Map<number, Interruption>;
+  private readonly runs: Map<number, Run>;
   private readonly delivering: Map<number, AbortController>;
   private shuttingDown = false;
   private readonly afterTurns: Map<number, Promise<unknown>>;
@@ -245,7 +246,7 @@ export class Sessions {
     this.approvedCalls = perSession.map();
     this.denyMessages = perSession.map();
     this.switching = perSession.map();
-    this.interrupting = perSession.map();
+    this.runs = perSession.map();
     this.delivering = perSession.map();
     this.afterTurns = perSession.map();
     this.autoPromptsInARow = perSession.map();
@@ -653,7 +654,8 @@ export class Sessions {
       return 'sent';
     }
     const queued = this.queue.enqueue(id, message);
-    if (!byLead && this.isStuck(id) && this.interrupting.get(id)?.sendNow === undefined) this.interrupt(id, { sendNow: queued.id });
+    const run = this.runs.get(id);
+    if (!byLead && this.isStuck(id) && run && run.interruption?.sendNow === undefined) this.interrupt(id, run, { sendNow: queued.id });
     return 'queued';
   }
 
@@ -731,7 +733,8 @@ export class Sessions {
     this.assertSetUp(id);
     await this.transcripts.load(id);
     await this.switched(id);
-    if (this.inRun(id)) return this.interrupt(id, {});
+    const run = this.runs.get(id);
+    if (run) return this.interrupt(id, run, {});
     if (!stopsBackgroundCommands(this.store.get(id))) throw new UserError('The agent is not working on this Session.');
     this.transcripts.add(id, { kind: 'interruption', by: 'stop' });
     this.closeAgent(id, 'stop its Background commands');
@@ -757,14 +760,13 @@ export class Sessions {
     return this.subagents.subscribeTranscript(id, subagentId, listener);
   }
 
-  private interrupt(id: number, interruption: Interruption): void {
-    this.interrupting.set(id, interruption);
+  private interrupt(id: number, run: Run, interruption: Interruption): void {
+    run.interruption = interruption;
     this.delivering.get(id)?.abort();
     this.live.get(id)?.cancel();
   }
 
-  private interrupted(id: number): void {
-    const { sendNow } = this.interrupting.get(id)!;
+  private interrupted(id: number, { sendNow }: Interruption): void {
     this.endRun(id);
     const message = sendNow === undefined ? undefined : this.queue.dequeue(id, sendNow);
     this.transcripts.add(id, { kind: 'interruption', by: message ? 'send-now' : 'stop' });
@@ -824,7 +826,8 @@ export class Sessions {
     await this.transcripts.load(id);
     await this.switched(id);
     const message = this.queue.queued(id, queuedId);
-    if (this.inRun(id)) return this.interrupt(id, { sendNow: message.id });
+    const run = this.runs.get(id);
+    if (run) return this.interrupt(id, run, { sendNow: message.id });
     this.reply(id, messageOf(message));
     this.queue.dequeue(id, message.id);
   }
@@ -838,7 +841,7 @@ export class Sessions {
     const steerable = () => {
       const session = this.store.get(id);
       if (!this.adapterOf(session).canSteer || !agent?.steer) throw new UserError(`${session.agent} can't take a message mid-run: use Send now.`);
-      if (this.store.get(id).status !== 'working' || this.interrupting.has(id) || this.live.get(id) !== agent) throw new UserError('The agent is not working on this Session: use Send now.');
+      if (this.store.get(id).status !== 'working' || this.runs.get(id)?.interruption || this.live.get(id) !== agent) throw new UserError('The agent is not working on this Session: use Send now.');
       return agent.steer.bind(agent);
     };
     steerable();
@@ -868,7 +871,7 @@ export class Sessions {
 
   private betweenRunsOrFinished(id: number): boolean {
     const { status, waitingReason } = this.store.get(id);
-    return (status === 'working' && this.betweenRuns.has(id) && !this.interrupting.has(id)) || (status === 'waiting' && waitingReason === 'finished');
+    return (status === 'working' && this.betweenRuns.has(id)) || (status === 'waiting' && waitingReason === 'finished');
   }
 
   async setModel({ id, ...pick }: { id: number } & AgentPick): Promise<void> {
@@ -1750,6 +1753,7 @@ export class Sessions {
   }
 
   private async run(id: number, { text, attachments }: Message): Promise<void> {
+    this.runs.set(id, {});
     this.leaveBetweenRuns(id);
     this.restartAsLead(id, { startingRun: true });
     let agent = this.live.get(id);
@@ -1776,11 +1780,13 @@ export class Sessions {
     try {
       files = await this.deliver(id, attachments);
     } catch (error) {
-      if (this.interrupting.has(id)) return this.interrupted(id);
+      const interruption = this.runs.get(id)?.interruption;
+      if (interruption) return this.interrupted(id, interruption);
       this.fail(id, (error as Error).message);
       return;
     }
-    if (this.interrupting.has(id)) return this.interrupted(id);
+    const interruption = this.runs.get(id)?.interruption;
+    if (interruption) return this.interrupted(id, interruption);
     this.runCards.prompted(id, text);
     agent.prompt({ text, files });
   }
@@ -1859,11 +1865,13 @@ export class Sessions {
     if (this.shuttingDown || this.store.get(id).status === 'archived') return;
     this.watchStuck(id);
     if (this.isStuck(id) && !SETTLING_EVENTS.has(event.type)) this.setStatus(id, { status: 'working' });
-    if (this.interrupting.has(id) && (event.type === 'question-asked' || event.type === 'trust-asked' || event.type === 'approval-asked') && !('subagentId' in event && event.subagentId)) return this.live.get(id)?.cancel();
+    const interruption = this.runs.get(id)?.interruption;
+    if (interruption && (event.type === 'question-asked' || event.type === 'trust-asked' || event.type === 'approval-asked') && !('subagentId' in event && event.subagentId)) return this.live.get(id)?.cancel();
     switch (event.type) {
       case 'run-started':
         if (!event.background) return;
         this.leaveBetweenRuns(id);
+        if (!this.runs.has(id)) this.runs.set(id, {});
         this.runModels.set(id, this.modelOf(id));
         if (this.store.get(id).status !== 'working' && !this.asks.has(id)) this.setStatus(id, { status: 'working' });
         return;
@@ -1923,7 +1931,7 @@ export class Sessions {
         return void this.askApproval(id, event.requestId, event.action, subagent).catch((error: unknown) => console.error(`could not ask Session ${id}'s approval:`, error));
       }
       case 'run-settled': {
-        if (this.interrupting.has(id)) return this.interrupted(id);
+        if (interruption) return this.interrupted(id, interruption);
         const followUp = this.denyMessages.get(id);
         this.endRun(id);
         this.transcripts.markRunEnd(id);
@@ -1934,7 +1942,7 @@ export class Sessions {
         return this.runEnded(id, 'finished');
       }
       case 'run-failed':
-        if (this.interrupting.has(id)) return this.interrupted(id);
+        if (interruption) return this.interrupted(id, interruption);
         this.fail(id, event.error);
         return this.afterTurn(id);
       case 'closed':
@@ -2104,7 +2112,7 @@ export class Sessions {
   }
 
   private endRun(id: number): void {
-    this.interrupting.delete(id);
+    this.runs.delete(id);
     this.transcripts.endStreaming(id);
     const items = this.transcripts.of(id).value;
     const kept = new Map([...(this.asks.get(id) ?? [])].filter(([seq]) => this.fromRunningSubagent(id, items[seq])));

@@ -259,6 +259,28 @@ describe('a Session with Subagents', () => {
     expect(answers.map((m) => m.message.result)).toEqual([{ action: 'accept', content: { q0: 'blue' } }]);
   });
 
+  it("has no run to stop while only a Subagent's question is left from it, and keeps no Stop for the next message", async () => {
+    const form = { toolCallId: 'call_q', message: 'Which color?', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Color' } }, required: [] } };
+    const { machine, main, id } = await started({
+      turns: [
+        { chunks: [...startsSubagent('call_sub', 'ses_child1', EXPLORE), 'Waiting on it.'], after: [{ elicit: form, from: 'ses_child1' }, childText('ses_child1', 'Blue it is.'), { hold: 'never' }] },
+        { chunks: ['Looking myself.'] },
+      ],
+    });
+    const items = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'question'), { sessionId: id });
+    const card = items.find((i) => i.kind === 'question')!;
+    await waitFor(main.api, 'sessions', session(id, waiting('question')));
+
+    await expect(main.api.invoke('sessions.stop', { id })).rejects.toThrow('The agent is not working on this Session.');
+    await main.api.invoke('sessions.answer', { id, itemId: card.id, answer: { q0: 'blue' } });
+    await transcriptOf(main, id, 'ses_child1', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Blue it is.'));
+
+    await main.api.invoke('sessions.send', { id, prompt: 'Look at the logs meanwhile' });
+    const after = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Looking myself.'), { sessionId: id });
+    expect(after.some((i) => i.kind === 'interruption')).toBe(false);
+    expect(machine.acpMessages().filter((m) => m.message.method === 'session/prompt')).toHaveLength(2);
+  });
+
   it("counts a Subagent's tokens, when the agent reports them, as the Session's", async () => {
     const { main, id } = await started({
       turns: [
