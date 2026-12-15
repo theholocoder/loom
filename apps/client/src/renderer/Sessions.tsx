@@ -1,6 +1,6 @@
-import { AlarmClock, AlarmClockOff, Archive, Bot, CirclePause, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, branchToOffer, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
+import { APPROVAL_MODES, awaitsWorktree, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { LEAD_DESCRIPTION } from '../shared/leads';
 import { BecameLead, LeadFilterBar, LeadIcon, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type LeadFilter } from './Leads';
 import { leadParts, needsYouOf, type LeadPart } from './lead-log';
@@ -45,19 +45,28 @@ import { isSnoozed } from './Snooze';
 import { withDays } from './MessageTimes';
 import { useNow } from './now';
 import { ContextGauge, effortsOf, effortTaken, listedModels, ModelMarker } from './ModelPicker';
-import { CommentNoteForm, Composer } from './Composer';
+import { CommentNoteForm, Composer, type SentDraft } from './Composer';
 import { startsSubagent, SubagentCard, subagentOfCall, SubagentView } from './Subagents';
 import { withNote, type PendingComment } from './diff-comments';
 import { useSessionMenu } from './SessionMenu';
 import { isFreeEscape } from './escape';
 import { addToContextMenu, selectedText } from './ContextMenu';
-import { useForgetDraft, useKeptState } from './drafts';
+import { useDraftKeeper, useForgetDraft, useKeptState } from './drafts';
 import { ErrorAlert } from './action';
 
 const NEW_SESSION_DRAFT = 'new-session';
 const sessionDraft = (id: number) => `session:${id}`;
+const setupDraft = (id: number) => `setup:${id}`;
+
+export function settingUp(session: Session): 'running' | 'failed' | undefined {
+  if (!session.setup) return undefined;
+  return setupFailed(session.setup) ? 'failed' : 'running';
+}
 
 export function statusOf(session: Session): { label: string; icon: LucideIcon; className: string } {
+  const setup = settingUp(session);
+  if (setup === 'failed') return { label: "Couldn't start", icon: OctagonX, className: 'st-setup-failed' };
+  if (setup === 'running') return { label: 'Setting up', icon: LoaderCircle, className: 'st-working' };
   if (session.status === 'working') return { label: 'Working', icon: LoaderCircle, className: 'st-working' };
   if (session.status === 'archived') return { label: 'Archived', icon: Archive, className: 'st-archived' };
   const reason = session.waitingReason ?? 'finished';
@@ -72,12 +81,36 @@ export function StatusIcon({ session }: { session: Session }) {
   const icon = <Icon className="sm" />;
   return (
     <span className={className} title={label} role="img" aria-label={label}>
-      {session.status === 'working' ? <span className="spin">{icon}</span> : icon}
+      {spins(session) ? <span className="spin">{icon}</span> : icon}
     </span>
   );
 }
 
+export function spins(session: Session): boolean {
+  return session.status === 'working' && settingUp(session) !== 'failed';
+}
+
 export type ExistingPick = { worktree: ExistingWorktree } | { branch: ExistingBranch };
+
+export interface NewSessionChoices {
+  projectId: number;
+  workingCopy: WorkingCopyChoice;
+  base?: ExistingBranch;
+  existing?: ExistingPick;
+  branch?: string;
+  issue?: Issue;
+  agent?: string;
+  model?: string;
+  effort?: string;
+  primaryAgent?: { agent: string | undefined; id: string };
+  approvalMode?: ApprovalMode;
+  lead: boolean;
+}
+
+export interface NewSessionRestore {
+  choices?: NewSessionChoices;
+  error?: string;
+}
 
 export type NewSessionWorkingCopy = { workingCopy: 'checkout' } | { workingCopy: 'existing'; existing: ExistingPick };
 
@@ -129,23 +162,26 @@ export function NewSession({
   initialProjectId,
   pickIssue,
   initialWorkingCopy,
+  restore,
   onStarted,
   onCancel,
 }: {
   initialProjectId?: number;
   pickIssue?: boolean;
   initialWorkingCopy?: NewSessionWorkingCopy;
+  restore?: NewSessionRestore;
   onStarted: (session: Session) => void;
   onCancel: () => void;
 }) {
   const api = useApi();
   const projects = useTopic('projects') ?? [];
-  const [projectId, setProjectId] = useState(initialProjectId);
+  const restored = restore?.choices;
+  const [projectId, setProjectId] = useState(restored?.projectId ?? initialProjectId);
   const chosen = projects.find((p) => p.id === projectId) ?? projects[0];
   // The Project's default until the user picks one, here or where the dialog was opened from.
-  const [pickedWorkingCopy, setPickedWorkingCopy] = useState<WorkingCopyChoice | undefined>(initialWorkingCopy?.workingCopy);
-  const [pickedBase, setPickedBase] = useState<ExistingBranch>();
-  const [existing, setExisting] = useState<ExistingPick | undefined>(initialWorkingCopy?.workingCopy === 'existing' ? initialWorkingCopy.existing : undefined);
+  const [pickedWorkingCopy, setPickedWorkingCopy] = useState<WorkingCopyChoice | undefined>(restored?.workingCopy ?? initialWorkingCopy?.workingCopy);
+  const [pickedBase, setPickedBase] = useState<ExistingBranch | undefined>(restored?.base);
+  const [existing, setExisting] = useState<ExistingPick | undefined>(restored ? restored.existing : initialWorkingCopy?.workingCopy === 'existing' ? initialWorkingCopy.existing : undefined);
   const { listed, refresh, refreshing } = useBranches(chosen?.id);
   const branches = listed && 'value' in listed ? listed.value : undefined;
   const unlisted = listed && 'error' in listed ? listed : undefined;
@@ -156,9 +192,9 @@ export function NewSession({
   const stale = workingCopy === 'checkout' ? undefined : branches?.fetchError;
   const base = pickedBase ?? branches?.defaultBase;
   const [draft, setDraft] = useState('');
-  const [editedBranch, setEditedBranch] = useState<string>();
-  const [error, setError] = useState<string>();
-  const [pickedIssue, setIssue] = useState<Issue>();
+  const [editedBranch, setEditedBranch] = useState<string | undefined>(restored?.branch);
+  const [error, setError] = useState<string | undefined>(restore?.error);
+  const [pickedIssue, setIssue] = useState<Issue | undefined>(restored?.issue);
   const issue = chosen?.forge.state === 'available' ? pickedIssue : undefined;
   const typedBranch = workingCopy === 'worktree' ? editedBranch?.trim() : undefined;
   const branchProblem = typedBranch ? branchNameProblem(typedBranch) : undefined;
@@ -169,15 +205,15 @@ export function NewSession({
   const settings = useTopic('settings');
   const agentsOff = settings?.agentsOff ?? [];
   const readyAgents = (environments?.find((e) => e.id === chosen?.checkout.environmentId)?.agents ?? []).filter((a) => a.state === 'ready' && !agentsOff.includes(a.name)).map((a) => a.name);
-  const [pickedAgent, setPickedAgent] = useState<string>();
+  const [pickedAgent, setPickedAgent] = useState<string | undefined>(restored?.agent);
   const agent = agentAmong(readyAgents, pickedAgent, agentsOff.includes(chosen?.defaultAgent ?? '') ? undefined : chosen?.defaultAgent);
   const agentName = agent ?? 'the agent';
   const defaultPick = agent !== undefined && agent === chosen?.defaultAgent ? chosen.defaultModel : undefined;
   const models = useCheckoutModels(chosen?.id, agent);
-  const [pickedModel, setModel] = useState<string>();
-  const [pickedEffort, setEffort] = useState<string>();
+  const [pickedModel, setModel] = useState<string | undefined>(restored?.model);
+  const [pickedEffort, setEffort] = useState<string | undefined>(restored?.effort);
   const primaryAgents = useCheckoutPrimaryAgents(chosen?.id, agent);
-  const [pickedPrimaryAgent, setPickedPrimaryAgent] = useState<{ agent: string | undefined; id: string }>();
+  const [pickedPrimaryAgent, setPickedPrimaryAgent] = useState<{ agent: string | undefined; id: string } | undefined>(restored?.primaryAgent);
   const primaryAgent = pickedPrimaryAgent && pickedPrimaryAgent.agent === agent ? pickedPrimaryAgent.id : undefined;
   const model = pickedModel ?? defaultPick?.model;
   const defaultEffort = pickedModel === undefined ? defaultPick?.effort : undefined;
@@ -185,12 +221,13 @@ export function NewSession({
   const efforts = effortsOf(models.listed, model);
   const { commands, refresh: refreshCommands } = useAgentCommands(chosen?.id, undefined, agent);
   const approvalModeDefault = settings?.approvalModeDefault ?? 'supervised';
-  const [pickedMode, setApprovalMode] = useState<ApprovalMode>();
+  const [pickedMode, setApprovalMode] = useState<ApprovalMode | undefined>(restored?.approvalMode);
   const approvalMode = pickedMode ?? approvalModeDefault;
   const leadsOn = settings?.leads ?? false;
-  const [pickedLead, setLead] = useState(false);
+  const [pickedLead, setLead] = useState(restored?.lead ?? false);
   const lead = leadsOn && pickedLead;
   const forgetDraft = useForgetDraft();
+  const drafts = useDraftKeeper();
   const escape = useRef<() => void>(undefined);
   escape.current = () => !draft.trim() && editedBranch === undefined && onCancel();
   useEffect(() => {
@@ -217,14 +254,17 @@ export function NewSession({
   };
   const addProject = useAddProjectThenPick((project) => pickProject(project.id));
 
-  const start = async (prompt: string, attachments: NewAttachment[]) => {
+  const start = async (prompt: string, attachments: NewAttachment[], sent: SentDraft) => {
     if (!chosen) return false;
     setError(undefined);
     const params = workingCopyParams(workingCopy, { existing, branch: editedBranch, base: pickedBase });
     try {
       const taken = effortTaken(models.listed, model, effort);
       const pick = { ...(model !== undefined && { model }), ...(taken !== undefined && { effort: taken }), ...(primaryAgent !== undefined && { primaryAgent }) };
-      onStarted(await api.invoke('sessions.create', { projectId: chosen.id, ...params, ...(issue ? { issue } : {}), agent, ...pick, approvalMode, ...(lead && { lead }), prompt, ...(attachments.length ? { attachments } : {}) }));
+      const session = await api.invoke('sessions.start', { projectId: chosen.id, ...params, ...(issue ? { issue } : {}), agent, ...pick, approvalMode, ...(lead && { lead }), prompt, ...(attachments.length ? { attachments } : {}) });
+      const choices: NewSessionChoices = { projectId: chosen.id, workingCopy, base: pickedBase, existing, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent, approvalMode: pickedMode, lead: pickedLead };
+      drafts.keep(setupDraft(session.id), { text: sent.text, files: sent.files, choices });
+      onStarted(session);
       return true;
     } catch (e) {
       setError((e as Error).message);
@@ -488,6 +528,7 @@ export function SessionView({
   onCommandDone,
   onRetryableChange,
   onOpenSession,
+  onBackToForm,
 }: {
   session: Session;
   replyRequest?: number;
@@ -496,6 +537,7 @@ export function SessionView({
   onCommandDone?: () => void;
   onRetryableChange?: (retryable: boolean) => void;
   onOpenSession?: (session: Session) => void;
+  onBackToForm?: (projectId: number, restore: NewSessionRestore) => void;
 }) {
   const api = useApi();
   const items = useTopic('transcript', { sessionId: session.id }) ?? [];
@@ -509,12 +551,14 @@ export function SessionView({
   const readOnly = session.status === 'archived' && !project;
   const [error, setError] = useState<string>();
   const [popover, setPopover] = useState<HeaderPopover>();
+  const noWorktree = awaitsWorktree(session);
+  const setup = settingUp(session);
   const runsTerminals = canRunTerminals(session);
   const terminals = useTopic('terminals', { sessionId: session.id });
   const panels = usePanels(session.id);
   const { side, dock } = panels.state;
-  const sideShown = panels.sideShown;
-  const hasDock = runsTerminals || panelsIn(dock).length > 0;
+  const sideShown = panels.sideShown && !noWorktree;
+  const hasDock = !noWorktree && (runsTerminals || panelsIn(dock).length > 0);
   const archiver = useArchive();
   const reopener = useReopen();
   const deleter = useDelete();
@@ -539,7 +583,7 @@ export function SessionView({
   const menu = useSessionMenu(session, actionFailed);
   const status = statusOf(session);
   const working = session.status === 'working';
-  const agentWorking = working && !session.backgroundOnly;
+  const agentWorking = working && !session.backgroundOnly && !noWorktree;
   const stopSubagent = session.canStopSubagents ? (subagentId: string) => void runCommand(() => api.invoke('sessions.stopSubagent', { id: session.id, subagentId })) : undefined;
   const unshownError = session.waitingReason === 'error' && session.error && !items.some((i) => i.kind === 'error') ? session.error : undefined;
   const environment = useTopic('environments')?.find((e) => e.id === project?.checkout.environmentId);
@@ -645,7 +689,27 @@ export function SessionView({
     }
   };
 
+  const drafts = useDraftKeeper();
+  const discardSetup = async () => {
+    await api.invoke('sessions.discardSetup', { id: session.id });
+    drafts.take(sessionDraft(session.id));
+    return drafts.take(setupDraft(session.id));
+  };
+  const backToForm = async () => {
+    const failure = session.setup?.steps.find((step) => step.state === 'failed')?.error;
+    const kept = await discardSetup();
+    const first = items.find((item) => item.kind === 'user');
+    const sent = (kept?.get('text') as string | undefined) ?? (first?.kind === 'user' ? first.text : '');
+    const typed = drafts.take(NEW_SESSION_DRAFT);
+    const text = [sent, typed?.get('text') as string | undefined].filter(Boolean).join('\n');
+    const files = [...((kept?.get('files') as SentDraft['files'] | undefined) ?? []), ...((typed?.get('files') as SentDraft['files'] | undefined) ?? [])];
+    drafts.keep(NEW_SESSION_DRAFT, { text, caret: text.length, files });
+    onBackToForm?.(session.projectId, { choices: kept?.get('choices') as NewSessionChoices | undefined, error: failure });
+  };
+
   const composerSituation = (): string | undefined => {
+    if (setup === 'failed') return "This Session couldn't be set up.";
+    if (noWorktree) return 'You can write the next message while it sets up…';
     if (agentWorking) return `Queue a message for when ${session.agent} finishes…`;
     if (freeAnswer) return freeAnswer.placeholder;
     if (firstAsked?.kind === 'approval') return 'Approve or deny the request above to go on.';
@@ -671,7 +735,7 @@ export function SessionView({
   const goOn = () => void runCommand(() => api.invoke('sessions.continue', { id: session.id }));
   const offeredOn = (item: TranscriptItem) => (item === items.at(-1) ? going : undefined);
 
-  const composerDisabled = readOnly || (asked && !freeAnswer) || !!session.worktreeMissing;
+  const composerDisabled = readOnly || (asked && !freeAnswer) || !!session.worktreeMissing || setup === 'failed';
   const commentOnConversation = (event: ReactMouseEvent<HTMLElement>) => {
     const selection = window.getSelection();
     const inside = selection && selection.rangeCount > 0 && event.currentTarget.contains(selection.getRangeAt(0).commonAncestorContainer);
@@ -899,11 +963,11 @@ export function SessionView({
         session={session}
         project={project}
         removedProject={removedProject}
-        status={{ ...status, icon: working ? <span className="spin">{statusIcon}</span> : statusIcon }}
+        status={{ ...status, icon: spins(session) ? <span className="spin">{statusIcon}</span> : statusIcon }}
         flags={isSnoozed(session) && <Snoozed session={session} onError={actionFailed} />}
         popover={popover}
         onPopover={setPopover}
-        side={{ shown: sideShown, onToggle: () => panels.toggleArea('side') }}
+        side={noWorktree ? undefined : { shown: sideShown, onToggle: () => panels.toggleArea('side') }}
         dock={hasDock ? { shown: dock.open, onToggle: () => panels.toggleArea('dock') } : undefined}
         menu={menu}
         onShowChanges={() => panels.show('changes')}
@@ -937,6 +1001,7 @@ export function SessionView({
             {tail.hasEarlier && leadFilter === 'all' && <EarlierTurns conversation={conversation} showingFrom={tail.shown[0]?.id} onShow={tail.showEarlier} />}
             {leadFilter === 'needs' ? needsYouParts() : withDays(conversationParts, shownAt, (part, at, parts) => showShown(part, at === parts.length - 1))}
             {unshownError && <ErrorCard message={unshownError} />}
+            {session.setup && <SetupCard session={session} onBack={backToForm} onDiscard={async () => void (await discardSetup())} />}
             {starting && environment && (
               <div className="tools">
                 <div className="tool" role="status">
@@ -957,13 +1022,14 @@ export function SessionView({
             placeholder={situation ?? (session.status === 'archived' ? 'Reply to reopen this Session…' : `Reply to ${session.agent}…`)}
             tips={situation === undefined}
             disabled={composerDisabled}
+            held={noWorktree}
             dock={panel}
             clearKey={stepKey}
             onDraftChange={(draft) => setHasTyped(draft.trim() !== '')}
             focusRequest={replyRequest + replyFocus}
             onSend={send}
             canAttach={!freeAnswer}
-            loadFiles={readOnly || session.worktreeMissing ? undefined : () => api.invoke('sessions.files', { id: session.id })}
+            loadFiles={readOnly || session.worktreeMissing || noWorktree ? undefined : () => api.invoke('sessions.files', { id: session.id })}
             loadSubagentTypes={(fresh) => api.invoke('sessions.subagentTypes', { id: session.id, fresh })}
             commands={commands}
             refreshCommands={refreshCommands}
@@ -1018,16 +1084,103 @@ export function SessionView({
           </>
           )}
         </div>
-        {panels.ready && (sideShown || panels.review) && (
+        {panels.ready && !noWorktree && (sideShown || panels.review) && (
           <PanelArea area="side" session={session} project={project} terminals={terminals} control={panels} onError={actionFailed} />
         )}
-        {panels.ready && <PanelDropStrips control={panels} shown={{ side: sideShown || !!panels.review, dock: hasDock && dock.open }} />}
+        {panels.ready && !noWorktree && <PanelDropStrips control={panels} shown={{ side: sideShown || !!panels.review, dock: hasDock && dock.open }} />}
       </div>
       {panels.ready && hasDock && dock.open && (
         <PanelArea area="dock" session={session} project={project} terminals={terminals} control={panels} onError={actionFailed} />
       )}
     </main>
     </SessionPanelProvider>
+  );
+}
+
+function SetupCard({ session, onBack, onDiscard }: { session: Session; onBack: () => Promise<void>; onDiscard: () => Promise<void> }) {
+  const failed = settingUp(session) === 'failed';
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const run = (action: () => Promise<void>) => async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await action();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <section className={failed ? 'setup-card failed' : 'setup-card'} aria-label="Setup">
+      <h4>
+        {failed ? (
+          <OctagonX className="sm st-setup-failed" />
+        ) : (
+          <span className="spin">
+            <LoaderCircle className="sm" />
+          </span>
+        )}
+        {failed ? "Couldn't set up this Session" : 'Setting up'}
+      </h4>
+      <ul className="setup-steps" aria-live="polite">
+        {session.setup?.steps.map((step) => <SetupStepLine key={step.kind} step={step} agent={session.agent} />)}
+      </ul>
+      {failed && (
+        <div className="setup-actions">
+          <button type="button" className="primary" disabled={busy} onClick={run(onBack)}>
+            Back to the form
+          </button>
+          <button type="button" disabled={busy} onClick={run(onDiscard)}>
+            Discard
+          </button>
+        </div>
+      )}
+      <ErrorAlert error={error} />
+    </section>
+  );
+}
+
+function setupStepLabel(step: SetupStep, agent: string): string {
+  switch (step.kind) {
+    case 'fetch':
+      return 'Fetching origin';
+    case 'worktree':
+      return `Creating worktree on ${step.branch ?? 'a new branch'}`;
+    case 'agent':
+      return `Starting ${agent}`;
+  }
+}
+
+function SetupStepLine({ step, agent }: { step: SetupStep; agent: string }) {
+  const label = setupStepLabel(step, agent);
+  return (
+    <li data-state={step.state}>
+      {step.state === 'done' ? (
+        <Check className="sm" aria-label="Done" />
+      ) : step.state === 'running' ? (
+        <span className="spin">
+          <LoaderCircle className="sm" aria-label="Running" />
+        </span>
+      ) : step.state === 'failed' ? (
+        <X className="sm" aria-label="Failed" />
+      ) : (
+        <Dot className="sm" aria-label="To do" />
+      )}
+      <span className="grow">
+        {step.state === 'running' ? `${label}…` : label}
+        {step.unfetched && (
+          <span className="muted" title={step.unfetched}>
+            {' (offline, using local refs)'}
+          </span>
+        )}
+        {step.state === 'failed' && step.error && (
+          <span role="alert">
+            : <ErrorText text={step.error} />
+          </span>
+        )}
+      </span>
+    </li>
   );
 }
 

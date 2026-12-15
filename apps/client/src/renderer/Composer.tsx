@@ -65,7 +65,7 @@ export function Composer({
   tools?: ReactNode;
   /** Changing it focuses the prompt box. */
   focusRequest?: number;
-  onSend: (prompt: string, attachments: NewAttachment[]) => Promise<boolean>;
+  onSend: (prompt: string, attachments: NewAttachment[], sent: SentDraft) => Promise<boolean>;
   /** Called with the prompt as the user types it. */
   onDraftChange?: (draft: string) => void;
   /** Whether an empty prompt can be sent. */
@@ -220,7 +220,7 @@ export function Composer({
     let accepted = false;
     try {
       const attachments = await Promise.all(sent.files.map((entry) => readAttachment(api, entry.file, entry.name)));
-      accepted = await onSend(sent.text, attachments);
+      accepted = await onSend(sent.text, attachments, { text: sent.text, files: sent.files });
     } finally {
       setSending(false);
       sendingFiles.current = [];
@@ -850,10 +850,15 @@ function nameOf(file: File): string {
 }
 
 /** A file attached in the composer, with a key of its own and the name it is shown and sent under: pasted, one no other attachment has. */
-interface AttachedFile {
+export interface AttachedFile {
   key: number;
   file: File;
   name: string;
+}
+
+export interface SentDraft {
+  text: string;
+  files: AttachedFile[];
 }
 
 /** `name`, or if taken, `name` numbered before its extension: `image-2.png`, `image-3.png`… */

@@ -476,7 +476,18 @@ button.search { border: 0; width: 100%; text-align: left; }
 .settings-sections > .page-note, .settings-sections > .page-error { margin-top: 0; }
 .pick .issue-title { max-width: 28ch; }
 .popover.issue-popover { width: 360px; gap: 4px; }
-.st-waiting-error, .st-waiting-interrupted, .st-waiting-stopped { color: var(--err); }
+.st-waiting-error, .st-waiting-interrupted, .st-waiting-stopped, .st-setup-failed { color: var(--err); }
+.item.setting-up .title { color: var(--muted); font-style: italic; }
+.setup-card { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 10px 14px; margin: 12px 0; max-width: 520px; }
+.setup-card h4 { margin: 0 0 6px; font-size: 12.5px; font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.setup-steps { list-style: none; margin: 0; padding: 0; font-size: 12.5px; color: var(--muted); display: grid; gap: 3px; }
+.setup-steps li { display: flex; gap: 7px; align-items: flex-start; }
+.setup-steps li > svg, .setup-steps li > .spin { flex: none; margin-top: 2px; }
+.setup-steps li[data-state="done"], .setup-steps li[data-state="running"] { color: var(--text); }
+.setup-steps li[data-state="done"] > svg { color: var(--ok); }
+.setup-steps li[data-state="failed"] { color: var(--err); }
+.setup-steps .muted { color: var(--muted); }
+.setup-actions { display: flex; gap: 8px; margin-top: 10px; }
 .st-waiting-approval, .st-waiting-feedback, .st-waiting-unsaved-work { color: var(--wait); }
 .tool.failed { border-color: var(--err); } .tool.failed .name { color: var(--err); }
 /* A disabled primary button (Send, Next, Add comment…) gives up its accent for

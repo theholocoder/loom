@@ -1,4 +1,4 @@
-import type { Session } from '../../shared/api';
+import { awaitsWorktree, type Session } from '../../shared/api';
 import { exec, type ExecResult } from '../environments/exec';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
 import { pathExists } from './working-copies';
@@ -48,6 +48,7 @@ export class SessionGit {
 
   private async lookUpWorktree(id: number): Promise<boolean> {
     const session = this.deps.store.get(id);
+    if (awaitsWorktree(session)) return false;
     if (session.workingCopy.kind !== 'worktree') return true;
     const exists = await pathExists(this.deps.environmentOf(session), session.workingCopy.path);
     const current = this.deps.store.get(id);

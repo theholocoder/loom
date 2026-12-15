@@ -13,7 +13,7 @@ import { useDates } from './dates';
 import { useNow } from './now';
 import { ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
 import { ProjectAvatar } from './ProjectAvatar';
-import { StatusIcon } from './Sessions';
+import { settingUp, StatusIcon } from './Sessions';
 import { LeadIcon, leadSessions } from './Leads';
 import { SessionDots } from './LeadSessions';
 import { isSnoozed, SnoozeButton } from './Snooze';
@@ -201,6 +201,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
   const snoozed = isSnoozed(session);
   const waiting = session.status === 'waiting';
   const { issue, mergeRequest, branch } = session;
+  const setup = settingUp(session);
   const mergeRequestNumber = mergeRequest && mergeRequestRef(project.forge.kind, mergeRequest.number);
   const archiver = useArchive();
   const menu = useSessionMenu(session, setError);
@@ -229,7 +230,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
         !session.worktreeMissing && !session.unread && <Action key="unread" label="Mark unread" icon={Mail} onClick={withRowError(() => api.invoke('sessions.setUnread', { id: session.id, unread: true }))} />,
       ].filter(Boolean);
   const needsYou = waiting && !snoozed && NEEDS_YOU.has(session.waitingReason);
-  const className = ['item', 'B-item', session.unread && 'unread', selected && 'sel', snoozing && 'menu-open', needsYou && 'needs-you', nested && 'nested', nested && inInbox(session) && 'surfaced', pill && 'lead']
+  const className = ['item', 'B-item', session.unread && 'unread', selected && 'sel', snoozing && 'menu-open', needsYou && 'needs-you', nested && 'nested', nested && inInbox(session) && 'surfaced', pill && 'lead', setup === 'running' && 'setting-up']
     .filter(Boolean)
     .join(' ');
   return (
@@ -251,11 +252,13 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
           {session.unread && <UnreadDot />}
           <CardTime session={session} now={now} />
         </div>
-        {(projectRemoved || pill || issue || mergeRequest || branch) && (
+        {(projectRemoved || pill || issue || mergeRequest || branch || setup) && (
           <div className="l2">
             {projectRemoved && <ProjectRemoved />}
             {pill ? (
               <LeadLine sessions={pill.sessions} />
+            ) : setup ? (
+              <span className={setup === 'failed' ? 'st-setup-failed' : undefined}>{setup === 'failed' ? "Couldn't start" : 'Setting up…'}</span>
             ) : (
               <>
                 {issue && <Ref title="Issue" icon={CircleDot} text={`#${issue.number}`} />}

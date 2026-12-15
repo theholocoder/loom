@@ -2,7 +2,7 @@ import { UserError } from '../shared/errors';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import type { AgentRecovery, AgentStatus, Checkout, CleanupNotice, Commands, LeadAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
-import { modelNameIn } from '../shared/api';
+import { awaitsWorktree, modelNameIn } from '../shared/api';
 import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
 import { AcpAdapter } from './agents/acp-adapter';
@@ -29,6 +29,7 @@ import { Panels } from './sessions/panels';
 import { SessionForge } from './sessions/session-forge';
 import { Servers } from './sessions/servers';
 import { Sessions, type SessionEnvironment } from './sessions/sessions';
+import { SETTING_UP } from './sessions/session-setup';
 import { Terminals } from './sessions/terminals';
 import { checkWorktreeRootFolder, expandRoot } from './sessions/working-copies';
 import { Settings } from './settings';
@@ -578,6 +579,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const openInSession = (id: number, opener: Opener, file?: string) => {
     const session = sessionOf(id);
     if (!session) throw new Error(`unknown Session ${id}`);
+    if (awaitsWorktree(session)) throw new UserError(SETTING_UP);
     const environment = knownEnvironment(environmentIdOf(session.projectId));
     const { editorCommand, terminalCommand } = settingsService.value;
     const { distro } = environment.status;
@@ -717,6 +719,13 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       if (params.lead) requireLeads();
       return sessionService.create(params);
     },
+    'sessions.start': async (params) => {
+      if (params.lead) requireLeads();
+      const { session, ready } = await sessionService.start(params);
+      ready.catch(() => {});
+      return session;
+    },
+    'sessions.discardSetup': (params) => sessionService.discardSetup(params),
     'sessions.diffBases': ({ id }) => sessionService.diffBases(id),
     'sessions.setDiffBase': ({ id, base }) => sessionService.setDiffBase(id, base),
     'sessions.send': (params) => sessionService.send(params),

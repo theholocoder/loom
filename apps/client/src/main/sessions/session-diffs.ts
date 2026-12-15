@@ -1,5 +1,5 @@
 import { UserError } from '../../shared/errors';
-import { DIFF_SCOPES, type DiffFile, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type Project, type Session } from '../../shared/api';
+import { awaitsWorktree, DIFF_SCOPES, type DiffFile, type DiffScope, type DiffStat, type DiffSummary, type FileDiff, type Project, type Session } from '../../shared/api';
 import { exec } from '../environments/exec';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
 import { WorkingCopyDiff } from './diff';
@@ -65,7 +65,7 @@ export class SessionDiffs {
   async lookUpStat(id: number): Promise<void> {
     try {
       const session = this.deps.store.get(id);
-      if (session.status === 'archived' || session.worktreeMissing) return;
+      if (session.status === 'archived' || session.worktreeMissing || awaitsWorktree(session)) return;
       const diff = this.workingCopyDiff(session);
       const summary = await diff.summary();
       this.summaries.set(summaryKey(id, 'all'), summary);
@@ -94,7 +94,7 @@ export class SessionDiffs {
     const session = this.deps.store.get(id);
     if (session.status === 'archived' && !this.deps.project(session.projectId)) return undefined;
     const environment = this.deps.environmentOf(session);
-    if (session.status !== 'archived') return session.worktreeMissing ? undefined : this.workingCopyDiff(session);
+    if (session.status !== 'archived') return session.worktreeMissing || awaitsWorktree(session) ? undefined : this.workingCopyDiff(session);
     if (session.workingCopy.kind !== 'worktree' || !session.branch) return undefined;
     const checkout = this.deps.project(session.projectId)?.checkout.path;
     if (!checkout) return undefined;

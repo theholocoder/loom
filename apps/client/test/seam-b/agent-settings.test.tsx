@@ -124,8 +124,8 @@ describe('an agent turned off', () => {
     typeIn(pane.getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(pane.getByRole('button', { name: 'Send' }));
 
-    await waitFor(() => expect(sent(main, 'sessions.create')).toHaveLength(1));
-    expect((sent(main, 'sessions.create')[0] as { agent?: string }).agent).toBeUndefined();
+    await waitFor(() => expect(sent(main, 'sessions.start')).toHaveLength(1));
+    expect((sent(main, 'sessions.start')[0] as { agent?: string }).agent).toBeUndefined();
   });
 
   it('is marked off where it is still the one picked', () => {

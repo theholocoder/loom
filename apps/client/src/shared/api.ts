@@ -244,6 +244,28 @@ export type WaitingReason = 'finished' | 'stopped' | 'question' | 'approval' | '
 
 export type WorkingCopyKind = 'worktree' | 'checkout';
 
+export type SetupStepKind = 'fetch' | 'worktree' | 'agent';
+
+export interface SetupStep {
+  kind: SetupStepKind;
+  state: 'waiting' | 'running' | 'done' | 'failed';
+  branch?: string;
+  unfetched?: string;
+  error?: string;
+}
+
+export interface SessionSetup {
+  steps: SetupStep[];
+}
+
+export function setupFailed(setup: SessionSetup): boolean {
+  return setup.steps.some((step) => step.state === 'failed');
+}
+
+export function awaitsWorktree({ setup }: Pick<Session, 'setup'>): boolean {
+  return !!setup?.steps.some((step) => step.kind === 'worktree' && step.state !== 'done');
+}
+
 /** Where a new Session works, as the New Session dialog offers it: a new worktree, an existing one, or the checkout's branch. */
 export type WorkingCopyChoice = 'worktree' | 'existing' | 'checkout';
 
@@ -500,6 +522,7 @@ export interface Session {
   lead?: true;
   leadId?: number;
   status: SessionStatus;
+  setup?: SessionSetup;
   worktreeMissing?: boolean;
   diffStat?: DiffStat;
   queue?: QueuedMessage[];
@@ -1257,6 +1280,8 @@ export interface Commands {
     } & AgentPick;
     result: Session;
   };
+  'sessions.start': { params: Commands['sessions.create']['params']; result: Session };
+  'sessions.discardSetup': { params: { id: number }; result: void };
   'sessions.send': { params: { id: number; prompt: string; attachments?: NewAttachment[]; comments?: MessageComment[]; startFresh?: boolean }; result: SendResult };
   'sessions.page': { params: { id: number; itemId: number; key: string }; result: string };
   'sessions.pageSource': { params: { id: number; itemId: number }; result: string };

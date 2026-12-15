@@ -84,7 +84,7 @@ describe('starting a Session', () => {
   };
 
   it("branches the new worktree from origin's default unless another branch is picked", async () => {
-    const main = renderApp(new FakeMain({ projects: [project] }, { 'projects.branches': () => branches, 'sessions.create': () => inWorktree }));
+    const main = renderApp(new FakeMain({ projects: [project] }, { 'projects.branches': () => branches, 'sessions.start': () => inWorktree }));
     const pane = startNewSession();
     const base = within(pane).getByRole('button', { name: 'Branch from' });
     await waitFor(() => expect(base.textContent).toBe('origin/trunk'));
@@ -104,8 +104,8 @@ describe('starting a Session', () => {
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() =>
-      expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', base: { name: 'release/1.2', remote: true }, approvalMode: 'supervised', prompt: 'Backport the fix' } },
+      expect(main.invoked.filter((i) => i.command === 'sessions.start')).toEqual([
+        { command: 'sessions.start', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', base: { name: 'release/1.2', remote: true }, approvalMode: 'supervised', prompt: 'Backport the fix' } },
       ]),
     );
   });
@@ -126,7 +126,7 @@ describe('starting a Session', () => {
   });
 
   it('works in an existing worktree, or a branch no worktree has in a new one, searchable, naming no new branch', async () => {
-    const main = renderApp(new FakeMain({ projects: [project] }, { 'projects.branches': () => branches, 'sessions.create': () => inWorktree }));
+    const main = renderApp(new FakeMain({ projects: [project] }, { 'projects.branches': () => branches, 'sessions.start': () => inWorktree }));
     const pane = startNewSession();
     fireEvent.click(within(pane).getByRole('radio', { name: 'Existing worktree' }));
 
@@ -157,7 +157,7 @@ describe('starting a Session', () => {
     fireEvent.click(within(listbox).getByRole('option'));
     expect(picker.textContent).toBe('feat/49-cards');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.create')).toHaveLength(1));
+    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.start')).toHaveLength(1));
 
     const again = startNewSession();
     fireEvent.click(within(again).getByRole('radio', { name: 'Existing worktree' }));
@@ -168,9 +168,9 @@ describe('starting a Session', () => {
     fireEvent.click(within(again).getByRole('button', { name: 'Send' }));
 
     await waitFor(() =>
-      expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', existing: { worktree: '/home/dev/loom-worktrees/49' }, approvalMode: 'supervised', prompt: 'Carry on' } },
-        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', existing: { branch: { name: 'feature/login', remote: true } }, approvalMode: 'supervised', prompt: 'Carry on' } },
+      expect(main.invoked.filter((i) => i.command === 'sessions.start')).toEqual([
+        { command: 'sessions.start', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', existing: { worktree: '/home/dev/loom-worktrees/49' }, approvalMode: 'supervised', prompt: 'Carry on' } },
+        { command: 'sessions.start', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', existing: { branch: { name: 'feature/login', remote: true } }, approvalMode: 'supervised', prompt: 'Carry on' } },
       ]),
     );
   });
@@ -303,7 +303,7 @@ describe('starting a Session', () => {
   it('starts a checkout Session with the prompt, then shows it', async () => {
     const main = renderApp(
       new FakeMain({ projects: [project] }, {
-        'sessions.create': () => {
+        'sessions.start': () => {
           main.publish('sessions', [working]);
           return working;
         },
@@ -317,8 +317,8 @@ describe('starting a Session', () => {
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy());
-    expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-      { command: 'sessions.create', params: { projectId: 1, workingCopy: 'checkout', agent: 'OpenCode', approvalMode: 'supervised', prompt: 'Say hello' } },
+    expect(main.invoked.filter((i) => i.command === 'sessions.start')).toEqual([
+      { command: 'sessions.start', params: { projectId: 1, workingCopy: 'checkout', agent: 'OpenCode', approvalMode: 'supervised', prompt: 'Say hello' } },
     ]);
     expect(screen.getByRole('heading', { name: 'Say hello' })).toBeTruthy();
   });
@@ -326,7 +326,7 @@ describe('starting a Session', () => {
   it("suggests the new worktree's branch from the prompt, and starts it with the branch as edited", async () => {
     const main = renderApp(
       new FakeMain({ projects: [project] }, {
-        'sessions.create': () => {
+        'sessions.start': () => {
           main.publish('sessions', [inWorktree]);
           return inWorktree;
         },
@@ -346,8 +346,8 @@ describe('starting a Session', () => {
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy());
-    expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-      { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', branch: 'loom/login', approvalMode: 'supervised', prompt: 'Fix the login bug, please' } },
+    expect(main.invoked.filter((i) => i.command === 'sessions.start')).toEqual([
+      { command: 'sessions.start', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', branch: 'loom/login', approvalMode: 'supervised', prompt: 'Fix the login bug, please' } },
     ]);
   });
 
@@ -375,7 +375,7 @@ describe('starting a Session', () => {
   });
 
   it("says as it is typed that git wouldn't take the branch name, holding Send back until it would", () => {
-    const main = renderApp(new FakeMain({ projects: [project] }, { 'sessions.create': () => inWorktree }));
+    const main = renderApp(new FakeMain({ projects: [project] }, { 'sessions.start': () => inWorktree }));
     const pane = startNewSession();
     const prompt = within(pane).getByRole('textbox', { name: 'Prompt' });
     const branch = within(pane).getByRole('textbox', { name: 'Branch' });
@@ -390,7 +390,7 @@ describe('starting a Session', () => {
     expect(branch.getAttribute('aria-describedby')).toBe(alert.id);
     expect(send.disabled).toBe(true);
     fireEvent.keyDown(prompt, { key: 'Enter' });
-    expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([]);
+    expect(main.invoked.filter((i) => i.command === 'sessions.start')).toEqual([]);
 
     fireEvent.change(branch, { target: { value: 'loom/login.' } });
     expect(within(pane).getByRole('alert').textContent).toBe(`"loom/login." can't be a branch name: it ends with '.'`);
@@ -402,7 +402,7 @@ describe('starting a Session', () => {
   });
 
   it('starts in the default Approval mode from Settings, and with the mode picked', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], settings: { ...DEFAULT_SETTINGS, approvalModeDefault: 'full' } }, { 'sessions.create': () => inWorktree }));
+    const main = renderApp(new FakeMain({ projects: [project], settings: { ...DEFAULT_SETTINGS, approvalModeDefault: 'full' } }, { 'sessions.start': () => inWorktree }));
     const pane = startNewSession();
     const picker = () => within(pane).getByRole('button', { name: 'Approvals' });
     expect(picker().textContent).toContain('Full access');
@@ -413,19 +413,19 @@ describe('starting a Session', () => {
     typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Fix the login bug');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
-    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.create').map((i) => (i.params as { approvalMode?: string }).approvalMode)).toEqual(['supervised']));
+    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.start').map((i) => (i.params as { approvalMode?: string }).approvalMode)).toEqual(['supervised']));
   });
 
   it('leaves the branch to main when the user did not edit it', async () => {
-    const main = renderApp(new FakeMain({ projects: [project] }, { 'sessions.create': () => inWorktree }));
+    const main = renderApp(new FakeMain({ projects: [project] }, { 'sessions.start': () => inWorktree }));
     const pane = startNewSession();
 
     typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Fix the login bug');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() =>
-      expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([
-        { command: 'sessions.create', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', approvalMode: 'supervised', prompt: 'Fix the login bug' } },
+      expect(main.invoked.filter((i) => i.command === 'sessions.start')).toEqual([
+        { command: 'sessions.start', params: { projectId: 1, workingCopy: 'worktree', agent: 'OpenCode', approvalMode: 'supervised', prompt: 'Fix the login bug' } },
       ]),
     );
   });
@@ -433,7 +433,7 @@ describe('starting a Session', () => {
   it('says why a Session could not start', async () => {
     renderApp(
       new FakeMain({ projects: [project] }, {
-        'sessions.create': () => {
+        'sessions.start': () => {
           throw new Error('Native is not connected');
         },
       }),
@@ -458,7 +458,7 @@ describe('starting a Session', () => {
     const other: Project = { ...project, id: 2, name: 'web-shop', checkout: { environmentId: 'native', path: '/home/dev/web-shop' } };
     renderApp(
       new FakeMain({ projects: [project, other] }, {
-        'sessions.create': () => {
+        'sessions.start': () => {
           throw new Error("Couldn't fetch origin: Could not resolve host: github.com");
         },
       }),

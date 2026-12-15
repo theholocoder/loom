@@ -167,7 +167,7 @@ describe("a Session's right-click menu", () => {
 
   it('starts a new Session in the same worktree', async () => {
     const fix = session({ title: 'Fix login', workingCopy: { kind: 'worktree', path: '/wt/fix-login' }, branch: 'loom/fix-login' });
-    const main = renderApp([fix], { 'sessions.create': () => session({ title: 'Also this' }) });
+    const main = renderApp([fix], { 'sessions.start': () => session({ title: 'Also this' }) });
     fireEvent.contextMenu(card('Fix login'));
     pick('New Session in this worktree');
     const composer = screen.getByRole('form', { name: 'Composer' });
@@ -175,7 +175,7 @@ describe("a Session's right-click menu", () => {
     typeIn(within(composer).getByRole('textbox', { name: 'Prompt' }), 'Also this');
     fireEvent.click(within(composer).getByRole('button', { name: 'Send' }));
     await waitFor(() =>
-      expect(invoked(main, 'sessions.create')).toEqual([{ projectId: loom.id, workingCopy: 'worktree', agent: 'OpenCode', existing: { worktree: '/wt/fix-login' }, approvalMode: 'supervised', prompt: 'Also this' }]),
+      expect(invoked(main, 'sessions.start')).toEqual([{ projectId: loom.id, workingCopy: 'worktree', agent: 'OpenCode', existing: { worktree: '/wt/fix-login' }, approvalMode: 'supervised', prompt: 'Also this' }]),
     );
   });
 
@@ -191,7 +191,7 @@ describe("a Session's right-click menu", () => {
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Old' }));
     pick('New Session on this branch');
     expect(screen.getByRole('button', { name: 'Worktree' }).textContent).toContain('loom/old');
-    expect(main.invoked.filter((i) => i.command === 'sessions.create')).toEqual([]);
+    expect(main.invoked.filter((i) => i.command === 'sessions.start')).toEqual([]);
   });
 
   it('closes on Escape, giving focus back', () => {

@@ -102,7 +102,7 @@ export function SessionHeader({
   flags?: ReactNode;
   popover: HeaderPopover | undefined;
   onPopover: (popover: HeaderPopover | undefined) => void;
-  side: { shown: boolean; onToggle: () => void };
+  side?: { shown: boolean; onToggle: () => void };
   dock?: { shown: boolean; onToggle: () => void };
   menu: SessionMenu;
   onShowChanges: () => void;
@@ -182,17 +182,19 @@ export function SessionHeader({
           {session.worktreeMissing && <WorktreeMissing />}
           {flags}
         </div>
-        <button
-          className="icon-btn"
-          type="button"
-          title={side.shown ? 'Hide the Side area' : 'Show the Side area'}
-          aria-label={side.shown ? 'Hide the Side area' : 'Show the Side area'}
-          aria-expanded={side.shown}
-          aria-controls="session-side"
-          onClick={side.onToggle}
-        >
-          <PanelRight />
-        </button>
+        {side && (
+          <button
+            className="icon-btn"
+            type="button"
+            title={side.shown ? 'Hide the Side area' : 'Show the Side area'}
+            aria-label={side.shown ? 'Hide the Side area' : 'Show the Side area'}
+            aria-expanded={side.shown}
+            aria-controls="session-side"
+            onClick={side.onToggle}
+          >
+            <PanelRight />
+          </button>
+        )}
         {dock && (
           <button
             className="icon-btn"

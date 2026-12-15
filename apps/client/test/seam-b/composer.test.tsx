@@ -359,7 +359,7 @@ describe('attachment previews', () => {
 
 describe('attachments when starting a Session', () => {
   it('go with the first prompt', async () => {
-    const main = new FakeMain({ projects: [project] }, { 'sessions.create': () => finished });
+    const main = new FakeMain({ projects: [project] }, { 'sessions.start': () => finished });
     renderApp(main);
     fireEvent.click(screen.getByRole('button', { name: 'New' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
@@ -370,8 +370,8 @@ describe('attachments when starting a Session', () => {
     typeIn(composer.getByRole('textbox', { name: 'Prompt' }), 'Import these');
     fireEvent.click(composer.getByRole('button', { name: 'Send' }));
 
-    await waitFor(() => expect(main.invoked.some((i) => i.command === 'sessions.create')).toBe(true));
-    const params = main.invoked.find((i) => i.command === 'sessions.create')!.params as { prompt: string; attachments: Array<{ name: string; data: Uint8Array }> };
+    await waitFor(() => expect(main.invoked.some((i) => i.command === 'sessions.start')).toBe(true));
+    const params = main.invoked.find((i) => i.command === 'sessions.start')!.params as { prompt: string; attachments: Array<{ name: string; data: Uint8Array }> };
     expect(params.prompt).toBe('Import these');
     expect(params.attachments.map((a) => [a.name, new TextDecoder().decode(a.data)])).toEqual([['rows.csv', 'a,b\n']]);
   });
