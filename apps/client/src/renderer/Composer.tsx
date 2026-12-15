@@ -484,7 +484,7 @@ type OpenMenu =
 /**
  * The menu over the prompt: `/` as the whole prompt lists the skills and
  * commands matching what follows it, up to a space, and `/` after a space
- * the skills matching what follows it up to the caret; `@` after a space, or at the start, lists
+ * those matching what follows it up to the caret, if any do; `@` after a space, or at the start, lists
  * the Subagents and files matching what follows it up to the caret. Escape closes it until
  * what it was opened for changes.
  */
@@ -540,9 +540,9 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
   const activeAmong = (options: MenuOption[]) => Math.max(0, options.findIndex((option) => keyOf(option) === activeKey));
   let open: OpenMenu | undefined;
   if (trigger !== undefined && dismissed !== trigger) {
-    // Further in the prompt, only a skill goes, and only one matching: a path may start with `/` too.
-    const options = command && matchCommands(command.start ? commands.filter((c) => c.kind === 'skill') : commands, query);
-    if (command && options && (command.start === 0 || options.length > 0)) {
+    const options = command && matchCommands(commands, query, { byDescription: command.start === 0 });
+    const slashIsNotPath = command?.start === 0 || !!options?.length;
+    if (command && options && slashIsNotPath) {
       open = { kind: 'command', options, active: activeAmong(options), start: command.start };
     } else if (mention) {
       const options: MentionOption[] = [
@@ -569,17 +569,17 @@ function commandTyped(draft: string, caret: number): { start: number; query: str
 
 /**
  * The skills and commands matching `query`, best first: the one named it,
- * those whose name starts with it, then whose name has it, then whose
- * description does; in the order given otherwise.
+ * those whose name starts with it, then whose name has it, then, `byDescription`,
+ * whose description does; in the order given otherwise.
  */
-function matchCommands(commands: AgentCommand[], query: string): AgentCommand[] {
+function matchCommands(commands: AgentCommand[], query: string, { byDescription }: { byDescription: boolean }): AgentCommand[] {
   if (!query) return commands;
   const rank = ({ name, description }: AgentCommand) => {
     const lower = name.toLowerCase();
     if (lower === query) return 0;
     if (lower.startsWith(query)) return 1;
     if (lower.includes(query)) return 2;
-    return description?.toLowerCase().includes(query) ? 3 : 4;
+    return byDescription && description?.toLowerCase().includes(query) ? 3 : 4;
   };
   return commands
     .map((command) => ({ command, rank: rank(command) }))
