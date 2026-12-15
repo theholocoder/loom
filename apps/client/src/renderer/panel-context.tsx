@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Highlight, Session } from '../shared/api';
+import type { Session } from '../shared/api';
 import type { PanelId } from '../shared/panels';
 import type { DiffComments } from './Changes';
 import type { ReviewNotes } from './ReviewNotes';
@@ -14,8 +14,6 @@ export type PanelState = Readonly<Record<string, unknown>>;
 export interface SessionPanelShared {
   diffComments: DiffComments;
   reviewNotes?: ReviewNotes;
-  showTurn(itemId: number): void;
-  askAboutHighlight?: (highlight: Highlight) => void;
   openSession?: (session: Session) => void;
 }
 

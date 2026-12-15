@@ -1,5 +1,5 @@
 import type { Generated } from 'kysely';
-import type { ApprovalMode, HighlightKind, MergeRequestState, SessionStatus, SubagentStatus, TranscriptItem, WaitingReason, WorkingCopyKind } from '../../shared/api';
+import type { ApprovalMode, MergeRequestState, SessionStatus, SubagentStatus, TranscriptItem, WaitingReason, WorkingCopyKind } from '../../shared/api';
 
 export interface SettingsTable {
   key: string;
@@ -155,28 +155,7 @@ export interface SessionPanelsTable {
   state: string;
 }
 
-export interface HighlightsTable {
-  id: Generated<number>;
-  session_id: number;
-  kind: HighlightKind;
-  text: string;
-  item_id: number;
-  created_at: number;
-  resolved_by: 'model' | 'user' | null;
-  resolved_reason: string | null;
-  resolved_item_id: number | null;
-  resolved_at: number | null;
-}
-
-export interface HighlightChecksTable {
-  session_id: number;
-  /** The last transcript item a check covered, or that was left unchecked (Session highlights off); -1 for none. */
-  checked_through: number;
-  seen_through: number;
-  error: string | null;
-}
-
-export type ConversationOwner = 'session' | 'highlights' | 'outside';
+export type ConversationOwner = 'session' | 'outside';
 
 export interface AgentConversationsTable {
   agent: string;
@@ -286,9 +265,6 @@ export interface Schema {
   session_spans: SessionSpansTable;
   babysit: BabysitTable;
   session_panels: SessionPanelsTable;
-  highlights: HighlightsTable;
-  highlight_checks: HighlightChecksTable;
-  highlight_usage: UsageBucketsTable;
   agent_conversations: AgentConversationsTable;
   usage_syncs: UsageSyncsTable;
   outside_usage: OutsideUsageTable;

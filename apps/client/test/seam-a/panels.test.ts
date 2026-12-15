@@ -108,11 +108,11 @@ describe("a Session's Panels", () => {
   it("keep a split area's second stack, its Terminals going with Loom and a stack left with none going too", async () => {
     const userDataDir = await before();
     const main = await startMain({ userDataDir });
-    await main.api.invoke('settings.setPanelPlace', { kind: 'highlights', area: 'side', stack: 'second' });
+    await main.api.invoke('settings.setPanelPlace', { kind: 'merge-request', area: 'side', stack: 'second' });
     await main.api.invoke('settings.setPanelPlace', { kind: 'issue', area: 'dock' });
     await main.api.invoke('settings.setPanelPlace', { kind: 'terminal', area: 'dock', stack: 'second' });
     const panels: SessionPanels = {
-      side: { panels: ['changes'], shown: 'changes', open: true, second: { panels: ['highlights'], shown: 'highlights' } },
+      side: { panels: ['changes'], shown: 'changes', open: true, second: { panels: ['merge-request'], shown: 'merge-request' } },
       dock: { panels: ['issue'], shown: 'issue', open: true, second: { panels: ['terminal:2', 'terminal:3'], shown: 'terminal:3' } },
     };
     await main.api.invoke('sessions.setPanels', { id: 7, panels });
@@ -121,7 +121,7 @@ describe("a Session's Panels", () => {
 
     const again = await startMain({ userDataDir });
     expect(await panelsOf(again, 7)).toEqual({
-      side: { panels: ['changes'], shown: 'changes', open: true, second: { panels: ['highlights'], shown: 'highlights' } },
+      side: { panels: ['changes'], shown: 'changes', open: true, second: { panels: ['merge-request'], shown: 'merge-request' } },
       dock: { panels: ['issue'], shown: 'issue', open: true },
     });
   });
@@ -220,12 +220,12 @@ describe("each Session's Panels, as main serves them", () => {
 });
 
 describe('sameSessionPanels', () => {
-  const panels: SessionPanels = { side: { panels: ['changes', 'issue'], shown: 'issue', open: true, second: { panels: ['highlights'], shown: 'highlights' } }, dock: { panels: [], shown: null, open: false } };
+  const panels: SessionPanels = { side: { panels: ['changes', 'issue'], shown: 'issue', open: true, second: { panels: ['merge-request'], shown: 'merge-request' } }, dock: { panels: [], shown: null, open: false } };
 
   it('holds two alike whatever order their keys were built in', () => {
     const reordered = {
       dock: { open: false, shown: null, panels: [] },
-      side: { second: { shown: 'highlights', panels: ['highlights'] }, open: true, shown: 'issue', panels: ['changes', 'issue'] },
+      side: { second: { shown: 'merge-request', panels: ['merge-request'] }, open: true, shown: 'issue', panels: ['changes', 'issue'] },
     } as SessionPanels;
     expect(JSON.stringify(reordered)).not.toBe(JSON.stringify(panels));
     expect(sameSessionPanels(panels, reordered)).toBe(true);
@@ -237,7 +237,7 @@ describe('sameSessionPanels', () => {
     expect(sameSessionPanels(panels, { ...panels, dock: { ...panels.dock, open: true } })).toBe(false);
     const { second: _, ...unsplit } = panels.side;
     expect(sameSessionPanels(panels, { ...panels, side: unsplit })).toBe(false);
-    expect(sameSessionPanels(panels, { ...panels, side: { ...panels.side, second: { panels: ['highlights'], shown: null } } })).toBe(false);
+    expect(sameSessionPanels(panels, { ...panels, side: { ...panels.side, second: { panels: ['merge-request'], shown: null } } })).toBe(false);
   });
 });
 
@@ -285,9 +285,9 @@ describe('the Layout', () => {
     const userDataDir = await before();
     const main = await startMain({ userDataDir });
     await main.api.invoke('settings.setPanelPlace', { kind: 'terminal', area: 'side', stack: 'second' });
-    await main.api.invoke('settings.setPanelPlace', { kind: 'highlights', area: 'side', stack: 'second' });
-    const { layout } = await main.api.invoke('settings.setPanelPlace', { kind: 'highlights', area: 'dock' });
-    expect(layout.area).toEqual({ terminal: 'side', highlights: 'dock' });
+    await main.api.invoke('settings.setPanelPlace', { kind: 'merge-request', area: 'side', stack: 'second' });
+    const { layout } = await main.api.invoke('settings.setPanelPlace', { kind: 'merge-request', area: 'dock' });
+    expect(layout.area).toEqual({ terminal: 'side', 'merge-request': 'dock' });
     expect(layout.stack).toEqual({ terminal: 'second' });
     await main.close();
 

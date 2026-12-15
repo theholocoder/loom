@@ -16,9 +16,9 @@ const MODELS = [
   { value: 'haiku', name: 'Haiku', id: 'claude-haiku-5-5' },
 ];
 
-function claudeMachine(turns: AcpTurn[] = [], highlightTurns: AcpTurn[] = [], billing?: ClaudeScript['billing']): { machine: Machine; checkout: string } {
+function claudeMachine(turns: AcpTurn[] = [], billing?: ClaudeScript['billing']): { machine: Machine; checkout: string } {
   const machine = tempMachine();
-  machine.installClaude({ version: '2.1.332', signedIn: true, ...(billing ? { billing } : {}), acp: { models: MODELS, turns, highlightTurns } });
+  machine.installClaude({ version: '2.1.332', signedIn: true, ...(billing ? { billing } : {}), acp: { models: MODELS, turns } });
   return { machine, checkout: machine.gitRepo('billing-api') };
 }
 
@@ -139,24 +139,6 @@ describe.skipIf(windows)("usage from Claude Code's transcripts", () => {
 
     expect((await settled(later, 90)).tokens).toBe(9900 + 3421 + 110);
   });
-
-  it("counts Session highlights' checks as theirs, not as use outside Loom", async () => {
-    const { machine, checkout } = claudeMachine(
-      [{ chunks: ['I left the migration for you to run.'], tokens: { inputTokens: 100, outputTokens: 10 } }],
-      [{ chunks: ['{"add":[],"resolve":[]}'], tokens: { inputTokens: 20, outputTokens: 2 } }],
-    );
-    const { main, project } = await start(machine, checkout);
-    await settled(main);
-    await main.api.invoke('settings.set', { highlights: { on: true, agent: 'Claude Code', model: 'haiku' } });
-    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Add the column' });
-
-    const dashboard = await settledAt(main, 132);
-
-    expect(dashboard.tokens).toBe(132);
-    expect(dashboard.perPlace.map((p) => p.key)).toEqual([`project:${project.id}`]);
-    expect(dashboard.outsideConversationsStarted).toBe(0);
-    expect(dashboard.topSessions).toMatchObject([{ sessionId: id, tokens: 110 }]);
-  });
 });
 
 describe.skipIf(windows)('the same model through both agents', () => {
@@ -211,26 +193,20 @@ describe('usage kept from before cost could be unknown', () => {
 });
 
 describe.skipIf(windows)('pricing what Claude Code reports no cost for', () => {
-  it('prices usage on a subscription as API-equivalent, out of the cost, Session highlights’ checks too', async () => {
-    const { machine, checkout } = claudeMachine(
-      [{ chunks: ['I left the migration for you to run.'], tokens: { inputTokens: 100, outputTokens: 10 } }],
-      [{ chunks: ['{"add":[],"resolve":[]}'], tokens: { inputTokens: 20, outputTokens: 2 } }],
-      { subscriptionType: 'max' },
-    );
+  it('prices usage on a subscription as API-equivalent, out of the cost', async () => {
+    const { machine, checkout } = claudeMachine([{ chunks: ['I left the migration for you to run.'], tokens: { inputTokens: 100, outputTokens: 10 } }], { subscriptionType: 'max' });
     machine.useClaudeCodeOutsideLoom('mine', { inputTokens: 1000, outputTokens: 100 }, 'claude-sonnet-5-5', { at: Date.now() - 60_000, directory: checkout });
     const { main, project } = await start(machine, checkout);
     await settled(main);
-    await main.api.invoke('settings.set', { highlights: { on: true, agent: 'Claude Code', model: 'haiku' } });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Add the column' });
 
-    const dashboard = await settledAt(main, 1100 + 132);
+    const dashboard = await settledAt(main, 1100 + 110);
 
     const session = (100 * 2 + 10 * 10) / 1e6;
-    const check = (20 * 0.1 + 2 * 0.5) / 1e6;
     const outside = (1000 * 2 + 100 * 10) / 1e6;
     expect(dashboard.cost.reported).toBe(0);
     expect(dashboard.cost.estimated).toBe(0);
-    expect(dashboard.cost.apiEquivalent).toBeCloseTo(session + check + outside, 12);
+    expect(dashboard.cost.apiEquivalent).toBeCloseTo(session + outside, 12);
     expect(dashboard.plans).toEqual(['Max']);
     expect(dashboard.topSessions).toMatchObject([{ sessionId: id, cost: { estimated: 0 } }]);
     expect(dashboard.topSessions[0]!.cost.apiEquivalent).toBeCloseTo(session, 12);

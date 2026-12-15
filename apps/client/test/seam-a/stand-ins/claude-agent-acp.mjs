@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { nextHighlightTurn } from './highlight-turns.mjs';
+import { nextToolLessTurn } from './tool-less-turns.mjs';
 import { writeClaudeSkill, writeClaudeStep } from './claude-transcripts.mjs';
 
 const executable = process.env.CLAUDE_CODE_EXECUTABLE;
@@ -67,8 +67,8 @@ function loadSkill({ toolCallId, name, text }) {
   update({ update: { sessionUpdate: 'tool_call', toolCallId, name: 'Skill', title: `Load skill: ${name}`, kind: 'other', status: 'completed', rawInput: { skill: name }, content: [{ type: 'content', content: { type: 'text', text: `Launching skill: ${name}` } }] } });
 }
 
-let checking = false;
-let checkTurn;
+let toolLess = false;
+let toolLessTurn;
 const turns = () => (resumed && script.resumedTurns) || script.turns || [];
 
 const MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions'];
@@ -118,7 +118,7 @@ function start(params) {
   bypassAllowed = options.allowDangerouslySkipPermissions !== false;
   rules = { allow: [...(user.allow ?? []), ...(loom.allow ?? [])], ask: [...(user.ask ?? []), ...(loom.ask ?? [])] };
   directories = [params.cwd, ...(params.additionalDirectories ?? [])];
-  checking = Array.isArray(options.tools) && options.tools.length === 0;
+  toolLess = Array.isArray(options.tools) && options.tools.length === 0;
   const wanted = user.defaultMode ?? 'default';
   mode = wanted === 'bypassPermissions' && !bypassAllowed ? 'default' : wanted;
 }
@@ -243,7 +243,7 @@ lines.on('line', async (line) => {
       running.stop();
     }
   } else if (method === 'session/prompt') {
-    const turn = checking ? (checkTurn ??= nextHighlightTurn(scriptPath, script.highlightTurns)) : (turns()[prompts++] ?? { chunks: [] });
+    const turn = toolLess ? (toolLessTurn ??= nextToolLessTurn(scriptPath, script.toolLessTurns)) : (turns()[prompts++] ?? { chunks: [] });
     const current = { cancelled: false };
     current.stopped = new Promise((resolve) => (current.stop = resolve));
     running = current;

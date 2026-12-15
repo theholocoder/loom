@@ -215,7 +215,7 @@ describe('Settings: Sessions', () => {
   it('groups its settings in cards', () => {
     openSettings(new FakeMain(), 'Sessions');
 
-    expect(cardTitles()).toEqual(['New Sessions', 'Smart names', 'Stuck Sessions', 'Auto-archive', 'Highlights']);
+    expect(cardTitles()).toEqual(['New Sessions', 'Smart names', 'Stuck Sessions', 'Auto-archive']);
   });
 
   it('auto-archives only once ticked, then asks after how many days, a week by default', async () => {

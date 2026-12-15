@@ -3,7 +3,7 @@ import { createElement, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { type Project, type Session, type SessionHighlights, type TranscriptItem } from '../../src/shared/api';
+import { type Project, type Session, type TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
@@ -68,13 +68,9 @@ function conversationOf(turns: number): TranscriptItem[] {
 
 type Handlers = NonNullable<ConstructorParameters<typeof FakeMain>[1]>;
 
-function renderLoom(transcript: TranscriptItem[], { highlights, handlers }: { highlights?: SessionHighlights; handlers?: Handlers } = {}) {
-  const main = new FakeMain({ projects: [project], sessions: [session], settings: { ...DEFAULT_SETTINGS, highlights: { on: !!highlights, model: 'anthropic/claude-haiku-5-5' } } }, handlers);
+function renderLoom(transcript: TranscriptItem[], { handlers }: { handlers?: Handlers } = {}) {
+  const main = new FakeMain({ projects: [project], sessions: [session], settings: DEFAULT_SETTINGS }, handlers);
   main.publish('transcript', transcript, { sessionId: session.id });
-  if (highlights) {
-    main.publish('panels', { side: { panels: ['highlights'], shown: 'highlights', open: true }, dock: { panels: [], shown: null, open: false } }, { sessionId: session.id });
-    main.publish('highlights', highlights, { sessionId: session.id });
-  }
   render(
     <ApiProvider api={main}>
       <App />
@@ -93,12 +89,13 @@ function openSession(transcript: TranscriptItem[], options?: Parameters<typeof r
 const conversation = () => within(screen.getByRole('log', { name: 'Conversation' }));
 const prompt = () => within(screen.getByRole('form', { name: 'Composer' })).getByRole('textbox', { name: 'Prompt' });
 const showEarlier = () => fireEvent.click(conversation().getByRole('button', { name: 'Show earlier messages' }));
-const showFromHighlight = () => fireEvent.click(within(screen.getByRole('tabpanel', { name: /Highlights/ })).getByRole('button', { name: 'From this turn' }));
-const highlightOnTurn2: SessionHighlights = {
-  highlights: [{ id: 1, kind: 'for-you', text: 'Set REDIS_URL before deploying.', itemId: 5, createdAt: 1 }],
-  seenThrough: 1,
-  pending: false,
-  checking: false,
+const foundOnTurn2: Handlers = { 'sessions.searchConversations': () => [{ id: session.id, itemId: 5, words: ['redis'], excerpt: 'Answer 2' }] };
+const showFromSearch = async () => {
+  fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+  const palette = within(screen.getByRole('dialog', { name: 'Command palette' }));
+  fireEvent.change(palette.getByRole('combobox', { name: 'Search Sessions and actions' }), { target: { value: 'redis' } });
+  fireEvent.click(await palette.findByRole('option', { name: session.title }));
+  await waitFor(() => expect(questionsShown()[0]).toBe('Question 2'));
 };
 const questionsShown = () => conversation().queryAllByText(/^Question \d+$/).map((el) => el.textContent);
 
@@ -142,19 +139,9 @@ describe('a long conversation', () => {
     expect(conversation().queryByRole('button', { name: 'Show earlier messages' })).toBeNull();
   });
 
-  it('shows a turn no longer shown when a Highlight takes the conversation to it', () => {
-    openSession(conversationOf(25), { highlights: highlightOnTurn2 });
-    expect(questionsShown()).not.toContain('Question 2');
-
-    showFromHighlight();
-
-    expect(questionsShown()[0]).toBe('Question 2');
-    expect(scrolled.at(-1)?.getAttribute('data-item-id')).toBe('4');
-  });
-
   it('keeps a turn it was taken to as the agent goes on', async () => {
-    const main = openSession(conversationOf(25), { highlights: highlightOnTurn2 });
-    showFromHighlight();
+    const main = renderLoom(conversationOf(25), { handlers: foundOnTurn2 });
+    await showFromSearch();
 
     main.publish('transcript', conversationOf(27), { sessionId: session.id });
 
@@ -175,16 +162,10 @@ describe('a long conversation', () => {
   });
 
   it('shows the turn a conversation search found in it, from the palette', async () => {
-    renderLoom(conversationOf(25), {
-      handlers: { 'sessions.searchConversations': () => [{ id: session.id, itemId: 5, words: ['redis'], excerpt: 'Answer 2' }] },
-    });
-    fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
-    const palette = within(screen.getByRole('dialog', { name: 'Command palette' }));
-    fireEvent.change(palette.getByRole('combobox', { name: 'Search Sessions and actions' }), { target: { value: 'redis' } });
+    renderLoom(conversationOf(25), { handlers: foundOnTurn2 });
 
-    fireEvent.click(await palette.findByRole('option', { name: session.title }));
+    await showFromSearch();
 
-    await waitFor(() => expect(questionsShown()[0]).toBe('Question 2'));
     expect(scrolled.at(-1)?.getAttribute('data-item-id')).toBe('4');
   });
 });

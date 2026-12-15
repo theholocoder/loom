@@ -1,5 +1,5 @@
 import { withoutUndefined } from '../shared/objects';
-import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Sparkles, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
+import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { agentWarning } from '../shared/agent-warnings';
 import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, type AgentState, type AgentStatus, type HelperModelSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
@@ -518,7 +518,7 @@ const SINGLE_KEYS = REMAPPABLE_SHORTCUTS.map((name) => SHORTCUTS[name].shortcut 
 
 const NO_AGENT = '';
 
-type HelperModelKey = 'highlights' | 'smartNames';
+type HelperModelKey = 'smartNames';
 
 function helperModelControls(key: HelperModelKey, { agentFirst }: { agentFirst: string }) {
   const set = (api: LoomApi, value: HelperModelSettings) => api.invoke('settings.set', { [key]: value });
@@ -580,7 +580,6 @@ function helperModelControls(key: HelperModelKey, { agentFirst }: { agentFirst: 
   return { On, Agent, Model };
 }
 
-const Highlights = helperModelControls('highlights', { agentFirst: 'Pick the agent first.' });
 const SmartNames = helperModelControls('smartNames', { agentFirst: 'Pick the naming agent first.' });
 
 function WorktreeRoot({ label }: { label: string }) {
@@ -798,33 +797,6 @@ const SECTIONS: SettingsSection[] = [
         keywords: 'idle inactive stale',
         Control: AutoArchiveDays,
         shownWhen: (settings) => settings.autoArchive.on,
-      },
-    ],
-  },
-  {
-    id: 'highlights',
-    title: 'Highlights',
-    icon: Sparkles,
-    page: SESSIONS_PAGE,
-    settings: [
-      {
-        title: 'Note highlights after each turn',
-        description:
-          "After each turn, a model reads what the turn said and did and notes, in the Session's Highlights Panel, what you should know: what's left for you, what wasn't done, risks, assumptions and decisions. It turns on once its agent and model are picked.",
-        keywords: 'session highlights',
-        Control: Highlights.On,
-      },
-      {
-        title: 'Highlights agent',
-        description: 'The agent that checks every Session, whichever agent the Session runs on. Picking another turns highlights off until you pick one of its models.',
-        keywords: 'session highlights opencode claude code',
-        Control: Highlights.Agent,
-      },
-      {
-        title: 'Highlights model',
-        description: "It runs as a conversation of its own, with every tool refused, so a cheap model does. Its tokens count on the dashboard under its model, but not in the Session's own usage.",
-        keywords: 'session highlights effort',
-        Control: Highlights.Model,
       },
     ],
   },

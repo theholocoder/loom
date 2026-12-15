@@ -43,7 +43,6 @@ const EMPTY: { [T in TopicName]: Topics[T] } = {
   subagents: [],
   subagentTranscript: [],
   panels: SHOWN_PANELS,
-  highlights: { highlights: [], seenThrough: 0, pending: false, checking: false },
   reviewThreads: [],
   terminals: [],
   terminalOutput: { data: new Uint8Array() },
@@ -193,8 +192,6 @@ export class FakeMain implements LoomApi {
       },
       'sessions.searchConversations': () => [],
       'sessions.setPanels': ({ id, panels }) => this.publish('panels', panels, { sessionId: id }),
-      'sessions.resolveHighlight': () => {},
-      'sessions.seeHighlights': () => {},
       'sessions.openInEditor': () => {},
       'sessions.openInTerminal': () => {},
       'terminals.open': () => {

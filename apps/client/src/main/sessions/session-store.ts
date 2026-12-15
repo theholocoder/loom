@@ -63,7 +63,6 @@ const COLUMNS = {
   agentCommands: LIVE,
   context: (context) => ({ context_used: context?.used ?? null, context_size: context?.size ?? null }),
   usage: LIVE,
-  highlights: LIVE,
   waitingReason: (reason) => ({ waiting_reason: reason ?? null }),
   error: (error) => ({ error: error ?? null }),
   unread: (unread) => ({ unread: unread ? 1 : 0 }),

@@ -18,10 +18,10 @@ export interface TurnUsage {
   cost: number | null;
 }
 
-export async function recordTurn(trx: Transaction<Schema>, turn: TurnUsage, table: 'usage_buckets' | 'highlight_usage' = 'usage_buckets'): Promise<void> {
+export async function recordTurn(trx: Transaction<Schema>, turn: TurnUsage): Promise<void> {
   const { tokens, cost } = turn;
-  await (trx as unknown as Transaction<Pick<Schema, 'usage_buckets'>>)
-    .insertInto(table as 'usage_buckets')
+  await trx
+    .insertInto('usage_buckets')
     .values({
       session_id: turn.sessionId,
       day: dayOf(turn.endedAt),
@@ -38,16 +38,16 @@ export async function recordTurn(trx: Transaction<Schema>, turn: TurnUsage, tabl
     })
     .onConflict((oc) =>
       oc.columns(['session_id', 'day', 'model']).doUpdateSet((eb) => {
-        const column = (name: 'input_tokens' | 'output_tokens' | 'cache_read_tokens' | 'cache_write_tokens' | 'reasoning_tokens') => eb(`${table as 'usage_buckets'}.${name}`, '+', eb.ref(`excluded.${name}`));
+        const column = (name: 'input_tokens' | 'output_tokens' | 'cache_read_tokens' | 'cache_write_tokens' | 'reasoning_tokens') => eb(`usage_buckets.${name}`, '+', eb.ref(`excluded.${name}`));
         return {
           project_name: eb.ref('excluded.project_name'),
-          model_name: eb.fn.coalesce('excluded.model_name', `${table as 'usage_buckets'}.model_name`),
+          model_name: eb.fn.coalesce('excluded.model_name', 'usage_buckets.model_name'),
           input_tokens: column('input_tokens'),
           output_tokens: column('output_tokens'),
           cache_read_tokens: column('cache_read_tokens'),
           cache_write_tokens: column('cache_write_tokens'),
           reasoning_tokens: column('reasoning_tokens'),
-          cost: eb(`${table as 'usage_buckets'}.cost`, '+', eb.ref('excluded.cost')),
+          cost: eb('usage_buckets.cost', '+', eb.ref('excluded.cost')),
         };
       }),
     )
@@ -79,9 +79,8 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
   const from = dayList[0]!;
   const to = dayList.at(-1)!;
 
-  const [sessionBuckets, highlightBuckets, outsideBuckets, sessions, spans, projectRows, checkouts, outsideRuns, outsideStarted, folderRepositories, repositoryOrigins, billing, conversationAgents] = await Promise.all([
+  const [sessionBuckets, outsideBuckets, sessions, spans, projectRows, checkouts, outsideRuns, outsideStarted, folderRepositories, repositoryOrigins, billing, conversationAgents] = await Promise.all([
     db.selectFrom('usage_buckets').selectAll().where('day', '>=', from).where('day', '<=', to).execute(),
-    db.selectFrom('highlight_usage').selectAll().where('day', '>=', from).where('day', '<=', to).execute(),
     db.selectFrom('outside_usage').selectAll().where('day', '>=', from).where('day', '<=', to).execute(),
     db.selectFrom('sessions').selectAll().execute(),
     db.selectFrom('session_spans').selectAll().where('ended_at', '>=', since).where('ended_at', '<=', now).execute(),
@@ -107,7 +106,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
     db.selectFrom('folder_repositories').selectAll().execute(),
     db.selectFrom('repository_origins').selectAll().execute(),
     db.selectFrom('agent_billing').selectAll().orderBy('since').execute(),
-    db.selectFrom('agent_conversations').where('owner', '!=', 'outside').where('session_id', 'is not', null).select(['owner', 'session_id', 'agent', 'environment_id']).distinct().execute(),
+    db.selectFrom('agent_conversations').where('owner', '=', 'session').where('session_id', 'is not', null).select(['session_id', 'agent', 'environment_id']).distinct().execute(),
   ]);
   const projectsById = new Map(projectRows.map((r) => [r.id, r]));
   const removedFlag = (projectId: number) => (projectsById.get(projectId)?.removed_at != null ? (true as const) : undefined);
@@ -123,7 +122,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
   const cost = noCost();
   const plans = new Set<string>();
   const planOf = billingPlans(billing);
-  const ranByConversation = new Map(conversationAgents.map((c) => [`${c.owner}:${c.session_id}`, { agent: c.agent, environmentId: c.environment_id }]));
+  const ranByConversation = new Map(conversationAgents.map((c) => [c.session_id, { agent: c.agent, environmentId: c.environment_id }]));
   const environmentOf = (projectId: number) => checkouts.find((c) => c.project_id === projectId)?.environment_id;
   const costOfBucket = (b: { day: string; model: string; cost: number | null } & TokenColumns, ranBy: { agent: string; environmentId: string | undefined } | undefined): UsageCost => {
     const bucketCost = noCost();
@@ -169,17 +168,15 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
     return tokens;
   };
   const byId = new Map(sessions.map((s) => [s.id, s]));
-  const buckets = [...sessionBuckets.map((b) => ({ ...b, own: true })), ...highlightBuckets.map((b) => ({ ...b, own: false }))];
-  for (const b of buckets) {
+  for (const b of sessionBuckets) {
     const session = byId.get(b.session_id);
-    const ranBy = b.own && session ? { agent: session.agent, environmentId: environmentOf(b.project_id) } : ranByConversation.get(`${b.own ? 'session' : 'highlights'}:${b.session_id}`);
+    const ranBy = session ? { agent: session.agent, environmentId: environmentOf(b.project_id) } : ranByConversation.get(b.session_id);
     const bucketCost = costOfBucket(b, ranBy);
     const tokens = count(b, projectKey(b.project_id), bucketCost);
     const named = projectNames.get(b.project_id);
     if (!named || named.day < b.day) projectNames.set(b.project_id, { name: b.project_name, day: b.day });
     const modelNamed = namedByModel.get(b.model);
     if (b.model_name !== null && (!modelNamed || modelNamed.day < b.day)) namedByModel.set(b.model, { name: b.model_name, day: b.day });
-    if (!b.own) continue;
     let s = perSession.get(b.session_id);
     if (!s) perSession.set(b.session_id, (s = { tokens: 0, cost: noCost(), projectId: b.project_id, byModel: new Map() }));
     s.tokens += tokens;
@@ -286,15 +283,14 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
 }
 
 export async function pricedModels(db: Kysely<Schema>, knownModelName: (model: string) => string | undefined, ownPrices: Readonly<Record<string, ModelPrice>>): Promise<PricedModel[]> {
-  const [sessionModels, highlightModels, outsideModels] = await Promise.all([
+  const [sessionModels, outsideModels] = await Promise.all([
     db.selectFrom('usage_buckets').select(['model', 'model_name']).distinct().execute(),
-    db.selectFrom('highlight_usage').select(['model', 'model_name']).distinct().execute(),
     db.selectFrom('outside_usage').select('model').distinct().execute(),
   ]);
   const names = new Map<string, string | undefined>();
-  for (const { model, model_name } of [...sessionModels, ...highlightModels]) if (model_name !== null) names.set(modelKey(model), model_name);
+  for (const { model, model_name } of sessionModels) if (model_name !== null) names.set(modelKey(model), model_name);
   const models = new Map<string, string | undefined>();
-  for (const { model } of [...sessionModels, ...highlightModels, ...outsideModels]) {
+  for (const { model } of [...sessionModels, ...outsideModels]) {
     const key = modelKey(model);
     models.set(key, models.get(key) ?? names.get(key) ?? knownModelName(model));
   }

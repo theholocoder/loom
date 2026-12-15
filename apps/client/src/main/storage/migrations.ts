@@ -460,4 +460,35 @@ export const migrations: Migration[] = [
     await db.schema.alterTable('projects').addColumn('default_working_copy', 'text', (c) => c.notNull().defaultTo('worktree')).execute();
     await db.schema.alterTable('projects').addColumn('on_dashboard', 'integer', (c) => c.notNull().defaultTo(1)).execute();
   },
+  async (db) => {
+    await db.schema.dropTable('highlights').execute();
+    await db.schema.dropTable('highlight_checks').execute();
+    await db.schema.dropTable('highlight_usage').execute();
+    await db.deleteFrom('settings').where('key', '=', 'highlights').execute();
+    await db.deleteFrom('agent_conversations').where('owner', '=', 'highlights').execute();
+    type Stack = { panels: string[]; shown: string | null };
+    const withoutHighlights = ({ panels, shown }: Stack): Stack => {
+      const kept = panels.filter((panel) => panel !== 'highlights');
+      return { panels: kept, shown: shown !== null && kept.includes(shown) ? shown : (kept[0] ?? null) };
+    };
+    const rows = (await db.selectFrom('session_panels').select(['session_id', 'state']).where('state', 'like', '%"highlights"%').execute()) as Array<{ session_id: number; state: string }>;
+    const withoutHighlightsIn = (text: string): string => {
+      const state = JSON.parse(text) as Record<string, Stack & { open: boolean; second?: Stack }>;
+      for (const [area, { second, ...first }] of Object.entries(state)) {
+        const kept = second && withoutHighlights(second);
+        state[area] = { ...first, ...withoutHighlights(first), ...(kept?.panels.length ? { second: kept } : {}) };
+      }
+      return JSON.stringify(state);
+    };
+    for (const row of rows) {
+      let state: string;
+      try {
+        state = withoutHighlightsIn(row.state);
+      } catch {
+        await db.deleteFrom('session_panels').where('session_id', '=', row.session_id).execute();
+        continue;
+      }
+      await db.updateTable('session_panels').set({ state }).where('session_id', '=', row.session_id).execute();
+    }
+  },
 ];

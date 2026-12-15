@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { LEAD_ATTENTIONS, type ArchiveResult, type DiffFile, type DiffSummary, type Highlight, type LeadAction, type LeadAttention, type LeadReport, type Session, type TranscriptItem, type UnsavedWork } from '../../shared/api';
+import { LEAD_ATTENTIONS, type ArchiveResult, type DiffFile, type DiffSummary, type LeadAction, type LeadAttention, type LeadReport, type Session, type TranscriptItem, type UnsavedWork } from '../../shared/api';
 import { withoutUndefined } from '../../shared/objects';
 import { samePath } from '../../shared/paths';
 import type { EnvVariable } from '../agents/adapter';
 import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
 import { WorkingCopyDiff } from './diff';
-import { turnsOf } from './highlight-check';
+import { turnsOf } from './turn-digest';
 import { FETCH_TIMEOUT_MS } from './working-copies';
 
 export const LEAD_CALL_TIMEOUT_MS = 4 * FETCH_TIMEOUT_MS;
@@ -54,7 +54,6 @@ export interface LeadToolsOptions {
   start: (lead: Session, request: LeadsSessionRequest) => Promise<StartedSession>;
   transcript: (id: number) => Promise<TranscriptItem[]>;
   changes: (id: number) => Promise<DiffSummary>;
-  openHighlights: (id: number) => Highlight[];
   send: (id: number, text: string) => Promise<MessageDelivery>;
   stop: (id: number) => Promise<void>;
   archive: (id: number) => Promise<ArchiveResult>;
@@ -239,13 +238,11 @@ export class LeadTools {
       return answered({ id: session.id, ...pageOf(items, from) });
     }
     const changes = await this.options.changes(session.id).catch((error: unknown): DiffSummary => ({ available: false, reason: (error as Error).message }));
-    const highlights = this.options.openHighlights(session.id).map(({ kind, text }) => ({ kind, text }));
     const lastMessage = lastTurnsMessage(items);
     const end = items.at(-1);
     return answered({
       ...summaryOf(this.latest(session)),
       ...(lastMessage !== undefined && { lastMessage }),
-      highlights,
       changes: changesOf(changes),
       ...(end && { conversationBefore: end.id + 1 }),
     });

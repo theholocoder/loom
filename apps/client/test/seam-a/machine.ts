@@ -23,7 +23,7 @@ export interface OpencodeScript {
     images?: boolean;
     resumedTurns?: AcpTurn[];
     promptTurns?: Record<string, AcpTurn[]>;
-    highlightTurns?: AcpTurn[];
+    toolLessTurns?: AcpTurn[];
     refuse?: Array<'session/resume' | 'session/load'>;
   };
 }
@@ -41,7 +41,7 @@ export interface ClaudeScript {
     turns?: AcpTurn[];
     resumedTurns?: AcpTurn[];
     steers?: Array<Pick<AcpTurn, 'chunks' | 'error'> & { holdAnswer?: string; holdReply?: string }>;
-    highlightTurns?: AcpTurn[];
+    toolLessTurns?: AcpTurn[];
     refuse?: boolean;
     failNew?: { data: unknown };
     holdConfig?: string;

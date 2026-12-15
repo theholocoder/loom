@@ -12,14 +12,15 @@ export interface ToolLessEnvironment extends AgentEnvironment {
 }
 
 export const TOOL_LESS_FOLDERS = {
-  highlights: { name: 'loom-highlights', readme: "Session highlights' checks run here, with every tool refused.\n" },
   names: { name: 'loom-names', readme: 'Smart names for new Sessions are asked for here, with every tool refused.\n' },
 };
+
+const RETIRED_TOOL_LESS_FOLDERS = ['loom-highlights'];
 
 export type ToolLessFolder = (typeof TOOL_LESS_FOLDERS)[keyof typeof TOOL_LESS_FOLDERS];
 
 export function isToolLessFolder(path: string): boolean {
-  return Object.values(TOOL_LESS_FOLDERS).some(({ name }) => path.endsWith(`/${name}`));
+  return [...Object.values(TOOL_LESS_FOLDERS).map(({ name }) => name), ...RETIRED_TOOL_LESS_FOLDERS].some((name) => path.endsWith(`/${name}`));
 }
 
 const folderWrites = new Map<string, Promise<unknown>>();
