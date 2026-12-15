@@ -79,17 +79,15 @@ export function SnoozeMenu({ anchor, session, onClose, onError }: { anchor: RefO
   );
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
-
 function CustomSnooze({ now, onSnooze }: { now: number; onSnooze: (until: number) => void }) {
   const dates = useDates();
   const inAnHour = new Date(now + HOUR);
   const [mode, setMode] = useState<'until' | 'for'>('until');
-  const [date, setDate] = useState(`${inAnHour.getFullYear()}-${pad(inAnHour.getMonth() + 1)}-${pad(inAnHour.getDate())}`);
-  const [time, setTime] = useState(`${pad(inAnHour.getHours())}:${pad(inAnHour.getMinutes())}`);
+  const [date, setDate] = useState(() => dates.numericDay(inAnHour.getTime()));
+  const [time, setTime] = useState(() => dates.time(inAnHour.getTime()));
   const [hours, setHours] = useState('1');
   const [minutes, setMinutes] = useState('0');
-  const until = mode === 'until' ? untilAt(date, time) : untilAfter(Date.now(), hours, minutes);
+  const until = mode === 'until' ? dates.at(date, time) : untilAfter(Date.now(), hours, minutes);
   const valid = until !== undefined && until > Date.now();
   return (
     <form
@@ -109,8 +107,8 @@ function CustomSnooze({ now, onSnooze }: { now: number; onSnooze: (until: number
       </div>
       {mode === 'until' ? (
         <div className="row">
-          <input type="date" aria-label="Date" value={date} autoFocus onChange={(e) => setDate(e.target.value)} />
-          <input type="time" aria-label="Time" value={time} onChange={(e) => setTime(e.target.value)} />
+          <input type="text" className="snooze-date" aria-label="Date" placeholder={dates.dayPattern()} value={date} autoFocus onChange={(e) => setDate(e.target.value)} />
+          <input type="text" className="snooze-time" aria-label="Time" placeholder={dates.timePattern()} value={time} onChange={(e) => setTime(e.target.value)} />
         </div>
       ) : (
         <div className="row">
@@ -130,13 +128,6 @@ function CustomSnooze({ now, onSnooze }: { now: number; onSnooze: (until: number
       </button>
     </form>
   );
-}
-
-function untilAt(date: string, time: string): number | undefined {
-  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  const t = /^(\d{2}):(\d{2})$/.exec(time);
-  if (!d || !t) return undefined;
-  return new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2])).getTime();
 }
 
 function untilAfter(now: number, hours: string, minutes: string): number | undefined {

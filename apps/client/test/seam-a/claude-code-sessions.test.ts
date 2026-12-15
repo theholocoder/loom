@@ -94,7 +94,7 @@ describe.skipIf(windows)('a Session on Claude Code', () => {
     const [file] = readdirSync(main.agentLogsDir);
     const log = await eventually(() => {
       const text = readFileSync(join(main.agentLogsDir, file!), 'utf8');
-      return text.includes('starting up') ? text : undefined;
+      return text.includes('starting up') && text.includes('loom: session ') ? text : undefined;
     });
     expect(log).toMatch(/^loom: Claude Code in Native\n/);
     expect(log).toContain(`loom: working copy ${checkout}\n`);
