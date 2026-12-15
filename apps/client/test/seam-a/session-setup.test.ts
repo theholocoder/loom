@@ -26,7 +26,6 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
   return !!found && check(found);
 };
 
-/** Each setup the Sessions topic showed, in order, once for each change, `undefined` once it is gone. */
 function recordSetups(main: MainHarness): () => Array<SessionSetup | undefined> {
   const seen: Array<SessionSetup | undefined> = [];
   main.api.subscribe('sessions', (sessions) => {
@@ -146,7 +145,6 @@ describe('starting a Session from the New Session form', () => {
 });
 
 describe('a Session whose setup failed', () => {
-  /** A Session started on a branch another worktree has checked out, which its worktree can't be created on. */
   async function failedStart(userDataDir?: string) {
     const { machine, checkout } = machineWithClone();
     const elsewhere = machine.folder('elsewhere');

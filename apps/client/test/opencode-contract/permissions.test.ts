@@ -16,17 +16,12 @@ import { classifyApproval } from '../../src/main/sessions/approvals';
 
 const TEMP_DIR_APART_FROM_THE_REPOSITORIES = join(homedir(), '.cache', 'loom-contract-temp');
 
-/** A git repository with one commit on `main`, in a new folder. */
 function repository(): string {
   const dir = gitRepository('loom-opencode-contract-');
   git(dir, 'commit', '--quiet', '--allow-empty', '-m', 'Start');
   return dir;
 }
 
-/**
- * Prompts a real OpenCode session in `workingCopy` and rejects everything it
- * asks; resolves with what it asked, once the run ends.
- */
 async function run(workingCopy: string, prompt: string): Promise<ApprovalAction[]> {
   const asked: ApprovalAction[] = [];
   let settle!: (event: AgentEvent) => void;

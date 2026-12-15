@@ -17,8 +17,6 @@ import (
 	"github.com/theholocoder/loom/bridge/protocol"
 )
 
-// helperEnv makes this test binary, started as a channel's process, act as
-// the helper named by its value instead of running the tests (see TestMain).
 const helperEnv = "LOOM_CHANNEL_HELPER"
 
 func TestMain(m *testing.M) {
@@ -46,7 +44,6 @@ func TestMain(m *testing.M) {
 			_ = os.WriteFile(to, []byte("finished"), 0o644)
 		}
 	case "record":
-		// Writes where it ran and its PATH to $LOOM_RECORD, all at once.
 		cwd, _ := os.Getwd()
 		to := os.Getenv("LOOM_RECORD")
 		_ = os.WriteFile(to+".tmp", []byte(cwd+"\n"+os.Getenv("PATH")), 0o644)
@@ -78,9 +75,6 @@ func TestMain(m *testing.M) {
 	os.Exit(0)
 }
 
-// spawnTool starts this test binary as a "tool" helper, as an agent starts
-// its tools, and writes its PID to $LOOM_PID_FILE. The tool sleeps for a
-// minute at most, so even a leaked one doesn't outlive the test run for long.
 func spawnTool() {
 	self, err := os.Executable()
 	if err != nil {
@@ -99,14 +93,11 @@ func spawnTool() {
 	}
 }
 
-// helperBridge is a bridge whose Environment can run this test binary.
 func helperBridge(t *testing.T) *peer {
 	t.Helper()
 	return startBridgeOn(t, protocol.Machine{Environ: os.Environ()})
 }
 
-// open starts this test binary as helper `mode` on a new channel and returns
-// the channel's id.
 func (p *peer) open(id int, mode string, extra map[string]any) float64 {
 	p.t.Helper()
 	self, err := os.Executable()
@@ -131,8 +122,6 @@ func (p *peer) open(id int, mode string, extra map[string]any) float64 {
 	return channel
 }
 
-// output collects what the channel's process prints until it exits, and
-// returns it with the exit event.
 func (p *peer) output(channel float64) (string, map[string]any) {
 	p.t.Helper()
 	var out bytes.Buffer

@@ -246,7 +246,6 @@ type Asked = Extract<TranscriptItem, { kind: 'user' }>;
 
 const whoOf = (turns: QuietTurn<unknown>[]) => [...new Map(turns.flatMap((turn) => turn.asked.notifications ?? []).map((n) => [n.sessionId, n.title])).values()];
 
-/** Turns Lead notifications started that need nothing from the user, folded behind their notes. */
 export function QuietLog<P>({ turns, onOpen, children }: { turns: QuietTurn<P>[]; onOpen?: (session: Session) => void; children: (turn: QuietTurn<P>) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const body = useId();
@@ -276,7 +275,6 @@ export function QuietLog<P>({ turns, onOpen, children }: { turns: QuietTurn<P>[]
   );
 }
 
-/** A turn Lead notifications started that needs the user, in full, until the user writes. */
 export function NeedsYouTurn({ asked, resolved, children }: { asked: Asked; resolved: boolean; children: ReactNode }) {
   return (
     <div className={resolved ? 'needs-you resolved' : 'needs-you'} data-item-id={asked.id}>

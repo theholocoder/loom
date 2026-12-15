@@ -1,7 +1,3 @@
-// The opt-in real Claude Code contract suite, for usage (ADR 0012): what a
-// run used, as the wrapper reports it at the end of the prompt, is in the
-// session's transcript, as the bridge's `claude.conversations` and
-// `claude.steps` read it, which seam A's stand-in assumes.
 import { execFileSync, spawn } from 'node:child_process';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import type { AgentEvent, AgentSession } from '../../src/main/agents/adapter';

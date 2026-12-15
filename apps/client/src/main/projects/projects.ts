@@ -1,5 +1,3 @@
-// The Projects service: the git checkouts the user has added to Loom, kept in
-// the database, and what each one's Environment reports about them.
 import { readFile, stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { DEFAULT_BRANCH_PREFIX, WORKING_COPY_CHOICES, type AvatarImage, type ForgeStatus, type Issue, type ModelPick, type Project, type ProjectEdit, type RemovedProject, type RestorableProject, type WorkingCopyChoice } from '../../shared/api';
@@ -18,7 +16,6 @@ import { detectForge, GIT_TIMEOUT_MS } from './forge';
 import { originOf } from './git-repositories';
 import { issueNamedOrRefused, pickable, readNamedIssue, searchIssues } from './issues';
 
-/** What the Projects service needs from an Environment. */
 export interface ProjectEnvironment {
   label: string;
   connected(): boolean;
@@ -37,7 +34,6 @@ export interface ProjectsOptions {
 
 const UNCHECKED: ForgeStatus = { state: 'unknown', checking: false };
 
-/** The columns a Project is read from. */
 const PROJECT_COLUMNS = ['id', 'name', 'color', 'avatar', 'avatar_image_at', 'default_working_copy', 'on_dashboard', 'default_agent', 'default_model', 'default_effort', 'default_branch', 'lead_instructions', 'branch_prefix', 'trusted'] as const;
 
 interface ProjectRow {
@@ -80,7 +76,6 @@ function isWorkingCopyChoice(value: unknown): value is WorkingCopyChoice {
   return WORKING_COPY_CHOICES.includes(value as WorkingCopyChoice);
 }
 
-/** The image at `path` as an avatar takes it, or why it can't be one. */
 async function avatarImageAt(path: string): Promise<AvatarImage> {
   const type = AVATAR_IMAGE_TYPES[extname(path).slice(1).toLowerCase()];
   if (!type) throw new UserError('An avatar is a PNG, JPEG, GIF, WebP or SVG image.');
@@ -91,14 +86,11 @@ async function avatarImageAt(path: string): Promise<AvatarImage> {
 export class Projects {
   private projects = new Map<number, Project>();
   private removed = new Map<number, RemovedProject>();
-  /** Whether each Project's local files are trusted, once the user has said. */
   private trust = new Map<number, boolean>();
-  /** Forge checks running, by Project id. */
   private checking = new Map<number, Promise<void>>();
 
   private constructor(private readonly options: ProjectsOptions) {}
 
-  /** The Projects service, with the Projects already in the database. */
   static async load(options: ProjectsOptions): Promise<Projects> {
     const projects = new Projects(options);
     const rows = await options.db
@@ -123,7 +115,6 @@ export class Projects {
     return this.projects.get(id);
   }
 
-  /** The Projects the user removed, by name. */
   listRemoved(): RemovedProject[] {
     return [...this.removed.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
   }
@@ -132,8 +123,6 @@ export class Projects {
     const environment = this.environment(environmentId);
     const topLevel = await topLevelOf(environment, pathInEnvironment(environmentId, path));
     const name = topLevel.split('/').filter(Boolean).pop() ?? topLevel;
-    // Asked before and after inserting: a link of the same checkout running
-    // alongside this one may get there first.
     const linked = () => this.list().find((p) => p.checkout.environmentId === environmentId && p.checkout.path === topLevel);
     const alreadyLinked = () => new UserError(`${topLevel} is already the Project "${linked()?.name ?? name}"`);
     if (linked()) throw alreadyLinked();
@@ -145,7 +134,6 @@ export class Projects {
     const row = await db.transaction().execute(async (trx) => {
       let project: ProjectRow & { trusted: number | null };
       if (restore === undefined) {
-        // Ordered by id, so the newest Project's colour is the last.
         const color = nextProjectColor(
           this.list()
             .sort((a, b) => a.id - b.id)
@@ -158,7 +146,6 @@ export class Projects {
           .returning(PROJECT_COLUMNS)
           .executeTakeFirstOrThrow();
       } else {
-        // Only still removed, in case a restore of it alongside got there first.
         const restored = await trx
           .updateTable('projects')
           .set({ removed_at: null, identity: null })
@@ -185,9 +172,7 @@ export class Projects {
     return this.projects.get(id)!;
   }
 
-  /** The removed Project a link of the checkout containing `path` would restore, if any. */
   async restorable({ path, environmentId = NATIVE_ENVIRONMENT_ID }: { path: string; environmentId?: string }): Promise<RestorableProject | null> {
-    // Nothing removed, nothing to ask git.
     if (this.removed.size === 0) return null;
     const environment = this.environment(environmentId);
     return this.restorableAt(environment, environmentId, await topLevelOf(environment, pathInEnvironment(environmentId, path)));
@@ -208,16 +193,11 @@ export class Projects {
     return match ? { id: match.id, name: match.name, sessions: Number(match.sessions ?? 0) } : null;
   }
 
-  /**
-   * Hides a Project whose Sessions are all archived: drops its checkout and
-   * records its identity, to restore it by. Its Sessions and usage stay.
-   */
   async remove(id: number): Promise<void> {
     const project = this.projects.get(id);
     if (!project) throw new Error(`unknown Project ${id}`);
     const { environmentId, path } = project.checkout;
     const environment = this.options.environment(environmentId);
-    // Offline, origin can't be read: the checkout's place stands in.
     const identity = environment?.connected() ? await identityOf(environment, environmentId, path).catch(() => placeIdentity(environmentId, path)) : placeIdentity(environmentId, path);
     await this.options.db.transaction().execute(async (trx) => {
       await trx.deleteFrom('checkouts').where('project_id', '=', id).execute();
@@ -239,12 +219,10 @@ export class Projects {
     return this.projects.get(id)!;
   }
 
-  /** Makes the image at `path` Project `id`'s avatar, as Loom's own copy. */
   async setAvatarImage(id: number, path: string): Promise<Project> {
     const project = this.projects.get(id);
     if (!project) throw new Error(`unknown Project ${id}`);
     const { type, data } = await avatarImageAt(path);
-    // After the one it replaces, so the renderer tells them apart.
     const at = Math.max(this.options.clock.now(), Number(project.avatarImage ?? 0) + 1);
     await this.options.db.updateTable('projects').set({ avatar_image: data, avatar_image_type: type, avatar_image_at: at }).where('id', '=', id).execute();
     return this.reread(id);
@@ -274,7 +252,6 @@ export class Projects {
       const text = avatar?.trim();
       const error = text && avatarError(text);
       if (error) throw new UserError(error);
-      // An empty avatar is the initials again.
       change.avatar = text || null;
     }
     const removesImage = avatarImage === null;
@@ -304,7 +281,6 @@ export class Projects {
       if (error) throw new UserError(error);
       const branch = defaultBranchOf(defaultBranch ?? '');
       if (branch) await this.checkHasBranch(id, branch);
-      // An empty default branch is git's own again.
       change.default_branch = branch || null;
     }
     if (leadInstructions !== undefined) change.lead_instructions = checkLeadInstructions(leadInstructions ?? '') || null;
@@ -318,10 +294,8 @@ export class Projects {
     return this.reread(id);
   }
 
-  /** Project `id` as the database has it now, published. */
   private async reread(id: number): Promise<Project> {
     const row = await this.options.db.selectFrom('projects').select(PROJECT_COLUMNS).where('id', '=', id).executeTakeFirstOrThrow();
-    // Read again for the Forge, which a check may have changed meanwhile.
     const current = this.projects.get(id);
     if (!current) throw new Error(`unknown Project ${id}`);
     this.projects.set(id, projectOf(row, current.checkout, current.forge));
@@ -336,11 +310,6 @@ export class Projects {
     if (hasNone()) this.update(id, { defaultAgent: agent });
   }
 
-  /**
-   * Rejects a default branch the Project's checkout has neither on `origin`
-   * nor locally, which would be passed over for git's own unnoticed. Offline,
-   * it can't be told, so it is taken.
-   */
   private async checkHasBranch(id: number, branch: string): Promise<void> {
     const { environmentId, path } = this.projects.get(id)!.checkout;
     const environment = this.options.environment(environmentId);
@@ -352,23 +321,16 @@ export class Projects {
     throw new UserError(`The checkout has no branch "${branch}", on origin or local: fetch origin if it is new.`);
   }
 
-  /** Whether the agent may trust the Project's local files, as the user said; undefined until asked. */
   trusted(id: number): boolean | undefined {
     return this.trust.get(id);
   }
 
-  /** Records whether the agent may trust the Project's local files, for all its Sessions: at once, then in the database. */
   async setTrusted(id: number, trusted: boolean): Promise<void> {
     if (!this.projects.has(id)) throw new Error(`unknown Project ${id}`);
     this.trust.set(id, trusted);
     await this.options.db.updateTable('projects').set({ trusted: trusted ? 1 : 0 }).where('id', '=', id).execute();
   }
 
-  /**
-   * Checks a Project's Forge again, unless its Environment is unknown or not
-   * connected (it is checked when it connects). A check already running is
-   * joined rather than repeated.
-   */
   checkForge(id: number): Promise<void> {
     const running = this.checking.get(id);
     if (running) return running;
@@ -384,7 +346,6 @@ export class Projects {
     return check;
   }
 
-  /** The open issues on the Project's Forge, matching `search` if given, or the issue it names (searchIssues). */
   async issues(id: number, search?: string): Promise<Issue[]> {
     const project = this.projects.get(id);
     if (!project) throw new Error(`unknown Project ${id}`);
@@ -402,7 +363,6 @@ export class Projects {
     return pickable(await readNamedIssue(environment.request, project.forge, project.checkout.path, named));
   }
 
-  /** Checks the Forge of every Project, or of those in the Environment `environmentId`. */
   async checkForges(environmentId?: string): Promise<void> {
     const ids = this.list()
       .filter((p) => environmentId === undefined || p.checkout.environmentId === environmentId)
@@ -432,10 +392,6 @@ export class Projects {
   }
 }
 
-/**
- * What tells a checkout's Project apart, to restore it by: `<host>/<repository>`
- * of its origin, when origin is a network remote, or else where it is.
- */
 async function identityOf(environment: ProjectEnvironment, environmentId: string, checkout: string): Promise<string> {
   return (await originOf(environment.request, checkout))?.origin ?? placeIdentity(environmentId, checkout);
 }
@@ -444,7 +400,6 @@ function placeIdentity(environmentId: string, checkout: string): string {
   return `${environmentId}:${checkout}`;
 }
 
-/** The top-level folder of the git checkout containing `path`, as git reports it. */
 async function topLevelOf(environment: ProjectEnvironment, path: string): Promise<string> {
   let result: ExecResult;
   try {

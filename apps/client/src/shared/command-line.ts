@@ -1,5 +1,3 @@
-// Command-line settings, like the editor and terminal commands, split into
-// a program and its arguments.
 import { UserError } from './errors';
 
 /**

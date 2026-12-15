@@ -27,14 +27,12 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
   return !!found && check(found);
 };
 
-/** Where Loom puts the agent's copies of attachments on this machine, under the home. */
 const copiesOf = (machine: Machine) =>
   join(machine.home, ...(process.platform === 'win32' ? ['AppData/Local'] : process.platform === 'darwin' ? ['Library/Caches'] : ['.cache']), 'loom/attachments');
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 const sha256 = (data: Uint8Array | string) => createHash('sha256').update(data).digest('hex');
 
-/** The content blocks of every `session/prompt` the agent was sent, in order. */
 function prompts(machine: Machine): Array<Array<Record<string, unknown>>> {
   return machine
     .acpMessages()
@@ -67,7 +65,6 @@ describe('attachments', () => {
       { type: 'text', text: 'Why does this time out?' },
       { type: 'resource_link', name: 'config.yaml', uri: expect.stringMatching(/^file:\/\//), mimeType: 'application/yaml', size: content.length },
     ]);
-    // The agent reads the copy in its own Environment, under its real name.
     const copy = fileURLToPath(prompt![1]!.uri as string);
     expect(basename(copy)).toBe('config.yaml');
     expect(readFileSync(copy, 'utf8')).toBe(content);
@@ -170,7 +167,6 @@ describe('attachments', () => {
     const { main, project } = await withProject(machine, checkout, userDataDir);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Hi' });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
-    // Archived with its Project removed, it can't be reopened.
     await main.api.invoke('projects.remove', { id: project.id });
 
     await expect(main.api.invoke('sessions.send', { id, prompt: 'More', attachments: [{ name: 'late.txt', data: bytes('late') }] })).rejects.toThrow("can't be reopened");
@@ -183,7 +179,6 @@ describe('attachments', () => {
     machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [] } });
     const checkout = machine.gitClone(machine.gitOrigin('billing-api'), 'billing-api');
     const userDataDir = tempDir('loom-attachments-');
-    // The attachments folder can't be made: a file is in its way.
     writeFileSync(join(userDataDir, 'attachments'), '');
     const { main, project } = await withProject(machine, checkout, userDataDir);
 

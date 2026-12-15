@@ -1,6 +1,3 @@
-// Keybindings: the user remaps Loom's shortcuts, or turns the single-key ones
-// off, in Settings; main keeps them, refuses a shortcut Loom can't run, and
-// takes a shortcut set from any other action that had it.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,7 +35,6 @@ describe('keybindings', () => {
     const bindings = bindingsOf(kept);
     expect(bindings.archive).toEqual({ key: 'a', ctrl: true, shift: true });
     expect(bindings.markUnread).toBeUndefined();
-    // The single-key ones are off: j steps through nothing.
     expect(bindings.nextWaiting).toBeUndefined();
     expect(bindings.palette).toEqual(SHORTCUTS.palette.shortcut);
     await again.close();
@@ -50,7 +46,6 @@ describe('keybindings', () => {
     const settings = await main.api.invoke('settings.setKeybinding', { name: 'archive', shortcut: { key: 'n', ctrl: true } });
     expect(settings.keybindings.remapped).toEqual({ archive: { key: 'n', ctrl: true }, newSession: null });
 
-    // Back to its own, archive takes e from nothing; New Session gets Ctrl+N back by resetting it.
     await main.api.invoke('settings.setKeybinding', { name: 'archive', shortcut: 'default' });
     const reset = await main.api.invoke('settings.setKeybinding', { name: 'newSession', shortcut: 'default' });
     expect(reset.keybindings.remapped).toEqual({});
@@ -88,7 +83,6 @@ describe('keybindings', () => {
     await expect(main.api.invoke('settings.setSingleKeyShortcuts', { on: 'no' as never })).rejects.toThrow('true or false');
     expect((await waitFor(main.api, 'settings', () => true)).keybindings).toEqual(DEFAULT_KEYBINDINGS);
 
-    // Ctrl+Z is Undo's: it may go back there, and F-keys need no Ctrl.
     await set({ key: 'y', ctrl: true, shift: true }, 'undo');
     await set({ key: 'z', ctrl: true }, 'undo');
     await set({ key: 'f2' }, 'reply');

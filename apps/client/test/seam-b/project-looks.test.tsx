@@ -7,9 +7,6 @@ import { emptyDashboard, FakeMain } from './fake-main';
 
 afterEach(cleanup);
 
-// One colour per Project, the user's pick, the same in its avatar, the Glance
-// strip, the Inbox's cards and the Dashboard's charts.
-
 const web: Project = {
   id: 4,
   name: 'web-frontend',

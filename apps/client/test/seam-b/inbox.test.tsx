@@ -41,10 +41,8 @@ const billing: Project = {
   forge: { state: 'available', checking: false, kind: 'gitlab', repository: 'acme/billing-api' },
 };
 
-// 2026-11-02 10:42 local time.
 const NOW = new Date(2026, 10, 2, 10, 42).getTime();
 
-/** An open Merge request Babysit watches. */
 const openMergeRequest = { mergeRequest: { number: 38, url: 'https://github.com/theholocoder/loom/pull/38' }, mergeRequestState: 'open' } as const;
 
 let nextId = 1;
@@ -229,7 +227,6 @@ describe('the Inbox', () => {
 
     act(() => main.publish('sessions', [{ ...working, status: 'waiting', waitingReason: 'finished', unread: true, updatedAt: working.updatedAt + 1 }]));
 
-    // Never opened, it skips the Inbox and waits unread in Pending approval.
     expect(within(inbox()).queryByRole('list', { name: 'Inbox' })).toBeNull();
     expect(pendingHead().textContent).toContain('1');
     fireEvent.click(pendingHead());
@@ -270,17 +267,14 @@ describe('the Inbox', () => {
     const footer = within(inbox()).getByRole('navigation');
     const follows = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
-    // In this order: the Inbox's cards, then each section, then the footer.
     for (const [before, after] of [[card, heads[0]], [heads[0], heads[1]], [heads[1], heads[2]], [heads[2], heads[3]], [heads[3], footer]] as const) {
       expect(follows(before!, after!)).toBe(true);
     }
-    // The Inbox scrolls on its own, taking the space in between; the sections share the bottom block.
     const bottom = heads[0]!.closest('.side-bottom');
     expect(bottom).toBeTruthy();
     expect(heads.every((head) => head.closest('.side-bottom') === bottom)).toBe(true);
     expect(card.closest('.side-list')).toBeTruthy();
     expect(bottom!.closest('.side-list')).toBeNull();
-    // Each is still collapsible.
     fireEvent.click(heads[1]!);
     expect(within(bottom as HTMLElement).getByRole('listitem', { name: 'Later' })).toBeTruthy();
   });
@@ -366,7 +360,6 @@ describe('the Inbox', () => {
     expect(shown.map((card) => card.getAttribute('aria-label'))).toEqual(['Mine']);
     expect(within(inbox()).getByRole('button', { name: 'Mine' }).getAttribute('aria-current')).toBe('true');
 
-    // Opening the section shows them all; closing it again keeps the viewed one.
     fireEvent.click(head);
     expect(within(inbox()).getByRole('button', { name: 'Archived before' })).toBeTruthy();
     fireEvent.click(head);
@@ -389,7 +382,6 @@ describe('the Inbox', () => {
     fireEvent.click(within(inbox()).getByRole('button', { name: 'Working' }));
     const card = (title: string) => within(inbox()).getByRole('listitem', { name: title });
 
-    // Create Merge request, Snooze, Archive and Mark unread.
     expect(within(card('Waiting').querySelector('.hover-actions') as HTMLElement).getAllByRole('button')).toHaveLength(4);
     expect(card('Waiting').style.getPropertyValue('--actions')).toBe('4');
     expect(card('Busy').querySelector('.hover-actions')).toBeNull();
@@ -514,7 +506,6 @@ describe('the Inbox', () => {
 
     await waitFor(() => expect(within(inbox()).queryByRole('list', { name: 'Inbox' })).toBeNull());
     expect(within(inbox()).getByRole('button', { name: 'Working' }).textContent).toContain('1');
-    // Still viewed, it stays in sight, under Working.
     expect(within(within(inbox()).getByRole('list', { name: 'Working' })).getByRole('button', { name: 'Asked me something' }).getAttribute('aria-current')).toBe('true');
   });
 

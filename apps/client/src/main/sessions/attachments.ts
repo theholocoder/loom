@@ -1,9 +1,3 @@
-// Attachments: the files and images the user sends with a message. Main keeps
-// them in the attachments folder in `userData`, one folder per Session, each
-// file named by its content's hash; transcript events and queued messages
-// refer to them. They reach the agent by being put into the Session's
-// Environment by its bridge, where it reads them: copied there by a bridge
-// on this machine, sent in chunks to one elsewhere.
 import { UserError } from '../../shared/errors';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -29,15 +23,12 @@ import type { PromptFile } from '../agents/adapter';
 import type { BridgeCall } from '../environments/exec';
 import { uploadFile } from '../environments/upload';
 
-/** The folder in `userData` attachments are kept in. */
 export const ATTACHMENTS_FOLDER = 'attachments';
 
 const COPY_TIMEOUT_MS = 5 * 60_000;
 
-/** How long the bridge gets to remove a Session's copies. */
 const REMOVE_TIMEOUT_MS = 60_000;
 
-/** Media types by file extension, for a file the renderer gave none. */
 const MIME_TYPES: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
@@ -58,24 +49,15 @@ const MIME_TYPES: Record<string, string> = {
   log: 'text/plain',
 };
 
-/** What delivering attachments needs of the Session's Environment. */
 export interface AttachmentEnvironment {
   request: BridgeCall;
-  /** The folder the agent's copies go in there, one folder per Session. */
   folder: string;
-  /** Whether its bridge runs on this machine, and so copies from `userData` itself. */
   local: boolean;
 }
 
 export class Attachments {
-  /** `userDataDir` is where the attachments folder goes. */
   constructor(private readonly userDataDir: string) {}
 
-  /**
-   * Stores the files attached to a message of the Session `sessionId`, once
-   * each: the same content attached again is the same file. A file is
-   * streamed in, never held whole.
-   */
   async store(sessionId: number, attachments: NewAttachment[]): Promise<Attachment[]> {
     const stored: Attachment[] = [];
     const folder = join(this.userDataDir, ATTACHMENTS_FOLDER, String(sessionId));
@@ -125,12 +107,6 @@ export class Attachments {
     return readFile(this.path(sessionId, { name: PAGE_SOURCE_NAME, hash }), 'utf8');
   }
 
-  /**
-   * Puts the Session's attachments into its Environment, under
-   * `<folder>/<session>/<hash>/<name>`, where the agent works freely, and
-   * says where they are. One already there, as the agent last had it, is
-   * left; one changed since is replaced. `signal` stops it partway.
-   */
   async deliver(sessionId: number, attachments: Attachment[], environment: AttachmentEnvironment, signal?: AbortSignal): Promise<PromptFile[]> {
     const files: PromptFile[] = [];
     for (const attachment of attachments) {
@@ -140,19 +116,16 @@ export class Attachments {
       const path = `${environment.folder}/${sessionId}/${hash}/${name}`;
       if (environment.local) await environment.request('files.copyTo', COPY_TIMEOUT_MS, { from: source, to: path, size, sha256: hash });
       else await uploadFile(environment.request, source, path, { name, size, sha256: hash }, { signal });
-      // Only a small image's content is kept for the agent; it reads the rest from its copy.
       const inline = isImage(mimeType) && size <= MAX_INLINE_IMAGE_BYTES;
       files.push({ path, name, mimeType, size, ...(inline ? { data: await readFile(source) } : {}) });
     }
     return files;
   }
 
-  /** Removes every attachment of the Session kept in `userData`. */
   async remove(sessionId: number): Promise<void> {
     await rm(join(this.userDataDir, ATTACHMENTS_FOLDER, String(sessionId)), { recursive: true, force: true });
   }
 
-  /** Removes the Session's copies in its Environment. */
   async removeCopies(sessionId: number, environment: Pick<AttachmentEnvironment, 'request' | 'folder'>): Promise<void> {
     await environment.request('files.remove', REMOVE_TIMEOUT_MS, { path: `${environment.folder}/${sessionId}` });
   }
@@ -162,12 +135,6 @@ export class Attachments {
   }
 }
 
-/**
- * Rejects what can't be attached: anything but a list of named files, more
- * than MAX_ATTACHMENTS of them, a path that is not a file, one over
- * MAX_ATTACHMENT_BYTES (MAX_PASTED_ATTACHMENT_BYTES sent as bytes), or more
- * than MAX_MESSAGE_ATTACHMENT_BYTES in all.
- */
 export async function checkAttachments(attachments: unknown): Promise<NewAttachment[]> {
   if (attachments === undefined) return [];
   if (!Array.isArray(attachments)) throw new Error('Attachments come as a list of files.');
@@ -193,20 +160,17 @@ export async function checkAttachments(attachments: unknown): Promise<NewAttachm
   return attachments as NewAttachment[];
 }
 
-/** The size of the regular file at an absolute path; undefined for anything else. */
 async function fileSize(path: unknown): Promise<number | undefined> {
   if (typeof path !== 'string' || !isAbsolute(path)) return undefined;
   const found = await stat(path).catch(() => undefined);
   return found?.isFile() ? found.size : undefined;
 }
 
-/** The file's extension, with its dot, lower-cased; empty if it has none Loom would keep. */
 function extensionOf(name: string): string {
   const match = /\.([A-Za-z0-9]{1,10})$/.exec(name);
   return match ? `.${match[1]!.toLowerCase()}` : '';
 }
 
-/** The media type the renderer gave, if it looks like one, or else the one its extension says. */
 function mimeTypeOf(name: string, given: string | undefined): string {
   if (given && /^[\w.+-]+\/[\w.+-]+$/.test(given)) return given.toLowerCase();
   return MIME_TYPES[extensionOf(name).slice(1)] ?? 'application/octet-stream';

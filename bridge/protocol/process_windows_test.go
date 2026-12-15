@@ -7,7 +7,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// running reports whether the process pid exists and has not exited.
 func running(pid int) bool {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, uint32(pid))
 	if err != nil {
@@ -18,8 +17,6 @@ func running(pid int) bool {
 	return event == uint32(windows.WAIT_TIMEOUT)
 }
 
-// killStray kills a tool this test started that is still running, by the
-// handle of the PID it reported, and waits for it to exit.
 func killStray(pid int) {
 	if !running(pid) {
 		return

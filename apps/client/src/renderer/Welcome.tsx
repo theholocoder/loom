@@ -1,5 +1,3 @@
-// The main pane on first run, with no Project yet: what Loom is, one way
-// forward, and whether some agent is ready in some Environment.
 import { FolderOpen } from 'lucide-react';
 import { useTopic } from './api';
 import { Logo } from './Logo';
@@ -10,7 +8,6 @@ export function Welcome({ onAddProject }: { onAddProject: () => void }) {
   useAgentCheck();
   const ready = anyAgentReady(useTopic('environments'));
   return (
-    // Still the main pane's Session landmark, as it is with a Project; the welcome is a region in it.
     <main className="main" aria-label="Session">
       <section className="welcome" aria-label="Welcome">
         <h1>

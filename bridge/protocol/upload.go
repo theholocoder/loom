@@ -14,13 +14,8 @@ import (
 	"time"
 )
 
-// uploadIdleTimeout is how long an upload may go without a chunk before it
-// is dropped with what it wrote.
 var uploadIdleTimeout = 2 * time.Minute
 
-// uploads are the files main is sending in chunks, by id: each is written
-// beside its place, hashed as it goes, and renamed in once whole (see
-// files.upload.begin, files.upload.chunk and files.upload.end).
 type uploads struct {
 	mu   sync.Mutex
 	next int
@@ -56,8 +51,6 @@ type uploadBeginResult struct {
 	Present bool   `json:"present"`
 }
 
-// begin starts an upload of a file of Size bytes hashing to Sha256 at Path,
-// or says it is there already, so nothing need be sent.
 func (u *uploads) begin(params uploadBeginParams) (*uploadBeginResult, *Error) {
 	if params.Path == "" || params.Size < 0 || !isSha256(params.Sha256) {
 		return nil, &Error{Code: "bad_params", Message: "files.upload.begin needs a path, a size and a sha256"}
@@ -82,8 +75,7 @@ func (u *uploads) begin(params uploadBeginParams) (*uploadBeginResult, *Error) {
 type uploadChunkParams struct {
 	Upload string `json:"upload"`
 	Offset int64  `json:"offset"`
-	// JSON carries it as base64.
-	Data []byte `json:"data"`
+	Data   []byte `json:"data"`
 }
 
 // chunk writes the next bytes of an upload: Offset must be what it has
@@ -118,8 +110,6 @@ type uploadParams struct {
 	Upload string `json:"upload"`
 }
 
-// end puts a whole upload in its place, once its size and hash check out;
-// otherwise it drops it.
 func (u *uploads) end(params uploadParams) (*struct{}, *Error) {
 	up := u.take(params.Upload)
 	if up == nil {
@@ -147,7 +137,6 @@ func (u *uploads) end(params uploadParams) (*struct{}, *Error) {
 	return &struct{}{}, nil
 }
 
-// abort drops an upload with what it wrote.
 func (u *uploads) abort(params uploadParams) (*struct{}, *Error) {
 	if !u.drop(params.Upload) {
 		return nil, unknownUpload(params.Upload)
@@ -155,7 +144,6 @@ func (u *uploads) abort(params uploadParams) (*struct{}, *Error) {
 	return &struct{}{}, nil
 }
 
-// abortAll drops every upload still open, as when main goes.
 func (u *uploads) abortAll() {
 	u.mu.Lock()
 	ids := make([]string, 0, len(u.open))
@@ -168,8 +156,6 @@ func (u *uploads) abortAll() {
 	}
 }
 
-// expire drops an upload its idle timer fired for, unless a chunk came while
-// the timer waited on it.
 func (u *uploads) expire(id string, up *upload) {
 	up.mu.Lock()
 	idle := time.Since(up.touched) >= uploadIdleTimeout
@@ -224,9 +210,6 @@ type copyToResult struct {
 	Present bool `json:"present"`
 }
 
-// copyTo puts a copy of a file on this machine at To, cloned copy-on-write
-// where the filesystem can, replacing what was there; or says it is there
-// already, of Size bytes hashing to Sha256.
 func copyTo(params copyToParams) (*copyToResult, *Error) {
 	if params.From == "" || params.To == "" || params.Size < 0 || !isSha256(params.Sha256) {
 		return nil, &Error{Code: "bad_params", Message: "files.copyTo needs from, to, a size and a sha256"}
@@ -268,7 +251,6 @@ type removeParams struct {
 	Path string `json:"path"`
 }
 
-// removePath removes a file or a folder with all in it; nothing there is no error.
 func removePath(params removeParams) (*struct{}, *Error) {
 	if params.Path == "" {
 		return nil, &Error{Code: "bad_params", Message: "files.remove needs a path"}
@@ -279,7 +261,6 @@ func removePath(params removeParams) (*struct{}, *Error) {
 	return &struct{}{}, nil
 }
 
-// isPresent says whether a regular file of size bytes hashing to sha is at path.
 func isPresent(path string, size int64, sha string) bool {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() != size {
@@ -297,8 +278,6 @@ func isPresent(path string, size int64, sha string) bool {
 	return hex.EncodeToString(h.Sum(nil)) == sha
 }
 
-// createBeside makes an empty file next to path, in the folders it needs
-// (private to the user), for putInPlace to rename in.
 func createBeside(path string) (*os.File, error) {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

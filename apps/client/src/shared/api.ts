@@ -187,13 +187,10 @@ export interface Project {
   name: string;
   color: ProjectColor;
   avatar?: string;
-  /** Which image its avatar shows, over `avatar`, changing with each new one: its bytes are `projects.avatarImage`'s. */
   avatarImage?: string;
   defaultAgent?: string;
   defaultModel?: ModelPick;
-  /** The working copy the New Session dialog starts on for it; none for a new worktree. */
   defaultWorkingCopy?: WorkingCopyChoice;
-  /** Set when the Dashboard counts it in "Other projects" rather than on its own. */
   offDashboard?: true;
   branchPrefix: string;
   defaultBranch?: string;
@@ -267,12 +264,10 @@ export function awaitsWorktree({ setup }: Pick<Session, 'setup'>): boolean {
   return !!setup?.steps.some((step) => step.kind === 'worktree' && step.state !== 'done');
 }
 
-/** Where a new Session works, as the New Session dialog offers it: a new worktree, an existing one, or the checkout's branch. */
 export type WorkingCopyChoice = 'worktree' | 'existing' | 'checkout';
 
 export const WORKING_COPY_CHOICES: readonly WorkingCopyChoice[] = ['worktree', 'existing', 'checkout'];
 
-/** An avatar's image, as Loom keeps it. */
 export interface AvatarImage {
   type: string;
   data: Uint8Array;
@@ -479,14 +474,11 @@ export type Server =
   | { kind: 'container'; key: string; id: string; name: string; image: string; ports: number[]; startedAt?: number }
   | { kind: 'local'; key: string; name: string; pid: number; command: string; ports: number[]; startedAt?: number };
 
-/** What became of the branch a merged Session kept: gone, checked out in a worktree still, or kept with its commits on no remote branch. */
 export type EndedBranch = { state: 'gone' } | { state: 'checked-out' } | { state: 'kept'; unpushedCommits: number };
 export type ArchiveResult = { archived: true } | { archived: false; unsavedWork: UnsavedWork; heldBack?: UnsavedSession[] };
 
-/** A step archiving a Session takes, in this order; each archive takes only the ones that apply to it. */
 export type ArchiveStep = 'unsaved-work' | 'lead-sessions' | 'stop-agent' | 'commit-work' | 'remove-worktree' | 'delete-branch';
 
-/** Each archive step in words: while it runs, and when it fails. */
 export const ARCHIVE_STEPS: Record<ArchiveStep, { doing: string; failed: string }> = {
   'unsaved-work': { doing: 'Checking for unsaved work', failed: "Couldn't check for unsaved work" },
   'lead-sessions': { doing: 'Archiving its Sessions', failed: "Couldn't archive its Sessions" },
@@ -506,9 +498,7 @@ export interface ArchiveProgress {
   steps: ArchiveStep[];
   done: number;
   error?: string;
-  /** The Session as archiving found it, which keeps its card where it was, in its section and its place, until the card leaves. */
   before: Pick<Session, 'status' | 'waitingReason' | 'snoozedUntil' | 'updatedAt'>;
-  /** When archiving began, telling one archive from the next. */
   startedAt: number;
 }
 
@@ -713,18 +703,11 @@ export interface Attachment {
   hash: string;
 }
 
-/**
- * An image the agent showed in its answer: a copy filed by its hash in the
- * Session's folder in the Environment, read from there each time it shows,
- * or, for an image it sent as data, kept by the Client.
- */
 export interface AgentAttachment extends Attachment {
   /** The path the agent named it by; none for one sent as data. */
   path?: string;
   caption?: string;
-  /** Shown in the text, where the agent wrote it as a Markdown image. */
   inline?: true;
-  /** Kept by the Client, as the agent sent it as data. */
   kept?: true;
 }
 
@@ -1061,7 +1044,6 @@ export type TranscriptItem =
 
 export type MergeRequestEnded = Extract<TranscriptItem, { kind: 'merge-request-ended' }>;
 
-/** The branch an ended Merge request's card may offer to delete: merged, its Session's Merge request still, and not deleted yet. */
 export function branchToOffer(card: MergeRequestEnded, session: Pick<Session, 'mergeRequest'>): string | undefined {
   return card.state === 'merged' && !card.branchDeleted && session.mergeRequest?.url === card.url ? card.branch : undefined;
 }
@@ -1220,7 +1202,6 @@ export interface Commands {
   'projects.remove': { params: { id: number; discard?: boolean }; result: RemoveProjectResult };
   'projects.setBranchPrefix': { params: { id: number; branchPrefix: string }; result: Project };
   'projects.edit': { params: ProjectEdit; result: Project };
-  /** Asks the user for an image in the Project's root and makes it its avatar; null when they cancel. */
   'projects.chooseAvatarImage': { params: { id: number }; result: Project | null };
   'projects.avatarImage': { params: { id: number }; result: AvatarImage | null };
   'projects.issues': { params: { id: number; search?: string }; result: Issue[] };

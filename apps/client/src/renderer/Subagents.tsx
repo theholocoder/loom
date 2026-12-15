@@ -1,7 +1,3 @@
-// A Session's Subagents (CONTEXT.md): a card for each where its parent
-// started it, a readonly view of one in place of the conversation with a
-// footer in place of the composer, and the Glance strip chip listing them
-// once there are any.
 import { ArrowLeft, CircleCheckBig, CircleSlash, LoaderCircle, OctagonX, Square, Workflow } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { keepsWhenSaid, modelNameIn, type ModelChoice, type Session, type Subagent, type SubagentStatus, type TranscriptItem } from '../shared/api';
@@ -25,7 +21,6 @@ const STATUS: Record<SubagentStatus, { label: string; icon: ReactNode }> = {
   interrupted: { label: 'Stopped', icon: <CircleSlash className="sm" /> },
 };
 
-/** The time now, again every second while `ticking`. */
 function useNow(ticking: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -37,17 +32,14 @@ function useNow(ticking: boolean): number {
   return now;
 }
 
-/** How long it has run: until now while it runs, else until it ended. */
 function elapsed(subagent: Subagent, now: number): string {
   return formatDuration(Math.max(0, (subagent.endedAt ?? now) - subagent.startedAt));
 }
 
-/** The Subagent a subagent tool call started, if Loom knows it: by the id the agent gave, else by the call. */
 export function subagentOfCall(item: Tool, subagents: readonly Subagent[]): Subagent | undefined {
   return subagents.find((s) => s.id === item.subagentId) ?? subagents.find((s) => s.toolCallId === item.toolCallId && s.depth >= 1);
 }
 
-/** Whether a tool call card is one starting a Subagent, shown as its Subagent's card. */
 export function startsSubagent(item: Tool, subagents: readonly Subagent[]): boolean {
   return subagentOfCall(item, subagents) !== undefined;
 }
@@ -64,11 +56,6 @@ function StatusLine({ subagent }: { subagent: Subagent }) {
   );
 }
 
-/**
- * A Subagent's card where its parent started it: its agent, what it does,
- * how it goes and for how long, its model when not the Session's; Stop
- * while it runs, when its agent can. Clicking it opens the Subagent.
- */
 export function SubagentCard({
   subagent,
   sessionModel,
@@ -78,7 +65,6 @@ export function SubagentCard({
 }: {
   subagent: Subagent;
   sessionModel: string | undefined;
-  /** The models the agent offers, which name the model. */
   models: readonly ModelChoice[] | undefined;
   onOpen: () => void;
   onStop?: () => void;
@@ -129,12 +115,6 @@ function SubagentPrompt({ from, text }: { from: string; text: string }) {
   );
 }
 
-/**
- * One Subagent's conversation, readonly, in place of the Session's, live
- * while it runs; its nested Subagents as cards. A footer in place of the
- * composer goes back up one level and says what it is. What it asked the
- * user is answered in the Session.
- */
 export function SubagentView({
   session,
   subagent,
@@ -147,10 +127,8 @@ export function SubagentView({
   session: Session;
   subagent: Subagent;
   subagents: readonly Subagent[];
-  /** What it asks and waits on an answer to, in the Session's conversation, if anything. */
   asking: Extract<TranscriptItem, { kind: 'question' | 'approval' }> | undefined;
   onOpen: (subagentId: string) => void;
-  /** Back to its parent: `undefined` for the Session. */
   onBack: (to: string | undefined) => void;
   onStop?: (subagentId: string) => void;
 }) {
@@ -228,11 +206,6 @@ export function SubagentView({
   );
 }
 
-/**
- * The Glance strip chip once the Session has started a Subagent, kept after
- * they end so what they did stays at hand: it lists them all, a click
- * opening one. It does not move; the Session's Working says something runs.
- */
 export function SubagentsChip({ session, open, onToggle, onOpen }: { session: Session; open: boolean; onToggle: () => void; onOpen: (subagentId: string) => void }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const subagents = useTopic('subagents', { sessionId: session.id }) ?? [];
@@ -266,7 +239,6 @@ export function SubagentsChip({ session, open, onToggle, onOpen }: { session: Se
   );
 }
 
-/** The Subagents, each followed by the ones it started, in the order they started. */
 function inTreeOrder(subagents: readonly Subagent[]): Subagent[] {
   const known = new Set(subagents.map((s) => s.id));
   const childrenOf = (parent: string | undefined) => subagents.filter((s) => (s.parentId && known.has(s.parentId) ? s.parentId : undefined) === parent);

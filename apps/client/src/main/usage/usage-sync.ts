@@ -1,14 +1,3 @@
-// Counting usage from each agent's own records (ADR 0012). For an agent that
-// keeps them (AgentAdapter.usage), Loom lists its conversations in each
-// Environment, Loom's and the user's own alike, and counts each step that
-// used the model on the day it completed, under its model: a Session's own
-// conversation's and its Subagents' for that Session, Session highlights'
-// checks' for Session highlights, and any other's for "outside Loom". How far
-// each conversation has been counted is kept, so nothing is counted twice
-// however often Loom looks. The steps from before Loom first read the
-// records are counted into the past once, in the background. It is agent
-// agnostic: an agent only has to list its conversations and their steps
-// (AgentUsageSource).
 import type { Transaction } from 'kysely';
 import { totalTokens, type TokenCounts, type UsageStatus } from '../../shared/api';
 import type { AgentConversation, AgentUsageSource, UsageStep, UsageTotal } from '../agents/adapter';
@@ -28,9 +17,7 @@ import { dayOf, recordTurn } from './usage';
  */
 export const SYNC_OVERLAP_MS = 5 * 60_000;
 
-/** The longest chain of Subagents followed up to the conversation that started it. */
 const MAX_DEPTH = 16;
-/** Ids asked of the database at once. */
 const ID_BATCH = 500;
 const PAST_READERS = 6;
 /** Sorts after any step id: at a conversation's first reading, every step completed by then is the past's. */
@@ -42,28 +29,17 @@ export type UsageAgent = { name: string; usage: AgentUsageSource };
 export interface UsageSyncOptions {
   db: LoomDatabase;
   clock: Clock;
-  /** The agents whose own records Loom reads, by name, as their Sessions name them. */
   agents: ReadonlyArray<UsageAgent>;
-  /** How to ask the Environment with this id, if Loom has it and it is connected. */
   environment: (id: string) => BridgeCall | undefined;
   readable: (agent: UsageAgent, environmentId: string) => Promise<boolean>;
   installed: (agent: string, environmentId: string) => boolean;
-  /**
-   * Whether a folder in the Environment is one of Loom's own (a worktree it
-   * made, Session highlights' checks' folder): what ran there before Loom
-   * first read the records was counted from Loom's runs, or was a Session's
-   * since deleted.
-   */
   loomFolder: (environmentId: string, directory: string) => boolean;
-  /** What a Session's usage is filed under: undefined for one Loom no longer has. */
   session: (id: number) => { projectId: number; projectName: string; modelName: (agent: string, model: string) => string | undefined } | undefined;
-  /** Usage was added to a Session's own: its cost null when not known. */
   onSessionUsage: (id: number, tokens: TokenCounts, cost: number | null) => void;
   onSubagentUsage: (id: number, subagentId: string, tokens: TokenCounts) => void;
   onStatus: (status: UsageStatus) => void;
 }
 
-/** Whose a conversation is, once known. */
 interface Owner {
   owner: ConversationOwner;
   sessionId: number | null;
@@ -71,7 +47,6 @@ interface Owner {
 
 type Recorded = { session?: UsageTotal };
 
-/** Usage added up by day and model: its cost null when some of it has none known. */
 type Tally = Map<string, { day: string; model: string; tokens: TokenCounts; cost: number | null }>;
 
 const NOTHING: TokenCounts = { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 };
@@ -79,17 +54,13 @@ const NOTHING: TokenCounts = { input: 0, output: 0, reasoning: 0, cacheRead: 0, 
 export class UsageSync {
   /** The agents' records read at least once, by `agent\0environment`: their usage is counted from them, not from what Loom's runs report. */
   private readonly covered = new Set<string>();
-  /** The reading going on for each, and the one asked to follow it. */
   private readonly running = new Map<string, Promise<void>>();
   private readonly again = new Map<string, Promise<void>>();
-  /** The counting of the past going on for each. */
   private readonly backfills = new Map<string, Promise<void>>();
-  /** Those with past steps still to count, as far as Loom knows. */
   private readonly pastPending = new Set<string>();
   private readonly repositoryLookups = new Map<string, Promise<void>>();
   private readonly foldersAsked = new Map<string, Set<string>>();
   private readonly originsAsked = new Map<string, Set<string>>();
-  /** The last failure reported for each, so a lasting one is reported once. */
   private readonly failures = new Map<string, string>();
   private stopped = false;
   private revision = 0;
@@ -105,11 +76,6 @@ export class UsageSync {
     return sync;
   }
 
-  /**
-   * Whether the agent's usage in the Environment is counted from its own
-   * records: once they have been read. Until then, what Loom's runs report
-   * is counted instead.
-   */
   covers(agent: string, environmentId: string): boolean {
     return this.covered.has(keyOf(agent, environmentId));
   }
@@ -135,27 +101,19 @@ export class UsageSync {
     this.options.onStatus(status);
   }
 
-  /** Files the agent's conversation `id` as a Session highlights check of Session `sessionId`, before it uses anything. */
   async registerHighlights(agent: string, environmentId: string, id: string, sessionId: number): Promise<void> {
     await this.options.db
       .insertInto('agent_conversations')
       .values({ agent, environment_id: environmentId, id, owner: 'highlights', session_id: sessionId, seen_through: 0, counted_through: 0, counted_step: '', backfill_through: null, model: null, past_total: null, recount: 0, started_at: null, run_started_at: null, ...columnsOf(NOTHING, 0) })
-      // A reading that came first may have filed it as outside Loom, before it used anything.
       .onConflict((oc) => oc.columns(['agent', 'environment_id', 'id']).doUpdateSet({ owner: 'highlights', session_id: sessionId }))
       .execute();
   }
 
-  /**
-   * Reads the agent's records in the Environment (every agent's, without
-   * one) and counts what changed. One asked while one runs follows it.
-   * Never rejects: a failure is logged, and what it missed is counted next time.
-   */
   sync(environmentId: string, agent?: string): Promise<void> {
     const agents = this.options.agents.filter((a) => agent === undefined || a.name === agent);
     return Promise.all(agents.map((a) => this.syncOne(a, environmentId))).then(() => {});
   }
 
-  /** Starts no more readings, and resolves once those going on have ended: what they leave is counted at the next start. */
   async stop(): Promise<void> {
     this.stopped = true;
     await Promise.all([...this.running.values(), ...this.again.values(), ...this.backfills.values(), ...this.repositoryLookups.values()]);
@@ -214,20 +172,16 @@ export class UsageSync {
     const syncedThrough = Math.max(state?.synced_through ?? 0, ...conversations.map((c) => c.updatedAt));
 
     if (state === undefined) {
-      // The first reading counts nothing now: every step so far is the past's, counted in the background.
       await db.transaction().execute(async (trx) => {
         for (const c of conversations) {
           const owner = owners.get(c.id)!;
-          // All it has used so far is accounted for: the past's, counted in the background.
           const past = { seen_through: c.updatedAt, counted_through: c.updatedAt, counted_step: ALL_STEPS, backfill_through: c.updatedAt, past_total: c.total ? JSON.stringify(c.total) : null, ...columnsOf(c.total?.tokens ?? NOTHING, c.total?.cost ?? 0) };
           await trx
             .insertInto('agent_conversations')
             .values({ agent: agent.name, environment_id: environmentId, id: c.id, owner: owner.owner, session_id: owner.sessionId, model: null, recount: 0, started_at: this.startedAt(environmentId, c, owner), run_started_at: null, ...past })
-            // One filed already (a check filed before it ran) keeps its owner.
             .onConflict((oc) => oc.columns(['agent', 'environment_id', 'id']).doUpdateSet(past))
             .execute();
         }
-        // What Loom recorded of its Sessions' runs so far: their past steps count beyond it, however much they run meanwhile.
         const columns = ['day', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'reasoning_tokens', 'cost'] as const;
         await trx
           .insertInto('usage_baseline')
@@ -250,7 +204,6 @@ export class UsageSync {
 
     for (const conversation of conversations) {
       const before = counted.get(conversation.id);
-      // Unchanged since its steps were last read.
       if (before && conversation.updatedAt <= before.seen_through && sameOwner(before, owners.get(conversation.id)!)) continue;
       await this.countSteps(agent, environmentId, call, conversation, owners.get(conversation.id)!, before).catch((error: unknown) =>
         this.failed(keyOf(agent.name, environmentId), `could not read the steps of ${agent.name}'s conversation ${conversation.id}:`, error),
@@ -342,7 +295,6 @@ export class UsageSync {
     return changed;
   }
 
-  /** Counts the conversation's steps completed since it was last counted, each on its day and under its model. */
   private async countSteps(agent: UsageAgent, environmentId: string, call: BridgeCall, conversation: AgentConversation, owner: Owner, before: AgentConversationsTable | undefined): Promise<void> {
     let through = before ? { at: before.counted_through, id: before.counted_step } : { at: 0, id: '' };
     const refiled = before?.owner === 'outside' && owner.owner !== 'outside';
@@ -353,7 +305,6 @@ export class UsageSync {
       steps = listed.filter((s) => after(s, through));
       if (refiled) moved = listed.filter((s) => !after(s, through) && (before.backfill_through === null || s.at > before.backfill_through));
     } catch (error) {
-      // Steps it can't list (one too big for the bridge to pass on) are counted from its total, at once, as of its last change.
       if (!conversation.total) throw error;
       this.failed(keyOf(agent.name, environmentId), `could not read the steps of ${agent.name}'s conversation ${conversation.id}, counted from its total:`, error);
       steps = [];
@@ -421,7 +372,6 @@ export class UsageSync {
       return {};
     }
     const session = owner.sessionId === null ? undefined : this.options.session(owner.sessionId);
-    // A Session Loom no longer has uses nothing more: what's left of it was used before it was deleted.
     if (!session) return undefined;
     let tokens = NOTHING;
     let cost: number | null = 0;
@@ -434,7 +384,6 @@ export class UsageSync {
     return owner.owner === 'session' ? { session: { tokens, cost } } : {};
   }
 
-  /** Counts, in the background, the steps from before Loom first read the agent's records in the Environment. */
   private backfill(agent: UsageAgent, environmentId: string): void {
     const key = keyOf(agent.name, environmentId);
     if (this.stopped || this.backfills.has(key) || !this.pastPending.has(key)) return;
@@ -449,13 +398,6 @@ export class UsageSync {
     this.publish();
   }
 
-  /**
-   * Counts each conversation's past steps, those of one owner together: use
-   * outside Loom as it is, except in Loom's own folders; a Session's, only
-   * what its runs didn't report (its Subagents, the runs its agent started
-   * on its own), as what it used by day and model beyond what Loom recorded
-   * then; Session highlights' checks' not at all, as their runs reported it all.
-   */
   private async countPast(agent: UsageAgent, environmentId: string): Promise<void> {
     const key = keyOf(agent.name, environmentId);
     const { db } = this.options;
@@ -546,7 +488,6 @@ export class UsageSync {
     return true;
   }
 
-  /** How far Loom has counted each of these conversations, by id. */
   private async countedOf(agent: string, environmentId: string, ids: string[]): Promise<Map<string, AgentConversationsTable>> {
     const found = new Map<string, AgentConversationsTable>();
     for (const batch of batches(ids)) {
@@ -556,13 +497,6 @@ export class UsageSync {
     return found;
   }
 
-  /**
-   * Whose each conversation is: as filed already, a Session's or Session
-   * highlights'; else a Session's own conversation; else one of a Session's
-   * Subagents; else whose the conversation that started it is, followed up
-   * the chain; else outside Loom. One filed as outside Loom is looked for
-   * again, as Loom may file one before it learns that it is a Session's.
-   */
   private async ownersOf(agent: string, environmentId: string, conversations: AgentConversation[]): Promise<Map<string, Owner>> {
     const parents = new Map<string, string | undefined>(conversations.map((c) => [c.id, c.parentId]));
     const known = new Map<string, Owner>();
@@ -570,7 +504,6 @@ export class UsageSync {
     for (let depth = 0; asking.length && depth < MAX_DEPTH; depth++) {
       const found = await this.knownOwners(agent, environmentId, asking);
       for (const [id, owner] of found) known.set(id, owner);
-      // Next, the conversations that started those still unknown, unless listed (they are asked already).
       asking = [...new Set(asking.filter((id) => !known.has(id)).flatMap((id) => (parents.get(id) && !parents.has(parents.get(id)!) ? [parents.get(id)!] : [])))];
       for (const id of asking) parents.set(id, undefined);
     }
@@ -583,7 +516,6 @@ export class UsageSync {
     return new Map(conversations.map((c) => [c.id, ownerOf(c.id)]));
   }
 
-  /** The owners Loom knows of these conversations without following any chain. */
   private async knownOwners(agent: string, environmentId: string, ids: string[]): Promise<Map<string, Owner>> {
     const { db } = this.options;
     const known = new Map<string, Owner>();
@@ -629,7 +561,6 @@ function sameOwner(row: AgentConversationsTable, owner: Owner): boolean {
   return row.owner === owner.owner && row.session_id === owner.sessionId;
 }
 
-/** Whether a step comes after the point `through`: completed later, or then with a greater id. */
 function after(step: UsageStep, through: { at: number; id: string }): boolean {
   return step.at > through.at || (step.at === through.at && step.id > through.id);
 }
@@ -638,7 +569,6 @@ function byTime(a: UsageStep, b: UsageStep): number {
   return a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
-/** Steps added up by the day they completed and their model. */
 function tallyOf(steps: Array<Pick<UsageStep, 'at' | 'model' | 'tokens' | 'cost'>>): Tally {
   const tally: Tally = new Map();
   for (const step of steps) {
@@ -661,7 +591,6 @@ function merged(a: Tally, b: Tally): Tally {
   return out;
 }
 
-/** What a Session's past steps used, by day and model, beyond what Loom had recorded of its runs when it first read the records. */
 async function beyondRecorded(trx: Transaction<Schema>, agent: string, environmentId: string, sessionId: number, tally: Tally): Promise<Tally> {
   const rows = await trx.selectFrom('usage_baseline').selectAll().where('agent', '=', agent).where('environment_id', '=', environmentId).where('session_id', '=', sessionId).execute();
   const out: Tally = new Map();
@@ -702,12 +631,10 @@ async function firstCounted(trx: Transaction<Schema>, agent: string, environment
   return fresh;
 }
 
-/** What the steps cost, an unknown cost as none: what is measured against a total, which only an agent recording costs keeps. */
 function knownCostOf(steps: UsageStep[]): number {
   return steps.reduce((total, s) => total + (s.cost ?? 0), 0);
 }
 
-/** Two costs added up: unknown when either is. */
 function plusCost(a: number | null, b: number | null): number | null {
   return a === null || b === null ? null : a + b;
 }
@@ -716,7 +643,6 @@ function sumOf(steps: UsageStep[]): TokenCounts {
   return steps.reduce((sum, s) => plus(sum, s.tokens), NOTHING);
 }
 
-/** What `total` has beyond `accounted`, kind by kind. */
 function beyond(total: UsageTotal, accounted: { tokens: TokenCounts; cost: number }): UsageTotal {
   const t = total.tokens;
   const a = accounted.tokens;

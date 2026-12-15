@@ -48,12 +48,10 @@ function renderApp(handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
 }
 
 const inbox = () => within(screen.getByRole('complementary', { name: 'Inbox' }));
-/** Shows the Session titled `title`, from its Inbox card. */
 const open = (title: string) => fireEvent.click(inbox().getByRole('button', { name: title }));
 const composer = () => within(screen.getByRole('form', { name: 'Composer' }));
 const prompt = () => composer().getByRole('textbox', { name: 'Prompt' });
 
-/** Types `text` into the prompt, the caret at `caret` (its end by default). */
 function type(text: string, caret = text.length) {
   typeIn(prompt(), text, caret);
 }
@@ -133,7 +131,6 @@ describe("a Session's draft", () => {
 });
 
 describe("New Session's draft", () => {
-  /** Opens New Session on the only Project, from the Inbox's New menu. */
   const startNew = () => {
     fireEvent.click(screen.getByRole('button', { name: 'New' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
@@ -151,7 +148,6 @@ describe("New Session's draft", () => {
     startNew();
     expect(promptText(prompt())).toBe('Add dark mode');
     expect(within(composer().getByRole('list', { name: 'Attachments' })).getByRole('listitem').textContent).toContain('mock.png');
-    // The branch is suggested from it, as from what is typed.
     expect((screen.getByRole('textbox', { name: 'Branch' }) as HTMLInputElement).value).toBe('loom/add-dark-mode');
   });
 
@@ -184,7 +180,6 @@ describe("New Session's draft", () => {
     open('Fix login');
     startNew();
     fireEvent.keyDown(document.body, { key: 'Escape' });
-    // Esc gives up only while nothing is typed.
     expect(screen.getByRole('main', { name: 'New Session' })).toBeTruthy();
   });
 });

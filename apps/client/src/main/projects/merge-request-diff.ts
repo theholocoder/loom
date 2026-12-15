@@ -1,18 +1,11 @@
-// A Merge request's diff as its Panel's Diff tab shows it, read through the
-// Forge's CLI and the user's login (ADR 0002) when the tab asks: each file it
-// changes, with its unified diff, as the Forge lists them (`pulls/<n>/files`
-// on GitHub, `merge_requests/<n>/diffs` on GitLab). Neither gives a diff's
-// file headers, so Loom writes them, as git would.
 import type { ForgeStatus, MergeRequestDiff, MergeRequestDiffFile } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import { MAX_FILE_DIFF_CHARS } from '../sessions/diff';
 import { runJsonList } from './forge-cli';
 import { mergeRequestForge } from './merge-requests';
 
-/** How many files one call lists at most: past what it lists, Loom says there are more. */
 export const MAX_MERGE_REQUEST_DIFF_FILES = 100;
 
-/** Reads Merge request `number`'s diff from `forge`, running glab in `workingCopy`; rejects when the Forge can't say. */
 export async function readMergeRequestDiff(call: BridgeCall, forge: ForgeStatus | undefined, workingCopy: string, number: number): Promise<MergeRequestDiff> {
   const { kind } = mergeRequestForge(forge);
   const { files, more } = kind === 'github' ? await readGitHub(call, forge!.host!, forge!.repository!, number) : await readGitLab(call, forge!.repository!, workingCopy, number);
@@ -21,11 +14,9 @@ export async function readMergeRequestDiff(call: BridgeCall, forge: ForgeStatus 
 
 interface ListedFiles {
   files: MergeRequestDiffFile[];
-  /** Whether the Merge request may change more. */
   more: boolean;
 }
 
-/** A file as GitHub's `pulls/<n>/files` lists it. */
 interface GitHubFile {
   filename: string;
   previous_filename?: string;
@@ -61,7 +52,6 @@ async function readGitHub(call: BridgeCall, host: string, repository: string, nu
   return { files, more };
 }
 
-/** A file as GitLab's `merge_requests/<n>/diffs` lists it. */
 interface GitLabDiff {
   old_path: string;
   new_path: string;
@@ -71,7 +61,6 @@ interface GitLabDiff {
   a_mode?: string;
   b_mode?: string;
   diff: string;
-  /** Set when GitLab leaves its diff out, as too large. */
   too_large?: boolean;
 }
 
@@ -106,7 +95,6 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
   return { files, more };
 }
 
-/** A file of the diff, its hunks under the headers git would give them, cut short past MAX_FILE_DIFF_CHARS. */
 function diffFile(file: {
   path: string;
   oldPath: string | undefined;
@@ -116,7 +104,6 @@ function diffFile(file: {
   binary: boolean;
   patch: string | undefined;
   tooLarge: boolean;
-  /** Whether the Merge request adds it. */
   created: boolean;
 }): MergeRequestDiffFile {
   const { path, oldPath, change, added, removed, binary, patch, tooLarge, created } = file;

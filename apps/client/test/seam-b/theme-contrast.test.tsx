@@ -9,7 +9,6 @@ import { PROJECT_COLOR_NAMES } from '../../src/shared/projects';
 
 const css = readFileSync(join(__dirname, '../../src/renderer/styles.css'), 'utf8');
 
-/** A theme's colour tokens, by name, from its `[data-theme]` block. */
 function tokens(theme: string): (name: string) => string {
   const block = new RegExp(`\\[data-theme="${theme}"\\]\\s*\\{([^}]*)\\}`).exec(css)?.[1];
   if (block === undefined) throw new Error(`styles.css has no [data-theme="${theme}"] block`);
@@ -36,9 +35,7 @@ function contrast(a: string, b: string): number {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
-/** The colours text is drawn in. */
 const TEXT = ['text', 'muted', 'accent', 'wait', 'work', 'ok', 'err'];
-/** What that text sits on: the page, panels, controls, hovered and selected rows, the user's messages, code. */
 const SURFACES = ['bg', 'panel', 'panel2', 'hover', 'sel', 'user', 'code'];
 
 describe.each(Object.keys(THEMES))('the %s theme', (theme) => {
@@ -65,7 +62,6 @@ describe.each((Object.keys(ACCENTS) as Accent[]).filter((accent) => accent !== '
   });
 });
 
-/** A theme's colour tokens from every rule naming it, alone or among others, as the cascade merges them. */
 function allTokens(theme: string): Map<string, string> {
   const colours = new Map<string, string>();
   for (const [, selectors, body] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*)\{([^}]*)\}/g)) {

@@ -63,7 +63,6 @@ describe('Approval requests', () => {
     const { card, click, decisions } = openSession([forcePush]);
     expect(within(card()).getByText('git push --force origin HEAD', { selector: 'pre' })).toBeTruthy();
     expect(within(card()).getByText('The agent is asking you')).toBeTruthy();
-    // The composer waits on the card.
     const composer = within(screen.getByRole('form', { name: 'Composer' }));
     expect(composer.getByRole('textbox', { name: 'Prompt' }).getAttribute('aria-placeholder')).toBe('Approve or deny the request above to go on.');
     typeIn(composer.getByRole('textbox', { name: 'Prompt' }), 'Go on');
@@ -84,7 +83,6 @@ describe('Approval requests', () => {
     const { card } = openSession([forcePush]);
     const controls = [...card().querySelectorAll('button, input')].map((c) => c.getAttribute('aria-label') ?? c.textContent);
     expect(controls).toEqual(['Approve once', 'Approve for this Session: Force push, push another branch', 'Message to the agent if you deny it', 'Deny']);
-    // The category is said once, above; the button names it to a screen reader.
     expect(within(card()).getByRole('button', { name: /^Approve for this Session/ }).textContent).toBe('Approve for this Session');
   });
 

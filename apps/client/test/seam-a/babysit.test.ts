@@ -19,8 +19,6 @@ type Scripted = NonNullable<ForgeCliScript['mergeRequests']>[number];
 type Activity = Omit<Scripted, 'number' | 'url' | 'branch'>;
 type Extras = Pick<ForgeCliScript, 'viewer' | 'offline'>;
 
-/** Main with one Session whose Merge request 12 is linked and has had its baseline poll, over `initial` activity. */
-/** With `worktree`, the Session works in a worktree of the branch, with all of it pushed to a second remote. */
 async function babysat(
   cli: ForgeCli,
   initial: Activity = {},
@@ -60,10 +58,8 @@ async function babysat(
 }
 
 const sessionOf = (list: Session[], id: number) => list.find((s) => s.id === id)!;
-/** The Session's open review threads, once they satisfy `predicate`. */
 const threadsWhere = (main: MainHarness, id: number, predicate: (threads: ReviewThread[]) => boolean = () => true) => waitFor(main.api, 'reviewThreads', predicate, { sessionId: id });
 
-/** Moves the clock `ms` on and waits for the poll that falls due there to land. */
 async function pollAfter(main: MainHarness, id: number, ms: number) {
   await main.elapse(ms);
   const at = main.clock.now();
@@ -103,7 +99,6 @@ describe('Babysit on GitHub', () => {
   });
 });
 
-/** Asks for a poll now, as the window gaining focus does, and waits for it to land. */
 async function pollNow(main: MainHarness, id: number) {
   await main.elapse(1000);
   const at = main.clock.now();
@@ -424,7 +419,6 @@ describe('Babysit state', () => {
 });
 
 const endedCards = (items: TranscriptItem[]) => items.filter((i) => i.kind === 'merge-request-ended');
-/** Asks for a poll now, for a Merge request that has just ended: the Session may be archived before the poll's time shows. */
 async function pollEnded(main: MainHarness) {
   await main.elapse(1000);
   await main.api.invoke('sessions.check');
@@ -463,7 +457,6 @@ describe('a Merge request no longer open', () => {
     expect(sessionOf(await main.api.invoke('sessions.list'), id)).toMatchObject({ status: 'waiting', mergeRequestState: 'merged' });
     expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit).toBeUndefined();
 
-    // Nor once main starts again.
     await main.close();
     const again = await startMain({ machine, userDataDir });
     await waitFor(again.api, 'environments', ready);
@@ -499,7 +492,6 @@ describe('a Merge request no longer open', () => {
     ]);
     expect(readFileSync(join(path, 'README.md'), 'utf8')).toBe('half done\n');
 
-    // Told once: later polls and checks leave it be.
     await pollEnded(main);
     await main.elapse(10 * MINUTE);
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -602,7 +594,6 @@ describe('Delete branch when merged', () => {
     forge({ state: 'merged' });
     await pollEnded(main);
 
-    // Its card shows the branch's deletion as archiving's last step, the Session archived and still being archived meanwhile.
     const during = sessionOf(await deleting, id);
     expect(during).toMatchObject({ status: 'archived', archiving: { steps: ['unsaved-work', 'stop-agent', 'remove-worktree', 'delete-branch'] } });
     await ended;
@@ -988,7 +979,6 @@ describe('auto-prompt', () => {
 
   const said = (main: MainHarness, id: number, text: string) => waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === text), { sessionId: id });
   const settled = (main: MainHarness, id: number) => waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
-  /** `n` comments on the Merge request, the last new, given the time to reach the Session. */
   async function newComment(main: MainHarness, id: number, forge: (activity: Activity) => void, n: number) {
     forge({ comments: Array.from({ length: n }, (_, at) => comment(at + 1)) });
     await pollNow(main, id);
@@ -1394,7 +1384,6 @@ describe('review threads, as notes on the diff', () => {
     await main.api.invoke('sessions.resolveReviewThread', { id, thread: 'PRRT_1' });
     expect(graphql(machine).some((args) => args.some((a) => a.includes('resolveReviewThread')) && args.includes('thread=PRRT_1'))).toBe(true);
     await threadsWhere(main, id, (threads) => threads.length === 0);
-    // The user's own reply wakes nobody.
     await main.elapse(QUIET_WINDOW);
     expect(await cardsOf(main, id)).toEqual([]);
   });

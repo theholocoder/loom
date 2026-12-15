@@ -1,7 +1,3 @@
-// Claude Code's usage, counted from its own transcripts (ADR 0012): the
-// stand-in wrapper writes its sessions' steps as claude 2.1.332 does, and the
-// harness writes the user's own use of `claude` outside Loom. Claude Code's
-// transcripts carry no cost: Loom prices it from its tokens (ADR 0017).
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
@@ -39,7 +35,6 @@ async function settled(main: MainHarness, days: 7 | 30 | 90 = 7) {
   return main.api.invoke('usage.dashboard', { days });
 }
 
-/** The dashboard once it counts `tokens`, as a check's usage is read once the check has ended. */
 async function settledAt(main: MainHarness, tokens: number): Promise<UsageDashboard> {
   for (let tries = 0; tries < 50; tries++) {
     const dashboard = await settled(main);

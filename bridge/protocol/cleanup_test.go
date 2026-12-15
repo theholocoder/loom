@@ -8,9 +8,6 @@ import (
 	"time"
 )
 
-// openSpawner opens a channel on a helper that starts a tool, and returns the
-// channel and the tool's PID once the helper is ready. The tool is killed at
-// the end of the test if it is still running.
 func (p *peer) openSpawner(id int, env map[string]string) (float64, int) {
 	p.t.Helper()
 	pidFile := filepath.Join(p.t.TempDir(), "tool.pid")
@@ -34,8 +31,6 @@ func (p *peer) openSpawner(id int, env map[string]string) (float64, int) {
 	return channel, pid
 }
 
-// assertGone fails the test unless the process pid exits within a few
-// seconds.
 func assertGone(t *testing.T, pid int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

@@ -1,4 +1,3 @@
-/** A value main publishes to subscribers: each one gets the current value, then every change. */
 export class Topic<T> {
   private listeners = new Set<(value: T) => void>();
 

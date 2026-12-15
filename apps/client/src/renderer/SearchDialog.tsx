@@ -1,5 +1,3 @@
-// The shell the Ctrl+K palette and the Ctrl+? shortcuts list share: a modal
-// over the app's `.scrim` with a search on top, which has the focus.
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 
@@ -7,11 +5,8 @@ export interface SearchDialogProps {
   label: string;
   className?: string;
   icon: LucideIcon;
-  /** The search's own attributes: its label, value, onChange… */
   search: InputHTMLAttributes<HTMLInputElement>;
-  /** Keys the dialog handles besides Escape; call `preventDefault` on those it takes. */
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
-  /** Escape or a click on the backdrop; the caller puts focus back. */
   onClose: () => void;
   children: ReactNode;
 }

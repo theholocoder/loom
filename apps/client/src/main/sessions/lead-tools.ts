@@ -171,7 +171,6 @@ export class LeadTools {
 
   constructor(private readonly options: LeadToolsOptions) {}
 
-  /** What a Session's Loom MCP server is given to send Loom the calls it answers: a Lead's tools, and attach_file. */
   env(session: Pick<Session, 'id' | 'lead'>, bridgeAddress: string): EnvVariable[] {
     const stale = this.tokenOfSession.get(session.id);
     if (stale !== undefined) this.sessionOfToken.delete(stale);

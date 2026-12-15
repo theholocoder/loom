@@ -7,8 +7,6 @@ import type { SessionPanels } from '../../src/shared/panels';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
-// jsdom has no layout for xterm: each screen is a stand-in that keeps what it
-// was given to show, and can be typed into.
 const screens = vi.hoisted(() => [] as FakeScreen[]);
 interface FakeScreen {
   element: HTMLElement;
@@ -77,7 +75,6 @@ const session = (id: number, title: string): Session => ({
 const login = session(7, 'Fix login');
 const billing = session(8, 'Fix billing');
 
-/** A main whose terminals open, list and close as the real one's do. */
 function fakeMain(sessions: Session[] = [login, billing], handlers: NonNullable<ConstructorParameters<typeof FakeMain>[1]> = {}) {
   let next = 1;
   const opened = new Map<number, number>();
@@ -119,17 +116,14 @@ const sideArea = () => screen.queryByRole('complementary', { name: 'Side area' }
 const dock = () => screen.queryByRole('region', { name: 'Dock' });
 const tabNames = (area: HTMLElement | null) => within(area!).queryAllByRole('tab').map((t) => t.getAttribute('aria-label'));
 const tab = (area: HTMLElement | null, name: string) => within(area!).getByRole('tab', { name });
-/** The name of the Panel `area` shows, as its tab gives it. */
 const shownIn = (area: HTMLElement | null) => within(area!).getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true')?.getAttribute('aria-label');
 const toggleTerminal = (target: Element = document.body) => fireEvent.keyDown(target, { key: '`', code: 'Backquote', ctrlKey: true });
-/** What the renderer last asked main to keep of Session `id`'s Panels. */
 const kept = (main: FakeMain, id: number) =>
   main.invoked
     .filter((c) => c.command === 'sessions.setPanels' && (c.params as { id: number }).id === id)
     .map((c) => (c.params as { panels: SessionPanels }).panels)
     .at(-1);
 const menuItems = (menu: HTMLElement) => within(menu).getAllByRole('menuitem').map((m) => m.getAttribute('aria-label'));
-/** Right-clicks `element`, and gives the menu that opens. */
 const rightClick = (element: HTMLElement) => {
   fireEvent.contextMenu(element);
   return screen.getByRole('menu', { name: 'Context menu' });
@@ -156,7 +150,6 @@ describe('moving a Panel', () => {
     main.publish('settings', { ...main.value('settings'), layout: { ...main.value('settings').layout, area: { changes: 'dock' } } });
     renderApp(main);
     openFromSidebar('Fix login');
-    // Where the Layout has it, though the Session left it in the Side area: main serves it there, with nothing to keep.
     expect(sideArea()).toBeNull();
     expect(tabNames(dock())).toEqual(['Changes']);
     expect(main.calls('sessions.setPanels')).toEqual([]);
@@ -180,7 +173,6 @@ describe('moving a Panel', () => {
     openFromSidebar('Fix billing');
     expect(sideArea()).toBeNull();
     expect(tabNames(dock())).toEqual(['Changes']);
-    // Main serves it there: the renderer has nothing to keep.
     expect(kept(main, 8)).toBeUndefined();
   });
 
@@ -215,22 +207,18 @@ describe('moving a Panel', () => {
     expect(tabNames(sideArea())).toEqual(['Changes', 'Terminal 1', 'Terminal 2']);
     expect(shownIn(sideArea())).toBe('Terminal 1');
     expect(main.calls('settings.setPanelPlace')).toEqual([{ kind: 'terminal', area: 'side', stack: 'first' }]);
-    // The Dock has nothing left: the header's toggle shows it empty, rather than start a Terminal there.
     fireEvent.click(within(screen.getByRole('region', { name: 'Session header' })).getByRole('button', { name: 'Show the Dock' }));
     expect(within(dock()!).getByRole('tabpanel', { name: 'Dock' }).textContent).toBe('No Panels here. Add one with +, or drag a tab here.');
-    // Its + menu still offers every Panel.
     fireEvent.click(within(dock()!).getByRole('button', { name: 'Add a Panel to the Dock' }));
     expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Changes', 'Highlights', 'Terminal']);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     expect(main.calls('terminals.open')).toHaveLength(2);
 
-    // Ctrl+` goes to the Terminal shown in the Side area, then hides the area from it.
     toggleTerminal();
     await waitFor(() => expect(document.activeElement).toBe(within(sideArea()!).getByRole('textbox', { name: 'Terminal input' })));
     toggleTerminal(document.activeElement!);
     expect(sideArea()).toBeNull();
 
-    // A new one opens beside them.
     toggleTerminal();
     fireEvent.click(within(sideArea()!).getByRole('button', { name: 'Add a Panel to the Side area' }));
     expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Changes', 'Highlights', 'Terminal']);
@@ -253,29 +241,24 @@ describe('moving a Panel', () => {
   });
 });
 
-/** Fires a drag event `type` at `element`, at `at` in the window. */
 const dragEvent = (type: 'dragOver' | 'drop', element: Element, at: { clientX?: number; clientY?: number } = {}) => {
   const event = createEvent[type](element);
   for (const [key, value] of Object.entries(at)) Object.defineProperty(event, key, { value });
   fireEvent(element, event);
 };
-/** Drags the tab `from` onto `to`, dropping it at `at`. */
 const drag = (from: HTMLElement, to: Element, at: { clientX?: number; clientY?: number } = {}) => {
   fireEvent.dragStart(from);
   dragEvent('dragOver', to, at);
   dragEvent('drop', to, at);
   fireEvent.dragEnd(from);
 };
-/** Gives `element` the box `rect` in the window. */
 const placeAt = (element: Element, rect: { left?: number; top?: number; width?: number; height?: number }) => {
   const { left = 0, top = 0, width = 0, height = 0 } = rect;
   element.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) });
 };
-/** The tab bars of `area`'s stacks, by name. */
 const tabLists = (area: HTMLElement | null) => within(area!).getAllByRole('tablist').map((list) => list.getAttribute('aria-label'));
 const tabsOf = (area: HTMLElement | null, list: string) => within(within(area!).getByRole('tablist', { name: list })).getAllByRole('tab').map((t) => t.getAttribute('aria-label'));
 
-/** Opens Fix login with a Terminal moved into the Side area beside Changes. */
 async function withTerminalInSide(main: FakeMain) {
   renderApp(main);
   openFromSidebar('Fix login');
@@ -298,16 +281,13 @@ describe('splitting an area', () => {
     expect(tabsOf(sideArea(), 'Side area Panels, bottom')).toEqual(['Terminal 1']);
     expect(main.calls('settings.setPanelPlace').at(-1)).toEqual({ kind: 'terminal', area: 'side', stack: 'second' });
     expect(kept(main, 7)!.side).toEqual({ panels: ['changes'], shown: 'changes', open: true, second: { panels: ['terminal:1'], shown: 'terminal:1' } });
-    // Each stack shows its own: Changes still, beside the Terminal.
     expect(within(sideArea()!).getAllByRole('tab', { selected: true }).map((t) => t.getAttribute('aria-label'))).toEqual(['Changes', 'Terminal 1']);
 
-    // A new Terminal opens in the stack Terminals sit in; each stack's + menu offers every Panel.
     fireEvent.click(within(sideArea()!).getAllByRole('button', { name: 'Add a Panel to the Side area' }).at(-1)!);
     expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Changes', 'Highlights', 'Terminal']);
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Terminal' }));
     await waitFor(() => expect(tabsOf(sideArea(), 'Side area Panels, bottom')).toEqual(['Terminal 1', 'Terminal 2']));
 
-    // Back with Changes: the stack left empty goes, and the area is one again.
     const back = rightClick(tab(sideArea(), 'Changes'));
     expect(menuItems(back)).toEqual(['Move to the Dock', 'Move to the bottom stack', 'Review mode', 'Close']);
     fireEvent.click(within(back).getByRole('menuitem', { name: 'Move to the bottom stack' }));
@@ -334,7 +314,6 @@ describe('splitting an area', () => {
     const main = fakeMain();
     await withTerminalInSide(main);
     fireEvent.click(within(rightClick(tab(sideArea(), 'Terminal 1'))).getByRole('menuitem', { name: 'Split down' }));
-    // Changes' 640px wide, the Terminal's 520px.
     expect(sideArea()!.style.width).toBe('640px');
     const edge = screen.getByRole('separator', { name: "Resize the Side area's bottom stack" });
     expect(edge.parentElement!.style.height).toBe('280px');
@@ -343,7 +322,6 @@ describe('splitting an area', () => {
     expect(edge.parentElement!.style.height).toBe('304px');
     expect(main.calls('settings.setPanelSize').at(-1)).toEqual({ kind: 'terminal', dimension: 'height', size: 304 });
 
-    // The area's edge sizes both Panels it shows.
     fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize the Side area' }), { key: 'ArrowRight' });
     expect(sideArea()!.style.width).toBe('616px');
     expect(main.calls('settings.setPanelSize').slice(-2)).toEqual([
@@ -399,7 +377,6 @@ describe('dragging a tab', () => {
     expect(shownIn(dock())).toBe('Changes');
     expect(main.calls('settings.setPanelPlace')).toEqual([{ kind: 'changes', area: 'dock', stack: 'first' }]);
 
-    // Within its own tabs it only changes places, the Layout as it was.
     placeAt(tab(dock(), 'Terminal 1').parentElement!, { left: 0, width: 100 });
     drag(tab(dock(), 'Terminal 2'), tab(dock(), 'Terminal 1'), { clientX: 10 });
     expect(tabNames(dock())).toEqual(['Terminal 2', 'Terminal 1', 'Changes']);
@@ -420,7 +397,6 @@ describe('dragging a tab', () => {
     expect(tabsOf(sideArea(), 'Side area Panels, bottom')).toEqual(['Terminal 1']);
     expect(main.calls('settings.setPanelPlace')).toEqual([{ kind: 'terminal', area: 'side', stack: 'second' }]);
 
-    // Into Changes' stack, split: it joins it, and the area is one again.
     const top = within(sideArea()!).getAllByRole('tabpanel')[0]!;
     placeAt(top, { top: 0, height: 300 });
     drag(tab(sideArea(), 'Terminal 1'), top, { clientY: 280 });
@@ -441,7 +417,6 @@ describe('dragging a tab', () => {
     expect(tabLists(dock())).toEqual(['Dock Panels, left', 'Dock Panels, right']);
     expect(tabsOf(dock(), 'Dock Panels, right')).toEqual(['Changes']);
     expect(main.calls('settings.setPanelPlace')).toEqual([{ kind: 'changes', area: 'dock', stack: 'second' }]);
-    // The right stack takes Changes' width.
     expect(screen.getByRole('separator', { name: "Resize the Dock's right stack" }).parentElement!.style.width).toBe('640px');
   });
 });

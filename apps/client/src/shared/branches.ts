@@ -72,7 +72,6 @@ export function branchPrefixError(prefix: string): string | undefined {
   return problem && `"${prefix}" can't be a branch prefix: ${problem}`;
 }
 
-/** The rules of `git check-ref-format --branch`. */
 export function branchPrefixProblem(prefix: string): string | undefined {
   if (!prefix) return 'it is empty';
   if (prefix.startsWith('-')) return "it starts with '-'";
@@ -87,7 +86,6 @@ export function branchPrefixProblem(prefix: string): string | undefined {
   return undefined;
 }
 
-/** Empty for git's own default branch. */
 export function defaultBranchOf(branch: string): string {
   return branch.trim().replace(/^origin\//, '');
 }

@@ -1,5 +1,3 @@
-// What Babysit found on the Session's Merge request, in its transcript: a card
-// of feedback the agent may need to act on, and quiet notes of progress.
 import { Archive, CircleCheckBig, CircleX, Eye, GitBranch, GitMerge, GitPullRequestClosed, MessageSquare, Trash2, type LucideIcon } from 'lucide-react';
 import { codePlace, forgeName, MAX_AUTO_PROMPTS, mergeRequestRef, type BabysitCi, type EndedBranch, type EndedMergeRequestState, type FeedbackItem, type ForgeKind, type MergeRequestEnded, type TranscriptItem } from '../shared/api';
 import { countText } from '../shared/counted';
@@ -10,17 +8,11 @@ import { ErrorAlert, useAction } from './action';
 
 const CI_LABELS: Record<BabysitCi, string> = { pending: 'CI pending', passed: 'CI passed', failed: 'CI failed' };
 
-/** How a Merge request no longer open shows: its icon, and what became of it. */
 export const ENDED: Record<EndedMergeRequestState, { icon: LucideIcon; label: string }> = {
   merged: { icon: GitMerge, label: 'Merged' },
   closed: { icon: GitPullRequestClosed, label: 'Closed' },
 };
 
-/**
- * The feedback, in the style of the agent's tool calls: each item on one line,
- * its places in the code taking Changes to their notes; its CI status, Send to
- * agent while it can be sent, and Open on GitHub or GitLab.
- */
 export function FeedbackCard({
   item,
   forge,
@@ -34,14 +26,12 @@ export function FeedbackCard({
   readOnly: boolean;
   onSend: () => Promise<void>;
   onOpen: (url: string) => void;
-  /** Shows the file a comment is on in Changes, where its note is. */
   onShowPlace: (path: string) => void;
 }) {
   const { busy, error, run } = useAction();
   const sent = item.state === 'sent';
   const asked = !sent && !readOnly;
   const ref = mergeRequestRef(forge, item.number);
-  // A failed CI is an item of its own already.
   const ci = item.ci && !item.items.some((entry) => entry.kind === 'ci-failed') ? CI_LABELS[item.ci] : undefined;
   return (
     <div className="tools">
@@ -77,7 +67,6 @@ export function FeedbackCard({
   );
 }
 
-/** One item of the feedback on one line, with its icon; what it says in full on hover. */
 function FeedbackLine({ entry, onOpen, onShowPlace }: { entry: FeedbackItem; onOpen: (url: string) => void; onShowPlace: (path: string) => void }) {
   const places = (comments: Array<{ path: string; line?: number }>) =>
     comments.map((comment, at) => (
@@ -153,7 +142,6 @@ function FeedbackLine({ entry, onOpen, onShowPlace }: { entry: FeedbackItem; onO
           <GitMerge className="sm tone-failed" />
           <span className="feedback-line">
             {'Conflicts with '}
-            {/* One reported before Loom kept its target branch doesn't name it. */}
             {entry.target ? <span className="tech">{entry.target}</span> : 'its target branch'}
           </span>
         </li>
@@ -179,7 +167,6 @@ function Linked({ url, onOpen, tech, children }: { url: string; onOpen: (url: st
   );
 }
 
-/** "alice approved · Open", "CI passed · Open": nothing to do, nobody woken. */
 export function FeedbackInfoCard({ item, onOpen }: { item: Extract<TranscriptItem, { kind: 'feedback-info' }>; onOpen: () => void }) {
   return (
     <div className="interruption merge-request" role="note">
@@ -193,11 +180,6 @@ export function FeedbackInfoCard({ item, onOpen }: { item: Extract<TranscriptIte
   );
 }
 
-/**
- * "Merge request #12 was merged. Loom archived this Session.", or, a worktree
- * holding unsaved work, why it wasn't: Archive while the Session is open, then
- * Delete branch once it is archived on a merged branch it can do without.
- */
 export function MergeRequestEndedCard({
   item,
   forge,

@@ -15,11 +15,6 @@ import { NO_TOOLS, OPENCODE_TOOLS, openCodePermission } from './opencode-permiss
 import { openCodeUsage } from './opencode-usage';
 import { isOlder, parseVersion } from './version';
 
-/**
- * Sessions run on `opencode acp`, one process each, with Loom's approval
- * rules in OPENCODE_CONFIG_CONTENT, which OpenCode merges over the user's
- * own config. It carries the rules and nothing else.
- */
 export const OPENCODE_ACP: AcpProfile = {
   name: OPENCODE_NAME,
   command: 'opencode',
@@ -37,14 +32,12 @@ export const OPENCODE_ACP: AcpProfile = {
   primaryAgents: { optionId: 'mode' },
   permissionOptionIds: OPENCODE_PERMISSION_OPTION_IDS,
   subagents: OPENCODE_SUBAGENTS,
-  // OpenCode 2.4.2 keeps every session's usage, Subagents' and the user's own included, and lists it.
   usage: openCodeUsage,
 };
 export function openCodeAgent(adapter: AgentAdapter): Agent {
   return { name: adapter.name, command: OPENCODE_ACP.command, adapter, detect: detectOpenCode, probeCheckout: probeOpenCodeCheckout, listSubagentTypes: listOpenCodeSubagentTypes };
 }
 
-/** The oldest OpenCode Loom drives. V1 OpenCode (`opencode-ai` 1.x) is refused. */
 export const OPENCODE_MIN_VERSION = '2.1.4';
 const OPENCODE = { name: OPENCODE_NAME, minVersion: OPENCODE_MIN_VERSION };
 
@@ -86,7 +79,6 @@ export async function detectOpenCode(call: BridgeCall): Promise<Omit<AgentStatus
   return { ...status, state: signedIn ? 'ready' : 'signed-out' };
 }
 
-/** A model as OpenCode's `GET /api/model` lists it; only what Loom reads. */
 interface ApiModel {
   id?: unknown;
   providerID?: unknown;
@@ -95,15 +87,6 @@ interface ApiModel {
   variants?: Array<{ id?: unknown }>;
 }
 
-/**
- * What OpenCode offers in the checkout `directory`, from a private
- * `opencode serve --stdio`: its models as `provider/model`, with their Effort
- * levels as its ACP bridge offers them (their variants, then `default`),
- * leaving out the models the user turned off, its default one marked when it
- * says which; then its commands and skills,
- * none if it didn't list them, each skill with where it comes from as the
- * bridge tells.
- */
 export async function probeOpenCodeCheckout(call: BridgeCall, directory: string, environment: AgentEnvironment): Promise<CheckoutOffer> {
   await refuseUnsupported(environment);
   const { models, defaultModel, commands, skills, primaryAgents = [] } = await call<{ models?: ApiModel[]; defaultModel?: { providerID?: unknown; id?: unknown }; commands?: unknown; skills?: unknown; primaryAgents?: Array<{ id: string; name?: string; description?: string }> }>('opencode.probe', PROBE_REQUEST_TIMEOUT_MS, { command: OPENCODE_ACP.command, directory });

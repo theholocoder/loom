@@ -1,47 +1,3 @@
-// A scripted stand-in for the user's `gh` or `glab`, put on the Environment's
-// PATH by the seam A harness. Usage: node forge-cli.mjs <script.json> <args...>
-// The script lists the hosts the CLI is signed in to; every invocation is
-// appended to <script.json>.log, one JSON argv per line.
-//
-// It fakes what Loom's Forge detection uses: `auth status --hostname <host>`,
-// which exits 0 when signed in to that host and 1 otherwise, as both CLIs do.
-// `repo view --output json`, answered from the script's `repoView` (the
-// CLI resolving the repository from the working directory); each
-// invocation's cwd is appended to <script.json>.cwd.
-// And the issue picker's `issue list`: the script's open `issues`, filtered by
-// `--search` (case-insensitive, in title or body), printed as JSON the way the
-// CLI it stands in for (named by the script file, gh.json or glab.json) does;
-// and the Issue Panel's read of one in any state, `api repos/<owner>/<repo>/
-// issues/<n>` for gh and `api projects/<id>/issues/<n>` for glab, failing
-// with a 404 like the real API when the script has none, and of its
-// `comments` (`…/comments?per_page=<n>` for gh, `…/notes` with a `per_page` field
-// for glab, which gives GitLab's own `system` notes too).
-// And Merge request linking: `pr list --head <branch>` / `mr list
-// --source-branch <branch>` list the script's open `mergeRequests` on that
-// branch, and `pr view <n>` / `mr view <n>` print one of them in any state,
-// failing like the real CLI when there is none.
-// And Babysit's polls of a Merge request's activity (see `activity` in
-// machine.ts): `api graphql` for gh, `api user`, `api …/notes`, `api
-// …/approvals` and `api …/jobs` for glab. They all fail, as an unreachable
-// Forge would, while the script's `offline` is set.
-// And the Merge request Panel's read of one: the same `api graphql` for gh,
-// with its title, branches, author, description, reviewers asked (`reviewers`,
-// a name with a slash being a team on GitHub), commits and changes; `mr
-// view`, `api …/reviewers` (those of its `reviewers` in `requestedChanges`
-// asking for changes), `api …/commits` and `api …/diffs` for glab. And its Diff tab's:
-// `api …/pulls/<n>/files` for gh (the script's `files`), `api …/diffs` for glab.
-// And review threads (the script's `threads`): in the same `api graphql` for
-// gh, as GitLab discussions in `api …/discussions` for glab (each of the
-// script's `comments` a discussion of its own); replying to one (`api
-// graphql` with addPullRequestReviewThreadReply, `api …/discussions/<id>/notes
-// --method POST`) adds the viewer's comment to it, its body read from the
-// file `-F body=@<file>` names, resolving one (`api graphql`
-// with resolveReviewThread, `api …/discussions/<id> --method PUT`) marks it
-// resolved, both written back to the script; one not in the script fails.
-// And Squash and merge: `pr merge <n>` / `mr merge <n>`, which fail like the
-// real CLI when the head commit given isn't the Merge request's `oid` or the
-// script has a `mergeRefusal`, and otherwise mark it merged in the script
-// (left open with `mergeLater`, as a merge queue would).
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 
@@ -57,7 +13,6 @@ if (args[0] === 'auth' && args[1] === 'status' && args.includes('--hostname') &&
   process.stderr.write(stderr);
   process.exit(exitCode);
 } else if (args[0] === 'repo' && args[1] === 'view') {
-  // What the CLI resolves from the checkout it runs in; exits like the real one on failure.
   const { stdout = '', stderr = '', exitCode = 0 } = script.repoView ?? { exitCode: 1, stderr: 'fatal: not a git repository' };
   process.stdout.write(typeof stdout === 'string' ? stdout : JSON.stringify(stdout));
   process.stderr.write(stderr);
@@ -219,26 +174,22 @@ if (args[0] === 'auth' && args[1] === 'status' && args.includes('--hostname') &&
   process.exit(1);
 }
 
-/** The `per_page` an `api` path asks for. */
 function perPage() {
   return Number(/[?]per_page=(\d+)/.exec(args.join(' '))?.[1] ?? 20);
 }
 
-/** The value of field `name` (`-f`/`-F name=value`), read from the file a `-F name=@file` names, as both CLIs do. */
 function fieldValue(name) {
   const at = args.findIndex((a, i) => (args[i - 1] === '-f' || args[i - 1] === '-F') && a.startsWith(`${name}=`));
   const value = args[at].slice(name.length + 1);
   return args[at - 1] === '-F' && value.startsWith('@') ? readFileSync(value.slice(1), 'utf8') : value;
 }
 
-/** A scripted Merge request as `gh` or `glab` prints it in JSON. */
 function asCli({ number, url, branch, state = 'open', conflicts, behind, pipeline, title = `Merge request ${number}`, draft = false, author = 'octocat', target = 'main', description = '', reviewers = [], oid = 'commit-1' }) {
   return basename(scriptPath, '.json') === 'glab'
     ? { id: 5000 + number, iid: number, web_url: url, sha: oid, title, description, draft, author: { username: author }, reviewers: reviewers.map((username) => ({ username })), source_branch: branch, target_branch: target, state: state === 'open' ? 'opened' : state, has_conflicts: conflicts ?? false, detailed_merge_status: mergeStatusOf(conflicts, behind, { conflicts: 'conflict', behind: 'need_rebase', hidden: 'not_approved', unknown: 'unchecked', clean: 'mergeable' }), head_pipeline: pipeline ? { id: pipeline.id, status: pipeline.status, ...(pipeline.projectId === undefined ? {} : { project_id: pipeline.projectId }) } : null }
     : { number, url, headRefName: branch, state: state.toUpperCase() };
 }
 
-/** What the Forge sums up whether a scripted Merge request can be merged as, in its `names`: a conflict comes first. */
 function mergeStatusOf(conflicts, behind, names) {
   if (conflicts) return names.conflicts;
   if (behind === 'hidden') return names.hidden;
@@ -246,13 +197,11 @@ function mergeStatusOf(conflicts, behind, names) {
   return conflicts === undefined && behind === undefined ? names.unknown : names.clean;
 }
 
-/** The Merge request a `glab api …/merge_requests/<n>/…` path names. */
 function mergeRequestIn(path) {
   const number = /\/merge_requests\/(\d+)\//.exec(path)[1];
   return (script.mergeRequests ?? []).find((m) => String(m.number) === number);
 }
 
-/** A scripted comment as GitLab's notes API returns it. */
 function asNote({ id, author, body, path, line, system = false, createdAt }) {
   return { id, body, system, author: { username: author }, ...(createdAt ? { created_at: createdAt } : {}), ...(path ? { type: 'DiffNote', position: { new_path: path, new_line: line } } : { type: null }) };
 }
@@ -267,7 +216,6 @@ function asDiscussion({ id, path, line, side = 'new', resolved = false, canResol
   };
 }
 
-/** A scripted review thread as Loom's GraphQL query gets it from GitHub. */
 function asThread({ id, path, line, side = 'new', outdated = false, resolved = false, canResolve = true, changesRequested = false, code, comments }) {
   return {
     id,
@@ -282,13 +230,11 @@ function asThread({ id, path, line, side = 'new', outdated = false, resolved = f
   };
 }
 
-/** The state GitHub sums a commit's checks up as. */
 function rollupOf(checks) {
   if (checks.some((c) => (c.context ? c.state === 'PENDING' : (c.status ?? 'COMPLETED') !== 'COMPLETED'))) return 'PENDING';
   return checks.some((c) => (c.context ? c.state !== 'SUCCESS' : c.conclusion === 'FAILURE')) ? 'FAILURE' : 'SUCCESS';
 }
 
-/** A scripted Merge request as Loom's GraphQL query gets it from GitHub. */
 function asPullRequest({ number, url, branch, state = 'open', reviews = [], comments = [], threads = [], checks = [], conflicts, behind, oid = 'commit-1', rollupState, title = `Merge request ${number}`, draft = false, author = 'octocat', target = 'main', commits = 1, additions = 0, deletions = 0, changedFiles = 0, description = '', reviewers = [] }) {
   return {
     number,

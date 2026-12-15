@@ -1,6 +1,3 @@
-// Keybindings, from the window's side: Settings remaps a shortcut by
-// pressing its new keys, takes off one, or turns the single-key ones off, and
-// the window, the palette and the Ctrl+? list follow the user's shortcuts.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
@@ -57,7 +54,6 @@ const openSettings = () => {
 };
 const closeSettings = () => fireEvent.click(screen.getByRole('button', { name: 'Close Settings' }));
 const keybindings = () => screen.getByRole('region', { name: 'Keybindings' });
-/** The keys a setting's row shows for its action, or None. */
 const shownKeys = (label: string) => {
   const row = within(keybindings()).getByRole('button', { name: `Change the shortcut for ${label}` }).closest('.keybinding') as HTMLElement;
   return (row.querySelector('kbd') ?? row.querySelector('.muted'))?.textContent;
@@ -86,7 +82,6 @@ describe('the Keybindings section of Settings', () => {
 
     change('Archive this Session');
     expect(document.activeElement).toBe(recorder('Archive this Session'));
-    // Shift and Ctrl alone wait for the key.
     press('Shift', { shiftKey: true });
     press('Control', { ctrlKey: true, shiftKey: true });
     press('X', { ctrlKey: true, shiftKey: true });
@@ -133,7 +128,6 @@ describe('the Keybindings section of Settings', () => {
     await waitFor(() => expect(refusal()).toMatch(/Alt/));
     press('c', { ctrlKey: true });
     await waitFor(() => expect(refusal()).toBe('Text fields keep Ctrl C for themselves.'));
-    // Still pressing: Escape stops, and the Settings window stays.
     press('Escape');
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
     expect(within(keybindings()).queryByRole('button', { name: 'New shortcut for Reply to this Session: press it' })).toBeNull();
@@ -200,7 +194,6 @@ describe('the shortcuts as the user has them', () => {
     expect(rows).toContainEqual(['Open the command palette', 'Ctrl Shift P']);
     expect(rows.map(([label]) => label)).not.toContain('Toggle diff');
     expect(rows.map(([label]) => label)).not.toContain('Go to next Session in the Inbox');
-    // The composer's own keys don't turn off.
     expect(rows).toContainEqual(['Send the message', 'Enter']);
     expect(rows).toContainEqual(['Open the nth Session in the Inbox', 'Ctrl 1…9']);
   });
@@ -226,7 +219,6 @@ describe('the shortcuts as the user has them', () => {
     prompt.focus();
     press('p', {}, prompt);
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull();
-    // The focus drops out of the prompt box mid-word: what is typed next is still typing.
     prompt.blur();
     press('p', {}, document.body);
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull();

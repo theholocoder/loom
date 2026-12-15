@@ -5,7 +5,6 @@ import { withDetails } from '../../shared/errors';
 
 const JSON_TIMEOUT_MS = 30_000;
 
-/** Runs the Forge's CLI, in the working copy for glab, and gives what it printed; rejects with what it said when it fails. */
 export async function runForgeCli(call: BridgeCall, kind: ForgeKind, args: string[], timeoutMs: number, workingCopy?: string): Promise<ExecResult> {
   const cli = FORGE_CLI[kind];
   const result = await exec(call, cli, args, timeoutMs, kind === 'gitlab' ? workingCopy : undefined);
@@ -15,11 +14,6 @@ export async function runForgeCli(call: BridgeCall, kind: ForgeKind, args: strin
 
 class TruncatedOutput extends Error {}
 
-/**
- * Runs the Forge's CLI to list at most `size` items with the arguments
- * `argsOf` gives, or as many fewer, halved each time, as the bridge passes on
- * whole. `more` is whether there may be more.
- */
 export async function runJsonList(call: BridgeCall, kind: ForgeKind, size: number, argsOf: (limit: number) => string[], workingCopy?: string): Promise<{ listed: unknown; more: boolean }> {
   for (let limit = size; ; limit = Math.ceil(limit / 2)) {
     try {
@@ -31,7 +25,6 @@ export async function runJsonList(call: BridgeCall, kind: ForgeKind, size: numbe
   }
 }
 
-/** Runs the Forge's CLI and parses the JSON it prints, or `empty` when it prints nothing. */
 export async function runJson(call: BridgeCall, kind: ForgeKind, args: string[], workingCopy?: string, empty = ''): Promise<unknown> {
   const result = await runForgeCli(call, kind, args, JSON_TIMEOUT_MS, workingCopy);
   const what = `${FORGE_CLI[kind]} ${args[0]} ${args[1]}`;

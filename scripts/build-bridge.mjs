@@ -1,7 +1,3 @@
-// Builds loom-bridge into bridge/dist/loom-bridge-<platform>-<arch>[.exe],
-// stamped with the Client's version. Builds the host target by default (on
-// Windows with the Linux one, which Loom installs into WSL distros), or every
-// shipped target with --all.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

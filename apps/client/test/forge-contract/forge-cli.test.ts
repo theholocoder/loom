@@ -34,10 +34,8 @@ function run(command: string, args: string[], cwd?: string): Promise<ExecResult>
   });
 }
 
-/** What `local` ran, and what each printed. */
 const ran: { args: string[]; stdout: string }[] = [];
 
-/** Runs commands on this machine, as the bridge's `exec` would in the native Environment. */
 const local: BridgeCall = async <T,>(_method: string, _timeoutMs: number, params?: unknown) => {
   const { command, args, cwd } = params as { command: string; args: string[]; cwd?: string };
   const result = await run(command, args, cwd);
@@ -45,7 +43,6 @@ const local: BridgeCall = async <T,>(_method: string, _timeoutMs: number, params
   return result as T;
 };
 
-/** Runs the stand-in for `cli` on `args`, scripted with `script`. */
 function standInRun(cli: string, script: unknown, args: string[]): Promise<ExecResult> {
   const path = join(mkdtempSync(join(tmpdir(), 'loom-forge-contract-')), `${cli}.json`);
   writeFileSync(path, JSON.stringify(script));
@@ -57,7 +54,6 @@ function record(name: string, args: string[], stdout: string) {
   writeFileSync(join(recordings, name), JSON.stringify({ args, output: JSON.parse(stdout) }, null, 2) + '\n');
 }
 
-/** The keys of the first item of a JSON list. */
 const keysOf = (stdout: string) => Object.keys((JSON.parse(stdout) as Record<string, unknown>[])[0] ?? {}).sort();
 
 for (const kind of ['github', 'gitlab'] as const) {
@@ -81,7 +77,6 @@ for (const kind of ['github', 'gitlab'] as const) {
         expect(typeof issue.body).toBe('string');
       }
 
-      // The same command, raw, recorded.
       const args =
         kind === 'github'
           ? ['issue', 'list', '--repo', `${host}/${forge.repository}`, '--state', 'open', '--json', 'number,title,body,url']
@@ -90,7 +85,6 @@ for (const kind of ['github', 'gitlab'] as const) {
       record(`${cli}-issue-list.json`, args, real.stdout);
 
       const scripted = await standInRun(cli, { signedInHosts: [host], issues: [{ number: 1, title: 'T', body: 'B', url: 'https://example.org/1' }] }, args);
-      // gh prints exactly the fields asked for; glab prints many, of which the stand-in fakes those Loom reads.
       if (kind === 'github') expect(keysOf(scripted.stdout)).toEqual(keysOf(real.stdout));
       else expect(keysOf(real.stdout)).toEqual(expect.arrayContaining(keysOf(scripted.stdout)));
     });
@@ -98,7 +92,6 @@ for (const kind of ['github', 'gitlab'] as const) {
     it('reads an issue as its Panel shows it, which the stand-in prints in the same shape', async () => {
       const [first] = await listIssues(local, forge);
       expect(first, 'the sandbox needs at least one open issue').toBeDefined();
-      // glab finds the repository from the working copy's remote, as in a Session's.
       const workingCopy = mkdtempSync(join(tmpdir(), 'loom-forge-contract-'));
       await run('git', ['init', '-q'], workingCopy);
       await run('git', ['remote', 'add', 'origin', `https://${host}/${forge.repository}.git`], workingCopy);
@@ -118,12 +111,10 @@ for (const kind of ['github', 'gitlab'] as const) {
         expect(comment.url.startsWith(issue.url)).toBe(true);
       }
 
-      // What the read printed, recorded, then the stand-in's answer to the same command.
       const scriptedIssue = { number: first!.number, title: 'T', body: 'B', url: 'https://example.org/1', labels: ['bug'], comments: [{ id: 1, author: 'a', body: 'C' }] };
       const read = ran.find(({ args }) => args[0] === 'api' && !/\/(comments|notes)(\?|$)/.test(args[1]!))!;
       record(`${cli}-issue.json`, read.args, read.stdout);
       const scripted = await standInRun(cli, { signedInHosts: [host], issues: [scriptedIssue] }, read.args);
-      // Both APIs print many fields, of which the stand-in fakes those Loom reads.
       expect(Object.keys(JSON.parse(read.stdout) as object)).toEqual(expect.arrayContaining(Object.keys(JSON.parse(scripted.stdout) as object)));
 
       const commentsRead = ran.find(({ args }) => args[0] === 'api' && /\/(comments|notes)(\?|$)/.test(args[1]!))!;
@@ -143,7 +134,6 @@ for (const kind of ['github', 'gitlab'] as const) {
       const [first] = JSON.parse(list.stdout) as { number?: number; iid?: number }[];
       expect(first, 'the sandbox needs at least one Merge request').toBeDefined();
       const number = (first!.number ?? first!.iid)!;
-      // glab finds the repository from the working copy's remote, as in a Session's.
       const workingCopy = mkdtempSync(join(tmpdir(), 'loom-forge-contract-'));
       await run('git', ['init', '-q'], workingCopy);
       await run('git', ['remote', 'add', 'origin', `https://${host}/${forge.repository}.git`], workingCopy);
@@ -155,7 +145,6 @@ for (const kind of ['github', 'gitlab'] as const) {
       expect(typeof details.description).toBe('string');
       expect(details.reviewers.every((reviewer) => typeof reviewer === 'string' && reviewer !== details.author)).toBe(true);
 
-      // What the Panel's read printed, recorded, then the stand-in's answer to the same command.
       const read = ran.find(({ args }) => (kind === 'github' ? args[1] === 'graphql' : args[0] === 'mr' && args[1] === 'view'))!;
       record(`${cli}-merge-request-details.json`, read.args, read.stdout);
       const scripted = await standInRun(cli, { signedInHosts: [host], mergeRequests: [{ number, url: 'https://example.org/1', branch: 'b', description: 'D', reviewers: ['r'] }] }, read.args);
@@ -165,7 +154,6 @@ for (const kind of ['github', 'gitlab'] as const) {
       };
       const realKeys = Object.keys(merge(read.stdout)).sort();
       const scriptedKeys = Object.keys(merge(scripted.stdout)).sort();
-      // gh prints exactly the fields asked for, which the stand-in has among those Babysit asks for; glab prints many, of which the stand-in fakes those Loom reads.
       if (kind === 'github') expect(scriptedKeys).toEqual(expect.arrayContaining(realKeys));
       else expect(realKeys).toEqual(expect.arrayContaining(scriptedKeys));
     });

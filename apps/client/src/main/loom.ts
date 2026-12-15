@@ -53,7 +53,6 @@ export interface LoomOptions {
   maxUntrackedCounted?: number;
   spawnBridge?: SpawnBridge;
   chooseFolder?: (defaultPath?: string) => Promise<string | null>;
-  /** The image picker, given the folder it opens in; main has none without it. */
   chooseImage?: (defaultPath?: string) => Promise<string | null>;
   openExternal: (url: string) => Promise<void>;
   openCodeStandIns?: AgentAdapter[];
@@ -570,7 +569,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     return windowsPath(distro, environment.status.bridge?.home || '/');
   };
 
-  /** A Project's root, as the dialogs of the machine Loom runs on reach it. */
   const rootToChooseIn = async ({ environmentId, path }: Checkout) => {
     const distro = environmentById(environmentId)?.status.distro;
     return distro ? windowsPath(distro, path) : path;

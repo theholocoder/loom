@@ -6,7 +6,6 @@ import type { EnvironmentStatus, LoomApi, Session, TerminalInfo } from '../../sr
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
-/** Main with a Waiting checkout Session on a fresh git checkout. */
 async function withSession(): Promise<{ main: MainHarness; checkout: string; id: number }> {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done'] }] } });
@@ -19,10 +18,6 @@ async function withSession(): Promise<{ main: MainHarness; checkout: string; id:
   return { main, checkout, id };
 }
 
-/**
- * Reads a terminal's output as the renderer does, acknowledging each piece,
- * until it contains `want`; resolves with all of it.
- */
 function outputUntil(api: LoomApi, id: number, want: string): Promise<string> {
   const decoder = new TextDecoder();
   let text = '';
@@ -80,7 +75,6 @@ describe.skipIf(process.platform === 'win32')('terminals in the dock', () => {
     await main.api.invoke('terminals.write', { id: terminal.id, data: 'echo "early $((6*7))"\r' });
     await outputUntil(main.api, terminal.id, 'early 42');
 
-    // A second listener, as after a renderer reload, gets it all again, marked as a replay.
     await outputUntil(main.api, terminal.id, 'early 42');
     const replayed = await new Promise<boolean | undefined>((resolve) => {
       const stop = main.api.subscribe('terminalOutput', ({ replay }) => {
@@ -105,7 +99,6 @@ describe.skipIf(process.platform === 'win32')('terminals in the dock', () => {
     expect(received).toBeLessThan(600_000);
     unsubscribe();
 
-    // With nobody listening, it goes on to the end.
     await outputUntil(main.api, terminal.id, 'done');
   });
 

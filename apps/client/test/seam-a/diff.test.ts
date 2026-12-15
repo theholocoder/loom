@@ -57,12 +57,10 @@ describe("a Session's diff", () => {
     writeFileSync(join(nested, 'theirs.txt'), 'theirs\n');
     writeFileSync(join(path, 'new file.txt'), 'x\ny\nz\n');
     writeFileSync(join(path, 'logo.png'), Buffer.from([0, 1, 2, 0, 255]));
-    // The base moves on after branching; its changes aren't the Session's.
     const other = machine.gitClone(origin, 'other');
     machine.commit(other, 'CHANGELOG.md', 'Newer\n');
     git(other, 'push', '--quiet', 'origin', 'HEAD:main');
     git(checkout, 'fetch', '--quiet', 'origin');
-    // Nothing is fetched: origin can't be reached any more.
     git(checkout, 'remote', 'set-url', 'origin', join(machine.dir, 'nowhere.git'));
 
     const summary = await main.api.invoke('sessions.diff', { id });
@@ -98,7 +96,6 @@ describe("a Session's diff", () => {
     expect(renamed?.text).toContain('rename to READ ME.md');
     expect(await main.api.invoke('sessions.diffFile', { id, path: 'logo.png' })).toEqual({ text: '', truncated: false });
 
-    // Working out the diff updates the Session header changes control: 6 files, untracked ones' lines as additions.
     await waitFor(main.api, 'sessions', session(id, (s) => s.diffStat?.files === 6 && s.diffStat.added === 1 + 2 + 2 + 3 && s.diffStat.removed === 1));
     expect(git(checkout, 'log', '--oneline', 'origin/main').split('\n')).toHaveLength(3);
   });
@@ -281,7 +278,6 @@ describe("a Session's diff", () => {
   it("shows an archived worktree Session's committed branch read-only, and no diff once its branch is gone", async () => {
     const { machine, checkout, main, id, path } = await started();
     machine.commit(path, 'feature.txt', 'f\n');
-    // The commit isn't pushed, so the archive is confirmed.
     const archived = await main.api.invoke('sessions.archive', { id, discard: true });
     expect(archived).toEqual({ archived: true });
     const branch = (await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'archived'))).find((s) => s.id === id)!.branch!;
@@ -306,7 +302,6 @@ describe("a Session's diff", () => {
 });
 
 describe("a Session's diff base", () => {
-  /** A Project whose origin has `main` and `release`, the release one a commit ahead, and a Session in a worktree made by hand with `add`. */
   async function inHandMadeWorktree(add: (checkout: string, path: string) => void) {
     const machine = tempMachine();
     machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }] } });
@@ -355,7 +350,6 @@ describe("a Session's diff base", () => {
   });
 
   it("falls back to origin's default when the reflog can't say, and takes the base the user sets, kept in git config", async () => {
-    // Created from HEAD: which branch that was isn't recorded.
     const { checkout, main, id, path } = await inHandMadeWorktree((checkout, path) => {
       git(checkout, 'switch', '--quiet', '--detach', 'origin/release');
       git(checkout, 'worktree', 'add', '--quiet', '-b', 'feat', path);
@@ -386,7 +380,6 @@ describe("a Session's diff base", () => {
     expect(summary).toMatchObject({ base: 'origin/release', baseSource: 'project' });
     expect(files(summary).map((f) => f.path)).toEqual(['work.txt']);
 
-    // With no origin branch of it, the local one; with neither, git's own default.
     git(checkout, 'branch', '--quiet', 'release', 'origin/release');
     git(checkout, 'remote', 'remove', 'origin');
     expect(await main.api.invoke('sessions.diff', { id })).toMatchObject({ base: 'release', baseSource: 'project' });

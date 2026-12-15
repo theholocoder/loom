@@ -1,8 +1,3 @@
-// Squash and merge, from the Merge request Panel (docs/prototypes/side-panels.html,
-// shot B6-merge-dialog): a dialog naming the squash commit's title, which the
-// user may change, and how many commits it squashes, warning when checks are
-// failing or reviews ask for changes. Confirming it is the user's own say:
-// no Approval request follows.
 import { GitMerge, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -12,23 +7,16 @@ import { useApi } from './api';
 import { countText } from '../shared/counted';
 import { ErrorAlert, useAction } from './action';
 
-/** The squash commit's title until the user changes it, as the Forge would give it: GitHub adds the number. */
 function squashTitle(kind: ForgeKind | undefined, details: MergeRequestDetails): string {
   return kind === 'github' ? `${details.title} (#${details.number})` : details.title;
 }
 
-/** Who asks for changes now: each reviewer's latest verdict counts, a comment leaving it as it was. */
 function changesRequestedBy(reviews: MergeRequestReview[]): string[] {
   const verdicts = new Map<string, MergeRequestReview['verdict']>();
   for (const review of reviews) if (review.verdict !== 'commented') verdicts.set(review.author, review.verdict);
   return [...verdicts].flatMap(([author, verdict]) => (verdict === 'changes-requested' ? [author] : []));
 }
 
-/**
- * The dialog asking to squash and merge `details`, `session`'s Merge request
- * on a `kind` Forge, with its `ci` as last seen. `onMerged` gets its state
- * once the Forge took it; what the Forge refused shows in the dialog.
- */
 export function SquashAndMergeDialog({
   session,
   kind,
@@ -124,7 +112,6 @@ function FailedChecks({ names }: { names: string[] }) {
   );
 }
 
-/** "erin", "erin and bob", "erin, bob and carol". */
 function listed(names: string[]): string {
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }

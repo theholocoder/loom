@@ -4,16 +4,10 @@ import { gfm } from 'micromark-extension-gfm';
 
 type MarkdownNode = ReturnType<typeof fromMarkdown> | ReturnType<typeof fromMarkdown>['children'][number];
 
-/**
- * What Markdown `text` says, as plain text, read as the conversation renders
- * it: no heading marks, table pipes, emphasis, code ticks or link targets, and
- * code as it is. Blocks and table cells are kept apart by a line break.
- */
 export function plainText(text: string): string {
   return said(fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }));
 }
 
-/** What a Markdown node says: its text, or its children's, a block's on a line of its own. */
 function said(node: MarkdownNode): string {
   switch (node.type) {
     case 'text':

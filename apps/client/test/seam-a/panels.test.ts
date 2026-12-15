@@ -8,14 +8,8 @@ import type { EnvironmentStatus, Session } from '../../src/shared/api';
 import { DEFAULT_INBOX, INBOX_WIDTH } from '../../src/shared/window';
 import { startMain, tempDir, tempMachine, waitFor } from './harness';
 
-/** The migration that brought in the Panel model. */
 const PANELS_MIGRATION = 18;
 
-/**
- * A userData whose database is just before the Panel model, with a Project and two
- * archived Sessions (7 and 8) in it, and `sidebar` as the old app-wide
- * sidebar setting when given.
- */
 async function before(sidebar?: unknown): Promise<string> {
   const userDataDir = tempDir('loom-panels-');
   await (await openDatabase(userDataDir, { migrations: migrations.slice(0, PANELS_MIGRATION - 1) })).destroy();
@@ -82,12 +76,10 @@ describe("a Session's Panels", () => {
   it("are a new Session's until changed, then kept as left, but for its Terminals, which end with Loom", async () => {
     const userDataDir = await before();
     await (await startMain({ userDataDir })).close();
-    // A Session from after the migration has none of its own yet.
     const db = new Database(join(userDataDir, 'loom.db'));
     db.prepare("insert into sessions (id, project_id, title, working_copy_kind, working_copy_path, agent, status, created_at, updated_at, archived_at) values (9, 1, 'New', 'checkout', ?, 'OpenCode', 'archived', 1, 1, 1)").run(userDataDir);
     db.close();
     const main = await startMain({ userDataDir });
-    // Changes is there, but the Side area stays hidden until the user asks for it.
     expect(await panelsOf(main, 9)).toEqual({ side: { panels: ['changes'], shown: 'changes', open: false }, dock: { panels: [], shown: null, open: false } });
 
     const panels: SessionPanels = {
@@ -116,7 +108,6 @@ describe("a Session's Panels", () => {
   it("keep a split area's second stack, its Terminals going with Loom and a stack left with none going too", async () => {
     const userDataDir = await before();
     const main = await startMain({ userDataDir });
-    // Where the Layout has each kind: main keeps each Panel there.
     await main.api.invoke('settings.setPanelPlace', { kind: 'highlights', area: 'side', stack: 'second' });
     await main.api.invoke('settings.setPanelPlace', { kind: 'issue', area: 'dock' });
     await main.api.invoke('settings.setPanelPlace', { kind: 'terminal', area: 'dock', stack: 'second' });
@@ -167,7 +158,6 @@ describe("each Session's Panels, as main serves them", () => {
     const sideOnly: SessionPanels = { side: { panels: ['changes', 'issue'], shown: 'changes', open: true }, dock: { panels: [], shown: null, open: false } };
     await main.api.invoke('sessions.setPanels', { id: 8, panels: sideOnly });
 
-    // Changes moved to the Dock in Session 7, as the renderer asks for it.
     await main.api.invoke('settings.setPanelPlace', { kind: 'changes', area: 'dock' });
     await main.api.invoke('sessions.setPanels', { id: 7, panels: { side: { panels: [], shown: null, open: false }, dock: { panels: ['changes'], shown: 'changes', open: true } } });
 
@@ -175,7 +165,6 @@ describe("each Session's Panels, as main serves them", () => {
     const db = new Database(join(userDataDir, 'loom.db'));
     db.prepare("insert into sessions (id, project_id, title, working_copy_kind, working_copy_path, agent, status, created_at, updated_at, archived_at) values (9, 1, 'New', 'checkout', ?, 'OpenCode', 'archived', 1, 1, 1)").run(userDataDir);
     db.close();
-    // A new one has Changes in the Dock, hidden, as it would have been in the Side area.
     expect(await panelsOf(main, 9)).toEqual({ side: { panels: [], shown: null, open: false }, dock: { panels: ['changes'], shown: 'changes', open: false } });
   });
 
@@ -192,7 +181,6 @@ describe("each Session's Panels, as main serves them", () => {
     await main.api.invoke('settings.setPanelSize', { kind: 'issue', dimension: 'width', size: 500 });
     expect(seen).toHaveLength(published);
 
-    // One put back where its kind no longer sits goes where the Layout has it.
     await main.api.invoke('sessions.setPanels', { id: 7, panels: { side: { panels: ['changes', 'issue'], shown: 'changes', open: true }, dock: { panels: [], shown: null, open: false } } });
     expect(seen.at(-1)?.side.second).toEqual({ panels: ['issue'], shown: 'issue' });
     unsubscribe();
@@ -226,7 +214,6 @@ describe("each Session's Panels, as main serves them", () => {
 
     await main.api.invoke('terminals.close', { id: first.id });
     expect((await panelsOf(main, id)).dock).toEqual({ panels: [], shown: null, open: false });
-    // Nor does one that ended come back with Panels that still have it.
     await main.api.invoke('sessions.setPanels', { id, panels });
     expect((await panelsOf(main, id)).dock).toEqual({ panels: [], shown: null, open: false });
   });

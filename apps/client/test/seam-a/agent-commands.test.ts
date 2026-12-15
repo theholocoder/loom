@@ -14,7 +14,6 @@ const skills: NonNullable<OpencodeScript['skills']> = [
   { id: 'grill-me', name: 'grill-me' },
 ];
 
-/** A machine with a ready OpenCode offering `commands` and `skills`, and a git checkout. */
 function machineWith(script: Partial<OpencodeScript> = {}): { machine: Machine; checkout: string } {
   const machine = tempMachine();
   machine.installOpencode({
@@ -113,7 +112,6 @@ describe("the agent's commands and skills before a Session exists", () => {
     const listed = await main.api.invoke('projects.commands', { id: project.id, fresh: true });
 
     expect(listed.map((c) => c.name)).toEqual(['review', 'hello', 'tdd', 'grill-me', 'release']);
-    // What was asked fresh is kept: asked again without `fresh`, it lists the same.
     expect((await main.api.invoke('projects.commands', { id: project.id })).map((c) => c.name)).toContain('release');
     expect(machine.opencodeRequests().filter((r) => r.path === '/api/skill')).toHaveLength(2);
   });

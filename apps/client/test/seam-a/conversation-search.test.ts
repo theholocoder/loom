@@ -5,7 +5,6 @@ import type { EnvironmentStatus } from '../../src/shared/api';
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
-/** Main with a Project, and a Session on it per prompt, Waiting as finished, the agent having answered each with `turns`. */
 async function twoSessions(prompts: [string, string], turns: AcpTurn[] = [{ chunks: ['Ok.'] }]) {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
@@ -32,7 +31,6 @@ describe('searching conversations', () => {
 
     expect(await main.api.invoke('sessions.searchConversations', { words: ['dark', 'fonts'] })).toEqual([
       { id: ids[0], itemId: answer, words: ['fonts'], excerpt: 'The PDF renderer blocks on fonts.' },
-      // The first message holding the most of them.
       { id: ids[1], itemId: darkMode, words: ['dark', 'fonts'], excerpt: 'Add a dark mode to the INVOICE page' },
     ]);
     expect(await main.api.invoke('sessions.searchConversations', { words: ['invoice'] })).toEqual([
@@ -50,7 +48,6 @@ describe('searching conversations', () => {
     expect((await main.api.invoke('sessions.searchConversations', { words: ['e_c'] })).map((m) => m.id)).toEqual([ids[1]]);
     expect(await main.api.invoke('sessions.searchConversations', { words: ['%'] })).toHaveLength(1);
     expect(await main.api.invoke('sessions.searchConversations', { words: ['_'] })).toHaveLength(1);
-    // The fields each message is stored with are not what was said.
     expect(await main.api.invoke('sessions.searchConversations', { words: ['streaming'] })).toEqual([]);
   });
 

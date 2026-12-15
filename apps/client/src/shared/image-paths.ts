@@ -1,8 +1,3 @@
-/**
- * The local path an image's source names, decoded: a path, absolute or
- * relative, or a file URL. Undefined for anything else (a web or data URL, a
- * fragment), which Loom doesn't read.
- */
 export function localImagePath(src: string): string | undefined {
   const decoded = src
     .trim()

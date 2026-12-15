@@ -18,7 +18,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Makes the system light or dark, as `prefers-color-scheme` reports it; returns a switch to change it. */
 function systemMode(dark: boolean) {
   const listeners = new Set<() => void>();
   const query = {
@@ -47,13 +46,11 @@ function renderApp(main = new FakeMain()) {
 
 const root = () => document.documentElement;
 const pick = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
-/** Opens the named Select and clicks one of its options. */
 function choose(name: string, option: string) {
   fireEvent.click(pick(name));
   fireEvent.click(within(screen.getByRole('listbox', { name })).getByRole('option', { name: option }));
 }
 
-/** The setting row a control is in. */
 const rowOf = (element: HTMLElement) => element.closest('.setting') as HTMLElement;
 
 function openSettings(main = new FakeMain()) {
@@ -113,7 +110,6 @@ describe('Settings: appearance', () => {
     const previewed = (name: string) => [...(screen.getByRole('radio', { name }) as HTMLInputElement).labels![0]!.querySelectorAll<HTMLElement>('.theme-preview')].map((p) => p.dataset.theme);
     expect(previewed('Paper')).toEqual(['paper']);
     expect(previewed('Nord')).toEqual(['nord']);
-    // Matching the system, the preview shows both themes it switches between.
     expect(previewed('Match system')).toEqual(['daylight', 'midnight']);
   });
 
@@ -141,7 +137,6 @@ describe('Settings: appearance', () => {
     expect(root().dataset.theme).toBe('daylight');
     expect(root().style.colorScheme).toBe('light');
 
-    // Which two it switches between can be chosen, from the light themes and from the dark ones.
     fireEvent.click(pick('Light theme'));
     expect(within(screen.getByRole('listbox', { name: 'Light theme' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Paper', 'Daylight']);
     fireEvent.click(within(screen.getByRole('listbox', { name: 'Light theme' })).getByRole('option', { name: 'Paper' }));

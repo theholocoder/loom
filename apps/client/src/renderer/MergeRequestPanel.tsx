@@ -1,11 +1,3 @@
-// The Merge request Panel (docs/prototypes/side-panels.html): the Session's
-// Merge request as its Forge has it, read when the Panel shows and again
-// after each Babysit poll. Its state, branches, title, author, reviewers,
-// commits and changes; the Babysit and Auto-prompt switches; then, on its
-// Overview tab, its checks, its reviews and comments and its description, or
-// on its Diff tab what it changes; and, at the foot, squashing and merging
-// it, opening it on the Forge, asking the agent to update it, or linking
-// another. With none linked, it offers to create or link one.
 import { Bot, ChevronRight, CircleCheck, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ciErrorOf, readCiOf, codePlace, forgeName as forgeNameOf, mergeRequestRef, type BabysitCheck, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
@@ -26,14 +18,11 @@ import { Avatar, canActOnForge, CHECK_STATES, checksSummary, ENDED_LOOKS } from 
 import { countText } from '../shared/counted';
 import { ErrorAlert } from './action';
 
-/** The Panel's tabs: its checks, reviews and description, or its diff. */
 export type MergeRequestTab = 'overview' | 'diff';
 const TABS: MergeRequestTab[] = ['overview', 'diff'];
 
-/** What the Panel keeps its tab under (see `usePanelState`). */
 const TAB = 'tab';
 
-/** Whether the Panel, as it keeps itself, can take Review mode: on its Diff tab only. */
 export function mergeRequestCanReview(state: PanelState): boolean {
   return state[TAB] === 'diff';
 }
@@ -45,14 +34,6 @@ const VERDICTS: Record<ReviewVerdict, { label: string; className: string }> = {
   dismissed: { label: 'Dismissed', className: 'chip verdict' },
 };
 
-/**
- * The Merge request Panel of `session`, on the tab it was last left on: its
- * Overview at first. Leaving the Diff tab calls `onLeftDiff`. What goes wrong
- * running an action goes to `onError`; a request (see `usePanelRequest`)
- * opens the link form or scrolls to the reviews and comments, on the
- * Overview. The Diff tab's lines can be commented on while `comments` is
- * given, and show the review threads in `reviewNotes` as notes.
- */
 export function MergeRequestPanel({
   session,
   project,
@@ -70,30 +51,24 @@ export function MergeRequestPanel({
 }) {
   const api = useApi();
   const [linking, setLinking] = useState(false);
-  /** Whether the Squash and merge dialog is open. */
   const [merging, setMerging] = useState(false);
-  /** Set once the Forge took the merge but left it open, to merge it later: the URL it was taken for. */
   const [queued, setQueued] = useState<string>();
   const reviews = useRef<HTMLHeadingElement>(null);
   const { mergeRequest } = session;
   const canAct = canActOnForge(session, project);
-  /** Moves on each refresh: the overview and the diff are read again. */
   const [generation, setGeneration] = useState(0);
   const refresh = () => setGeneration((n) => n + 1);
   const read = useMergeRequestRead('sessions.mergeRequest', session, generation);
   const ids = useId();
-  /** Set while the reviews are to be scrolled to: again once read, as what comes above them pushes them down. */
   const toReviews = useRef(false);
   const [tab, setTab] = usePanelState<MergeRequestTab>('merge-request', TAB, 'overview');
   const onTab = (next: MergeRequestTab) => {
     setTab(next);
     if (next !== 'diff') onLeftDiff();
   };
-  /** Counts the asks for the reviews, which are scrolled to on each. */
   const [reviewsAsked, setReviewsAsked] = useState(0);
   usePanelRequest('merge-request', (to) => {
     if (to === 'link') return setLinking(true);
-    // The reviews are on the Overview.
     onTab('overview');
     toReviews.current = true;
     setReviewsAsked((n) => n + 1);
@@ -139,7 +114,6 @@ export function MergeRequestPanel({
   const ref = mergeRequestRef(project?.forge.kind, mergeRequest.number);
   const details = read.value;
   const state = details?.state ?? session.mergeRequestState;
-  // Babysit's checks are the latest; with Babysit off, the Panel's own read.
   const live = session.babysit?.ci;
   const ci = live ?? details?.ci;
   const ciError = ciErrorOf(ci);
@@ -147,14 +121,11 @@ export function MergeRequestPanel({
   const allPassed = !!checks?.length && checks.every((check) => check.state === 'passed');
   const checkedAt = live ? session.babysit?.lastPollAt : read.at;
   const dates = useDates();
-  // Babysit looks after an open one only.
   const watchable = session.status !== 'archived' && project?.forge.state === 'available' && state === 'open';
   const watching = !session.babysitOff;
   const forgeName = forgeNameOf(project?.forge.kind);
-  // Offered on an open one; held back until it is read, and while it is a draft, which the Forge won't merge.
   const mergeable = canAct && state === 'open';
   const mergeBlockedBy = !details ? `Reading it from ${forgeName}…` : details.draft ? `${ref} is a draft: mark it ready on ${forgeName} first.` : !details.head ? `${forgeName} didn't say which commit ${ref} is at.` : undefined;
-  // GitLab's +/− counts only the files it listed.
   const more = details?.moreFiles ? '+' : '';
   const stateChip =
     state === 'merged' || state === 'closed' ? (
@@ -176,7 +147,6 @@ export function MergeRequestPanel({
       )
     );
 
-  /** The arrow keys, Home and End move between the tabs. */
   const step = (event: KeyboardEvent) => {
     const at = TABS.indexOf(tab);
     const to = event.key === 'ArrowRight' ? at + 1 : event.key === 'ArrowLeft' ? at - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : undefined;
@@ -389,7 +359,6 @@ export function MergeRequestPanel({
   );
 }
 
-/** Checks that all passed, folded into one line until it is clicked: they fold again each time they all pass anew. */
 function PassedChecks({ checks, onOpen }: { checks: BabysitCheck[]; onOpen: (url: string) => void }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
@@ -408,7 +377,6 @@ function PassedChecks({ checks, onOpen }: { checks: BabysitCheck[]; onOpen: (url
   );
 }
 
-/** Each check, its state, and a link to its details on the Forge. */
 function CheckList({ checks, onOpen }: { checks: BabysitCheck[]; onOpen: (url: string) => void }) {
   return (
     <ul className="checks">
@@ -430,15 +398,12 @@ function CheckList({ checks, onOpen }: { checks: BabysitCheck[]; onOpen: (url: s
   );
 }
 
-/** One entry of the reviews and comments: a review, or a comment outside one. */
 type Entry = { kind: 'review'; review: MergeRequestReview } | { kind: 'comment'; comment: MergeRequestComment };
 
-/** The Merge request's reviews and comments, oldest first, each opening on the Forge. */
 function Discussion({ details, onOpen }: { details: MergeRequestDetails; onOpen: (url: string) => void }) {
   const now = useNow();
   const dates = useDates();
   const entries: Entry[] = [...details.reviews.map((review) => ({ kind: 'review' as const, review })), ...details.comments.map((comment) => ({ kind: 'comment' as const, comment }))];
-  // Those the Forge gives no time for keep their place at the end.
   const at = (entry: Entry) => (entry.kind === 'review' ? entry.review.at : entry.comment.at) ?? Infinity;
   entries.sort((a, b) => at(a) - at(b));
   if (!entries.length) return <p className="muted">No reviews or comments yet.</p>;
@@ -481,7 +446,6 @@ function Discussion({ details, onOpen }: { details: MergeRequestDetails; onOpen:
   );
 }
 
-/** A comment on a place in the code: the place, then what it says. */
 function CodeComment({ comment, onOpen }: { comment: MergeRequestComment; onOpen: (url: string) => void }) {
   return (
     <div className="quote">
@@ -497,7 +461,6 @@ function CodeComment({ comment, onOpen }: { comment: MergeRequestComment; onOpen
   );
 }
 
-/** A number or URL to link, checked on the Forge; what went wrong shows under it. */
 function LinkMergeRequestForm({ session, onLinked, onCancel }: { session: Session; onLinked: () => void; onCancel: () => void }) {
   const api = useApi();
   const [value, setValue] = useState('');

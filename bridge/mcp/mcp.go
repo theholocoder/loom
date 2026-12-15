@@ -35,7 +35,6 @@ const (
 	openCodeScriptInputLimit = 16_000
 )
 
-// The MCP version answered when the client asks for none.
 const defaultProtocolVersion = "2025-06-18"
 
 type message struct {
@@ -219,7 +218,6 @@ func isLeadTool(name string) bool {
 	return false
 }
 
-// What each tool links, as its results name it, and what Loom does with it.
 var linked = map[string]struct{ what, then string }{
 	LinkMergeRequest: {"Merge request", "Loom checks Merge request %s on the Forge and links it to this Session if it is open; the user sees if it isn't."},
 	LinkIssue:        {"issue", "Loom checks issue %s on the Forge and links it to this Session if it is one of this repository's issues; the user sees if it isn't."},
@@ -232,8 +230,6 @@ type Config struct {
 	Lead         bool
 }
 
-// Loom is where to send the calls Loom answers itself, through the
-// Environment's bridge, and the Session's token they are sent with.
 type Loom struct {
 	Address       string
 	Token         string
@@ -265,8 +261,6 @@ func millisecondsIn(value string) time.Duration {
 	return time.Duration(ms) * time.Millisecond
 }
 
-// Serve answers MCP requests read from r on w until r ends, returning nil
-// then; config.Version is the Client's.
 func Serve(r io.Reader, w io.Writer, config Config) error {
 	reader := bufio.NewReader(r)
 	s := &server{out: json.NewEncoder(w), config: config}
@@ -304,7 +298,6 @@ func (s *server) handle(line []byte) error {
 	if err := json.Unmarshal(line, &m); err != nil {
 		return s.write(map[string]any{"jsonrpc": "2.0", "id": nil, "error": rpcError{-32700, "parse error"}})
 	}
-	// A notification (no id) is never answered.
 	if len(m.ID) == 0 || string(m.ID) == "null" {
 		return nil
 	}

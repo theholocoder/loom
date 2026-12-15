@@ -1,6 +1,3 @@
-// Subagents in the renderer: a card for each in the transcript, a readonly
-// view of one in place of the conversation with a footer for the composer,
-// and a Glance strip chip listing them once there are any.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
@@ -40,7 +37,6 @@ const inner: Subagent = { id: 'ses_child2', parentId: 'ses_child1', depth: 2, to
 
 const card = (toolCallId: string, subagentId: string, status: 'running' | 'completed' = 'completed'): TranscriptItem => ({ kind: 'tool', id: 1, toolCallId, title: 'subagent', name: 'subagent', toolKind: 'think', status, subagentId });
 
-/** The app with the Session open, its transcript and Subagents as given. */
 function openSession(session: Partial<Session> = {}, { items = [card('call_sub', 'ses_child1')], subagents = [explore, inner] }: { items?: TranscriptItem[]; subagents?: Subagent[] } = {}) {
   const shown = { ...base, ...session };
   const main = new FakeMain({ projects: [project], sessions: [shown] });
@@ -49,7 +45,6 @@ function openSession(session: Partial<Session> = {}, { items = [card('call_sub',
       <App />
     </ApiProvider>,
   );
-  // Working Sessions are listed folded away; Waiting ones are in view.
   if (shown.status === 'working') fireEvent.click(screen.getByRole('button', { name: 'Working' }));
   openFromSidebar(shown.title);
   act(() => {
@@ -71,7 +66,6 @@ describe('Subagents', () => {
     expect(within(shown).getByText('explore')).toBeTruthy();
     expect(within(shown).getByText('Running')).toBeTruthy();
     expect(within(shown).getByText(/1m/)).toBeTruthy();
-    // No generic tool card for it.
     expect(within(chat()).queryByText('subagent')).toBeNull();
 
     fireEvent.click(within(shown).getByRole('button', { name: 'Stop Subagent Explore auth' }));
@@ -102,7 +96,6 @@ describe('Subagents', () => {
     expect(screen.queryByRole('textbox', { name: 'Prompt' })).toBeNull();
     const footer = screen.getByRole('contentinfo', { name: 'Subagent' });
     expect(within(footer).getByText('explore')).toBeTruthy();
-    // Given no model of its own, it runs on the Session's.
     expect(within(footer).getByText('opencode/pulse-free')).toBeTruthy();
     expect(within(footer).getByText('Running')).toBeTruthy();
     expect(within(footer).getByText('Explore auth')).toBeTruthy();
@@ -113,7 +106,6 @@ describe('Subagents', () => {
     subagentTranscript('ses_child2', [{ kind: 'agent', id: 0, text: 'The tests cover it.', streaming: false, at: saidAt }]);
     const read = within(screen.getByRole('log', { name: 'Subagent Read the tests' }));
     expect(read.getByText('The tests cover it.')).toBeTruthy();
-    // When it said it, under its words, and the day over them.
     expect(read.getByRole('time').getAttribute('dateTime')).toBe('2026-11-11T09:30:00.000Z');
     expect(read.getAllByRole('separator')).toHaveLength(1);
     const nested = screen.getByRole('contentinfo', { name: 'Subagent' });

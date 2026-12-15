@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// skillFile writes a SKILL.md under root at rel and returns its path.
 func skillFile(t *testing.T, root, rel string) string {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(rel))

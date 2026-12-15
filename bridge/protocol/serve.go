@@ -19,38 +19,23 @@ import (
 	"github.com/theholocoder/loom/bridge/report"
 )
 
-// ProtocolVersion is bumped whenever the frames or messages change in a way
-// an older peer would not understand.
 const ProtocolVersion = 7
 
 // MaxFrameSize bounds a single frame so a corrupt length can't make the
 // bridge allocate without limit.
 const MaxFrameSize = 16 << 20
 
-// Info describes this bridge build. Version is the Client's version the
-// bridge was built with; Executable is the bridge binary's own path, which
-// agents run as `<executable> mcp` for Loom's tools (see package mcp).
 type Info struct {
 	Version    string
 	Executable string
 }
 
-// Machine is what the bridge needs from the machine (or WSL distro) it runs
-// on to resolve the Environment's shell environment.
 type Machine struct {
-	// Shell is the user's login shell ($SHELL), or empty when there is none to
-	// ask, as on native Windows.
-	Shell string
-	// Environ is the bridge's own environment, the fallback.
-	Environ []string
-	// Home is the user's home folder, which `~` in Loom's settings means.
-	Home string
-	// ShellTimeout bounds each attempt at running Shell; zero means
-	// shellenv.DefaultTimeout.
-	ShellTimeout time.Duration
-	WSL          string
-	// StopGrace is how long a stopped channel's process group has to exit
-	// after SIGTERM before it is killed; zero means proc.DefaultGrace.
+	Shell          string
+	Environ        []string
+	Home           string
+	ShellTimeout   time.Duration
+	WSL            string
 	StopGrace      time.Duration
 	ClaudeUsageURL string
 }
@@ -67,7 +52,6 @@ type response struct {
 	Error  *Error          `json:"error,omitempty"`
 }
 
-// Error is the error half of a response.
 type Error struct {
 	Code         string `json:"code"`
 	Message      string `json:"message"`
@@ -84,12 +68,6 @@ type handshakeResult struct {
 	Address         string `json:"address,omitempty"`
 }
 
-// Serve answers requests read from r on w until r reaches EOF, which is how
-// main tells the bridge to shut down. Requests are handled concurrently, so a
-// slow command never holds up a ping. It returns nil on a clean EOF and an
-// error if the stream breaks or a frame can't be read; either way it first
-// stops whatever the requests in flight were running, and every channel's
-// process group with all it started, waiting for them for at most the grace.
 func Serve(r io.Reader, w io.Writer, info Info, machine Machine) error {
 	out := &writer{w: w}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -404,18 +382,13 @@ func answer(out *writer, req request, res response) error {
 	return out.write(response{ID: req.ID, Error: &Error{Code: "too_large", Message: fmt.Sprintf("the bridge's answer to %s was %v", req.Method, err)}})
 }
 
-// errTooLarge is a message too big for a frame, which main would refuse,
-// dropping the bridge with it.
 var errTooLarge = errors.New("too large for a frame")
 
-// writer serializes frames so concurrent writers never interleave bytes.
 type writer struct {
 	mu sync.Mutex
 	w  io.Writer
 }
 
-// write sends msg as one frame, or nothing and errTooLarge when it would be
-// over MaxFrameSize.
 func (w *writer) write(msg any) error {
 	var encoded bytes.Buffer
 	encoder := json.NewEncoder(&encoded)

@@ -1,5 +1,3 @@
-// Snoozing a Waiting Session: the menu of times its Inbox row offers, and
-// how a snooze's end is written.
 import { AlarmClock } from 'lucide-react';
 import { useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
@@ -10,27 +8,22 @@ import { Popover } from './Popover';
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
-/** The hour "Tomorrow" and "Next week" come back at. */
 const MORNING = 9;
 
-/** Whether the Session is Snoozed: Waiting, out of the Inbox until its snooze ends. */
 export function isSnoozed(session: Session): boolean {
   return session.status === 'waiting' && session.snoozedUntil !== undefined;
 }
 
-/** Whether the Session can be snoozed: Waiting, not Snoozed already, with its worktree there. */
 export function canSnooze(session: Session): boolean {
   return session.status === 'waiting' && !isSnoozed(session) && !session.worktreeMissing;
 }
 
-/** The snooze times offered first, as of `now`: in 1 and 3 hours, tomorrow and next Monday at 9:00. */
 export function snoozePresets(now: number): Array<{ label: string; until: number }> {
   const morningIn = (days: number) => {
     const day = new Date(now);
     day.setDate(day.getDate() + days);
     return day.setHours(MORNING, 0, 0, 0);
   };
-  // The Monday after today: a week away on a Monday.
   const toMonday = (8 - new Date(now).getDay()) % 7 || 7;
   return [
     { label: '1 hour', until: now + HOUR },
@@ -40,11 +33,6 @@ export function snoozePresets(now: number): Array<{ label: string; until: number
   ];
 }
 
-/**
- * A Waiting Session's Snooze button and its menu. `onOpenChange` says while
- * the menu is open, so the row keeps its actions showing; `onError` says why
- * a snooze failed.
- */
 export function SnoozeButton({ session, onOpenChange, onError }: { session: Session; onOpenChange: (open: boolean) => void; onError: (message: string) => void }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -63,10 +51,6 @@ export function SnoozeButton({ session, onOpenChange, onError }: { session: Sess
   );
 }
 
-/**
- * The menu of snooze times beside `anchor`, then the custom one's form if
- * picked; `onClose` once snoozed or let be, `onError` with why a snooze failed.
- */
 export function SnoozeMenu({ anchor, session, onClose, onError }: { anchor: RefObject<HTMLElement | null>; session: Session; onClose: () => void; onError: (message: string) => void }) {
   const api = useApi();
   const dates = useDates();
@@ -95,10 +79,8 @@ export function SnoozeMenu({ anchor, session, onClose, onError }: { anchor: RefO
   );
 }
 
-/** Two digits, for a date or time input's value. */
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** A snooze until a date and time, or for a duration; it must end in the future. */
 function CustomSnooze({ now, onSnooze }: { now: number; onSnooze: (until: number) => void }) {
   const dates = useDates();
   const inAnHour = new Date(now + HOUR);
@@ -138,7 +120,6 @@ function CustomSnooze({ now, onSnooze }: { now: number; onSnooze: (until: number
           <span className="muted">min</span>
         </div>
       )}
-      {/* The date and time inputs are the system's own, in its language: this says it as Loom writes dates. */}
       {valid && (
         <p className="muted" role="status">
           Comes back {dates.upcoming(until, Date.now())}
@@ -151,7 +132,6 @@ function CustomSnooze({ now, onSnooze }: { now: number; onSnooze: (until: number
   );
 }
 
-/** The clock time of a date input's and a time input's values, local time; undefined unless both are whole. */
 function untilAt(date: string, time: string): number | undefined {
   const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   const t = /^(\d{2}):(\d{2})$/.exec(time);
@@ -159,7 +139,6 @@ function untilAt(date: string, time: string): number | undefined {
   return new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2])).getTime();
 }
 
-/** `now` plus the hours and minutes given; undefined unless both are whole numbers, none negative. */
 function untilAfter(now: number, hours: string, minutes: string): number | undefined {
   const h = Number(hours || 0);
   const m = Number(minutes || 0);

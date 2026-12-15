@@ -154,11 +154,8 @@ export async function launchSandbox(options: SandboxOptions): Promise<Sandbox> {
   }
 
   const repos: Repos = {
-    /** On GitHub (its origin is unreachable), with a branch that has Merge request #40. */
     billing: machine.gitRepo('billing-api', { origin: 'git@github.com:acme/billing-api.git' }),
-    /** A local bare repository as origin: fetches work. */
     web: machine.gitRepo('web-frontend'),
-    /** No origin at all. */
     docs: machine.gitRepo('docs-site-with-a-rather-long-name'),
   };
   {

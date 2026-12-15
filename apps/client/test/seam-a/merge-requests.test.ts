@@ -12,10 +12,6 @@ const mr = (number: number) => `https://gitlab.example.org/acme/loom/-/merge_req
 
 type MergeRequests = NonNullable<ForgeCliScript['mergeRequests']>;
 
-/**
- * A machine whose `cli` is signed in and knows `mergeRequests`, with a
- * checkout on `origin` whose `main` has a commit and which is on `branch`.
- */
 function machineOn(cli: ForgeCli, origin: string, { turns = [], mergeRequests = [], branch = 'loom/fix-login' }: { turns?: AcpTurn[]; mergeRequests?: MergeRequests; branch?: string } = {}) {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
@@ -246,7 +242,6 @@ describe("the Merge request Panel's read of it", () => {
           draft: true,
           author: 'octocat',
           description: '## What\n\n```mermaid\nflowchart LR\n  a --> b\n```',
-          // Still asked: a user, a team, and alice again, who has reviewed since.
           reviewers: ['dave', 'acme/billing', 'alice'],
           commits: 3,
           additions: 67,
@@ -258,7 +253,6 @@ describe("the Merge request Panel's read of it", () => {
           ],
           reviews: [
             { id: 1, author: 'alice', state: 'CHANGES_REQUESTED', body: 'Needs **work**', url: `${pr(12)}#r1`, submittedAt: '2026-11-01T10:00:00Z', comments: [{ path: 'src/a.ts', line: 3, body: 'Off by one', url: `${pr(12)}#c1`, createdAt: '2026-11-01T10:00:00Z' }] },
-            // A draft review, and an empty one holding only a reply elsewhere, aren't shown.
             { id: 2, author: 'octocat', state: 'PENDING', body: 'Draft', url: `${pr(12)}#r2` },
             { id: 3, author: 'bob', state: 'COMMENTED', url: `${pr(12)}#r3` },
             { id: 4, author: 'octocat', state: 'COMMENTED', body: 'Done', url: `${pr(12)}#r4` },
@@ -281,7 +275,6 @@ describe("the Merge request Panel's read of it", () => {
       head: 'commit-1',
       author: 'octocat',
       description: '## What\n\n```mermaid\nflowchart LR\n  a --> b\n```',
-      // Those who reviewed, then those still asked to; the author replying to a thread isn't one.
       reviewers: ['alice', 'dave', 'acme/billing'],
       commits: 3,
       files: 3,
@@ -409,7 +402,6 @@ describe('Squash and merge, from the Merge request Panel', () => {
     await waitFor(main.api, 'sessions', session(id, (s) => s.mergeRequest?.number === 12 && s.status === 'waiting'));
     expect((await main.api.invoke('sessions.mergeRequest', { id })).head).toBe('abc123');
 
-    // The title is one line, however it was typed.
     expect(await main.api.invoke('sessions.squashAndMerge', { id, title: '  Fix the login bug\n (#12) ', head: 'abc123' })).toEqual({ state: 'merged' });
     const merge = machine.forgeCliInvocations('gh').find((args) => args[0] === 'pr' && args[1] === 'merge');
     expect(merge).toEqual(['pr', 'merge', '12', '--repo', 'github.com/theholocoder/loom', '--squash', '--subject', 'Fix the login bug (#12)', '--match-head-commit', 'abc123']);
@@ -483,7 +475,6 @@ describe("the Merge request Panel's Diff tab", () => {
             { filename: 'src/new.ts', status: 'added', additions: 1, deletions: 0, patch: '@@ -0,0 +1 @@\n+fresh' },
             { filename: 'src/gone.ts', status: 'removed', additions: 0, deletions: 1, patch: '@@ -1 +0,0 @@\n-gone' },
             { filename: 'src/moved.ts', previous_filename: 'src/was.ts', status: 'renamed', additions: 0, deletions: 0 },
-            // No patch: binary, when it changes no line; too large to show, when it does.
             { filename: 'logo.png', status: 'added', additions: 0, deletions: 0 },
             { filename: 'pnpm-lock.yaml', status: 'modified', additions: 30000, deletions: 2 },
           ],

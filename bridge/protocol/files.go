@@ -18,7 +18,6 @@ type existsResult struct {
 	Exists bool `json:"exists"`
 }
 
-// pathExists says whether anything (a file, a folder, a link) is at a path.
 func pathExists(params existsParams) (*existsResult, *Error) {
 	if params.Path == "" {
 		return nil, &Error{Code: "bad_params", Message: "files.exists needs a path"}
@@ -41,9 +40,6 @@ type folderParams struct {
 	Path string `json:"path"`
 }
 
-// checkFolder says whether a folder is there, or could be made with the
-// folders it needs: it makes them as `mkdir -p` does, then removes those it
-// made, so it leaves nothing behind. A file in the way is an error.
 func checkFolder(params folderParams) (*struct{}, *Error) {
 	if params.Path == "" {
 		return nil, &Error{Code: "bad_params", Message: "files.checkFolder needs a path"}
@@ -60,7 +56,6 @@ func checkFolder(params folderParams) (*struct{}, *Error) {
 		}
 	}
 	err := os.MkdirAll(path, 0o755)
-	// Deepest first, each one empty but for the next.
 	for _, dir := range missing {
 		os.Remove(dir)
 	}
@@ -81,9 +76,6 @@ type copyResult struct {
 	Copied int `json:"copied"`
 }
 
-// copyFiles copies each path from one folder to the same place in another,
-// creating the folders it needs. Files keep their permissions, and are cloned
-// copy-on-write where the filesystem can; links are recreated as links.
 func copyFiles(params copyParams) (*copyResult, *Error) {
 	if params.From == "" || params.To == "" {
 		return nil, &Error{Code: "bad_params", Message: "files.copy needs from and to"}
@@ -142,13 +134,9 @@ func copyPath(from, to string) error {
 
 type fileWriteParams struct {
 	Path string `json:"path"`
-	// JSON carries it as base64.
 	Data []byte `json:"data"`
 }
 
-// writeFile writes a file whole, creating the folders it needs (private to
-// the user), and replacing what was there. It is written beside its place
-// and renamed in, so a reader never sees half of it.
 func writeFile(params fileWriteParams) (*struct{}, *Error) {
 	if params.Path == "" {
 		return nil, &Error{Code: "bad_params", Message: "files.write needs a path"}
@@ -183,9 +171,6 @@ type statResult struct {
 	Files []*fileStat `json:"files"`
 }
 
-// statFiles reads the size and modification time of each path in a folder,
-// without following a link at the end of a path, so a caller can tell when
-// files change without reading them.
 func statFiles(params statParams) (*statResult, *Error) {
 	if params.Root == "" {
 		return nil, &Error{Code: "bad_params", Message: "files.stat needs a root"}

@@ -1,10 +1,3 @@
-// The Changes Panel: what the open Session changed, all of it, its commits or
-// what isn't committed yet, as a file tree (above the diffs in a narrow
-// Panel, beside them in a wide one) and unified per-file diffs loaded as they
-// are expanded or scrolled to, each line or range of which can be commented
-// on: a comment shows as a note on its lines until it is sent, as does each
-// review thread of the Merge request Babysit last saw. It follows the working
-// copy as it changes, whoever changes it.
 import { ArrowRightToLine, ChevronDown, ChevronRight, CircleHelp, Columns2, Folder, GitBranch, ListTree, MessageSquare, MessageSquareCode, RefreshCw, Rows2, SquarePen, WrapText, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { DEFAULT_DIFF_VIEW, DIFF_SCOPES, diffCommentRange, type DiffBaseSource, type DiffComment, type DiffCounts, type DiffFile, type DiffScope, type DiffSummary, type DiffViewSettings, type FileDiff, type ReviewThread, type Session } from '../shared/api';
@@ -20,52 +13,37 @@ import { SearchPicker, type Loaded as LoadedList, type PickerOption } from './Se
 import { copyable } from './ContextMenu';
 import { ErrorAlert } from './action';
 
-/** Files with more changed lines than this start collapsed. */
 export const LARGE_FILE_LINES = 1000;
-/** From this width on, the Panel shows the file tree beside the diffs rather than above them. */
 export const WIDE_CHANGES_PX = 700;
-/** How often a shown Changes Panel checks whether the working copy changed, in ms. */
 export const WATCH_INTERVAL_MS = 2_000;
 
 const STATUS_LABEL: Record<DiffFile['status'], string> = { committed: 'committed', modified: 'modified', untracked: 'untracked' };
 const SCOPE_LABEL: Record<DiffScope, string> = { all: 'All', committed: 'Committed', uncommitted: 'Uncommitted' };
-/** What a scope with no files says, given what it is against. */
 const NOTHING_IN: Record<DiffScope, (base: string) => string> = {
   all: (base) => `No changes against ${base}.`,
   committed: (base) => `No commits on this branch since ${base}.`,
   uncommitted: () => 'Nothing changed since the last commit.',
 };
 
-/** Reads a listed file's diff: null once the file has left it. */
 type ReadFile = (file: DiffFile) => Promise<FileDiff | null>;
 
-/** The comments on the diff waiting to go with the next message, and what adds and removes them. */
 export interface DiffComments {
-  /** Each with its place among all the comments going with the message, and the range it was picked as. */
   pending: Array<{ index: number; comment: DiffComment; range: LineRange }>;
   add(comment: DiffComment, range: LineRange): void;
   remove(index: number): void;
 }
 
-/**
- * The Session's changes, worked out when the Panel is shown: on first show,
- * on each show after, at each turn end while shown, whenever the working copy
- * changes while shown, and on Refresh.
- */
-/** A file Changes was asked to show; `n` counts the asks, so that the same file can be asked for again. */
 interface ChangesFocus {
   path: string;
   n: number;
 }
 
 export function ChangesView({ session, comments, reviews }: { session: Session; comments?: DiffComments; reviews?: ReviewNotes }) {
-  // The last file asked for (see `usePanelRequest`), shown once it is listed, and again as Changes shows anew.
   const [focus, setFocus] = usePanelState<ChangesFocus | undefined>('changes', 'focus', undefined);
   usePanelRequest('changes', (path) => setFocus({ path, n: (focus?.n ?? 0) + 1 }));
   return <SessionDiff key={session.id} session={session} comments={comments} reviews={reviews} focus={focus} />;
 }
 
-/** A summary with the scope and refresh it was worked out for, which its files are read with. */
 type LoadedDiff = { state: 'done'; summary: DiffSummary; scope: DiffScope; refreshes: number; version: number };
 type Loaded = { state: 'loading' } | { state: 'error'; message: string } | LoadedDiff;
 
@@ -80,7 +58,6 @@ function SessionDiff({ session, comments, reviews, focus }: { session: Session; 
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
   const root = useRef<HTMLDivElement>(null);
   const wide = useWide(root, WIDE_CHANGES_PX);
-  // A turn ending refreshes it; so do the working copy changing, archiving or reopening (the worktree goes or comes back, maybe with a WIP commit), showing it again and the refresh button.
   const turnEnded = useTurnsEnded(session.status);
   const changed = useWorkingCopyChanges(session.id, live);
   useEffect(() => {
@@ -161,7 +138,6 @@ function SessionDiff({ session, comments, reviews, focus }: { session: Session; 
   );
 }
 
-/** All, Committed or Uncommitted, each with how many files it holds when that's known. */
 function ScopeControl({ scope, counts, onChange }: { scope: DiffScope; counts: DiffCounts | undefined; onChange: (scope: DiffScope) => void }) {
   return (
     <span className="seg" role="radiogroup" aria-label="Which changes">
@@ -175,10 +151,6 @@ function ScopeControl({ scope, counts, onChange }: { scope: DiffScope; counts: D
   );
 }
 
-/**
- * A picker to set another `origin` branch as a live Session's base, kept
- * with the branch.
- */
 function DiffBase({ session, base, onChanged }: { session: Session; base: string; onChanged: () => void }) {
   const api = useApi();
   const [bases, setBases] = useState<LoadedList<PickerOption<string>[]>>();
@@ -217,7 +189,6 @@ function DiffBase({ session, base, onChanged }: { session: Session; base: string
   );
 }
 
-/** What the diff is against and why, in a tooltip; for uncommitted changes, it says the last commit. */
 function Compared({ base, source, scope }: { base: string; source?: DiffBaseSource; scope: DiffScope }) {
   const tip = comparedText(base, source, scope);
   return (
@@ -232,7 +203,6 @@ function Compared({ base, source, scope }: { base: string; source?: DiffBaseSour
   );
 }
 
-/** The tooltip on what the diff is against: what the scope compares, then where its base came from. */
 export function comparedText(base: string, source: DiffBaseSource | undefined, scope: DiffScope): string {
   if (scope === 'uncommitted') return 'Compared with HEAD, the last commit: the edits not committed yet, and the new files.';
   const what =
@@ -249,7 +219,6 @@ export function comparedText(base: string, source: DiffBaseSource | undefined, s
   return source ? `${what} ${why[source]}` : what;
 }
 
-/** The Wrap long lines and Side by side toggles of a diff's toolbar. */
 export function DiffViewToggles({ view, onChange }: { view: DiffViewSettings; onChange: (change: Partial<DiffViewSettings>) => void }) {
   return (
     <>
@@ -259,15 +228,6 @@ export function DiffViewToggles({ view, onChange }: { view: DiffViewSettings; on
   );
 }
 
-/**
- * A diff's files: a file tree to filter and jump from (above the diffs, or
- * beside them when `wide`), and each file's diff, read with `read` as it is
- * expanded or scrolled to, and read again when `version` changes; a file
- * `read` gives no diff for has left it, and stays as it is until then. Lines
- * can be commented on while `comments` is given; each file opens in the
- * editor while `onOpenInEditor` is. The review threads in `reviews` show as
- * notes on their lines.
- */
 export function DiffFiles(props: {
   files: DiffFile[];
   read: ReadFile;
@@ -280,20 +240,17 @@ export function DiffFiles(props: {
   theme: Theme;
   view: DiffViewSettings;
   onViewChange: (change: Partial<DiffViewSettings>) => void;
-  /** A file to show, expanded and scrolled to, once listed. */
   focus?: ChangesFocus;
 }) {
   const { files, patterns, view, wide, onViewChange, reviews, focus } = props;
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const isExpanded = (file: DiffFile) => expanded[file.path] ?? !startsCollapsed(file, patterns);
   const toggle = (file: DiffFile, open = !isExpanded(file)) => setExpanded((e) => ({ ...e, [file.path]: open }));
-  // Each diff on the page has its own ids: Changes and a Merge request's may show at once.
   const prefix = useId();
   const show = (file: DiffFile) => {
     toggle(file, true);
     document.getElementById(fileId(prefix, file.path))?.scrollIntoView?.({ block: 'start' });
   };
-  // Asked for, a file is shown once it's listed: matched on its path, or else as a path it ends with.
   useEffect(() => {
     if (!focus) return;
     const file = files.find((f) => f.path === focus.path) ?? files.find((f) => f.path.endsWith(`/${focus.path}`));
@@ -303,7 +260,6 @@ export function DiffFiles(props: {
   const needle = query.trim().toLowerCase();
   const matching = useMemo(() => files.filter((file) => file.path.toLowerCase().includes(needle)), [files, needle]);
   const shown = useMemo(() => new Set(matching), [matching]);
-  // A wide Panel always has the tree beside the diffs; a narrow one stacks it above them, open or not.
   const treeOpen = wide || view.fileList;
   const listId = useId();
   return (
@@ -328,20 +284,17 @@ export function DiffFiles(props: {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
-                // Esc clears the filter first; on an empty one it is left to close the drawer it's in.
                 if (event.key !== 'Escape' || !query) return;
                 event.preventDefault();
                 setQuery('');
               }}
             />
-            {/* With no match, the diffs beside it say so. */}
             {matching.length === 0 ? null : <FileTree files={matching} searching={needle !== ''} threads={reviews?.threads ?? []} onPick={show} />}
           </div>
         ) : null}
       </div>
       <div className="diff-sections">
         {matching.length === 0 ? <div className="diff-note">No changed file matches “{query.trim()}”.</div> : null}
-        {/* Filtered out rather than removed, so a diff needn't load again when it comes back. */}
         {files.map((file) => (
           <FileSection key={file.path} {...props} id={fileId(prefix, file.path)} file={file} hidden={!shown.has(file)} expanded={isExpanded(file)} onToggle={() => toggle(file)} />
         ))}
@@ -350,12 +303,10 @@ export function DiffFiles(props: {
   );
 }
 
-/** The files' changed lines, added up. */
 function totals(files: DiffFile[]): ChangedLines {
   return { added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0) };
 }
 
-/** An on/off icon button: it shows the current state's icon and, on hover, the icon of the state a click gives. */
 function StateToggle({ label, pressed, onIcon: On, offIcon: Off, onToggle }: { label: string; pressed: boolean; onIcon: LucideIcon; offIcon: LucideIcon; onToggle: () => void }) {
   const [Current, Next] = pressed ? [On, Off] : [Off, On];
   return (
@@ -388,7 +339,6 @@ function FileTree({ files, searching, threads, onPick }: { files: DiffFile[]; se
   const tree = useMemo(() => buildTree(files), [files]);
   const threadsOn = (file: DiffFile) => threads.filter((thread) => isOn(thread, file)).length;
   const [closed, setClosed] = useState<Set<string>>(new Set());
-  // A search shows every match, so no folder is closed during one.
   const isClosed = (path: string) => !searching && closed.has(path);
   const render = (nodes: TreeNode[], depth: number): React.ReactNode =>
     nodes.map((node) =>
@@ -432,7 +382,6 @@ function FileTree({ files, searching, threads, onPick }: { files: DiffFile[]; se
   );
 }
 
-/** How many review threads are on a file, in the file tree: none says nothing. */
 function ThreadCount({ count }: { count: number }) {
   if (!count) return null;
   const label = `${count} review ${count === 1 ? 'thread' : 'threads'}`;
@@ -444,12 +393,10 @@ function ThreadCount({ count }: { count: number }) {
   );
 }
 
-/** Whether a review thread is on `file`: by its path, or its old one for a thread on a removed line. */
 function isOn(thread: ReviewThread, file: DiffFile): boolean {
   return thread.path === file.path || (thread.side === 'old' && thread.path === file.oldPath);
 }
 
-/** What a file's badge says: deleted or renamed when it is, else where its change is. */
 function statusLabel(file: DiffFile): string {
   return file.change ?? STATUS_LABEL[file.status];
 }
@@ -458,7 +405,6 @@ function StatusBadge({ file }: { file: DiffFile }) {
   return <span className={`diff-status ${file.change ?? file.status}`}>{statusLabel(file)}</span>;
 }
 
-/** Lines added and removed, by one file or several; a binary or uncounted file has none to give. */
 type ChangedLines = Pick<DiffFile, 'added' | 'removed'> & Partial<Pick<DiffFile, 'binary' | 'uncounted'>>;
 
 function Counts({ lines }: { lines: ChangedLines }) {
@@ -492,7 +438,6 @@ function FileSection({
   hidden: boolean;
   read: ReadFile;
   onOpenInEditor?: (file: DiffFile) => void;
-  /** Absent when the diff can't be commented on. */
   comments: DiffComments | undefined;
   reviews?: ReviewNotes;
   expanded: boolean;
@@ -501,7 +446,6 @@ function FileSection({
   theme: Theme;
   version: string;
 }) {
-  // The latest `read`, so that a new one doesn't read the diff again: `version` says when to.
   const reading = useRef(read);
   reading.current = read;
   const ref = useRef<HTMLElement>(null);
@@ -516,7 +460,6 @@ function FileSection({
   useEffect(() => {
     if (!expanded || !visible || file.binary || file.uncounted) return;
     let current = true;
-    // A diff shown stays until the new one comes: a comment being written on it isn't lost meanwhile.
     setText((t) => (t.state === 'done' ? t : { state: 'loading' }));
     reading.current(file).then(
       (diff) => current && diff && setText({ state: 'done', ...diff }),
@@ -525,7 +468,6 @@ function FileSection({
     return () => {
       current = false;
     };
-    // `file` is compared by what identifies its diff.
   }, [file.path, file.oldPath, file.status, file.added, file.removed, file.change, expanded, visible, version]);
 
   const patch = text.state === 'done' ? text.text : undefined;
@@ -569,12 +511,6 @@ function FileSection({
   );
 }
 
-/**
- * The review threads on `file`, whose diff is `patch`: those it still holds
- * the line of, as notes under it, and the others, to show above the diff with
- * where they are. Ask the agent on one under its line, while `comments` is
- * given, comments on that line.
- */
 function reviewThreadNotes(file: DiffFile, patch: string, reviews: ReviewNotes | undefined, comments: DiffComments | undefined): { placed: LineNote[]; elsewhere: ReactNode[] } {
   const placed: LineNote[] = [];
   const elsewhere: ReactNode[] = [];
@@ -582,7 +518,6 @@ function reviewThreadNotes(file: DiffFile, patch: string, reviews: ReviewNotes |
     if (!isOn(thread, file)) continue;
     const range: LineRange | undefined = thread.line ? { start: thread.line, end: thread.line, side: thread.side === 'old' ? 'deletions' : 'additions' } : undefined;
     const quote = range && quoteRange(file.path, patch, range);
-    // The line, as the diff holds it now, must read as it did: else the code has moved on under the thread.
     const moved = quote !== undefined && thread.code !== undefined && quote.lines[0]!.slice(1) !== thread.code;
     if (!quote || moved) {
       const where = !thread.line ? 'on an outdated diff' : moved ? `on line ${thread.line}, which has changed since` : `on line ${thread.line}, which this diff doesn't show`;
@@ -591,7 +526,6 @@ function reviewThreadNotes(file: DiffFile, patch: string, reviews: ReviewNotes |
     }
     const { last, ...quoted } = quote;
     const comment = { ...quoted, note: askNote(thread) };
-    // Asked once: the comment it made is on its way already, however it was edited or the thread went on since.
     const asked = comments?.pending.some((p) => p.comment.path === comment.path && p.comment.note.startsWith(askHead(thread)));
     const onAsk = comments && !asked ? () => comments.add(comment, range!) : undefined;
     placed.push({ key: `review:${thread.id}`, at: last, note: <ReviewNote thread={thread} reviews={reviews!} onAsk={onAsk} /> });
@@ -599,15 +533,7 @@ function reviewThreadNotes(file: DiffFile, patch: string, reviews: ReviewNotes |
   return { placed, elsewhere };
 }
 
-/**
- * Commenting on the file at `path`, whose diff is `patch`, while it can be:
- * the comment being written and its form, and the comments added, as notes
- * under their last line while the diff still holds the lines they quote. A
- * diff loaded again keeps the comment being written while it still holds the
- * same lines there.
- */
 function useCommenting(path: string, patch: string | undefined, comments: DiffComments | undefined): { commenting?: Commenting; notes: LineNote[] } {
-  /** The comment being written: what its range quotes, and its range as picked. */
   const [draft, setDraft] = useState<{ quote: Quote; range: LineRange }>();
   useEffect(() => {
     setDraft((was) => {
@@ -645,12 +571,10 @@ function useCommenting(path: string, patch: string | undefined, comments: DiffCo
   };
 }
 
-/** Whether two quotes of a diff hold the same lines. */
 function sameLines(a: Pick<DiffComment, 'lines'>, b: Pick<DiffComment, 'lines'>): boolean {
   return a.lines.join('\n') === b.lines.join('\n');
 }
 
-/** A comment added, under its last line until it is sent: its note, and a way to remove it. */
 function CommentNote({ comment, onRemove }: { comment: DiffComment; onRemove: () => void }) {
   const range = diffCommentRange(comment);
   return (
@@ -668,11 +592,6 @@ function CommentNote({ comment, onRemove }: { comment: DiffComment; onRemove: ()
   );
 }
 
-/**
- * The note on a line or range of a diff, under its last line: added as a
- * chip in the composer. The focus goes into it as it opens: once the diff
- * has drawn it, which may be a frame or two after it is made.
- */
 function CommentForm({ quote, onAdd, onCancel }: { quote: Quote; onAdd: (note: string) => void; onCancel: () => void }) {
   const [note, setNote] = useState('');
   const range = diffCommentRange(quote);
@@ -704,7 +623,6 @@ function CommentForm({ quote, onAdd, onCancel }: { quote: Quote; onAdd: (note: s
   );
 }
 
-/** Whether a patch changes any lines: one that only renames a file or changes its mode doesn't. */
 function hasHunks(patch: string): boolean {
   return patch.startsWith('@@') || patch.includes('\n@@');
 }
@@ -713,7 +631,6 @@ function fileId(prefix: string, path: string): string {
   return `diff-file-${prefix.replace(/:/g, '')}-${encodeURIComponent(path)}`;
 }
 
-/** Whether a file starts collapsed: a binary, a large change, or one the patterns name. */
 export function startsCollapsed(file: DiffFile, patterns: string[]): boolean {
   if (file.binary || file.added + file.removed > LARGE_FILE_LINES) return true;
   const name = file.path.slice(file.path.lastIndexOf('/') + 1);
@@ -729,11 +646,6 @@ function globToRegExp(pattern: string): RegExp {
   return new RegExp(`^${source}$`);
 }
 
-/**
- * The Changes view's layout: the settings', or what the user changed it to
- * until settings hold the same. A change settings refuse is undone, unless a
- * later one has replaced it.
- */
 export function useDiffView(stored: DiffViewSettings | undefined): [DiffViewSettings, (change: Partial<DiffViewSettings>) => void] {
   const api = useApi();
   const [local, setLocal] = useState<DiffViewSettings>();
@@ -756,10 +668,6 @@ function sameDiffView(a: DiffViewSettings, b: DiffViewSettings): boolean {
   return a.fileList === b.fileList && a.wrap === b.wrap && a.sideBySide === b.sideBySide;
 }
 
-/**
- * Whether the element is at least `px` wide, as it is resized; false until
- * measured.
- */
 export function useWide(ref: RefObject<HTMLElement | null>, px: number): boolean {
   const [wide, setWide] = useState(false);
   useEffect(() => {
@@ -774,11 +682,6 @@ export function useWide(ref: RefObject<HTMLElement | null>, px: number): boolean
   return wide;
 }
 
-/**
- * A counter that moves each time the Session's working copy changes, by the
- * agent or anyone else: its fingerprint, asked every WATCH_INTERVAL_MS while
- * the window is visible, differs from the one before.
- */
 function useWorkingCopyChanges(id: number, live: boolean): number {
   const api = useApi();
   const [changes, setChanges] = useState(0);
@@ -812,7 +715,6 @@ function useWorkingCopyChanges(id: number, live: boolean): number {
   return changes;
 }
 
-/** How many times the Session has left `working`: a counter that moves once per turn end. */
 function useTurnsEnded(status: Session['status']): number {
   const [ended, setEnded] = useState(0);
   const previous = useRef(status);

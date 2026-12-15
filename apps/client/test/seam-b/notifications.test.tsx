@@ -1,6 +1,3 @@
-// Desktop notifications, from the window's side: Settings turns each kind on,
-// the window tells main which Session it shows, and a click on a
-// notification opens its Session.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';

@@ -5,7 +5,6 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 
-// The clock the shortcuts read, moved on by hand.
 let now = 1_000_000;
 beforeEach(() => {
   now = 1_000_000;
@@ -55,7 +54,6 @@ function renderApp(main: FakeMain) {
 }
 
 const press = (key: string, target: Element = document.activeElement ?? document.body, more: { ctrlKey?: boolean } = {}) => fireEvent.keyDown(target, { key, ...more });
-/** Types `text` in the focused field, a key at a time. */
 const typeKeys = (text: string) => {
   for (const key of text) press(key);
 };
@@ -86,7 +84,6 @@ describe('bare-letter shortcuts just after typing', () => {
     press('j', document.body);
     prompt().focus();
     typeKeys('fix th');
-    // The focus drops out of the prompt box mid-word.
     prompt().blur();
 
     later(300);
@@ -99,7 +96,6 @@ describe('bare-letter shortcuts just after typing', () => {
     expect(commands(main)).not.toContain('sessions.setUnread');
     expect(openSessionTitle()).toBe('Session 1');
 
-    // Once the typing has stopped for a moment, they work again.
     later(1500);
     press('j', document.body);
     expect(openSessionTitle()).toBe('Session 2');
@@ -151,7 +147,6 @@ describe('single-key shortcuts on a Session waiting on an answer', () => {
     press('j', document.body);
     later(2000);
 
-    // On the card that asks, as the user found it, and away from it.
     const card = screen.getByRole('group', { name: asked.kind === 'approval' ? 'Approval request' : 'Question' });
     card.focus();
     press('e', card);
@@ -205,7 +200,6 @@ describe('the Undo toast', () => {
 
     press('u');
     await waitFor(() => expect(toast()?.textContent).toContain('Marked “Session 1” unread'));
-    // Ctrl+Z in a text field is the field's own undo.
     press('z', prompt(), { ctrlKey: true });
     expect(main.invoked.filter((i) => i.command === 'sessions.setUnread').map((i) => i.params)).toEqual([{ id: 1, unread: true }]);
 
@@ -263,7 +257,6 @@ describe('the Undo toast', () => {
       press('u');
       await act(async () => {});
       expect(toast()).toBeTruthy();
-      // Not while the pointer is on it.
       fireEvent.mouseEnter(toast()!);
       act(() => vi.advanceTimersByTime(10_000));
       expect(toast()).toBeTruthy();
@@ -275,7 +268,6 @@ describe('the Undo toast', () => {
       conversation.focus();
       press('u');
       await act(async () => {});
-      // Closed from the keyboard, the focus goes back where it was.
       within(toast()!).getByRole('button', { name: 'Dismiss' }).focus();
       fireEvent.click(within(toast()!).getByRole('button', { name: 'Dismiss' }));
       expect(toast()).toBeNull();

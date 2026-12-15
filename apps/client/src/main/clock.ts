@@ -1,6 +1,3 @@
-// Main reads time and schedules timers only through a Clock, so tests can
-// inject one they control.
-
 export type TimerHandle = unknown;
 
 export interface Clock {

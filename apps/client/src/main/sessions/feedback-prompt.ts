@@ -1,7 +1,5 @@
-// The one message that tells the agent about feedback on its Merge request.
 import { codePlace, type FeedbackItem, type TranscriptItem } from '../../shared/api';
 
-/** What is sent for a feedback card, by the user's Send to agent or by auto-prompt: `cli` is how to reach the Forge, if Loom still knows. */
 export function feedbackPrompt({ url, items }: Pick<Extract<TranscriptItem, { kind: 'feedback' }>, 'url' | 'items'>, cli: string | undefined): string {
   const tool = cli ? `\`${cli}\`` : "the Forge's CLI";
   const lines = items.flatMap((item, at) => linesOf(item, at + 1));
@@ -28,7 +26,6 @@ function linesOf(item: FeedbackItem, n: number): string[] {
 
 const FORCE_PUSH = '`git push --force-with-lease`';
 
-/** One reported before Loom kept its target branch doesn't name it. */
 function targetOf({ target }: Extract<FeedbackItem, { kind: 'conflicts' | 'behind' }>): string {
   return target ? `its target branch \`${target}\`` : 'its target branch';
 }

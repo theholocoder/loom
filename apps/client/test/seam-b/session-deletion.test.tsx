@@ -32,7 +32,6 @@ const worktreeSession: Session = {
   updatedAt: 1,
 };
 
-/** The app with `session` open. */
 function renderInfo(session: Session = worktreeSession, handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
   const main = new FakeMain({ projects: [project], sessions: [session], settings: DEFAULT_SETTINGS }, handlers);
   render(
@@ -46,7 +45,6 @@ function renderInfo(session: Session = worktreeSession, handlers: ConstructorPar
   return main;
 }
 
-/** Delete…, from the Session header's ⋯ menu. */
 const deleteFromMenu = () => {
   fireEvent.click(within(screen.getByRole('region', { name: 'Session header' })).getByRole('button', { name: 'More actions' }));
   fireEvent.click(within(screen.getByRole('menu', { name: 'Session actions' })).getByRole('menuitem', { name: 'Delete…' }));
@@ -111,7 +109,6 @@ describe('deleting a Session', () => {
 
     const dialog = screen.getByRole('alertdialog', { name: 'Delete “Fix login”?' });
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Commit and delete' }));
-    // A deleted Session never reopens: the commit is on its branch, for whoever picks it up.
     expect(dialog.textContent).toContain('keep them on its branch loom/fix-login as a WIP commit, or discard them');
     expect(dialog.textContent).not.toMatch(/reopens/);
 
@@ -158,7 +155,6 @@ describe('deleting a Session', () => {
 
     const dialogText = () => screen.getByRole('alertdialog', { name: 'Delete “Fix login”?' }).textContent;
     deleteFromMenu();
-    // An archived worktree Session's worktree is gone already.
     expect(dialogText()).not.toMatch(/worktree is removed/);
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
 

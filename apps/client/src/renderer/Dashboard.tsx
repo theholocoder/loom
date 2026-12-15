@@ -1,6 +1,3 @@
-// The usage dashboard: tokens, reported cost and outcomes across this
-// machine's Sessions and the agents' use outside Loom over 7, 30 or 90 days,
-// as main computes them.
 import { Coins, DatabaseZap, GitMerge, Info, Receipt, Timer, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { mergeRequestRef, USAGE_RANGES, type Project, type Session, type SessionOutcome, type TopSession, type UsageCost, type UsageDashboard, type UsageRange, type UsagePlace } from '../shared/api';
@@ -34,7 +31,6 @@ export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session)
   const [error, setError] = useState<string>();
   const usage = useTopic('usage');
   const revision = usage?.revision ?? 0;
-  // Worked out again whenever a Session's status changes, as runs end and Sessions are archived.
   const changed = sessions.reduce((latest, s) => Math.max(latest, s.updatedAt), 0);
   const offDashboard = projectsTopic
     ?.filter((p) => p.offDashboard)
@@ -255,7 +251,6 @@ function Content({
   );
 }
 
-/** One of a few options, as a radio group: one tab stop, arrows to move. */
 function Choices<T>({ label, options, value, labelOf, onChange }: { label: string; options: readonly T[]; value: T; labelOf: (option: T) => string; onChange: (option: T) => void }) {
   const group = useRef<HTMLSpanElement>(null);
   const step = (by: number) => {
@@ -330,7 +325,6 @@ function Bars({ label, rows, format }: { label: string; rows: Array<{ key?: stri
 
 type ShownPlace = UsagePlace & { title?: string };
 
-/** `data` with the use outside Projects, and in those kept off the Dashboard (`off`), together as "Other projects". */
 function byProject(data: UsageDashboard, off: ReadonlySet<number>): Omit<UsageDashboard, 'perPlace'> & { perPlace: ShownPlace[] } {
   const isOther = (place: UsagePlace) => place.projectId === undefined || off.has(place.projectId);
   const others = data.perPlace.filter(isOther);
@@ -353,7 +347,6 @@ function byProject(data: UsageDashboard, off: ReadonlySet<number>): Omit<UsageDa
 
 const OTHER_PROJECTS = 'other-projects';
 
-/** Tokens per day as bars stacked by Project, with a tooltip per day. */
 function DayChart({ data, colorOf }: { data: UsageDashboard; colorOf: (place: UsagePlace) => string }) {
   const dates = useDates();
   const W = 820;
@@ -419,14 +412,12 @@ function DayChart({ data, colorOf }: { data: UsageDashboard; colorOf: (place: Us
   );
 }
 
-/** The issue and Merge request a Top Session links to, as their Forge writes them. */
 function references(top: TopSession, projects: Project[]): string {
   const kind = projects.find((p) => p.id === top.projectId)?.forge.kind;
   const refs = [top.issue && `#${top.issue.number}`, top.mergeRequest && mergeRequestRef(kind, top.mergeRequest.number)].filter(Boolean);
   return refs.length ? refs.join(' · ') : '—';
 }
 
-/** A token count, short: 950, 12k, 1.2M, 3.4B. */
 export function formatTokens(n: number): string {
   // Each unit from where its rounding would reach it: 999,600 is 1.0M, not 1000k.
   if (n >= 999.95e6) return `${(n / 1e9).toFixed(1)}B`;
@@ -435,7 +426,6 @@ export function formatTokens(n: number): string {
   return String(Math.round(n));
 }
 
-/** A cost in USD; with `unknown`, some of it isn't known: Unknown, or what is known + unknown. */
 export function formatCost(usd: number, unknown = false): string {
   if (!unknown) return `$${usd.toFixed(2)}`;
   return usd > 0 ? `$${usd.toFixed(2)} + unknown` : 'Unknown';
@@ -490,11 +480,9 @@ function dollars(usd: number): string {
   return `$${usd.toFixed(2)}`;
 }
 
-/** A duration, short: <1s, 30s, 6m 40s, 22m, 1h 12m; a dash for none. */
 export function formatDuration(ms: number | undefined): string {
   if (ms === undefined) return '—';
   const seconds = Math.round(ms / 1000);
-  // Some time, too little to round to a second, isn't none.
   if (seconds === 0 && ms > 0) return '<1s';
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
@@ -503,7 +491,6 @@ export function formatDuration(ms: number | undefined): string {
   return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`;
 }
 
-/** A share as a whole percent: one above none that rounds to 0% shows as <1%, and one short of all that rounds to 100% as >99%. */
 function percent(fraction: number): string {
   const rounded = Math.round(fraction * 100);
   if (rounded === 0 && fraction > 0) return '<1%';

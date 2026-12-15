@@ -17,7 +17,6 @@ type DiffProps = {
   selectedLines?: SelectedLineRange | null;
   renderAnnotation?: (annotation: { side: string; lineNumber: number; metadata?: string }) => ReactNode;
 };
-/** What each patch was last drawn with, by its text. */
 const drawn = vi.hoisted(() => new Map<string, DiffProps>());
 
 // The library draws in a shadow DOM and highlights asynchronously; these tests
@@ -72,7 +71,6 @@ const summary: DiffSummary = { available: true, readOnly: false, base: 'origin/m
 const text = (path: string) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,2 +1,2 @@\n context\n-old line\n+new line\n`;
 
 function renderOpen(main: FakeMain, s: Session = session) {
-  // Hidden, so that `d` shows it.
   main.publish('panels', HIDDEN_PANELS, { sessionId: s.id });
   render(
     <ApiProvider api={main}>
@@ -85,7 +83,6 @@ function renderOpen(main: FakeMain, s: Session = session) {
   return main;
 }
 
-/** Shows the Changes Panel, as `d` does. */
 const showChanges = () => fireEvent.keyDown(document.body, { key: 'd' });
 const hideChanges = showChanges;
 
@@ -99,11 +96,9 @@ function fakeMain(result: DiffSummary = summary, s: Session = session, settings 
   );
 }
 
-/** Whether a file shows in a scope, as main would list it. */
 const inScope = (file: DiffFile, scope: DiffScope = 'all') => scope === 'all' || (scope === 'committed') === (file.status === 'committed');
 
 const panel = () => screen.getByRole('tabpanel', { name: 'Changes' });
-/** The head of the file tree stacked above the diffs, which folds it. */
 const treeHead = () => within(panel()).getByRole('button', { name: /^(\d+ of )?\d+ files?/ });
 const scopeButton = (name: string) => within(panel()).getByRole('radio', { name: new RegExp(`^${name}`) });
 const diffCalls = (main: FakeMain, command: string) => main.invoked.filter((c) => c.command === command);
@@ -228,7 +223,6 @@ describe('the Changes view', () => {
     act(() => main.publish('sessions', [{ ...session, status: 'working' }]));
     act(() => main.publish('sessions', [{ ...session, status: 'waiting', updatedAt: 5 }]));
     await waitFor(() => expect(diffCalls(main, 'sessions.diff')).toHaveLength(2));
-    // An update that isn't a turn ending doesn't refresh it.
     act(() => main.publish('sessions', [{ ...session, status: 'waiting', updatedAt: 6, unread: true }]));
     hideChanges();
     expect(screen.queryByRole('tabpanel', { name: 'Changes' })).toBeNull();
@@ -327,7 +321,6 @@ describe('the Changes view', () => {
         await vi.advanceTimersByTimeAsync(WATCH_INTERVAL_MS);
       });
       await waitFor(() => expect(diffCalls(main, 'sessions.diff')).toHaveLength(2));
-      // The open diffs are read again too.
       await waitFor(() => expect(diffCalls(main, 'sessions.diffFile').length).toBeGreaterThan(loads));
 
       hideChanges();
@@ -752,16 +745,13 @@ describe('commenting on the diff', () => {
   const loginTs = 'src/auth/login.ts';
   const composer = () => within(screen.getByRole('form', { name: 'Composer' }));
   const chips = () => composer().queryByRole('list', { name: 'Comments' });
-  /** What each chip is on, in order. */
   const chipNames = () => composer().queryAllByRole('button', { name: /^Edit comment on / }).map((b) => b.getAttribute('aria-label')!.slice('Edit comment on '.length));
-  /** Opens the Changes view with login.ts's diff drawn, and hands back what the library calls on its "+". */
   const open = async (main = fakeMain()) => {
     renderOpen(main);
     showChanges();
     await within(await within(panel()).findByRole('region', { name: loginTs })).findByTestId('patch-diff');
     return main;
   };
-  /** As the library does once the user presses its "+" by a line, or drags it over a range. */
   const pressPlus = (range: SelectedLineRange, path = loginTs) => act(() => drawn.get(text(path))!.options.onGutterUtilityClick!(range));
   const comment = async (range: SelectedLineRange, note: string, path = loginTs) => {
     pressPlus(range, path);
@@ -782,18 +772,15 @@ describe('commenting on the diff', () => {
     await waitFor(() => expect(document.activeElement).toBe(note));
     expect(JSON.parse(within(within(panel()).getByRole('region', { name: loginTs })).getByTestId('patch-diff').dataset.selected!)).toEqual({ start: 1, side: 'additions', end: 2, endSide: 'additions' });
     expect(drawn.get(text(loginTs))!.lineAnnotations).toEqual([{ side: 'additions', lineNumber: 2, metadata: 'draft' }]);
-    // No note, nothing to add.
     expect(within(panel()).getByRole('button', { name: 'Add comment' }).hasAttribute('disabled')).toBe(true);
 
     fireEvent.change(note, { target: { value: 'Keep the old name.' } });
     fireEvent.click(within(panel()).getByRole('button', { name: 'Add comment' }));
 
     expect(within(panel()).queryByRole('textbox', { name: /^Comment on/ })).toBeNull();
-    // The comment stays on its last line, as a note, until it's sent.
     expect(drawn.get(text(loginTs))!.lineAnnotations).toEqual([{ side: 'additions', lineNumber: 2, metadata: '0' }]);
     expect(within(panel()).getByRole('note', { name: `Your comment on ${loginTs}:1-2` }).textContent).toContain('Keep the old name.');
     expect(JSON.parse(within(within(panel()).getByRole('region', { name: loginTs })).getByTestId('patch-diff').dataset.selected!)).toBeNull();
-    // Its chip says what it's on and its note.
     const chip = within(chips()!).getByRole('listitem');
     expect(chip.textContent).toBe(`${loginTs}:1-2Keep the old name.`);
     expect(composer().getByRole('button', { name: `Edit comment on ${loginTs}:1-2` }).getAttribute('title')).toContain('Keep the old name.');
@@ -862,7 +849,6 @@ describe('commenting on the diff', () => {
     const field = within(dialog).getByRole('textbox', { name: 'Comment' }) as HTMLTextAreaElement;
     expect(field.value).toBe('Keep the old name.');
     expect(document.activeElement).toBe(field);
-    // An empty note isn't one.
     fireEvent.change(field, { target: { value: '  ' } });
     expect(within(dialog).getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
 
@@ -937,7 +923,6 @@ describe('commenting on the diff', () => {
   });
 
   it("numbers a range on the new side when it holds any new line, on the old side only when it's all removed lines", async () => {
-    // Old and new numbers have drifted apart: line 50 of the old file is where line 45 of the new one is.
     const patch = `diff --git a/${loginTs} b/${loginTs}\n--- a/${loginTs}\n+++ b/${loginTs}\n@@ -50,3 +45,3 @@\n-gone\n-also gone\n+here\n context\n`;
     await open(
       new FakeMain(

@@ -1,32 +1,20 @@
-// What a Session highlights check (ADR 0010) sends its model, and what Loom
-// reads of the answer. The model sees the open Highlights and the turns since
-// the last check, never the whole conversation again, and answers with JSON:
-// Highlights to add, and open ones to resolve.
 import { isHighlightKind, toolLine, type Highlight, type HighlightKind, type TranscriptItem } from '../../shared/api';
 
-/** One turn as the check sees it: the user's message, what the agent said, and what it did. */
 export interface TurnDigest {
-  /** The transcript item it starts at: the user's message, or the first item checked when that came before. */
   itemId: number;
   lines: string[];
 }
 
-/** What the model asked for: Highlights to add, and open ones to resolve, each with the turn it came from. */
 export interface CheckAnswer {
   add: Array<{ kind: HighlightKind; text: string; turn: number }>;
   resolve: Array<{ id: number; reason: string; turn: number }>;
 }
 
-/** The longest a message or reply goes into the prompt, in characters: its head, then a marker. */
 const MAX_TEXT = 4_000;
-/** The most tool calls listed per turn: the last ones. */
 const MAX_TOOLS = 40;
-/** The most a check's turns take of the prompt, in characters: the newest turns first; older ones are left out. */
 const MAX_TURNS_TEXT = 60_000;
-/** The longest a Highlight's text, or a resolution's reason, is kept. */
 const MAX_HIGHLIGHT = 600;
 
-/** The turns of `items` after item `after`, oldest first; none when nothing came after it. */
 export function turnsOf(items: TranscriptItem[], after: number): TurnDigest[] {
   const turns: TurnDigest[] = [];
   let turn: TurnDigest | undefined;
@@ -52,7 +40,6 @@ export function turnsOf(items: TranscriptItem[], after: number): TurnDigest[] {
   return turns;
 }
 
-/** What an item says in the prompt; undefined for what the check leaves out. */
 function lineOf(item: TranscriptItem): string | undefined {
   switch (item.kind) {
     case 'user': {
@@ -64,7 +51,6 @@ function lineOf(item: TranscriptItem): string | undefined {
     case 'agent':
       return item.text.trim() ? `Agent: ${capped(item.text)}` : undefined;
     case 'tool': {
-      // Its tool and what it acted on; its output is left out.
       const { tool, what } = toolLine(item);
       return `${tool}${what ? ` ${oneLine(what)}` : ''}${item.status === 'failed' ? ' (failed)' : ''}`;
     }
@@ -83,12 +69,10 @@ function lineOf(item: TranscriptItem): string | undefined {
     case 'feedback':
       return `Merge request feedback: ${item.items.length} new ${item.items.length === 1 ? 'item' : 'items'}`;
     default:
-      // Thinking, trust, model changes and the rest: not what the user should know of the work.
       return undefined;
   }
 }
 
-/** The prompt of a check: what to note, the open Highlights, then the turns, newest kept when they don't all fit. */
 export function checkPrompt(open: Highlight[], turns: TurnDigest[]): string {
   const blocks: string[] = [];
   let size = 0;
@@ -127,12 +111,6 @@ export function checkPrompt(open: Highlight[], turns: TurnDigest[]): string {
   ].join('\n');
 }
 
-/**
- * What Loom takes of the model's answer `text`: its JSON object, in a code
- * fence or not. Entries that don't fit are dropped: a kind Loom hasn't, an
- * empty text, a Highlight that isn't open; one naming a turn not checked is
- * filed under the last. Throws when there is no such object.
- */
 export function readAnswer(text: string, { open, turns }: { open: ReadonlySet<number>; turns: readonly number[] }): CheckAnswer {
   const parsed = jsonObjectIn(text);
   if (!parsed) throw new Error("Its answer wasn't the JSON Loom asked for.");
@@ -154,7 +132,6 @@ export function readAnswer(text: string, { open, turns }: { open: ReadonlySet<nu
   return { add, resolve };
 }
 
-/** The JSON object `text` holds: all of it, the inside of a code fence, or from its first `{` to its last `}`. */
 function jsonObjectIn(text: string): Record<string, unknown> | undefined {
   const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text)?.[1];
   const start = text.indexOf('{');
@@ -165,7 +142,6 @@ function jsonObjectIn(text: string): Record<string, unknown> | undefined {
       const value: unknown = JSON.parse(candidate.trim());
       if (typeof value === 'object' && value !== null && !Array.isArray(value)) return value as Record<string, unknown>;
     } catch {
-      // Not this one.
     }
   }
   return undefined;

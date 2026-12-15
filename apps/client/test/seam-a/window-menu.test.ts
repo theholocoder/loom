@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applicationMenu, windowShortcut } from '../../src/main/window-menu';
 
-/** A key press as Electron's `before-input-event` gives it. */
 function press(code: string, held: { control?: boolean; shift?: boolean; meta?: boolean; alt?: boolean } = {}) {
   return { type: 'keyDown', code, control: false, shift: false, meta: false, alt: false, ...held };
 }

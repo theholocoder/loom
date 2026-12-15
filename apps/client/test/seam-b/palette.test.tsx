@@ -70,7 +70,6 @@ describe('the Ctrl+K palette', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Search Sessions and actions' }));
     expect(palette()).toBeTruthy();
-    // Ctrl+K again closes it.
     fireEvent.keyDown(search(), { key: 'k', ctrlKey: true });
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull();
   });
@@ -81,7 +80,6 @@ describe('palette actions', () => {
     renderApp(new FakeMain({ projects: [web] }));
     ctrlK();
 
-    // No Session open, none waiting, no Project on a Forge.
     expect(actionNames()).toEqual([
       'New Session',
       'Add a Project…',
@@ -318,7 +316,6 @@ describe('shortcuts', () => {
     press('j');
     expect(openSessionTitle()).toBe('Second');
 
-    // A new Session shows Changes in the Side area.
     expect(screen.getByRole('tabpanel', { name: 'Changes' })).toBeTruthy();
     press('d');
     expect(screen.queryByRole('tabpanel', { name: 'Changes' })).toBeNull();
@@ -460,7 +457,6 @@ describe('Session search', () => {
     expect(sessionNames()).toEqual(['Old invoice export']);
     type('has:issue');
     expect(sessionNames()).toEqual(['Fix login']);
-    // An unknown has: narrows nothing, as if it were still being typed.
     type('');
     const all = sessionNames();
     type('has:nonsense');
@@ -537,7 +533,6 @@ describe('searching conversations', () => {
     type('login');
     await waitFor(() => expect(excerptOf('Dark mode')).toBe('Dark mode broke the login token.'));
     expect(excerptOf('Fix login')).toBeUndefined();
-    // Found in itself first, though Dark mode changed later: the conversations' answer adds after what was shown.
     expect(sessionNames()).toEqual(['Fix login', 'Dark mode']);
   });
 
@@ -796,7 +791,6 @@ describe('the keyboard shortcuts list', () => {
     ctrlQuestion();
     const searchBox = within(help()).getByRole('searchbox', { name: 'Search shortcuts' });
     fireEvent.change(searchBox, { target: { value: 'session in the inbox' } });
-    // Ctrl ones first: they work even while typing.
     expect(rows().map((r) => r[0])).toEqual(['Open the nth Session in the Inbox', 'Go to next Session in the Inbox', 'Go to previous Session in the Inbox']);
     expect(within(help()).getByText('Even while typing')).toBeTruthy();
     expect(within(help()).getByText('Outside text fields')).toBeTruthy();

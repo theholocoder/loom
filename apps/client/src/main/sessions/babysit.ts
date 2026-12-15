@@ -1,7 +1,3 @@
-// Babysit: watches each open, linked Merge request while the Client runs, and
-// brings what is new on it back to its Session. Nothing a poll sees reaches
-// the Session straight away: feedback waits out a quiet window, so a burst is
-// one wake-up, and everything waits for the agent to be done with its run.
 import { UserError } from '../../shared/errors';
 import { readCiOf, type BabysitCheck, type BabysitCi, type BabysitStatus, type EndedMergeRequestState, type FeedbackInfo, type FeedbackItem, type MergeRequestCi, type MergeRequestState, type Project, type ReviewCount, type ReviewThread, type Session } from '../../shared/api';
 import type { Clock, TimerHandle } from '../clock';
@@ -14,20 +10,16 @@ export const POLL_WHILE_CI_PENDING_MS = 60_000;
 export const POLL_MS = 3 * 60_000;
 export const QUIET_WINDOW_MS = 2 * 60_000;
 
-/** What Babysit has for a Session: quiet notes, and maybe feedback to act on. */
 export interface FeedbackDelivery {
   info: FeedbackInfo[];
   feedback?: { number: number; url: string; items: FeedbackItem[]; ci?: BabysitCi };
 }
 
-/** What Babysit needs of the Sessions it looks after. */
 export interface BabysitSessions {
   list(): Session[];
   setBabysit(id: number, status: BabysitStatus | undefined): void;
   setMergeRequestState(id: number, state: MergeRequestState): void;
-  /** Adds what is given to the Session; false if it must wait, the agent being mid-run. */
   deliverFeedback(id: number, delivery: FeedbackDelivery): Promise<boolean>;
-  /** Archives the Session, or brings it to the user; false if it must wait, the agent being mid-run. */
   endMergeRequest(id: number, state: EndedMergeRequestState, head?: string): Promise<boolean>;
 }
 
@@ -36,24 +28,17 @@ export interface BabysitOptions {
   clock: Clock;
   sessions: BabysitSessions;
   project: (id: number) => Project | undefined;
-  /** How to run things in the Environment, if it is one Loom has. */
   call: (environmentId: string) => BridgeCall | undefined;
 }
 
-/** What Babysit remembers of one Merge request; persisted whole. */
 interface BabysitRecord {
   number: number;
   url: string;
-  /** Whether a poll has seen what was there at link time. */
   baselined: boolean;
-  /** The feedback and approvals already seen. */
   seen: string[];
-  /** The finished CI run last reported. */
   ciReported?: string;
   conflictsReported: boolean;
-  /** The head commit the branch was last reported behind at: a push may bring it up to date without the Forge saying so. */
   behindReportedAt?: string;
-  /** Feedback not given to the Session yet, and when its quiet window ends. */
   pending: FeedbackItem[];
   quietUntil?: number;
   info: FeedbackInfo[];
@@ -62,9 +47,7 @@ interface BabysitRecord {
   threads?: ReviewThread[];
   lastPollAt?: number;
   stale: boolean;
-  /** Merged or closed, as a poll found it, until the Session has been archived or told. */
   ended?: EndedMergeRequestState;
-  /** The head commit it ended at. */
   endedHead?: string;
 }
 
@@ -74,21 +57,16 @@ export class Babysit {
   private readonly records = new Map<number, BabysitRecord>();
   private readonly nextPolls = new Map<number, TimerHandle>();
   private readonly quietEnds = new Map<number, TimerHandle>();
-  /** Each Session's open review threads, for those listening: off the Session, as they carry every comment's body. */
   private readonly threadTopics = new Map<number, Topic<ReviewThread[]>>();
-  /** The polls under way, by Session and Merge request: a new link doesn't wait for the old one's. */
   private readonly polling = new Set<string>();
   private readonly flushing = new Map<number, Promise<boolean>>();
-  /** The Sessions the user has stopped watching: what was seen is kept, so turning back on catches up. */
   private readonly off = new Set<number>();
-  /** Those to poll again as soon as the poll under way ends. */
   private readonly pollAgain = new Set<number>();
   private writes: Promise<unknown> = Promise.resolve();
   private stopped = false;
 
   private constructor(private readonly options: BabysitOptions) {}
 
-  /** Picks up what was watched before; polls start with `pollAll`, once the Environment is up. */
   static async load(options: BabysitOptions): Promise<Babysit> {
     const babysit = new Babysit(options);
     const rows = await options.db.selectFrom('babysit').selectAll().execute();
@@ -97,7 +75,6 @@ export class Babysit {
       const link = session.status === 'archived' ? undefined : session.mergeRequest;
       if (!link) continue;
       const known = saved.get(session.id);
-      // One that ended with no watch kept, as on a reopened Session, is watched no more; one with a watch kept has its end to finish.
       if (!known && session.mergeRequestState !== undefined && session.mergeRequestState !== 'open') continue;
       const record = known?.url === link.url ? known : newRecord(link);
       babysit.records.set(session.id, record);
@@ -108,12 +85,10 @@ export class Babysit {
       options.sessions.setBabysit(session.id, statusOf(record));
       if (record.pending.length) babysit.armQuietEnd(session.id, record);
     }
-    // What was kept for a link that has gone since.
     for (const id of saved.keys()) if (!babysit.records.has(id)) babysit.write(() => options.db.deleteFrom('babysit').where('session_id', '=', id).execute());
     return babysit;
   }
 
-  /** The Session's open review threads now, then as Babysit reads them again; none while Babysit isn't watching it. */
   subscribeThreads(id: number, listener: (threads: ReviewThread[]) => void): () => void {
     if (!this.options.sessions.list().some((s) => s.id === id)) throw new Error(`unknown Session ${id}`);
     let topic = this.threadTopics.get(id);
@@ -121,7 +96,6 @@ export class Babysit {
     return topic.subscribe(listener);
   }
 
-  /** Takes in a change to the Sessions: a Merge request linked starts being watched at once, and a deleted Session's is forgotten. */
   sessionsChanged(list: Session[]): void {
     if (this.stopped) return;
     const ids = new Set(list.map((s) => s.id));
@@ -149,7 +123,6 @@ export class Babysit {
     }
   }
 
-  /** Stops or starts watching as the Session's switch has just been set, if it has. */
   private followSwitch({ id, babysitOff }: Session): void {
     const record = this.records.get(id)!;
     if (!!babysitOff === this.off.has(id)) return;
@@ -167,18 +140,11 @@ export class Babysit {
     void this.poll(id);
   }
 
-  /** Polls every watched Merge request now: at startup, and when the window gains focus. */
   pollAll(): void {
     if (this.stopped) return;
-    // One that ended before a restart, but wasn't dealt with, is dealt with now.
     for (const [id, record] of this.records) void (record.ended ? this.flush(id) : this.poll(id));
   }
 
-  /**
-   * Polls one Session's Merge request now, just after the user merged it
-   * from its Panel; again once a poll under way ends, as that one may have
-   * read it before. False if Babysit isn't watching it.
-   */
   pollNow(id: number): boolean {
     const record = this.records.get(id);
     if (this.stopped || !record || this.off.has(id)) return false;
@@ -187,7 +153,6 @@ export class Babysit {
     return true;
   }
 
-  /** Stops watching, and resolves once what was seen is written. */
   async stop(): Promise<void> {
     this.stopped = true;
     for (const handle of [...this.nextPolls.values(), ...this.quietEnds.values()]) this.options.clock.clearTimeout(handle);
@@ -241,7 +206,6 @@ export class Babysit {
     return readMergeRequestActivity(call, project.forge, project.checkout.path, record.number);
   }
 
-  /** Works out what is new in `activity`, and adds it to what the Session is to be told. */
   private takeIn(id: number, record: BabysitRecord, activity: MergeRequestActivity): void {
     const now = this.options.clock.now();
     const baseline = !record.baselined;
@@ -298,7 +262,6 @@ export class Babysit {
     }
   }
 
-  /** Gives the Session what is due. What it can't take yet is tried again as the Session changes. */
   private async flush(id: number): Promise<void> {
     const record = this.records.get(id);
     if (!record || this.stopped || this.flushing.has(id) || this.off.has(id)) return;
@@ -328,7 +291,6 @@ export class Babysit {
     this.save(id, record);
   }
 
-  /** Has the Session archived, or brought to the user, for its Merge request merged or closed; tried again as the Session changes. */
   private async end(id: number, record: BabysitRecord, state: EndedMergeRequestState): Promise<void> {
     const ending = this.options.sessions.endMergeRequest(id, state, record.endedHead);
     this.flushing.set(id, ending);
@@ -378,14 +340,12 @@ export class Babysit {
     }
   }
 
-  /** Stops watching the Session's Merge request, as it is unlinked, another linked, or the Session archived. */
   private drop(id: number): void {
     this.forget(id);
     this.options.sessions.setBabysit(id, undefined);
     this.publishThreads(id);
   }
 
-  /** Forgets what was seen of the Session's Merge request. */
   private forget(id: number): void {
     this.records.delete(id);
     this.off.delete(id);
@@ -393,7 +353,6 @@ export class Babysit {
     this.write(() => this.options.db.deleteFrom('babysit').where('session_id', '=', id).execute());
   }
 
-  /** The Session's open review threads, as last read; none while Babysit isn't watching it. */
   private threadsOf(id: number): ReviewThread[] {
     return (!this.off.has(id) && this.records.get(id)?.threads) || [];
   }
@@ -413,7 +372,6 @@ export class Babysit {
     );
   }
 
-  /** Runs `write` after those before it; one that fails is only logged, the next poll saves again. */
   private write(write: () => Promise<unknown>): void {
     this.writes = this.writes.then(write).catch((error: unknown) => console.error('could not save Babysit state:', error));
   }

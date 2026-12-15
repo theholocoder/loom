@@ -7,8 +7,6 @@ import { startMain, waitFor } from './harness';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations, type Migration } from '../../src/main/storage/migrations';
 
-// The database is a file on disk the Client owns; these tests read it the way
-// a user backing it up would, with main closed.
 function inspect(userDataDir: string) {
   const db = new Database(join(userDataDir, 'loom.db'), { readonly: true });
   try {
@@ -121,7 +119,6 @@ describe('a schema newer than the Client knows', () => {
 });
 
 describe('a damaged database', () => {
-  /** A database at the current schema with a marker, a snapshot of it, then a damaged file in its place. */
   async function damagedWithSnapshot(userDataDir: string) {
     await (await openDatabase(userDataDir, { migrations: migrations.slice(0, migrations.length - 1) })).destroy();
     const db = new Database(join(userDataDir, 'loom.db'));
@@ -182,7 +179,6 @@ describe('a damaged database', () => {
   });
 });
 
-/** Overwrites the middle of the database file, as a failing disk might. */
 function damage(userDataDir: string) {
   const path = join(userDataDir, 'loom.db');
   const bytes = readFileSync(path);

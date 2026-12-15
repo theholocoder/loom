@@ -1,7 +1,3 @@
-// The prompt box under a Session's conversation, and the New Session one:
-// files and images attached to the message, comments on the diff going with
-// it, @-mentions of the working copy's files and of Subagents, and `/` for the agent's skills
-// and commands.
 import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, Folder, FolderGit2, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Reply, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { attachmentFileName, attachmentReference, bytesLabel, diffCommentRange, isConversationComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type LoomApi, type MessageComment, type NewAttachment, type SkillSource, type SubagentType } from '../shared/api';
@@ -13,13 +9,8 @@ import { useKeptState } from './drafts';
 import { Popover, stepIndex } from './Popover';
 import { PromptEditor, type PromptHandle } from './PromptEditor';
 
-/** The most files and folders an @-mention suggests at once. */
 const MAX_SUGGESTED = 50;
 
-/**
- * The prompt box, with the agent's label and `tools` in its toolbar. Enter
- * sends, Shift+Enter adds a line. `onSend` resolves to whether to clear it.
- */
 export function Composer({
   agent,
   agentPicker,
@@ -54,60 +45,37 @@ export function Composer({
   onDisabledWithFocus,
   draftKey,
 }: {
-  /** The agent the Session runs on, shown as a label unless `agentPicker` is given. */
   agent: string;
-  /** Shown in place of the agent's label: a picker of the agent to start with, or null for nothing. */
   agentPicker?: ReactNode;
   placeholder: string;
-  /** Whether the placeholder goes on to say what @ and / do: for a new message, not an answer. */
   tips?: boolean;
   disabled?: boolean;
   tools?: ReactNode;
-  /** Changing it focuses the prompt box. */
   focusRequest?: number;
   onSend: (prompt: string, attachments: NewAttachment[], sent: SentDraft) => Promise<boolean>;
-  /** Called with the prompt as the user types it. */
   onDraftChange?: (draft: string) => void;
-  /** Whether an empty prompt can be sent. */
   canSendEmpty?: boolean;
-  /** Whether sending waits for something outside the prompt box to be put right, such as a branch name; the prompt stays editable. */
   held?: boolean;
-  /** Whether files can go with the message: not with an answer to a question. */
   canAttach?: boolean;
-  /** What sits on the prompt box, part of it: the panel of a question it answers. With it, the prompt box gives only that answer: no toolbar, the panel's buttons going on. */
   dock?: ReactNode;
-  /** Changing it empties the prompt box: what was typed was for something else, such as another question. */
   clearKey?: string;
-  /** Whether what is sent joins the queue, the agent working: the button says Queue. */
   queueing?: boolean;
-  /** Given while the agent works, Stop interrupting its run, or while only Background commands run, Stop ending them. */
   onStop?: () => void;
   stopLabel?: string;
-  /** The Session's queue, shown above the prompt box. */
   queue?: ReactNode;
-  /** What the controls under the prompt box have to say, such as why sending failed: shown just above it. */
   remarks?: ReactNode;
-  /** How full the agent's context is, by the send button. */
   gauge?: ReactNode;
-  /** Lists the working copy's files, for @-mentions; asked again each time one starts. */
   loadFiles?: () => Promise<string[]>;
   loadSubagentTypes?: LoadSubagentTypes;
-  /** What `/` offers: the agent's skills and commands (see `useAgentCommands`). */
   commands?: AgentCommand[];
-  /** Given, it is called each time a `/` starts the prompt, to ask for `commands` again: the user may have added a skill. */
   refreshCommands?: () => void;
-  /** The comments on the diff or the conversation that go with what is sent, shown as chips; whoever gives them clears them once sent. */
   comments?: MessageComment[];
   onRemoveComment?: (index: number) => void;
-  /** Given, a click on a comment's chip edits its note. */
   onEditComment?: (index: number, note: string) => void;
   reply?: string;
   onRemoveReply?: () => void;
-  /** Given, Escape with no menu open runs it, to take the focus out of the prompt box. */
   onEscape?: () => void;
-  /** The prompt box is being disabled with the focus in it, which it can't keep: where the focus goes instead. */
   onDisabledWithFocus?: () => void;
-  /** Given, what is typed and attached is kept as its draft until sent, to be there again the next time a composer has it (see `useKeptState`). */
   draftKey?: string;
 }) {
   const id = useId();
@@ -117,7 +85,6 @@ export function Composer({
     setDraftState(value);
     setCaret(at);
   };
-  // Also with a draft kept from before, which whoever listens hasn't seen.
   useEffect(() => {
     onDraftChange?.(draft);
   }, [draft]);
@@ -125,7 +92,6 @@ export function Composer({
   useEffect(() => {
     if (focusRequest) prompt.current?.focus();
   }, [focusRequest]);
-  /** Whether the prompt box has the focus, or had it until it was disabled. */
   const focused = useRef(false);
   // Before the browser drops the focus of the disabled field to the page, where keys typed would run shortcuts.
   const handOnFocus = useRef(onDisabledWithFocus);
@@ -135,9 +101,7 @@ export function Composer({
     focused.current = false;
     handOnFocus.current?.();
   }, [disabled]);
-  // Kept with the draft: what it was typed for may have changed while away.
   const [clearedFor, setClearedFor] = useKeptState(draftKey, 'clearedFor', clearKey);
-  /** The `clearKey` an answer was last sent for, until it changes or the answer fails: typed since, the prompt holds what comes next. */
   const answeredFor = useRef<string>(undefined);
   const latestClearKey = useRef(clearKey);
   latestClearKey.current = clearKey;
@@ -147,7 +111,6 @@ export function Composer({
     if (answeredFor.current !== undefined && answeredFor.current === clearedFor) answeredFor.current = undefined;
     else setDraft('');
   }, [clearKey]);
-  /** The files attached so far, each with a key of its own: the same file may be attached twice. */
   const [files, setFiles] = useKeptState<AttachedFile[]>(draftKey, 'files', []);
   const nextKey = useRef(files.reduce((next, { key }) => Math.max(next, key + 1), 0));
   const latestFiles = useRef(files);
@@ -159,9 +122,7 @@ export function Composer({
   const canSend = !disabled && !held && !sending && (canSendEmpty || draft.trim() !== '' || attached.length > 0 || comments.length > 0);
   const picker = useRef<HTMLInputElement>(null);
   const api = useApi();
-  /** Why the files last attached were not all taken: some were too big. */
   const [refused, setRefused] = useState<string>();
-  /** Attaches the files; pasted, each gets a name no other attachment has, and a reference to it goes in place of the selection. */
   const attach = (added: Iterable<File>, { pasted = false } = {}) => {
     const list = [...added];
     if (!list.length) return;
@@ -181,7 +142,6 @@ export function Composer({
     setFiles(latestFiles.current);
     if (pasted) replaceSelection(entries.map(({ name }) => attachmentReference(name)).join(' '));
   };
-  /** Removes an attachment, and its references in the prompt unless another attachment has its name. */
   const detach = (key: number) => {
     const gone = latestFiles.current.find((f) => f.key === key);
     latestFiles.current = latestFiles.current.filter((f) => f.key !== key);
@@ -194,7 +154,6 @@ export function Composer({
   };
 
   const menu = useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes });
-  // A new `/` lists the skills and commands again, as a new @-mention lists the files.
   const typingCommand = !!commandTyped(draft, caret);
   useEffect(() => {
     if (typingCommand) refreshCommands?.();
@@ -210,7 +169,6 @@ export function Composer({
   const send = async (event?: { preventDefault(): void }) => {
     event?.preventDefault();
     if (!canSend) return;
-    // Emptied at once, so that what is typed next is a message of its own; put back if it doesn't go.
     const sent = { text: draft, files: attached, for: clearKey };
     setSending(true);
     setDraft('');
@@ -226,7 +184,6 @@ export function Composer({
       sendingFiles.current = [];
       if (!accepted) {
         if (answeredFor.current === sent.for) answeredFor.current = undefined;
-        // Not once what it answered is no longer asked; otherwise before what was typed since.
         if (latestClearKey.current === sent.for) {
           let restored = sent.text;
           setDraftState((typed) => (restored = typed && sent.text ? `${sent.text}\n${typed}` : sent.text || typed));
@@ -236,7 +193,6 @@ export function Composer({
       }
     }
   };
-  /** Puts the menu's highlighted option in the prompt: a skill or command, or the file or Subagent it mentions. */
   const pick = (index: number) => {
     const open = menu.open;
     if (!open) return;
@@ -257,7 +213,6 @@ export function Composer({
         menu.setActive(stepIndex(open.active + (event.key === 'ArrowDown' ? 1 : -1), open.options.length));
         return;
       }
-      // Enter on a skill or command typed in full sends it as it is.
       const typed = open.kind === 'command' && draft === `/${open.options[open.active]?.name}`;
       if ((event.key === 'Enter' && !event.shiftKey && !typed) || event.key === 'Tab') {
         event.preventDefault();
@@ -270,7 +225,6 @@ export function Composer({
       menu.dismiss();
       return;
     }
-    // Left free for the view too: the same Esc leaves Review mode.
     if (onEscape && event.key === 'Escape') {
       onEscape();
       return;
@@ -282,9 +236,7 @@ export function Composer({
     event.preventDefault();
     attach(event.clipboardData.files, { pasted: true });
   };
-  /** Puts `text` in place of the prompt's selection, the caret after it, as typing would. */
   const replaceSelection = (text: string) => prompt.current?.replaceSelection(text);
-  /** Paste from the menu: an image on the clipboard is attached, as Ctrl+V does; otherwise its text goes in. */
   const pasteFromClipboard = async () => {
     if (attachable) {
       const images = await clipboardImages().catch(() => []);
@@ -296,7 +248,6 @@ export function Composer({
     const text = await navigator.clipboard.readText();
     if (text) replaceSelection(text);
   };
-  /** Cut, Copy and Paste, on a right-click of the prompt. */
   const onContextMenu = (event: ReactMouseEvent) => {
     const { start, end } = prompt.current?.selection() ?? { start: 0, end: 0 };
     const selected = draft.slice(start, end);
@@ -396,13 +347,11 @@ export function Composer({
               focused.current = true;
             }}
             onBlur={() => {
-              // Disabled, it loses the focus: still counted as having it, to hand it on (see above).
               if (!disabled) focused.current = false;
               menu.dismiss();
             }}
           />
         </div>
-        {/* An answer to the panel's question goes on with the panel's buttons, or Enter: no Send, nor a reply's tools. */}
         {!dock && <div className="ctoolbar">
           {canAttach && (
             <>
@@ -417,7 +366,6 @@ export function Composer({
                 aria-label="Attach files or images"
                 onChange={(event) => {
                   attach(event.target.files ?? []);
-                  // The same file can be picked again.
                   event.target.value = '';
                 }}
               />
@@ -449,11 +397,6 @@ export function Composer({
   );
 }
 
-/**
- * The placeholder, then what @ and / do, if they're to say, then how many
- * comments on the diff go with the message: "Reply to OpenCode… @ to mention
- * a file or Subagent, / for commands. Your 1 diff comment goes with it."
- */
 function withTips(placeholder: string, { mentions, commands, diffComments }: { mentions: boolean; commands: boolean; diffComments: number }): string {
   const keys = [mentions && '@ to mention a file or Subagent', commands && '/ for commands'].filter(Boolean).join(', ');
   const comments = diffComments && `Your ${diffComments} diff ${diffComments === 1 ? 'comment goes' : 'comments go'} with it.`;
@@ -476,41 +419,27 @@ function keyOf(option: MenuOption): string {
   return 'mention' in option ? `${option.kind} ${option.mention}` : option.name;
 }
 
-/** What the menu over the prompt offers, while open: the skills and commands `/` finds, or the Subagents and files an @-mention finds. */
 type OpenMenu =
   | { kind: 'command'; options: AgentCommand[]; active: number; start: number }
   | { kind: 'mention'; options: MentionOption[]; active: number; start: number; loading: boolean; error?: string };
 
-/**
- * The menu over the prompt: `/` as the whole prompt lists the skills and
- * commands matching what follows it, up to a space, and `/` after a space
- * those matching what follows it up to the caret, if any do; `@` after a space, or at the start, lists
- * the Subagents and files matching what follows it up to the caret. Escape closes it until
- * what it was opened for changes.
- */
 function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { draft: string; caret: number; commands: AgentCommand[]; loadFiles?: () => Promise<string[]>; loadSubagentTypes?: LoadSubagentTypes }): {
   open: OpenMenu | undefined;
-  /** The agent's Subagents, as last listed. */
   subagents: SubagentType[];
-  /** The working copy's files and folders, as last listed. */
   paths: string[];
   setActive: (index: number) => void;
   dismiss: () => void;
 } {
   const command = commands.length ? commandTyped(draft, caret) : undefined;
   const mention = !command && loadFiles ? /(^|\s)@([^\s@]*)$/.exec(draft.slice(0, caret)) : null;
-  /** Where the mention's `@` is. */
   const mentionStart = mention ? caret - mention[2]!.length - 1 : -1;
-  /** What the menu is about: closing it closes it for that only. */
   const trigger = command ? `command:${command.start}` : mention ? `mention:${mentionStart}` : undefined;
   const [dismissed, setDismissed] = useState<string>();
   const [activeKey, setActiveKey] = useState<string>();
   const [files, setFiles] = useState<{ list?: string[]; loading: boolean; error?: string }>({ loading: false });
   const [subagentTypes, setSubagentTypes] = useState<{ list?: SubagentType[]; loading: boolean }>({ loading: false });
-  /** The Subagents last listed, kept while they are listed again. */
   const lastSubagents = useRef(NO_SUBAGENTS);
   if (subagentTypes.list) lastSubagents.current = subagentTypes.list;
-  // A new mention lists the files again: the agent may have added some.
   const mentionAt = mention ? trigger : undefined;
   useEffect(() => {
     if (!mentionAt || !loadFiles) return;
@@ -559,7 +488,6 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
   return { open, subagents: lastSubagents.current, paths, setActive, dismiss: () => setDismissed(trigger) };
 }
 
-/** The `/` name being typed, if any: the whole prompt, or a word after a space that the caret ends, and where its `/` is. */
 function commandTyped(draft: string, caret: number): { start: number; query: string } | undefined {
   const whole = /^\/(\S*)$/.exec(draft);
   if (whole) return { start: 0, query: whole[1]! };
@@ -567,11 +495,6 @@ function commandTyped(draft: string, caret: number): { start: number; query: str
   return word ? { start: caret - word[1]!.length - 1, query: word[1]! } : undefined;
 }
 
-/**
- * The skills and commands matching `query`, best first: the one named it,
- * those whose name starts with it, then whose name has it, then, `byDescription`,
- * whose description does; in the order given otherwise.
- */
 function matchCommands(commands: AgentCommand[], query: string, { byDescription }: { byDescription: boolean }): AgentCommand[] {
   if (!query) return commands;
   const rank = ({ name, description }: AgentCommand) => {
@@ -595,7 +518,6 @@ function matchSubagentTypes(types: SubagentType[], query: string): SubagentType[
   });
 }
 
-/** The files, then the folders they are in, each ending in `/`. */
 function withFolders(files: string[]): string[] {
   const folders = new Set<string>();
   for (const file of files) {
@@ -604,11 +526,6 @@ function withFolders(files: string[]): string[] {
   return [...files, ...[...folders].sort()];
 }
 
-/**
- * The files and folders matching `query`, best first: those whose name starts with it,
- * then whose name has it, then whose path does; the shorter name first, the
- * one closest to the exact name.
- */
 function matchFiles(files: string[], query: string): string[] {
   if (!query) return files.slice(0, MAX_SUGGESTED);
   const nameStart = (path: string) => path.lastIndexOf('/', path.length - 2) + 1;
@@ -639,7 +556,6 @@ function MenuList({ id, open, optionId, onHover, onPick }: { id: string; open: O
       aria-label={label}
       aria-selected={index === open.active}
       onMouseMove={() => index !== open.active && onHover(index)}
-      // Keep the focus in the prompt.
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => onPick(index)}
     >
@@ -693,14 +609,12 @@ function MenuList({ id, open, optionId, onHover, onPick }: { id: string; open: O
   );
 }
 
-/** What each skill source is called, and its icon. */
 const SOURCES: Record<SkillSource, { label: string; icon: LucideIcon; title: string }> = {
   project: { label: 'Project', icon: FolderGit2, title: "In the Project's checkout" },
   personal: { label: 'Personal', icon: User, title: 'Your own, for every Project' },
   'built-in': { label: 'Built-in', icon: Box, title: "The agent's own" },
 };
 
-/** Where a skill comes from, at the end of its row. */
 function SourceChip({ source }: { source: SkillSource }) {
   const { label, icon: Icon, title } = SOURCES[source];
   return (
@@ -711,7 +625,6 @@ function SourceChip({ source }: { source: SkillSource }) {
   );
 }
 
-/** The images on the clipboard, named as Chromium names a pasted image (`image.png`): one per clipboard item, in its first image type. */
 async function clipboardImages(): Promise<File[]> {
   if (typeof navigator.clipboard.read !== 'function') return [];
   const items = await navigator.clipboard.read();
@@ -722,19 +635,16 @@ async function clipboardImages(): Promise<File[]> {
   return Promise.all(images.map(async ({ item, type }) => new File([await item.getType(type)], `image.${type.slice('image/'.length).split('+')[0]}`, { type })));
 }
 
-/** What a comment is on, as its chip names it: the range of the diff, or the passage quoted. */
 function commentTarget(comment: MessageComment): string {
   return isConversationComment(comment) ? `“${quoteSummary(comment.quote)}”` : diffCommentRange(comment);
 }
 
-/** A comment going with the message: what it's on and its note, which a click edits. */
 function CommentChip({ comment, onRemove, onEdit }: { comment: MessageComment; onRemove?: () => void; onEdit?: (note: string) => void }) {
   const [editing, setEditing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const quoted = isConversationComment(comment);
   const what = commentTarget(comment);
   const Icon = quoted ? MessageSquareQuote : MessageSquareCode;
-  // On what shows it rather than the chip, so that it doesn't show over the form.
   const title = `${quoted ? comment.quote : what}\n\n${comment.note}`;
   const content = (
     <>
@@ -778,10 +688,6 @@ function CommentChip({ comment, onRemove, onEdit }: { comment: MessageComment; o
   );
 }
 
-/**
- * The note on a comment, in a popover beside `anchor`, what it is on quoted
- * at its top: to add one, or to edit it. Ctrl+Enter saves it.
- */
 export function CommentNoteForm({
   anchor,
   label,
@@ -793,10 +699,8 @@ export function CommentNoteForm({
 }: {
   anchor: RefObject<HTMLElement | null>;
   label: string;
-  /** What the comment is on: the passage of the conversation, or the range of the diff. */
   quote: string;
   initial?: string;
-  /** The save button's label. */
   save?: string;
   onSave: (note: string) => void;
   onClose: () => void;
@@ -835,21 +739,17 @@ export function CommentNoteForm({
   );
 }
 
-/** How long a quote's chip lets it get. */
 const QUOTE_CHIP_LENGTH = 40;
 
-/** A quoted passage, as its chip says it: on one line, shortened. */
 export function quoteSummary(quote: string): string {
   const line = quote.trim().replace(/\s+/g, ' ');
   return line.length > QUOTE_CHIP_LENGTH ? `${line.slice(0, QUOTE_CHIP_LENGTH - 1).trimEnd()}…` : line;
 }
 
-/** A file's name, as shown and sent: a pasted one may have none. */
 function nameOf(file: File): string {
   return file.name || 'Pasted file';
 }
 
-/** A file attached in the composer, with a key of its own and the name it is shown and sent under: pasted, one no other attachment has. */
 export interface AttachedFile {
   key: number;
   file: File;
@@ -870,7 +770,6 @@ export function joinedFiles(...lists: AttachedFile[][]): AttachedFile[] {
   });
 }
 
-/** `name`, or if taken, `name` numbered before its extension: `image-2.png`, `image-3.png`… */
 function unusedName(name: string, taken: Set<string>): string {
   if (!taken.has(name)) return name;
   const dot = name.lastIndexOf('.');
@@ -881,7 +780,6 @@ function unusedName(name: string, taken: Set<string>): string {
   }
 }
 
-/** The file as main takes it, under `name`: by its path, or read whole when it has none, as one pasted. */
 async function readAttachment(api: LoomApi, file: File, name: string): Promise<NewAttachment> {
   const named = { name, ...(file.type ? { mimeType: file.type } : {}) };
   const path = api.pathOf?.(file);
@@ -889,7 +787,6 @@ async function readAttachment(api: LoomApi, file: File, name: string): Promise<N
   return { ...named, data: new Uint8Array(await file.arrayBuffer()) };
 }
 
-/** Why the file can't be attached, if it is too big: over MAX_ATTACHMENT_BYTES, or MAX_PASTED_ATTACHMENT_BYTES for one with no path. */
 function tooBigToAttach(api: LoomApi, file: File): string | undefined {
   const cap = api.pathOf?.(file) ? MAX_ATTACHMENT_BYTES : MAX_PASTED_ATTACHMENT_BYTES;
   return file.size > cap ? `"${nameOf(file)}" is over ${bytesLabel(cap)}, too big to attach.` : undefined;

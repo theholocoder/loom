@@ -33,7 +33,6 @@ const SHUTDOWN_SIGNALS = new Set<NodeJS.Signals>(['SIGTERM', 'SIGINT', 'SIGHUP']
 const STDERR_KEPT = 500;
 const STDERR_WAIT_MS = 200;
 
-/** The bridge answers channel.open once the process has started. */
 const CHANNEL_OPEN_TIMEOUT_MS = 30_000;
 
 const LEAD_ANSWER_REQUEST_TIMEOUT_MS = 10_000;
@@ -126,7 +125,6 @@ export class BridgeConnection {
     });
   }
 
-  /** Starts a process on a new channel. */
   async openChannel(params: ChannelParams): Promise<Channel> {
     const { channel: id, path } = await this.request<{ channel: number; path: string }>('channel.open', CHANNEL_OPEN_TIMEOUT_MS, params);
     const channel = new Channel(id, path, this);

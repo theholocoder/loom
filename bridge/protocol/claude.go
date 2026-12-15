@@ -31,12 +31,8 @@ const maxConversationsPage = 2000
 // again: few pages keep a long one cheap. A variable for tests.
 var stepsPage = 20000
 
-// maxHeadLines bounds how far into a transcript its folder and start are
-// looked for.
 const maxHeadLines = 200
 
-// maxTranscriptLine bounds a transcript line the bridge reads: a longer one
-// (a huge tool output) is skipped.
 const maxTranscriptLine = 32 << 20
 
 type conversationCursor struct {
@@ -46,8 +42,7 @@ type conversationCursor struct {
 
 type claudeConversationsParams struct {
 	// Since, in ms since the epoch, leaves out transcripts last changed before it.
-	Since *int64 `json:"since,omitempty"`
-	// After is where the previous page ended.
+	Since *int64              `json:"since,omitempty"`
 	After *conversationCursor `json:"after,omitempty"`
 }
 
@@ -61,11 +56,9 @@ type claudeConversation struct {
 
 type claudeConversationsResult struct {
 	Conversations []claudeConversation `json:"conversations"`
-	// Next, when there are more, is the After of the next page.
-	Next *conversationCursor `json:"next,omitempty"`
+	Next          *conversationCursor  `json:"next,omitempty"`
 }
 
-// transcript is a transcript file found under the projects folder.
 type transcript struct {
 	path      string
 	id        string
@@ -81,8 +74,6 @@ func claudeProjects(env shellenv.Env, home string) string {
 	return filepath.Join(home, ".claude", "projects")
 }
 
-// claudeConversations lists Claude Code's conversations changed since a
-// time, least recently changed first, a page at a time.
 func claudeConversations(env shellenv.Env, home string, params claudeConversationsParams) (*claudeConversationsResult, *Error) {
 	found, err := transcripts(claudeProjects(env, home))
 	if err != nil {
@@ -116,8 +107,6 @@ func claudeConversations(env shellenv.Env, home string, params claudeConversatio
 	return result, nil
 }
 
-// transcripts finds every transcript under projects: none when there is no
-// such folder.
 func transcripts(projects string) ([]transcript, error) {
 	folders, err := os.ReadDir(projects)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -168,15 +157,12 @@ func transcriptAt(dir string, entry fs.DirEntry) (transcript, bool) {
 	return transcript{path: filepath.Join(dir, entry.Name()), id: id, updatedAt: info.ModTime().UnixMilli()}, true
 }
 
-// headLine is what the start of a transcript tells of it.
 type headLine struct {
 	SessionID string `json:"sessionId"`
 	Cwd       string `json:"cwd"`
 	Timestamp string `json:"timestamp"`
 }
 
-// conversationOf reads the start of a transcript for its folder, when it
-// started and, for a Subagent's kept beside its session's, that session.
 func conversationOf(t transcript) claudeConversation {
 	c := claudeConversation{ID: t.id, ParentID: t.parentID, UpdatedAt: t.updatedAt}
 	file, err := os.Open(t.path)
@@ -219,8 +205,6 @@ func millisOf(timestamp string) (int64, bool) {
 	return at.UnixMilli(), true
 }
 
-// eachLine gives each line of r to each, without its newline, until each
-// returns false or r ends. A line longer than maxTranscriptLine is skipped.
 func eachLine(r io.Reader, each func(line []byte) bool) {
 	reader := bufio.NewReaderSize(r, 64<<10)
 	var long []byte
@@ -253,7 +237,6 @@ func eachLine(r io.Reader, each func(line []byte) bool) {
 }
 
 type claudeStepsParams struct {
-	// ID is the conversation's, as claude.conversations lists it.
 	ID string `json:"id"`
 	// Since, in ms since the epoch, leaves out steps from before it.
 	Since *int64 `json:"since,omitempty"`
@@ -281,12 +264,9 @@ type claudeStep struct {
 
 type claudeStepsResult struct {
 	Steps []claudeStep `json:"steps"`
-	// Next, when there are more, is the After of the next page.
-	Next *int `json:"next,omitempty"`
+	Next  *int         `json:"next,omitempty"`
 }
 
-// transcriptLine is what a transcript line tells of a step: only what the
-// bridge reads.
 type transcriptLine struct {
 	Type      string `json:"type"`
 	Timestamp string `json:"timestamp"`
@@ -303,13 +283,10 @@ type transcriptLine struct {
 				Thinking int64 `json:"thinking_tokens"`
 			} `json:"output_tokens_details"`
 		} `json:"usage"`
-		// Content is its blocks, or a user's text.
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
 }
 
-// stepRead is a step as its lines are read: whether it is complete yet, and
-// whether it used tools.
 type stepRead struct {
 	claudeStep
 	stop      string
@@ -413,13 +390,10 @@ func claudeSteps(env shellenv.Env, home string, params claudeStepsParams) (*clau
 	return result, nil
 }
 
-// isConversationID is whether id can name a transcript: nothing that would
-// reach outside the projects folder or match more than one.
 func isConversationID(id string) bool {
 	return id != "" && !strings.ContainsAny(id, `/\*?[`) && id != "." && id != ".."
 }
 
-// transcriptOf is where the conversation id's transcript is.
 func transcriptOf(projects, id string) (string, *Error) {
 	for _, pattern := range []string{filepath.Join(projects, "*", id+".jsonl"), filepath.Join(projects, "*", "*", "subagents", id+".jsonl")} {
 		if found, _ := filepath.Glob(pattern); len(found) > 0 {
@@ -434,15 +408,11 @@ func largest(a, b claudeTokens) claudeTokens {
 }
 
 type claudeSkillParams struct {
-	// ID is the session's conversation, as claude.conversations lists it.
-	ID string `json:"id"`
-	// ToolUseID is the Skill tool call's.
+	ID        string `json:"id"`
 	ToolUseID string `json:"toolUseId"`
 }
 
 type claudeSkillResult struct {
-	// Text is the skill's text as the model was given it: none when the call
-	// loaded none, as when it failed.
 	Text *string `json:"text,omitempty"`
 }
 
@@ -457,8 +427,6 @@ type skillLine struct {
 	} `json:"message"`
 }
 
-// claudeSkill finds the text a Skill tool call loaded, in the session's
-// transcript or one of its Subagents'.
 func claudeSkill(env shellenv.Env, home string, params claudeSkillParams) (*claudeSkillResult, *Error) {
 	if !isConversationID(params.ID) || params.ToolUseID == "" {
 		return nil, &Error{Code: "bad_params", Message: "claude.skill needs a conversation id and a tool call id"}
@@ -477,8 +445,6 @@ func claudeSkill(env shellenv.Env, home string, params claudeSkillParams) (*clau
 	return &claudeSkillResult{}, nil
 }
 
-// skillTextIn finds the skill text the tool call loaded in one transcript,
-// looking only into lines that name the call.
 func skillTextIn(path string, toolUseID string) (string, bool) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -501,8 +467,6 @@ func skillTextIn(path string, toolUseID string) (string, bool) {
 	return text, found
 }
 
-// contentText is a message's text: its content if a string, else its text
-// blocks', one after another.
 func contentText(content json.RawMessage) string {
 	var text string
 	if json.Unmarshal(content, &text) == nil {

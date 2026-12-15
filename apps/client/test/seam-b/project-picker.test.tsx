@@ -44,7 +44,6 @@ const session = (id: number, projectId: number, updatedAt: number): Session => (
   updatedAt,
 });
 
-/** A FakeMain with the Projects `before`, whose folder dialog picks `added`'s checkout, which then links as `added`. */
 function adding(added: Project, { before = projects, restorable = false, chooseFolder = () => added.checkout.path }: { before?: Project[]; restorable?: boolean; chooseFolder?: () => Promise<string> | string } = {}) {
   const main: FakeMain = new FakeMain(
     { projects: before },

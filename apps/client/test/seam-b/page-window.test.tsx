@@ -63,7 +63,6 @@ describe('Projects, the Dashboard and Settings', () => {
     expect(page('Settings')).toBeTruthy();
     expect(settings.getAttribute('aria-current')).toBe('page');
     expect(document.activeElement).toBe(page('Settings'));
-    // The Session is still there, its draft with it, and still the one picked in the Inbox.
     expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy();
     expect(promptText(prompt())).toBe('half a thought');
     expect(within(inbox()).getByRole('button', { name: 'Fix login' }).getAttribute('aria-current')).toBe('true');

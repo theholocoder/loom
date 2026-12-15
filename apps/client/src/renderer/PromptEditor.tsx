@@ -1,6 +1,3 @@
-// The prompt box's text: a CodeMirror editor over the prompt's Markdown,
-// showing it as it reads (bold bold, struck through struck), continuing a list on
-// Shift+Enter. What it holds is the Markdown as typed, sent as it is.
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
@@ -12,25 +9,18 @@ import { createElement, useEffect, useImperativeHandle, useLayoutEffect, useRef,
 import { renderToStaticMarkup } from 'react-dom/server';
 import { promptTokens, type KnownTokens, type PromptToken, type PromptTokenKind } from './prompt-tokens';
 
-/** What the composer does to the prompt box's text. */
 export interface PromptHandle {
   focus(): void;
   hasFocus(): boolean;
-  /** The selection, as offsets in the prompt. */
   selection(): { start: number; end: number };
-  /** Puts `text` in place of `from` to `to`, the caret after it, as typing would: undo takes it back. */
   replace(from: number, to: number, text: string): void;
-  /** Puts `text` in place of the selection, as `replace` does. */
   replaceSelection(text: string): void;
 }
 
-/** A change made to follow `value`, not typed: not reported back. */
 const fromOutside = Annotation.define<boolean>();
 
-/** CodeMirror's own keys, but for those Loom has for itself: Ctrl+I shows the Session's details, Escape leaves the prompt. */
 const editingKeys = defaultKeymap.filter(({ key }) => key !== 'Mod-i' && key !== 'Escape');
 
-/** How the prompt's Markdown shows as it is typed. */
 const markdownLooks = HighlightStyle.define([
   { tag: tags.strong, class: 'md-strong' },
   { tag: tags.emphasis, class: 'md-em' },
@@ -43,10 +33,8 @@ const markdownLooks = HighlightStyle.define([
 ]);
 
 const PILL_ICONS: Record<PromptTokenKind, LucideIcon> = { skill: Sparkles, command: SquareSlash, subagent: Bot, file: FileText, folder: Folder, attachment: Paperclip };
-/** Each pill's icon, as markup: the widget is plain DOM. */
 const pillIcons = Object.fromEntries(Object.entries(PILL_ICONS).map(([kind, icon]) => [kind, renderToStaticMarkup(createElement(icon, { className: 'sm', 'aria-hidden': true }))])) as Record<PromptTokenKind, string>;
 
-/** A skill, command, Subagent, file, folder or attachment named in the prompt, shown as a pill: its icon and name. */
 class Pill extends WidgetType {
   constructor(readonly token: PromptToken) {
     super();
@@ -67,13 +55,11 @@ class Pill extends WidgetType {
 
 const setKnown = StateEffect.define<KnownTokens>();
 
-/** The pills, each one piece: the caret steps over it, and Backspace or Delete takes it whole. */
 function pills(known: KnownTokens): Extension {
   const knownField = StateField.define<KnownTokens>({
     create: () => known,
     update: (value, transaction) => transaction.effects.reduce((was, effect) => (effect.is(setKnown) ? effect.value : was), value),
   });
-  /** The pills in the prompt; the word the menu completes is one only if it already was, its text unchanged, so that Backspace still takes it whole. */
   const decorate = (state: EditorState, before?: DecorationSet) => {
     const { completing } = state.field(knownField);
     const wasPill = (token: PromptToken) => {
@@ -94,13 +80,6 @@ function pills(known: KnownTokens): Extension {
   return [knownField, field];
 }
 
-/**
- * The prompt's text, following `value` and reporting each change to it.
- * `caret` is where the caret goes when `value` changes from outside, as
- * when the prompt is cleared or a draft comes back. `onKeyDown` and
- * `onPaste` see each key and paste first, and have it to themselves by
- * preventing its default.
- */
 export function PromptEditor({
   ref,
   value,
@@ -124,7 +103,6 @@ export function PromptEditor({
   label: string;
   placeholder: string;
   disabled: boolean;
-  /** What the pills are known from: a change to it should be a new object. */
   known: KnownTokens;
   controls?: string;
   activeDescendant?: string;
@@ -169,7 +147,6 @@ export function PromptEditor({
                 handlers.current.onPaste(event);
                 return event.defaultPrevented;
               },
-              // Files dropped are attached by the composer, not put in as text.
               drop: (event) => !!event.dataTransfer?.files.length,
               focus: () => handlers.current.onFocus(),
               blur: () => handlers.current.onBlur(),

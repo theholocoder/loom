@@ -10,10 +10,8 @@ export const DATABASE_FILE = 'loom.db';
 
 export type LoomDatabase = Kysely<Schema>;
 
-/** The SQL function lower-casing text as JavaScript does, any letter: `fold_case(text)`. */
 export const FOLD_CASE = 'fold_case';
 
-/** The database file failed `PRAGMA quick_check`, or isn't a database at all. Loom never repairs it. */
 export class DatabaseDamagedError extends Error {
   constructor(
     readonly path: string,
@@ -24,20 +22,11 @@ export class DatabaseDamagedError extends Error {
 }
 
 export interface OpenOptions {
-  /** The migrations to apply; the bundled ones unless a test injects its own. */
   migrations?: Migration[];
-  /** The time snapshots are named with. */
   now?: () => number;
-  /** The SQLite driver; better-sqlite3 when its binary loads, node:sqlite otherwise. */
   driver?: SqliteDriver;
 }
 
-/**
- * Opens (creating if needed) the Client's database in `userDataDir`, checks
- * it, snapshots it if a migration is pending, and migrates it. Throws
- * DatabaseDamagedError if the file is damaged, and refuses a schema newer
- * than this Client knows; either way without writing to it.
- */
 export async function openDatabase(userDataDir: string, options: OpenOptions = {}): Promise<LoomDatabase> {
   const all = options.migrations ?? bundled;
   const path = join(userDataDir, DATABASE_FILE);
@@ -66,7 +55,6 @@ export async function openDatabase(userDataDir: string, options: OpenOptions = {
   return db;
 }
 
-/** Runs `PRAGMA quick_check` and returns the schema version. */
 function check(sqlite: Sqlite, path: string): number {
   let result: Record<string, unknown>[];
   try {
@@ -90,7 +78,6 @@ function newerSchema(userDataDir: string, path: string, current: number, known: 
   );
 }
 
-/** Applies every migration past `current`, all in one transaction. */
 async function migrate(db: Kysely<Schema>, all: Migration[], current: number): Promise<void> {
   if (current === all.length) return;
   await db.transaction().execute(async (trx) => {

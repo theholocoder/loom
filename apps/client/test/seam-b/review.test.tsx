@@ -12,7 +12,6 @@ import { FakeMain, HIDDEN_PANELS, SHOWN_PANELS } from './fake-main';
 type DiffProps = { patch: string; options: { onGutterUtilityClick?: (range: SelectedLineRange) => void } };
 const drawn = vi.hoisted(() => new Map<string, DiffProps>());
 
-// Review mode moves Changes, not the diffs it draws: they stop at the patch.
 vi.mock('@pierre/diffs/react', () => ({
   PatchDiff: (props: DiffProps & { lineAnnotations?: Array<{ metadata?: string }>; renderAnnotation?: (a: unknown) => React.ReactNode }) => {
     drawn.set(props.patch, props);
@@ -103,9 +102,7 @@ describe('Review mode', () => {
     expect(screen.getByRole('form', { name: 'Composer' })).toBeTruthy();
     expect(surface.closest('.session-body')!.classList.contains('reviewing')).toBe(true);
     expect(within(header()).getByRole('button', { name: 'Show the Side area' })).toBeTruthy();
-    // The focus, lost with the button, goes to the one that leaves.
     expect(document.activeElement).toBe(within(surface).getByRole('button', { name: 'Leave Review mode' }));
-    // Not the Session's Panels: nothing is kept.
     expect(kept(main)).toEqual([]);
   });
 
@@ -146,7 +143,6 @@ describe('Review mode', () => {
     reviewShortcut();
     expect(review()).toBeNull();
     expect(sideArea()).toBeNull();
-    // The focus, lost with the surface, goes to the composer.
     expect(document.activeElement).toBe(within(screen.getByRole('form', { name: 'Composer' })).getByRole('textbox', { name: 'Prompt' }));
     expect(kept(main)).toEqual([]);
   });

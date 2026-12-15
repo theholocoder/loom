@@ -1,9 +1,3 @@
-// The Highlights Panel (ADR 0010): what Session highlights' model noted the
-// user should know about the Session's work, open ones grouped by kind (For
-// you first), newest first, resolved ones folded under them. Each says which
-// turn it came from, and can be resolved by hand, reopened, copied, or put to
-// the agent as a comment in the composer. Showing the Panel marks what it
-// holds seen, which clears its tab's badge.
 import { Bot, Check, ChevronDown, ChevronRight, Copy, Hourglass, LoaderCircle, RotateCcw, TriangleAlert } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { HIGHLIGHT_KINDS, HIGHLIGHT_LABELS, type Highlight, type Session } from '../shared/api';
@@ -11,7 +5,6 @@ import { useApi, useTopic } from './api';
 import { useSessionModels } from './checkout';
 import { listedModels, modelName } from './ModelPicker';
 
-/** A place in the code a Highlight names, `path:line`: a path with a file extension, and a line. */
 const CODE_PLACE = /`?((?:[\w.@-]+\/)*[\w@-][\w.@-]*\.[A-Za-z0-9]+):(\d+)`?/g;
 
 export function HighlightsPanel({
@@ -22,23 +15,18 @@ export function HighlightsPanel({
   onError,
 }: {
   session: Session;
-  /** Scrolls the conversation to the turn starting at transcript item `itemId`. */
   onShowTurn: (itemId: number) => void;
-  /** Shows `path` in Changes. */
   onShowFile: (path: string) => void;
-  /** Puts the Highlight to the agent, as a comment in the composer; absent while the composer takes none. */
   onAsk?: (highlight: Highlight) => void;
   onError: (message: string) => void;
 }) {
   const api = useApi();
   const value = useTopic('highlights', { sessionId: session.id });
   const settings = useTopic('settings')?.highlights;
-  // Its model by name: the same agent offers the same models as the Session's.
   const models = listedModels(useSessionModels(session, session.projectId).listed);
   const checkModel = settings?.model && modelName(models, settings.model);
   const [foldedOpen, setFoldedOpen] = useState(false);
   const last = value?.highlights.at(-1)?.id ?? 0;
-  // Shown, what it holds is seen: as it comes, while it shows.
   useEffect(() => {
     if (value && last > value.seenThrough) api.invoke('sessions.seeHighlights', { id: session.id }).catch(() => {});
   }, [api, session.id, last, value?.seenThrough]);
@@ -93,7 +81,6 @@ export function HighlightsPanel({
   );
 }
 
-/** How checking goes: pending, running, or why the last check failed; and whether the setting is off. */
 function HighlightsStatus({ pending, checking, error, on, model }: { pending: boolean; checking: boolean; error?: string; on: boolean; model?: string }) {
   if (pending) {
     return (
@@ -185,12 +172,10 @@ function HighlightItem({
   );
 }
 
-/** A Highlight on one line, its kind first: what Copy copies, and what Ask the agent quotes. */
 export function highlightLine(highlight: Highlight): string {
   return `${HIGHLIGHT_LABELS[highlight.kind]}: ${highlight.text}`;
 }
 
-/** `text` with each `path:line` it names as a button that shows the file in Changes. */
 export function withCodePlaces(text: string, onShowFile: (path: string) => void): ReactNode[] {
   const parts: ReactNode[] = [];
   let at = 0;

@@ -1,8 +1,3 @@
-// Images the agent shows in its answer (ADR 0022): attached with Loom's
-// attach_file tool, written as Markdown images in its text, or sent as ACP
-// image blocks. Each is filed by its hash in the Session's folder in the
-// Environment, as the user's Attachments are, and read from there each time
-// it shows; only one sent as data is kept by the Client.
 import type { AgentAttachment, Session, TranscriptItem } from '../../shared/api';
 import { UserError } from '../../shared/errors';
 import { localImagePath } from '../../shared/image-paths';
@@ -25,9 +20,7 @@ type Agent = Extract<TranscriptItem, { kind: 'agent' }>;
 type Filed = Pick<AgentAttachment, 'name' | 'mimeType' | 'size' | 'hash'>;
 
 export class AgentImages {
-  /** The images the agent attached in its run going, for the answer it ends on. */
   private readonly attached: Map<number, Array<Promise<AgentAttachment | undefined>>>;
-  /** How many images the agent sent as data in its run going, to name the next. */
   private readonly sentAsData: Map<number, number>;
 
   constructor(
@@ -44,7 +37,6 @@ export class AgentImages {
     this.sentAsData = deps.perSession.map();
   }
 
-  /** Answers the agent's call of attach_file: files the image, or says why not. */
   async attach(session: Session, args: Record<string, unknown>): Promise<LeadAnswer> {
     const path = typeof args.path === 'string' ? args.path.trim() : '';
     if (!path) return { text: "Give the image's path.", isError: true };
@@ -58,7 +50,6 @@ export class AgentImages {
     }
   }
 
-  /** An image the agent sent in its message, as data or as a link to its file. */
   received(id: number, image: AgentImage): void {
     const session = this.deps.store.get(id);
     const nth = 'data' in image ? (this.sentAsData.get(id) ?? 0) + 1 : 0;
@@ -73,10 +64,6 @@ export class AgentImages {
     );
   }
 
-  /**
-   * At the end of a run, files the Markdown images in its messages, each
-   * listed with its own, and lists those it attached with its last.
-   */
   endRun(id: number): void {
     const attached = this.attached.get(id) ?? [];
     this.attached.delete(id);
@@ -110,7 +97,6 @@ export class AgentImages {
     })().catch((error: unknown) => console.error(`could not show the images of Session ${id}:`, error));
   }
 
-  /** An image of an answer, from its copy; throws saying so when the copy is gone. */
   async read(id: number, itemId: number, index: number): Promise<Uint8Array> {
     const session = this.deps.store.get(id);
     const item = (await this.deps.transcripts.load(id)).value.find((i) => i.id === itemId);
@@ -145,7 +131,6 @@ export class AgentImages {
     return { ...kept!, kept: true };
   }
 
-  /** The working copy and the temp directory, and a Lead's Sessions' working copies. */
   private roots(session: Session, environment: SessionEnvironment): string[] {
     const own = [session.workingCopy.path, environment.tempDir()];
     if (!session.lead) return own;
@@ -171,10 +156,6 @@ function refusal(path: string, error: unknown, session: Session): string {
   return error.message;
 }
 
-/**
- * The local images a message's Markdown shows, once each, in order: not those
- * in code, nor web images.
- */
 export function markdownImages(text: string): Array<{ path: string; caption?: string }> {
   const found = new Map<string, string | undefined>();
   for (const line of linesOutsideCode(text)) {

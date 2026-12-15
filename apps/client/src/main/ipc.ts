@@ -3,7 +3,6 @@ import type { CommandName, LoomApi, TopicArgs, TopicName, Unsubscribe } from '..
 import { IPC } from '../shared/ipc-channels';
 import { answer } from './answer';
 
-/** Serves `api` to every renderer over IPC. */
 export function serveApi(api: LoomApi): void {
   ipcMain.handle(IPC.invoke, (_event, command: CommandName, params: unknown) => answer(api, command, params));
 

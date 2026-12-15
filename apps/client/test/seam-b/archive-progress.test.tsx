@@ -92,7 +92,6 @@ describe('a Session being archived', () => {
 
     expect(header().getByRole('status', { name: '' }).textContent).toBe('Stopping the agent…');
     expect((header().getByRole('button', { name: 'Archiving' }) as HTMLButtonElement).disabled).toBe(true);
-    // A second press says it's under way, archiving nothing more.
     fireEvent.keyDown(document.body, { key: 'e' });
     expect((await screen.findByRole('group', { name: 'What went wrong' })).textContent).toContain('This Session is being archived.');
     expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toHaveLength(1);

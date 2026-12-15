@@ -1,7 +1,3 @@
-// A Merge request as its Panel shows it, read through the Forge's CLI and the
-// user's login (ADR 0002) when the Panel asks: its title, state, branches,
-// commits and changes, its description and reviewers, its checks, and
-// everyone's reviews and comments.
 import { UserError } from '../../shared/errors';
 import type { ForgeStatus, MergeRequestComment, MergeRequestDetails, MergeRequestReview, ReviewVerdict } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
@@ -9,10 +5,8 @@ import { authorOf, ciOf, gitHubCi, gitHubState, gitLabCi, gitLabState, lineOf, t
 import { runJson, runJsonList } from './forge-cli';
 import { mergeRequestForge } from './merge-requests';
 
-/** How many commits, files and notes one call lists, on GitLab: past that many commits or files, Loom says there are more. */
 const PER_PAGE = 100;
 
-/** Reads Merge request `number` from `forge`, running glab in `workingCopy`; rejects when the Forge can't say. */
 export async function readMergeRequestDetails(call: BridgeCall, forge: ForgeStatus | undefined, workingCopy: string, number: number): Promise<MergeRequestDetails> {
   const { kind } = mergeRequestForge(forge);
   return kind === 'github' ? readGitHub(call, forge!.host!, forge!.repository!, number) : readGitLab(call, forge!.repository!, workingCopy, number);
@@ -84,7 +78,6 @@ async function readGitHub(call: BridgeCall, host: string, repository: string, nu
   });
   const reviews: MergeRequestReview[] = pull.reviews.nodes.flatMap((review) => {
     const verdict = GITHUB_VERDICTS[review.state];
-    // A draft review is no one's but its author's; an empty comment holds only replies to a thread.
     if (!verdict) return [];
     const comments = review.comments.nodes.map(comment);
     if (verdict === 'commented' && !review.body.trim() && !comments.length) return [];
@@ -106,7 +99,6 @@ async function readGitHub(call: BridgeCall, host: string, repository: string, nu
     ...(commit?.oid ? { head: commit.oid } : {}),
     author,
     description: pull.body,
-    // Those who reviewed, then those still asked to.
     reviewers: reviewersOf(author, [...reviews.map((review) => review.author), ...requested]),
     commits: pull.totalCommits.totalCount,
     files: pull.changedFiles,
@@ -125,7 +117,6 @@ interface GitLabView extends GitLabMergeRequest {
   work_in_progress?: boolean;
   source_branch: string;
   target_branch: string;
-  /** The commit its source branch is at. */
   sha?: string | null;
   author?: { username: string } | null;
   description?: string | null;
@@ -167,7 +158,6 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
   const approvers = approvals.approved_by.map(({ user }) => user.username);
   const comments: MergeRequestComment[] = notes
     .filter((note) => !note.system)
-    // Newest first, as GitLab returns them by default.
     .reverse()
     .map((note) => {
       const at = note.position?.new_path ?? note.position?.old_path;
@@ -184,7 +174,6 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
     ...(request.sha ? { head: request.sha } : {}),
     author,
     description: request.description ?? '',
-    // Those asked to review it, then those who approved it without being asked.
     reviewers: reviewersOf(author, [...(request.reviewers ?? []).map((reviewer) => reviewer.username), ...approvers]),
     commits: commits.length,
     ...(commits.length >= PER_PAGE ? { moreCommits: true } : {}),
@@ -193,7 +182,6 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
     added,
     removed,
     ci: ciOf(ci),
-    // GitLab's reviews are its approvals, and its reviewers asking for changes.
     reviews: [
       ...approvers.map((approver): MergeRequestReview => ({ author: approver, verdict: 'approved', body: '', url, comments: [] })),
       ...reviewerStates.filter(({ state }) => state === 'requested_changes').map(({ user }): MergeRequestReview => ({ author: user.username, verdict: 'changes-requested', body: '', url, comments: [] })),

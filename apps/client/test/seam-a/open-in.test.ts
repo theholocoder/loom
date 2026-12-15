@@ -5,7 +5,6 @@ import type { EnvironmentStatus, Session } from '../../src/shared/api';
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
-/** Main with a Waiting checkout Session on a fresh git checkout, and a stub editor `my-editor`. */
 async function withSession(userDataDir?: string) {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done'] }] } });

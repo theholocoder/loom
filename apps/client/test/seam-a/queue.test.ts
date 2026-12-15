@@ -6,14 +6,12 @@ import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/share
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
-/** A machine with a ready OpenCode playing `turns`, and a git checkout. */
 function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
   return { machine, checkout: machine.gitRepo('billing-api') };
 }
 
-/** Main with a Project on `checkout`, and a checkout Session started with `prompt`. */
 async function withSession(machine: Machine, checkout: string, { prompt = 'First', userDataDir }: { prompt?: string; userDataDir?: string } = {}) {
   const main = await startMain({ machine, userDataDir });
   await waitFor(main.api, 'environments', ready);
@@ -29,10 +27,8 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
 
 const queued = (s: Session) => (s.queue ?? []).map((m) => m.text);
 
-/** The transcript as kinds and text, for comparing. */
 const shown = (items: TranscriptItem[]) => items.map((i) => (i.kind === 'interruption' ? [i.kind, i.by] : [i.kind, 'text' in i ? i.text : '']));
 
-/** The prompts the agent was sent, in order. */
 const prompts = (machine: Machine) =>
   machine
     .acpMessages()
@@ -141,7 +137,6 @@ describe("a Working Session's queue", () => {
     expect(prompts(machine)).toEqual(['First']);
     await expect(main.api.invoke('sessions.stop', { id })).rejects.toThrow('The agent is not working on this Session.');
 
-    // The same agent takes the next reply; once that settles, the queue goes on.
     await main.api.invoke('sessions.send', { id, prompt: 'Fresh' });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'finished' && s.queue === undefined));
     expect(prompts(machine)).toEqual(['First', 'Fresh', 'Second']);

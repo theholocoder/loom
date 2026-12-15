@@ -189,7 +189,6 @@ export function NewSession({
   const restored = restore?.choices;
   const [projectId, setProjectId] = useState(restored?.projectId ?? initialProjectId);
   const chosen = projects.find((p) => p.id === projectId) ?? projects[0];
-  // The Project's default until the user picks one, here or where the dialog was opened from.
   const [pickedWorkingCopy, setPickedWorkingCopy] = useState<WorkingCopyChoice | undefined>(restored?.workingCopy ?? initialWorkingCopy?.workingCopy);
   const [pickedBase, setPickedBase] = useState<ExistingBranch | undefined>(restored?.base);
   const [existing, setExisting] = useState<ExistingPick | undefined>(restored ? restored.existing : initialWorkingCopy?.workingCopy === 'existing' ? initialWorkingCopy.existing : undefined);

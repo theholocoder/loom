@@ -6,7 +6,6 @@ import { ConfirmDialog } from './ConfirmDialog';
 
 export interface Reopener {
   reopen: (session: Session) => Promise<void>;
-  /** Whether the message was sent: false when the user cancelled starting fresh. */
   send: (session: Session, params: Omit<Commands['sessions.send']['params'], 'id' | 'startFresh'>) => Promise<boolean>;
   dialog: ReactNode;
 }

@@ -1,11 +1,7 @@
-// How the window is shared out between the Inbox, the conversation and the
-// Side area, as it is now (see shared/window.ts), and the Inbox's own width
-// and whether it is shown, kept in settings.
 import { createContext, useContext, useEffect, useState } from 'react';
 import { DEFAULT_INBOX, type InboxSettings, type WindowLayout } from '../shared/window';
 import { useApi, useTopic } from './api';
 
-/** The window's size, as it changes. */
 export function useWindowSize(): { width: number; height: number } {
   const current = () => ({ width: window.innerWidth, height: window.innerHeight });
   const [size, setSize] = useState(current);
@@ -17,17 +13,12 @@ export function useWindowSize(): { width: number; height: number } {
   return size;
 }
 
-/** The Inbox as settings have it, or as the user is dragging it to, and what changes it. */
 export interface InboxControl {
-  /** Its width and whether it is shown. */
   value: InboxSettings;
-  /** Sets its width while dragging; `done` keeps it in settings. */
   resize(width: number, done: boolean): void;
-  /** Shows it, or collapses it to a rail. */
   toggle(): void;
 }
 
-/** The Inbox: settings', or what the user changed it to until settings hold the same. */
 export function useInbox(): InboxControl {
   const api = useApi();
   const stored = useTopic('settings')?.inbox;
@@ -54,17 +45,14 @@ export function useInbox(): InboxControl {
   };
 }
 
-/** How the window is shared out now, and its height, which bounds the Dock. */
 export interface WindowPanes extends WindowLayout {
   height: number;
 }
 
 const WindowLayoutContext = createContext<WindowPanes | undefined>(undefined);
 
-/** Gives the window's layout to the panes within. */
 export const WindowLayoutProvider = WindowLayoutContext.Provider;
 
-/** How the window is shared out now, as the App works it out. */
 export function useWindowLayout(): WindowPanes {
   const layout = useContext(WindowLayoutContext);
   if (!layout) throw new Error('useWindowLayout needs a WindowLayoutProvider: the App gives one.');

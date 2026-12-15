@@ -24,20 +24,13 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
 const waiting = (reason: string) => (s: Session) => s.status === 'waiting' && s.waitingReason === reason;
 const working = (s: Session) => s.status === 'working';
 
-/** A child_update notification about subagent `child`, as OpenCode 2.4.2 sends it. */
 function childUpdate(child: string, what: Record<string, unknown>, { parent = '$ROOT', depth = 1, title = 'Explore auth' } = {}): Chunk {
   return { notify: { method: 'opencode/session/child_update', params: { rootSessionId: '$ROOT', childSessionId: child, parentSessionId: parent, depth, title, ...what } } };
 }
 const childStatus = (child: string, status: string, options?: Parameters<typeof childUpdate>[2]) => childUpdate(child, { type: 'status', status }, options);
-/** One of the subagent's own session updates, its tool calls' ids and titles prefixed as OpenCode does. */
 const childSays = (child: string, update: Record<string, unknown>, options?: Parameters<typeof childUpdate>[2]) => childUpdate(child, { type: 'update', update }, options);
 const childText = (child: string, text: string, options?: Parameters<typeof childUpdate>[2]) => childSays(child, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }, options);
 
-/**
- * The parent's `subagent` tool call starting `child`, as OpenCode 2.4.2
- * reports it: `send` turns each of its session updates into a chunk (as is
- * for the Session's own agent; inside a child_update for a Subagent's).
- */
 function startsSubagent(callId: string, child: string, input: Record<string, unknown>, send: (update: Record<string, unknown>) => Chunk = (update) => ({ update }), options?: Parameters<typeof childUpdate>[2]): Chunk[] {
   return [
     send({ sessionUpdate: 'tool_call', toolCallId: callId, name: 'subagent', title: 'subagent', kind: 'think', status: 'pending', locations: [], rawInput: {} }),
@@ -63,7 +56,6 @@ function machineWith(acp: OpencodeScript['acp']) {
   return { machine, checkout: machine.gitRepo('billing-api') };
 }
 
-/** Main with a Session whose agent `acp` scripts, started on its first prompt. */
 async function started(acp: OpencodeScript['acp'], { userDataDir, notify = true, adapter }: { userDataDir?: string; notify?: boolean; adapter?: AgentAdapter } = {}) {
   const { machine, checkout } = machineWith(acp);
   const main = await startMain({ machine, userDataDir, adapter });
@@ -74,7 +66,6 @@ async function started(acp: OpencodeScript['acp'], { userDataDir, notify = true,
   return { machine, main, id, project };
 }
 
-/** Lets what the agent sent land. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 
 const subagentsOf = (main: MainHarness, id: number, check: (subagents: Subagent[]) => boolean) => waitFor(main.api, 'subagents', check, { sessionId: id });
@@ -94,12 +85,10 @@ describe('a Session with Subagents', () => {
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text.endsWith('background.')), { sessionId: id });
     await settle();
 
-    // The prompt has returned; the Subagent goes on.
     await main.elapse(IDLE_STOP_MS + 60_000);
     let [now] = (await main.api.invoke('sessions.list')).filter((s) => s.id === id);
     expect(now).toMatchObject({ status: 'working', unread: false, runningSubagents: 1, backgroundOnly: true });
     expect(main.notifications).toEqual([]);
-    // Its agent is still running: no idle stop ended it.
     const pids = [...new Set(machine.acpMessages().map((m) => m.pid))];
     expect(pids).toHaveLength(1);
     expect(() => process.kill(pids[0]!, 0)).not.toThrow();
@@ -108,7 +97,6 @@ describe('a Session with Subagents', () => {
     await subagentsOf(main, id, (list) => list[0]?.status === 'completed');
     await settle();
     [now] = (await main.api.invoke('sessions.list')).filter((s) => s.id === id);
-    // The Subagent's result starts the parent's next run.
     expect(now).toMatchObject({ status: 'working' });
     expect(now!.runningSubagents).toBeUndefined();
     expect(now!.backgroundOnly).toBeUndefined();
@@ -159,10 +147,8 @@ describe('a Session with Subagents', () => {
       expect.objectContaining({ kind: 'tool', toolCallId: 'call_grep', title: 'grep', name: 'grep', status: 'completed', subject: 'checkSession', output: 'src/auth.ts:12' }),
       expect.objectContaining({ kind: 'tool', toolCallId: 'call_inner', name: 'subagent', status: 'completed', subagentId: 'ses_child2' }),
     ]);
-    // Ended, its text is finished.
     expect(await transcriptOf(main, id, 'ses_child2', (items) => items.length > 0)).toEqual([{ id: 0, kind: 'agent', at: expect.any(Number), text: 'The tests cover it.', streaming: false }]);
 
-    // The Session's own transcript has its card for the Subagent, and none of the Subagents' words.
     const own = await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
     expect(own.filter((i) => i.kind === 'agent').map((i) => (i as { text: string }).text)).toEqual(['Waiting on it.']);
     expect(own.find((i) => i.kind === 'tool')).toMatchObject({ toolCallId: 'call_sub', name: 'subagent', status: 'completed', subagentId: 'ses_child1' });
@@ -201,7 +187,6 @@ describe('a Session with Subagents', () => {
     await subagentsOf(main, id, (list) => list.length === 2 && list.every((s) => s.status === 'running'));
     await waitFor(main.api, 'sessions', session(id, (s) => s.backgroundOnly === true && s.canStopSubagents === true));
 
-    // Working on its Subagents alone, the Session takes a message at once, as a reply.
     await main.api.invoke('sessions.send', { id, prompt: 'Look at the logs meanwhile' });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Looking myself.'), { sessionId: id });
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working', runningSubagents: 2 });
@@ -220,7 +205,6 @@ describe('a Session with Subagents', () => {
     await expect(main.api.invoke('sessions.stopSubagent', { id, subagentId: 'ses_child1' })).rejects.toThrow('not running');
 
     await main.api.invoke('sessions.stopSubagent', { id, subagentId: 'ses_child2' });
-    // The last one's end starts the run its result would; with nothing said, it ends and the Session is Waiting.
     await subagentsOf(main, id, (l) => l[1]!.status === 'interrupted');
     await main.elapse(BACKGROUND_RUN_QUIET_MS);
     await waitFor(main.api, 'sessions', session(id, waiting('finished')));

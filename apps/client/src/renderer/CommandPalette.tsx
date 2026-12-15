@@ -1,7 +1,3 @@
-// The Ctrl+K palette, following docs/prototypes/ui-layout.html: the Sessions
-// the search finds (see session-search.ts) and the main actions, the
-// Sessions first until something is typed. The search keeps the focus while
-// the arrow keys move the highlight (aria-activedescendant).
 import { CircleDot, GitPullRequest, Search, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { mergeRequestRef, type ConversationMatch, type Project, type Session } from '../shared/api';
@@ -17,9 +13,7 @@ import { StatusIcon } from './Sessions';
 export interface PaletteAction {
   label: string;
   icon: LucideIcon;
-  /** What runs it outside the palette. */
   shortcut?: Shortcut;
-  /** `returnFocus` is where focus was before the palette, for an action opening a dialog of its own. */
   run: (returnFocus: HTMLElement | null) => void;
 }
 
@@ -29,14 +23,11 @@ export interface CommandPaletteProps {
   projects: Project[];
   onRun: (action: PaletteAction) => void;
   onOpenSession: (session: Session, itemId?: number) => void;
-  /** Closed without running anything. */
   onClose: () => void;
 }
 
-/** How long typing pauses before the conversations are searched, in ms. */
 const CONVERSATION_SEARCH_DELAY_MS = 150;
 
-/** Filters hide the actions: they are a Session search. */
 export function CommandPalette({ actions, sessions, projects, onRun, onOpenSession, onClose }: CommandPaletteProps) {
   const id = useId();
   const [query, setQuery] = useState('');
@@ -49,7 +40,6 @@ export function CommandPalette({ actions, sessions, projects, onRun, onOpenSessi
   const removed = useRemovedProjectIds();
   const results = shownActions.length + found.length;
   const highlighted = results ? stepIndex(active, results) : -1;
-  // Until something is typed, the Sessions come first: there are many actions.
   const sessionsFirst = query.trim() === '';
   const sessionsAt = sessionsFirst ? 0 : shownActions.length;
   const actionsAt = sessionsFirst ? found.length : 0;
@@ -80,7 +70,6 @@ export function CommandPalette({ actions, sessions, projects, onRun, onOpenSessi
       aria-description={description}
       aria-selected={index === highlighted}
       onMouseMove={() => index !== highlighted && setActive(index)}
-      // Keep the focus in the search.
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => run(index)}
     >
@@ -173,7 +162,6 @@ export function CommandPalette({ actions, sessions, projects, onRun, onOpenSessi
             type="button"
             className="tech"
             aria-pressed={activeFilters.has(token.toLowerCase())}
-            // Keep the focus in the search.
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => changeQuery(toggleFilter(query, token))}
           >
@@ -211,11 +199,6 @@ export function CommandPalette({ actions, sessions, projects, onRun, onOpenSessi
   );
 }
 
-/**
- * What the conversations say of `words`, searched once typing pauses: the
- * last answer had, which may be for other words until the next comes. None
- * while no word is typed, or if the search failed.
- */
 function useConversationSearch(words: string[]): ConversationMatch[] {
   const api = useApi();
   const [matches, setMatches] = useState<ConversationMatch[]>([]);

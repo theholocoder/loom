@@ -22,7 +22,6 @@ const asking = (id: number) => session(id, (s) => s.status === 'waiting' && s.wa
 const finished = (id: number) => session(id, (s) => s.status === 'waiting' && s.waitingReason === 'finished');
 const questionCard = (items: TranscriptItem[]) => items.find((i): i is Extract<TranscriptItem, { kind: 'question' }> => i.kind === 'question');
 
-/** OpenCode's `question` tool, as its ACP bridge elicits it: a select, and a free-text answer of one's own. */
 const colorQuestion = {
   elicit: {
     message: 'Which color should the button be?',
@@ -43,7 +42,6 @@ const colorFields: QuestionField[] = [
   { type: 'text', key: 'q0_custom', title: 'Color (other)', description: 'Type your own answer', required: false },
 ];
 
-/** Starts a Session on `turns`' first turn and waits until its agent asks something. */
 async function askedSession(turns: AcpTurn[], userDataDir?: string) {
   const { machine, checkout } = machineWith(turns);
   const main = await started(machine, userDataDir);
@@ -54,7 +52,6 @@ async function askedSession(turns: AcpTurn[], userDataDir?: string) {
   return { machine, main, id, card: questionCard(items)! };
 }
 
-/** What Loom answered the agent's elicitations with. */
 const elicitationResponses = (machine: Machine) => {
   const asked = new Set<number>();
   return machine
@@ -88,7 +85,6 @@ describe("the agent's questions", () => {
     const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent' && i.text === 'Blue it is.'), { sessionId: id });
     expect(items[2]).toEqual(answered);
 
-    // The card stays in the transcript.
     await main.close();
     const again = await started(machine, userDataDir);
     const replayed = await waitFor(again.api, 'transcript', (list) => list.length > 0, { sessionId: id });
@@ -150,7 +146,6 @@ describe("the agent's questions", () => {
     const { machine, main, id, card } = await askedSession([{ chunks: [colorQuestion] }], userDataDir);
     await expect(main.api.invoke('sessions.send', { id, prompt: 'Make it green' })).rejects.toThrow('answer or dismiss it first');
 
-    // The Client quits with the question unanswered: its run is gone with the agent's process.
     await main.close();
     const again = await started(machine, userDataDir);
     await waitFor(again.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'interrupted'));
@@ -168,7 +163,6 @@ describe("the agent's questions", () => {
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Add a button' });
     await waitFor(main.api, 'sessions', asking(id));
 
-    // The agent writes as it stops, so the archive holds back.
     expect(await main.api.invoke('sessions.archive', { id })).toMatchObject({ archived: false, unsavedWork: { uncommitted: true } });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'error'));
     const items = await waitFor(main.api, 'transcript', (list) => list.at(-1)?.kind === 'error', { sessionId: id });

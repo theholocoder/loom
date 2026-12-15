@@ -1,28 +1,15 @@
-// The edge a pane is resized by: the Side area's left edge, the Dock's top
-// edge, the Inbox's right edge.
 import { useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 
-/** Which edge of its pane it is: the pane grows when it is dragged away from the pane. */
 export type EdgeSide = 'left' | 'right' | 'top';
 
-/**
- * Each edge's axis, and which way it grows its pane: dragging left widens a
- * pane on the right; dragging right, one on the left; dragging up, one below.
- */
 const EDGES: Record<EdgeSide, { across: boolean; grows: 1 | -1; grow: string; shrink: string }> = {
   left: { across: true, grows: -1, grow: 'ArrowLeft', shrink: 'ArrowRight' },
   right: { across: true, grows: 1, grow: 'ArrowRight', shrink: 'ArrowLeft' },
   top: { across: false, grows: -1, grow: 'ArrowUp', shrink: 'ArrowDown' },
 };
 
-/** How far one arrow key press moves an edge, in pixels. */
 const KEY_STEP = 24;
 
-/**
- * An edge dragged, or moved with the arrow keys, to set its pane's size
- * within `min` and `max`; a double click puts it back to `preferred`.
- * `onResize` is told each size while dragging, `done` once let go.
- */
 export function ResizeEdge({
   side,
   label,

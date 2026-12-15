@@ -15,7 +15,6 @@ const models = [
   { providerID: 'anthropic', id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', context: 200_000 },
 ];
 
-/** 4 November 2026, 23:59 local time: a minute before midnight. */
 const BEFORE_MIDNIGHT = new Date(2026, 10, 4, 23, 59).getTime();
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
@@ -170,7 +169,6 @@ describe('Session time', () => {
     const dashboard = await main.api.invoke('usage.dashboard', { days: 7 });
 
     expect(dashboard.medianRunMs).toBe(2 * 60_000);
-    // The wait going on now isn't over yet.
     expect(dashboard.medianWaitMs).toBe(5 * 60_000);
     expect(dashboard.topSessions[0]).toMatchObject({ sessionId: id, workingMs: 4 * 60_000 });
   });
@@ -191,7 +189,6 @@ describe('Session time', () => {
     await later.api.invoke('sessions.send', { id, prompt: 'Thanks' });
     await waiting(later, id);
 
-    // One wait, both sides of the restart: not two, nor the day Loom was closed.
     const dashboard = await later.api.invoke('usage.dashboard', { days: 7 });
     expect(dashboard.medianWaitMs).toBe(3 * 60_000);
   });
@@ -215,7 +212,6 @@ describe('Session outcomes', () => {
     await waitFor(main.api, 'projects', (list) => list.some((p) => p.id === project.id && p.forge.state === 'available'));
     const create = (prompt: string) => main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt });
 
-    // On the default branch: no Merge request.
     const plain = await create('Tidy the README');
     await waiting(main, plain.id);
     await main.api.invoke('sessions.archive', { id: plain.id });
@@ -410,7 +406,6 @@ describe('reported cost after upgrading', () => {
         ],
       },
     });
-    // A database as the release before usage (migration 12) left it, with a Session whose conversation has cost $4.30 so far.
     const userDataDir = tempDir('loom-usage-');
     await (await openDatabase(userDataDir, { migrations: migrations.slice(0, 11) })).destroy();
     const db = new Database(join(userDataDir, 'loom.db'));
@@ -484,7 +479,6 @@ describe("usage from OpenCode's own records", () => {
   const SONNET = { providerID: 'anthropic', id: 'claude-sonnet-5-5' };
   const HAIKU = { providerID: 'anthropic', id: 'claude-haiku-5-5' };
 
-  /** A machine whose OpenCode lists its sessions and their steps, as OpenCode 2.4.2 does. */
   function recordsMachine(turns: AcpTurn[], highlightTurns: AcpTurn[] = [], sessionList = true): { machine: Machine; checkout: string } {
     const machine = tempMachine();
     machine.installOpencode({ version: 'opencode v2.4.2', integrations: signedIn, models, sessionList, acp: { turns, highlightTurns } });
@@ -496,10 +490,8 @@ describe("usage from OpenCode's own records", () => {
     return { machine, checkout };
   }
 
-  /** Starts Loom now, in real time, as OpenCode stamps its steps. */
   const startNow = (machine: Machine, checkout: string, options: { userDataDir?: string } = {}) => start(machine, checkout, { now: Date.now(), ...options });
 
-  /** The dashboard once Loom has read the records the dashboard asks it to, and counted the past. */
   async function settled(main: MainHarness, days: 7 | 30 | 90 = 7, waitMs = WAIT_MS) {
     await main.api.invoke('usage.read');
     await waitWithin(waitMs, main.api, 'usage', (u) => !u.counting);
@@ -512,7 +504,6 @@ describe("usage from OpenCode's own records", () => {
         chunks: ['Done.'],
         tokens: { inputTokens: 1000, outputTokens: 200 },
         cost: 0.1,
-        // What ACP never reports: a Subagent's usage, and the run on its result.
         records: [
           { id: 'ses_child', parentId: '$ROOT', tokens: { inputTokens: 500, outputTokens: 50 }, cost: 0.05, model: HAIKU },
           { id: 'ses_grandchild', parentId: 'ses_child', tokens: { inputTokens: 20, outputTokens: 2 }, cost: 0.01 },
@@ -935,7 +926,6 @@ describe("usage from OpenCode's own records", () => {
         ],
       },
     ];
-    // An OpenCode that can't list its sessions: Loom counts what the runs report.
     const { machine, checkout } = recordsMachine(turns, [], false);
     const userDataDir = tempDir('loom-usage-');
     const first = await startNow(machine, checkout, { userDataDir });
@@ -943,10 +933,8 @@ describe("usage from OpenCode's own records", () => {
     await waiting(first.main, id);
     expect((await first.main.api.invoke('usage.dashboard', { days: 7 })).tokens).toBe(1200);
     await first.main.close();
-    // A Session highlights check that ran then, its usage reported by its run.
     machine.useOpencodeOutsideLoom('ses_check', { inputTokens: 70, outputTokens: 7 }, HAIKU, { directory: '/tmp/loom-highlights' });
 
-    // OpenCode is upgraded to one that lists them.
     machine.installOpencode({ version: 'opencode v2.4.2', integrations: signedIn, models, sessionList: true, acp: { turns } });
     const later = await startMain({ readUsage: true, machine, userDataDir, now: Date.now() });
     await waitFor(later.api, 'environments', ready);

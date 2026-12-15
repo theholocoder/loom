@@ -17,18 +17,8 @@ import (
 	"github.com/theholocoder/loom/bridge/protocol"
 )
 
-// fakeOpencodeVar holds the fakeOpencode script (JSON) of a test binary run
-// as the "opencode" helper (see TestMain): it stands in for `opencode serve
-// --stdio`, serving the script on a loopback port, printing {"url": ...} as
-// OpenCode does, and exiting when its stdin closes.
 const fakeOpencodeVar = "LOOM_FAKE_OPENCODE"
 
-// fakeOpencode is what the stand-in answers, by path; a path it has no answer
-// for gets a 404. Each request's path is appended to Log, one per line. Until
-// Settle has passed since it started, as OpenCode does before its
-// plugins have settled, it answers each path it has an answer for with an
-// empty list. With Crash, it prints that on stderr and exits instead, as
-// OpenCode does when it can't open its database.
 type fakeOpencode struct {
 	Answers map[string]fakeAnswer `json:"answers"`
 	Log     string                `json:"log"`
@@ -36,7 +26,6 @@ type fakeOpencode struct {
 	Crash   string                `json:"crash,omitempty"`
 }
 
-// fakeAnswer is one path's answer: Body is sent as is, with Status (200 when 0).
 type fakeAnswer struct {
 	Status int    `json:"status,omitempty"`
 	Body   string `json:"body"`
@@ -90,22 +79,16 @@ func serveFakeOpencode(script string) {
 	_, _ = io.Copy(io.Discard, os.Stdin)
 }
 
-// probeWith starts a bridge whose PATH has only a fake `opencode` answering
-// as given, and returns it with the file the fake logs requests to.
 func probeWith(t *testing.T, answers map[string]fakeAnswer) (*peer, string) {
 	t.Helper()
 	return probeSettlingWith(t, answers, 0)
 }
 
-// probeSettlingWith is probeWith, with a fake that answers empty lists until
-// settle has passed.
 func probeSettlingWith(t *testing.T, answers map[string]fakeAnswer, settle time.Duration) (*peer, string) {
 	t.Helper()
 	return probeScripted(t, fakeOpencode{Answers: answers, Settle: settle})
 }
 
-// probeScripted starts a bridge whose PATH has only a fake `opencode`
-// playing fake, and returns it with the file the fake logs requests to.
 func probeScripted(t *testing.T, fake fakeOpencode) (*peer, string) {
 	t.Helper()
 	bin := t.TempDir()
@@ -140,7 +123,6 @@ func copyFile(from, to string) error {
 	return os.WriteFile(to, data, 0o755)
 }
 
-// requests is what the fake was asked, in order: "path directory" lines.
 func requests(t *testing.T, log string) []string {
 	t.Helper()
 	data, err := os.ReadFile(log)
@@ -150,7 +132,6 @@ func requests(t *testing.T, log string) []string {
 	return strings.Split(strings.TrimSpace(string(data)), "\n")
 }
 
-// data wraps a list as OpenCode does: {"location": ..., "data": list}.
 func data(list string) fakeAnswer {
 	return fakeAnswer{Body: `{"location":{"directory":"/x"},"data":` + list + `}`}
 }
@@ -164,7 +145,6 @@ func asJSON(t *testing.T, value any) string {
 	return string(out)
 }
 
-// models is a model list as OpenCode gives it, its keys sorted as the bridge passes them on.
 const models = `[{"id":"pulse-free","name":"Pulse Free","providerID":"opencode"}]`
 
 func TestProbeListsTheCheckoutsModelsCommandsAndSkillsWithoutTheirContent(t *testing.T) {
@@ -188,7 +168,6 @@ func TestProbeListsTheCheckoutsModelsCommandsAndSkillsWithoutTheirContent(t *tes
 	if got, want := asJSON(t, result["models"]), models; got != want {
 		t.Errorf("models = %s, want %s", got, want)
 	}
-	// Only which model it is: not its settings.
 	if got, want := asJSON(t, result["defaultModel"]), `{"id":"pulse-free","providerID":"opencode"}`; got != want {
 		t.Errorf("defaultModel = %s, want %s", got, want)
 	}
@@ -202,18 +181,14 @@ func TestProbeListsTheCheckoutsModelsCommandsAndSkillsWithoutTheirContent(t *tes
 	if got, want := asJSON(t, result["primaryAgents"]), `[{"description":"Builds.","id":"build","name":"Build"},{"id":"reviewer"}]`; got != want {
 		t.Errorf("primaryAgents = %s, want %s", got, want)
 	}
-	// All in the checkout, the skills after the models.
 	want := []string{"/api/plugin " + checkout, "/api/integration " + checkout, "/api/model " + checkout, "/api/model/default " + checkout, "/api/command " + checkout, "/api/skill " + checkout, "/api/agent " + checkout}
 	if got := requests(t, log); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("asked %q, want %q", got, want)
 	}
 }
 
-// settledPlugins is a plugin list as OpenCode gives it once its plugins have settled.
 var settledPlugins = data(`[{"id":"opencode.config.mcp","source":{"type":"builtin"},"state":{"status":"active"}}]`)
 
-// signedIn is an integration list as OpenCode gives it for a user signed in
-// to one provider; wantSignedIn is how the probe passes it on.
 const (
 	signedIn     = `[{"id":"anthropic","connections":[{"type":"key"}]}]`
 	wantSignedIn = `[{"connections":[{"type":"key"}],"id":"anthropic"}]`

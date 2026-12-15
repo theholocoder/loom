@@ -1,17 +1,3 @@
-// The open Session's Panels (ADR 0009): each kind of Panel registers once (see
-// panel-kinds.tsx), and sits as a labelled tab in one of two Panel areas, the
-// Side area right of the conversation and the Dock under it. Which Panels a
-// Session has open, the one shown and whether each area is shown are the
-// Session's own, kept in the database; each kind's size is the Layout's, the
-// same for every Session, and so is the area each kind sits in: a Panel moved to the other
-// area takes every Panel of its kind there, in every Session. Either area can
-// be split into two Panel stacks, the Side area's one above the other, the
-// Dock's side by side: which kinds sit in the second is the Layout's too. Tabs
-// are dragged between areas and stacks, or moved from their menu. An area
-// takes the size of the Panel it shows (the larger of the two, split), and a
-// split area's second stack takes the Panel it shows' size along it. A Panel
-// with a large work surface can take the Session's main area instead, in
-// Review mode.
 import { ChevronDown, Columns2, Ellipsis, Maximize2, Minimize2, PanelBottom, PanelRight, Plus, Rows2, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import type { Project, Session, TerminalInfo } from '../shared/api';
@@ -64,117 +50,48 @@ import { shortcutLabel, useBindings } from './shortcuts';
 import { useWindowLayout } from './WindowLayout';
 import { isFreeEscape } from './escape';
 
-/** The Panel areas' names, as the user reads them. */
 export const AREA_LABELS: Record<PanelAreaName, string> = { side: 'Side area', dock: 'Dock' };
-/** Where each stack of an area with two sits in it, as the user reads it, and which way a tab goes to split the area into it: the Side area's one above the other, the Dock's side by side. */
 const STACK_SIDES: Record<PanelAreaName, Record<PanelStack, { where: string; way: string }>> = {
   side: { first: { where: 'top', way: 'up' }, second: { where: 'bottom', way: 'down' } },
   dock: { first: { where: 'left', way: 'left' }, second: { where: 'right', way: 'right' } },
 };
-/** The kind of data a dragged tab carries. */
 const PANEL_DRAG_TYPE = 'application/x-loom-panel';
 
-/** How much of the window's height the Dock may take, leaving room for the conversation. */
 const DOCK_SHARE = 0.7;
-/** The width of a Side area with no Panel in it. */
 const EMPTY_WIDTH = 360;
-/** The size a Terminal starts at, until it is fitted to its Panel. */
 const START_SIZE = { cols: 80, rows: 24 };
 
-/** The open Session's Panels, and what changes them. */
 export interface PanelsControl {
-  /** Whether main has said what the Session's Panels are; until then none shows. */
   ready: boolean;
   state: SessionPanels;
-  /** Whether the Side area is a drawer over the conversation, the window being narrow. */
   drawer: boolean;
-  /** Whether the Side area shows: beside the conversation, or, as a drawer, open over it. Never in Review mode. */
   sideShown: boolean;
-  /** The Panel in Review mode, if any: it takes the Session's main area, beside a narrowed conversation, and the Side area is hidden. */
   review?: PanelId;
-  /** Puts `panel` in Review mode, or takes it out when it is in it already. */
   toggleReview(panel: PanelId): void;
-  /** Leaves Review mode: the Side area comes back as it was. */
   leaveReview(): void;
-  /** Closes the drawer, leaving the Session's Panels as they are. */
   closeDrawer(): void;
-  /** Why the last Terminal couldn't open, shown in the area Terminals sit in. */
   error?: string;
-  /** The area Panels of `kind` sit in, in the Layout: where a Panel of it opens. */
   areaFor(kind: PanelKind): PanelAreaName;
-  /** The area and stack Panels of `kind` sit in, in the Layout. */
   placeFor(kind: PanelKind): PanelPlace;
-  /** The Panel to put the focus in once it shows: a Terminal just opened or asked for. */
   focus?: PanelId;
   onFocused(): void;
-  /** The Panel whose tab is being dragged, if one is. */
   dragging?: PanelId;
-  /** Says which Panel's tab is being dragged, or that none is any more. */
   drag(panel: PanelId | undefined): void;
-  /** The Panel just moved, whose tab takes the focus in its new area. */
   moved?: PanelId;
   onMoved(): void;
-  /** The size of a Panel of `kind` across its area, as the Layout has it (or the user is dragging it to). */
   size(kind: PanelKind, dimension: PanelDimension): number;
-  /** Shows `panel` in its area, opening it there first if it isn't open; one in Review mode stays there. */
   show(panel: PanelId): void;
-  /** Closes `panel`; a Terminal ends with it. An area left with no Panel is hidden. */
   close(panel: PanelId): void;
-  /**
-   * Moves `panel` to the other area, and with it every Panel of its kind,
-   * in this Session and in the others as they are next shown: the Layout
-   * keeps where the kind sits. It is shown there, and the area it leaves
-   * shows its neighbour, or is hidden when left with none.
-   */
   move(panel: PanelId): void;
-  /**
-   * Puts `panel` in `place`, at `at` among its tabs (the end, without), and
-   * shows it there: dropped there, or moved to the other stack of its area
-   * from its menu. A move to another area or stack takes every Panel of its
-   * kind with it, as `move` does; a stack left with none goes, and its area is
-   * no longer split.
-   */
   place(panel: PanelId, place: PanelPlace, at?: number): void;
-  /** Shows or hides `area`; an empty Dock shown starts a Terminal, when Terminals sit there. Showing the Side area leaves Review mode. */
   toggleArea(area: PanelAreaName): void;
-  /** `d`: shows `panel`, or hides its area when that is what it shows; leaves Review mode when it is in it. */
   toggle(panel: PanelId): void;
-  /** Starts a Terminal in the Session and shows it in the area Terminals sit in, with the focus in it. */
   newTerminal(): void;
-  /**
-   * The + menu of `to`: shows a Panel of `kind` there, a new one for a kind a
-   * Session has several of. A kind sitting elsewhere moves there first, with
-   * every Panel of it, as `place` does.
-   */
   add(kind: PanelKind, to: PanelPlace): void;
-  /**
-   * Ctrl+`: shows the area Terminals sit in on a Terminal with the focus in
-   * it (starting one when it has none), and hides that area when its
-   * Terminal has the focus.
-   */
   toggleTerminal(): void;
-  /** Sets a kind's size while dragging; `done` keeps it in the Layout. */
   resize(kind: PanelKind, dimension: PanelDimension, size: number, done: boolean): void;
 }
 
-/**
- * Session `sessionId`'s Panels: main's, or what the user changed them to
- * until main has kept it. A change main refuses is undone, unless a later
- * one has replaced it. Main is the one that applies the Layout and the
- * Terminals that run (ADR 0009): it serves each Panel where its kind sits,
- * without those of Terminals that ended, so they are shown as it serves them
- * and only the user's own changes are sent back.
- *
- * In a narrow window the Side area is a drawer, closed until a Panel is
- * shown in it or the area is toggled, and closed again when the window
- * crosses the breakpoint or the area is left with no Panel. Whether it is open is not kept: the Session's
- * Panels say whether the area shows in a wide window.
- *
- * Review mode isn't kept either: it lasts while the Session stays open. It
- * hides the Side area without changing the Session's Panels, so leaving it
- * brings the area back as it was. Showing another Panel of the Side area, or
- * the area itself, leaves it.
- */
 export function usePanels(sessionId: number): PanelsControl {
   const { narrow } = useWindowLayout();
   const api = useApi();
@@ -203,7 +120,6 @@ export function usePanels(sessionId: number): PanelsControl {
   const save = (next: SessionPanels) => {
     latest.current = next;
     setLocal(next);
-    // Main serves what it kept before it answers: its Panels take over then, as it may have kept them otherwise.
     api
       .invoke('sessions.setPanels', { id: sessionId, panels: next })
       .catch((e: unknown) => console.error("could not keep the Session's Panels:", e))
@@ -211,28 +127,23 @@ export function usePanels(sessionId: number): PanelsControl {
   };
   const loaded = useRef(false);
   loaded.current = !!stored;
-  // Not before main has said what they are: the change would replace them with a new Session's.
   const update = (change: (state: SessionPanels) => SessionPanels): SessionPanels | undefined => {
     if (!loaded.current) return undefined;
     const next = change(latest.current);
     save(next);
     return next;
   };
-  // `layoutNow`: the Layout as just changed, before this render has it.
   const show = (panel: PanelId, layoutNow = layout.value) => {
     if (reviewing.current === panel) return;
-    // Another of the Side area's Panels brings the area back.
     if (reviewing.current && (areaOf(latest.current, panel) ?? panelArea(layoutNow, kindOf(panel))) === 'side') setReview(undefined);
     const next = update((state) => showing(inLayout(state, layoutNow), panel, layoutNow));
     if (narrow && next && panelsIn(next.side).includes(panel)) setDrawerOpen(true);
   };
-  /** Whether the Side area shows in `state`: beside the conversation, or as the open drawer. */
   const sideShownIn = (state: SessionPanels) => state.side.open && (!narrow || drawerOpen);
   const newTerminal = async (layoutNow = layout.value) => {
     if (opening.current) return;
     opening.current = true;
     setError(undefined);
-    // Shown at once, the terminal coming in once started, or why it couldn't.
     const area = panelArea(layoutNow, 'terminal');
     if (!latest.current[area].open) update((state) => ({ ...state, [area]: { ...state[area], open: true } }));
     if (area === 'side') {
@@ -268,30 +179,23 @@ export function usePanels(sessionId: number): PanelsControl {
     update((all) => ({ ...all, [area]: { ...all[area], open: true } }));
   };
 
-  /** See PanelsControl's `place`. */
   function place(panel: PanelId, to: PanelPlace, at?: number) {
     const from = placeOf(latest.current, panel);
     if (!loaded.current || !from) return;
     const kind = kindOf(panel);
     const was = panelPlace(layout.value, kind);
     const next = samePlace(was, to) ? layout.value : layout.setPlace(kind, to);
-    // The Side area comes back for the Panel brought into it; the one in Review mode leaves it for the Dock.
     if (reviewing.current && ((to.area === 'side' && from.area !== 'side') || reviewing.current === panel)) setReview(undefined);
-    // Shown last: the others of its kind follow it, and one of them shown where it was would be shown in its place.
     update((state) => showing(inLayout(withPanelAt(state, panel, to, { at, shown: true }), next), panel, next));
-    // In a narrow window, the drawer opens on the Panel brought in, and closes on one taken out to the Dock, which it would cover.
     if (narrow && from.area !== to.area) setDrawerOpen(to.area === 'side');
     setMoved(panel);
   }
 
-  /** See PanelsControl's `add`. */
   function add(kind: PanelKind, to: PanelPlace) {
     if (!loaded.current) return;
     const open = PANELS[kind].several ? undefined : placeOf(latest.current, kind as PanelId);
-    // One open elsewhere moves here as its tab would.
     if (open && !samePlace(open, to)) return place(kind as PanelId, to);
     const next = samePlace(panelPlace(layout.value, kind), to) ? layout.value : layout.setPlace(kind, to);
-    // Panels of a kind brought from elsewhere (Terminals) come along at once.
     if (next !== layout.value) update((state) => inLayout(state, next));
     if (PANELS[kind].several) return void newTerminal(next);
     show(kind as PanelId, next);
@@ -309,7 +213,6 @@ export function usePanels(sessionId: number): PanelsControl {
     closeDrawer: () => setDrawerOpen(false),
     review,
     toggleReview: (panel) => {
-      // It takes the Side area's place: not a Panel the Dock shows.
       if (areaOf(latest.current, panel) === 'dock') return;
       setDrawerOpen(false);
       setReview(reviewing.current === panel ? undefined : panel);
@@ -335,7 +238,6 @@ export function usePanels(sessionId: number): PanelsControl {
     place,
     close: (panel) => {
       const terminal = terminalOf(panel);
-      // A Terminal ends first: its Panel goes once main no longer lists it.
       if (terminal !== undefined) api.invoke('terminals.close', { id: terminal }).catch((e: unknown) => setError((e as Error).message));
       else update((state) => withoutPanel(state, panel));
       if (reviewing.current === panel) setReview(undefined);
@@ -356,7 +258,6 @@ export function usePanels(sessionId: number): PanelsControl {
       const areaShown = area === 'side' ? !reviewing.current && sideShownIn(latest.current) : state.open;
       if (areaShown && document.activeElement?.closest(`.panel-area.${area} .terminal-host`)) {
         toggleArea(area);
-        // Back to the conversation's composer.
         document.querySelector<HTMLElement>('.main .composer [aria-label="Prompt"]')?.focus();
         return;
       }
@@ -372,15 +273,9 @@ export function usePanels(sessionId: number): PanelsControl {
   };
 }
 
-/**
- * The Layout: settings', or what the user is dragging a Panel to, or moved
- * one to, until settings hold the same. A change settings refuse is undone,
- * unless a later one has replaced it.
- */
 function useLayout(): {
   value: LayoutSettings;
   resize: PanelsControl['resize'];
-  /** Puts Panels of `kind` in `place`, and gives the Layout that has them there. */
   setPlace(kind: PanelKind, place: PanelPlace): LayoutSettings;
 } {
   const api = useApi();
@@ -414,7 +309,6 @@ function useLayout(): {
   };
 }
 
-/** `state` with `panel` shown in its stack, opened at the end of the place its kind sits in, in `layout`, if it wasn't open. */
 function showing(state: SessionPanels, panel: PanelId, layout: LayoutSettings): SessionPanels {
   const at = placeOf(state, panel);
   if (!at) return withPanelAt(state, panel, panelPlace(layout, kindOf(panel)), { shown: true });
@@ -423,20 +317,17 @@ function showing(state: SessionPanels, panel: PanelId, layout: LayoutSettings): 
   return { ...state, [at.area]: at.stack === 'first' ? { ...area, shown: panel, open: true } : { ...area, open: true, second: { ...stack, shown: panel } } };
 }
 
-/** How large `area` can be in the window as it is now: the Side area leaves the conversation its least width. */
 function useLargest(area: PanelAreaName): number {
   const { sideMaxWidth, height } = useWindowLayout();
   return area === 'side' ? sideMaxWidth : Math.min(PANEL_MAX_SIZE.height, Math.floor(height * DOCK_SHARE));
 }
 
-/** A Panel's tab: its label and icon, and its badge. */
 interface PanelTab {
   label: string;
   icon: LucideIcon;
   badge?: PanelBadge;
 }
 
-/** `panel`'s tab in `session`: a Terminal by its title, the others as the registry has them. */
 function tabOf(panel: PanelId, session: Session, terminals: TerminalInfo[] | undefined): PanelTab {
   const kind = PANELS[kindOf(panel)];
   const terminal = terminalOf(panel);
@@ -444,45 +335,20 @@ function tabOf(panel: PanelId, session: Session, terminals: TerminalInfo[] | und
   return { label: kind.label, icon: kind.icon, badge: kind.badge?.(session) };
 }
 
-/** An item of an area's + menu. */
 interface PanelChoice {
   label: string;
   icon: LucideIcon;
   run: () => void;
 }
 
-/**
- * What the + menu of `area`'s stack `stack` (the area, unsplit) adds for
- * `session`: each kind it offers, wherever the kind sits, a new Terminal for
- * those a Session has several of. One sitting elsewhere is brought there.
- */
 function choicesFor(area: PanelAreaName, stack: PanelStack | undefined, session: Session, control: PanelsControl): PanelChoice[] {
   return PANEL_KINDS.filter((kind) => PANELS[kind].offered?.(session) ?? true).map((kind) => {
     const place = control.placeFor(kind);
-    // An unsplit area is one stack: a kind already in it stays in the stack it has.
     const to: PanelPlace = place.area === area && (!stack || place.stack === stack) ? place : { area, stack: stack ?? 'first' };
     return { label: PANELS[kind].label, icon: PANELS[kind].icon, run: () => control.add(kind, to) };
   });
 }
 
-/**
- * A shown Panel area of `session`: its one or two Panel stacks, each a tab
- * per Panel, the one shown as `render` draws it, and a + menu to add one, and
- * the edge facing the conversation to resize the Panels shown. A split area's
- * second stack has an edge of its own, between the two.
- * A tab's right-click menu, and a stack's ⋯ menu for the Panel shown, move
- * it to the other area or stack, split the area with it, put it in Review
- * mode, or close it. A tab can be dragged too: onto a tab bar, to sit there
- * among its tabs, or onto a Panel, to join its stack or, on the far half of
- * an unsplit area, to split it.
- * The tabs are one Tab stop, the arrow keys moving between them. When they
- * don't fit, the inactive ones drop to their icon and badge, then those that
- * still don't fit go into a ⌄ menu, last first; the active one keeps its label.
- *
- * In Review mode, the Side area's place holds the Panel in review instead,
- * under a head that leaves it: the same element, so that the Panel isn't
- * drawn anew, and keeps its state, going in and out.
- */
 export function PanelArea({
   area,
   session,
@@ -494,10 +360,8 @@ export function PanelArea({
   area: PanelAreaName;
   session: Session;
   project: Project | undefined;
-  /** The Session's Terminals, for their tabs' titles and their Panels. */
   terminals: TerminalInfo[] | undefined;
   control: PanelsControl;
-  /** Shows why an action in a Panel failed. */
   onError: (message: string | undefined) => void;
 }) {
   const state = control.state[area];
@@ -505,7 +369,6 @@ export function PanelArea({
   const dimension = dimensionOf(area);
   const along = splitDimensionOf(area);
   const reviewing = area === 'side' ? control.review : undefined;
-  // In Review mode, only the stack of the Panel in review, which holds it.
   const stacks = reviewing ? [placeOf(control.state, reviewing)?.stack ?? 'first'] : stacksShown(state);
   const twoStacks = stacks.length > 1;
   const kinds = stacks.flatMap((stack) => {
@@ -513,7 +376,6 @@ export function PanelArea({
     return shown ? [kindOf(shown)] : [];
   });
   const largest = useLargest(area);
-  // The area takes the largest of the Panels it shows, none taken below its least.
   const min = kinds.length ? Math.max(...kinds.map((kind) => PANEL_SPECS[kind][dimension].min)) : 0;
   const max = Math.max(min, largest);
   const size = kinds.length
@@ -524,7 +386,6 @@ export function PanelArea({
   const drawer = area === 'side' && control.drawer && !reviewing;
   const id = `session-${area}`;
   const element = useRef<HTMLElement>(null);
-  // The second stack takes the size of the Panel it shows along the area, leaving the first its least.
   const extent = useExtent(element, along, twoStacks);
   const second = twoStacks && !reviewing ? stackOf(state, 'second').shown : null;
   const secondKind = second ? kindOf(second) : undefined;
@@ -537,7 +398,6 @@ export function PanelArea({
     preferred: PANEL_SPECS[secondKind][along].preferred,
   };
   const secondSize = secondEdge && Math.min(Math.max(control.size(secondEdge.kind, along), secondEdge.min), secondEdge.max);
-  // The tab of the Panel just moved here takes the focus, its old one gone with the menu, or the drag, that moved it.
   const { moved, onMoved } = control;
   const open = panelsIn(state);
   useEffect(() => {
@@ -568,7 +428,6 @@ export function PanelArea({
           min={min}
           max={max}
           preferred={Math.max(...kinds.map((kind) => PANEL_SPECS[kind][dimension].preferred))}
-          // Split, both Panels shown take the area's size.
           onResize={(to, done) => kinds.forEach((kind) => control.resize(kind, dimension, to, done))}
         />
       )}
@@ -584,7 +443,6 @@ export function PanelArea({
           control={control}
           onError={onError}
           reviewing={reviewing}
-          // The area's own buttons go in the bar at its top right corner.
           corner={area === 'side' ? i === 0 : i === stacks.length - 1}
           edge={stack === 'second' && secondEdge && secondSize !== undefined ? { ...secondEdge, size: secondSize } : undefined}
         />
@@ -594,12 +452,10 @@ export function PanelArea({
   );
 }
 
-/** The id of `panel`'s tab, in `area`. */
 function tabIdOf(area: PanelAreaName, panel: PanelId): string {
   return `${area}-tab-${panel.replace(':', '-')}`;
 }
 
-/** Where a tab dragged over a stack would go: among its tabs, at `at`; or into a stack, the whole Panel or half of it lit. */
 type DropTarget = { at: number } | { stack: PanelStack; half: boolean };
 
 function sameDrop(a: DropTarget | undefined, b: DropTarget): boolean {
@@ -608,7 +464,6 @@ function sameDrop(a: DropTarget | undefined, b: DropTarget): boolean {
   return 'stack' in b && a.stack === b.stack && a.half === b.half;
 }
 
-/** One Panel stack of a shown area: see PanelArea. */
 function PanelStackView({
   area,
   stack,
@@ -624,25 +479,20 @@ function PanelStackView({
 }: {
   area: PanelAreaName;
   stack: PanelStack;
-  /** Whether the area shows both its stacks. */
   twoStacks: boolean;
   session: Session;
   project: Project | undefined;
   terminals: TerminalInfo[] | undefined;
   control: PanelsControl;
   onError: (message: string | undefined) => void;
-  /** The Panel in Review mode, which this stack holds, if any. */
   reviewing: PanelId | undefined;
-  /** Whether its bar holds the area's own buttons: the one that hides it. */
   corner: boolean;
-  /** The edge between a split area's stacks, which this, the second, is sized by. */
   edge?: { kind: PanelKind; size: number; min: number; max: number; preferred: number };
 }) {
   const areaState = control.state[area];
   const state = stackOf(areaState, stack);
   const tab = (panel: PanelId) => tabOf(panel, session, terminals);
   const { stateOf } = useSessionPanels();
-  /** Whether `panel` can take Review mode, as it is now. */
   const canReview = (panel: PanelId) => {
     const kind = PANELS[kindOf(panel)];
     return !!kind.reviewable && (kind.canReview?.(stateOf(panel)) ?? true);
@@ -671,9 +521,7 @@ function PanelStackView({
   const other = otherArea(area);
   const otherStack: PanelStack = stack === 'first' ? 'second' : 'first';
   const SplitIcon = area === 'side' ? Rows2 : Columns2;
-  /** Whether `panel` can split the area, on its own: its stack has Panels of another kind to leave behind. */
   const splits = (panel: PanelId) => !stackOf(areaState, otherStack).panels.length && state.panels.some((p) => kindOf(p) !== kindOf(panel));
-  /** What a tab's right-click menu, and the ⋯ menu for the Panel shown, offer for `panel`. */
   const menuFor = (panel: PanelId): ContextMenuSection[] => [
     [
       { label: `Move to the ${AREA_LABELS[other]}`, icon: other === 'dock' ? PanelBottom : PanelRight, run: () => control.move(panel) },
@@ -697,14 +545,12 @@ function PanelStackView({
     ],
     [{ label: 'Close', icon: X, run: () => control.close(panel) }],
   ];
-  // Review mode takes the Side area's place: a Panel in the Dock stays there.
   const reviewable = area === 'side' && !reviewing && state.shown && canReview(state.shown) ? state.shown : undefined;
   const reviewBinding = useBindings().reviewChanges;
   const reviewShortcut = reviewBinding && shortcutLabel(reviewBinding);
 
   const [drop, setDrop] = useState<DropTarget>();
   const dragging = control.dragging;
-  // A drag that ended elsewhere, or was given up, leaves no hint for the next.
   useEffect(() => {
     if (!dragging) setDrop(undefined);
   }, [dragging]);
@@ -724,7 +570,6 @@ function PanelStackView({
     if ('at' in to) control.place(dragging, { area, stack }, to.at);
     else control.place(dragging, { area, stack: to.stack });
   };
-  /** Where among the tabs one dropped at `x` goes: before the first whose middle is past it. */
   const tabAt = (x: number) => {
     const shown = state.panels.filter((panel) => !fit.hidden.includes(panel));
     const before = shown.find((panel) => {
@@ -733,7 +578,6 @@ function PanelStackView({
     });
     return before ? state.panels.indexOf(before) : state.panels.length;
   };
-  /** Where a tab dragged over the Panel shown goes: its stack, or, on the far half of an unsplit area, a new stack splitting it. */
   const intoView = (event: ReactDragEvent): DropTarget => {
     if (twoStacks || !dragging || !state.panels.some((p) => kindOf(p) !== kindOf(dragging))) return { stack, half: false };
     const rect = event.currentTarget.getBoundingClientRect();
@@ -865,10 +709,6 @@ function PanelStackView({
   );
 }
 
-/**
- * While a tab is dragged, a strip for each Panel area `shown` says isn't:
- * dropped there, the Panel goes to that area, which is shown.
- */
 export function PanelDropStrips({ control, shown }: { control: PanelsControl; shown: Record<PanelAreaName, boolean> }) {
   const [over, setOver] = useState<PanelAreaName>();
   const { dragging } = control;
@@ -901,18 +741,15 @@ export function PanelDropStrips({ control, shown }: { control: PanelsControl; sh
   );
 }
 
-/** Takes a dragged tab over, or dropped on, an element: it moves there. */
 function takeDrop(event: ReactDragEvent) {
   event.preventDefault();
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
 }
 
-/** Whether a drag leaving an element left it for good, rather than for something in it. */
 function leftFor(event: ReactDragEvent): boolean {
   return !(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget));
 }
 
-/** The size of `element` across `dimension`, kept as it changes, while `on`; unknown without a way to watch it. */
 function useExtent(element: RefObject<HTMLElement | null>, dimension: PanelDimension, on: boolean): number | undefined {
   const [extent, setExtent] = useState<number>();
   useLayoutEffect(() => {
@@ -927,7 +764,6 @@ function useExtent(element: RefObject<HTMLElement | null>, dimension: PanelDimen
   return extent;
 }
 
-/** The head of the Panel in Review mode: what it is, and the way out. */
 function ReviewHead({ tab: { label, icon: Icon, badge }, onLeave }: { tab: PanelTab; onLeave: () => void }) {
   return (
     <header className="panel-tabs-bar review-head">
@@ -950,13 +786,6 @@ function ReviewHead({ tab: { label, icon: Icon, badge }, onLeave }: { tab: Panel
   );
 }
 
-/**
- * In Review mode: Esc leaves it, unless something took the key first (a
- * comment being written, a filter, a menu), a Terminal has the focus, or a
- * dialog or menu is open over the window. Going in or out, the focus lost
- * with the button pressed goes to the one that undoes it; leaving for a
- * hidden Side area, to the composer.
- */
 function useReview(reviewing: boolean, element: RefObject<HTMLElement | null>, leave: () => void) {
   const leaving = useRef(leave);
   leaving.current = leave;
@@ -983,13 +812,6 @@ function useReview(reviewing: boolean, element: RefObject<HTMLElement | null>, l
   }, [reviewing]);
 }
 
-/**
- * While the Side area is a drawer over the conversation: the focus goes into
- * it as it opens, and back where it was as it closes. Esc closes it, unless
- * something in it (a menu, a search) took the key first, or a dialog or menu
- * is open over the window. So does a click outside it, on the scrim or the
- * Inbox, but for one in a menu or dialog over it.
- */
 function useDrawer(drawer: boolean, element: RefObject<HTMLElement | null>, close: () => void) {
   const closing = useRef(close);
   closing.current = close;
@@ -1012,17 +834,11 @@ function useDrawer(drawer: boolean, element: RefObject<HTMLElement | null>, clos
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('pointerdown', onPointerDown);
-      // Back where it was, unless the focus has gone elsewhere since.
       if (returnFocus?.isConnected && (!document.activeElement || document.activeElement === document.body || area?.contains(document.activeElement))) returnFocus.focus();
     };
   }, [drawer]);
 }
 
-/**
- * Which tabs fit the bar: all with their labels, or the inactive ones as
- * icons (`compact`), with those that still don't fit `hidden`, last first.
- * Measured after every render and whenever the bar changes size.
- */
 function useTabOverflow(bar: RefObject<HTMLDivElement | null>): { compact: boolean; hidden: string[] } {
   const [fit, setFit] = useState<{ compact: boolean; hidden: string[] }>({ compact: false, hidden: [] });
   const measure = useCallback(() => {
@@ -1030,7 +846,6 @@ function useTabOverflow(bar: RefObject<HTMLDivElement | null>): { compact: boole
     if (!el) return;
     const tabs = [...el.querySelectorAll<HTMLElement>('[data-panel]')];
     const was = { compact: el.classList.contains('compact'), display: tabs.map((tab) => tab.style.display) };
-    // From scratch: every tab shown, with its label.
     el.classList.remove('compact');
     for (const tab of tabs) tab.style.display = '';
     const fits = () => el.scrollWidth <= el.clientWidth + 1;
@@ -1046,7 +861,6 @@ function useTabOverflow(bar: RefObject<HTMLDivElement | null>): { compact: boole
         hidden.unshift(tab.dataset.panel!);
       }
     }
-    // As React left it, which then shows what was found.
     el.classList.toggle('compact', was.compact);
     tabs.forEach((tab, i) => (tab.style.display = was.display[i]!));
     setFit((prev) => (prev.compact === compact && prev.hidden.join() === hidden.join() ? prev : { compact, hidden }));
@@ -1061,7 +875,6 @@ function useTabOverflow(bar: RefObject<HTMLDivElement | null>): { compact: boole
   return fit;
 }
 
-/** The ⌄ menu of the tabs that don't fit. */
 function OverflowMenu({ hidden, tabOf, onShow }: { hidden: PanelId[]; tabOf: (panel: PanelId) => PanelTab; onShow: (panel: PanelId) => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -1097,7 +910,6 @@ function OverflowMenu({ hidden, tabOf, onShow }: { hidden: PanelId[]; tabOf: (pa
   );
 }
 
-/** The ⋯ menu of the Panel an area shows, `label`: what its tab's right-click menu offers. */
 function PanelMenu({ label, sections }: { label: string; sections: ContextMenuSection[] }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -1111,7 +923,6 @@ function PanelMenu({ label, sections }: { label: string; sections: ContextMenuSe
   );
 }
 
-/** The + menu: the Panels that can be added to the area. */
 function AddMenu({ area, choices }: { area: string; choices: PanelChoice[] }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);

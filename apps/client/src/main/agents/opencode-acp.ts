@@ -16,7 +16,6 @@ export function openCodeToolOutput(rawOutput: unknown): string | undefined {
 
 const SCRIPT_STATUSES: Record<string, ToolStatus> = { running: 'running', completed: 'completed', error: 'failed' };
 
-/** The tools a Code Mode script (the `execute` tool) called. */
 export function openCodeScriptCalls({ rawOutput }: AcpToolCall): ScriptCall[] | undefined {
   const listed = (rawOutput as { metadata?: { toolCalls?: unknown } } | undefined)?.metadata?.toolCalls;
   if (!Array.isArray(listed)) return undefined;

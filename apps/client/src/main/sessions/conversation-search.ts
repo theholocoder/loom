@@ -1,21 +1,11 @@
-// Searching what was said in Sessions' conversations, for the Ctrl+K
-// palette: the user's messages and the agent's, as stored in `events`.
 import { sql } from 'kysely';
 import type { ConversationMatch } from '../../shared/api';
 import { plainText } from '../../shared/plain-text';
 import { FOLD_CASE, type LoomDatabase } from '../storage/database';
 
-/** How long an excerpt is at most, ellipses aside. */
 const EXCERPT_LENGTH = 120;
-/** How much of the message an excerpt keeps before the first word found. */
 const EXCERPT_LEAD = 40;
 
-/**
- * The Sessions among `sessionIds` whose messages hold any of `words`, case
- * aside, each with the words it holds and an excerpt of the message holding
- * the most of them, the first such. One row per Session comes back from the
- * database, its best message's.
- */
 export async function searchConversations(db: LoomDatabase, sessionIds: ReadonlySet<number>, words: string[]): Promise<ConversationMatch[]> {
   const wanted = [...new Set(words.filter((w): w is string => typeof w === 'string' && w !== ''))];
   if (!wanted.length || !sessionIds.size) return [];
@@ -43,7 +33,6 @@ export async function searchConversations(db: LoomDatabase, sessionIds: Readonly
   });
 }
 
-/** `text` on one line, cut down around the first of `words` it holds, with an ellipsis where cut. */
 function excerpt(text: string, words: string[]): string {
   const line = text.replace(/\s+/g, ' ').trim();
   if (line.length <= EXCERPT_LENGTH) return line;
@@ -52,13 +41,11 @@ function excerpt(text: string, words: string[]): string {
   // The best message holds a word, but perhaps only across the spaces that were folded, or in Markdown that isn't shown, such as a link's target.
   const at = found.length ? Math.min(...found) : 0;
   let start = Math.max(0, Math.min(at - EXCERPT_LEAD, line.length - EXCERPT_LENGTH));
-  // From the start of a word.
   if (start > 0) {
     const space = line.indexOf(' ', start - 1);
     if (space >= 0 && space < at) start = space + 1;
   }
   let end = Math.min(line.length, start + EXCERPT_LENGTH);
-  // To the end of a word.
   if (end < line.length) {
     const space = line.lastIndexOf(' ', end);
     if (space > start) end = space;

@@ -2,7 +2,6 @@
 // loads, else Node's own node:sqlite. better-sqlite3's Linux prebuild needs
 // glibc 2.34 (Ubuntu 22.04, Debian 12, RHEL 9), while Electron runs on older
 // Linux; node:sqlite, built into Electron's Node, runs wherever Electron does.
-// Both open the same file in the same way, so either can follow the other.
 import { createRequire } from 'node:module';
 import type BetterSqlite3 from 'better-sqlite3';
 import type { SqliteDatabase } from 'kysely';
@@ -10,15 +9,10 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
 export type SqliteDriver = 'better-sqlite3' | 'node:sqlite';
 
-/** An open SQLite database, whichever driver opened it. */
 export interface Sqlite {
-  /** Every row `statement` gives. */
   all(statement: string, ...params: unknown[]): Record<string, unknown>[];
-  /** Runs `statement`, which may give rows or not, for what it does. */
   run(statement: string, ...params: unknown[]): void;
-  /** Defines a deterministic SQL function of one argument. */
   function(name: string, fn: (value: unknown) => unknown): void;
-  /** The connection as Kysely's SqliteDialect takes it. */
   readonly kysely: SqliteDatabase;
   close(): void;
 }
@@ -32,7 +26,6 @@ const BUSY_TIMEOUT_MS = 5000;
 
 let betterSqlite3Loads: boolean | undefined;
 
-/** Whether better-sqlite3's binary loads here, tried once. */
 function betterSqlite3Available(): boolean {
   if (betterSqlite3Loads === undefined) {
     try {
@@ -47,7 +40,6 @@ function betterSqlite3Available(): boolean {
   return betterSqlite3Loads;
 }
 
-/** Opens (creating if needed) the database at `path`, with `driver`, or the best one that loads. */
 export function openSqlite(path: string, driver?: SqliteDriver): Sqlite {
   const chosen = driver ?? (betterSqlite3Available() ? 'better-sqlite3' : 'node:sqlite');
   return chosen === 'better-sqlite3' ? openBetterSqlite3(path) : openNodeSqlite(path);

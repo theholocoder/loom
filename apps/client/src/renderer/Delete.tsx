@@ -1,6 +1,3 @@
-// The delete command, shared by the Session menus and the palette: deletes a
-// Session for good, asking first in one dialog, which also says what unsaved
-// work its worktree has and offers to keep it as a commit, or discard it.
 import { Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Server, Session, UnsavedSession, UnsavedWork } from '../shared/api';
@@ -11,9 +8,7 @@ import { leadSessions, useUnsavedWork } from './Leads';
 import { worktreeServers } from './Servers';
 
 export interface Deleter {
-  /** Opens the dialog asking whether to delete the Session. */
   delete: (session: Session) => void;
-  /** The dialog, while one is open; render it anywhere. */
   dialog: ReactNode;
 }
 
@@ -27,7 +22,6 @@ export function useDelete(): Deleter {
   const leadsSessions = session?.lead ? leadSessions(session, sessions) : [];
   const unarchived = leadsSessions.filter((s) => s.status !== 'archived');
   const { unsavedWork, heldBack } = useUnsavedWork(session?.lead && [...unarchived, session], asked);
-  // Asked once, up front; Delete pressed before the answer is safe, as the deletion looks again and says what it found.
   useEffect(() => {
     if (!session) return;
     let current = true;
@@ -76,11 +70,9 @@ export function useDelete(): Deleter {
   return { delete: (session) => setAsked({ session }), dialog };
 }
 
-/** What deleting the Session does to its working copy, in words. */
 function workingCopyText(session: Session): string {
   if (session.workingCopy.kind === 'checkout') return " The Project's checkout is left as it is.";
   const branch = session.branch ? `its branch ${session.branch}` : 'its branch';
-  // An archived Session's worktree is gone already; a missing one, gone outside Loom.
   if (session.status === 'archived' || session.worktreeMissing) return ` ${capitalized(branch)} stays.`;
   return ` Its worktree is removed; ${branch} stays.`;
 }

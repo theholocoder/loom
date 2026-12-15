@@ -19,7 +19,6 @@ async function waitingSession(turns: AcpTurn[]) {
 
 const waiting = (id: number) => (sessions: Session[]) => sessions.find((s) => s.id === id)?.status === 'waiting';
 
-/** The text of every `session/prompt` the agent was sent, in order. */
 const promptTexts = (machine: ReturnType<typeof tempMachine>) =>
   machine
     .acpMessages()

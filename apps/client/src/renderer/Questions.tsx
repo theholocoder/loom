@@ -1,7 +1,3 @@
-// What the agent asks the user: its questions and dialogs from the user's
-// plugins and MCP servers (question cards, answered in a panel on the
-// composer), and whether to trust the Project's local files (a card in the
-// transcript). Kept, read-only, in the transcript once answered.
 import { MessageCircleQuestionMark, ShieldQuestionMark, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { fieldProblem, isBlank } from '../shared/answers';
@@ -15,7 +11,6 @@ type Trust = Extract<TranscriptItem, { kind: 'trust' }>;
 const QUESTION_STATES: Record<QuestionState, string | undefined> = { asked: undefined, answered: 'Answered', dismissed: 'Dismissed', expired: 'No longer asked' };
 const TRUST_STATES: Record<TrustState, string | undefined> = { asked: undefined, trusted: 'Trusted', untrusted: 'Not trusted', expired: 'No longer asked' };
 
-/** The frame both cards share: highlighted while the agent waits on the user. */
 export function AskCard({
   label,
   icon,
@@ -39,7 +34,6 @@ export function AskCard({
   const own = asked && !fromSession;
   return (
     <div className="tools">
-      {/* While asked, the focus can be kept on it (see SessionView): the composer is disabled. */}
       <div className={`tool ask${asked ? ' question' : ''}`} role="group" aria-label={label} tabIndex={own ? -1 : undefined} data-asked={own || undefined} data-sessions-ask={fromSession || undefined}>
         {from}
         <div className="tool-head">
@@ -60,11 +54,6 @@ export function SubagentHint({ subagent }: { subagent?: AskingSubagent }) {
 
 type TextField = Extract<QuestionField, { type: 'text' }>;
 
-/**
- * A question card in the transcript, once settled: what was answered. The
- * question being asked shows in its panel on the composer instead (see
- * useQuestionPanel); one asked after it points there.
- */
 export function QuestionCard({ item, label = 'Question', from }: { item: Question; label?: string; from?: ReactNode }) {
   const asked = item.state === 'asked';
   return (
@@ -99,17 +88,11 @@ export function QuestionCardInPlace({ item, label, from, onAnswer }: { item: Que
   );
 }
 
-/**
- * One question of a card, asked on its own: a field, with the text field
- * holding an answer of one's own if it has one (OpenCode's `<key>_custom`).
- * A text field alone is answered in the composer, as its own free answer.
- */
 interface Step {
   main: QuestionField;
   free?: TextField;
 }
 
-/** The card's questions, in order. */
 function stepsOf(fields: QuestionField[]): Step[] {
   const steps: Step[] = [];
   for (const field of fields) {
@@ -121,42 +104,34 @@ function stepsOf(fields: QuestionField[]): Step[] {
   return steps;
 }
 
-/** The step's fields: its own, and its answer of one's own if that is apart. */
 const fieldsOf = ({ main, free }: Step): QuestionField[] => (free && free !== main ? [main, free] : [main]);
 
-/** A question with one answer only: choosing it, or typing one's own, goes on to the next. */
 function singleAnswer(step: Step): boolean {
   return step.main.type === 'select' || step.main.type === 'boolean' || step.main.type === 'text';
 }
 
-/** What a field holds while the user answers: numbers as typed. */
 type Draft = Record<string, AnswerValue | undefined>;
 
-/** A field's value in the answer: a number as a number, NaN if what was typed isn't one. */
 function valueOf(field: QuestionField, value: AnswerValue | undefined): AnswerValue | undefined {
   return field.type === 'number' && typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
 }
 
-/** Why the question's answer doesn't fit it, if it doesn't; a blank one is the Next button's business. */
 function stepProblem(step: Step, draft: Draft): string | undefined {
   for (const field of fieldsOf(step)) {
     const value = valueOf(field, draft[field.key]);
     if (isBlank(value)) continue;
     if (typeof value === 'number' && Number.isNaN(value)) return `"${field.title ?? field.key}" isn't a number.`;
-    // A choice or one's own answer will do for a required question: blanks are checked below.
     const problem = fieldProblem({ ...field, required: false }, value);
     if (problem) return problem;
   }
   return undefined;
 }
 
-/** Whether the user may go on from the question: its answer fits, and it is given if needed. */
 function canLeave(step: Step, draft: Draft): boolean {
   const answered = fieldsOf(step).some((f) => !isBlank(draft[f.key]));
   return !stepProblem(step, draft) && (answered || !fieldsOf(step).some((f) => f.required));
 }
 
-/** The answer the draft makes, blank fields left out. */
 function answerOf(fields: QuestionField[], draft: Draft): Answer {
   const answer: Answer = {};
   for (const field of fields) {
@@ -166,10 +141,8 @@ function answerOf(fields: QuestionField[], draft: Draft): Answer {
   return answer;
 }
 
-/** Where the user is in a question card. */
 interface Flow {
   itemId?: number;
-  /** The question shown. */
   at: number;
   draft: Draft;
 }
@@ -180,22 +153,11 @@ const freshFlow = (item: Question | undefined): Flow => ({
   draft: Object.fromEntries((item?.fields ?? []).map((f) => [f.key, f.type === 'number' && f.default !== undefined ? String(f.default) : f.default])),
 });
 
-/** What the composer does while a question is asked: give the current question's answer of one's own. */
 interface FreeAnswer {
   placeholder: string;
-  /** Takes the text as the answer of one's own; resolves to whether to clear the composer, which keeps an answer that doesn't fit. */
   send(text: string): Promise<boolean>;
 }
 
-/**
- * The asked question's panel, which sits on the composer: its questions one
- * by one, in order. Choosing the answer of a one-answer question, or typing
- * one's own in the composer, goes on to the next; others go on with Next,
- * once their answer fits. Back returns to earlier ones, keeping every
- * answer. Going on from the last sends them all; Dismiss declines.
- * `stepKey` changes with the question shown, so the composer can let go of
- * text typed for another one.
- */
 export function useQuestionPanel(
   item: Question | undefined,
   onAnswer: (itemId: number, answer: Answer | null) => Promise<void>,
@@ -203,7 +165,6 @@ export function useQuestionPanel(
 ): { panel?: ReactNode; freeAnswer?: FreeAnswer; stepKey?: string } {
   const [flowState, setFlowState] = useState<Flow>(() => freshFlow(item));
   const { busy, error, setError, run } = useAction();
-  // An error is about the card it came from.
   useEffect(() => setError(undefined), [item?.id]);
   const flow = flowState.itemId === item?.id ? flowState : freshFlow(item);
   if (!item) return {};
@@ -212,18 +173,15 @@ export function useQuestionPanel(
   const last = flow.at + 1 >= steps.length;
 
   const respond = (answer: Answer | null) => run(() => onAnswer(item.id, answer));
-  /** Shows the question at `at`, with `draft`. */
   const showStep = (at: number, draft = flow.draft) => {
     setError(undefined);
     setFlowState({ itemId: item.id, at, draft });
   };
-  /** Leaves the question with `draft`: for the next one, or sending every answer from the last. */
   const leaveStep = (draft: Draft) => {
     if (!last) return showStep(flow.at + 1, draft);
     setFlowState({ ...flow, itemId: item.id, draft });
     void respond(answerOf(item.fields, draft));
   };
-  /** Changes the answers in `values`, and leaves the question if `moveOn`. */
   const edit = (values: Draft, moveOn: boolean) => {
     const draft = { ...flow.draft, ...values };
     if (moveOn) leaveStep(draft);
@@ -231,7 +189,6 @@ export function useQuestionPanel(
   };
 
   const problem = step && stepProblem(step, flow.draft);
-  // What is typed goes as the question's answer of one's own: Next submits the composer's form, which the panel sits in.
   const takesTyped = !!step?.free && !busy && hasTyped;
   const panel = (
     <div className="ask-panel" role="group" aria-label="Question" tabIndex={-1} data-asked>
@@ -279,9 +236,7 @@ export function useQuestionPanel(
               setError(wrong);
               return false;
             }
-            // One's own answer replaces a choice where there is only one answer, and joins the choices otherwise.
             const values = singleAnswer(step) && step.main !== free ? { [free.key]: text, [step.main.key]: undefined } : { [free.key]: text };
-            // It goes on once the question's answer fits, choices and all; otherwise the panel says why.
             edit(values, canLeave(step, { ...flow.draft, ...values }));
             return true;
           },
@@ -290,10 +245,8 @@ export function useQuestionPanel(
   return { panel, freeAnswer, stepKey: `${item.id}:${flow.at}` };
 }
 
-/** The question shown: its title and what answers it. */
 function StepBody({ step, draft, disabled, onEdit }: { step: Step; draft: Draft; disabled: boolean; onEdit: (values: Draft, moveOn: boolean) => void }) {
   const id = useId();
-  // Whether the last choice was made from the keyboard, which only selects; a pointer's goes on.
   const byKeyboard = useRef(false);
   const input = { onKeyDown: () => (byKeyboard.current = true), onPointerDown: () => (byKeyboard.current = false) };
   const { main, free } = step;
@@ -316,7 +269,6 @@ function StepBody({ step, draft, disabled, onEdit }: { step: Step; draft: Draft;
               description={'description' in option ? option.description : undefined}
               checked={value === option.value}
               disabled={disabled}
-              // A choice replaces an answer of one's own; picked with the pointer, it goes on.
               onPick={() => onEdit({ [main.key]: option.value, ...(free ? { [free.key]: undefined } : {}) }, !byKeyboard.current)}
             />
           ))}
@@ -384,12 +336,6 @@ function StepBody({ step, draft, disabled, onEdit }: { step: Step; draft: Draft;
   );
 }
 
-/**
- * One choice of a question, as a radio button or a checkbox, with its
- * description under its label; the whole row picks it. `onPick` runs when
- * it is picked, a radio already checked included, so picking it with the
- * pointer goes on again.
- */
 function Choice({ type, group, label, description, checked, disabled, onPick }: { type: 'radio' | 'checkbox'; group: string; label: string; description?: string; checked: boolean; disabled: boolean; onPick: () => void }) {
   const describedBy = useId();
   return (
@@ -402,7 +348,6 @@ function Choice({ type, group, label, description, checked, disabled, onPick }: 
         checked={checked}
         disabled={disabled}
         onChange={onPick}
-        // Picking the radio already checked changes nothing, so it has no change to go by.
         onClick={() => checked && type === 'radio' && onPick()}
       />
       <span className="ask-choice-text">
@@ -417,7 +362,6 @@ function Choice({ type, group, label, description, checked, disabled, onPick }: 
   );
 }
 
-/** An answer the user typed in the composer, which they can take back. */
 function YourAnswer({ text, disabled, onRemove }: { text: string; disabled: boolean; onRemove: () => void }) {
   return (
     <p className="ask-hint ask-own">
@@ -430,7 +374,6 @@ function YourAnswer({ text, disabled, onRemove }: { text: string; disabled: bool
   );
 }
 
-/** What the user answered, field by field, with options by their labels. */
 function AnswerSummary({ fields, answer }: { fields: QuestionField[]; answer: Answer }) {
   const shown = fields.filter((f) => answer[f.key] !== undefined);
   return (
@@ -445,7 +388,6 @@ function AnswerSummary({ fields, answer }: { fields: QuestionField[]; answer: An
   );
 }
 
-/** A value as the user reads it: options by their labels, yes or no. */
 function display(field: QuestionField, value: AnswerValue): string {
   const label = (v: string) => (field.type === 'select' || field.type === 'multiselect' ? (field.options.find((o) => o.value === v)?.label ?? v) : v);
   if (Array.isArray(value)) return value.map(label).join(', ');
@@ -453,7 +395,6 @@ function display(field: QuestionField, value: AnswerValue): string {
   return typeof value === 'string' ? label(value) : String(value);
 }
 
-/** The agent asking whether to trust the Project's local files: answered once, for the whole Project. */
 export function TrustCard({ item, project, onTrust }: { item: Trust; project?: string; onTrust: (trusted: boolean) => Promise<void> }) {
   const asked = item.state === 'asked';
   const { busy, error, run } = useAction();

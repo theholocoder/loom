@@ -101,7 +101,6 @@ export class SessionMergeRequests {
     }
   }
 
-  /** Whether `deleteMerged` would try to delete the Session's branch. */
   deletesMerged(id: number): boolean {
     const session = this.deps.store.get(id);
     return this.deps.deleteMergedBranches() && !!worktreeBranch(session) && !!this.deps.project(session.projectId);
@@ -186,7 +185,6 @@ export class SessionMergeRequests {
   }
 }
 
-/** The branch a worktree Session is on: a checkout Session's is the checkout's, not its own. */
 export function worktreeBranch(session: Session): string | undefined {
   return session.workingCopy.kind === 'worktree' ? session.branch : undefined;
 }

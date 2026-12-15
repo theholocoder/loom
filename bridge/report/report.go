@@ -24,12 +24,10 @@ const (
 	environmentVariable = "LOOM_SENTRY_ENVIRONMENT"
 )
 
-// flushTimeout bounds how long a crash waits for its report to go out.
 const flushTimeout = 2 * time.Second
 
 var enabled bool
 
-// Init starts reporting if main asked for it.
 func Init() {
 	dsn := os.Getenv(dsnVariable)
 	release := os.Getenv(releaseVariable)
@@ -90,7 +88,6 @@ func Recover() {
 	}
 }
 
-// Error reports err, which ends the bridge, and waits for it to go out.
 func Error(err error) {
 	if !enabled || err == nil {
 		return
@@ -99,8 +96,6 @@ func Error(err error) {
 	sentry.Flush(flushTimeout)
 }
 
-// Capture reports err, which the bridge carries on after, without waiting
-// for it to go out.
 func Capture(err error) {
 	if !enabled || err == nil {
 		return

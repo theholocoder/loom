@@ -1,8 +1,3 @@
-// The Issue Panel (docs/prototypes/side-panels.html): the Session's linked
-// issue as its Forge has it, read when the Panel shows and again on asking.
-// Its state, `owner/repo#12`, labels, title, author and age, how many
-// comments it has, then its body and its comments, oldest first; at the foot,
-// opening it on the Forge or unlinking it.
 import { CircleCheck, CircleDot, ExternalLink, Link2Off, MessageSquare, RotateCw, User } from 'lucide-react';
 import { useState } from 'react';
 import { forgeName as forgeNameOf, type IssueComment, type Project, type Session } from '../shared/api';
@@ -17,16 +12,11 @@ import { attempt } from './attempt';
 import { ErrorAlert } from './action';
 import { Avatar } from './MergeRequestLooks';
 
-/**
- * The Issue Panel of `session`. What goes wrong running an action goes to
- * `onError`; `onUnlinked` follows unlinking the issue.
- */
 export function IssuePanel({ session, project, onUnlinked, onError }: { session: Session; project: Project | undefined; onUnlinked: () => void; onError: (message: string | undefined) => void }) {
   const api = useApi();
   const now = useNow();
   const dates = useDates();
   const { issue } = session;
-  /** Moves on each refresh: the issue is read again. */
   const [generation, setGeneration] = useState(0);
   const read = useForgeRead('sessions.issue', session.id, issue?.url, [generation]);
   if (!issue) {
@@ -42,7 +32,6 @@ export function IssuePanel({ session, project, onUnlinked, onError }: { session:
   }
 
   const forgeName = forgeNameOf(project?.forge.kind);
-  // Issues are #12 on both Forges.
   const ref = `${project?.forge.repository ?? ''}#${issue.number}`;
   const details = read.value;
   const refresh = () => setGeneration((n) => n + 1);
