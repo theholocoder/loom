@@ -59,31 +59,52 @@ func runCommand(ctx context.Context, env shellenv.Env, params execParams) (*exec
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, params.Args...)
+	cmd := toolCommand(ctx, env, path, params.Args...)
 	cmd.Dir = params.Cwd
-	// The last LC_ALL wins; it overrides LANG and LC_*, and gettext then
-	// ignores LANGUAGE.
-	cmd.Env = append(env.ForTools(), "LC_ALL=C")
-	proc.Isolate(cmd)
-	cmd.WaitDelay = time.Second
 	stdout, stderr := &cappedBuffer{limit: maxStdout}, &cappedBuffer{limit: maxOutput}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	err = cmd.Run()
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return nil, &Error{Code: "timeout", Message: fmt.Sprintf("%s did not finish within %v", params.Command, timeout)}
+	if stopped := interrupted(ctx, params.Command, timeout); stopped != nil {
+		return nil, stopped
 	}
-	if ctx.Err() != nil {
-		return nil, &Error{Code: "cancelled", Message: "the bridge is shutting down"}
-	}
-	var exit *exec.ExitError
-	// ErrWaitDelay: the command exited, but something it started kept its
-	// output open; what it printed before exiting still counts.
-	if err != nil && !errors.As(err, &exit) && !errors.Is(err, exec.ErrWaitDelay) {
+	if !exited(err) {
 		return nil, &Error{Code: "exec_failed", Message: err.Error()}
 	}
 	out, whole := fitEncoded(stdout.String(), maxEncodedStdout)
 	errOut, _ := fitEncoded(stderr.String(), maxEncodedStderr)
 	return &execResult{Path: path, ExitCode: cmd.ProcessState.ExitCode(), Stdout: out, Stderr: errOut, StdoutTruncated: stdout.truncated || !whole}, nil
+}
+
+// toolCommand prepares path to run in env, in the C locale: what it prints is
+// for Loom to parse, and its messages are then in English whatever the user's
+// language. Ending ctx kills it with its process group.
+func toolCommand(ctx context.Context, env shellenv.Env, path string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, path, args...)
+	// The last LC_ALL wins; it overrides LANG and LC_*, and gettext then
+	// ignores LANGUAGE.
+	cmd.Env = append(env.ForTools(), "LC_ALL=C")
+	proc.Isolate(cmd)
+	cmd.WaitDelay = time.Second
+	return cmd
+}
+
+func interrupted(ctx context.Context, what string, timeout time.Duration) *Error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return &Error{Code: "timeout", Message: fmt.Sprintf("%s did not finish within %v", what, timeout)}
+	}
+	if ctx.Err() != nil {
+		return &Error{Code: "cancelled", Message: "the bridge is shutting down"}
+	}
+	return nil
+}
+
+// exited tells whether a command's Run error still means it ran and exited,
+// with any code.
+func exited(err error) bool {
+	var exit *exec.ExitError
+	// ErrWaitDelay: the command exited, but something it started kept its
+	// output open; what it printed before exiting still counts.
+	return err == nil || errors.As(err, &exit) || errors.Is(err, exec.ErrWaitDelay)
 }
 
 func fitEncoded(text string, limit int) (string, bool) {
