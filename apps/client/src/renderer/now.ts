@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 
-/** How often the times shown are brought up to date. */
 const TICK_MS = 60_000;
 
 export function useNow(everyMs = TICK_MS): number {

@@ -1,24 +1,18 @@
-// A searchable single-choice picker: a `.pick` trigger opening a popover with
-// a search box over a list main loads, such as the composer's branches and
-// worktrees.
 import { ChevronDown } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { ErrorText } from './ErrorText';
 import { Popover } from './Popover';
 import { ErrorAlert } from './action';
 
-/** What main gave for a request, or why it failed; undefined while it runs. */
 export type Loaded<T> = { value: T } | { error: string } | undefined;
 
 export interface PickerOption<T> {
   key: string;
   label: string;
-  /** Shown muted after the label, and searched too. */
   detail?: string;
   value: T;
 }
 
-/** A `.pick` trigger opening a searchable list of `options`, once listed. */
 export function SearchPicker<T>({
   label,
   placeholder,
@@ -33,24 +27,16 @@ export function SearchPicker<T>({
   onOpen,
   onChange,
 }: {
-  /** The trigger's accessible name. */
   label: string;
-  /** What the trigger shows while nothing is selected. */
   placeholder: string;
-  /** The trigger's tooltip; its accessible name by default. */
   tooltip?: string;
-  /** Whether the labels are names in code (branches, paths), shown as such; they are by default. */
   tech?: boolean;
   icon?: ReactNode;
-  /** What the options are, plural, for the list and its search box: `branches`. */
   noun: string;
-  /** What the list says while the options load. */
   loading: string;
   options: Loaded<PickerOption<T>[]>;
-  /** The selected option's key and label; the label shows even before the options are listed. */
   selected?: { key: string; label: string };
   disabled?: boolean;
-  /** Called when the list opens, e.g. to load the options again. */
   onOpen?: () => void;
   onChange: (value: T) => void;
 }) {
@@ -93,7 +79,6 @@ export function SearchPicker<T>({
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={(event) => {
               if (event.key !== 'Enter') return;
-              // Enter in the search picks the first option shown, with no ↓ first.
               event.preventDefault();
               const first = shown[0];
               if (first) pick(first.value);

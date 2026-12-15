@@ -11,15 +11,8 @@ import { Popover } from './Popover';
 import type { NewSessionWorkingCopy } from './Sessions';
 import { canSnooze, isSnoozed, SnoozeMenu } from './Snooze';
 
-/** Opens New Session on a Project and working copy; given by the window, which shows it. */
 export const NewSessionContext = createContext<(projectId: number, workingCopy: NewSessionWorkingCopy) => void>(() => {});
 
-/**
- * What a new Session on the same working copy as `session` starts on, and
- * how the menu says it: its checkout; its worktree while one is there, its
- * own or one a Session sharing it still works in; else its branch, in a new
- * worktree. None for a worktree Session on no branch with no worktree left.
- */
 export function sameWorkingCopy(session: Session, sessions: Session[]): { label: string; start: NewSessionWorkingCopy } | undefined {
   const { workingCopy, branch } = session;
   if (workingCopy.kind === 'checkout') return { label: 'New Session in the checkout', start: { workingCopy: 'checkout' } };
@@ -36,15 +29,11 @@ export function canMarkUnread(session: Session): boolean {
 }
 
 export interface SessionMenu {
-  /** Adds the Session's items to a right-click's menu; give it as `onContextMenu`. */
   onContextMenu: (event: ReactMouseEvent) => void;
-  /** The Session's items as they stand, for a menu of its own (the header's ⋯). */
   sections: () => ContextMenuSection[];
-  /** The Archive and Delete dialogs, while one is open; render it anywhere. */
   dialogs: ReactNode;
 }
 
-/** The Session's right-click menu; `onError` says why an item failed. */
 export function useSessionMenu(session: Session, onError: (message: string) => void): SessionMenu {
   const api = useApi();
   const sessions = useTopic('sessions') ?? [];
@@ -68,11 +57,9 @@ export function useSessionMenu(session: Session, onError: (message: string) => v
         };
     const archived = session.status === 'archived';
     const archiveOrReopen: ContextMenuItem = archived
-      ? // A removed Project's Sessions are read-only.
-        { label: 'Reopen', icon: ArchiveRestore, disabled: !project, run: () => void reopener.reopen(session).catch(fail) }
+      ? { label: 'Reopen', icon: ArchiveRestore, disabled: !project, run: () => void reopener.reopen(session).catch(fail) }
       : { label: 'Archive', icon: Archive, run: () => void archiver.archive(session).catch(fail) };
     return [
-      // An archived Session isn't Waiting, so it has no snooze to offer.
       [{ label: same?.label ?? 'New Session here', icon: MessageSquarePlus, disabled: !same, run: () => same && newSession(session.projectId, same.start) }, ...(archived ? [] : [snooze])],
       [
         { label: 'Rename…', icon: Pencil, disabled: !project, open: (anchor, close) => <RenameSession anchor={anchor} session={session} onClose={close} onError={onError} /> },
@@ -86,7 +73,6 @@ export function useSessionMenu(session: Session, onError: (message: string) => v
     ];
   };
   const onContextMenu = (event: ReactMouseEvent) => {
-    // Its dialogs and the header's popovers are rendered inside the card or header, but aren't part of them.
     if (event.target instanceof Element && event.target.closest('[aria-modal="true"], .popover')) return;
     addToContextMenu(event, ...sections());
   };
@@ -104,7 +90,6 @@ export function useSessionMenu(session: Session, onError: (message: string) => v
   };
 }
 
-/** The Session's title to edit, beside `anchor`: Enter renames it, Escape leaves it be. */
 export function RenameSession({ anchor, session, onClose, onError }: { anchor: RefObject<HTMLElement | null>; session: Session; onClose: () => void; onError: (message: string) => void }) {
   const api = useApi();
   const [title, setTitle] = useState(session.title);

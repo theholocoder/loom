@@ -1,9 +1,9 @@
-/* Popovers (menus, pickers, selects): fixed to the viewport, themed by the app's variables only. */
+
 .popover { position: fixed; z-index: 50; min-width: 220px; max-width: calc(100vw - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 4px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px var(--shadow); }
 .popover [role="option"], .popover [role="menuitem"] { display: flex; align-items: center; gap: 6px; flex-shrink: 0; color: var(--text); background: none; border: 0; border-radius: 6px; padding: 6px 10px; font-weight: 400; font-size: 13px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .popover [role="option"]:hover, .popover [role="menuitem"]:hover, .popover [role="option"]:focus-visible, .popover [role="menuitem"]:focus-visible { background: var(--hover); outline: none; }
 .popover [role="option"][aria-selected="true"] { color: var(--accent); }
-/* The option Enter in the search box picks, while the search box has the focus. */
+
 .popover:has(input:focus) [role="option"][data-enter] { background: var(--hover); }
 .popover input { color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; outline: none; }
 .popover input:focus { border-color: var(--accent); }
@@ -16,12 +16,12 @@ button.pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
 button.pick:disabled { opacity: .5; cursor: default; }
 button.pick:disabled:hover { background: none; }
 button.pick:disabled .chev { color: var(--muted); }
-/* The field look: a bordered control, value left, chevron right. */
+
 button.select-field { justify-content: space-between; min-width: 170px; padding: 5px 10px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); cursor: pointer; }
 button.select-field:hover { background: var(--hover); border-color: var(--muted); }
 button.select-field[aria-expanded="true"] { border-color: var(--accent); }
 button.select-field:focus-visible { border-color: var(--accent); }
-/* A popover centred on the window over the app's `.scrim`: the Project picker. */
+
 .popover.picker-modal { position: relative; width: min(520px, calc(100vw - 32px)); max-height: 60vh; padding: 6px; gap: 6px; overflow: hidden; }
 .picker-modal input { flex-shrink: 0; padding: 8px 10px; font-size: 14px; }
 .picker-modal [role="listbox"] { overflow-y: auto; }
@@ -33,7 +33,7 @@ button.select-field:focus-visible { border-color: var(--accent); }
 .picker-path { font-size: 12px; }
 .picker-empty { padding: 6px 8px; }
 .popover .option-action { color: var(--muted); }
-/* The Ctrl+K palette: near the top of the window, over the app's `.scrim`. */
+
 .scrim.palette-scrim { place-items: start center; padding-top: 12vh; }
 .popover.palette { position: relative; width: min(640px, calc(100vw - 32px)); max-height: 70vh; padding: 0; gap: 0; overflow: hidden; border-radius: 14px; box-shadow: 0 20px 60px var(--shadow); }
 .palette-in { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); color: var(--muted); }
@@ -48,18 +48,17 @@ button.select-field:focus-visible { border-color: var(--accent); }
 .palette [role="option"][aria-selected="true"] { color: var(--text); background: var(--sel); }
 .palette [role="option"] kbd { margin-left: auto; }
 .palette-project { max-width: 30%; font-size: 12px; }
-/* A Session's title, and under it what was said that the search found. */
+
 .palette-session { display: flex; flex-direction: column; min-width: 0; }
 .palette-excerpt { font-size: 12px; }
 .palette-empty { padding: 16px; text-align: center; }
 .palette-foot { display: flex; gap: 14px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
-/* The Ctrl+? list of shortcuts. */
+
 .shortcut-table { width: 100%; border-collapse: collapse; }
 .shortcut-table th { text-align: left; }
 .shortcut-table td { padding: 6px 10px; }
 .shortcut-table td:last-child { text-align: right; white-space: nowrap; }
 
-/* The custom snooze: until a date and time, or for a duration. */
 .popover.snooze-custom { padding: 8px; }
 .snooze-form { display: flex; flex-direction: column; gap: 8px; }
 .snooze-form .row { display: flex; align-items: center; gap: 6px; }
@@ -70,14 +69,13 @@ button.select-field:focus-visible { border-color: var(--accent); }
 .snooze-modes label.on { background: var(--sel); color: var(--text); }
 .snooze-modes input { position: absolute; opacity: 0; pointer-events: none; }
 
-/* Right-click menus: placed against the point clicked. */
 .context-point { position: fixed; width: 0; height: 0; pointer-events: none; }
 .popover.context-menu { min-width: 200px; }
 .popover [role="menuitem"]:disabled { color: var(--muted); opacity: .6; cursor: default; }
 .popover [role="menuitem"]:disabled:hover { background: none; }
 .menu-separator { height: 1px; margin: 3px 4px; background: var(--line); flex-shrink: 0; }
 .menu-icon-space { width: 14px; flex-shrink: 0; }
-/* The note on a comment: on a passage of the conversation, from its right-click menu, or edited from its chip in the composer. */
+
 .popover.comment-note { width: 340px; padding: 8px; gap: 6px; }
 .comment-note blockquote { margin: 0; padding: 2px 8px; border-left: 2px solid var(--line); font-size: 12px; }
 .comment-note textarea { color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: vertical; font: inherit; outline: none; }

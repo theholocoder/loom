@@ -1,8 +1,3 @@
-// The review threads of the Session's Merge request, as Babysit last saw
-// them, shown as notes on their lines in Changes and in the Merge request's
-// diff (docs/prototypes/side-panels.html, C2-review-note): who said what,
-// and Ask the agent (a comment on the line, in the composer), Reply and
-// Resolve, both on the Forge.
 import { Bot, Check, ExternalLink, MessageSquareReply } from 'lucide-react';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { forgeName, type ForgeKind, type ReviewThread } from '../shared/api';
@@ -15,18 +10,14 @@ import { useNow } from './now';
 import { useDates } from './dates';
 import { ErrorAlert } from './action';
 
-/** The review threads to show on a diff, and what can be done with them. */
 export interface ReviewNotes {
   threads: ReviewThread[];
   forge: ForgeKind | undefined;
   onOpen: (url: string) => void;
-  /** Posts a reply on the Forge; absent when the Session can't act on it. */
   reply?: (thread: ReviewThread, body: string) => Promise<void>;
-  /** Resolves it on the Forge; absent when the Session can't act on it. */
   resolve?: (thread: ReviewThread) => Promise<void>;
 }
 
-/** What Ask the agent puts in the composer for `thread`: what it says, and where to find it. */
 export function askNote(thread: ReviewThread): string {
   const said = thread.comments.flatMap((comment) => [
     `> ${comment.author} wrote:`,
@@ -36,16 +27,10 @@ export function askNote(thread: ReviewThread): string {
   return [askHead(thread), '', ...said.slice(0, -1)].join('\n');
 }
 
-/** The first line of what Ask the agent puts in the composer: it names the thread, whatever replies came since. */
 export function askHead(thread: ReviewThread): string {
   return `Address this review comment on the Merge request (${thread.comments[0]?.url ?? ''}):`;
 }
 
-/**
- * One review thread as a note: its first comment, the replies under it, and
- * its actions. `where` says where it is when it isn't under its line. Ask the
- * agent shows while `onAsk` is given.
- */
 export function ReviewNote({ thread, reviews, where, onAsk }: { thread: ReviewThread; reviews: ReviewNotes; where?: string; onAsk?: () => void }) {
   const now = useNow();
   const dates = useDates();
@@ -136,7 +121,6 @@ export function ReviewNote({ thread, reviews, where, onAsk }: { thread: ReviewTh
   );
 }
 
-/** A reply to a thread, posted on the Forge: Ctrl+Enter posts it, Esc drops it. */
 function ReplyForm({ forge, busy, onReply, onCancel }: { forge: string; busy: boolean; onReply: (body: string) => void; onCancel: () => void }) {
   const [body, setBody] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);

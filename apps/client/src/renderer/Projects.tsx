@@ -23,29 +23,17 @@ import { LEAD_INSTRUCTIONS_EXAMPLE } from '../shared/leads';
 import { LeadIcon, LeadInstructionsSetting, TAKEN_AT_NEXT_START } from './Leads';
 import { countText } from '../shared/counted';
 
-/** A Project the user just added, or restored, which a Session can start in next. */
 export interface AddedProject {
   project: Project;
   restored: boolean;
 }
 
-/** Adding a Project from a folder the user chooses, and how the last attempt went. */
 export interface ProjectAdder {
   linking: boolean;
-  /** Why the last attempt failed. */
   error?: string;
-  /** The Project the last attempt added or restored. */
   added?: AddedProject;
-  /**
-   * Asks for a folder and links its checkout; does nothing if the user
-   * cancels. A checkout of a removed Project first asks whether to restore it.
-   * `onAdded` gets the Project once added or restored, unless the attempt is
-   * cancelled or dismissed first.
-   */
   link(onAdded?: (added: AddedProject) => void): Promise<void>;
-  /** Clears the last attempt's error or Project added, and any open restore offer; an attempt still running then ends silently. */
   dismiss(): void;
-  /** The offer to restore a removed Project, while one is open; render it anywhere. */
   dialog: ReactNode;
 }
 
@@ -57,10 +45,8 @@ export function useProjectAdder(): ProjectAdder {
   const [added, setAdded] = useState<AddedProject>();
   const [choosing, setChoosing] = useState(false);
   const [offer, setOffer] = useState<{ checkout: CheckoutPick; project: RestorableProject }>();
-  // Bumped by dismiss, so an attempt that fails after it doesn't show its error.
   const attempt = useRef(0);
   const notifyAdded = useRef<(added: AddedProject) => void>(undefined);
-  /** Runs an attempt, which resolves with the Project it added or restored, if it did. */
   const run = async (action: () => Promise<AddedProject | undefined>) => {
     setError(undefined);
     setAdded(undefined);
@@ -127,10 +113,8 @@ export function useProjectAdder(): ProjectAdder {
   return { linking, error, added, link, dismiss, dialog };
 }
 
-/** A checkout to link: its folder and its Environment. */
 type CheckoutPick = Commands['projects.restorable']['params'];
 
-/** Asks where a checkout's work runs: natively on Windows or in one of the WSL distros, the first preselected. */
 function EnvironmentChoice({ distros, onChoose, onCancel }: { distros: EnvironmentStatus[]; onChoose: (environmentId: string) => void; onCancel: () => void }) {
   const [picked, setPicked] = useState(distros[0]!.id);
   const name = useId();
@@ -166,7 +150,6 @@ function EnvironmentChoice({ distros, onChoose, onCancel }: { distros: Environme
   );
 }
 
-/** Why a WSL checkout on a Windows drive (`/mnt/c/…`) is slow, and what to do instead. */
 function SlowCheckout({ project }: { project: Project }) {
   const { environmentId, path } = project.checkout;
   if (!isSlowCheckout(project.checkout)) return null;
@@ -180,7 +163,6 @@ function SlowCheckout({ project }: { project: Project }) {
 
 function RestoreOffer({ project, onRestore, onNew, onCancel }: { project: RestorableProject; onRestore: () => void; onNew: () => void; onCancel: () => void }) {
   const archived = countText(project.sessions, 'archived Session');
-  // A Project removed before it had a Session has none to bring back: saying "its 0" would read as a loss.
   const restoredWith = project.sessions === 0 ? 'its usage history' : `its ${archived} and usage history`;
   return (
     <ConfirmDialog
@@ -201,25 +183,18 @@ function RestoreOffer({ project, onRestore, onNew, onCancel }: { project: Restor
   );
 }
 
-// Laid out like Settings: the list of Projects beside, under the title and a
-// way to add one; the Project picked from it on the page, its settings in
-// cards, each saved as it changes. Only the page scrolls, so the list stays in
-// sight. The adder is shared with the sidebar's + menu, whose result shows here.
 export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onStartSession: (project: Project) => void }) {
   const api = useApi();
   const projects = useTopic('projects') ?? [];
   const environments = useTopic('environments') ?? [];
-  // Opening Projects checks the Forges again, so what it shows is current.
   useEffect(() => {
     api.invoke('projects.check').catch((error: unknown) => console.error('Forge detection failed:', error));
   }, [api]);
-  // An error from adding a Project, the next step after adding one, or an offer to restore one, goes when the user leaves the page.
   const { dismiss } = adder;
   useEffect(() => dismiss, [dismiss]);
 
   const [picked, setPicked] = useState<number>();
   const [filter, setFilter] = useState('');
-  // A Project just added or restored is the one to set up next.
   const addedId = adder.added?.project.id;
   const [seenAdded, setSeenAdded] = useState(addedId);
   if (addedId !== seenAdded) {
@@ -229,13 +204,10 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
       setFilter('');
     }
   }
-  // The Project picked, while there is one; else, as when it was removed, the first.
   const selected = projects.find((p) => p.id === picked) ?? projects[0];
   const listed = filterProjects(projects, filter);
   const page = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);
-  // Each Project's settings start at their top. Focus lost with the last
-  // one's (as with a Project just removed) goes to the one now shown, in the list.
   useEffect(() => {
     if (page.current) page.current.scrollTop = 0;
     if (document.activeElement === document.body) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
@@ -302,10 +274,8 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
   );
 }
 
-/** How many Projects the list shows before it has a filter. */
 const FILTER_FROM = 6;
 
-/** A Project in the list: its avatar and name, and a mark when its Forge features are off for a reason the user can fix. */
 function ProjectNavItem({ project, current, onPick }: { project: Project; current: boolean; onPick: () => void }) {
   return (
     <button type="button" aria-current={current ? 'page' : undefined} title={project.checkout.path} onClick={onPick}>
@@ -321,7 +291,6 @@ function ProjectNavItem({ project, current, onPick }: { project: Project; curren
   );
 }
 
-/** The way on after adding a Project: setting it up, then a Session in it, from its page's head. */
 function NextStep({ added: { project, restored }, onDismiss }: { added: AddedProject; onDismiss: () => void }) {
   return (
     <>
@@ -340,7 +309,6 @@ function NextStep({ added: { project, restored }, onDismiss }: { added: AddedPro
   );
 }
 
-/** A Project's settings: what it is called and looks like, where its checkout is, how its Sessions start, and removing it. */
 function ProjectSettings({ project, environmentLabel, justAdded, onStartSession }: { project: Project; environmentLabel: string; justAdded: boolean; onStartSession: () => void }) {
   const api = useApi();
   const id = `project-${project.id}`;
@@ -360,7 +328,6 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
             {project.checkout.path}
           </span>
         </div>
-        {/* Once a Project is added, starting a Session in it is the next step. */}
         <button className={justAdded ? 'primary' : undefined} type="button" onClick={onStartSession}>
           <MessageSquarePlus className="sm" />
           Start a Session
@@ -469,7 +436,6 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
   );
 }
 
-/** A card of a Project's settings, as Settings' sections are. */
 function SettingsCard({ id, icon: Icon, title, children }: { id: string; icon: LucideIcon; title: string; children: ReactNode }) {
   return (
     <section className="card settings-section" aria-labelledby={`${id}-title`}>
@@ -482,10 +448,8 @@ function SettingsCard({ id, icon: Icon, title, children }: { id: string; icon: L
   );
 }
 
-/** Saves a change to the Project shown; resolves with the Project as main kept it. */
 type EditProject = (change: Omit<ProjectEdit, 'id'>) => Promise<Project>;
 
-/** The Project's colour, saved as soon as one is picked. */
 function ProjectColorPicker({ color, edit }: { color: ProjectColor; edit: EditProject }) {
   const { save, saved, error } = useSaving();
   const name = useId();
@@ -511,11 +475,9 @@ function ProjectColorPicker({ color, edit }: { color: ProjectColor; edit: EditPr
   );
 }
 
-/** The avatar's image: picked from the Project's root, or removed. */
 function AvatarImagePicker({ project, edit }: { project: Project; edit: EditProject }) {
   const api = useApi();
   const { save, saved, error } = useSaving();
-  // Nothing to say when the user cancels the dialog.
   const choose = () =>
     api.invoke('projects.chooseAvatarImage', { id: project.id }).then(
       (picked) => picked && save(Promise.resolve(picked)),
@@ -606,7 +568,6 @@ function AgentDefaultModelPicker({ project, agent, edit }: { project: Project; a
           efforts={effortsOf(models.listed, pick?.model)}
           effort={pick?.effort}
           onOpen={models.refresh}
-          // A new model starts on its own Effort level.
           onModel={(model) => change({ model })}
           onEffort={(effort) => pick && change({ model: pick.model, effort })}
         />
@@ -621,7 +582,6 @@ function AgentDefaultModelPicker({ project, agent, edit }: { project: Project; a
   );
 }
 
-/** The Remove button, and the dialogs it opens: Remove? then, with unsaved work, Discard and remove? */
 function RemoveProject({ project }: { project: Project }) {
   const api = useApi();
   const sessions = (useTopic('sessions') ?? []).filter((s) => s.projectId === project.id);
@@ -693,7 +653,6 @@ function RemoveProject({ project }: { project: Project }) {
   );
 }
 
-/** How the Forge cell shows a Forge status: its colour, its label and, for a normal setup with the features off, why. */
 function forgeLook(forge: ForgeStatus): { look: string; label: string; reason?: string } {
   if (forge.checking) return { look: 'checking', label: 'checking' };
   switch (forge.state) {
@@ -719,7 +678,6 @@ function ForgeCell({ forge }: { forge: ForgeStatus }) {
           {FORGE_NAMES[forge.kind]} {forge.repository && <span className="tech">{forge.repository}</span>}
         </div>
       )}
-      {/* Focusable when it has a reason, so the keyboard can reach its tooltip too. */}
       <span className={`row fg-${look}`} title={reason} tabIndex={reason ? 0 : undefined}>
         <ForgeIcon forge={forge} />
         <span>{label}</span>
@@ -751,17 +709,10 @@ function ForgeIcon({ forge }: { forge: ForgeStatus }) {
   }
 }
 
-/** Whether the Project's Forge features are off for a reason the user can fix (forgeOffReason says which). */
 function forgeNeedsFixing(forge: ForgeStatus): boolean {
   return forge.state === 'cli-missing' || forge.state === 'signed-out' || forge.state === 'error';
 }
 
-/**
- * Why the Project's Forge features are off, and what to do about it, if they
- * are and the user can do something. A checkout with no origin remote, or
- * with one that isn't on GitHub or GitLab, is a normal setup: its cell says
- * so, and why on hover.
- */
 function forgeOffReason(forge: ForgeStatus, environmentLabel: string): ReactNode {
   const command = forge.kind && FORGE_CLI[forge.kind];
   const cli = <span className="tech">{command}</span>;

@@ -1,11 +1,3 @@
-// The open Session's header and Glance strip (docs/prototypes/side-panels.html,
-// layer A). The header is one line: its title (opening Session details), its
-// Project, its status, then the Side area and Dock icons and the ⋯ menu. The
-// Glance strip under it shows what is changing right now, each chip opening
-// its detail: the branch, a Lead's Sessions, the changes, the issue, the Merge request and its
-// checks, the usage (the context used and any subscription limits), then the
-// chips that come and go, steadiest first: Subagents, servers and background
-// commands.
 import {
   CircleCheck,
   CircleDot,
@@ -49,35 +41,23 @@ import { UsageChip } from './UsageChip';
 
 export type DetailsAnchor = 'title' | 'branch' | 'menu';
 
-/** The header's one popover open at a time, if any. */
 export type HeaderPopover =
   | { kind: 'details'; from: DetailsAnchor }
   | { kind: 'checks' }
   | { kind: 'issue' }
   | { kind: 'menu' }
-  /** The Subagents, from their chip. */
   | { kind: 'subagents' }
   | { kind: 'servers' }
   | { kind: 'usage' }
-  /** Snooze and Rename, asked from the palette: beside the title. */
   | { kind: 'snooze' }
   | { kind: 'rename' };
 
-/** What the header shows of the Session's status: in words, as an icon and its class. */
 export interface StatusLook {
   label: string;
   icon: ReactNode;
   className: string;
 }
 
-/**
- * The Session's header and Glance strip. `popover` is the one open, which
- * `onPopover` changes (the palette and shortcuts open them too). `dock`
- * is absent for a Session that can't have Terminals. What goes wrong running
- * an action goes to `onError`; `flags` (a snooze, say) sit after the status.
- * While the Session is archived, the step running shows before the icons, and
- * if one fails, an Archive button to retry with `onArchive`.
- */
 export function SessionHeader({
   session,
   project,
@@ -109,16 +89,12 @@ export function SessionHeader({
   dock?: { shown: boolean; onToggle: () => void };
   menu: SessionMenu;
   onShowChanges: () => void;
-  /** Shows the Merge request Panel, at its reviews and comments when asked. */
   onShowMergeRequest: (at?: 'reviews') => void;
-  /** Shows the Issue Panel. */
   onShowIssue: () => void;
   onShowSessions: () => void;
-  /** Opens one of the Session's Subagents, in place of its conversation. */
   onOpenSubagent: (subagentId: string) => void;
   onArchive: () => void;
   onError: (message: string | undefined) => void;
-  /** Rendered in the header: the dialogs its actions open. */
   children?: ReactNode;
 }) {
   const api = useApi();
@@ -147,7 +123,6 @@ export function SessionHeader({
     ],
     ...menu.sections(),
   ];
-  // A removed Project keeps its name and colour in the header.
   const shownProject = project ?? removedProject;
 
   return (
@@ -288,7 +263,6 @@ function BackgroundCommandsChip({ count }: { count: number | undefined }) {
   );
 }
 
-/** The diff stat, showing Changes; "Changes" before there is one, and a quiet "No changes" while it is empty. */
 function ChangesChip({ stat, onClick }: { stat: DiffStat | undefined; onClick: () => void }) {
   if (!stat || stat.files === 0) {
     return (
@@ -314,17 +288,14 @@ function ChangesChip({ stat, onClick }: { stat: DiffStat | undefined; onClick: (
   );
 }
 
-/** A diff stat's file count: "1 file", "4 files". */
 function filesText(stat: DiffStat): string {
   return `${stat.files} ${stat.files === 1 ? 'file' : 'files'}`;
 }
 
-/** The spoken form of a diff stat, e.g. "4 files, 1210 added, 3 removed". */
 function diffStatLabel(stat: DiffStat): string {
   return `${filesText(stat)}, ${stat.added} added, ${stat.removed} removed`;
 }
 
-/** The linked issue, showing its Panel; or, while one can be linked, Link issue. */
 function IssueChip({
   session,
   project,
@@ -366,7 +337,6 @@ function IssueChip({
   );
 }
 
-/** How the Merge request's CI is going, in a word or two, as an icon and its tone. */
 const CI_LOOKS: Record<BabysitCi, { label: string; icon: ReactNode; tone: string }> = {
   passed: { label: 'CI passed', icon: <CircleCheck className="sm" />, tone: 'tone-passed' },
   failed: { label: 'CI failed', icon: <CircleX className="sm" />, tone: 'tone-failed' },
@@ -375,13 +345,6 @@ const CI_LOOKS: Record<BabysitCi, { label: string; icon: ReactNode; tone: string
 
 const CI_HEADINGS: Record<BabysitCi, string> = { passed: 'All checks have passed', failed: 'Some checks failed', pending: 'Checks are running' };
 
-/**
- * The Merge request chip: its number (and state once merged or closed),
- * showing the Merge request Panel, then how its CI is going, opening its
- * checks, then how many reviews or comments others left, showing them in the
- * Panel. With none linked, it shows the Panel to create or link one, where
- * the Session can act on its Forge.
- */
 function MergeRequestChip({
   session,
   project,
@@ -446,7 +409,6 @@ function MergeRequestChip({
   );
 }
 
-/** The Merge request's checks, as Babysit last saw them. */
 function ChecksPopover({ session, anchor, onClose, onError }: { session: Session; anchor: RefObject<HTMLElement | null>; onClose: () => void; onError: (message: string | undefined) => void }) {
   const api = useApi();
   const dates = useDates();

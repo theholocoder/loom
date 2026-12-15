@@ -24,15 +24,11 @@ import { useAction } from './action';
 import { LEAD_DESCRIPTION, LEAD_INSTRUCTIONS_EXAMPLE } from '../shared/leads';
 import { LeadInstructionsSetting, TAKEN_AT_NEXT_START } from './Leads';
 
-/** One setting: its name and what it does on the left, its control on the right, or under them for a wide one. */
 interface SettingEntry {
   title: string;
   description?: ReactNode;
-  /** Words to find it by, besides its section's, its name and its description. */
   keywords?: string;
-  /** The control spans the row, under the name: for a text field that needs the room. */
   wide?: boolean;
-  /** The control, saving each change and saying how that went; `label` is the setting's name. */
   Control: ComponentType<{ label: string }>;
   shownWhen?: (settings: SettingsValues) => boolean;
 }
@@ -43,7 +39,6 @@ interface SettingsPage {
   icon: LucideIcon;
 }
 
-/** A section of the Settings page: settings about one thing, or for Environments, a table of them. */
 interface SettingsSection {
   id: string;
   title: string;
@@ -51,7 +46,6 @@ interface SettingsSection {
   description?: ReactNode;
   keywords?: string;
   settings: SettingEntry[];
-  /** What the section shows besides its settings, found by its title and keywords. */
   Body?: ComponentType;
   page?: SettingsPage;
 }
@@ -67,7 +61,6 @@ function pagesOf(sections: SettingsSection[]): SettingsPage[] {
   return [...pages.values()];
 }
 
-/** Checks each Environment's agent again on mount, so what a page shows of them is current. */
 export function useAgentCheck() {
   const api = useApi();
   useEffect(() => {
@@ -76,7 +69,6 @@ export function useAgentCheck() {
 }
 
 export function Settings({ startAt }: { startAt?: string }) {
-  // Opening Settings checks the agents again, so what it shows is current.
   useAgentCheck();
   const [query, setQuery] = useState('');
   const shown = useMemo(() => matching(SECTIONS, query), [query]);
@@ -87,7 +79,6 @@ export function Settings({ startAt }: { startAt?: string }) {
   const onPage = searching ? shown : shown.filter(({ section }) => pageOf(section).id === current);
   const firstCardOf = (id: string) => SECTIONS.find((section) => pageOf(section).id === id)!.id;
 
-  // A page gone to takes the focus.
   useEffect(() => {
     if (!goneTo) return;
     document.getElementById(anchorOf(goneTo))?.focus({ preventScroll: true });
@@ -99,7 +90,6 @@ export function Settings({ startAt }: { startAt?: string }) {
     setCurrent(id);
     setGoneTo(firstCardOf(id));
   };
-  // A page, or what the search finds, starts at its top.
   useEffect(() => {
     if (page.current) page.current.scrollTop = 0;
   }, [query, current]);
@@ -184,12 +174,6 @@ function SettingRow({ setting: { title, description, wide, Control } }: { settin
   );
 }
 
-/**
- * The sections, and the settings in each, that the query finds: every one
- * for no query. Each word of it must be in the section's or the setting's
- * name, description or keywords; a section found by its own shows all of its
- * settings.
- */
 function matching(sections: SettingsSection[], query: string): { section: SettingsSection; settings: SettingEntry[] }[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const finds = (...texts: (ReactNode | undefined)[]) => {
@@ -204,7 +188,6 @@ function matching(sections: SettingsSection[], query: string): { section: Settin
   });
 }
 
-/** The text in a description, to search it. */
 function textOf(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
   if (Array.isArray(node)) return node.map(textOf).join('');
@@ -220,7 +203,6 @@ const DENSITY_OPTIONS = (Object.keys(DENSITIES) as Appearance['density'][]).map(
 const UI_FONT_OPTIONS = (Object.keys(UI_FONTS) as Appearance['uiFont'][]).map((value) => ({ value, label: value }));
 const MONO_FONT_OPTIONS = (Object.keys(MONO_FONTS) as Appearance['monoFont'][]).map((value) => ({ value, label: value }));
 
-/** A setting picked from a list, saved as soon as an option is picked. */
 function SelectSetting<T extends string>({ label, value, options, className, change }: { label: string; value: T; options: { value: T; label: string }[]; className?: string; change: (api: LoomApi, value: T) => Promise<unknown> }) {
   const api = useApi();
   const { save, saved, error } = useSaving();
@@ -232,20 +214,14 @@ function SelectSetting<T extends string>({ label, value, options, className, cha
   );
 }
 
-/** The theme or a font, which the window takes on as soon as it is saved. */
 function AppearanceSelect<K extends keyof Appearance>({ label, field, options, className }: { label: string; field: K; options: { value: Appearance[K]; label: string }[]; className?: string }) {
   const settings = useTopic('settings');
   if (!settings) return null;
   return <SelectSetting label={label} className={className} value={settings[field]} options={options} change={(api, value) => api.invoke('settings.set', { [field]: value })} />;
 }
 
-/** The moment each date format option is shown writing: a Monday afternoon. */
 const SAMPLE_TIME = new Date(2026, 10, 9, 14, 5).getTime();
 
-/**
- * How dates are written, or their clock, each option saying how it would
- * write the same moment, so the user picks by what they see.
- */
 function DateSelect<K extends keyof DateSettings>({ label, field }: { label: string; field: K }) {
   const settings = useTopic('settings');
   const systemLocale = useSystemLocale();
@@ -258,13 +234,11 @@ function DateSelect<K extends keyof DateSettings>({ label, field }: { label: str
   return <SelectSetting label={label} value={settings[field]} options={options} change={(api, value) => api.invoke('settings.set', { [field]: value })} />;
 }
 
-/** Each date setting's choices, and what its options show of the sample moment: a clock only the time, a format all of it. */
 const DATE_FIELDS: { [K in keyof DateSettings]: { choices: Record<DateSettings[K], { label: string }>; sample: (dates: Dates) => string } } = {
   dateFormat: { choices: DATE_FORMATS, sample: (dates) => dates.full(SAMPLE_TIME) },
   hourCycle: { choices: HOUR_CYCLES, sample: (dates) => dates.time(SAMPLE_TIME) },
 };
 
-/** A small window drawn in `theme`'s colours, and in `accent`'s shade for it: what the theme looks like. */
 function ThemePreview({ theme, accent }: { theme: Theme; accent: Accent }) {
   const colours = accentColours(accent, theme);
   const style = colours && ({ '--accent': colours.accent, '--accent-text': colours.accentText } as CSSProperties);
@@ -284,10 +258,6 @@ function ThemePreview({ theme, accent }: { theme: Theme; accent: Accent }) {
   );
 }
 
-/**
- * The theme, picked from previews of each, or Match system, which shows the
- * light and dark themes it switches between, and offers to change them.
- */
 function ThemePicker({ label }: { label: string }) {
   const api = useApi();
   const settings = useTopic('settings');
@@ -326,7 +296,6 @@ function ThemePicker({ label }: { label: string }) {
 
 const ACCENT_NAMES = Object.keys(ACCENTS) as Accent[];
 
-/** The accent colour, each swatch in its shade for the theme shown. */
 function AccentPicker({ label }: { label: string }) {
   const api = useApi();
   const accent = useTopic('settings')?.accent;
@@ -342,7 +311,6 @@ function AccentPicker({ label }: { label: string }) {
           return (
             <label key={choice} className="accent-option">
               <input type="radio" className="sr-only" name={name} checked={accent === choice} onChange={() => void save(api.invoke('settings.set', { accent: choice }))} />
-              {/* The theme's own swatch takes the theme's accent from its own data-theme. */}
               <span className="accent-swatch" aria-hidden="true" data-theme={colours ? undefined : theme} style={colours && { background: colours.accent }} />
               {ACCENTS[choice].label}
             </label>
@@ -360,7 +328,6 @@ const APPROVAL_OPTIONS: { value: ApprovalSetting; label: string }[] = [
 ];
 const APPROVAL_MODE_OPTIONS = (Object.keys(APPROVAL_MODES) as ApprovalMode[]).map((mode) => ({ value: mode, label: APPROVAL_MODES[mode].label }));
 
-/** The Approval mode new Sessions start in. */
 function ApprovalModeDefault() {
   const mode = useTopic('settings')?.approvalModeDefault;
   if (!mode) return null;
@@ -374,7 +341,6 @@ function DefaultAgent({ label }: { label: string }) {
   return <SelectSetting label={label} value={settings.defaultAgent ?? FIRST_READY} options={options} change={(api, next) => api.invoke('settings.set', { defaultAgent: next })} />;
 }
 
-/** Whether the agent asks before one category of action beyond its working copy. */
 function ApprovalCategorySetting({ label, category }: { label: string; category: ApprovalCategory }) {
   const setting = useTopic('settings')?.approvals[category];
   if (!setting) return null;
@@ -400,7 +366,6 @@ const StuckAfter = wholeNumberSetting((s) => s.stuckAfterMinutes, (api, minutes)
 const AutoArchiveDays = wholeNumberSetting((s) => s.autoArchive.days, (api, days) => api.invoke('settings.set', { autoArchive: { days } }));
 const LeadRunningLimit = wholeNumberSetting((s) => s.leadRunningLimit, (api, limit) => api.invoke('settings.set', { leadRunningLimit: limit }));
 
-/** A checkbox setting, saved as soon as it is ticked or unticked. */
 function Toggle({ label, on, disabled, change }: { label: string; on: boolean; disabled?: boolean; change: (api: LoomApi, on: boolean) => Promise<unknown> }) {
   const api = useApi();
   const { save, saved, error } = useSaving();
@@ -425,13 +390,11 @@ const AutoArchiveOn = onOffSetting((s) => s.autoArchive.on, (api, on) => api.inv
 const Leads = onOffSetting((s) => s.leads, (api, on) => api.invoke('settings.set', { leads: on }));
 const DeleteMergedBranches = onOffSetting((s) => s.deleteMergedBranches, (api, on) => api.invoke('settings.set', { deleteMergedBranches: on }));
 
-/** Whether one kind of news shows a desktop notification. */
 function NotificationToggle({ label, kind }: { label: string; kind: NotificationKind }) {
   const on = useTopic('settings')?.notifications[kind] ?? false;
   return <Toggle label={label} on={on} change={(api, next) => api.invoke('settings.set', { notifications: { [kind]: next } })} />;
 }
 
-/** Each kind of desktop notification, as Settings lists it. */
 const NOTIFICATION_SETTINGS: { kind: NotificationKind; title: string; description: string; keywords?: string }[] = [
   { kind: 'finished', title: 'When a Session finishes', description: "Its agent's run ended, or failed on an error.", keywords: 'done error' },
   { kind: 'question', title: 'When the agent asks a question', description: 'It waits for your answer, or for you to trust the Project.', keywords: 'trust' },
@@ -445,17 +408,11 @@ const NOTIFICATION_SETTINGS: { kind: NotificationKind; title: string; descriptio
   { kind: 'stuck', title: 'When a Session is stuck', description: 'Its agent has said nothing for the minutes set in Stuck after.', keywords: 'timeout idle' },
 ];
 
-/**
- * One action's shortcut: its keys, Change to press new ones, Remove, and
- * Reset to Loom's own once remapped. Says which action a shortcut was taken
- * from.
- */
 function KeybindingSetting({ label, name }: { label: string; name: ShortcutName }) {
   const api = useApi();
   const keybindings = useTopic('settings')?.keybindings;
   const { save, saved, error } = useSaving();
   const [recording, setRecording] = useState(false);
-  /** Which actions the last shortcut set was taken from, said under it. */
   const [takenNote, setTakenNote] = useState<string>();
   const change = useRef<HTMLButtonElement>(null);
   const errorId = useId();
@@ -482,15 +439,12 @@ function KeybindingSetting({ label, name }: { label: string; name: ShortcutName 
   const record = (event: KeyboardEvent) => {
     const key = event.key.toLowerCase();
     const ctrl = event.ctrlKey || event.metaKey;
-    // Tab still moves on, leaving the shortcut as it was.
     if (key === 'tab' && !ctrl && !event.altKey) return setRecording(false);
-    // Nothing else reaches the window's shortcuts or the page, Escape included.
     event.preventDefault();
     event.stopPropagation();
     if (MODIFIER_KEYS.has(key)) return;
     if (key === 'escape' && !ctrl && !event.shiftKey && !event.altKey) return stop();
     if (event.altKey) return refuse("Loom's shortcuts don't take Alt: try Ctrl, or Ctrl Shift.");
-    // By where the key sits, as Ctrl 1…9 are: AZERTY's 1 types &.
     if (ctrl && !event.shiftKey && /^Digit[1-9]$/.test(event.code)) return refuse('Ctrl 1…9 open the Sessions in the Inbox.');
     let next: Shortcut;
     try {
@@ -543,7 +497,6 @@ function KeybindingSetting({ label, name }: { label: string; name: ShortcutName 
   );
 }
 
-/** Puts every shortcut back to Loom's own. */
 function ResetKeybindings({ label }: { label: string }) {
   const api = useApi();
   const keybindings = useTopic('settings')?.keybindings;
@@ -559,12 +512,10 @@ function ResetKeybindings({ label }: { label: string }) {
   );
 }
 
-/** Loom's own shortcuts without Ctrl, as the single-key setting names them. */
 const SINGLE_KEYS = REMAPPABLE_SHORTCUTS.map((name) => SHORTCUTS[name].shortcut as Shortcut)
   .filter((shortcut) => !shortcut.ctrl)
   .map(shortcutLabel);
 
-/** Whether a model checks each turn for Session highlights; only once its agent and model are picked. */
 function HighlightsOn({ label }: { label: string }) {
   const highlights = useTopic('settings')?.highlights;
   if (!highlights) return null;
@@ -594,7 +545,6 @@ function HighlightsAgent({ label }: { label: string }) {
   );
 }
 
-/** The model that checks for Session highlights, picked from those its agent offers in the first Project's checkout. */
 function HighlightsModel() {
   const highlights = useTopic('settings')?.highlights;
   const projectId = useTopic('projects')?.[0]?.id;
@@ -618,7 +568,6 @@ function HighlightsModelOf({ highlights, agent, projectId }: { highlights: Highl
           model={highlights.model}
           efforts={effortsOf(models.listed, highlights.model)}
           effort={highlights.effort}
-          // A model is needed to check: none is no default.
           placeholder="Pick a model"
           onOpen={models.refresh}
           onModel={(model) => change({ model, effort: undefined })}
@@ -630,22 +579,18 @@ function HighlightsModelOf({ highlights, agent, projectId }: { highlights: Highl
   );
 }
 
-/** Where new worktrees go; `~` is the home in each Project's Environment. */
 function WorktreeRoot({ label }: { label: string }) {
   const stored = useTopic('settings')?.worktreeRoot ?? '';
   return <TextSetting label={label} stored={stored} placeholder="~/loom/worktrees" save={(api, worktreeRoot) => api.invoke('settings.set', { worktreeRoot }).then((s) => s.worktreeRoot)} />;
 }
 
-/** How Loom runs the user's editor, in each Session's Environment. */
 function EditorCommand({ label }: { label: string }) {
   const stored = useTopic('settings')?.editorCommand ?? '';
   return <TextSetting label={label} stored={stored} placeholder="code" save={(api, editorCommand) => api.invoke('settings.set', { editorCommand }).then((s) => s.editorCommand)} />;
 }
 
-/** A terminal command to start from, for the native Environment's system. */
 const TERMINAL_EXAMPLES: Record<string, string> = { windows: 'wt -d {path}', darwin: 'open -a Terminal {path}' };
 
-/** How Loom runs the user's terminal, in each Session's Environment. */
 function TerminalCommand({ label }: { label: string }) {
   const stored = useTopic('settings')?.terminalCommand ?? '';
   const os = useTopic('environments')?.find((e) => e.id === NATIVE_ENVIRONMENT_ID)?.bridge?.os;
@@ -659,7 +604,6 @@ function TerminalCommand({ label }: { label: string }) {
   );
 }
 
-/** The patterns of files the Changes view starts collapsed, one a line. */
 function DiffCollapsedPatterns({ label }: { label: string }) {
   const stored = (useTopic('settings')?.diffCollapsedPatterns ?? []).join('\n');
   return (
@@ -678,7 +622,6 @@ function DefaultLeadInstructions() {
   return <LeadInstructionsSetting stored={stored} placeholder={LEAD_INSTRUCTIONS_EXAMPLE} save={(api, instructions) => api.invoke('settings.set', { leadInstructions: instructions }).then((s) => s.leadInstructions)} />;
 }
 
-/** Each Environment, its bridge and agent, and a way to read the shell's environment again. */
 function EnvironmentsTable() {
   const environments = useTopic('environments') ?? [];
   return (
@@ -1115,16 +1058,10 @@ function EnvironmentRow({ env }: { env: EnvironmentStatus }) {
   );
 }
 
-/** Whether some agent is ready to run Sessions in some Environment. */
 export function anyAgentReady(environments: readonly EnvironmentStatus[] | undefined): boolean {
   return !!environments?.some((env) => env.state === 'connected' && env.agents?.some((agent) => agent.state === 'ready'));
 }
 
-/**
- * The welcome's short check: each Environment, its state and its agents',
- * and what to fix, until some agent is ready; the full table, with Reload,
- * is in Settings.
- */
 export function EnvironmentCheck() {
   const environments = useTopic('environments');
   if (!environments?.length) return <div className="muted">Starting your Environments…</div>;
@@ -1152,7 +1089,6 @@ export function EnvironmentCheck() {
   );
 }
 
-/** Each agent of an Environment on a line of its own: its name, version, state, and what to fix. */
 function AgentList({ agents, os }: { agents: AgentStatus[]; os?: string }) {
   return (
     <ul className="agent-list" aria-label="Agents">
@@ -1189,12 +1125,10 @@ function EnvironmentState({ env }: { env: EnvironmentStatus }) {
   );
 }
 
-/** What to fix in the Environment's shell before its agents can be found there. */
 function EnvironmentWarnings({ env }: { env: EnvironmentStatus }) {
   return <Warning text={shellWarning(env)} />;
 }
 
-/** The agent's name, version and state: on two lines, or `inline` on one. */
 function AgentCell({ agent, inline }: { agent: AgentStatus; inline?: boolean }) {
   const label = agent.state === 'installing' ? installLabel(agent) : agent.checking ? 'checking' : agent.state;
   const Name = inline ? 'span' : 'div';
@@ -1311,7 +1245,6 @@ function AgentStatusLine({ agent }: { agent: AgentStatus }) {
   );
 }
 
-/** Native Windows has no login shell, so only other Environments warn. */
 function shellWarning(env: EnvironmentStatus): string | undefined {
   if (env.shellEnvironment !== 'bridge' || env.bridge?.os === 'windows') return undefined;
   return "Loom couldn't read your login shell's environment, so tools set up in your shell profile (mise, asdf, ~/.local/bin) may not be found.";

@@ -1,7 +1,3 @@
-// Session details: what rarely changes about the open Session (its Project,
-// Environment, working copy, branch, agent and model) and its usage, in a
-// popover opened from its title, its branch or the ⋯ menu,
-// rather than kept on screen. An archived Session's are read-only.
 import { Check, CodeXml, Copy, Info, SquareTerminal, TriangleAlert } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import { APPROVAL_MODES, modelNameIn, primaryAgentName, type EnvironmentStatus, type Project, type Server, type Session } from '../shared/api';
@@ -17,28 +13,18 @@ import { primaryAgentOf, useSessionModels, useSessionPrimaryAgents } from './che
 import { Popover } from './Popover';
 import { ServersGroup } from './Servers';
 
-/** Session details show whole, room allowing, rather than scroll like a menu. */
 const DETAILS_MAX_HEIGHT = 640;
 
-/** Whole numbers with thousands separators: 12,345. */
 const wholeNumber = new Intl.NumberFormat('en');
 
-/** Whether the Session's working copy can be opened in the editor or a terminal: not archived, its worktree there. */
 export function openable(session: Session): boolean {
   return session.status !== 'archived' && !session.worktreeMissing;
 }
 
-/** Break points after the `/ - _ .` of a path, branch or id, so that it wraps between its parts rather than mid-word. */
 export function breakable(text: string): ReactNode {
   return text.split(/(?<=[/\-_.])/).flatMap((part, at) => (at === 0 ? [part] : [<wbr key={at} />, part]));
 }
 
-/**
- * The Session's details beside `anchor`, in three groups (Where, Agent and
- * Usage), each fact with the actions that go with it: no editor or terminal
- * for an archived Session or one whose worktree is missing. What goes wrong
- * running an action goes to `onError`.
- */
 export function SessionDetails({ session, project, servers, anchor, onClose, onError }: { session: Session; project: Project | undefined; servers: Server[] | undefined; anchor: RefObject<HTMLElement | null>; onClose: () => void; onError: (message: string | undefined) => void }) {
   const api = useApi();
   const environment = useTopic('environments')?.find((e) => e.id === project?.checkout.environmentId);
@@ -46,13 +32,11 @@ export function SessionDetails({ session, project, servers, anchor, onClose, onE
   const run = (command: 'sessions.openInEditor' | 'sessions.openInTerminal') => attempt(onError, () => api.invoke(command, { id: session.id }));
   const model = session.model ?? session.agentConfig?.model;
   const models = listedModels(useSessionModels(session, project?.id).listed);
-  // Not picked, the model is the agent's default: the one it runs with, once it has said, or else the one the checkout's models mark.
   const agentDefault = session.model === undefined ? (session.agentConfig?.model ?? defaultModelOf(models)?.id) : undefined;
   const effort = session.effort ?? session.agentConfig?.effort;
   const primaryAgent = primaryAgentOf(session);
   const primaryAgents = useSessionPrimaryAgents(session, project?.id).offered;
   const { workingCopy } = session;
-  // Archiving leaves a worktree to the Sessions still working in it.
   const sessions = useTopic('sessions');
   const worktreeRemoved =
     workingCopy.kind === 'worktree' &&
@@ -137,7 +121,6 @@ export function SessionDetails({ session, project, servers, anchor, onClose, onE
   );
 }
 
-/** The native Environment by its OS, a WSL one by its distro (its label). */
 function environmentText(environment: EnvironmentStatus | undefined): string {
   if (!environment) return 'Unknown';
   const os = environment.bridge?.os;
@@ -156,7 +139,6 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** A fact, by its name, with the actions that go with it at the end. */
 function Fact({ label, actions, children }: { label: string; actions?: ReactNode; children: ReactNode }) {
   return (
     <div className="fact">
@@ -177,7 +159,6 @@ export function IconAction({ label, icon, onClick }: { label: string; icon: Reac
   );
 }
 
-/** Puts `text` on the clipboard, saying how that went for a moment. */
 export function CopyAction({ text, label }: { text: string; label: string }) {
   const [outcome, setOutcome] = useState<'copied' | 'failed'>();
   useEffect(() => {
@@ -195,7 +176,6 @@ export function CopyAction({ text, label }: { text: string; label: string }) {
   return <IconAction label={said} icon={outcome === 'copied' ? <Check /> : outcome === 'failed' ? <TriangleAlert /> : <Copy />} onClick={copy} />;
 }
 
-/** Context used against its size, as words and a bar. */
 export function ContextBar({ used, size }: { used: number; size: number }) {
   const percent = contextPercent({ used, size });
   return (
@@ -210,13 +190,11 @@ export function ContextBar({ used, size }: { used: number; size: number }) {
   );
 }
 
-/** The Session's Working time so far, in milliseconds, at clock time `now`. */
 export function workingMs(session: Session, now: number): number {
   const since = session.status === 'working' ? session.usage?.workingSince : undefined;
   return (session.usage?.workingMs ?? 0) + (since === undefined ? 0 : Math.max(0, now - since));
 }
 
-/** The Session's Working time, counting up each second while it runs. */
 function WorkingTime({ session }: { session: Session }) {
   const since = session.status === 'working' ? session.usage?.workingSince : undefined;
   const [now, setNow] = useState(() => Date.now());

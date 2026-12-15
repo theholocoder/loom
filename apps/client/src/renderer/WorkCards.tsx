@@ -1,6 +1,3 @@
-// How the agent worked, in a Session's transcript: its thinking and its tool
-// calls, each folded away behind a header the user can open (a run of calls
-// in a row behind one), and its plan.
 import { Brain, ChevronRight, Circle, CircleCheck, CircleCheckBig, CircleDot, CircleSlash, FilePen, FileText, Globe, ListTodo, LoaderCircle, OctagonX, Search, Sparkles, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { toolLine, type PlanStatus, type SkillText as SkillTextRead, type ToolDiff, type TranscriptItem } from '../shared/api';
@@ -13,7 +10,6 @@ type Thinking = Extract<TranscriptItem, { kind: 'thinking' }>;
 type Tool = Extract<TranscriptItem, { kind: 'tool' }>;
 type Plan = Extract<TranscriptItem, { kind: 'plan' }>;
 
-/** A header button that shows or hides its body. */
 function Fold({ className, head, open, onToggle, children }: { className: string; head: ReactNode; open: boolean; onToggle: () => void; children: ReactNode }) {
   const body = useId();
   return (
@@ -40,7 +36,6 @@ export function FoldLine({ className, label, children }: { className: string; la
   );
 }
 
-/** The agent's thinking: open while it streams, folded once done, unless the user chose. */
 export function ThinkingBlock({ item }: { item: Thinking }) {
   const [chosen, setChosen] = useState<boolean>();
   const open = chosen ?? item.streaming;
@@ -73,11 +68,6 @@ const STATUS = {
   failed: { label: 'Failed', icon: <OctagonX className="sm" /> },
 } as const;
 
-/**
- * One tool call, whoever's tool it is, on one line until the user opens it:
- * its tool (its name, or else its kind), what it worked on, its status.
- * Inside, a shell call's command, an edit's diffs, or its input; then its output.
- */
 export function ToolCard({ item, sessionId }: { item: Tool; sessionId: number }) {
   const [open, setOpen] = useState(false);
   if (isSkillCall(item)) return <SkillCard item={item} sessionId={sessionId} />;
@@ -103,12 +93,10 @@ export function ToolCard({ item, sessionId }: { item: Tool; sessionId: number })
   );
 }
 
-/** Whether a call is the agent loading a skill: Claude Code's Skill tool, OpenCode's skill tool. */
 function isSkillCall(call: Tool): boolean {
   return call.name?.toLowerCase() === 'skill';
 }
 
-/** The skill a call loaded, by name: from its input (Claude Code's `skill`, OpenCode's `name`), else its title. */
 function skillNameOf(call: Tool): string {
   try {
     const { skill, name } = JSON.parse(call.input ?? '{}') as { skill?: unknown; name?: unknown };
@@ -118,12 +106,6 @@ function skillNameOf(call: Tool): string {
   return call.title.replace(/^Load skill:\s*/, '');
 }
 
-/**
- * A skill the agent loaded, on a line of its own like its thinking, until the
- * user opens it to the skill itself: the text the agent keeps of it (Claude
- * Code's, in its transcript), else what the call answered (OpenCode's skill
- * tool answers with the skill).
- */
 function SkillCard({ item, sessionId }: { item: Tool; sessionId: number }) {
   const [open, setOpen] = useState(false);
   return (
@@ -147,7 +129,6 @@ function SkillCard({ item, sessionId }: { item: Tool; sessionId: number }) {
   );
 }
 
-/** Inside a skill: its text once loaded, as the agent gave it the model; what went wrong when it failed. */
 function SkillText({ item, sessionId }: { item: Tool; sessionId: number }) {
   const api = useApi();
   const [read, setRead] = useState<SkillTextRead>();
@@ -174,7 +155,6 @@ function SkillText({ item, sessionId }: { item: Tool; sessionId: number }) {
   );
 }
 
-/** Inside a tool call: a shell call's command, an edit's diffs, or its input; then its output. */
 function ToolDetail({ item }: { item: Tool }) {
   return (
     <>
@@ -196,7 +176,6 @@ function ToolDetail({ item }: { item: Tool }) {
   );
 }
 
-/** Each file an edit changed: its path, then its diff, or why it isn't shown. */
 function ToolDiffs({ diffs }: { diffs: ToolDiff[] }) {
   const theme = useTheme();
   return diffs.map((diff, at) => (
@@ -210,7 +189,6 @@ function ToolDiffs({ diffs }: { diffs: ToolDiff[] }) {
   ));
 }
 
-/** A tool call's status, as an icon named for it. */
 function StatusIcon({ status }: { status: Tool['status'] }) {
   return (
     <span className={`tool-status ${status}${status === 'running' ? ' spin' : ''}`} role="img" aria-label={STATUS[status].label} title={STATUS[status].label}>
@@ -219,18 +197,10 @@ function StatusIcon({ status }: { status: Tool['status'] }) {
   );
 }
 
-/** Tool calls in a row, with the thinking between two of them: shown as one line. */
 export interface ToolRun {
   run: Array<Tool | Thinking>;
 }
 
-/**
- * Gathers the runs out of a conversation's parts: two or more tool calls in
- * a row (`callOf` says which parts are calls that may join one), with the
- * thinking between two of them (`thoughtsOf` says which parts are only
- * thinking). Thinking before the first call, a skill loaded, and every
- * other part, ends a run; a call alone stays as it is.
- */
 export function withRuns<P>(parts: P[], callOf: (part: P) => Tool | undefined, thoughtsOf: (part: P) => Thinking[] | undefined): Array<P | ToolRun> {
   const runCallOf = (part: P) => {
     const call = callOf(part);
@@ -262,7 +232,6 @@ export function withRuns<P>(parts: P[], callOf: (part: P) => Tool | undefined, t
 
 type Category = 'read' | 'search' | 'run' | 'edit' | 'fetch' | 'other';
 
-/** What a run's calls did, by category: its icon, and how the summary says it. Reads and edits count files. */
 const CATEGORY: Record<Category, { icon: LucideIcon; label: string; says: (n: number) => string }> = {
   read: { icon: FileText, label: 'Read', says: (n) => `read ${n} ${n === 1 ? 'file' : 'files'}` },
   search: { icon: Search, label: 'Searched', says: (n) => (n === 1 ? 'searched once' : `searched ${n} times`) },
@@ -272,7 +241,6 @@ const CATEGORY: Record<Category, { icon: LucideIcon; label: string; says: (n: nu
   other: { icon: Wrench, label: 'Other tools', says: (n) => `${n} other ${n === 1 ? 'call' : 'calls'}` },
 };
 
-/** Which category a call is in, from its kind, or else its tool's name. */
 function categoryOf(call: Tool): Category {
   const kind = call.toolKind ?? '';
   const name = (call.name ?? '').toLowerCase();
@@ -284,14 +252,12 @@ function categoryOf(call: Tool): Category {
   return 'other';
 }
 
-/** The files a read or an edit worked on, or else the call itself, so each counts once. */
 function filesOf(call: Tool): string[] {
   if (call.diffs?.length) return call.diffs.map((d) => d.path);
   if (call.subject) return call.subject.split(', ');
   return [`#${call.toolCallId}`];
 }
 
-/** What a run did, category by category in the order first done: "Read 2 files, searched once". */
 function summaryOf(calls: Tool[]): { categories: Category[]; text: string } {
   const counted = new Map<Category, Set<string>>();
   for (const call of calls) {
@@ -304,12 +270,6 @@ function summaryOf(calls: Tool[]): { categories: Category[]; text: string } {
   return { categories: [...counted.keys()], text: text.charAt(0).toUpperCase() + text.slice(1) };
 }
 
-/**
- * A run of tool calls on one line until the user opens it: an icon for each
- * kind of thing it did, what it did, how many of its calls failed and how
- * many there are, and where it ended. While the agent works in it (`live`),
- * the call going on now ends the line. Inside, a row per call and per thought.
- */
 export function ToolRunCard({ run, live }: { run: ToolRun['run']; live: boolean }) {
   const [open, setOpen] = useState(false);
   const calls = run.filter((m): m is Tool => m.kind === 'tool');
@@ -354,7 +314,6 @@ export function ToolRunCard({ run, live }: { run: ToolRun['run']; live: boolean 
   );
 }
 
-/** One call of a run, on a line without a card, opening to its detail in place. */
 function ToolRow({ item }: { item: Tool }) {
   const [open, setOpen] = useState(false);
   const { tool, what } = toolLine(item);
@@ -377,7 +336,6 @@ function ToolRow({ item }: { item: Tool }) {
   );
 }
 
-/** A thought of a run: its first line, opening to all of it. */
 function ThoughtRow({ item }: { item: Thinking }) {
   const [open, setOpen] = useState(false);
   return (
@@ -404,7 +362,6 @@ const STEP: Record<PlanStatus, { label: string; icon: ReactNode }> = {
   cancelled: { label: 'Cancelled', icon: <CircleSlash className="sm" /> },
 };
 
-/** The agent's plan for its run, as it last gave it: open, each step with where it is. Nothing once emptied. */
 export function PlanCard({ item }: { item: Plan }) {
   if (item.entries.length === 0) return null;
   const done = item.entries.filter((e) => e.status === 'completed').length;
