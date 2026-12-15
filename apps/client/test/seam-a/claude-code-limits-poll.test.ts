@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 async function usageEndpoint(token: string) {
-  const endpoint = { asked: 0, fiveHour: 19, weekly: 14, refusal: undefined as Record<string, string> | undefined };
+  const endpoint = { asked: 0, fiveHour: 19, weekly: 14, fable: 3.5, refusal: undefined as Record<string, string> | undefined };
   const server = createServer((req, res) => {
     if (req.headers.authorization !== `Bearer ${token}`) {
       res.writeHead(401).end();
@@ -31,7 +31,18 @@ async function usageEndpoint(token: string) {
       return;
     }
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ five_hour: { utilization: endpoint.fiveHour, resets_at: FIVE_HOUR_RESET }, seven_day: { utilization: endpoint.weekly, resets_at: WEEKLY_RESET }, seven_day_opus: null }));
+    res.end(
+      JSON.stringify({
+        five_hour: { utilization: endpoint.fiveHour, resets_at: FIVE_HOUR_RESET },
+        seven_day: { utilization: endpoint.weekly, resets_at: WEEKLY_RESET },
+        seven_day_opus: null,
+        limits: [
+          { kind: 'session', group: 'session', percent: endpoint.fiveHour, resets_at: FIVE_HOUR_RESET, scope: null },
+          { kind: 'weekly_all', group: 'weekly', percent: endpoint.weekly, resets_at: WEEKLY_RESET, scope: null },
+          { kind: 'weekly_scoped', group: 'weekly', percent: Math.round(endpoint.fable), percent_precise: endpoint.fable, resets_at: WEEKLY_RESET, scope: { model: { id: null, display_name: 'Fable' }, surface: null } },
+        ],
+      }),
+    );
   });
   servers.push(server);
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
@@ -79,7 +90,7 @@ describe.skipIf(windows)("Claude Code's subscription limits, asked every ten min
     const { main, endpoint } = await withClaudeCode({ subscriptionType: 'team' });
 
     expect(await waitFor(main.api, 'subscriptionLimits', (all) => all.length > 0)).toEqual([
-      { agent: 'Claude Code', environmentId: 'native', fiveHour: { used: 0.19, resetsAt: Date.parse(FIVE_HOUR_RESET) }, weekly: { used: 0.14, resetsAt: Date.parse(WEEKLY_RESET) } },
+      { agent: 'Claude Code', environmentId: 'native', fiveHour: { used: 0.19, resetsAt: Date.parse(FIVE_HOUR_RESET) }, weekly: { used: 0.14, resetsAt: Date.parse(WEEKLY_RESET) }, fableWeekly: { used: 0.035, resetsAt: Date.parse(WEEKLY_RESET) } },
     ]);
 
     endpoint.fiveHour = 42;
