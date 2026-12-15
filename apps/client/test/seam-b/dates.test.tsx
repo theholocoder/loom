@@ -108,12 +108,12 @@ describe('dates and times', () => {
     fireEvent.click(within(screen.getByRole('menu', { name: 'Snooze' })).getByRole('menuitem', { name: 'Custom…' }));
     const custom = within(screen.getByRole('dialog', { name: 'Snooze' }));
 
-    fireEvent.change(custom.getByLabelText('Date'), { target: { value: '2026-11-12' } });
+    fireEvent.change(custom.getByLabelText('Date'), { target: { value: '12/11/2026' } });
     fireEvent.change(custom.getByLabelText('Time'), { target: { value: '14:30' } });
     expect(custom.getByRole('status').textContent).toBe('Comes back Tomorrow 14:30');
-    fireEvent.change(custom.getByLabelText('Date'), { target: { value: '2026-11-20' } });
+    fireEvent.change(custom.getByLabelText('Date'), { target: { value: '20/11/2026' } });
     expect(custom.getByRole('status').textContent).toBe('Comes back 20 Nov 14:30');
-    fireEvent.change(custom.getByLabelText('Date'), { target: { value: '2026-11-01' } });
+    fireEvent.change(custom.getByLabelText('Date'), { target: { value: '01/11/2026' } });
     expect(custom.queryByRole('status')).toBeNull();
   });
 });

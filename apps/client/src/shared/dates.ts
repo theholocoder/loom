@@ -93,6 +93,12 @@ function daysFrom(now: number, at: number): number {
   return Math.round((startOfDay(at) - startOfDay(now)) / DAY);
 }
 
+const NUMERIC_DAY: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit', day: '2-digit' };
+
+type DayField = 'year' | 'month' | 'day';
+
+const DAY_PLACEHOLDERS: Record<DayField, string> = { year: 'yyyy', month: 'mm', day: 'dd' };
+
 export class Dates {
   readonly locale: string;
   private readonly formats = new Map<string, Intl.DateTimeFormat>();
@@ -158,6 +164,39 @@ export class Dates {
     if (since < DAY) return `${Math.floor(since / HOUR)}h`;
     if (since < 7 * DAY) return `${Math.floor(since / DAY)}d`;
     return this.day(at, now);
+  }
+
+  numericDay(at: number): string {
+    return this.format(at, NUMERIC_DAY);
+  }
+
+  dayPattern(): string {
+    return this.dayParts()
+      .map((part) => (part.type === 'literal' ? part.value : DAY_PLACEHOLDERS[part.type as DayField]))
+      .join('');
+  }
+
+  dayAt(text: string, hours: number, minutes: number): number | undefined {
+    const numbers = text.match(/\d+/g);
+    const order = this.dayParts().flatMap((part) => (part.type === 'literal' ? [] : [part.type as DayField]));
+    if (numbers?.length !== order.length) return undefined;
+    const field = (name: DayField) => Number(numbers[order.indexOf(name)]);
+    const [year, month, day] = [field('year'), field('month') - 1, field('day')];
+    const at = new Date(year, month, day, hours, minutes);
+    return at.getFullYear() === year && at.getMonth() === month && at.getDate() === day ? at.getTime() : undefined;
+  }
+
+  timeOfDay(text: string): { hours: number; minutes: number } | undefined {
+    const match = /^\s*(\d{1,2})\s*[:.h]\s*(\d{2})\s*(?:([ap])\.?\s*m\.?)?\s*$/i.exec(text);
+    if (!match) return undefined;
+    const [hour, minutes, half] = [Number(match[1]), Number(match[2]), match[3]?.toLowerCase()];
+    if (minutes > 59 || (half ? hour < 1 || hour > 12 : hour > 23)) return undefined;
+    const hours = half ? (hour % 12) + (half === 'p' ? 12 : 0) : hour;
+    return { hours, minutes };
+  }
+
+  private dayParts(): Intl.DateTimeFormatPart[] {
+    return new Intl.DateTimeFormat(this.locale, NUMERIC_DAY).formatToParts(0);
   }
 
   upcoming(at: number, now: number): string {

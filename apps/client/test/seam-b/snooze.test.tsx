@@ -2,8 +2,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Project, Session } from '../../src/shared/api';
+import type { Project, Session, Settings } from '../../src/shared/api';
 import { Dates, ownLocale } from '../../src/shared/dates';
+import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
 
 const NOW = new Date(2026, 10, 11, 10, 42).getTime();
@@ -44,8 +45,8 @@ function session(change: Partial<Session> = {}): Session {
   };
 }
 
-function renderApp(sessions: Session[]) {
-  const main = new FakeMain({ projects: [loom], sessions });
+function renderApp(sessions: Session[], settings: Partial<Settings> = {}) {
+  const main = new FakeMain({ projects: [loom], sessions, settings: { ...DEFAULT_SETTINGS, ...settings } }, { 'settings.systemLocale': () => 'en-US' });
   render(
     <ApiProvider api={main}>
       <App />
@@ -91,14 +92,29 @@ describe('snoozing a Session from its Inbox row', () => {
 
   it('snoozes until a date and time picked', async () => {
     const later = session({ title: 'Later' });
-    const main = renderApp([later]);
+    const main = renderApp([later], { dateFormat: 'en-US', hourCycle: '12h' });
     fireEvent.click(within(openMenu('Later')).getByRole('menuitem', { name: 'Custom…' }));
     const custom = screen.getByRole('dialog', { name: 'Snooze' });
-    fireEvent.change(within(custom).getByLabelText('Date'), { target: { value: '2026-11-20' } });
-    fireEvent.change(within(custom).getByLabelText('Time'), { target: { value: '14:30' } });
+    expect(within(custom).getByLabelText<HTMLInputElement>('Date').placeholder).toBe('mm/dd/yyyy');
+    fireEvent.change(within(custom).getByLabelText('Date'), { target: { value: '11/20/2026' } });
+    fireEvent.change(within(custom).getByLabelText('Time'), { target: { value: '2:30 pm' } });
     fireEvent.click(within(custom).getByRole('button', { name: 'Snooze' }));
     await waitFor(() => expect(main.calls('sessions.snooze')).toEqual([{ id: later.id, until: new Date(2026, 10, 20, 14, 30).getTime() }]));
     expect(screen.queryByRole('dialog', { name: 'Snooze' })).toBeNull();
+  });
+
+  it('asks for the date and time in the regional format picked', async () => {
+    const later = session({ title: 'Later' });
+    const main = renderApp([later], { dateFormat: 'fr-FR', hourCycle: '24h' });
+    fireEvent.click(within(openMenu('Later')).getByRole('menuitem', { name: 'Custom…' }));
+    const custom = screen.getByRole('dialog', { name: 'Snooze' });
+    const date = within(custom).getByLabelText<HTMLInputElement>('Date');
+    const time = within(custom).getByLabelText<HTMLInputElement>('Time');
+    expect([date.value, date.placeholder, time.value]).toEqual(['11/11/2026', 'dd/mm/yyyy', '11:42']);
+    fireEvent.change(date, { target: { value: '03/12/2026' } });
+    fireEvent.change(time, { target: { value: '14:30' } });
+    fireEvent.click(within(custom).getByRole('button', { name: 'Snooze' }));
+    await waitFor(() => expect(main.calls('sessions.snooze')).toEqual([{ id: later.id, until: new Date(2026, 11, 3, 14, 30).getTime() }]));
   });
 
   it('snoozes for a duration given', async () => {
@@ -117,8 +133,11 @@ describe('snoozing a Session from its Inbox row', () => {
     const main = renderApp([session({ title: 'Later' })]);
     fireEvent.click(within(openMenu('Later')).getByRole('menuitem', { name: 'Custom…' }));
     const custom = screen.getByRole('dialog', { name: 'Snooze' });
-    fireEvent.change(within(custom).getByLabelText('Date'), { target: { value: '2026-11-11' } });
-    fireEvent.change(within(custom).getByLabelText('Time'), { target: { value: '09:00' } });
+    fireEvent.change(within(custom).getByLabelText('Date'), { target: { value: '11/11/2026' } });
+    fireEvent.change(within(custom).getByLabelText('Time'), { target: { value: '9:00 AM' } });
+    expect((within(custom).getByRole('button', { name: 'Snooze' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(custom).getByLabelText('Date'), { target: { value: '11/31/2026' } });
+    fireEvent.change(within(custom).getByLabelText('Time'), { target: { value: '10:00 AM' } });
     expect((within(custom).getByRole('button', { name: 'Snooze' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(custom).getByRole('radio', { name: 'For' }));
     fireEvent.change(within(custom).getByLabelText('Hours'), { target: { value: '0' } });
