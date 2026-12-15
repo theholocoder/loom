@@ -920,6 +920,41 @@ describe('Lead notifications', () => {
     expect(prompted(items).slice(1)).toEqual([{ text: 'Then the payment step.', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] }]);
     expect(promptsTo(machine, 'Lead the checkout redesign').slice(1)).toEqual([`${HEADING}\n- Your Session 2 “Cart” finished.\n\nThe user's message to you:\n\nThen the payment step.`]);
   });
+
+  it('wait for the next turn when the user sends the Lead a slash command while they are held, so the agent still reads it as a command', async () => {
+    const { machine, checkout } = leadMachine(
+      { prompt: 'Lead the checkout redesign', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), { hold: 'lead' }, 'Done.'], then: [{ chunks: ['Reviewed.'] }, { chunks: ['Cart noted.'] }] },
+      { 'Write the cart': [{ chunks: ['Cart written.'] }] },
+    );
+    const { main, project } = await withLeads(machine, checkout);
+
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'));
+    await main.api.invoke('sessions.send', { id: lead.id, prompt: '/code-review' });
+    machine.release('lead');
+
+    const items = await said(main, lead.id, 'Cart noted.');
+    await waitFor(main.api, 'sessions', session(lead.id, (s) => s.status === 'waiting'));
+    expect(prompted(items).slice(1)).toEqual([{ text: '/code-review' }, { text: '', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] }]);
+    expect(promptsTo(machine, 'Lead the checkout redesign').slice(1)).toEqual(['/code-review', `${HEADING}\n- Your Session 2 “Cart” finished.`]);
+  });
+
+  it('go with a message the user sends the Lead while they are held that starts with a path, not a command, in the one turn', async () => {
+    const { machine, checkout } = leadMachine(
+      { prompt: 'Lead the checkout redesign', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), { hold: 'lead' }, 'Done.'], then: [{ chunks: ['Both noted.'] }] },
+      { 'Write the cart': [{ chunks: ['Cart written.'] }] },
+    );
+    const { main, project } = await withLeads(machine, checkout);
+
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'));
+    await main.api.invoke('sessions.send', { id: lead.id, prompt: '/src/cart.ts throws on checkout' });
+    machine.release('lead');
+
+    const items = await said(main, lead.id, 'Both noted.');
+    await waitFor(main.api, 'sessions', session(lead.id, (s) => s.status === 'waiting'));
+    expect(prompted(items).slice(1)).toEqual([{ text: '/src/cart.ts throws on checkout', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] }]);
+  });
 });
 
 describe("a Lead's reports", () => {

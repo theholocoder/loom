@@ -90,14 +90,14 @@ describe("a Working Session's queue", () => {
     expect(prompts(machine)).toEqual(['First', 'Third']);
   });
 
-  it('sends an edited message as edited, where it was in the queue', async () => {
+  it('sends an edited message as edited, trimmed as a sent one is, where it was in the queue', async () => {
     const { machine, checkout } = machineWith([{ chunks: ['One.'], hold: 'first' }, { chunks: ['Two.'] }, { chunks: ['Three.'] }]);
     const { main, id } = await withSession(machine, checkout);
     await main.api.invoke('sessions.send', { id, prompt: 'Second' });
     await main.api.invoke('sessions.send', { id, prompt: 'Third' });
     const [second] = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!.queue!;
 
-    await main.api.invoke('sessions.editQueued', { id, queuedId: second!.id, text: 'Second, and the README' });
+    await main.api.invoke('sessions.editQueued', { id, queuedId: second!.id, text: '  Second, and the README\n' });
 
     expect(queued((await main.api.invoke('sessions.list')).find((s) => s.id === id)!)).toEqual(['Second, and the README', 'Third']);
     machine.release('first');

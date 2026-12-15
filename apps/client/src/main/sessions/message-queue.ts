@@ -63,8 +63,9 @@ export class MessageQueue {
     if (!this.dequeue(id, queuedId)) throw new UserError('There is no such queued message.');
   }
 
-  edit(id: number, queuedId: number, text: string): void {
+  edit(id: number, queuedId: number, typed: string): void {
     const { store } = this.deps;
+    const text = typed.trim();
     const message = this.queued(id, queuedId);
     if (hasNothingToSend({ text, attachments: message.attachments })) throw new UserError('A queued message needs something to send: remove it instead.');
     const edited = { ...message, text };

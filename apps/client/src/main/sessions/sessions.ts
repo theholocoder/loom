@@ -2036,7 +2036,7 @@ export class Sessions {
   }
 
   private sendNext(id: number, message: Message): void {
-    const notifications = this.leadInbox.take(id);
+    const notifications = isSlashCommand(message.text) ? [] : this.leadInbox.take(id);
     this.transcripts.add(id, { kind: 'user', ...message, ...(notifications.length > 0 && { notifications }) });
     this.setStatus(id, { status: 'working' });
     void this.run(id, notifications.length > 0 ? { ...message, text: notificationsPrompt(notifications, message.text) } : message);
@@ -2250,3 +2250,6 @@ function beingRemoved(project: Pick<Project, 'name'>): Error {
   return new UserError(`The Project "${project.name}" is being removed.`);
 }
 
+function isSlashCommand(text: string): boolean {
+  return /^\/[\w:-]+(\s|$)/.test(text);
+}
