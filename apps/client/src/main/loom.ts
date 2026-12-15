@@ -334,7 +334,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     if (environment?.status.state === 'idle') await environment.ready();
   };
   const knownProject = (id: number) => {
-    const project = projectService.list().find((p) => p.id === id);
+    const project = projectService.get(id);
     if (!project) throw new Error(`unknown Project ${id}`);
     return project;
   };
@@ -392,7 +392,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const openSession = new Topic<OpenSessionRequest | null>(null);
   let showing: number | null = null;
   const sessionOf = (id: number) => sessionService.list().find((s) => s.id === id);
-  const projectName = (id: number) => projectService.list().find((p) => p.id === id)?.name ?? `Project ${id}`;
+  const projectName = (id: number) => projectService.get(id)?.name ?? `Project ${id}`;
   const notifications = new Notifications({
     settings: () => settingsService.value.notifications,
     session: sessionOf,
@@ -401,7 +401,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     show: (notification) => options.notify?.(notification),
     open: (sessionId) => openSession.set({ sessionId, click: (openSession.value?.click ?? 0) + 1 }),
   });
-  const environmentIdOf = (projectId: number) => projectService.list().find((p) => p.id === projectId)?.checkout.environmentId;
+  const environmentIdOf = (projectId: number) => projectService.get(projectId)?.checkout.environmentId;
   const environmentForSession = (session: Session) => sessionEnvironmentById(environmentIdOf(session.projectId));
   const sessionEnvironment = (session: Session) => environmentById(environmentIdOf(session.projectId));
   const terminals = new Terminals({
@@ -414,7 +414,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   });
   const sessionForge = new SessionForge({
     session: sessionOf,
-    project: (id) => projectService.list().find((p) => p.id === id),
+    project: (id) => projectService.get(id),
     environment: environmentForSession,
     linkIssue: (id, issue) => sessionService.linkIssue({ id, issue }),
   });
@@ -460,7 +460,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     db,
     clock: options.clock,
     agents,
-    project: (id) => projectService.list().find((p) => p.id === id),
+    project: (id) => projectService.get(id),
     projects: () => projectService.list(),
     newSessionAgent,
     adoptDefaultAgent: (projectId, agent) => projectService.adoptDefaultAgent(projectId, agent),
@@ -545,7 +545,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     db,
     clock: options.clock,
     sessions: sessionService,
-    project: (id) => projectService.list().find((p) => p.id === id),
+    project: (id) => projectService.get(id),
     call: (id) => environmentById(id)?.request,
   });
   const babysitter = babysit;
@@ -643,8 +643,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'projects.setBranchPrefix': ({ id, branchPrefix }) => projectService.setBranchPrefix(id, branchPrefix),
     'projects.edit': (params) => projectService.edit(params),
     'projects.chooseAvatarImage': async ({ id }) => {
-      const project = projects.value.find((p) => p.id === id);
-      if (!project) throw new Error(`unknown Project ${id}`);
+      const project = knownProject(id);
       if (!options.chooseImage) return null;
       const path = await options.chooseImage(await rootToChooseIn(project.checkout));
       return path === null ? null : projectService.setAvatarImage(id, path);

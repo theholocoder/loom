@@ -119,6 +119,10 @@ export class Projects {
     return [...this.projects.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
   }
 
+  get(id: number): Project | undefined {
+    return this.projects.get(id);
+  }
+
   /** The Projects the user removed, by name. */
   listRemoved(): RemovedProject[] {
     return [...this.removed.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
