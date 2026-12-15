@@ -99,3 +99,8 @@ export function defaultBranchError(branch: string): string | undefined {
 export function branchNameProblem(name: string): string | undefined {
   return branchPrefixProblem(name) ?? (name.endsWith('.') ? "it ends with '.'" : undefined);
 }
+
+export function namedByModel({ smartNamesOn, startedByLead, issue, typedBranch }: { smartNamesOn: boolean; startedByLead: boolean; issue: boolean; typedBranch?: string }): { title: boolean; branch: boolean } {
+  const title = smartNamesOn && !startedByLead;
+  return { title, branch: title && !issue && !typedBranch?.trim() };
+}

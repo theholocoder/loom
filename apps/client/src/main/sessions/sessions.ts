@@ -2,7 +2,7 @@ import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
 import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Highlight, type HighlightCounts, type Issue, type LeadAction, type LeadReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
 import { heldBackTogether, startedByNotifications, type HeldBack } from '../../shared/leads';
-import { issueBranch, suggestBranch } from '../../shared/branches';
+import { issueBranch, namedByModel, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type Steered } from '../agents/adapter';
 import { checkTrueOrFalse } from '../../shared/checks';
 import type { Clock, TimerHandle } from '../clock';
@@ -12,8 +12,8 @@ import type { FeedbackDelivery } from './babysit';
 import { feedbackPrompt } from './feedback-prompt';
 import { mergeRequestForge } from '../projects/merge-requests';
 import type { LoomDatabase } from '../storage/database';
-import { branchWhere, checkBranchName, commitWork, createWorktree, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
-import { failedSetup, firstSetup, NO_WORKTREE_YET, progressed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
+import { branchWhere, checkBranchName, commitWork, createWorktree, tryFetchOrigin, type Fetched, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
+import { failedSetup, firstSetup, named, NO_WORKTREE_YET, progressed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
 import { checkAnswer } from '../../shared/answers';
 import { goingOn } from '../../shared/going-on';
 import { classifyApproval, mayPush, type ApprovalContext, type ApprovalVerdict } from './approvals';
@@ -43,6 +43,7 @@ import { RenderedPages } from './rendered-pages';
 import { AgentImages } from './agent-images';
 import { LinkCalls, type LinkTool } from './link-calls';
 import { RunCards } from './run-cards';
+import type { Namer, SessionNames } from './smart-names';
 import { baseNamed, checkBranch, checkExisting, checkIssue, checkPick, CONTINUE_AFTER_STOP_PROMPT, CONTINUE_PROMPT, continueAfterErrorPrompt, issuePrompt, mergeRequestPrompt, messageOf, promptText, titleOf, type Message } from './session-inputs';
 
 export interface SessionsOptions {
@@ -84,6 +85,7 @@ export interface SessionsOptions {
   onLimits?: (agent: string, environmentId: string, limits: SubscriptionLimitReport) => void;
   onCleanup?: (notice: CleanupNotice) => void;
   openHighlights: (id: number) => Highlight[];
+  namer?: Namer;
   onLeadAction: (action: LeadAction) => void;
   onAgentRecovered?: (recovery: AgentRecovery) => void;
 }
@@ -398,6 +400,9 @@ export class Sessions {
     let path = project.checkout.path;
     let branch: string | undefined;
     let worktree: NewWorktree['branch'] | undefined;
+    const { namer } = this.options;
+    const byModel = namedByModel({ smartNamesOn: namer?.on() === true, startedByLead: title !== undefined || leadId !== undefined, issue: !!issue, typedBranch: params.branch });
+    const namesBranch = byModel.branch && workingCopy === 'worktree' && existing === undefined;
     const claimed = existing && 'worktree' in existing;
     if (existing && 'worktree' in existing) {
       const found = await this.claims.inGitQueue(projectId, async () => {
@@ -412,11 +417,12 @@ export class Sessions {
       if (existing) {
         worktree = { existing: existing.branch };
       } else {
-        const name = params.branch?.trim() || (issue ? issueBranch(project.branchPrefix, issue) : suggestBranch(project.branchPrefix, text));
+        const typed = params.branch?.trim();
+        const name = typed || (issue ? issueBranch(project.branchPrefix, issue) : suggestBranch(project.branchPrefix, text));
         await checkBranchName(this.environmentOf({ projectId }), name);
         worktree = { new: name, ...(params.base !== undefined && { base: params.base }) };
       }
-      branch = 'new' in worktree ? worktree.new : worktree.existing.name;
+      branch = namesBranch ? undefined : 'new' in worktree ? worktree.new : worktree.existing.name;
     }
     const now = this.options.clock.now();
     const stored: NewSession = {
@@ -438,7 +444,7 @@ export class Sessions {
       lead: params.lead || undefined,
       leadId,
     };
-    const setup = firstSetup(worktree && { branch: branch!, fetches: 'new' in worktree || worktree.existing.remote });
+    const setup = firstSetup(worktree && { branch, fetches: 'new' in worktree || worktree.existing.remote, namesBranch });
     let id: number;
     try {
       const session = await this.store.insert(stored);
@@ -460,7 +466,8 @@ export class Sessions {
     this.transcripts.add(id, { kind: 'user', ...message });
     this.store.publish();
     const session = this.store.get(id);
-    return { session, ready: this.setUp(id, worktree, message, { awaited }) };
+    const names = byModel.title && namer ? this.nameSession(namer, id, projectId, text) : undefined;
+    return { session, ready: this.setUp(id, worktree, message, { awaited, names: namesBranch ? names : undefined }) };
   }
 
   private assertSetUp(id: number): void {
@@ -486,17 +493,46 @@ export class Sessions {
     }
   }
 
-  private async setUp(id: number, worktree: NewWorktree['branch'] | undefined, message: Message, { awaited }: { awaited: boolean }): Promise<void> {
+  private async nameSession(namer: Namer, id: number, projectId: number, request: string): Promise<SessionNames> {
+    const provisional = this.store.get(id).title;
+    const names = await namer.name(projectId, request).catch((error: unknown): SessionNames => {
+      console.error(`could not name Session ${id}:`, error);
+      return {};
+    });
+    if (names.title && this.store.has(id) && !this.store.isDeleted(id) && this.store.get(id).title === provisional) this.store.update(id, { title: names.title });
+    return names;
+  }
+
+  private async namedBranch(id: number, worktree: Extract<NewWorktree['branch'], { new: string }>, names: Promise<SessionNames>): Promise<NewWorktree['branch']> {
+    const { branch } = await names;
+    const chosen = branch ?? worktree.new;
+    const setup = this.store.find(id)?.setup;
+    if (setup && !setupFailed(setup)) {
+      this.store.update(id, { setup: named(setup, chosen), branch: chosen });
+    }
+    return { ...worktree, new: chosen };
+  }
+
+  private async setUp(id: number, worktree: NewWorktree['branch'] | undefined, message: Message, { awaited, names }: { awaited: boolean; names?: Promise<SessionNames> }): Promise<void> {
     const { projectId } = this.store.get(id);
     if (worktree) {
       try {
         const project = this.options.project(projectId);
         if (!project) throw new UserError('The Project was removed.');
         const environment = this.environmentOf({ projectId });
+        let branch = worktree;
+        let fetched: Fetched | undefined;
+        if ('new' in worktree && names) {
+          const fetching = this.claims.inGitQueue(projectId, () => tryFetchOrigin(environment, project.checkout.path)).then((result) => {
+            this.changeSetup(id, (setup) => progressed(setup, { fetched: result }));
+            return result;
+          });
+          [branch, fetched] = await Promise.all([this.namedBranch(id, worktree, names), fetching]);
+        }
         const made = await this.claims.inGitQueue(projectId, async () => {
           const made = await createWorktree(
             environment,
-            { checkout: project.checkout.path, projectName: project.name, branchPrefix: project.branchPrefix, ...defaultBranchOf(project), branch: worktree, root: this.options.worktreeRoot() },
+            { checkout: project.checkout.path, projectName: project.name, branchPrefix: project.branchPrefix, ...defaultBranchOf(project), branch, fetched, root: this.options.worktreeRoot() },
             (event) => this.changeSetup(id, (setup) => progressed(setup, event)),
           );
           this.claims.claim(made.path);

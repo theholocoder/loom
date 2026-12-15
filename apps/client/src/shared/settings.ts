@@ -1,4 +1,4 @@
-import { DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, DEFAULT_DIFF_COLLAPSED_PATTERNS, DEFAULT_DIFF_VIEW, DEFAULT_HIGHLIGHTS, DEFAULT_NOTIFICATIONS, isApprovalMode, isUsageChipLimit, isUsageRange, MODEL_PRICE_KINDS, modelKey, type ApprovalSetting, type CommandName, type Commands, type HighlightsSettings, type ModelPrice, type Settings } from './api';
+import { DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, DEFAULT_DIFF_COLLAPSED_PATTERNS, DEFAULT_DIFF_VIEW, DEFAULT_HIGHLIGHTS, DEFAULT_NOTIFICATIONS, DEFAULT_SMART_NAMES, isApprovalMode, isUsageChipLimit, isUsageRange, MODEL_PRICE_KINDS, modelKey, type ApprovalSetting, type CommandName, type Commands, type HelperModelSettings, type ModelPrice, type Settings } from './api';
 import { DEFAULT_APPEARANCE, isAccent, isDarkTheme, isDensity, isFontSize, isLightTheme, isMonoFont, isThemeChoice, isUiFont } from './appearance';
 import { checkTrueOrFalse } from './checks';
 import { splitCommandLine } from './command-line';
@@ -60,7 +60,8 @@ const SETTINGS = {
   inbox: fields(DEFAULT_INBOX, { width: inboxWidth, open: trueOrFalse('Whether the Inbox is shown') }, { what: "The Inbox's settings", part: "part of the Inbox's settings" }),
   keybindings: { default: DEFAULT_KEYBINDINGS, read: readKeybindings },
   diffView: whole(DEFAULT_DIFF_VIEW, eachPart(DEFAULT_DIFF_VIEW, trueOrFalse("Each part of the Changes view's layout"))),
-  highlights: checked(DEFAULT_HIGHLIGHTS, checkHighlights),
+  highlights: checked(DEFAULT_HIGHLIGHTS, helperModel({ what: 'Session highlights', does: 'checks Sessions for highlights' })),
+  smartNames: checked(DEFAULT_SMART_NAMES, helperModel({ what: 'Smart names', does: 'names new Sessions' })),
   modelPrices: {
     default: {},
     read: (stored) => (isObject(stored) ? Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, ModelPrice] => isModelPrice(entry[1]))) : {}),
@@ -260,19 +261,21 @@ function checkApprovalSetting(setting: unknown): ApprovalSetting {
   return setting;
 }
 
-function checkHighlights(value: unknown, context: SettingsContext): HighlightsSettings {
-  if (!isObject(value)) throw new Error('Session highlights must be an object.');
-  const { on, agent, model, effort } = value;
-  checkTrueOrFalse(on, 'Whether Session highlights is on');
-  if ((agent !== undefined && typeof agent !== 'string') || (model !== undefined && typeof model !== 'string') || (effort !== undefined && typeof effort !== 'string')) {
-    throw new Error("Session highlights' agent, model and Effort must be text.");
-  }
-  const picked = model?.trim();
-  const level = effort?.trim();
-  if ((on || picked) && !agent) throw new UserError('Pick the agent that checks Sessions for highlights before its model.');
-  if (agent) context.checkAgent(agent);
-  if (on && !picked) throw new UserError('Pick the model that checks Sessions for highlights before turning it on.');
-  return { on, ...(agent ? { agent } : {}), ...(picked ? { model: picked } : {}), ...(picked && level ? { effort: level } : {}) };
+function helperModel({ what, does }: { what: string; does: string }) {
+  return (value: unknown, context: SettingsContext): HelperModelSettings => {
+    if (!isObject(value)) throw new Error(`${what} must be an object.`);
+    const { on, agent, model, effort } = value;
+    checkTrueOrFalse(on, `Whether ${what} is on`);
+    if ((agent !== undefined && typeof agent !== 'string') || (model !== undefined && typeof model !== 'string') || (effort !== undefined && typeof effort !== 'string')) {
+      throw new Error(`${what}' agent, model and Effort must be text.`);
+    }
+    const picked = model?.trim();
+    const level = effort?.trim();
+    if ((on || picked) && !agent) throw new UserError(`Pick the agent that ${does} before its model.`);
+    if (agent) context.checkAgent(agent);
+    if (on && !picked) throw new UserError(`Pick the model that ${does} before turning it on.`);
+    return { on, ...(agent ? { agent } : {}), ...(picked ? { model: picked } : {}), ...(picked && level ? { effort: level } : {}) };
+  };
 }
 
 function checkCommand(command: string): string {

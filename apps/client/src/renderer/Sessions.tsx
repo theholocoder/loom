@@ -1,12 +1,12 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, awaitsWorktree, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
+import { APPROVAL_MODES, awaitsWorktree, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { LEAD_DESCRIPTION } from '../shared/leads';
 import { BecameLead, LeadFilterBar, LeadIcon, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type LeadFilter } from './Leads';
 import { leadParts, needsYouOf, type LeadPart } from './lead-log';
 import { WAITING } from './status-looks';
 import { goingOn } from '../shared/going-on';
-import { branchName, branchNameProblem, issueBranch, suggestBranch } from '../shared/branches';
+import { branchName, branchNameProblem, issueBranch, namedByModel, suggestBranch } from '../shared/branches';
 import { splitDetails, withDetails } from '../shared/errors';
 import { panelsIn } from '../shared/panels';
 import { replyExcerpt, replyPrompt } from '../shared/quotes';
@@ -210,7 +210,6 @@ export function NewSession({
   const branchProblem = typedBranch ? branchNameProblem(typedBranch) : undefined;
   const branchError = branchProblem && `"${typedBranch}" can't be a branch name: ${branchProblem}`;
   const branchErrorId = useId();
-  const suggested = !chosen ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const environments = useTopic('environments');
   const settings = useTopic('settings');
   const agentsOff = settings?.agentsOff ?? [];
@@ -236,6 +235,8 @@ export function NewSession({
   const leadsOn = settings?.leads ?? false;
   const [pickedLead, setLead] = useState(restored?.lead ?? false);
   const lead = leadsOn && pickedLead;
+  const namesBranch = namedByModel({ smartNamesOn: !!settings && helperModelOn(settings.smartNames, (name) => !agentsOff.includes(name)), startedByLead: false, issue: !!issue }).branch;
+  const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const forgetDraft = useForgetDraft();
   const drafts = useDraftKeeper();
   const escape = useRef<() => void>(undefined);
@@ -346,7 +347,7 @@ export function NewSession({
                   <input
                     className="branch tech"
                     aria-label="Branch"
-                    placeholder={`${chosen.branchPrefix}/…`}
+                    placeholder={namesBranch ? 'Named from your prompt' : `${chosen.branchPrefix}/…`}
                     value={editedBranch ?? suggested}
                     aria-invalid={branchError ? true : undefined}
                     aria-describedby={branchError ? branchErrorId : undefined}
@@ -1155,6 +1156,8 @@ function SetupCard({ session, onBack, onDiscard }: { session: Session; onBack: (
 
 function setupStepLabel(step: SetupStep, agent: string): string {
   switch (step.kind) {
+    case 'name':
+      return 'Naming your Session';
     case 'fetch':
       return 'Fetching origin';
     case 'worktree':

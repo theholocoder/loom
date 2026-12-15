@@ -1,8 +1,8 @@
 import { withoutUndefined } from '../shared/objects';
-import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Sparkles, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Sparkles, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { agentWarning } from '../shared/agent-warnings';
-import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, type AgentState, type AgentStatus, type HighlightsSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
+import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, type AgentState, type AgentStatus, type HelperModelSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
 import { DEFAULT_SETTINGS } from '../shared/settings';
 import { assignedBindings, checkShortcut, isDefaultKeybindings, MODIFIER_KEYS, REMAPPABLE_SHORTCUTS, sameShortcut, SHORTCUTS, shortcutLabel, takenBy, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { ACCENTS, accentColours, DENSITIES, FONT_SIZES, isDarkTheme, isLightTheme, MATCH_SYSTEM_LABEL, MONO_FONTS, THEMES, UI_FONTS, type Accent, type Appearance, type Theme, type ThemeChoice } from '../shared/appearance';
@@ -516,68 +516,72 @@ const SINGLE_KEYS = REMAPPABLE_SHORTCUTS.map((name) => SHORTCUTS[name].shortcut 
   .filter((shortcut) => !shortcut.ctrl)
   .map(shortcutLabel);
 
-function HighlightsOn({ label }: { label: string }) {
-  const highlights = useTopic('settings')?.highlights;
-  if (!highlights) return null;
-  return (
-    <Toggle
-      label={label}
-      on={highlights.on}
-      disabled={!highlights.on && !(highlights.agent && highlights.model)}
-      change={(api, on) => api.invoke('settings.set', { highlights: withoutUndefined({ ...highlights, on }) })}
-    />
-  );
-}
-
 const NO_AGENT = '';
 
-function HighlightsAgent({ label }: { label: string }) {
-  const highlights = useTopic('settings')?.highlights;
-  const options = useAgentOptions(undefined, highlights?.agent).filter((option) => option.value !== FIRST_READY);
-  if (!highlights) return null;
-  return (
-    <SelectSetting
-      label={label}
-      value={highlights.agent ?? NO_AGENT}
-      options={highlights.agent ? options : [{ value: NO_AGENT, label: 'Pick an agent' }, ...options]}
-      change={(api, agent) => (agent === NO_AGENT || agent === highlights.agent ? Promise.resolve() : api.invoke('settings.set', { highlights: { on: false, agent } }))}
-    />
-  );
+type HelperModelKey = 'highlights' | 'smartNames';
+
+function helperModelControls(key: HelperModelKey, { agentFirst }: { agentFirst: string }) {
+  const set = (api: LoomApi, value: HelperModelSettings) => api.invoke('settings.set', { [key]: value });
+
+  function On({ label }: { label: string }) {
+    const current = useTopic('settings')?.[key];
+    if (!current) return null;
+    return <Toggle label={label} on={current.on} disabled={!current.on && !(current.agent && current.model)} change={(api, on) => set(api, withoutUndefined({ ...current, on }))} />;
+  }
+
+  function Agent({ label }: { label: string }) {
+    const current = useTopic('settings')?.[key];
+    const options = useAgentOptions(undefined, current?.agent).filter((option) => option.value !== FIRST_READY);
+    if (!current) return null;
+    return (
+      <SelectSetting
+        label={label}
+        value={current.agent ?? NO_AGENT}
+        options={current.agent ? options : [{ value: NO_AGENT, label: 'Pick an agent' }, ...options]}
+        change={(api, agent) => (agent === NO_AGENT || agent === current.agent ? Promise.resolve() : set(api, { on: false, agent }))}
+      />
+    );
+  }
+
+  function Model() {
+    const current = useTopic('settings')?.[key];
+    const projectId = useTopic('projects')?.[0]?.id;
+    if (!current) return null;
+    if (!current.agent) return <span className="muted">{agentFirst}</span>;
+    if (projectId === undefined) return <span className="muted">Add a Project to pick one from {current.agent}'s models.</span>;
+    return <ModelOf current={current} agent={current.agent} projectId={projectId} />;
+  }
+
+  function ModelOf({ current, agent, projectId }: { current: HelperModelSettings; agent: string; projectId: number }) {
+    const api = useApi();
+    const models = useCheckoutModels(projectId, agent);
+    const { save, saved, error } = useSaving();
+    const change = (change: Partial<HelperModelSettings>) => void save(set(api, withoutUndefined({ ...current, ...change })));
+    return (
+      <>
+        <div className="row">
+          <ModelPickers
+            agent={agent}
+            models={models.listed}
+            model={current.model}
+            efforts={effortsOf(models.listed, current.model)}
+            effort={current.effort}
+            placeholder="Pick a model"
+            onOpen={models.refresh}
+            onModel={(model) => change({ model, effort: undefined })}
+            onEffort={(effort) => change({ effort })}
+          />
+        </div>
+        <SaveFeedback saved={saved} error={error} />
+      </>
+    );
+  }
+
+  return { On, Agent, Model };
 }
 
-function HighlightsModel() {
-  const highlights = useTopic('settings')?.highlights;
-  const projectId = useTopic('projects')?.[0]?.id;
-  if (!highlights) return null;
-  if (!highlights.agent) return <span className="muted">Pick the agent first.</span>;
-  if (projectId === undefined) return <span className="muted">Add a Project to pick one from {highlights.agent}'s models.</span>;
-  return <HighlightsModelOf highlights={highlights} agent={highlights.agent} projectId={projectId} />;
-}
-
-function HighlightsModelOf({ highlights, agent, projectId }: { highlights: HighlightsSettings; agent: string; projectId: number }) {
-  const api = useApi();
-  const models = useCheckoutModels(projectId, agent);
-  const { save, saved, error } = useSaving();
-  const change = (change: Partial<HighlightsSettings>) => void save(api.invoke('settings.set', { highlights: withoutUndefined({ ...highlights, ...change }) }));
-  return (
-    <>
-      <div className="row">
-        <ModelPickers
-          agent={agent}
-          models={models.listed}
-          model={highlights.model}
-          efforts={effortsOf(models.listed, highlights.model)}
-          effort={highlights.effort}
-          placeholder="Pick a model"
-          onOpen={models.refresh}
-          onModel={(model) => change({ model, effort: undefined })}
-          onEffort={(effort) => change({ effort })}
-        />
-      </div>
-      <SaveFeedback saved={saved} error={error} />
-    </>
-  );
-}
+const Highlights = helperModelControls('highlights', { agentFirst: 'Pick the agent first.' });
+const SmartNames = helperModelControls('smartNames', { agentFirst: 'Pick the naming agent first.' });
 
 function WorktreeRoot({ label }: { label: string }) {
   const stored = useTopic('settings')?.worktreeRoot ?? '';
@@ -735,6 +739,33 @@ const SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    id: 'smart-names',
+    title: 'Smart names',
+    icon: WandSparkles,
+    page: SESSIONS_PAGE,
+    settings: [
+      {
+        title: 'Name new Sessions with a model',
+        description:
+          "When you send a new Session's first message, a model reads it and names the Session and, for a new worktree, its branch, such as feat/smart-branch-names. A branch you type or an issue's branch stays. If the model doesn't answer in time, Loom names them from the prompt. It turns on once its agent and model are picked.",
+        keywords: 'smart branch session title name naming slug',
+        Control: SmartNames.On,
+      },
+      {
+        title: 'Naming agent',
+        description: 'The agent that names new Sessions, whichever agent the Session runs on. Picking another turns smart names off until you pick one of its models.',
+        keywords: 'smart names branch opencode claude code',
+        Control: SmartNames.Agent,
+      },
+      {
+        title: 'Naming model',
+        description: 'It runs as a conversation of its own, with every tool refused, while the Session sets up. A fast, cheap model keeps that wait short.',
+        keywords: 'smart names branch effort',
+        Control: SmartNames.Model,
+      },
+    ],
+  },
+  {
     id: 'stuck',
     title: 'Stuck Sessions',
     icon: Hourglass,
@@ -781,19 +812,19 @@ const SECTIONS: SettingsSection[] = [
         description:
           "After each turn, a model reads what the turn said and did and notes, in the Session's Highlights Panel, what you should know: what's left for you, what wasn't done, risks, assumptions and decisions. It turns on once its agent and model are picked.",
         keywords: 'session highlights',
-        Control: HighlightsOn,
+        Control: Highlights.On,
       },
       {
         title: 'Highlights agent',
         description: 'The agent that checks every Session, whichever agent the Session runs on. Picking another turns highlights off until you pick one of its models.',
         keywords: 'session highlights opencode claude code',
-        Control: HighlightsAgent,
+        Control: Highlights.Agent,
       },
       {
         title: 'Highlights model',
         description: "It runs as a conversation of its own, with every tool refused, so a cheap model does. Its tokens count on the dashboard under its model, but not in the Session's own usage.",
         keywords: 'session highlights effort',
-        Control: HighlightsModel,
+        Control: Highlights.Model,
       },
     ],
   },

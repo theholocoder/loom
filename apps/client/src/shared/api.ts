@@ -242,7 +242,7 @@ export type WaitingReason = 'finished' | 'stopped' | 'question' | 'approval' | '
 
 export type WorkingCopyKind = 'worktree' | 'checkout';
 
-export type SetupStepKind = 'fetch' | 'worktree' | 'agent';
+export type SetupStepKind = 'name' | 'fetch' | 'worktree' | 'agent';
 
 export interface SetupStep {
   kind: SetupStepKind;
@@ -611,14 +611,24 @@ export interface SessionHighlights {
   error?: string;
 }
 
-export interface HighlightsSettings {
+export interface HelperModelSettings {
   on: boolean;
   agent?: string;
   model?: string;
   effort?: string;
 }
 
+export function helperModelOn({ on, agent, model }: HelperModelSettings, agentOn: (name: string) => boolean): boolean {
+  return on && !!agent && !!model && agentOn(agent);
+}
+
+export type HighlightsSettings = HelperModelSettings;
+
 export const DEFAULT_HIGHLIGHTS: HighlightsSettings = { on: false };
+
+export type SmartNamesSettings = HelperModelSettings;
+
+export const DEFAULT_SMART_NAMES: SmartNamesSettings = { on: false };
 
 export const NOTIFICATION_KINDS = ['finished', 'question', 'approval', 'feedback', 'stuck'] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -808,6 +818,7 @@ export interface Settings extends Appearance, DateSettings {
   inbox: InboxSettings;
   diffView: DiffViewSettings;
   highlights: HighlightsSettings;
+  smartNames: SmartNamesSettings;
   notifications: NotificationSettings;
   keybindings: KeybindingSettings;
   modelPrices: Record<string, ModelPrice>;
