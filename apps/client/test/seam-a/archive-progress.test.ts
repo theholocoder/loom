@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempMachine, waitFor } from './harness';
+import { git, startMain, tempMachine, until, waitFor } from './harness';
 import { ARCHIVE_LEAVE_MS } from '../../src/main/sessions/archive-progress';
 import type { ArchiveProgress, EnvironmentStatus, LoomApi, Session } from '../../src/shared/api';
 
@@ -181,5 +181,48 @@ describe("a Session's archive progress", () => {
     expect(leadSeen.map((p) => p?.done)).toEqual([0, 1, 2, 3]);
     expect(cartSeen[0]?.steps).toEqual(['unsaved-work', 'stop-agent', 'remove-worktree']);
     expect(cartSeen.map((p) => p?.done)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("shows a Lead's Sessions' archive as a step when its only Session is still starting", async () => {
+    const machine = tempMachine();
+    const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
+    const startCart = { loomTool: { name: 'start_session', arguments: { prompt: 'Write the cart', title: 'Cart' } } };
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Started.'] }], promptTurns: { 'Lead the checkout': [{ chunks: [startCart, 'Done.'] }], 'Write the cart': [{ chunks: ['Cart written.'] }] } } });
+    const main = await startMain({ machine });
+    await waitFor(main.api, 'environments', ready);
+    await main.api.invoke('settings.set', { leads: true });
+    const project = await main.api.invoke('projects.link', { path: checkout });
+    const { held, release } = machine.holdCommand('git', 'check-ref-format --branch');
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Lead the checkout', lead: true });
+    await until(held);
+    const leadSeen = progressOf(main.api, lead.id);
+
+    const archived = main.api.invoke('sessions.archive', { id: lead.id });
+    await waitFor(main.api, 'sessions', session(lead.id, (s) => s.archiving !== undefined));
+    release();
+
+    expect(await archived).toEqual({ archived: true });
+    expect(leadSeen[0]?.steps).toEqual(['unsaved-work', 'lead-sessions', 'stop-agent']);
+    expect((await main.api.invoke('sessions.list')).filter((s) => s.leadId === lead.id).map((s) => s.status)).toEqual(['archived']);
+  });
+
+  it("names removing a Lead's worktree when that fails, once the Session working in it with the Lead is archived", async () => {
+    const machine = tempMachine();
+    const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
+    const startCart = { loomTool: { name: 'start_session', arguments: { prompt: 'Write the cart', title: 'Cart', branch: 'lead' } } };
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Started.'] }], promptTurns: { 'Lead the checkout': [{ chunks: [startCart, 'Done.'] }], 'Write the cart': [{ chunks: ['Cart written.'] }] } } });
+    const main = await startMain({ machine });
+    await waitFor(main.api, 'environments', ready);
+    await main.api.invoke('settings.set', { leads: true });
+    const project = await main.api.invoke('projects.link', { path: checkout });
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Lead the checkout', lead: true });
+    await waitFor(main.api, 'sessions', (sessions) => sessions.some((s) => s.leadId === lead.id && s.status === 'waiting') && sessions.some((s) => s.id === lead.id && s.status === 'waiting'));
+    git(checkout, 'worktree', 'lock', lead.workingCopy.path);
+
+    await expect(main.api.invoke('sessions.archive', { id: lead.id })).rejects.toThrow('is still there');
+
+    const { archiving } = (await main.api.invoke('sessions.list')).find((s) => s.id === lead.id)!;
+    expect(archiving).toMatchObject({ steps: ['unsaved-work', 'lead-sessions', 'stop-agent', 'remove-worktree'], done: 3 });
+    expect(archiving!.error).toMatch(/^Couldn't remove the worktree: cannot remove a locked working tree/);
   });
 });

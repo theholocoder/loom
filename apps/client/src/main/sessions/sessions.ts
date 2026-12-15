@@ -299,11 +299,11 @@ export class Sessions {
     return session.workingCopy.kind === 'worktree' && !this.worktreeShared(id) && !!this.options.project(session.projectId);
   }
 
-  private worktreeShared(id: number): boolean {
+  private worktreeShared(id: number, closedFirst: (other: Session) => boolean = () => false): boolean {
     const { workingCopy } = this.store.get(id);
     if (workingCopy.kind !== 'worktree') return false;
     if (this.claims.isClaimed(workingCopy.path)) return true;
-    const inUse = (other: Session) => !awaitsWorktree(other) && (other.status !== 'archived' || this.reopening.has(other.id));
+    const inUse = (other: Session) => !awaitsWorktree(other) && (other.status !== 'archived' || this.reopening.has(other.id)) && !closedFirst(other);
     return [...this.store.values()].some((other) => other.id !== id && inUse(other) && other.workingCopy.kind === 'worktree' && other.workingCopy.path === workingCopy.path);
   }
 
@@ -1210,8 +1210,8 @@ export class Sessions {
   private beginArchiveProgress(id: number, { discard, commitWork }: UnsavedHandling, after: ArchiveStep[]): void {
     const session = this.store.get(id);
     if (session.status === 'archived') return this.archiveProgress.clear(id);
-    const removes = session.workingCopy.kind === 'worktree' && !this.worktreeShared(id);
-    const leadSessions = !!session.lead && this.list().some((s) => s.leadId === id && s.status !== 'archived');
+    const removes = session.workingCopy.kind === 'worktree' && !this.worktreeShared(id, (other) => other.leadId === id);
+    const leadSessions = !!session.lead && (this.leadStarts.has(id) || this.list().some((s) => s.leadId === id && s.status !== 'archived'));
     const steps: ArchiveStep[] = [
       ...(removes || session.lead ? (['unsaved-work'] as const) : []),
       ...(leadSessions ? (['lead-sessions'] as const) : []),
