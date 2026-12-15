@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ForgeCli, type ForgeCliScript, type Machine, type MainHarness } from './harness';
+import { git, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type ForgeCli, type ForgeCliScript, type Machine, type MainHarness } from './harness';
 import { readCiOf, type EnvironmentStatus, type ReviewThread, type Session, type TranscriptItem } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -93,7 +93,7 @@ describe('Babysit on GitHub', () => {
 
   it('notifies the new feedback, once desktop notifications of it are on', async () => {
     const { main, id, forge } = await babysat('gh');
-    await main.api.invoke('settings.setNotification', { kind: 'feedback', on: true });
+    await main.api.invoke('settings.set', { notifications: { feedback: true } });
     forge({ comments: [{ id: 2, author: 'bob', body: 'Please add a test', url: `${URLS.gh}#c2` }] });
     await pollAfter(main, id, 3 * MINUTE);
     await main.elapse(QUIET_WINDOW);
@@ -596,7 +596,7 @@ describe('Delete branch when merged', () => {
 
   it('deletes the local branch once its Session is archived on merge, saying so in its conversation', async () => {
     const { main, id, forge, checkout } = await babysat('gh', {}, { worktree: true });
-    await main.api.invoke('settings.setDeleteMergedBranches', { on: true });
+    await main.api.invoke('settings.set', { deleteMergedBranches: true });
     const deleting = waitFor(main.api, 'sessions', (sessions) => sessionOf(sessions, id).archiving?.done === 3);
     const ended = waitFor(main.api, 'sessions', (sessions) => sessionOf(sessions, id).archiving?.done === 4);
     forge({ state: 'merged' });
@@ -610,6 +610,24 @@ describe('Delete branch when merged', () => {
     expect(endedCards(items)[0]).toMatchObject({ state: 'merged', archived: true, branchDeleted: BRANCH });
     expect(hasBranch(checkout, BRANCH)).toBe(false);
     expect(await waitFor(main.api, 'cleanupNotice', (notice) => notice !== null)).toEqual({ kind: 'branch-deleted', sessionId: id, branch: BRANCH });
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps a merged Session being archived while it deletes the branch, archived again meanwhile', async () => {
+    const { machine, main, id, forge, checkout } = await babysat('gh', {}, { worktree: true });
+    await main.api.invoke('settings.set', { deleteMergedBranches: true });
+    const { held, release } = machine.holdCommand('git', `branch -D ${BRANCH}`);
+    forge({ state: 'merged' });
+    const polled = pollEnded(main);
+    await until(held);
+
+    const again = main.api.invoke('sessions.archive', { id }).then((result) => ({ result, branchKept: hasBranch(checkout, BRANCH) }));
+    await expect(main.api.invoke('sessions.delete', { id })).rejects.toThrow('This Session is being archived.');
+    release();
+
+    expect(await again).toEqual({ result: { archived: true }, branchKept: false });
+    await polled;
+    const items = await waitFor(main.api, 'transcript', (all) => endedCards(all).length > 0, { sessionId: id });
+    expect(endedCards(items)[0]).toMatchObject({ archived: true, branchDeleted: BRANCH });
   });
 
   it('deletes the kept branch when the user says so from the card', async () => {
@@ -706,7 +724,7 @@ describe('Delete branch when merged', () => {
 
   it('keeps the branch of a Merge request closed without merging', async () => {
     const { main, id, forge, checkout } = await babysat('gh', {}, { worktree: true });
-    await main.api.invoke('settings.setDeleteMergedBranches', { on: true });
+    await main.api.invoke('settings.set', { deleteMergedBranches: true });
     forge({ state: 'closed' });
     await pollEnded(main);
 
@@ -716,7 +734,7 @@ describe('Delete branch when merged', () => {
 
   it("keeps the branch a checkout Session's checkout has checked out", async () => {
     const { main, id, forge, checkout } = await babysat('gh');
-    await main.api.invoke('settings.setDeleteMergedBranches', { on: true });
+    await main.api.invoke('settings.set', { deleteMergedBranches: true });
     forge({ state: 'merged' });
     await pollEnded(main);
 
@@ -729,7 +747,7 @@ describe('Delete branch when merged', () => {
 async function mergedAndDeleted() {
   const babysitting = await babysat('gh', {}, { worktree: true, turns: [{ chunks: ['Done.'] }], resumedTurns: [{ chunks: ['Back at it.'] }] });
   const { main, id, forge, checkout } = babysitting;
-  await main.api.invoke('settings.setDeleteMergedBranches', { on: true });
+  await main.api.invoke('settings.set', { deleteMergedBranches: true });
   forge({ state: 'merged' });
   await pollEnded(main);
   await waitFor(main.api, 'transcript', (all) => endedCards(all).some((card) => card.branchDeleted === BRANCH), { sessionId: id });
@@ -774,6 +792,23 @@ describe('reopening a Session whose branch was deleted', () => {
 
     expect(await main.api.invoke('sessions.send', { id, prompt: 'One more thing', startFresh: true })).toEqual({ sent: true });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Back at it.'), { sessionId: id });
+  });
+});
+
+describe('reopening a Session whose Merge request is open', () => {
+  it.skipIf(process.platform === 'win32')('refuses to archive it again while it is being reopened, its worktree back', async () => {
+    const { machine, main, id, path } = await babysat('gh', {}, { worktree: true });
+    await main.api.invoke('sessions.archive', { id });
+    const { held, release } = machine.holdCommand('gh', 'pr view');
+
+    const reopened = main.api.invoke('sessions.unarchive', { id });
+    await until(held);
+    await expect(main.api.invoke('sessions.archive', { id })).rejects.toThrow('This Session is being reopened.');
+    release();
+
+    expect(await reopened).toEqual({ reopened: true });
+    expect(await sessionNow(main, id)).toMatchObject({ status: 'waiting' });
+    expect(existsSync(path)).toBe(true);
   });
 });
 
@@ -922,7 +957,7 @@ describe('auto-prompt', () => {
     const { main, id, projectId } = await babysat('gh');
     expect(sessionOf(await main.api.invoke('sessions.list'), id).autoPrompt).toBeUndefined();
 
-    expect((await main.api.invoke('settings.setAutoPromptDefault', { on: true })).autoPromptDefault).toBe(true);
+    expect((await main.api.invoke('settings.set', { autoPromptDefault: true })).autoPromptDefault).toBe(true);
     const seeded = await main.api.invoke('sessions.create', { projectId, workingCopy: 'worktree', prompt: 'Another' });
     expect(seeded.autoPrompt).toBe(true);
     expect(sessionOf(await main.api.invoke('sessions.list'), id).autoPrompt).toBeUndefined();
@@ -1088,7 +1123,7 @@ describe('auto-prompt', () => {
     const turns = [{ chunks: ['Done.'] }, { chunks: ['Fix 1.'] }, { chunks: ['Fix 2.'] }, { chunks: ['Fix 3.'] }];
     const { machine, main, id, forge } = await babysat('gh', {}, { turns, userDataDir: tempDir('loom-auto-prompt-') });
     await main.api.invoke('sessions.setAutoPrompt', { id, on: true });
-    await main.api.invoke('settings.setAutoPromptDefault', { on: true });
+    await main.api.invoke('settings.set', { autoPromptDefault: true });
     for (const n of [1, 2, 3]) {
       await newComment(main, id, forge, n);
       await said(main, id, `Fix ${n}.`);

@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, type Project, type Session } from '../../src/shared/api';
+import { type Project, type Session } from '../../src/shared/api';
+import { DEFAULT_SETTINGS, type SettingsChange } from '../../src/shared/settings';
 import { type PanelAreaState, type SessionPanels } from '../../src/shared/panels';
 import type { InboxSettings } from '../../src/shared/window';
 import { FakeMain, SHOWN_PANELS } from './fake-main';
@@ -64,7 +65,7 @@ const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(d
 /** What the renderer asked main to keep of Session 7's Side area. */
 const kept = (main: FakeMain) =>
   main.invoked.filter((c) => c.command === 'sessions.setPanels' && (c.params as { id: number }).id === session.id).map((c) => (c.params as { panels: SessionPanels }).panels.side);
-const inboxCalls = (main: FakeMain) => main.invoked.filter((c) => c.command === 'settings.setInbox').map((c) => c.params);
+const inboxCalls = (main: FakeMain) => main.calls('settings.set').map((change) => (change as SettingsChange).inbox);
 const inboxWidth = () => (document.querySelector('.app') as HTMLElement).style.getPropertyValue('--inbox-width');
 
 describe('in a narrow window, the Side area', () => {

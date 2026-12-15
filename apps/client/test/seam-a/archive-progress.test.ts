@@ -1,7 +1,7 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempMachine, waitFor } from './harness';
+import { git, startMain, tempMachine, until, waitFor } from './harness';
 import { ARCHIVE_LEAVE_MS } from '../../src/main/sessions/archive-progress';
 import type { ArchiveProgress, EnvironmentStatus, LoomApi, Session } from '../../src/shared/api';
 
@@ -111,6 +111,22 @@ describe("a Session's archive progress", () => {
     expect(seen.map((p) => p?.done)).toEqual([1, 2, 3]);
   });
 
+  it.skipIf(process.platform === 'win32')('drops removing the worktree once another Session comes to work in it meanwhile, keeping it', async () => {
+    const { machine, main, id, path } = await worktreeSession();
+    const { projectId } = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
+    const { held, release } = machine.holdCommand('git', `-C ${path} status --porcelain`);
+    const archived = main.api.invoke('sessions.archive', { id });
+    await until(held);
+    const joined = await main.api.invoke('sessions.create', { projectId, workingCopy: 'worktree', existing: { worktree: path }, prompt: 'Also this' });
+    release();
+
+    expect(await archived).toEqual({ archived: true });
+
+    expect(existsSync(path)).toBe(true);
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)?.archiving).toMatchObject({ steps: ['unsaved-work', 'stop-agent'], done: 2 });
+    await waitFor(main.api, 'sessions', session(joined.id, (s) => s.status === 'waiting'));
+  });
+
   it('names committing the work when that fails, once kept', async () => {
     const { main, id, path } = await worktreeSession();
     writeFileSync(join(path, 'README.md'), 'half done\n');
@@ -151,6 +167,25 @@ describe("a Session's archive progress", () => {
     expect(seen[1]).toEqual({ steps: ['unsaved-work', 'remove-worktree'], done: 0 });
   });
 
+  it.skipIf(process.platform === 'win32')('stops saying an archive failed once another, waiting behind it, archived the Session', async () => {
+    const { machine, checkout, main, id, path } = await worktreeSession();
+    git(checkout, 'worktree', 'lock', path);
+    const { held, release } = machine.holdCommand('git', 'worktree remove');
+    const first = main.api.invoke('sessions.archive', { id });
+    first.catch(() => {});
+    await until(held);
+    const second = main.api.invoke('sessions.archive', { id });
+    release();
+    await expect(first).rejects.toThrow('is still there');
+    git(checkout, 'worktree', 'unlock', path);
+
+    expect(await second).toEqual({ archived: true });
+
+    const archived = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
+    expect(archived.status).toBe('archived');
+    expect(archived.archiving).toBeUndefined();
+  });
+
   it('goes once a failed Session works again', async () => {
     const { checkout, main, id, path } = await worktreeSession();
     git(checkout, 'worktree', 'lock', path);
@@ -168,7 +203,7 @@ describe("a Session's archive progress", () => {
     machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Started.'] }], promptTurns: { 'Lead the checkout': [{ chunks: [startCart, 'Done.'] }], 'Write the cart': [{ chunks: ['Cart written.'] }] } } });
     const main = await startMain({ machine });
     await waitFor(main.api, 'environments', ready);
-    await main.api.invoke('settings.setLeads', { on: true });
+    await main.api.invoke('settings.set', { leads: true });
     const project = await main.api.invoke('projects.link', { path: checkout });
     const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Lead the checkout', lead: true });
     const [cart] = (await waitFor(main.api, 'sessions', (sessions) => sessions.some((s) => s.leadId === lead.id && s.status === 'waiting') && sessions.some((s) => s.id === lead.id && s.status === 'waiting'))).filter((s) => s.leadId === lead.id);
@@ -181,5 +216,48 @@ describe("a Session's archive progress", () => {
     expect(leadSeen.map((p) => p?.done)).toEqual([0, 1, 2, 3]);
     expect(cartSeen[0]?.steps).toEqual(['unsaved-work', 'stop-agent', 'remove-worktree']);
     expect(cartSeen.map((p) => p?.done)).toEqual([0, 1, 2, 3]);
+  });
+
+  it.skipIf(process.platform === 'win32')("shows a Lead's Sessions' archive as a step when its only Session is still starting", async () => {
+    const machine = tempMachine();
+    const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
+    const startCart = { loomTool: { name: 'start_session', arguments: { prompt: 'Write the cart', title: 'Cart' } } };
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Started.'] }], promptTurns: { 'Lead the checkout': [{ chunks: [startCart, 'Done.'] }], 'Write the cart': [{ chunks: ['Cart written.'] }] } } });
+    const main = await startMain({ machine });
+    await waitFor(main.api, 'environments', ready);
+    await main.api.invoke('settings.set', { leads: true });
+    const project = await main.api.invoke('projects.link', { path: checkout });
+    const { held, release } = machine.holdCommand('git', 'check-ref-format --branch');
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Lead the checkout', lead: true });
+    await until(held);
+    const leadSeen = progressOf(main.api, lead.id);
+
+    const archived = main.api.invoke('sessions.archive', { id: lead.id });
+    await waitFor(main.api, 'sessions', session(lead.id, (s) => s.archiving !== undefined));
+    release();
+
+    expect(await archived).toEqual({ archived: true });
+    expect(leadSeen[0]?.steps).toEqual(['unsaved-work', 'lead-sessions', 'stop-agent']);
+    expect((await main.api.invoke('sessions.list')).filter((s) => s.leadId === lead.id).map((s) => s.status)).toEqual(['archived']);
+  });
+
+  it("names removing a Lead's worktree when that fails, once the Session working in it with the Lead is archived", async () => {
+    const machine = tempMachine();
+    const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
+    const startCart = { loomTool: { name: 'start_session', arguments: { prompt: 'Write the cart', title: 'Cart', branch: 'lead' } } };
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Started.'] }], promptTurns: { 'Lead the checkout': [{ chunks: [startCart, 'Done.'] }], 'Write the cart': [{ chunks: ['Cart written.'] }] } } });
+    const main = await startMain({ machine });
+    await waitFor(main.api, 'environments', ready);
+    await main.api.invoke('settings.set', { leads: true });
+    const project = await main.api.invoke('projects.link', { path: checkout });
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Lead the checkout', lead: true });
+    await waitFor(main.api, 'sessions', (sessions) => sessions.some((s) => s.leadId === lead.id && s.status === 'waiting') && sessions.some((s) => s.id === lead.id && s.status === 'waiting'));
+    git(checkout, 'worktree', 'lock', lead.workingCopy.path);
+
+    await expect(main.api.invoke('sessions.archive', { id: lead.id })).rejects.toThrow('is still there');
+
+    const { archiving } = (await main.api.invoke('sessions.list')).find((s) => s.id === lead.id)!;
+    expect(archiving).toMatchObject({ steps: ['unsaved-work', 'lead-sessions', 'stop-agent', 'remove-worktree'], done: 3 });
+    expect(archiving!.error).toMatch(/^Couldn't remove the worktree: cannot remove a locked working tree/);
   });
 });

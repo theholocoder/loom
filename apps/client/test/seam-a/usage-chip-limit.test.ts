@@ -7,7 +7,7 @@ describe('the subscription limit the usage chip shows', () => {
     const main = await startMain({ userDataDir });
     expect((await waitFor(main.api, 'settings', () => true)).usageChipLimit).toBe('auto');
 
-    expect((await main.api.invoke('settings.setUsageChipLimit', { limit: 'fiveHour' })).usageChipLimit).toBe('fiveHour');
+    expect((await main.api.invoke('settings.set', { usageChipLimit: 'fiveHour' })).usageChipLimit).toBe('fiveHour');
     await main.close();
 
     const again = await startMain({ userDataDir });
@@ -17,7 +17,7 @@ describe('the subscription limit the usage chip shows', () => {
 
   it('refuses a limit Loom does not know', async () => {
     const main = await startMain({ userDataDir: tempDir('loom-usage-chip-') });
-    await expect(main.api.invoke('settings.setUsageChipLimit', { limit: 'monthly' as never })).rejects.toThrow('not a subscription limit');
+    await expect(main.api.invoke('settings.set', { usageChipLimit: 'monthly' as never })).rejects.toThrow('not a subscription limit');
     await main.close();
   });
 });

@@ -82,12 +82,12 @@ function ModelPriceRow({ model, onRemove }: { model: PricedModel; onRemove: () =
     event?.preventDefault();
     if (unchanged) return error && clear();
     if (MODEL_PRICE_KINDS.every((kind) => values[kind].trim() === '')) {
-      if (model.own) void save(api.invoke('settings.setModelPrice', { model: model.model, price: null }));
+      if (model.own) void save(api.invoke('settings.set', { modelPrices: { [model.model]: null } }));
       return;
     }
     const price = priceOf(values);
     if (!price) return refuse('Each price is a number of dollars, zero or more, per million tokens.');
-    void save(api.invoke('settings.setModelPrice', { model: model.model, price }));
+    void save(api.invoke('settings.set', { modelPrices: { [model.model]: price } }));
   };
   const leave = (event: FocusEvent<HTMLFormElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) submit();
@@ -131,7 +131,7 @@ function ModelPriceRow({ model, onRemove }: { model: PricedModel; onRemove: () =
           aria-label={`Remove the price for ${model.name ?? model.model}`}
           onClick={() => {
             onRemove();
-            if (model.own) void save(api.invoke('settings.setModelPrice', { model: model.model, price: null }));
+            if (model.own) void save(api.invoke('settings.set', { modelPrices: { [model.model]: null } }));
           }}
         >
           <X className="sm" />

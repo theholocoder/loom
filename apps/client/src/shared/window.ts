@@ -42,16 +42,6 @@ export function clampInboxWidth(width: number): number {
   return Math.min(INBOX_WIDTH.max, Math.max(INBOX_WIDTH.min, Math.round(width)));
 }
 
-/** What Loom still takes of the Inbox `stored`: each part alone, the default for one it doesn't. */
-export function readInbox(stored: unknown): InboxSettings {
-  if (typeof stored !== 'object' || stored === null) return DEFAULT_INBOX;
-  const { width, open } = stored as Record<string, unknown>;
-  return {
-    width: typeof width === 'number' && Number.isFinite(width) ? clampInboxWidth(width) : DEFAULT_INBOX.width,
-    open: typeof open === 'boolean' ? open : DEFAULT_INBOX.open,
-  };
-}
-
 /** Whether a window `width` wide is narrow: its Side area a drawer. */
 export function isNarrow(width: number): boolean {
   return width < NARROW_WINDOW_WIDTH;

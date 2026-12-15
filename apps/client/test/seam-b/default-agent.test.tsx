@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, type AgentState, type Commands, type EnvironmentStatus, type ModelChoice, type Project, type Session } from '../../src/shared/api';
+import { type AgentState, type Commands, type EnvironmentStatus, type ModelChoice, type Project, type Session } from '../../src/shared/api';
+import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
@@ -170,7 +171,7 @@ describe('Settings: the default agent of new Projects', () => {
     fireEvent.click(agent);
     fireEvent.click(screen.getByRole('option', { name: 'Claude Code' }));
 
-    await waitFor(() => expect(main.invoked).toContainEqual({ command: 'settings.setDefaultAgent', params: { agent: 'Claude Code' } }));
+    await waitFor(() => expect(main.invoked).toContainEqual({ command: 'settings.set', params: { defaultAgent: 'Claude Code' } }));
     expect(screen.getByRole('button', { name: 'Default agent' }).textContent).toBe('Claude Code');
   });
 

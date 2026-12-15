@@ -34,6 +34,12 @@ export class ArchiveProgressTracker {
     if (progress && !progress.error && at > progress.done) this.set(id, { ...progress, done: at });
   }
 
+  drop(id: number, step: ArchiveStep): void {
+    const progress = this.deps.store.find(id)?.archiving;
+    const at = progress?.steps.indexOf(step) ?? -1;
+    if (progress && at >= 0) this.set(id, { ...progress, steps: progress.steps.filter((s) => s !== step), done: at < progress.done ? progress.done - 1 : progress.done });
+  }
+
   /** Says the step running failed with `error`, naming the step, until the next archive or the Session works again. */
   fail(id: number, error: unknown): void {
     const progress = this.deps.store.find(id)?.archiving;

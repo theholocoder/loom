@@ -1,6 +1,6 @@
 // Command-line settings, like the editor and terminal commands, split into
 // a program and its arguments.
-import { UserError } from '../shared/errors';
+import { UserError } from './errors';
 
 /**
  * Splits a command line into words as a shell would group them: "…" and '…'

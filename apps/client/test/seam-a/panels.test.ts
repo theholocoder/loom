@@ -357,10 +357,10 @@ describe("the Inbox's width and whether it is shown", () => {
     const userDataDir = await before();
     const main = await startMain({ userDataDir });
     expect((await waitFor(main.api, 'settings', () => true)).inbox).toEqual(DEFAULT_INBOX);
-    await main.api.invoke('settings.setInbox', { width: 300.6 });
-    expect((await main.api.invoke('settings.setInbox', { open: false })).inbox).toEqual({ width: 301, open: false });
-    expect((await main.api.invoke('settings.setInbox', { width: 10_000 })).inbox).toEqual({ width: INBOX_WIDTH.max, open: false });
-    expect((await main.api.invoke('settings.setInbox', { width: 10 })).inbox).toEqual({ width: INBOX_WIDTH.min, open: false });
+    await main.api.invoke('settings.set', { inbox: { width: 300.6 } });
+    expect((await main.api.invoke('settings.set', { inbox: { open: false } })).inbox).toEqual({ width: 301, open: false });
+    expect((await main.api.invoke('settings.set', { inbox: { width: 10_000 } })).inbox).toEqual({ width: INBOX_WIDTH.max, open: false });
+    expect((await main.api.invoke('settings.set', { inbox: { width: 10 } })).inbox).toEqual({ width: INBOX_WIDTH.min, open: false });
     await main.close();
 
     const again = await startMain({ userDataDir });
@@ -369,8 +369,8 @@ describe("the Inbox's width and whether it is shown", () => {
 
   it('refuse a width that is not a number, or a shown that is not true or false', async () => {
     const main = await startMain({ userDataDir: await before() });
-    await expect(main.api.invoke('settings.setInbox', { width: Number.NaN })).rejects.toThrow('number of pixels');
-    await expect(main.api.invoke('settings.setInbox', { open: 'yes' as never })).rejects.toThrow('true or false');
+    await expect(main.api.invoke('settings.set', { inbox: { width: Number.NaN } })).rejects.toThrow('number of pixels');
+    await expect(main.api.invoke('settings.set', { inbox: { open: 'yes' as never } })).rejects.toThrow('true or false');
   });
 
   it('fall back to the defaults for what the database holds that Loom no longer takes', async () => {

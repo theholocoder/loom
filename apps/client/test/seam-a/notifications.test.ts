@@ -25,7 +25,7 @@ async function withProject(acp: OpencodeScript['acp'], on: NotificationKind[], {
   const checkout = machine.gitRepo('billing-api');
   const main = await startMain({ machine, userDataDir });
   await waitFor(main.api, 'environments', ready);
-  for (const kind of on) await main.api.invoke('settings.setNotification', { kind, on: true });
+  for (const kind of on) await main.api.invoke('settings.set', { notifications: { [kind]: true } });
   const project = await main.api.invoke('projects.link', { path: checkout });
   const start = async (prompt = 'Fix the login bug') => (await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt })).id;
   return { machine, main, start };
@@ -150,7 +150,7 @@ describe('desktop notifications', () => {
   it('keeps which kinds are on when Loom restarts, and rejects an unknown kind', async () => {
     const userDataDir = tempDir('loom-notifications-');
     const first = await withProject({ turns: [] }, ['question', 'stuck'], { userDataDir });
-    await expect(first.main.api.invoke('settings.setNotification', { kind: 'nonsense' as NotificationKind, on: true })).rejects.toThrow('"nonsense" is not a kind of notification');
+    await expect(first.main.api.invoke('settings.set', { notifications: { nonsense: true } as never })).rejects.toThrow('"nonsense" is not a kind of notification');
     await first.main.close();
 
     const again = await startMain({ userDataDir, machine: first.machine });

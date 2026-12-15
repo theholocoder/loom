@@ -97,13 +97,13 @@ describe('Settings: worktrees', () => {
     fireEvent.submit(input);
     fireEvent.blur(input);
 
-    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'settings.setWorktreeRoot')).toEqual([{ command: 'settings.setWorktreeRoot', params: { worktreeRoot: '/srv/worktrees' } }]));
+    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'settings.set')).toEqual([{ command: 'settings.set', params: { worktreeRoot: '/srv/worktrees' } }]));
   });
 
   it('says why a worktree root was refused', async () => {
     const input = openSettings(
       new FakeMain({}, {
-        'settings.setWorktreeRoot': () => {
+        'settings.set': () => {
           throw new Error('"code" can\'t be the worktree root: it must be an absolute path or start with ~');
         },
       }),
@@ -873,14 +873,14 @@ describe('Settings: editor and terminal', () => {
     fireEvent.change(input, { target: { value: 'zed' } });
     fireEvent.blur(input);
 
-    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'settings.setEditorCommand')).toEqual([{ command: 'settings.setEditorCommand', params: { editorCommand: 'zed' } }]));
+    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'settings.set')).toEqual([{ command: 'settings.set', params: { editorCommand: 'zed' } }]));
   });
 
   it('saves the terminal command, empty by default, and shows a rejection', async () => {
     const main = new FakeMain(
       {},
       {
-        'settings.setTerminalCommand': () => {
+        'settings.set': () => {
           throw new Error('"wt -d "{path}" has an unclosed quote');
         },
       },
@@ -912,14 +912,14 @@ describe('Settings: stuck Sessions', () => {
     fireEvent.submit(input);
     fireEvent.blur(input);
 
-    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'settings.setStuckAfterMinutes')).toEqual([{ command: 'settings.setStuckAfterMinutes', params: { minutes: 30 } }]));
+    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'settings.set')).toEqual([{ command: 'settings.set', params: { stuckAfterMinutes: 30 } }]));
     expect(input.value).toBe('30');
   });
 
   it('says why a number was refused', async () => {
     const input = field(
       new FakeMain({}, {
-        'settings.setStuckAfterMinutes': () => {
+        'settings.set': () => {
           throw new Error('A Session is stuck after a whole number of minutes, at least 1.');
         },
       }),
@@ -1035,14 +1035,7 @@ describe('Settings: sections, search and feedback', () => {
   });
 
   it('forgets a refusal once the field holds the saved value again, and Escape puts it back', async () => {
-    const main = openSettings(
-      new FakeMain({}, {
-        'settings.setStuckAfterMinutes': ({ minutes }) => {
-          if (minutes < 1) throw new Error('A Session is stuck after a whole number of minutes, at least 1.');
-          return main.value('settings');
-        },
-      }),
-    );
+    openSettings(new FakeMain());
     settingsPage('Sessions');
     const input = screen.getByRole('textbox', { name: 'Stuck after (minutes)' }) as HTMLInputElement;
 
@@ -1074,7 +1067,7 @@ describe('Settings: sections, search and feedback', () => {
     fireEvent.change(field, { target: { value: '*.lock\ndist/**' } });
     fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
 
-    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'settings.setDiffCollapsedPatterns').map((i) => i.params)).toEqual([{ patterns: ['*.lock', 'dist/**'] }]));
+    await waitFor(() => expect(main.calls('settings.set')).toEqual([{ diffCollapsedPatterns: ['*.lock', 'dist/**'] }]));
   });
 
   it("gives the terminal command an example for the Environment's system", () => {

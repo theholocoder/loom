@@ -233,6 +233,18 @@ describe('running palette actions', () => {
     expect(within(palette()).queryByRole('option', { name: 'Archive this Session' })).toBeNull();
   });
 
+  it('offers no editor nor terminal for a Session whose worktree is missing, but Archive', () => {
+    const main = renderApp(new FakeMain({ projects: [billing], sessions: [session(1, { title: 'Gone', worktreeMissing: true })] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gone' }));
+    ctrlK();
+    expect(actionNames()).not.toContain('Open in editor');
+    expect(actionNames()).not.toContain('Open in terminal');
+    expect(actionNames()).toContain('Archive this Session');
+    press('Escape', search());
+    fireEvent.keyDown(document.body, { key: 'E', ctrlKey: true, shiftKey: true });
+    expect(main.invoked.map((i) => i.command)).not.toContain('sessions.openInEditor');
+  });
+
   it('shows in a toast why an action on the Session failed', async () => {
     renderApp(
       new FakeMain({ projects: [billing], sessions: [session(1, { title: 'Fix login' })] }, {

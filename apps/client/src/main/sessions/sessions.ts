@@ -12,7 +12,6 @@ import type { FeedbackDelivery } from './babysit';
 import { feedbackPrompt } from './feedback-prompt';
 import { mergeRequestForge } from '../projects/merge-requests';
 import type { LoomDatabase } from '../storage/database';
-import type { SessionKind } from '../storage/schema';
 import { branchWhere, checkBranchName, commitWork, createWorktree, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
 import { failedSetup, firstSetup, NO_WORKTREE_YET, progressed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
 import { checkAnswer } from '../../shared/answers';
@@ -28,7 +27,7 @@ import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
 import type { AskingSubagent, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
 import type { Agents } from '../agents/registry';
 import { PerSession } from './per-session';
-import { fromRow, SessionStore } from './session-store';
+import { fromRow, type NewSession, SessionStore } from './session-store';
 import { CHECKPOINT_MS, Transcripts, type NewItem, type ToolEvent } from './transcripts';
 import { NO_USAGE, SessionUsageMeter, type UsageFiling } from './session-usage';
 import { defaultBranchOf, SessionDiffs } from './session-diffs';
@@ -67,6 +66,7 @@ export interface SessionsOptions {
   autoArchive: () => AutoArchiveSettings;
   approvalModeDefault: () => ApprovalMode;
   approvals: () => ApprovalPolicy;
+  leads: () => boolean;
   leadInstructions: () => string;
   leadRunningLimit: () => number;
   agentOn: (agent: string) => boolean;
@@ -107,6 +107,7 @@ export { AUTO_ARCHIVE_CHECK_MS } from './snoozes';
 export { CONTINUE_AFTER_STOP_PROMPT, CONTINUE_PROMPT, continueAfterErrorPrompt };
 
 type Interruption = { sendNow?: number };
+type Run = { interruption?: Interruption };
 const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed', 'closed', 'question-asked']);
 type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; error?: string };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
@@ -160,7 +161,7 @@ export class Sessions {
   private readonly approvedCalls: Map<number, Set<string>>;
   private readonly denyMessages: Map<number, string>;
   private readonly switching: Map<number, Promise<void>>;
-  private readonly interrupting: Map<number, Interruption>;
+  private readonly runs: Map<number, Run>;
   private readonly delivering: Map<number, AbortController>;
   private shuttingDown = false;
   private readonly afterTurns: Map<number, Promise<unknown>>;
@@ -177,7 +178,7 @@ export class Sessions {
     const store = (this.store = new SessionStore(db, perSession, options.onChange));
     const transcripts = (this.transcripts = new Transcripts({ db, clock, perSession, store, onAsk: (id, ask) => this.leadAsks.changed(id, ask) }));
     this.leadAsks = new LeadAsks({ perSession, store, transcripts });
-    this.subagents = new Subagents({ db, clock, write: (write) => store.write(write), checkpointMs: CHECKPOINT_MS });
+    this.subagents = new Subagents({ db, clock, write: (write) => store.write(write) });
     this.usage = new SessionUsageMeter({ db, clock, perSession, store, subagents: this.subagents, project: options.project, runModel: (id) => this.runModels.get(id) ?? this.modelOf(id), usage: options.usage, onLimits: options.onLimits });
     this.diffs = new SessionDiffs({ store, project: options.project, environmentOf, maxUntrackedCounted: options.maxUntrackedCounted, shuttingDown });
     const git = (this.git = new SessionGit({ store, environmentOf, shuttingDown }));
@@ -246,7 +247,7 @@ export class Sessions {
     this.approvedCalls = perSession.map();
     this.denyMessages = perSession.map();
     this.switching = perSession.map();
-    this.interrupting = perSession.map();
+    this.runs = perSession.map();
     this.delivering = perSession.map();
     this.afterTurns = perSession.map();
     this.autoPromptsInARow = perSession.map();
@@ -300,11 +301,11 @@ export class Sessions {
     return session.workingCopy.kind === 'worktree' && !this.worktreeShared(id) && !!this.options.project(session.projectId);
   }
 
-  private worktreeShared(id: number): boolean {
+  private worktreeShared(id: number, closedFirst: (other: Session) => boolean = () => false): boolean {
     const { workingCopy } = this.store.get(id);
     if (workingCopy.kind !== 'worktree') return false;
     if (this.claims.isClaimed(workingCopy.path)) return true;
-    const inUse = (other: Session) => !awaitsWorktree(other) && (other.status !== 'archived' || this.reopening.has(other.id));
+    const inUse = (other: Session) => !awaitsWorktree(other) && (other.status !== 'archived' || this.reopening.has(other.id)) && !closedFirst(other);
     return [...this.store.values()].some((other) => other.id !== id && inUse(other) && other.workingCopy.kind === 'worktree' && other.workingCopy.path === workingCopy.path);
   }
 
@@ -374,6 +375,7 @@ export class Sessions {
   }
 
   async start(params: Commands['sessions.create']['params'], { title, leadId, awaited = false }: { title?: string; leadId?: number; awaited?: boolean } = {}): Promise<{ session: Session; ready: Promise<void> }> {
+    if (params.lead) this.requireLeads();
     const { projectId, workingCopy, issue } = params;
     const project = this.options.project(projectId);
     if (!project) throw new Error(`unknown Project ${projectId}`);
@@ -395,7 +397,7 @@ export class Sessions {
     const newAttachments = await checkAttachments(params.attachments);
     const text = promptText(issue ? [issuePrompt(issue), params.prompt.trim()].filter(Boolean).join('\n\n') : params.prompt, { attached: newAttachments.length > 0 });
     let path = project.checkout.path;
-    let branch: string | null = null;
+    let branch: string | undefined;
     let worktree: NewWorktree['branch'] | undefined;
     const claimed = existing && 'worktree' in existing;
     if (existing && 'worktree' in existing) {
@@ -405,7 +407,7 @@ export class Sessions {
         return worktree;
       });
       path = found.path;
-      branch = found.branch ?? null;
+      branch = found.branch;
     } else if (workingCopy === 'worktree') {
       path = NO_WORKTREE_YET;
       if (existing) {
@@ -418,53 +420,31 @@ export class Sessions {
       branch = 'new' in worktree ? worktree.new : worktree.existing.name;
     }
     const now = this.options.clock.now();
-    const kind: SessionKind = params.lead ? 'lead' : 'session';
-    const values = {
-      project_id: projectId,
+    const stored: NewSession = {
+      projectId,
       title: titleOf(title ?? (text || newAttachments[0]!.name)),
-      working_copy_kind: workingCopy,
-      working_copy_path: path,
+      workingCopy: { kind: workingCopy, path },
       agent,
-      agent_session_id: null,
-      status: 'working' as const,
-      waiting_reason: null,
-      error: null,
-      unread: 0,
-      snoozed_until: null,
-      woke_at: null,
+      status: 'working',
+      unread: false,
       branch,
-      issue_number: issue?.number ?? null,
-      issue_url: issue?.url ?? null,
-      merge_request_number: null,
-      merge_request_url: null,
-      merge_request_branch: null,
-      merge_request_by_hand: 0,
-      model: params.model ?? null,
-      effort: params.effort ?? null,
-      primary_agent: params.primaryAgent ?? null,
-      context_used: null,
-      context_size: null,
-      created_at: now,
-      updated_at: now,
-      reported_cost: 0,
-      wait_carried_ms: 0,
-      archived_at: null,
-      stuck_count: 0,
-      merge_request_state: null,
-      auto_prompt: this.options.autoPromptDefault() ? 1 : 0,
-      auto_prompts_in_a_row: 0,
-      babysit_off: 0,
-      approval_mode: params.approvalMode ?? this.options.approvalModeDefault(),
-      kind,
-      lead_id: leadId ?? null,
-      held_notifications: null,
-      notified_turns_in_a_row: 0,
+      issue: issue && { number: issue.number, url: issue.url },
+      model: params.model,
+      effort: params.effort,
+      primaryAgent: params.primaryAgent,
+      createdAt: now,
+      updatedAt: now,
+      autoPrompt: this.options.autoPromptDefault() || undefined,
+      fullAccess: (params.approvalMode ?? this.options.approvalModeDefault()) === 'full' || undefined,
+      lead: params.lead || undefined,
+      leadId,
     };
     const setup = firstSetup(worktree && { branch: branch!, fetches: 'new' in worktree || worktree.existing.remote });
     let id: number;
     try {
-      ({ id } = await this.options.db.insertInto('sessions').values(values).returning('id').executeTakeFirstOrThrow());
-      this.store.put(id, { ...this.withCapabilities(fromRow({ id, ...values })), setup, usage: { ...NO_USAGE, workingSince: now } });
+      const session = await this.store.insert(stored);
+      id = session.id;
+      this.store.put(id, { ...this.withCapabilities(session), setup, usage: { ...NO_USAGE, workingSince: now } });
       this.usage.started(id, now);
     } finally {
       if (claimed) this.claims.unclaim(path);
@@ -525,7 +505,6 @@ export class Sessions {
         });
         try {
           this.store.update(id, { workingCopy: { kind: 'worktree', path: made.path }, branch: made.branch });
-          this.store.save(id, { working_copy_path: made.path, branch: made.branch });
         } finally {
           this.claims.unclaim(made.path);
         }
@@ -677,7 +656,8 @@ export class Sessions {
       return 'sent';
     }
     const queued = this.queue.enqueue(id, message);
-    if (!byLead && this.isStuck(id) && this.interrupting.get(id)?.sendNow === undefined) this.interrupt(id, { sendNow: queued.id });
+    const run = this.runs.get(id);
+    if (!byLead && this.isStuck(id) && run && run.interruption?.sendNow === undefined) this.interrupt(id, run, { sendNow: queued.id });
     return 'queued';
   }
 
@@ -755,7 +735,8 @@ export class Sessions {
     this.assertSetUp(id);
     await this.transcripts.load(id);
     await this.switched(id);
-    if (this.inRun(id)) return this.interrupt(id, {});
+    const run = this.runs.get(id);
+    if (run) return this.interrupt(id, run, {});
     if (!stopsBackgroundCommands(this.store.get(id))) throw new UserError('The agent is not working on this Session.');
     this.transcripts.add(id, { kind: 'interruption', by: 'stop' });
     this.closeAgent(id, 'stop its Background commands');
@@ -781,15 +762,13 @@ export class Sessions {
     return this.subagents.subscribeTranscript(id, subagentId, listener);
   }
 
-  private interrupt(id: number, interruption: Interruption): void {
-    this.interrupting.set(id, interruption);
+  private interrupt(id: number, run: Run, interruption: Interruption): void {
+    run.interruption = interruption;
     this.delivering.get(id)?.abort();
     this.live.get(id)?.cancel();
   }
 
-  private interrupted(id: number): void {
-    const { sendNow } = this.interrupting.get(id)!;
-    this.denyMessages.delete(id);
+  private interrupted(id: number, { sendNow }: Interruption): void {
     this.endRun(id);
     const message = sendNow === undefined ? undefined : this.queue.dequeue(id, sendNow);
     this.transcripts.add(id, { kind: 'interruption', by: message ? 'send-now' : 'stop' });
@@ -849,7 +828,8 @@ export class Sessions {
     await this.transcripts.load(id);
     await this.switched(id);
     const message = this.queue.queued(id, queuedId);
-    if (this.inRun(id)) return this.interrupt(id, { sendNow: message.id });
+    const run = this.runs.get(id);
+    if (run) return this.interrupt(id, run, { sendNow: message.id });
     this.reply(id, messageOf(message));
     this.queue.dequeue(id, message.id);
   }
@@ -863,7 +843,7 @@ export class Sessions {
     const steerable = () => {
       const session = this.store.get(id);
       if (!this.adapterOf(session).canSteer || !agent?.steer) throw new UserError(`${session.agent} can't take a message mid-run: use Send now.`);
-      if (this.store.get(id).status !== 'working' || this.interrupting.has(id) || this.live.get(id) !== agent) throw new UserError('The agent is not working on this Session: use Send now.');
+      if (this.store.get(id).status !== 'working' || this.runs.get(id)?.interruption || this.live.get(id) !== agent) throw new UserError('The agent is not working on this Session: use Send now.');
       return agent.steer.bind(agent);
     };
     steerable();
@@ -893,7 +873,7 @@ export class Sessions {
 
   private betweenRunsOrFinished(id: number): boolean {
     const { status, waitingReason } = this.store.get(id);
-    return (status === 'working' && this.betweenRuns.has(id) && !this.interrupting.has(id)) || (status === 'waiting' && waitingReason === 'finished');
+    return (status === 'working' && this.betweenRuns.has(id)) || (status === 'waiting' && waitingReason === 'finished');
   }
 
   async setModel({ id, ...pick }: { id: number } & AgentPick): Promise<void> {
@@ -946,7 +926,6 @@ export class Sessions {
     }
     if (this.store.get(id).status === 'archived' && !this.reopenable(id)) return;
     this.store.update(id, next);
-    this.store.save(id, { model: next.model ?? null, effort: next.effort ?? null, ...(newPrimaryAgent && { primary_agent: primaryAgent }) });
     this.transcripts.add(id, withoutUndefined({ kind: 'model' as const, model: newModel ? model : undefined, effort: newEffort ? effort : undefined, primaryAgent: newPrimaryAgent ? primaryAgentName(agentConfig?.primaryAgents, primaryAgent) : undefined }));
   }
 
@@ -1175,6 +1154,7 @@ export class Sessions {
       return { archived: true };
     }
     if (this.deleting.has(id)) throw new UserError('This Session is being deleted.');
+    if (this.reopening.has(id)) throw new UserError('This Session is being reopened.');
     return this.archiveTracked(id, { discard, commitWork }, { after });
   }
 
@@ -1199,8 +1179,9 @@ export class Sessions {
    * steps show, `after`'s among them.
    */
   private async archiveTracked(id: number, unsaved: UnsavedHandling, progress?: { after?: AfterArchive }): Promise<ArchiveResult> {
-    // An archive already running keeps the progress: this one, joining it, mustn't restart or end it.
-    const tracked = progress && !this.archiving.has(id);
+    const behindAnother = this.archiving.has(id);
+    const tracked = progress && !behindAnother;
+    while (this.archiving.has(id)) await this.archiving.get(id)!.catch(() => {});
     if (tracked) this.beginArchiveProgress(id, unsaved, progress.after?.steps ?? []);
     const archiving = this.archiveThen(id, unsaved, progress?.after);
     this.archiving.set(id, archiving);
@@ -1209,13 +1190,13 @@ export class Sessions {
       if (tracked) {
         if (result.archived) this.archiveProgress.done(id);
         else this.archiveProgress.clear(id);
-      }
+      } else if (result.archived && this.store.find(id)?.archiving?.error) this.archiveProgress.clear(id);
       return result;
     } catch (error) {
       if (tracked) this.archiveProgress.fail(id, error);
       throw error;
     } finally {
-      if (this.archiving.get(id) === archiving) this.archiving.delete(id);
+      this.archiving.delete(id);
     }
   }
 
@@ -1233,8 +1214,8 @@ export class Sessions {
   private beginArchiveProgress(id: number, { discard, commitWork }: UnsavedHandling, after: ArchiveStep[]): void {
     const session = this.store.get(id);
     if (session.status === 'archived') return this.archiveProgress.clear(id);
-    const removes = session.workingCopy.kind === 'worktree' && !this.worktreeShared(id);
-    const leadSessions = !!session.lead && this.list().some((s) => s.leadId === id && s.status !== 'archived');
+    const removes = session.workingCopy.kind === 'worktree' && !this.worktreeShared(id, (other) => other.leadId === id);
+    const leadSessions = !!session.lead && (this.leadStarts.has(id) || this.list().some((s) => s.leadId === id && s.status !== 'archived'));
     const steps: ArchiveStep[] = [
       ...(removes || session.lead ? (['unsaved-work'] as const) : []),
       ...(leadSessions ? (['lead-sessions'] as const) : []),
@@ -1271,9 +1252,9 @@ export class Sessions {
     }
   }
 
-  async unsavedWork({ id }: { id: number }): Promise<UnsavedWork | null> {
+  async unsavedWork({ id }: { id: number }, closedFirst?: (other: Session) => boolean): Promise<UnsavedWork | null> {
     const session = this.store.get(id);
-    if (session.workingCopy.kind !== 'worktree' || this.worktreeShared(id) || !this.options.project(session.projectId)) return null;
+    if (session.workingCopy.kind !== 'worktree' || this.worktreeShared(id, closedFirst) || !this.options.project(session.projectId)) return null;
     const environment = this.environmentOf(session);
     if (!(await pathExists(environment, session.workingCopy.path))) return null;
     return (await unsavedWork(environment, session.workingCopy.path)) ?? null;
@@ -1315,7 +1296,7 @@ export class Sessions {
     const unarchived = this.list().filter((s) => s.leadId === id && s.status !== 'archived');
     const found = await Promise.all(
       [...unarchived, this.store.get(id)].map(async ({ id: sessionId, title }) => {
-        const work = await this.unsavedWork({ id: sessionId });
+        const work = await this.unsavedWork({ id: sessionId }, sessionId === id ? (other) => other.leadId === id : undefined);
         return work ? [{ sessionId, title, unsavedWork: work }] : [];
       }),
     );
@@ -1371,6 +1352,7 @@ export class Sessions {
   }
 
   private async forget(id: number): Promise<void> {
+    this.transcripts.forget(id);
     this.perSession.forget(id);
     this.subagents.forget(id);
     await this.store.delete(id);
@@ -1478,6 +1460,7 @@ export class Sessions {
         return true;
       });
       if (!removed) {
+        this.archiveProgress.drop(id, 'remove-worktree');
         this.markArchived(id);
         return { archived: true };
       }
@@ -1495,7 +1478,6 @@ export class Sessions {
     if (was.status === 'archived') return;
     this.archivedFrom.set(id, inRunOrAsking(was) ? 'stopped' : (was.waitingReason ?? 'finished'));
     this.endRun(id);
-    this.denyMessages.delete(id);
     this.leadInbox.drop(id);
     this.setStatus(id, { status: 'archived' });
     this.store.update(id, { worktreeMissing: undefined, diffStat: undefined });
@@ -1619,14 +1601,12 @@ export class Sessions {
     checkTrueOrFalse(on, 'Whether the Merge request is watched');
     if (this.store.get(id).status === 'archived') throw new UserError('This Session is archived.');
     this.store.update(id, { babysitOff: on ? undefined : true });
-    this.store.save(id, { babysit_off: on ? 0 : 1 });
   }
 
   setAutoPrompt({ id, on }: Commands['sessions.setAutoPrompt']['params']): void {
     checkTrueOrFalse(on, 'Whether auto-prompt is on');
     this.assertCanPrompt(id);
     this.store.update(id, { autoPrompt: on || undefined });
-    this.store.save(id, { auto_prompt: on ? 1 : 0 });
   }
 
   private autoPromptsSoFar(id: number): number {
@@ -1635,7 +1615,7 @@ export class Sessions {
 
   private setAutoPrompts(id: number, count: number): void {
     this.autoPromptsInARow.set(id, count);
-    this.store.save(id, { auto_prompts_in_a_row: count });
+    this.store.saveRowOnly(id, { auto_prompts_in_a_row: count });
   }
 
   private resetAutoPrompts(id: number): void {
@@ -1648,6 +1628,7 @@ export class Sessions {
   }
 
   private async stopAgent(id: number): Promise<void> {
+    this.backgroundGone(id);
     this.endRun(id);
     const agent = this.live.get(id);
     this.live.delete(id);
@@ -1663,7 +1644,6 @@ export class Sessions {
 
   private writeUnread(id: number, unread: boolean): void {
     this.store.update(id, { unread });
-    this.store.save(id, { unread: unread ? 1 : 0 });
   }
 
   rename({ id, title }: Commands['sessions.rename']['params']): void {
@@ -1672,10 +1652,14 @@ export class Sessions {
     const trimmed = typeof title === 'string' ? title.trim() : '';
     if (!trimmed) throw new UserError('A Session needs a title.');
     this.store.update(id, { title: trimmed });
-    this.store.save(id, { title: trimmed });
+  }
+
+  private requireLeads(): void {
+    if (!this.options.leads()) throw new UserError('Leads are turned off in Settings.');
   }
 
   async makeLead({ id }: Commands['sessions.makeLead']['params']): Promise<Session> {
+    this.requireLeads();
     this.store.get(id);
     await this.transcripts.load(id);
     const session = this.store.get(id);
@@ -1683,7 +1667,6 @@ export class Sessions {
     if (session.lead) throw new UserError('This Session is a Lead already.');
     if (session.leadId !== undefined) throw new UserError("This Session belongs to a Lead, so it can't be made one.");
     this.store.update(id, { lead: true });
-    this.store.save(id, { kind: 'lead' });
     this.transcripts.endStreaming(id);
     this.transcripts.add(id, { kind: 'became-lead' });
     if (this.live.has(id)) this.becomingLead.add(id);
@@ -1706,7 +1689,6 @@ export class Sessions {
     checkIssue(issue);
     const link = { number: issue.number, url: issue.url };
     this.store.update(id, { issue: link });
-    this.store.save(id, { issue_number: link.number, issue_url: link.url });
   }
 
   unlinkIssue({ id }: Commands['sessions.unlinkIssue']['params']): void {
@@ -1714,7 +1696,6 @@ export class Sessions {
     if (!this.options.project(session.projectId)) throw new UserError("This Session's Project was removed, so its issue can't be unlinked.");
     if (!session.issue) return;
     this.store.update(id, { issue: undefined });
-    this.store.save(id, { issue_number: null, issue_url: null });
   }
 
   snooze(params: Commands['sessions.snooze']['params']): void {
@@ -1781,6 +1762,7 @@ export class Sessions {
   }
 
   private async run(id: number, { text, attachments }: Message): Promise<void> {
+    this.runs.set(id, {});
     this.leaveBetweenRuns(id);
     this.restartAsLead(id, { startingRun: true });
     let agent = this.live.get(id);
@@ -1790,7 +1772,6 @@ export class Sessions {
       } catch (error) {
         if (!(error instanceof ResumeRefused)) return this.fail(id, (error as Error).message);
         this.store.update(id, { agentSessionId: undefined });
-        this.store.save(id, { agent_session_id: null });
         return this.fail(id, `${error.message}. The next prompt starts a new conversation.`);
       }
     }
@@ -1808,11 +1789,13 @@ export class Sessions {
     try {
       files = await this.deliver(id, attachments);
     } catch (error) {
-      if (this.interrupting.has(id)) return this.interrupted(id);
+      const interruption = this.runs.get(id)?.interruption;
+      if (interruption) return this.interrupted(id, interruption);
       this.fail(id, (error as Error).message);
       return;
     }
-    if (this.interrupting.has(id)) return this.interrupted(id);
+    const interruption = this.runs.get(id)?.interruption;
+    if (interruption) return this.interrupted(id, interruption);
     this.runCards.prompted(id, text);
     agent.prompt({ text, files });
   }
@@ -1861,7 +1844,6 @@ export class Sessions {
     if (!session.lead && this.store.get(id).lead) this.becomingLead.add(id);
     if (agent.id !== this.store.get(id).agentSessionId) this.usage.newConversation(id);
     this.store.update(id, { agentSessionId: agent.id, canStopSubagents: agent.stopSubagent ? true : undefined });
-    this.store.save(id, { agent_session_id: agent.id });
     if (recovered) this.options.onAgentRecovered?.({ sessionId: id, agent: session.agent });
     return agent;
   }
@@ -1889,18 +1871,16 @@ export class Sessions {
 
   private onAgentEvent(id: number, event: AgentEvent): void {
     if (this.usage.record(id, event)) return;
-    if (event.type === 'closed' && this.archiving.has(id)) {
-      this.live.delete(id);
-      return this.backgroundGone(id);
-    }
     if (this.shuttingDown || this.store.get(id).status === 'archived') return;
     this.watchStuck(id);
     if (this.isStuck(id) && !SETTLING_EVENTS.has(event.type)) this.setStatus(id, { status: 'working' });
-    if (this.interrupting.has(id) && (event.type === 'question-asked' || event.type === 'trust-asked' || event.type === 'approval-asked') && !('subagentId' in event && event.subagentId)) return this.live.get(id)?.cancel();
+    const interruption = this.runs.get(id)?.interruption;
+    if (interruption && (event.type === 'question-asked' || event.type === 'trust-asked' || event.type === 'approval-asked') && !('subagentId' in event && event.subagentId)) return this.live.get(id)?.cancel();
     switch (event.type) {
       case 'run-started':
         if (!event.background) return;
         this.leaveBetweenRuns(id);
+        if (!this.runs.has(id)) this.runs.set(id, {});
         this.runModels.set(id, this.modelOf(id));
         if (this.store.get(id).status !== 'working' && !this.asks.has(id)) this.setStatus(id, { status: 'working' });
         return;
@@ -1920,10 +1900,8 @@ export class Sessions {
         return this.store.update(id, { agentCommands: event.commands });
       case 'usage': {
         if (event.limits) this.usage.reportLimits(id, event.limits);
-        const context = { used: event.used, size: event.size };
         this.runCards.contextUsed(id, event.used);
-        this.store.update(id, { context });
-        return this.store.save(id, { context_used: context.used, context_size: context.size });
+        return this.store.update(id, { context: { used: event.used, size: event.size } });
       }
       case 'text-delta':
         return this.appendText(id, 'agent', event.text);
@@ -1962,9 +1940,8 @@ export class Sessions {
         return void this.askApproval(id, event.requestId, event.action, subagent).catch((error: unknown) => console.error(`could not ask Session ${id}'s approval:`, error));
       }
       case 'run-settled': {
-        if (this.interrupting.has(id)) return this.interrupted(id);
+        if (interruption) return this.interrupted(id, interruption);
         const followUp = this.denyMessages.get(id);
-        this.denyMessages.delete(id);
         this.endRun(id);
         this.transcripts.markRunEnd(id);
         this.afterTurn(id);
@@ -1974,7 +1951,7 @@ export class Sessions {
         return this.runEnded(id, 'finished');
       }
       case 'run-failed':
-        if (this.interrupting.has(id)) return this.interrupted(id);
+        if (interruption) return this.interrupted(id, interruption);
         this.fail(id, event.error);
         return this.afterTurn(id);
       case 'closed':
@@ -2014,7 +1991,6 @@ export class Sessions {
     const running = agentConfig?.primaryAgent;
     if (primaryAgentFixed || running === undefined || running === primaryAgent) return;
     this.store.update(id, { primaryAgent: running });
-    this.store.save(id, { primary_agent: running });
   }
 
   private modelOf(id: number): string {
@@ -2131,7 +2107,6 @@ export class Sessions {
     if (!inRun && !(evenIfWaiting && status === 'waiting')) return;
     this.leaveBetweenRuns(id);
     this.endRun(id);
-    this.denyMessages.delete(id);
     this.transcripts.add(id, { kind: 'error', message: error, ...(inRun ? {} : { betweenRuns: true as const }) });
     this.setStatus(id, { status: 'waiting', waitingReason: 'error', error });
   }
@@ -2146,13 +2121,14 @@ export class Sessions {
   }
 
   private endRun(id: number): void {
-    this.interrupting.delete(id);
+    this.runs.delete(id);
     this.transcripts.endStreaming(id);
     const items = this.transcripts.of(id).value;
     const kept = new Map([...(this.asks.get(id) ?? [])].filter(([seq]) => this.fromRunningSubagent(id, items[seq])));
     if (kept.size) this.asks.set(id, kept);
     else this.asks.delete(id);
     this.approvedCalls.delete(id);
+    this.denyMessages.delete(id);
     this.linkCalls.endRun(id);
     this.pages.endRun(id);
     this.agentImages.endRun(id);
@@ -2173,14 +2149,13 @@ export class Sessions {
     if (status === 'waiting' && waitingReason === 'stuck' && !(was.status === 'waiting' && was.waitingReason === 'stuck')) {
       this.store.write((trx) => trx.updateTable('sessions').set((eb) => ({ stuck_count: eb('stuck_count', '+', 1) })).where('id', '=', id).execute());
     }
-    if (status === 'archived' && was.status !== 'archived') this.store.save(id, { archived_at: updatedAt });
-    if (status !== 'archived' && was.status === 'archived') this.store.save(id, { archived_at: null });
+    if (status === 'archived' && was.status !== 'archived') this.store.saveRowOnly(id, { archived_at: updatedAt });
+    if (status !== 'archived' && was.status === 'archived') this.store.saveRowOnly(id, { archived_at: null });
     this.snoozes.clearWake(id);
     // Once archiving is over, its progress goes when the Session moves on: reopened, or working again; a failure stays until then.
     const movesOn = status === 'working' || (was.status === 'archived' && status !== 'archived');
     if (!this.archiving.has(id) && (movesOn || !was.archiving?.error)) this.archiveProgress.clear(id);
     this.store.update(id, { status, waitingReason, error, unread, updatedAt, snoozedUntil: undefined });
-    this.store.save(id, { status, waiting_reason: waitingReason ?? null, error: error ?? null, unread: unread ? 1 : 0, updated_at: updatedAt, snoozed_until: null });
     this.watchIdle(id);
     this.watchStuck(id);
     const reason = waitingReason ?? 'finished';

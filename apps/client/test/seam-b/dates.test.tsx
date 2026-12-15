@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, type Project, type Session, type Settings } from '../../src/shared/api';
+import { type Project, type Session, type Settings } from '../../src/shared/api';
+import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
 
@@ -188,6 +189,6 @@ describe('the date settings', () => {
     fireEvent.click(within(screen.getByRole('listbox', { name: 'Clock' })).getByRole('option', { name: /^24-hour/ }));
 
     await waitFor(() => expect(pick('Clock').textContent).toBe('24-hour (14:05)'));
-    expect(main.invoked.filter((i) => i.command === 'settings.setDateFormat').map((i) => i.params)).toEqual([{ dateFormat: 'en-US' }, { hourCycle: '24h' }]);
+    expect(main.calls('settings.set')).toEqual([{ dateFormat: 'en-US' }, { hourCycle: '24h' }]);
   });
 });

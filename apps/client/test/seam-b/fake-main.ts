@@ -1,10 +1,9 @@
 // Seam B: a fake main implementing the same typed API the real one does, so
 // renderer tests control exactly what main reports.
 import { ownLocale } from '../../src/shared/dates';
-import { DEFAULT_KEYBINDINGS, remap } from '../../src/shared/shortcuts';
-import { DEFAULT_SETTINGS, type CommandName, type Settings, Commands, LoomApi, TopicArgs, TopicName, Topics, type UsageDashboard, type UsageRange } from '../../src/shared/api';
-import { clampPanelSize, servedPanels, withPanelPlace, type SessionPanels } from '../../src/shared/panels';
-import { clampInboxWidth } from '../../src/shared/window';
+import { type CommandName, type Settings, Commands, LoomApi, TopicArgs, TopicName, Topics, type UsageDashboard, type UsageRange } from '../../src/shared/api';
+import { DEFAULT_SETTINGS, SETTINGS_COMMANDS, type SettingsContext } from '../../src/shared/settings';
+import { servedPanels, type SessionPanels } from '../../src/shared/panels';
 
 /** A dashboard with nothing recorded, over `days` days ending 5 November 2026. */
 export function emptyDashboard(days: UsageRange): UsageDashboard {
@@ -155,73 +154,9 @@ export class FakeMain implements LoomApi {
       'sessions.issue': () => {
         throw new Error('sessions.issue is not scripted');
       },
-      'settings.setModelPrice': ({ model, price }) => {
-        const { [model]: _was, ...others } = this.value('settings').modelPrices;
-        return this.changeSettings({ modelPrices: price ? { ...others, [model]: price } : others });
-      },
-      'settings.setWorktreeRoot': ({ worktreeRoot }) => this.changeSettings({ worktreeRoot }),
-      'settings.setEditorCommand': ({ editorCommand }) => this.changeSettings({ editorCommand }),
-      'settings.setTerminalCommand': ({ terminalCommand }) => this.changeSettings({ terminalCommand }),
-      'settings.setStuckAfterMinutes': ({ minutes }) => this.changeSettings({ stuckAfterMinutes: minutes }),
-      'settings.setAutoPromptDefault': ({ on }) => this.changeSettings({ autoPromptDefault: on }),
-      'settings.setAutoArchive': (change) => this.changeSettings({ autoArchive: { ...this.value('settings').autoArchive, ...change } }),
-      'settings.setLeads': ({ on }) => this.changeSettings({ leads: on }),
-      'settings.setLeadInstructions': ({ instructions }) => this.changeSettings({ leadInstructions: instructions.trim() }),
-      'settings.setLeadRunningLimit': ({ limit }) => this.changeSettings({ leadRunningLimit: limit }),
-      'settings.setDeleteMergedBranches': ({ on }) => this.changeSettings({ deleteMergedBranches: on }),
-      'settings.setApprovalModeDefault': ({ mode }) => this.changeSettings({ approvalModeDefault: mode }),
-      'settings.setDefaultAgent': ({ agent }) => this.changeSettings({ defaultAgent: agent }),
-      'settings.setAgentOn': ({ agent, on }) => {
-        const others = this.value('settings').agentsOff.filter((name) => name !== agent);
-        return this.changeSettings({ agentsOff: on ? others : [...others, agent] });
-      },
-      'settings.setAgentPath': ({ agent, environmentId, path }) => {
-        const { agentPaths } = this.value('settings');
-        return this.changeSettings({ agentPaths: { ...agentPaths, [environmentId]: { ...agentPaths[environmentId], [agent]: path } } });
-      },
-      'settings.setDiffCollapsedPatterns': ({ patterns }) => this.changeSettings({ diffCollapsedPatterns: patterns }),
-      'settings.setAppearance': (appearance) => this.changeSettings(appearance),
-      'settings.setDateFormat': (dates) => this.changeSettings(dates),
+      ...this.settingsCommands(),
       // The runner's own regional format, as the renderer takes it before main says.
       'settings.systemLocale': ownLocale,
-      'settings.setHighlights': (highlights) => {
-        if ((highlights.on || highlights.model) && !highlights.agent) throw new Error('Pick the agent that checks Sessions for highlights before its model.');
-        if (highlights.on && !highlights.model) throw new Error('Pick the model that checks Sessions for highlights before turning it on.');
-        return this.changeSettings({ highlights });
-      },
-      'settings.setDiffView': (diffView) => this.changeSettings({ diffView }),
-      'settings.setUsageChipLimit': ({ limit }) => this.changeSettings({ usageChipLimit: limit }),
-      'settings.setDashboardRange': ({ days }) => this.changeSettings({ dashboardRange: days }),
-      'settings.setPanelSize': ({ kind, dimension, size }) => {
-        const current = this.value('settings');
-        const { layout } = current;
-        return this.changeSettings({ layout: { ...layout, [dimension]: { ...layout[dimension], [kind]: clampPanelSize(kind, dimension, size) } } });
-      },
-      'settings.setPanelPlace': ({ kind, area, stack = 'first' }) => {
-        const current = this.value('settings');
-        return this.changeSettings({ layout: withPanelPlace(current.layout, kind, { area, stack }) });
-      },
-      'settings.setInbox': ({ width, open }) => {
-        const current = this.value('settings');
-        return this.changeSettings({ inbox: { width: width === undefined ? current.inbox.width : clampInboxWidth(width), open: open ?? current.inbox.open } });
-      },
-      'settings.setApproval': ({ category, setting }) => {
-        const current = this.value('settings');
-        return this.changeSettings({ approvals: { ...current.approvals, [category]: setting } });
-      },
-      'settings.setNotification': ({ kind, on }) => {
-        const current = this.value('settings');
-        return this.changeSettings({ notifications: { ...current.notifications, [kind]: on } });
-      },
-      'settings.setKeybinding': ({ name, shortcut }) => {
-        const current = this.value('settings');
-        return this.changeSettings({ keybindings: remap(current.keybindings, name, shortcut) });
-      },
-      'settings.setSingleKeyShortcuts': ({ on }) => {
-        const current = this.value('settings');
-        return this.changeSettings({ keybindings: { ...current.keybindings, singleKeys: on } });
-      },
-      'settings.resetKeybindings': () => this.changeSettings({ keybindings: DEFAULT_KEYBINDINGS }),
       'window.showing': () => {},
       'sessions.list': () => this.value('sessions'),
       'sessions.create': () => {
@@ -323,6 +258,11 @@ export class FakeMain implements LoomApi {
 
   calls(command: CommandName): unknown[] {
     return this.invoked.filter((i) => i.command === command).map((i) => i.params);
+  }
+
+  private settingsCommands(): Pick<Handlers, keyof typeof SETTINGS_COMMANDS> {
+    const context: SettingsContext = { checkAgent: () => {} };
+    return Object.fromEntries(Object.entries(SETTINGS_COMMANDS).map(([command, change]) => [command, (params: never) => this.changeSettings(change(params, this.value('settings'), context))])) as Pick<Handlers, keyof typeof SETTINGS_COMMANDS>;
   }
 
   private changeSettings(change: Partial<Settings>): Settings {

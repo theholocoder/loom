@@ -2,7 +2,7 @@ import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, Mail, MessageSquare
 import { createContext, useContext, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Session } from '../shared/api';
 import { useApi, useTopic } from './api';
-import { useArchive } from './Archive';
+import { archiveRunning, useArchive } from './Archive';
 import { useReopen } from './Reopen';
 import { addToContextMenu, type ContextMenuItem, type ContextMenuSection } from './ContextMenu';
 import { useDelete } from './Delete';
@@ -29,6 +29,10 @@ export function sameWorkingCopy(session: Session, sessions: Session[]): { label:
   }
   if (!branch) return undefined;
   return { label: 'New Session on this branch', start: { workingCopy: 'existing', existing: { branch: { name: branch, remote: false } } } };
+}
+
+export function canMarkUnread(session: Session): boolean {
+  return session.status !== 'archived' && !archiveRunning(session) && !session.worktreeMissing && !session.unread;
 }
 
 export interface SessionMenu {
@@ -72,7 +76,7 @@ export function useSessionMenu(session: Session, onError: (message: string) => v
       [{ label: same?.label ?? 'New Session here', icon: MessageSquarePlus, disabled: !same, run: () => same && newSession(session.projectId, same.start) }, ...(archived ? [] : [snooze])],
       [
         { label: 'Rename…', icon: Pencil, disabled: !project, open: (anchor, close) => <RenameSession anchor={anchor} session={session} onClose={close} onError={onError} /> },
-        { label: 'Mark unread', icon: Mail, disabled: session.unread, run: () => void api.invoke('sessions.setUnread', { id: session.id, unread: true }).catch(fail) },
+        { label: 'Mark unread', icon: Mail, disabled: !canMarkUnread(session), run: () => void api.invoke('sessions.setUnread', { id: session.id, unread: true }).catch(fail) },
         ...(canMakeLead(session, leadsOn) ? [{ label: 'Make Lead…', icon: LeadIcon, run: () => leadMaker.ask(session) }] : []),
       ],
       [

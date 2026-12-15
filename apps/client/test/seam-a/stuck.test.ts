@@ -39,7 +39,7 @@ async function running(
   const { machine, checkout } = machineWith(acp);
   const main = await startMain({ machine, userDataDir });
   await waitFor(main.api, 'environments', ready);
-  if (stuckAfterMinutes !== undefined) await main.api.invoke('settings.setStuckAfterMinutes', { minutes: stuckAfterMinutes });
+  if (stuckAfterMinutes !== undefined) await main.api.invoke('settings.set', { stuckAfterMinutes: stuckAfterMinutes });
   const project = await main.api.invoke('projects.link', { path: checkout });
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'First' });
   await waitFor(main.api, 'sessions', session(id, started));
@@ -192,7 +192,7 @@ describe('the stuck setting', () => {
     const main = await startMain({ userDataDir });
     expect(await waitFor(main.api, 'settings', () => true)).toMatchObject({ stuckAfterMinutes: 15 });
 
-    expect(await main.api.invoke('settings.setStuckAfterMinutes', { minutes: 40 })).toMatchObject({ stuckAfterMinutes: 40 });
+    expect(await main.api.invoke('settings.set', { stuckAfterMinutes: 40 })).toMatchObject({ stuckAfterMinutes: 40 });
     await main.close();
 
     const again = await startMain({ userDataDir });
@@ -202,7 +202,7 @@ describe('the stuck setting', () => {
   it('turns down anything but a whole number of minutes, at least 1', async () => {
     const main = await startMain();
     for (const minutes of [0, -5, 2.5, Number.NaN, '10' as unknown as number]) {
-      await expect(main.api.invoke('settings.setStuckAfterMinutes', { minutes })).rejects.toThrow('a whole number of minutes, at least 1');
+      await expect(main.api.invoke('settings.set', { stuckAfterMinutes: minutes })).rejects.toThrow('a whole number of minutes, at least 1');
     }
     expect(await waitFor(main.api, 'settings', () => true)).toMatchObject({ stuckAfterMinutes: 15 });
   });

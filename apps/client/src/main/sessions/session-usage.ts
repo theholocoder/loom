@@ -64,7 +64,7 @@ export class SessionUsageMeter {
 
   newConversation(id: number): void {
     this.reportedCosts.set(id, 0);
-    this.deps.store.save(id, { reported_cost: 0 });
+    this.deps.store.saveRowOnly(id, { reported_cost: 0 });
   }
 
   record(id: number, event: AgentEvent): boolean {
@@ -118,7 +118,7 @@ export class SessionUsageMeter {
   shutdown(now: number): void {
     for (const [id, span] of [...this.spans]) {
       if (span.kind === 'run') this.trackSpan(id, undefined, now);
-      else this.deps.store.save(id, { wait_carried_ms: (span.carried ?? 0) + now - span.since });
+      else this.deps.store.saveRowOnly(id, { wait_carried_ms: (span.carried ?? 0) + now - span.since });
     }
     this.spans.clear();
   }
@@ -154,7 +154,7 @@ export class SessionUsageMeter {
     const before = this.reportedCosts.get(id);
     if (reported === before) return;
     this.reportedCosts.set(id, reported);
-    this.deps.store.save(id, { reported_cost: reported });
+    this.deps.store.saveRowOnly(id, { reported_cost: reported });
     if (fromRecords) return;
     this.costReportedThisTurn.set(id, true);
     if (before !== undefined && reported > before) this.recordUsage(id, NO_TOKENS, reported - before);
@@ -211,7 +211,7 @@ export class SessionUsageMeter {
     if (open) {
       const started = open.since - (open.carried ?? 0);
       this.deps.store.write((trx) => recordSpan(trx, { session_id: id, kind: open.kind, started_at: started, ended_at: now }));
-      if (open.carried) this.deps.store.save(id, { wait_carried_ms: 0 });
+      if (open.carried) this.deps.store.saveRowOnly(id, { wait_carried_ms: 0 });
     }
     if (kind) this.spans.set(id, { kind, since: now });
     else this.spans.delete(id);

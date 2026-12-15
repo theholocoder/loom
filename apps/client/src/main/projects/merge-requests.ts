@@ -7,9 +7,9 @@
 // user asks from a note on the diff. Loom never creates a Merge request itself.
 import { randomUUID } from 'node:crypto';
 import { FORGE_CLI, type ForgeKind, type ForgeLink, type ForgeStatus, type MergeRequestState } from '../../shared/api';
-import { exec, type BridgeCall } from '../environments/exec';
-import { commandFailure } from '../environments/failures';
+import type { BridgeCall } from '../environments/exec';
 import { UserError, withDetails } from '../../shared/errors';
+import { runForgeCli } from './forge-cli';
 
 const MERGE_REQUEST_TIMEOUT_MS = 20_000;
 /** Merging waits on the Forge, which may take a while over a big Merge request. */
@@ -62,7 +62,7 @@ export async function squashAndMerge(call: BridgeCall, forge: ForgeStatus | unde
     kind === 'github'
       ? ['pr', 'merge', String(number), ...repo, '--squash', '--subject', title, '--match-head-commit', head]
       : ['mr', 'merge', String(number), '--squash', '--squash-message', title, '--sha', head, '--yes'];
-  await runCli(call, kind, args, workingCopy, MERGE_TIMEOUT_MS);
+  await runForgeCli(call, kind, args, MERGE_TIMEOUT_MS, workingCopy);
 }
 
 /** What a review thread is named by: a GitHub node id, or a GitLab discussion id. */
@@ -85,7 +85,7 @@ export async function replyToReviewThread(call: BridgeCall, forge: ForgeStatus |
     kind === 'github'
       ? ['api', 'graphql', '--hostname', host, '-f', `query=${GITHUB_REPLY}`, '-f', `thread=${thread}`, '-F', `body=@${file}`]
       : ['api', `${gitLabDiscussion(repository, number, thread)}/notes`, '--method', 'POST', '-F', `body=@${file}`];
-  await runCli(call, kind, args, workingCopy, MERGE_REQUEST_TIMEOUT_MS);
+  await runForgeCli(call, kind, args, MERGE_REQUEST_TIMEOUT_MS, workingCopy);
 }
 
 /** Resolves review thread `thread` of Merge request `number`; rejects with what the Forge said when it won't. */
@@ -95,7 +95,7 @@ export async function resolveReviewThread(call: BridgeCall, forge: ForgeStatus |
     kind === 'github'
       ? ['api', 'graphql', '--hostname', host, '-f', `query=${GITHUB_RESOLVE}`, '-f', `thread=${thread}`]
       : ['api', gitLabDiscussion(repository, number, thread), '--method', 'PUT', '-F', 'resolved=true'];
-  await runCli(call, kind, args, workingCopy, MERGE_REQUEST_TIMEOUT_MS);
+  await runForgeCli(call, kind, args, MERGE_REQUEST_TIMEOUT_MS, workingCopy);
 }
 
 const GITHUB_REPLY = 'mutation($thread: ID!, $body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $thread, body: $body }) { comment { url } } }';
@@ -127,20 +127,12 @@ export function mergeRequestForge(forge: ForgeStatus | undefined): { kind: Forge
 
 /** Runs the Forge's CLI, in the working copy for glab, and parses the JSON it prints. */
 async function run(call: BridgeCall, kind: ForgeKind, args: string[], workingCopy: string): Promise<unknown> {
-  const stdout = await runCli(call, kind, args, workingCopy, MERGE_REQUEST_TIMEOUT_MS);
+  const { stdout } = await runForgeCli(call, kind, args, MERGE_REQUEST_TIMEOUT_MS, workingCopy);
   try {
     return JSON.parse(stdout || 'null');
   } catch {
     throw new Error(withDetails(`${FORGE_CLI[kind]} ${args[0]} ${args[1]} printed something other than JSON`, stdout.slice(0, 200)));
   }
-}
-
-/** Runs the Forge's CLI, in the working copy for glab, and gives what it printed; rejects with what it said when it fails. */
-async function runCli(call: BridgeCall, kind: ForgeKind, args: string[], workingCopy: string, timeoutMs: number): Promise<string> {
-  const cli = FORGE_CLI[kind];
-  const result = await exec(call, cli, args, timeoutMs, kind === 'gitlab' ? workingCopy : undefined);
-  if (result.exitCode !== 0) throw commandFailure(`${cli} ${args[0]} ${args[1]} failed`, cli, result);
-  return result.stdout;
 }
 
 /** A Merge request in the JSON `gh` or `glab` prints; undefined if Loom couldn't link to it. */

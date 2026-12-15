@@ -2,7 +2,7 @@
 // or terminal: their command, run through the bridge in the Session's
 // Environment with its full PATH.
 import { UserError } from '../../shared/errors';
-import { splitCommandLine } from '../command-line';
+import { splitCommandLine } from '../../shared/command-line';
 import { isNotFound, type BridgeCall } from '../environments/exec';
 import { windowsPath } from '../../shared/environment-paths';
 

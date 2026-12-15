@@ -28,8 +28,8 @@ describe('how dates and times are written', () => {
     const main = await startMain({ userDataDir });
     expect(dates(await waitFor(main.api, 'settings', () => true))).toEqual({ dateFormat: 'system', hourCycle: 'system' });
 
-    await main.api.invoke('settings.setDateFormat', { dateFormat: 'de-DE' });
-    const set = await main.api.invoke('settings.setDateFormat', { hourCycle: '12h' });
+    await main.api.invoke('settings.set', { dateFormat: 'de-DE' });
+    const set = await main.api.invoke('settings.set', { hourCycle: '12h' });
     expect(dates(set)).toEqual({ dateFormat: 'de-DE', hourCycle: '12h' });
     await main.close();
 
@@ -40,8 +40,8 @@ describe('how dates and times are written', () => {
 
   it('refuses a format or clock Loom does not offer, setting neither', async () => {
     const main = await startMain({ userDataDir: tempUserData() });
-    await expect(main.api.invoke('settings.setDateFormat', { dateFormat: 'xx-YY' as never })).rejects.toThrow('"xx-YY" is not a regional format');
-    await expect(main.api.invoke('settings.setDateFormat', { dateFormat: 'fr-FR', hourCycle: '36h' as never })).rejects.toThrow('"36h" is not a clock');
+    await expect(main.api.invoke('settings.set', { dateFormat: 'xx-YY' as never })).rejects.toThrow('"xx-YY" is not a regional format');
+    await expect(main.api.invoke('settings.set', { dateFormat: 'fr-FR', hourCycle: '36h' as never })).rejects.toThrow('"36h" is not a clock');
     expect(dates(await waitFor(main.api, 'settings', () => true))).toEqual({ dateFormat: 'system', hourCycle: 'system' });
     await main.close();
   });

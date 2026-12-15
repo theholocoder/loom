@@ -281,12 +281,14 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     {
       checkWorktreeRootFolder: (root) => (native.status.state === 'connected' ? checkWorktreeRootFolder(forSessions(native), root) : Promise.resolve()),
       agents,
+      onSet: {
+        autoArchive: () => void sessionService.archiveLeftWaiting(),
+        agentsOff: () => adoptFirstReady(),
+        modelPrices: () => usageSync.repriced(),
+      },
     },
   );
   const settings = new Topic<SettingsValues>(settingsService.value);
-  const requireLeads = () => {
-    if (!settingsService.value.leads) throw new UserError('Leads are turned off in Settings.');
-  };
   const firstReady = (statuses: AgentStatus[]) => agents.all().find(({ name }) => agentOn(name) && statuses.some((status) => status.name === name && status.state === 'ready'))?.name;
   let adoptingDefaultAgent: Promise<void> | undefined;
   const adoptFirstReady = () => {
@@ -332,7 +334,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     if (environment?.status.state === 'idle') await environment.ready();
   };
   const knownProject = (id: number) => {
-    const project = projectService.list().find((p) => p.id === id);
+    const project = projectService.get(id);
     if (!project) throw new Error(`unknown Project ${id}`);
     return project;
   };
@@ -390,7 +392,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const openSession = new Topic<OpenSessionRequest | null>(null);
   let showing: number | null = null;
   const sessionOf = (id: number) => sessionService.list().find((s) => s.id === id);
-  const projectName = (id: number) => projectService.list().find((p) => p.id === id)?.name ?? `Project ${id}`;
+  const projectName = (id: number) => projectService.get(id)?.name ?? `Project ${id}`;
   const notifications = new Notifications({
     settings: () => settingsService.value.notifications,
     session: sessionOf,
@@ -399,7 +401,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     show: (notification) => options.notify?.(notification),
     open: (sessionId) => openSession.set({ sessionId, click: (openSession.value?.click ?? 0) + 1 }),
   });
-  const environmentIdOf = (projectId: number) => projectService.list().find((p) => p.id === projectId)?.checkout.environmentId;
+  const environmentIdOf = (projectId: number) => projectService.get(projectId)?.checkout.environmentId;
   const environmentForSession = (session: Session) => sessionEnvironmentById(environmentIdOf(session.projectId));
   const sessionEnvironment = (session: Session) => environmentById(environmentIdOf(session.projectId));
   const terminals = new Terminals({
@@ -412,7 +414,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   });
   const sessionForge = new SessionForge({
     session: sessionOf,
-    project: (id) => projectService.list().find((p) => p.id === id),
+    project: (id) => projectService.get(id),
     environment: environmentForSession,
     linkIssue: (id, issue) => sessionService.linkIssue({ id, issue }),
   });
@@ -458,7 +460,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     db,
     clock: options.clock,
     agents,
-    project: (id) => projectService.list().find((p) => p.id === id),
+    project: (id) => projectService.get(id),
     projects: () => projectService.list(),
     newSessionAgent,
     adoptDefaultAgent: (projectId, agent) => projectService.adoptDefaultAgent(projectId, agent),
@@ -482,6 +484,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     maxUntrackedCounted: options.maxUntrackedCounted,
     projectTrust: { get: (id) => projectService.trusted(id), set: (id, trusted) => projectService.setTrusted(id, trusted) },
     approvals: () => settingsService.value.approvals,
+    leads: () => settingsService.value.leads,
     leadInstructions: () => settingsService.value.leadInstructions,
     leadRunningLimit: () => settingsService.value.leadRunningLimit,
     agentOn,
@@ -542,7 +545,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     db,
     clock: options.clock,
     sessions: sessionService,
-    project: (id) => projectService.list().find((p) => p.id === id),
+    project: (id) => projectService.get(id),
     call: (id) => environmentById(id)?.request,
   });
   const babysitter = babysit;
@@ -551,10 +554,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     clock: options.clock,
     sessions: () => sessionService.list(),
     environmentId: (session) => environmentIdOf(session.projectId),
-    call: (id) => {
-      const environment = environmentById(id);
-      return environment?.status.state === 'connected' ? environment.request : undefined;
-    },
+    call: connectedCall,
     focused: () => options.windowFocused?.() ?? false,
     worktreeGoesOnClose: (id) => sessionService.worktreeGoesOnClose(id),
   });
@@ -643,8 +643,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'projects.setBranchPrefix': ({ id, branchPrefix }) => projectService.setBranchPrefix(id, branchPrefix),
     'projects.edit': (params) => projectService.edit(params),
     'projects.chooseAvatarImage': async ({ id }) => {
-      const project = projects.value.find((p) => p.id === id);
-      if (!project) throw new Error(`unknown Project ${id}`);
+      const project = knownProject(id);
       if (!options.chooseImage) return null;
       const path = await options.chooseImage(await rootToChooseIn(project.checkout));
       return path === null ? null : projectService.setAvatarImage(id, path);
@@ -662,65 +661,21 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       await Promise.all(environments.value.map((e) => sessionService.lookUpBranches(e.id)));
       babysitter.pollAll();
     },
-    'settings.setWorktreeRoot': ({ worktreeRoot }) => settingsService.setWorktreeRoot(worktreeRoot),
-    'settings.setEditorCommand': ({ editorCommand }) => settingsService.setEditorCommand(editorCommand),
-    'settings.setTerminalCommand': ({ terminalCommand }) => settingsService.setTerminalCommand(terminalCommand),
-    'settings.setStuckAfterMinutes': ({ minutes }) => settingsService.setStuckAfterMinutes(minutes),
-    'settings.setAutoPromptDefault': ({ on }) => settingsService.setAutoPromptDefault(on),
-    'settings.setDeleteMergedBranches': ({ on }) => settingsService.setDeleteMergedBranches(on),
-    'settings.setLeads': ({ on }) => settingsService.setLeads(on),
-    'settings.setLeadInstructions': ({ instructions }) => settingsService.setLeadInstructions(instructions),
-    'settings.setLeadRunningLimit': ({ limit }) => settingsService.setLeadRunningLimit(limit),
-    'settings.setAutoArchive': async (params) => {
-      const settings = await settingsService.setAutoArchive(params);
-      void sessionService.archiveLeftWaiting();
-      return settings;
-    },
-    'settings.setApprovalModeDefault': ({ mode }) => settingsService.setApprovalModeDefault(mode),
-    'settings.setDefaultAgent': ({ agent }) => settingsService.setDefaultAgent(agent),
-    'settings.setAgentOn': async ({ agent, on }) => {
-      const changed = await settingsService.setAgentOn(agent, on);
-      adoptFirstReady();
-      return changed;
-    },
-    'settings.setAgentPath': async ({ agent, environmentId, path }) => {
-      const environment = knownEnvironment(environmentId);
-      const changed = await settingsService.setAgentPath(agent, environmentId, path);
+    ...settingsService.commands,
+    'settings.setAgentPath': async (params) => {
+      const environment = knownEnvironment(params.environmentId);
+      const changed = await settingsService.run('settings.setAgentPath', params);
       void environment.redetectAgents();
       return changed;
     },
-    'settings.setDiffCollapsedPatterns': ({ patterns }) => settingsService.setDiffCollapsedPatterns(patterns),
-    'settings.setAppearance': (appearance) => settingsService.setAppearance(appearance),
-    'settings.setPanelSize': ({ kind, dimension, size }) => settingsService.setPanelSize(kind, dimension, size),
-    'settings.setPanelPlace': ({ kind, area, stack }) => settingsService.setPanelPlace(kind, area, stack),
-    'settings.setInbox': (inbox) => settingsService.setInbox(inbox),
-    'settings.setDiffView': (diffView) => settingsService.setDiffView(diffView),
-    'settings.setUsageChipLimit': ({ limit }) => settingsService.setUsageChipLimit(limit),
-    'settings.setDashboardRange': ({ days }) => settingsService.setDashboardRange(days),
-    'settings.setHighlights': (value) => settingsService.setHighlights(value),
-    'settings.setModelPrice': async ({ model, price }) => {
-      const changed = await settingsService.setModelPrice(model, price);
-      usageSync.repriced();
-      return changed;
-    },
-    'settings.setApproval': ({ category, setting }) => settingsService.setApproval(category, setting),
-    'settings.setNotification': ({ kind, on }) => settingsService.setNotification(kind, on),
-    'settings.setKeybinding': ({ name, shortcut }) => settingsService.setKeybinding(name, shortcut),
-    'settings.setSingleKeyShortcuts': ({ on }) => settingsService.setSingleKeyShortcuts(on),
-    'settings.resetKeybindings': () => settingsService.resetKeybindings(),
-    'settings.setDateFormat': (dates) => settingsService.setDateFormat(dates),
     'settings.systemLocale': () => options.systemLocale || ownLocale(),
     'window.showing': ({ sessionId }) => {
       if (sessionId !== null && typeof sessionId !== 'number') throw new Error('The Session shown is a Session id, or null for none.');
       showing = sessionId;
     },
     'sessions.list': () => sessions.value,
-    'sessions.create': (params) => {
-      if (params.lead) requireLeads();
-      return sessionService.create(params);
-    },
+    'sessions.create': (params) => sessionService.create(params),
     'sessions.start': async (params) => {
-      if (params.lead) requireLeads();
       const { session, ready } = await sessionService.start(params);
       ready.catch(() => {});
       return session;
@@ -780,10 +735,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.setUnread': (params) => sessionService.setUnread(params),
     'sessions.snooze': (params) => sessionService.snooze(params),
     'sessions.rename': (params) => sessionService.rename(params),
-    'sessions.makeLead': (params) => {
-      requireLeads();
-      return sessionService.makeLead(params);
-    },
+    'sessions.makeLead': (params) => sessionService.makeLead(params),
     'sessions.searchConversations': async ({ words }) => {
       if (!Array.isArray(words)) throw new Error('A search needs the words to look for.');
       await sessionService.flush();
@@ -794,7 +746,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.issue': (params) => sessionForge.issue(params),
     'sessions.setPanels': async ({ id, panels: state }) => {
       if (!sessionService.list().some((s) => s.id === id)) throw new Error(`unknown Session ${id}`);
-      await settingsService.layoutKept();
+      await settingsService.kept();
       return panels.set(id, state);
     },
     'sessions.resolveHighlight': (params) => highlighter.resolve(params),

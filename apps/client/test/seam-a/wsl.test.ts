@@ -218,7 +218,7 @@ unix('a Project checked out in a WSL distro', () => {
     await waitFor(main.api, 'sessions', (list: Session[]) => list.some((s) => s.id === id && s.status === 'waiting'));
 
     await main.api.invoke('sessions.openInEditor', { id, file: 'src/app.ts' });
-    await main.api.invoke('settings.setEditorCommand', { editorCommand: 'notepad.exe' });
+    await main.api.invoke('settings.set', { editorCommand: 'notepad.exe' });
     await main.api.invoke('sessions.openInEditor', { id, file: 'src/app.ts' });
 
     expect(await launched(machine, 'code')).toEqual([{ args: [`${checkout}/src/app.ts`], cwd: checkout }]);

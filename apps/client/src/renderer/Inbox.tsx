@@ -17,7 +17,7 @@ import { settingUp, StatusIcon } from './Sessions';
 import { LeadIcon, leadSessions } from './Leads';
 import { SessionDots } from './LeadSessions';
 import { isSnoozed, SnoozeButton } from './Snooze';
-import { useSessionMenu } from './SessionMenu';
+import { canMarkUnread, useSessionMenu } from './SessionMenu';
 import { copyable } from './ContextMenu';
 
 export interface InboxProps {
@@ -255,7 +255,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
           !session.worktreeMissing && <SnoozeButton key="snooze" session={session} onOpenChange={setSnoozing} onError={setError} />
         ),
         <Action key="archive" label="Archive" icon={Archive} onClick={archiveNow} />,
-        !session.worktreeMissing && !session.unread && <Action key="unread" label="Mark unread" icon={Mail} onClick={withRowError(() => api.invoke('sessions.setUnread', { id: session.id, unread: true }))} />,
+        canMarkUnread(session) && <Action key="unread" label="Mark unread" icon={Mail} onClick={withRowError(() => api.invoke('sessions.setUnread', { id: session.id, unread: true }))} />,
       ].filter(Boolean);
   const needsYou = waiting && !snoozed && NEEDS_YOU.has(session.waitingReason);
   const className = ['item', 'B-item', session.unread && 'unread', selected && 'sel', snoozing && 'menu-open', needsYou && 'needs-you', nested && 'nested', nested && inInbox(session) && 'surfaced', pill && 'lead', setup === 'running' && 'setting-up', archive && `archive-${archive}`]

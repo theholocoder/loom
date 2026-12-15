@@ -80,7 +80,7 @@ describe("a Session's Servers", () => {
   it("of a checkout Session leave out those of a worktree Session's inside the checkout", async () => {
     const machine = tempMachine();
     const { main, checkout, checkoutSession } = await withSessions(machine);
-    await main.api.invoke('settings.setWorktreeRoot', { worktreeRoot: `${checkout}/.worktrees` });
+    await main.api.invoke('settings.set', { worktreeRoot: `${checkout}/.worktrees` });
     const sessions = await waitFor(main.api, 'sessions', () => true);
     const project = sessions[0]!.projectId;
     const nested = await main.api.invoke('sessions.create', { projectId: project, workingCopy: 'worktree', prompt: 'Nested' });

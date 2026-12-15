@@ -300,13 +300,23 @@ export function waitFor<T extends TopicName>(
   predicate: (value: Topics[T]) => boolean,
   ...params: TopicArgs<T>
 ): Promise<Topics[T]> {
+  return waitWithin(WAIT_MS, api, topic, predicate, ...params);
+}
+
+export function waitWithin<T extends TopicName>(
+  timeoutMs: number,
+  api: LoomApi,
+  topic: T,
+  predicate: (value: Topics[T]) => boolean,
+  ...params: TopicArgs<T>
+): Promise<Topics[T]> {
   return new Promise((resolve, reject) => {
     let last: Topics[T] | undefined;
     let unsubscribe = () => {};
     const timer = setTimeout(() => {
       unsubscribe();
       reject(new Error(`timed out waiting on "${topic}"; last value: ${JSON.stringify(last)}`));
-    }, WAIT_MS);
+    }, timeoutMs);
     let done = false;
     unsubscribe = api.subscribe(
       topic,

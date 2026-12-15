@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, type DiffSummary, type EnvironmentStatus, type Highlight, type HighlightsSettings, type ModelChoice, type Project, type Session, type SessionHighlights, type TranscriptItem } from '../../src/shared/api';
+import { type DiffSummary, type EnvironmentStatus, type Highlight, type HighlightsSettings, type ModelChoice, type Project, type Session, type SessionHighlights, type TranscriptItem } from '../../src/shared/api';
+import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { settingsPage } from './settings-page';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
@@ -189,7 +190,7 @@ describe('the Session highlights setting', () => {
     main.publish('settings', { ...DEFAULT_SETTINGS, highlights: { on: false, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' } });
     await waitFor(() => expect(box.disabled).toBe(false));
     fireEvent.click(box);
-    expect(main.calls('settings.setHighlights')).toEqual([{ on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' }]);
+    expect(main.calls('settings.set')).toEqual([{ highlights: { on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' } }]);
   });
 
   it('picks the agent, then a model among that agent’s', async () => {
@@ -203,11 +204,11 @@ describe('the Session highlights setting', () => {
     fireEvent.click(agent);
     expect(within(screen.getByRole('listbox', { name: 'Highlights agent' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Pick an agent', 'OpenCode', 'Claude Code']);
     fireEvent.click(screen.getByRole('option', { name: 'Claude Code' }));
-    await waitFor(() => expect(main.calls('settings.setHighlights')).toEqual([{ on: false, agent: 'Claude Code' }]));
+    await waitFor(() => expect(main.calls('settings.set')).toEqual([{ highlights: { on: false, agent: 'Claude Code' } }]));
 
     fireEvent.click(await screen.findByRole('button', { name: 'Model' }));
     fireEvent.click(await screen.findByRole('option', { name: /Haiku/ }));
-    await waitFor(() => expect(main.calls('settings.setHighlights').at(-1)).toEqual({ on: false, agent: 'Claude Code', model: 'haiku' }));
+    await waitFor(() => expect(main.calls('settings.set').at(-1)).toEqual({ highlights: { on: false, agent: 'Claude Code', model: 'haiku' } }));
     expect(main.invoked.filter((i) => i.command === 'projects.models').map((i) => i.params)).toEqual([{ id: project.id, agent: 'Claude Code' }]);
   });
 
@@ -221,7 +222,7 @@ describe('the Session highlights setting', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Highlights agent' }));
     fireEvent.click(screen.getByRole('option', { name: 'Claude Code' }));
 
-    await waitFor(() => expect(main.calls('settings.setHighlights')).toEqual([{ on: false, agent: 'Claude Code' }]));
+    await waitFor(() => expect(main.calls('settings.set')).toEqual([{ highlights: { on: false, agent: 'Claude Code' } }]));
     expect((screen.getByRole('checkbox', { name: 'Note highlights after each turn' }) as HTMLInputElement).checked).toBe(false);
   });
 });
