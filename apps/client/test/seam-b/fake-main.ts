@@ -188,6 +188,7 @@ export class FakeMain implements LoomApi {
       },
       'settings.setDiffView': (diffView) => this.changeSettings({ diffView }),
       'settings.setUsageChipLimit': ({ limit }) => this.changeSettings({ usageChipLimit: limit }),
+      'settings.setDashboardRange': ({ days }) => this.changeSettings({ dashboardRange: days }),
       'settings.setPanelSize': ({ kind, dimension, size }) => {
         const current = this.value('settings');
         const { layout } = current;

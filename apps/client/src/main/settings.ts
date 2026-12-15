@@ -1,6 +1,6 @@
 // Loom's own settings, kept as JSON values in the database's settings table.
 import { UserError } from '../shared/errors';
-import { DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, type AutoArchiveSettings, DEFAULT_NOTIFICATIONS, DEFAULT_SETTINGS, isApprovalCategory, isApprovalMode, isUsageChipLimit, isNotificationKind, MODEL_PRICE_KINDS, modelKey, type ApprovalCategory, type ModelPrice, type ApprovalMode, type ApprovalSetting, type DiffViewSettings, type HighlightsSettings, type NotificationKind, type Settings as SettingsValues, type UsageChipLimit } from '../shared/api';
+import { DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, type AutoArchiveSettings, DEFAULT_NOTIFICATIONS, DEFAULT_SETTINGS, isApprovalCategory, isApprovalMode, isUsageChipLimit, isUsageRange, isNotificationKind, MODEL_PRICE_KINDS, modelKey, type ApprovalCategory, type ModelPrice, type ApprovalMode, type ApprovalSetting, type DiffViewSettings, type HighlightsSettings, type NotificationKind, type Settings as SettingsValues, type UsageChipLimit, type UsageRange } from '../shared/api';
 import { clampPanelSize, isPanelArea, isPanelDimension, isPanelKind, isPanelStack, readLayout, withPanelPlace, type LayoutSettings, type PanelArea, type PanelDimension, type PanelKind, type PanelStack } from '../shared/panels';
 import { DEFAULT_KEYBINDINGS, readKeybindings, remap, type Shortcut, type ShortcutName } from '../shared/shortcuts';
 import { clampInboxWidth, readInbox, type InboxSettings } from '../shared/window';
@@ -48,6 +48,7 @@ export class Settings {
     if (isWholeAtLeastOne(stored.leadRunningLimit)) current.leadRunningLimit = stored.leadRunningLimit;
     if (isApprovalMode(stored.approvalModeDefault)) current.approvalModeDefault = stored.approvalModeDefault;
     if (isUsageChipLimit(stored.usageChipLimit)) current.usageChipLimit = stored.usageChipLimit;
+    if (isUsageRange(stored.dashboardRange)) current.dashboardRange = stored.dashboardRange;
     if (typeof stored.defaultAgent === 'string' && options.agents.find(stored.defaultAgent)) current.defaultAgent = stored.defaultAgent;
     if (Array.isArray(stored.agentsOff)) current.agentsOff = stored.agentsOff.filter((name): name is string => typeof name === 'string' && !!options.agents.find(name));
     current.agentPaths = readAgentPaths(stored.agentPaths);
@@ -290,6 +291,11 @@ export class Settings {
   async setUsageChipLimit(limit: UsageChipLimit): Promise<SettingsValues> {
     if (!isUsageChipLimit(limit)) throw new Error(`"${String(limit)}" is not a subscription limit the usage chip can show`);
     return this.set('usageChipLimit', limit);
+  }
+
+  async setDashboardRange(days: UsageRange): Promise<SettingsValues> {
+    if (!isUsageRange(days)) throw new Error(`"${String(days)}" is not a range the Dashboard offers`);
+    return this.set('dashboardRange', days);
   }
 
   /** Sets the Changes view's layout, all of it, so that quick changes can't undo each other. */

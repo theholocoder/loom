@@ -752,6 +752,7 @@ export interface Settings extends Appearance, DateSettings {
   keybindings: KeybindingSettings;
   modelPrices: Record<string, ModelPrice>;
   usageChipLimit: UsageChipLimit;
+  dashboardRange: UsageRange;
   leads: boolean;
   leadInstructions: string;
   leadRunningLimit: number;
@@ -844,6 +845,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keybindings: DEFAULT_KEYBINDINGS,
   modelPrices: {},
   usageChipLimit: 'auto',
+  dashboardRange: 7,
   leads: false,
   leadInstructions: '',
   leadRunningLimit: 4,
@@ -1022,6 +1024,7 @@ export function keepsWhenSaid<I extends { kind: TranscriptItem['kind'] }>(item: 
 
 export const USAGE_RANGES = [7, 30, 90] as const;
 export type UsageRange = (typeof USAGE_RANGES)[number];
+export const isUsageRange = (value: unknown): value is UsageRange => USAGE_RANGES.includes(value as UsageRange);
 
 export interface TokenCounts {
   input: number;
@@ -1209,6 +1212,7 @@ export interface Commands {
   'settings.setInbox': { params: Partial<InboxSettings>; result: Settings };
   'settings.setDiffView': { params: DiffViewSettings; result: Settings };
   'settings.setUsageChipLimit': { params: { limit: UsageChipLimit }; result: Settings };
+  'settings.setDashboardRange': { params: { days: UsageRange }; result: Settings };
   'settings.setHighlights': { params: HighlightsSettings; result: Settings };
   'settings.setModelPrice': { params: { model: string; price: ModelPrice | null }; result: Settings };
   'window.showing': { params: { sessionId: number | null }; result: void };
