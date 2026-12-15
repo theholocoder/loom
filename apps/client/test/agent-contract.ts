@@ -1,11 +1,14 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { onTestFinished } from 'vitest';
 import type { AgentEnvironment, AgentEvent, AgentSession, LoomTools, OpenOptions } from '../src/main/agents/adapter';
 import { bridgeBinaryPath } from '../src/main/environments/bridge-path';
+import type { LeadCall } from '../src/main/environments/bridge-connection';
 import type { Channel, ChannelParams } from '../src/main/environments/channel';
 import { DEFAULT_APPROVALS } from '../src/shared/api';
 
@@ -33,6 +36,21 @@ export const sessionIn = (workingCopy: string, onEvent: OpenOptions['onEvent']):
 export const bridgeBinary = bridgeBinaryPath(fileURLToPath(new URL('../../../bridge/dist', import.meta.url)));
 
 export const loomTools = (env: LoomTools['env'] = []): LoomTools => ({ command: bridgeBinary, args: ['mcp'], env });
+
+export async function standInBridge(answer: (call: LeadCall) => string): Promise<{ address: string; calls: LeadCall[] }> {
+  const calls: LeadCall[] = [];
+  const server = createServer((socket) => {
+    createInterface({ input: socket }).once('line', (line) => {
+      const call = JSON.parse(line) as LeadCall;
+      calls.push(call);
+      socket.end(JSON.stringify({ text: answer(call), isError: false }) + '\n');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  onTestFinished(() => void server.close());
+  const { port } = server.address() as { port: number };
+  return { address: `127.0.0.1:${port}`, calls };
+}
 
 export const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', '-c', 'commit.gpgsign=false', ...args]);
 
