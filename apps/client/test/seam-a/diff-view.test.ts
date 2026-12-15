@@ -9,7 +9,7 @@ describe("the Changes view's layout settings", () => {
     const main = await startMain({ userDataDir });
     expect((await waitFor(main.api, 'settings', () => true)).diffView).toEqual({ fileList: true, wrap: false, sideBySide: false });
 
-    const set = await main.api.invoke('settings.setDiffView', { fileList: false, wrap: false, sideBySide: true });
+    const set = await main.api.invoke('settings.set', { diffView: { fileList: false, wrap: false, sideBySide: true } });
     expect(set.diffView).toEqual({ fileList: false, wrap: false, sideBySide: true });
     await main.close();
 
@@ -20,8 +20,8 @@ describe("the Changes view's layout settings", () => {
 
   it('refuse anything but true or false', async () => {
     const main = await startMain({ userDataDir: tempDir('loom-diff-view-') });
-    await expect(main.api.invoke('settings.setDiffView', { fileList: 'yes' as never, wrap: false, sideBySide: false })).rejects.toThrow('true or false');
-    await expect(main.api.invoke('settings.setDiffView', { fileList: true, wrap: false } as never)).rejects.toThrow('true or false');
+    await expect(main.api.invoke('settings.set', { diffView: { fileList: 'yes' as never, wrap: false, sideBySide: false } })).rejects.toThrow('true or false');
+    await expect(main.api.invoke('settings.set', { diffView: { fileList: true, wrap: false } as never })).rejects.toThrow('true or false');
     await main.close();
   });
 

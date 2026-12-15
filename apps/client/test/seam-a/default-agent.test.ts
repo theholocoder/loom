@@ -104,8 +104,8 @@ describe('the default agent of new Projects, in Settings', () => {
     await waitFor(first.api, 'environments', checked);
     expect((await settingsOf(first)).defaultAgent).toBeUndefined();
 
-    await first.api.invoke('settings.setDefaultAgent', { agent: 'Claude Code' });
-    await expect(first.api.invoke('settings.setDefaultAgent', { agent: 'Codex' })).rejects.toThrow("Loom can't run Codex.");
+    await first.api.invoke('settings.set', { defaultAgent: 'Claude Code' });
+    await expect(first.api.invoke('settings.set', { defaultAgent: 'Codex' })).rejects.toThrow("Loom can't run Codex.");
     await first.close();
     machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn });
     const second = await startMain({ machine, userDataDir });

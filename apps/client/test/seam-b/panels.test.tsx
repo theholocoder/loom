@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, type Project, type Session } from '../../src/shared/api';
+import { type Project, type Session } from '../../src/shared/api';
+import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { DEFAULT_SESSION_PANELS, type LayoutSettings, type PanelAreaState, type SessionPanels } from '../../src/shared/panels';
 import { openFromSidebar } from './sidebar';
 import { FakeMain, HIDDEN_PANELS, SHOWN_PANELS } from './fake-main';

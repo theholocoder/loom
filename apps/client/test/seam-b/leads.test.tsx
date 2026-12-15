@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { DEFAULT_SETTINGS, type ApprovalItem, type Ask, type Project, type QuestionItem, type Session, type TranscriptItem } from '../../src/shared/api';
+import { type ApprovalItem, type Ask, type Project, type QuestionItem, type Session, type TranscriptItem } from '../../src/shared/api';
+import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { LEAD_INSTRUCTIONS_MAX } from '../../src/shared/leads';
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
@@ -61,7 +62,7 @@ describe('Settings: Experimental', () => {
 
     fireEvent.click(box);
 
-    expect(main.calls('settings.setLeads')).toEqual([{ on: true }]);
+    expect(main.calls('settings.set')).toEqual([{ leads: true }]);
   });
 
   it('offers the default Lead instructions only while Leads are on, and saves them', async () => {
@@ -75,7 +76,7 @@ describe('Settings: Experimental', () => {
     fireEvent.change(field, { target: { value: 'Write the spec first, then the tasks.' } });
     fireEvent.blur(field);
 
-    await waitFor(() => expect(main.calls('settings.setLeadInstructions')).toEqual([{ instructions: 'Write the spec first, then the tasks.' }]));
+    await waitFor(() => expect(main.calls('settings.set')).toEqual([{ leads: true }, { leadInstructions: 'Write the spec first, then the tasks.' }]));
   });
 
   it("offers how many of a Lead's Sessions run at once only while Leads are on, 4 until changed, and saves it", async () => {
@@ -90,7 +91,7 @@ describe('Settings: Experimental', () => {
     fireEvent.change(field, { target: { value: '2' } });
     fireEvent.blur(field);
 
-    await waitFor(() => expect(main.calls('settings.setLeadRunningLimit')).toEqual([{ limit: 2 }]));
+    await waitFor(() => expect(main.calls('settings.set')).toEqual([{ leads: true }, { leadRunningLimit: 2 }]));
   });
 
   it('refuses default Lead instructions past their longest, unsent', () => {
@@ -103,7 +104,7 @@ describe('Settings: Experimental', () => {
     fireEvent.blur(field);
 
     expect(screen.getByRole('alert').textContent).toContain(`at most ${LEAD_INSTRUCTIONS_MAX.toLocaleString('en')} characters`);
-    expect(main.calls('settings.setLeadInstructions')).toEqual([]);
+    expect(main.calls('settings.set')).toEqual([]);
   });
 });
 

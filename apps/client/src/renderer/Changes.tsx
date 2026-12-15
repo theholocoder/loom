@@ -744,7 +744,7 @@ export function useDiffView(stored: DiffViewSettings | undefined): [DiffViewSett
   const change = (part: Partial<DiffViewSettings>) => {
     const next = { ...current, ...part };
     setLocal(next);
-    api.invoke('settings.setDiffView', next).catch((error: unknown) => {
+    api.invoke('settings.set', { diffView: next }).catch((error: unknown) => {
       console.error("could not keep the Changes view's layout:", error);
       setLocal((pending) => (pending && sameDiffView(pending, next) ? undefined : pending));
     });

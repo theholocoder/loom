@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { WATCH_INTERVAL_MS, WIDE_CHANGES_PX } from '../../src/renderer/Changes';
-import { DEFAULT_SETTINGS, type DiffFile, type DiffScope, type DiffSummary, type Project, type Session } from '../../src/shared/api';
+import { type DiffFile, type DiffScope, type DiffSummary, type Project, type Session } from '../../src/shared/api';
+import { DEFAULT_SETTINGS, type SettingsChange } from '../../src/shared/settings';
 import { FakeMain, HIDDEN_PANELS } from './fake-main';
 import { typeIn } from './prompt';
 
@@ -417,7 +418,7 @@ describe('a file\'s diff', () => {
     await file.findByTestId('patch-diff');
     expect(diffCalls(main, 'sessions.diffFile')).toHaveLength(1);
 
-    await act(() => main.invoke('settings.setAppearance', { theme: 'daylight' }));
+    await act(() => main.invoke('settings.set', { theme: 'daylight' }));
 
     await waitFor(() => expect(JSON.parse(file.getByTestId('patch-diff').dataset.options!)).toMatchObject({ theme: 'github-light', themeType: 'light' }));
     expect(diffCalls(main, 'sessions.diffFile')).toHaveLength(1);
@@ -483,7 +484,7 @@ describe('remembering how the diffs are laid out', () => {
     await openPanel();
     click('Wrap long lines');
     fireEvent.click(treeHead());
-    const saved = main.invoked.filter((c) => c.command === 'settings.setDiffView').map((c) => c.params);
+    const saved = main.calls('settings.set').map((change) => (change as SettingsChange).diffView);
     expect(saved).toEqual([
       { fileList: true, wrap: true, sideBySide: false },
       { fileList: false, wrap: true, sideBySide: false },
@@ -513,7 +514,7 @@ describe('remembering how the diffs are laid out', () => {
         {
           'sessions.diff': () => summary,
           'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
-          'settings.setDiffView': () => {
+          'settings.set': () => {
             throw new Error('disk full');
           },
         },

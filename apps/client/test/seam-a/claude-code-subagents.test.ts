@@ -32,7 +32,7 @@ async function started(turns: AcpTurn[], resumedTurns?: AcpTurn[], holdConfig?: 
   machine.installClaude({ version: '2.1.332', signedIn: true, acp: { models: MODELS, turns, ...(resumedTurns ? { resumedTurns } : {}), ...(holdConfig ? { holdConfig } : {}) } });
   const main = await startMain({ machine });
   await waitFor(main.api, 'environments', claudeReady);
-  await main.api.invoke('settings.setNotification', { kind: 'finished', on: true });
+  await main.api.invoke('settings.set', { notifications: { finished: true } });
   const project = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the login bug' });
   return { machine, main, id };

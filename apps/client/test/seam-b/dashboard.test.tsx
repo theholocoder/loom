@@ -313,7 +313,7 @@ describe('the dashboard', () => {
 
     fireEvent.click(within(view).getByRole('radio', { name: '90 days' }));
 
-    expect(main.invoked).toContainEqual({ command: 'settings.setDashboardRange', params: { days: 90 } });
+    expect(main.invoked).toContainEqual({ command: 'settings.set', params: { dashboardRange: 90 } });
     cleanup();
     const again = openDashboard(main);
     expect(within(again).getByRole('radio', { name: '90 days' }).getAttribute('aria-checked')).toBe('true');

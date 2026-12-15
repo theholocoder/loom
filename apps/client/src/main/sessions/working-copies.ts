@@ -7,7 +7,7 @@ import { commandFailure, describeFailure } from '../environments/failures';
 import { expandHome } from '../environments/folders';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
 import type { Branches, EndedBranch, ExistingBranch, ExistingWorktree, UnsavedWork } from '../../shared/api';
-import { checkWorktreeRoot } from '../settings';
+import { checkWorktreeRoot } from '../../shared/settings';
 import { branchName } from '../../shared/branches';
 import { within } from '../../shared/paths';
 

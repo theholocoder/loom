@@ -1,5 +1,3 @@
-import { leadInstructionsError } from '../../shared/leads';
-import { UserError } from '../../shared/errors';
 import { NOTIFICATION_HEADING, USERS_MESSAGE } from './lead-notifications';
 
 export const LEAD_INSTRUCTIONS = `# You are a Lead in Loom
@@ -58,11 +56,4 @@ const USERS_INSTRUCTIONS_HEADING = "## The user's Lead instructions\n\nThe user 
 
 export function leadInstructions(usersInstructions: string | undefined): string {
   return usersInstructions ? `${LEAD_INSTRUCTIONS}\n\n${USERS_INSTRUCTIONS_HEADING}\n\n${usersInstructions}` : LEAD_INSTRUCTIONS;
-}
-
-export function checkLeadInstructions(instructions: unknown): string {
-  if (typeof instructions !== 'string') throw new Error('Lead instructions must be text.');
-  const error = leadInstructionsError(instructions);
-  if (error) throw new UserError(error);
-  return instructions.trim();
 }

@@ -27,7 +27,7 @@ export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session)
   const days = picked ?? stored;
   const pickRange = (range: UsageRange) => {
     setPicked(range);
-    api.invoke('settings.setDashboardRange', { days: range }).catch((error: unknown) => console.error('could not keep the range the Dashboard shows:', error));
+    api.invoke('settings.set', { dashboardRange: range }).catch((error: unknown) => console.error('could not keep the range the Dashboard shows:', error));
   };
   const [measure, setMeasure] = useState<Measure>('Tokens');
   const [data, setData] = useState<UsageDashboard>();

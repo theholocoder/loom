@@ -37,7 +37,7 @@ describe('Auto-archive Sessions left Waiting', () => {
 
   it('archives a Session left Waiting for the days set, removing its worktree and saying why in its conversation', async () => {
     const { main, id, path } = await leftWaitingSession();
-    await main.api.invoke('settings.setAutoArchive', { on: true, days: 3 });
+    await main.api.invoke('settings.set', { autoArchive: { on: true, days: 3 } });
 
     await main.elapse(2 * DAY);
     await settle();
@@ -53,7 +53,7 @@ describe('Auto-archive Sessions left Waiting', () => {
 
   it('counts from the last time the Session changed', async () => {
     const { main, id } = await leftWaitingSession();
-    await main.api.invoke('settings.setAutoArchive', { on: true, days: 3 });
+    await main.api.invoke('settings.set', { autoArchive: { on: true, days: 3 } });
     await main.elapse(2 * DAY);
     await main.api.invoke('sessions.send', { id, prompt: 'Once more' });
     await waitFor(main.api, 'transcript', (items) => items.filter((i) => i.kind === 'agent').length === 2, { sessionId: id });
@@ -67,7 +67,7 @@ describe('Auto-archive Sessions left Waiting', () => {
   it('leaves alone a Session whose worktree has unsaved work', async () => {
     const { main, id, path } = await leftWaitingSession();
     writeFileSync(join(path, 'notes.txt'), 'half done\n');
-    await main.api.invoke('settings.setAutoArchive', { on: true, days: 1 });
+    await main.api.invoke('settings.set', { autoArchive: { on: true, days: 1 } });
 
     await main.elapse(2 * DAY);
     await settle();
@@ -78,7 +78,7 @@ describe('Auto-archive Sessions left Waiting', () => {
   it('leaves alone a snoozed Session until it wakes', async () => {
     const { main, id } = await leftWaitingSession();
     await main.api.invoke('sessions.snooze', { id, until: main.clock.now() + 5 * DAY });
-    await main.api.invoke('settings.setAutoArchive', { on: true, days: 1 });
+    await main.api.invoke('settings.set', { autoArchive: { on: true, days: 1 } });
 
     await main.elapse(3 * DAY);
     await settle();
@@ -89,7 +89,7 @@ describe('Auto-archive Sessions left Waiting', () => {
     const userDataDir = tempDir('loom-auto-archive-');
     const { machine, main, id } = await leftWaitingSession(userDataDir);
     await main.api.invoke('sessions.snooze', { id, until: main.clock.now() + 5 * DAY });
-    await main.api.invoke('settings.setAutoArchive', { on: true, days: 3 });
+    await main.api.invoke('settings.set', { autoArchive: { on: true, days: 3 } });
     await main.elapse(5 * DAY + HOUR);
     await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).snoozedUntil === undefined);
     await main.close();
@@ -104,9 +104,9 @@ describe('Auto-archive Sessions left Waiting', () => {
   it('refuses days that are not a whole number, at least 1', async () => {
     const { main } = await leftWaitingSession();
 
-    await expect(main.api.invoke('settings.setAutoArchive', { days: 0 })).rejects.toThrow('a whole number of days, at least 1');
-    await expect(main.api.invoke('settings.setAutoArchive', { days: 1.5 })).rejects.toThrow('a whole number of days, at least 1');
-    expect((await main.api.invoke('settings.setAutoArchive', { on: true })).autoArchive).toEqual({ on: true, days: 7 });
+    await expect(main.api.invoke('settings.set', { autoArchive: { days: 0 } })).rejects.toThrow('a whole number of days, at least 1');
+    await expect(main.api.invoke('settings.set', { autoArchive: { days: 1.5 } })).rejects.toThrow('a whole number of days, at least 1');
+    expect((await main.api.invoke('settings.set', { autoArchive: { on: true } })).autoArchive).toEqual({ on: true, days: 7 });
   });
 
   it('archives each Session left Waiting once when the setting changes again while it is archiving', async () => {
@@ -115,7 +115,7 @@ describe('Auto-archive Sessions left Waiting', () => {
     await waitFor(main.api, 'sessions', (list) => sessionOf(list, other.id).status === 'waiting');
     await main.elapse(10 * DAY);
 
-    await Promise.all([main.api.invoke('settings.setAutoArchive', { on: true }), main.api.invoke('settings.setAutoArchive', { days: 5 }), main.api.invoke('settings.setAutoArchive', { days: 6 })]);
+    await Promise.all([main.api.invoke('settings.set', { autoArchive: { on: true } }), main.api.invoke('settings.set', { autoArchive: { days: 5 } }), main.api.invoke('settings.set', { autoArchive: { days: 6 } })]);
     await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'archived' && sessionOf(list, other.id).status === 'archived');
     await settle();
 
@@ -129,7 +129,7 @@ describe('Auto-archive Sessions left Waiting', () => {
     const { main, id } = await leftWaitingSession();
     await main.elapse(10 * DAY);
 
-    await main.api.invoke('settings.setAutoArchive', { on: true, days: 7 });
+    await main.api.invoke('settings.set', { autoArchive: { on: true, days: 7 } });
     await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'archived');
   });
 });

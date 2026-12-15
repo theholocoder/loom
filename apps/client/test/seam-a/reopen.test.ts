@@ -110,7 +110,7 @@ describe('a new message to an archived Session', () => {
 
   it('makes its worktree again where it was, even with the worktree root changed since', async () => {
     const { main, id, path } = await archivedWorktreeSession();
-    await main.api.invoke('settings.setWorktreeRoot', { worktreeRoot: tempDir('loom-other-root-') });
+    await main.api.invoke('settings.set', { worktreeRoot: tempDir('loom-other-root-') });
 
     await main.api.invoke('sessions.send', { id, prompt: 'One more thing' });
 

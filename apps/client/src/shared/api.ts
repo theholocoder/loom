@@ -1,9 +1,10 @@
-import { DEFAULT_APPEARANCE, type Appearance } from './appearance';
-import { DEFAULT_DATE_SETTINGS, type DateSettings } from './dates';
-import { DEFAULT_LAYOUT, type LayoutSettings, type PanelArea, type PanelDimension, type PanelKind, type PanelStack, type SessionPanels } from './panels';
+import type { Appearance } from './appearance';
+import type { DateSettings } from './dates';
+import type { LayoutSettings, PanelArea, PanelDimension, PanelKind, PanelStack, SessionPanels } from './panels';
 import type { ProjectColor } from './projects';
-import { DEFAULT_KEYBINDINGS, type KeybindingSettings, type Shortcut, type ShortcutName } from './shortcuts';
-import { DEFAULT_INBOX, type InboxSettings } from './window';
+import type { SettingsChange } from './settings';
+import type { KeybindingSettings, Shortcut, ShortcutName } from './shortcuts';
+import type { InboxSettings } from './window';
 
 export interface BridgeInfo {
   protocolVersion: number;
@@ -900,35 +901,6 @@ export const DEFAULT_DIFF_COLLAPSED_PATTERNS = [
 
 export const MAX_AUTO_PROMPTS = 3;
 
-export const DEFAULT_SETTINGS: Settings = {
-  worktreeRoot: '~/loom/worktrees',
-  editorCommand: 'code',
-  terminalCommand: '',
-  diffCollapsedPatterns: DEFAULT_DIFF_COLLAPSED_PATTERNS,
-  approvals: DEFAULT_APPROVALS,
-  stuckAfterMinutes: 15,
-  autoPromptDefault: false,
-  autoArchive: DEFAULT_AUTO_ARCHIVE,
-  deleteMergedBranches: false,
-  approvalModeDefault: 'supervised',
-  agentsOff: [],
-  agentPaths: {},
-  layout: DEFAULT_LAYOUT,
-  inbox: DEFAULT_INBOX,
-  diffView: DEFAULT_DIFF_VIEW,
-  highlights: DEFAULT_HIGHLIGHTS,
-  notifications: DEFAULT_NOTIFICATIONS,
-  keybindings: DEFAULT_KEYBINDINGS,
-  modelPrices: {},
-  usageChipLimit: 'auto',
-  dashboardRange: 7,
-  leads: false,
-  leadInstructions: '',
-  leadRunningLimit: 4,
-  ...DEFAULT_APPEARANCE,
-  ...DEFAULT_DATE_SETTINGS,
-};
-
 export type ToolStatus = 'running' | 'completed' | 'failed';
 
 export type SubagentStatus = 'running' | 'completed' | 'failed' | 'interrupted';
@@ -1260,37 +1232,15 @@ export interface Commands {
   'projects.subagentTypes': { params: { id: number; agent?: string; fresh?: boolean }; result: SubagentType[] };
   'projects.files': { params: { id: number; ref?: string }; result: string[] };
   'sessions.check': { params: void; result: void };
-  'settings.setWorktreeRoot': { params: { worktreeRoot: string }; result: Settings };
-  'settings.setEditorCommand': { params: { editorCommand: string }; result: Settings };
-  'settings.setTerminalCommand': { params: { terminalCommand: string }; result: Settings };
-  'settings.setStuckAfterMinutes': { params: { minutes: number }; result: Settings };
-  'settings.setAutoPromptDefault': { params: { on: boolean }; result: Settings };
-  'settings.setAutoArchive': { params: Partial<AutoArchiveSettings>; result: Settings };
-  'settings.setDeleteMergedBranches': { params: { on: boolean }; result: Settings };
-  'settings.setLeads': { params: { on: boolean }; result: Settings };
-  'settings.setLeadInstructions': { params: { instructions: string }; result: Settings };
-  'settings.setLeadRunningLimit': { params: { limit: number }; result: Settings };
-  'settings.setApprovalModeDefault': { params: { mode: ApprovalMode }; result: Settings };
-  'settings.setDefaultAgent': { params: { agent: string }; result: Settings };
+  'settings.set': { params: SettingsChange; result: Settings };
   'settings.setAgentOn': { params: { agent: string; on: boolean }; result: Settings };
   'settings.setAgentPath': { params: { agent: string; environmentId: string; path: string }; result: Settings };
-  'settings.setDiffCollapsedPatterns': { params: { patterns: string[] }; result: Settings };
-  'settings.setApproval': { params: { category: ApprovalCategory; setting: ApprovalSetting }; result: Settings };
-  'settings.setNotification': { params: { kind: NotificationKind; on: boolean }; result: Settings };
   'settings.setKeybinding': { params: { name: ShortcutName; shortcut: Shortcut | null | 'default' }; result: Settings };
   'settings.setSingleKeyShortcuts': { params: { on: boolean }; result: Settings };
   'settings.resetKeybindings': { params: void; result: Settings };
-  'settings.setAppearance': { params: Partial<Appearance>; result: Settings };
-  'settings.setDateFormat': { params: Partial<DateSettings>; result: Settings };
   'settings.systemLocale': { params: void; result: string };
   'settings.setPanelSize': { params: { kind: PanelKind; dimension: PanelDimension; size: number }; result: Settings };
   'settings.setPanelPlace': { params: { kind: PanelKind; area: PanelArea; stack?: PanelStack }; result: Settings };
-  'settings.setInbox': { params: Partial<InboxSettings>; result: Settings };
-  'settings.setDiffView': { params: DiffViewSettings; result: Settings };
-  'settings.setUsageChipLimit': { params: { limit: UsageChipLimit }; result: Settings };
-  'settings.setDashboardRange': { params: { days: UsageRange }; result: Settings };
-  'settings.setHighlights': { params: HighlightsSettings; result: Settings };
-  'settings.setModelPrice': { params: { model: string; price: ModelPrice | null }; result: Settings };
   'window.showing': { params: { sessionId: number | null }; result: void };
   'sessions.list': { params: void; result: Session[] };
   'sessions.searchConversations': { params: { words: string[] }; result: ConversationMatch[] };

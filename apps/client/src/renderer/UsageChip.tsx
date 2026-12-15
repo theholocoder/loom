@@ -103,7 +103,7 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
     ...standings.map((standing) => `${standing.label}: ${wholePercent(standing.left)}% left, resets ${dates.upcoming(standing.resetsAt, now)}`),
   ].join('\n');
   const choose = (limit: UsageChipLimit) => {
-    api.invoke('settings.setUsageChipLimit', { limit }).catch((error: unknown) => console.error('could not pick the limit the usage chip shows:', error));
+    api.invoke('settings.set', { usageChipLimit: limit }).catch((error: unknown) => console.error('could not pick the limit the usage chip shows:', error));
   };
   const onContextMenu = (event: MouseEvent) => {
     if (standings.length === 0) return;

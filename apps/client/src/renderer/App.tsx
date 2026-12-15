@@ -231,7 +231,7 @@ function Workspace() {
     select,
     command: setCommand,
     setTheme: (theme) => {
-      api.invoke('settings.setAppearance', { theme }).catch((error: unknown) => console.error('theme change failed:', error));
+      api.invoke('settings.set', { theme }).catch((error: unknown) => console.error('theme change failed:', error));
     },
     openPage,
     showHelp: (returnFocus) => setHelp({ returnFocus }),

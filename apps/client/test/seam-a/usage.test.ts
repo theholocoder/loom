@@ -1006,7 +1006,7 @@ describe("usage from OpenCode's own records", () => {
       [{ chunks: ['{"add":[{"kind":"risk","text":"Watch the cache."}],"resolve":[]}'], tokens: { inputTokens: 300, outputTokens: 50 } }],
     );
     const { main, project } = await startNow(machine, checkout);
-    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' });
+    await main.api.invoke('settings.set', { highlights: { on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' } });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'highlights', (h) => !h.checking && h.highlights.length === 1, { sessionId: id });
 
@@ -1022,7 +1022,7 @@ describe("usage from OpenCode's own records", () => {
     machine.installClaude({ version: '2.1.332', signedIn: true, acp: { models: [{ value: 'haiku', name: 'Haiku' }], turns: [{ chunks: ['Done.'] }] } });
     const { main, project } = await startNow(machine, checkout);
     await waitFor(main.api, 'environments', (envs) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready');
-    await main.api.invoke('settings.setHighlights', { on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' });
+    await main.api.invoke('settings.set', { highlights: { on: true, agent: 'OpenCode', model: 'anthropic/claude-haiku-5-5' } });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'highlights', (h) => !h.checking && h.highlights.length === 1, { sessionId: id });
 

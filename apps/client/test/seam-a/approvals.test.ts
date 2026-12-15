@@ -121,7 +121,7 @@ describe('Approval requests', () => {
     expect(card).toMatchObject({ category: 'otherPush', defaultBranch: 'main', detail: 'git push', state: 'asked' });
     await expect(main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'session' })).rejects.toThrow('always asks');
     // Even with pushes to other branches allowed.
-    await main.api.invoke('settings.setApproval', { category: 'otherPush', setting: 'allow' });
+    await main.api.invoke('settings.set', { approvals: { otherPush: 'allow' } });
     await main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'once' });
     await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
     expect(permissionAnswers(setup.machine)).toEqual(['once']);
@@ -246,11 +246,11 @@ describe('Approval requests', () => {
     ]);
     const userDataDir = tempDir('loom-approvals-');
     const main = await started(setup.machine, userDataDir);
-    await main.api.invoke('settings.setApproval', { category: 'writeElsewhere', setting: 'allow' });
-    const settings = await main.api.invoke('settings.setApproval', { category: 'mcp', setting: 'ask' });
+    await main.api.invoke('settings.set', { approvals: { writeElsewhere: 'allow' } });
+    const settings = await main.api.invoke('settings.set', { approvals: { mcp: 'ask' } });
     expect(settings.approvals).toMatchObject({ writeElsewhere: 'allow', mcp: 'ask', otherPush: 'ask' });
-    await expect(main.api.invoke('settings.setApproval', { category: 'network' as never, setting: 'allow' })).rejects.toThrow('not an approval category');
-    await expect(main.api.invoke('settings.setApproval', { category: 'mcp', setting: 'deny' as never })).rejects.toThrow('"allow" or "ask"');
+    await expect(main.api.invoke('settings.set', { approvals: { network: 'allow' } as never })).rejects.toThrow('not an approval category');
+    await expect(main.api.invoke('settings.set', { approvals: { mcp: 'deny' as never } })).rejects.toThrow('"allow" or "ask"');
 
     const project = await main.api.invoke('projects.link', { path: setup.checkout });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Ship it' });
@@ -313,7 +313,7 @@ describe('Approval requests', () => {
     const setup = machineWith((checkout) => [{ chunks: [...asks.map(([command], i) => shell(command, checkout, `call_ask${i}`)), ...allowed.map((command, i) => shell(command, checkout, `call_ok${i}`)), 'Done.'] }]);
     const main = await started(setup.machine);
     // Ask for every category, so the ones allowed by default show too.
-    for (const category of ['ownPush', 'ownMergeRequest'] as const) await main.api.invoke('settings.setApproval', { category, setting: 'ask' });
+    for (const category of ['ownPush', 'ownMergeRequest'] as const) await main.api.invoke('settings.set', { approvals: { [category]: 'ask' } });
     const project = await main.api.invoke('projects.link', { path: setup.checkout });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Ship it' });
     // One subscription, as the renderer has: opening the conversation again would read the branch and diff again each time.
@@ -336,7 +336,7 @@ describe('Approval requests', () => {
   it('decides each part of a command line: an allowed part never lets the rest through', async () => {
     const setup = machineWith((checkout) => [{ chunks: [shell('sudo true && git push origin HEAD:main', checkout), { permission: { ...shell('sudo true && git push origin HEAD:main', checkout).permission } }, 'Pushed.'] }]);
     const main = await started(setup.machine);
-    await main.api.invoke('settings.setApproval', { category: 'system', setting: 'allow' });
+    await main.api.invoke('settings.set', { approvals: { system: 'allow' } });
     const project = await main.api.invoke('projects.link', { path: setup.checkout });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Ship it' });
     await waitFor(main.api, 'sessions', waitingOn(id, 'approval'));
@@ -372,13 +372,13 @@ describe('Approval requests', () => {
     const project = await main.api.invoke('projects.link', { path: setup.checkout });
     const first = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'One' });
     expect(first.fullAccess).toBeUndefined();
-    expect((await main.api.invoke('settings.setApprovalModeDefault', { mode: 'full' })).approvalModeDefault).toBe('full');
+    expect((await main.api.invoke('settings.set', { approvalModeDefault: 'full' })).approvalModeDefault).toBe('full');
     const second = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Two' });
     expect(second.fullAccess).toBe(true);
     // A mode picked wins over the default.
     const third = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Three', approvalMode: 'supervised' });
     expect(third.fullAccess).toBeUndefined();
-    await expect(main.api.invoke('settings.setApprovalModeDefault', { mode: 'yolo' as never })).rejects.toThrow('not an Approval mode');
+    await expect(main.api.invoke('settings.set', { approvalModeDefault: 'yolo' as never })).rejects.toThrow('not an Approval mode');
     await expect(main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Four', approvalMode: 'yolo' as never })).rejects.toThrow('not an Approval mode');
     await main.close();
     expect((await waitFor((await started(setup.machine, userDataDir)).api, 'settings', () => true)).approvalModeDefault).toBe('full');
