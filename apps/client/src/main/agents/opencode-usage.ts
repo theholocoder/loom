@@ -16,7 +16,6 @@ export const OPENCODE_SESSIONS_PAGE = 200;
  * A page that doesn't fit is asked again, smaller.
  */
 export const OPENCODE_MESSAGES_PAGE = 20;
-/** How many pages one listing reads at most. */
 const MAX_PAGES = 500;
 const PAGE_BYTES = 512 * 1024;
 const MAX_GROWTH = 10;
@@ -28,7 +27,6 @@ const PAGE_TIMEOUT_MS = 30_000;
  */
 const LONGEST_STEP_MS = 60 * 60_000;
 
-/** A session as OpenCode 2.4.2's `GET /api/session` lists it: only what Loom reads. */
 interface ApiSession {
   id?: unknown;
   parentID?: unknown;
@@ -45,7 +43,6 @@ interface ApiTokens {
   cache?: { read?: unknown; write?: unknown };
 }
 
-/** An assistant message, one step, as OpenCode 2.4.2's `GET /api/session/{id}/message` lists it: only what Loom reads. */
 interface ApiMessage {
   id?: unknown;
   type?: unknown;
@@ -59,7 +56,6 @@ interface ApiMessage {
 export const openCodeUsage: AgentUsageSource = {
   needsSupportedAgent: true,
 
-  /** Its sessions, newest change first as it lists them, until one changed before `since`. */
   async conversations(call: BridgeCall, since?: number): Promise<AgentConversation[]> {
     const found: AgentConversation[] = [];
     await pages<ApiSession>(call, ['session.list'], [], OPENCODE_SESSIONS_PAGE, (session) => {
@@ -72,7 +68,6 @@ export const openCodeUsage: AgentUsageSource = {
     return found;
   },
 
-  /** The session's assistant messages, newest first as it lists them, until one started well before `since`. */
   async steps(call: BridgeCall, id: string, since?: number): Promise<UsageStep[]> {
     const found: UsageStep[] = [];
     // The cursor carries the order: it is given with the first page only.
@@ -87,12 +82,6 @@ export const openCodeUsage: AgentUsageSource = {
   },
 };
 
-/**
- * Reads `opencode api --standalone <operation>` page by page (`first` added
- * to the first page's arguments), giving `each` item in turn until it
- * returns false or the items run out. A page cut short by the bridge's limit
- * on output isn't JSON: it is asked again with half as many items.
- */
 async function pages<T>(call: BridgeCall, operation: string[], first: string[], size: number, each: (item: T) => boolean): Promise<void> {
   const name = `opencode api ${operation[0]}`;
   let cursor: string | undefined;
@@ -127,7 +116,6 @@ function conversationOf(session: ApiSession): AgentConversation | undefined {
     ...(typeof directory === 'string' && directory ? { directory } : {}),
     updatedAt: session.time!.updated as number,
     ...(isCount(session.time?.created) ? { createdAt: session.time.created } : {}),
-    // Its steps' usage and its title's, which OpenCode asks a model for and counts with the session.
     ...(session.tokens ? { total: { tokens: tokensOf(session.tokens), cost: costOf(session.cost) } } : {}),
   };
 }

@@ -112,7 +112,6 @@ const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed'
 type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; error?: string };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
 
-/** What a caller does once the Session is archived, as part of archiving it: its `steps` show after archiving's own. */
 interface AfterArchive {
   steps: ArchiveStep[];
   run: () => Promise<void>;
@@ -1145,7 +1144,6 @@ export class Sessions {
     if (session.worktreeMissing) throw new UserError("This Session's worktree is missing; it can only be archived.");
   }
 
-  /** Archives the Session, showing its progress; `after`, what its caller does once it's archived, as part of archiving it. */
   async archive({ id, discard = false, commitWork = false }: CloseSessionParams, after?: AfterArchive): Promise<ArchiveResult> {
     const session = this.store.get(id);
     if (awaitsWorktree(session)) {
@@ -1158,7 +1156,6 @@ export class Sessions {
     return this.archiveTracked(id, { discard, commitWork }, { after });
   }
 
-  /** Archives the Session as the user asked, saying so on the card of its Merge request that ended without Loom archiving it. */
   async archiveAsUser(params: CloseSessionParams): Promise<ArchiveResult> {
     this.assertSetUp(params.id);
     const result = await this.archive(params);
@@ -1173,11 +1170,6 @@ export class Sessions {
     return result;
   }
 
-  /**
-   * Archives the Session, then runs `progress.after` once it's archived: the
-   * Session counts as being archived until both are over. With `progress`, its
-   * steps show, `after`'s among them.
-   */
   private async archiveTracked(id: number, unsaved: UnsavedHandling, progress?: { after?: AfterArchive }): Promise<ArchiveResult> {
     const behindAnother = this.archiving.has(id);
     const tracked = progress && !behindAnother;
@@ -1206,11 +1198,6 @@ export class Sessions {
     return result;
   }
 
-  /**
-   * Starts showing the steps archiving the Session takes, those that apply:
-   * none for one archived already. Once the user chose to discard its unsaved
-   * work, there's no checking for it; kept, it's checked again.
-   */
   private beginArchiveProgress(id: number, { discard, commitWork }: UnsavedHandling, after: ArchiveStep[]): void {
     const session = this.store.get(id);
     if (session.status === 'archived') return this.archiveProgress.clear(id);
@@ -2152,7 +2139,6 @@ export class Sessions {
     if (status === 'archived' && was.status !== 'archived') this.store.saveRowOnly(id, { archived_at: updatedAt });
     if (status !== 'archived' && was.status === 'archived') this.store.saveRowOnly(id, { archived_at: null });
     this.snoozes.clearWake(id);
-    // Once archiving is over, its progress goes when the Session moves on: reopened, or working again; a failure stays until then.
     const movesOn = status === 'working' || (was.status === 'archived' && status !== 'archived');
     if (!this.archiving.has(id) && (movesOn || !was.archiving?.error)) this.archiveProgress.clear(id);
     this.store.update(id, { status, waitingReason, error, unread, updatedAt, snoozedUntil: undefined });
@@ -2215,7 +2201,6 @@ export class Sessions {
 function inRunOrAsking({ status, waitingReason }: Pick<Session, 'status' | 'waitingReason'>): boolean {
   return status === 'working' || (status === 'waiting' && (waitingReason === 'question' || waitingReason === 'approval' || waitingReason === 'stuck'));
 }
-
 
 function canAutoPrompt(session: Session): boolean {
   return !!session.autoPrompt && !session.worktreeMissing && !endedEarly(session);

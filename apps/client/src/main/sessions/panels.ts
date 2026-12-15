@@ -1,22 +1,13 @@
-// Each Session's Panels as the user left them (ADR 0009): which are open in
-// each Panel area, the one shown and whether each area is shown, kept in the
-// database. Main is the one place that applies the Layout to them: each Panel
-// is served, and kept, in the area and stack its kind sits in, and a
-// Terminal's Panel goes once it ends. Terminals don't come back after a
-// restart, as they end when Loom quits.
 import { checkSessionPanels, DEFAULT_SESSION_PANELS, sameSessionPanels, servedPanels, withoutTerminals, type LayoutSettings, type SessionPanels } from '../../shared/panels';
 import type { LoomDatabase } from '../storage/database';
 
 export interface PanelsOptions {
-  /** The Layout as settings have it now. */
   layout(): LayoutSettings;
-  /** Whether Terminal `id` has ended; one that never ran hasn't. */
   ended(id: number): boolean;
 }
 
 export class Panels {
   private listeners = new Map<number, Set<(panels: SessionPanels) => void>>();
-  /** What each Session's listeners were last given. */
   private published = new Map<number, SessionPanels>();
 
   private constructor(
@@ -25,7 +16,6 @@ export class Panels {
     private readonly states: Map<number, SessionPanels>,
   ) {}
 
-  /** What the database holds, the Terminals gone; a state Loom can no longer read is dropped for the default. */
   static async load(db: LoomDatabase, options: PanelsOptions): Promise<Panels> {
     const rows = await db.selectFrom('session_panels').selectAll().execute();
     const states = new Map<number, SessionPanels>();
@@ -39,12 +29,10 @@ export class Panels {
     return new Panels(db, options, states);
   }
 
-  /** Session `sessionId`'s Panels: as left, or a new Session's, each where the Layout has its kind, without the Terminals that ended. */
   of(sessionId: number): SessionPanels {
     return this.applied(this.states.get(sessionId) ?? DEFAULT_SESSION_PANELS);
   }
 
-  /** Gives `listener` the Session's Panels now, then each change. */
   subscribe(sessionId: number, listener: (panels: SessionPanels) => void): () => void {
     let listeners = this.listeners.get(sessionId);
     if (!listeners) this.listeners.set(sessionId, (listeners = new Set()));
@@ -60,11 +48,6 @@ export class Panels {
     };
   }
 
-  /**
-   * Keeps the Session's Panels, each moved where the Layout has its kind and
-   * those of Terminals that ended gone. Rejects Panels Loom has not, one open
-   * twice, or a Session that isn't there.
-   */
   async set(sessionId: number, panels: SessionPanels): Promise<void> {
     const kept = this.applied(checkSessionPanels(panels));
     const state = JSON.stringify(kept);
@@ -77,12 +60,10 @@ export class Panels {
     this.publish(sessionId);
   }
 
-  /** Settings changed: the Layout may have, and with it where each Session's Panels sit. */
   settingsChanged(): void {
     for (const sessionId of [...this.listeners.keys()]) this.publish(sessionId);
   }
 
-  /** The Session's Terminals changed: the Panel of one that ended goes. */
   terminalsChanged(sessionId: number): void {
     this.publish(sessionId);
   }
@@ -91,7 +72,6 @@ export class Panels {
     return servedPanels(panels, this.options.layout(), (id) => this.options.ended(id));
   }
 
-  /** Gives the Session's listeners its Panels, when they changed from what they were last given. */
   private publish(sessionId: number): void {
     const listeners = this.listeners.get(sessionId);
     if (!listeners) return;

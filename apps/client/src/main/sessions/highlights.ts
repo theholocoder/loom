@@ -1,12 +1,3 @@
-// The Highlights service (ADR 0010): after each turn of a Session, while
-// Session highlights is on, a model of the user's picking reads the turns
-// since the last check and notes what the user should know, or resolves what
-// a turn settled. It runs as a second agent conversation in the Session's
-// Environment, with every tool refused, started for the check and closed
-// after it. Checks never hold up the Session; one that fails leaves its turns
-// for the next. At most MAX_CHECKS run at a time, across Sessions: the
-// others are pending, first come first checked. The checks' usage counts on
-// the dashboard, but isn't the Session's own.
 import { UserError } from '../../shared/errors';
 import { DEFAULT_APPROVALS, modelNameIn, type Highlight, type HighlightCounts, type HighlightResolution, type HighlightsSettings, type Session, type SessionHighlights, type TokenCounts, type TranscriptItem } from '../../shared/api';
 import type { AgentEnvironment, AgentEvent, AgentSession } from '../agents/adapter';
@@ -19,21 +10,15 @@ import { Topic } from '../topic';
 import { recordTurn } from '../usage/usage';
 import { checkPrompt, readAnswer, turnsOf } from './highlight-check';
 
-/** How long a check's model may take to answer before the check fails. */
 export const CHECK_TIMEOUT_MS = 5 * 60_000;
 
-/** How many checks may run at a time, across Sessions: each starts its own agent process. */
 export const MAX_CHECKS = 2;
 
-/** How long writing the checks' folder into the Environment may take. */
 const WRITE_TIMEOUT_MS = 30_000;
 
-/** Where a check's agent runs: the Session's Environment. */
 export interface HighlightsEnvironment extends AgentEnvironment {
   ready(): Promise<void>;
-  /** Its temp directory, where the checks' own folder is made: away from the working copy and its instructions. */
   tempDir(): string;
-  /** Its bridge, which makes that folder. */
   request: BridgeCall;
 }
 
@@ -41,23 +26,13 @@ export interface HighlightsOptions {
   db: LoomDatabase;
   clock: Clock;
   agents: Agents;
-  /** The Session highlights setting, as it is now. */
   settings: () => HighlightsSettings;
   session: (id: number) => Session | undefined;
-  /** Every Session Loom has. */
   sessions: () => Session[];
   environment: (session: Session) => HighlightsEnvironment | undefined;
   transcript: (id: number) => Promise<TranscriptItem[]>;
-  /** The Project's name, for the usage the checks record. */
   projectName: (projectId: number) => string;
-  /** The Session's Highlights, counted; undefined while its Panel means nothing. */
   onCounts: (id: number, counts: HighlightCounts | undefined) => void;
-  /**
-   * Usage read from the check agent's own records (ADR 0012): once they
-   * `cover` the Session's Environment, a check's conversation is filed as
-   * Session highlights' before it runs, and Loom is told once it has, rather
-   * than counting what the check reports.
-   */
   usage?: {
     covers(session: Session, agent: string): boolean;
     register(session: Session, agent: string, conversationId: string): Promise<void>;
@@ -65,16 +40,12 @@ export interface HighlightsOptions {
   };
 }
 
-/** What the service holds of one Session. */
 interface State {
   highlights: Highlight[];
-  /** The last transcript item checked, or left unchecked while Session highlights was off; undefined before its first turn ended. */
   checkedThrough?: number;
   seenThrough: number;
   error?: string;
-  /** The item the latest turn to end ran through, while a check is to cover it. */
   dueThrough?: number;
-  /** While its check waits for one of the MAX_CHECKS to end. */
   pending: boolean;
   checking: boolean;
 }
@@ -82,16 +53,13 @@ interface State {
 export class Highlights {
   private readonly states = new Map<number, State>();
   private readonly topics = new Map<number, Topic<SessionHighlights>>();
-  /** Checks running, so that shutting down can wait for their agents to close. */
   private readonly running = new Set<Promise<void>>();
-  /** The Sessions whose checks are pending, first come first checked. */
   private readonly pendingChecks: number[] = [];
   private readonly folderWrites = new Map<string, Promise<unknown>>();
   private stopped = false;
 
   private constructor(private readonly options: HighlightsOptions) {}
 
-  /** Reads every Session's Highlights, and how far its turns were checked. */
   static async load(options: HighlightsOptions): Promise<Highlights> {
     const service = new Highlights(options);
     const [rows, checks] = await Promise.all([
@@ -113,7 +81,6 @@ export class Highlights {
     return service;
   }
 
-  /** The Session's Highlights now, then as they change. */
   subscribe(id: number, listener: (value: SessionHighlights) => void): () => void {
     this.sessionOf(id);
     let topic = this.topics.get(id);
@@ -121,12 +88,6 @@ export class Highlights {
     return topic.subscribe(listener);
   }
 
-  /**
-   * A turn of the Session ended, its transcript running through `through`:
-   * checked, while Session highlights is on, with the turns before it a
-   * failed check left; otherwise passed over, so that turning it on later
-   * starts from the next turn.
-   */
   turnEnded(id: number, through: number): void {
     if (this.stopped) return;
     const session = this.options.session(id);
@@ -140,18 +101,12 @@ export class Highlights {
       return;
     }
     state.dueThrough = through;
-    // Pending or being checked already: its check covers this turn too.
     if (state.checking || state.pending) return;
     this.addPending(id);
     this.publish(id);
     this.startChecks();
   }
 
-  /**
-   * The setting changed: what each Session's Panel means changes with it.
-   * Turned off, the pending checks are dropped; their turns are left for the
-   * next turn's check, as a check the setting stops leaves its own.
-   */
   settingsChanged(): void {
     if (!this.options.settings().on) {
       for (const id of [...this.pendingChecks]) {
@@ -162,7 +117,6 @@ export class Highlights {
     this.countAll();
   }
 
-  /** The Sessions Loom has now: a deleted one's Highlights are gone with it, and a new one is told what its Panel means. */
   sessionsChanged(sessions: Session[]): void {
     const ids = new Set(sessions.map((s) => s.id));
     for (const id of [...this.states.keys()]) {
@@ -177,7 +131,6 @@ export class Highlights {
       this.removePending(session.id);
       this.publish(session.id);
     }
-    // Not counted yet: made since Loom started, so not before its first check.
     for (const session of sessions) if (!session.highlights) this.count(session.id);
   }
 
@@ -185,7 +138,6 @@ export class Highlights {
     return this.states.get(id)?.highlights.filter((h) => !h.resolved) ?? [];
   }
 
-  /** Resolves a Highlight by hand, or reopens it. */
   async resolve({ id, highlightId, resolved }: { id: number; highlightId: number; resolved: boolean }): Promise<void> {
     this.sessionOf(id);
     const state = this.state(id);
@@ -202,7 +154,6 @@ export class Highlights {
     this.publish(id);
   }
 
-  /** The user has looked at the Session's Highlights: those so far are seen. */
   async see({ id }: { id: number }): Promise<void> {
     this.sessionOf(id);
     const state = this.state(id);
@@ -213,14 +164,12 @@ export class Highlights {
     this.publish(id);
   }
 
-  /** Stops checking: the checks going on are left to end, their agents closed. */
   async stop(): Promise<void> {
     this.stopped = true;
     for (const id of [...this.pendingChecks]) this.removePending(id);
     await Promise.allSettled([...this.running]);
   }
 
-  /** Starts the pending checks, while fewer than MAX_CHECKS run. */
   private startChecks(): void {
     while (!this.stopped && this.running.size < MAX_CHECKS && this.pendingChecks.length) {
       const id = this.pendingChecks.shift()!;
@@ -243,10 +192,6 @@ export class Highlights {
     if (state) state.pending = false;
   }
 
-  /**
-   * Checks the Session's turns since the last check. Turns that end
-   * meanwhile make its check pending again, behind the others pending.
-   */
   private async check(id: number): Promise<void> {
     const state = this.state(id);
     state.checking = true;
@@ -263,7 +208,6 @@ export class Highlights {
         delete state.error;
         checked = true;
       } catch (error) {
-        // Its turns wait for the next turn's check.
         state.error = (error as Error).message;
       } finally {
         if (this.states.has(id)) await this.saveCheck(id);
@@ -278,12 +222,10 @@ export class Highlights {
     }
   }
 
-  /** One check: the model reads the turns after the last one checked, through `through`, and its answer is recorded. */
   private async checkThrough(session: Session, through: number): Promise<void> {
     const state = this.state(session.id);
     const items = (await this.options.transcript(session.id)).filter((item) => item.id <= through);
     // Nothing checked yet: the first turn checked is the one that just ended, even for a Session older than the setting.
-    // Kept from the first check on, so that one that fails leaves this turn for the next.
     const after = (state.checkedThrough ??= (items.findLast((item) => item.kind === 'user')?.id ?? 0) - 1);
     const turns = turnsOf(items, after);
     if (!turns.length) return;
@@ -331,11 +273,6 @@ export class Highlights {
     ];
   }
 
-  /**
-   * Asks `agentName`'s model `prompt` in a new conversation of its own in
-   * the Session's Environment, every tool refused, and resolves with its answer.
-   * What it uses is recorded as Session highlights' usage, however the check ends.
-   */
   private async ask(session: Session, agentName: string, prompt: string, pick: { model?: string; effort?: string }): Promise<string> {
     const environment = this.options.environment(session);
     if (!environment) throw new Error(`Loom has no Environment for Session ${session.id}.`);
@@ -356,10 +293,8 @@ export class Highlights {
           tokens = event.tokens;
           return;
         case 'usage':
-          // A new conversation's cost so far is this check's.
           if (event.cost !== undefined) cost = event.cost;
           return;
-        // The check's agent may only answer: whatever it asks is turned down.
         case 'approval-asked':
           return agent?.answer(event.requestId, { kind: 'approval', approved: false });
         case 'question-asked':
@@ -427,7 +362,6 @@ export class Highlights {
       .catch((error: unknown) => console.error(`could not record Session ${session.id}'s highlights usage:`, error));
   }
 
-  /** Counts the check as running, and starts the next once it ends. */
   private track(check: Promise<void>): void {
     const tracked = check.catch((error: unknown) => console.error('Session highlights check failed:', error));
     this.running.add(tracked);
@@ -485,7 +419,6 @@ export class Highlights {
   }
 }
 
-/** Whether turns have ended since the last check. */
 function isDue(state: State): boolean {
   return state.dueThrough !== undefined && state.dueThrough > (state.checkedThrough ?? -1);
 }

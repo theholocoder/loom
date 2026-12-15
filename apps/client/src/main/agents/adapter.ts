@@ -50,7 +50,6 @@ export interface SubagentReport {
   error?: string;
 }
 
-/** An image in the agent's message: sent as data, or linked to its file. */
 export type AgentImage = { mimeType: string; data: string } | { path: string };
 
 export interface ToolCall {
@@ -143,7 +142,6 @@ export interface UsageStep {
   endsRun: boolean;
   model?: string;
   tokens: TokenCounts;
-  /** In USD; null when the agent doesn't record it. */
   cost: number | null;
 }
 

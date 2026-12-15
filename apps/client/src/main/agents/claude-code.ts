@@ -14,7 +14,6 @@ const CLAUDE_CODE = { name: CLAUDE_CODE_NAME, minVersion: CLAUDE_CODE_MIN_VERSIO
 
 const CLAUDE_COMMAND = 'claude';
 const COMMAND_TIMEOUT_MS = 10_000;
-/** Reading a skill's text reads its conversation's transcript, which can be long. */
 const SKILL_TIMEOUT_MS = 30_000;
 
 const CLAUDE_CODE_TOOLS = [

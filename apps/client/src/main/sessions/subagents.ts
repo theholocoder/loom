@@ -1,7 +1,3 @@
-// A Session's Subagents (CONTEXT.md): what the Session service keeps of each
-// one, and its transcript, built from the agent's reports as the Session's own
-// is, but readonly: a Subagent asks nothing of the user in it. Both are kept in
-// the database with the Session, and go with it.
 import { withoutUndefined } from '../../shared/objects';
 import type { Subagent, TranscriptItem } from '../../shared/api';
 import type { SubagentEvent, SubagentReport } from '../agents/adapter';
@@ -15,31 +11,21 @@ import { Transcript, type TranscriptOptions } from './transcripts';
 export interface SubagentsOptions {
   db: LoomDatabase;
   clock: Clock;
-  /** Queues a write, committed with the Session service's own. */
   write: (write: Write) => void;
 }
 
-/** One Subagent's transcript while Loom holds it: read from the database, or new. */
 interface Held {
   transcript: Transcript;
-  /** Its plan card's place, once it has one. */
   plan?: number;
 }
 
 export class Subagents {
-  /** Every Session's Subagents, read at start, in the order they started. */
   private readonly lists = new Map<number, Topic<Subagent[]>>();
-  /** Transcripts held, by `key`. */
   private readonly held = new Map<string, Held>();
-  /** Transcripts being read, with what the agent reported meanwhile, applied once read. */
   private readonly reading = new Map<string, { read: Promise<Held>; later: Array<(held: Held) => void> }>();
 
   constructor(private readonly options: SubagentsOptions) {}
 
-  /**
-   * Reads every Session's Subagents. One left running when the Client last
-   * stopped went with its agent's process: it is interrupted, ending now.
-   */
   async load(): Promise<void> {
     const now = this.options.clock.now();
     await this.options.db.updateTable('subagents').set({ status: 'interrupted', ended_at: now }).where('status', '=', 'running').execute();
@@ -51,7 +37,6 @@ export class Subagents {
     return this.lists.get(sessionId)?.value ?? [];
   }
 
-  /** How many of the Session's Subagents are running. */
   running(sessionId: number): number {
     return this.listOf(sessionId).filter((s) => s.status === 'running').length;
   }
@@ -64,7 +49,6 @@ export class Subagents {
     return this.listTopic(sessionId).subscribe(listener);
   }
 
-  /** Calls `listener` with the Subagent's transcript, read from the database, then as it changes: empty until the agent reports it. */
   subscribeTranscript(sessionId: number, subagentId: string, listener: (items: TranscriptItem[]) => void): () => void {
     let unsubscribe: (() => void) | undefined;
     let cancelled = false;
@@ -77,11 +61,6 @@ export class Subagents {
     };
   }
 
-  /**
-   * Records what the agent reported of a Subagent: a new one, or what
-   * changed of it. One that ends has its streaming text finished and its
-   * tool calls still running failed. Returns whether anything changed.
-   */
   report(sessionId: number, report: SubagentReport): boolean {
     const now = this.options.clock.now();
     const was = this.find(sessionId, report.subagentId);
@@ -103,7 +82,6 @@ export class Subagents {
       endedAt: !ended ? undefined : was?.status === report.status ? was.endedAt : now,
     });
     if (was && same(was, subagent)) return false;
-    // A new one has no transcript yet to read.
     if (!was && !this.held.has(key(sessionId, subagent.id)) && !this.reading.has(key(sessionId, subagent.id))) this.held.set(key(sessionId, subagent.id), { transcript: new Transcript(this.transcriptOptions(sessionId, subagent.id)) });
     this.keep(sessionId, was, subagent);
     if (ended) this.withTranscript(sessionId, subagent.id, ({ transcript }) => endTranscript(transcript));
@@ -116,7 +94,6 @@ export class Subagents {
     this.keep(sessionId, was, { ...was, tokens: (was.tokens ?? 0) + tokens });
   }
 
-  /** Records what a Subagent did in its transcript. */
   event(sessionId: number, subagentId: string, event: SubagentEvent): void {
     if (!this.find(sessionId, subagentId)) return;
     this.withTranscript(sessionId, subagentId, (held) => {
@@ -135,7 +112,6 @@ export class Subagents {
     });
   }
 
-  /** Ends every running Subagent of the Session, as its agent's process ended: interrupted. Returns whether any was. */
   endAll(sessionId: number): boolean {
     let any = false;
     for (const subagent of this.listOf(sessionId)) {
@@ -145,12 +121,10 @@ export class Subagents {
     return any;
   }
 
-  /** Writes every streaming text as it is now, as the Client stops. */
   checkpointAll(): void {
     for (const held of this.held.values()) held.transcript.checkpoint();
   }
 
-  /** Forgets a deleted Session's Subagents; their rows go with the Session's. */
   forget(sessionId: number): void {
     this.lists.delete(sessionId);
     for (const key of [...this.reading.keys()]) if (parseKey(key)[0] === sessionId) this.reading.delete(key);
@@ -167,7 +141,6 @@ export class Subagents {
     return topic;
   }
 
-  /** Runs `then` with the Subagent's transcript: at once when held, else once read, in the order asked. */
   private withTranscript(sessionId: number, subagentId: string, then: (held: Held) => void): void {
     const id = key(sessionId, subagentId);
     const held = this.held.get(id);

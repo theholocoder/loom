@@ -1,14 +1,9 @@
-// How far archiving each Session has got, published on the Session itself
-// (its `archiving`) for its card and header to show, and never stored: the
-// steps that apply, which one runs, and what went wrong if one failed. Once
-// all are done, it stays a moment for the card to leave the Inbox.
 import { withoutUndefined } from '../../shared/objects';
 import { ARCHIVE_STEPS, type ArchiveProgress, type ArchiveStep } from '../../shared/api';
 import type { Clock, TimerHandle } from '../clock';
 import type { PerSession } from './per-session';
 import type { SessionStore } from './session-store';
 
-/** How long an archived Session's card takes to leave the Inbox. */
 export const ARCHIVE_LEAVE_MS = 300;
 
 export class ArchiveProgressTracker {
@@ -18,7 +13,6 @@ export class ArchiveProgressTracker {
     this.leaving = deps.perSession.timers();
   }
 
-  /** Starts showing `steps`, the first `done` of them done already. With none, there is nothing to show. */
   begin(id: number, steps: ArchiveStep[], done: number): void {
     this.stopLeaving(id);
     const session = this.deps.store.find(id);
@@ -27,7 +21,6 @@ export class ArchiveProgressTracker {
     this.set(id, { steps, done, before: withoutUndefined({ status, waitingReason, snoozedUntil, updatedAt }), startedAt: this.deps.clock.now() });
   }
 
-  /** Moves on to `step`, if it's ahead. */
   reach(id: number, step: ArchiveStep): void {
     const progress = this.deps.store.find(id)?.archiving;
     const at = progress?.steps.indexOf(step) ?? -1;
@@ -40,7 +33,6 @@ export class ArchiveProgressTracker {
     if (progress && at >= 0) this.set(id, { ...progress, steps: progress.steps.filter((s) => s !== step), done: at < progress.done ? progress.done - 1 : progress.done });
   }
 
-  /** Says the step running failed with `error`, naming the step, until the next archive or the Session works again. */
   fail(id: number, error: unknown): void {
     const progress = this.deps.store.find(id)?.archiving;
     const step = progress?.steps[progress.done];
@@ -50,7 +42,6 @@ export class ArchiveProgressTracker {
     this.set(id, { ...progress, error: cause.startsWith(failed) ? cause : `${failed}: ${cause}` });
   }
 
-  /** Marks every step done, then, once the card has left, stops showing them. */
   done(id: number): void {
     const progress = this.deps.store.find(id)?.archiving;
     if (!progress) return;
@@ -82,7 +73,6 @@ export class ArchiveProgressTracker {
   }
 }
 
-/** What went wrong in the step's own words: the cause a wrapping error names, if any. */
 function causeOf(error: unknown): string {
   const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
   return cause instanceof Error ? cause.message : String(cause);

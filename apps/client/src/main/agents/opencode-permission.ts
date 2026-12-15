@@ -24,7 +24,6 @@ export interface PermissionScope {
   attachmentsDir?: string;
 }
 
-/** OpenCode's own tools, which the MCP and extension tools category leaves alone. */
 export const OPENCODE_TOOLS = [
   'read',
   'edit',
@@ -53,14 +52,12 @@ export const OPENCODE_TOOLS = [
 type Effect = 'ask' | 'allow' | 'deny';
 export type OpenCodePermission = Record<string, Effect | Record<string, Effect>>;
 
-/** The `permission` config for an agent working in `workingCopy` under `policy`. */
 export function openCodePermission({ policy, workingCopy, tempDir, attachmentsDir }: PermissionScope): OpenCodePermission {
   const permission: OpenCodePermission = {};
   // First, so the rules after it win: every tool asks, then OpenCode's own are let through again.
   if (policy.mcp === 'ask') {
     permission['*'] = 'ask';
     for (const tool of OPENCODE_TOOLS) if (tool !== 'shell' && tool !== 'bash' && tool !== 'external_directory') permission[tool] = 'allow';
-    // Loom's own tools only tell Loom something.
     permission['loom_*'] = 'allow';
   }
   const shell: Record<string, Effect> = policy.mcp === 'ask' ? { '*': 'allow' } : {};
@@ -75,5 +72,4 @@ export function openCodePermission({ policy, workingCopy, tempDir, attachmentsDi
   return permission;
 }
 
-/** The `permission` config for an agent with every tool refused: Session highlights' checks (ADR 0010). */
 export const NO_TOOLS: OpenCodePermission = { '*': 'deny' };

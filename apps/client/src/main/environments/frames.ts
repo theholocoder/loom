@@ -1,6 +1,3 @@
-// The bridge protocol's framing: a 4-byte big-endian length, then that many
-// bytes of UTF-8 JSON.
-
 const MAX_FRAME_SIZE = 16 << 20;
 
 export function encodeFrame(message: unknown): Buffer {
@@ -10,7 +7,6 @@ export function encodeFrame(message: unknown): Buffer {
   return Buffer.concat([header, payload]);
 }
 
-/** Collects bytes from a stream and hands back each complete message. */
 export class FrameDecoder {
   private buffered = Buffer.alloc(0);
 

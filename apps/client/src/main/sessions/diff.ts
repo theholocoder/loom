@@ -1,7 +1,3 @@
-// The Diff service: what a Session's branch changed, against the merge-base of
-// its HEAD and its start base, an `origin/…` branch as the local ref has it:
-// recorded, else the one the branch was created from, else origin's default. Runs git in the Session's Environment through its bridge (ADR 0008) and
-// never fetches.
 import { UserError } from '../../shared/errors';
 import { createHash } from 'node:crypto';
 import { exec, type ExecResult } from '../environments/exec';
@@ -10,35 +6,26 @@ import { GIT_TIMEOUT_MS } from '../projects/forge';
 import type { DiffBaseSource, DiffCounts, DiffFile, DiffFileChange, DiffScope, DiffStat, DiffSummary, FileDiff } from '../../shared/api';
 import type { GitEnvironment } from './working-copies';
 
-/** A file's diff text is cut short past this many characters. */
 export const MAX_FILE_DIFF_CHARS = 512 * 1024;
-/** A file with more changed lines than this has its text left out, so it isn't read whole. */
 const MAX_FILE_DIFF_LINES = 20_000;
 /** Untracked files beyond this many count as files but not lines (each costs a git process, which is slow on Windows/WSL). */
 const MAX_UNTRACKED_COUNTED = 50;
 
-/** What git compares in a working copy: the working tree against `from`, or `from` against `to`. */
 export interface DiffTarget {
-  /** The repository git runs in. */
   repo: string;
-  /** The branch an archived worktree Session left, compared without a working tree. */
   branch?: string;
-  /** The Project's own default branch, over git's, for a base neither Loom nor the reflog knows. */
   defaultBranch?: string;
 }
 
 /** Whatever the user's git config says (diff.mnemonicPrefix, diff.noprefix), a diff's paths start `a/` and `b/`, as its parser expects. */
 const BASE_FLAGS = ['--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/'];
-/** At most this many changed files have their size and time read for a fingerprint. */
 const MAX_FINGERPRINT_STATS = 2_000;
 /** Files past 1 MB are binary to git, so it doesn't read them whole. */
 const BIG_FILE = ['-c', 'core.bigFileThreshold=1m'];
-/** How many untracked files are counted at once. */
 const UNTRACKED_CONCURRENCY = 8;
 
 type BaseCandidate = { ref: string; source: DiffBaseSource; where?: 'origin-or-local' | 'local' };
 
-/** The Diff service for one working copy (or one archived branch) in an Environment. */
 export class WorkingCopyDiff {
   constructor(
     private readonly environment: GitEnvironment,
@@ -46,15 +33,9 @@ export class WorkingCopyDiff {
     private readonly maxUntrackedCounted = MAX_UNTRACKED_COUNTED,
   ) {}
 
-  /**
-   * Lists the changed files of `scope`. An archived branch has only its
-   * commits, whatever the scope. Throws when a scope with a start base has
-   * none to compare with; `uncommitted` never needs one.
-   */
   async summary(scope: DiffScope = 'all'): Promise<DiffSummary> {
     const archived = !!this.target.branch;
     const uncommitted = scope === 'uncommitted' && !archived;
-    // The start base is only resolved when something is compared with it.
     const base = uncommitted ? undefined : await this.base();
     const from = base ? await this.mergeBase(base.ref) : 'HEAD';
     const listed = parseRawNumstat((await this.gitOrThrow(['diff', '--raw', '--numstat', '-z', '-M', ...BASE_FLAGS, ...this.range(from, scope)])).stdout);
@@ -70,11 +51,6 @@ export class WorkingCopyDiff {
     return { available: true, readOnly: archived, ...(base ? { base: base.ref, baseSource: base.source } : { base: 'HEAD' }), files };
   }
 
-  /**
-   * How many files each scope of a working copy holds, from file names
-   * alone: none for the scopes with a start base when there is none to
-   * compare with.
-   */
   async counts(): Promise<DiffCounts> {
     const untracked = await this.untrackedPaths();
     const counts: DiffCounts = { uncommitted: (await this.uncommittedPaths()).length + untracked.length };
@@ -109,12 +85,10 @@ export class WorkingCopyDiff {
     return hash.digest('hex');
   }
 
-  /** The Glance strip's diff stat, from a summary of the whole diff. */
   static stat(files: DiffFile[]): DiffStat {
     return { files: files.length, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0) };
   }
 
-  /** One file's unified diff in `scope`, cut short past MAX_FILE_DIFF_CHARS; none for one too big to read. */
   async file(file: DiffFile, scope: DiffScope = 'all'): Promise<FileDiff> {
     if (file.binary) return { text: '', truncated: false };
     if (file.uncounted) return { text: '', truncated: true };
@@ -133,19 +107,11 @@ export class WorkingCopyDiff {
     return { text: result.stdout.slice(0, MAX_FILE_DIFF_CHARS), truncated: !!result.stdoutTruncated || result.stdout.length > MAX_FILE_DIFF_CHARS };
   }
 
-  /**
-   * The `origin/…` branches a diff can be against, as the local refs have
-   * them, by name; `origin/HEAD` left out.
-   */
   async bases(): Promise<string[]> {
     const refs = await this.gitOrThrow(['for-each-ref', '--format=%(refname:strip=2)', 'refs/remotes/origin']);
     return refs.stdout.split('\n').filter((ref) => ref && ref !== 'origin/HEAD').sort();
   }
 
-  /**
-   * Records `base`, an `origin/…` branch the local refs have, as the start
-   * base of the working copy's branch, in the repository's local config.
-   */
   async setBase(base: string): Promise<void> {
     if (!base.startsWith('origin/') || !(await this.hasRemoteRef(base)) || base === 'origin/HEAD') {
       throw new UserError(`${base} isn't one of origin's branches here; fetch origin if it is new.`);
@@ -160,15 +126,6 @@ export class WorkingCopyDiff {
     return candidates.map(({ ref }) => ref.replace(/^origin\//, ''));
   }
 
-  /**
-   * The start base, and where it came from: the one recorded for the branch
-   * (by `createWorktree` or setBase), else the `origin` branch its reflog
-   * says it was created from, else the Project's own default branch, if the
-   * user set one, on `origin` or else local, else `origin/HEAD`'s branch as
-   * the local ref names it, else `origin/main` or `origin/master`; and with
-   * none of those here (no `origin`, or never fetched), the local default
-   * branch.
-   */
   private async base(): Promise<{ ref: string; source: DiffBaseSource }> {
     const head = await this.originHead();
     for (const { ref, source, where } of await this.baseCandidates(head)) {
@@ -193,11 +150,6 @@ export class WorkingCopyDiff {
     ];
   }
 
-  /**
-   * The local default branch: `origin/HEAD`'s namesake, else
-   * `init.defaultBranch`, else `main` or `master`, the first one the
-   * repository has.
-   */
   private async localDefault(originHead: string | undefined): Promise<string | undefined> {
     const configured = (await this.git(['config', '--get', 'init.defaultBranch'])).stdout.trim();
     const names = [originHead?.replace(/^origin\//, ''), configured, 'main', 'master'].filter((name): name is string => !!name);
@@ -207,12 +159,10 @@ export class WorkingCopyDiff {
     return undefined;
   }
 
-  /** The branch compared: the archived one, else the working copy's; undefined on a detached HEAD. */
   private async branch(): Promise<string | undefined> {
     return this.target.branch ?? ((await this.git(['symbolic-ref', '--quiet', '--short', 'HEAD'])).stdout.trim() || undefined);
   }
 
-  /** `origin/HEAD`'s branch as the local ref names it, e.g. `origin/main`. */
   private async originHead(): Promise<string | undefined> {
     const head = await this.git(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
     return head.exitCode === 0 ? head.stdout.trim() : undefined;
@@ -249,16 +199,11 @@ export class WorkingCopyDiff {
     return result.stdout.trim();
   }
 
-  /**
-   * What `git diff` compares: `from` with the archived branch, with HEAD for
-   * committed changes only, else with the working tree.
-   */
   private range(from: string, scope: DiffScope): string[] {
     if (this.target.branch) return [from, `refs/heads/${this.target.branch}`];
     return scope === 'committed' ? [from, 'HEAD'] : [from];
   }
 
-  /** The tracked files changed since HEAD, by path (a rename by its new one). */
   private async uncommittedPaths(): Promise<string[]> {
     return splitZ((await this.gitOrThrow(['diff', '--name-only', '-z', '-M', ...BASE_FLAGS, 'HEAD'])).stdout);
   }
@@ -272,7 +217,6 @@ export class WorkingCopyDiff {
     return splitZ((await this.gitOrThrow(['ls-files', '-z', '--others', '--exclude-standard'])).stdout).filter((path) => !path.endsWith('/'));
   }
 
-  /** Untracked files git doesn't ignore, as additions. */
   private async untracked(): Promise<DiffFile[]> {
     const paths = await this.untrackedPaths();
     const files: DiffFile[] = paths.map((path, index) => ({ path, status: 'untracked', added: 0, removed: 0, binary: false, ...(index < this.maxUntrackedCounted ? {} : { uncounted: true }) }));
@@ -306,7 +250,6 @@ function splitZ(text: string): string[] {
   return text.split('\0').filter(Boolean);
 }
 
-/** Parses `git diff --numstat -z`: `added\tremoved\tpath\0`, or `added\tremoved\t\0old\0new\0` for a rename. */
 export function parseNumstat(text: string): Omit<DiffFile, 'status'>[] {
   const parts = text.split('\0');
   const files: Omit<DiffFile, 'status'>[] = [];
@@ -327,12 +270,6 @@ export function parseNumstat(text: string): Omit<DiffFile, 'status'>[] {
   return files;
 }
 
-/**
- * Parses `git diff --raw --numstat -z`: the raw entries (`:modes hashes
- * STATUS\0path\0`, or `…\0old\0new\0` for a rename or copy), then the
- * numstat ones, each file's counts marked deleted or renamed as its raw
- * entry says.
- */
 export function parseRawNumstat(text: string): Omit<DiffFile, 'status'>[] {
   const parts = text.split('\0');
   const changes = new Map<string, DiffFileChange>();
@@ -353,10 +290,6 @@ export function parseRawNumstat(text: string): Omit<DiffFile, 'status'>[] {
   });
 }
 
-/**
- * The paths `git status --porcelain=v2 -z` lists: each changed, unmerged or
- * untracked file (a rename by its new path).
- */
 export function statusPaths(text: string): string[] {
   const parts = text.split('\0');
   const paths: string[] = [];
@@ -373,13 +306,11 @@ export function statusPaths(text: string): string[] {
     let at = 0;
     for (let n = 0; n < skip && at !== -1; n++) at = entry.indexOf(' ', at + 1);
     if (at !== -1) paths.push(entry.slice(at + 1));
-    // A rename's old path follows as its own part.
     if (entry[0] === '2') i++;
   }
   return paths;
 }
 
-/** Parses `git diff --shortstat`: ` 3 files changed, 10 insertions(+), 2 deletions(-)`. */
 export function parseShortstat(text: string): DiffStat {
   const count = (pattern: RegExp) => Number(pattern.exec(text)?.[1] ?? 0);
   return { files: count(/(\d+) files? changed/), added: count(/(\d+) insertions?\(\+\)/), removed: count(/(\d+) deletions?\(-\)/) };

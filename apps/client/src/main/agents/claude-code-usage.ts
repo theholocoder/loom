@@ -1,8 +1,3 @@
-// Claude Code's own record of its conversations' usage, Loom's and the user's
-// own alike (ADR 0012): its JSONL transcripts in the Environment, Subagents'
-// included, which the bridge reads and pages (`claude.conversations`,
-// `claude.steps`) as they outgrow what `exec` passes on. They carry no cost:
-// a step's is unknown.
 import type { AgentBilling, SubscriptionLimit, SubscriptionLimitReport, TokenCounts } from '../../shared/api';
 import { exec, type BridgeCall } from '../environments/exec';
 import type { AgentConversation, AgentUsageSource, UsageStep } from './adapter';
@@ -10,7 +5,6 @@ import type { AgentConversation, AgentUsageSource, UsageStep } from './adapter';
 const PAGE_TIMEOUT_MS = 60_000;
 const AUTH_STATUS_TIMEOUT_MS = 10_000;
 const LIMITS_TIMEOUT_MS = 30_000;
-/** How many pages one listing reads at most. */
 const MAX_PAGES = 500;
 
 interface ConversationsPage {
