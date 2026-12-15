@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { TOOL_OUTPUT_CAP } from '../../src/main/sessions/tool-output';
 import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+import { SESSION_INSTRUCTIONS } from '../../src/main/sessions/session-instructions';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
@@ -218,6 +219,6 @@ describe("how a Session's agent worked", () => {
 
     expect(machine.opencodeInvocations().filter((argv) => argv[0] === 'acp')).toEqual([['acp']]);
     const created = machine.acpMessages().filter((m) => m.message.method === 'session/new');
-    expect(created.map((m) => [m.cwd, m.message.params])).toEqual([[checkout, { cwd: checkout, mcpServers: [{ name: 'loom', command: expect.stringMatching(/loom-bridge/), args: ['mcp'], env: [{ name: 'LOOM_BRIDGE_ADDRESS', value: expect.any(String) }, { name: 'LOOM_SESSION_TOKEN', value: expect.any(String) }, { name: 'LOOM_CALL_TIMEOUT_MS', value: expect.any(String) }] }] }]]);
+    expect(created.map((m) => [m.cwd, m.message.params])).toEqual([[checkout, { cwd: checkout, mcpServers: [{ name: 'loom', command: expect.stringMatching(/loom-bridge/), args: ['mcp'], env: [{ name: 'LOOM_BRIDGE_ADDRESS', value: expect.any(String) }, { name: 'LOOM_SESSION_TOKEN', value: expect.any(String) }, { name: 'LOOM_CALL_TIMEOUT_MS', value: expect.any(String) }, { name: 'LOOM_MCP_INSTRUCTIONS', value: SESSION_INSTRUCTIONS }] }] }]]);
   });
 });

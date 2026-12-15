@@ -1,32 +1,14 @@
-import { createServer } from 'node:net';
-import { createInterface } from 'node:readline';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { AgentEvent } from '../src/main/agents/adapter';
-import type { LeadCall } from '../src/main/environments/bridge-connection';
-import { approvalAsked, conversation, loomTools, type OpenWithLoomTools } from './agent-contract';
+import { approvalAsked, conversation, loomTools, standInBridge, type OpenWithLoomTools } from './agent-contract';
 
 const TOKEN = 'contract-lead';
 const SESSIONS = [{ id: 7, title: 'Spec the checkout steps', status: 'working' }];
 const STARTED = { id: 8, title: 'Checkout spec', status: 'working', branch: 'loom/checkout-spec' };
 const ANSWERS: Record<string, unknown> = { start_session: STARTED, send_message: { ...SESSIONS[0], message: 'queued' } };
 
-async function standInBridge(): Promise<{ address: string; calls: LeadCall[] }> {
-  const calls: LeadCall[] = [];
-  const server = createServer((socket) => {
-    createInterface({ input: socket }).once('line', (line) => {
-      const call = JSON.parse(line) as LeadCall;
-      calls.push(call);
-      socket.end(JSON.stringify({ text: JSON.stringify(ANSWERS[call.tool] ?? SESSIONS), isError: false }) + '\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  onTestFinished(() => void server.close());
-  const { port } = server.address() as { port: number };
-  return { address: `127.0.0.1:${port}`, calls };
-}
-
 async function leadConversation(prefix: string, open: OpenWithLoomTools) {
-  const bridge = await standInBridge();
+  const bridge = await standInBridge((call) => JSON.stringify(ANSWERS[call.tool] ?? SESSIONS));
   const tools = loomTools([
     { name: 'LOOM_BRIDGE_ADDRESS', value: bridge.address },
     { name: 'LOOM_SESSION_TOKEN', value: TOKEN },

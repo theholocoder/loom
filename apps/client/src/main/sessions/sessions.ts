@@ -22,6 +22,7 @@ import { Subagents } from './subagents';
 import { launchRecovering, type RecoveringEnvironment } from './agent-recovery';
 import { LeadTools, type LeadsSessionRequest, type MessageDelivery, type StartedSession } from './lead-tools';
 import { leadInstructions } from './lead-instructions';
+import { SESSION_INSTRUCTIONS } from './session-instructions';
 import { messageNotification, notificationOf, notificationsPrompt, promptTextOf } from './lead-notifications';
 import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
 import type { AskingSubagent, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
@@ -236,7 +237,7 @@ export class Sessions {
       archive: (id) => this.archiveAsUser({ id }),
       report: (leadId, report) => this.reportTurn(leadId, report),
       onAction: (action) => options.onLeadAction(action),
-      attachFile: (session, args) => this.agentImages.attach(session, args),
+      showImage: (session, args) => this.agentImages.attach(session, args),
     });
     this.live = perSession.map();
     this.idleStops = perSession.timers();
@@ -1849,7 +1850,8 @@ export class Sessions {
 
   private loomToolsOf(session: Session, bridgeAddress: string | undefined): Pick<LoomTools, 'env' | 'instructions'> {
     const usersInstructions = session.lead ? this.options.project(session.projectId)?.leadInstructions || this.options.leadInstructions() || undefined : undefined;
-    return { ...(bridgeAddress && { env: this.leadTools.env(session, bridgeAddress) }), ...(session.lead && { instructions: leadInstructions(usersInstructions) }) };
+    const instructions = session.lead ? `${SESSION_INSTRUCTIONS}\n\n${leadInstructions(usersInstructions)}` : SESSION_INSTRUCTIONS;
+    return { ...(bridgeAddress && { env: this.leadTools.env(session, bridgeAddress) }), instructions };
   }
 
   private async open(id: number): Promise<AgentSession> {

@@ -6,6 +6,7 @@ import { git, processEnded, startMain, tempDir, tempMachine, until, waitFor, typ
 import type { EnvironmentStatus, Session, SessionAskItem, TranscriptItem } from '../../src/shared/api';
 import { LEAD_INSTRUCTIONS_MAX } from '../../src/shared/leads';
 import { LEAD_INSTRUCTIONS } from '../../src/main/sessions/lead-instructions';
+import { SESSION_INSTRUCTIONS } from '../../src/main/sessions/session-instructions';
 import { LEAD_CALL_TIMEOUT_MS } from '../../src/main/sessions/lead-tools';
 
 const windows = process.platform === 'win32';
@@ -16,6 +17,8 @@ const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'a
 const mcpEnv = (m: AcpMessage | ClaudeAcpMessage) => (m.message.params!.mcpServers as Array<{ env: Array<{ name: string; value: string }> }>)[0]!.env;
 
 const instructionsOf = (m: AcpMessage | ClaudeAcpMessage) => mcpEnv(m).find((v) => v.name === 'LOOM_MCP_INSTRUCTIONS')?.value;
+
+const asLead = (instructions: string) => `${SESSION_INSTRUCTIONS}\n\n${instructions}`;
 
 const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => sessions.some((s) => s.id === id && check(s));
 
@@ -136,12 +139,15 @@ describe("a Lead's tools", () => {
       { name: 'LOOM_SESSION_TOKEN', value: expect.stringMatching(/^[0-9a-f]{32,}$/) },
       { name: 'LOOM_CALL_TIMEOUT_MS', value: String(LEAD_CALL_TIMEOUT_MS) },
     ];
-    expect(envs).toEqual([calls, [...calls, { name: 'LOOM_LEAD', value: '1' }, { name: 'LOOM_MCP_INSTRUCTIONS', value: LEAD_INSTRUCTIONS }]]);
+    expect(envs).toEqual([
+      [...calls, { name: 'LOOM_MCP_INSTRUCTIONS', value: SESSION_INSTRUCTIONS }],
+      [...calls, { name: 'LOOM_LEAD', value: '1' }, { name: 'LOOM_MCP_INSTRUCTIONS', value: asLead(LEAD_INSTRUCTIONS) }],
+    ]);
   });
 });
 
 describe("a Lead's instructions", () => {
-  const withUsers = (users: string) => `${LEAD_INSTRUCTIONS}\n\n## The user's Lead instructions\n\nThe user wrote these for every Lead of this Project, on how to steer work in their workflow. Follow them.\n\n${users}`;
+  const withUsers = (users: string) => asLead(`${LEAD_INSTRUCTIONS}\n\n## The user's Lead instructions\n\nThe user wrote these for every Lead of this Project, on how to steer work in their workflow. Follow them.\n\n${users}`);
 
   it("follow Loom's own with the user's: the Project's own, or else the default set in Settings", async () => {
     const { machine, checkout } = machineWith([{ chunks: ['On it.'] }, { chunks: ['On it.'] }]);
@@ -181,7 +187,7 @@ describe("a Lead's instructions", () => {
 
     const opened = machine.acpMessages().filter((m) => ['session/new', 'session/resume', 'session/load'].includes(m.message.method!));
     expect(opened.map((m) => [m.message.method, instructionsOf(m)])).toEqual([
-      ['session/new', LEAD_INSTRUCTIONS],
+      ['session/new', asLead(LEAD_INSTRUCTIONS)],
       ['session/resume', withUsers('Merge nothing without asking me.')],
       ['session/load', withUsers('Merge nothing without asking me.')],
     ]);
@@ -205,7 +211,8 @@ describe.skipIf(windows)("a Lead on Claude Code", () => {
 
     const opened = machine.claudeAcpMessages().filter((m) => m.message.method === 'session/new');
     expect(opened).toHaveLength(2);
-    const [leads, plains] = [opened.filter((m) => instructionsOf(m) !== undefined), opened.filter((m) => instructionsOf(m) === undefined)];
+    const isLead = (m: ClaudeAcpMessage) => mcpEnv(m).some((v) => v.name === 'LOOM_LEAD');
+    const [leads, plains] = [opened.filter(isLead), opened.filter((m) => !isLead(m))];
     expect(leads).toHaveLength(1);
     expect([leads[0]!.maxMcpDescriptionLength, plains[0]!.maxMcpDescriptionLength]).toEqual([String(Buffer.byteLength(instructionsOf(leads[0]!)!)), undefined]);
   });
@@ -1140,8 +1147,8 @@ describe('making a Session a Lead', () => {
     expect(items.map((i) => i.kind)).toEqual(['user', 'agent', 'became-lead', 'user', 'tool', 'agent']);
     expect(items.find((i) => i.kind === 'tool')).toMatchObject({ title: 'loom_list_sessions', status: 'completed', output: '[]' });
     expect(opened(machine).map((m) => [m.message.method, instructionsOf(m), mcpEnv(m).some((v) => v.name === 'LOOM_LEAD')])).toEqual([
-      ['session/new', undefined, false],
-      ['session/resume', LEAD_INSTRUCTIONS, true],
+      ['session/new', SESSION_INSTRUCTIONS, false],
+      ['session/resume', asLead(LEAD_INSTRUCTIONS), true],
     ]);
     await expect(main.api.invoke('sessions.makeLead', { id: plain.id })).rejects.toThrow('This Session is a Lead already.');
     await main.close();
@@ -1170,8 +1177,8 @@ describe('making a Session a Lead', () => {
     await processEnded(first!);
     expect(items.map((i) => i.kind)).toEqual(['user', 'became-lead', 'agent', 'user', 'agent']);
     expect(opened(machine).map((m) => [m.message.method, instructionsOf(m)])).toEqual([
-      ['session/new', undefined],
-      ['session/resume', LEAD_INSTRUCTIONS],
+      ['session/new', SESSION_INSTRUCTIONS],
+      ['session/resume', asLead(LEAD_INSTRUCTIONS)],
     ]);
   });
 

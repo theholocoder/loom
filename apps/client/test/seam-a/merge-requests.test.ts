@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { git, startMain, tempMachine, waitFor, type AcpTurn, type ForgeCli, type ForgeCliScript, type Machine } from './harness';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+import { SESSION_INSTRUCTIONS } from '../../src/main/sessions/session-instructions';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
@@ -599,7 +600,7 @@ describe("the agent's Link merge request tool", () => {
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
 
     const created = machine.acpMessages().find((m) => m.message.method === 'session/new')!;
-    expect(created.message.params!.mcpServers).toEqual([{ name: 'loom', command: expect.stringMatching(/loom-bridge/), args: ['mcp'], env: [{ name: 'LOOM_BRIDGE_ADDRESS', value: expect.any(String) }, { name: 'LOOM_SESSION_TOKEN', value: expect.any(String) }, { name: 'LOOM_CALL_TIMEOUT_MS', value: expect.any(String) }] }]);
+    expect(created.message.params!.mcpServers).toEqual([{ name: 'loom', command: expect.stringMatching(/loom-bridge/), args: ['mcp'], env: [{ name: 'LOOM_BRIDGE_ADDRESS', value: expect.any(String) }, { name: 'LOOM_SESSION_TOKEN', value: expect.any(String) }, { name: 'LOOM_CALL_TIMEOUT_MS', value: expect.any(String) }, { name: 'LOOM_MCP_INSTRUCTIONS', value: SESSION_INSTRUCTIONS }] }]);
   });
 
   it('links the Merge request the agent names when it calls the tool', async () => {

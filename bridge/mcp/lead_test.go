@@ -29,11 +29,11 @@ func TestListsTheLeadToolsOnlyWhenTheEnvNamesALead(t *testing.T) {
 		config mcp.Config
 		want   string
 	}{
-		{mcp.Config{}, "[link_merge_request link_issue render_html attach_file]"},
-		{mcp.Config{Loom: session}, "[link_merge_request link_issue render_html attach_file]"},
-		{mcp.Config{Lead: true}, "[link_merge_request link_issue render_html attach_file]"},
-		{mcp.Config{Loom: mcp.Loom{Token: "session-token"}, Lead: true}, "[link_merge_request link_issue render_html attach_file]"},
-		{mcp.Config{Loom: session, Lead: true}, "[link_merge_request link_issue render_html attach_file list_sessions start_session read_session send_message stop_session archive_session report]"},
+		{mcp.Config{}, "[link_merge_request link_issue render_html show_image]"},
+		{mcp.Config{Loom: session}, "[link_merge_request link_issue render_html show_image]"},
+		{mcp.Config{Lead: true}, "[link_merge_request link_issue render_html show_image]"},
+		{mcp.Config{Loom: mcp.Loom{Token: "session-token"}, Lead: true}, "[link_merge_request link_issue render_html show_image]"},
+		{mcp.Config{Loom: session, Lead: true}, "[link_merge_request link_issue render_html show_image list_sessions start_session read_session send_message stop_session archive_session report]"},
 	} {
 		tc.config.Version = "1.2.3"
 		c := startWith(t, tc.config)
@@ -165,15 +165,26 @@ func TestConfigFromEnvTakesTheBridgesAddressTheSessionsTokenAndWhetherItIsALead(
 	}
 }
 
-func TestAnAttachFileCallIsRelayedForAnySession(t *testing.T) {
+func TestListsShowImageForClaudeCodeToLoadUpFrontSayingWhenToUseIt(t *testing.T) {
+	tool := leadTool(t, "show_image")
+	meta, _ := tool["_meta"].(map[string]any)
+	if loaded := meta["anthropic/alwaysLoad"]; loaded != true {
+		t.Errorf("_meta anthropic/alwaysLoad = %v, want true", loaded)
+	}
+	if description := tool["description"].(string); !strings.HasPrefix(description, "Whenever you would give the user an image's path") {
+		t.Errorf("description = %q", description)
+	}
+}
+
+func TestAShowImageCallIsRelayedForAnySession(t *testing.T) {
 	address, calls := listenAsTheBridge(t, `{"text":"Loom shows home.png to the user.","isError":false}`)
 	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "session-token"}})
 
-	text, isError := callText(t, c, "attach_file", map[string]any{"path": "shots/home.png", "caption": "The home page"})
+	text, isError := callText(t, c, "show_image", map[string]any{"path": "shots/home.png", "caption": "The home page"})
 
 	call := <-calls
 	var arguments map[string]any
-	if err := json.Unmarshal(call.Arguments, &arguments); err != nil || call.Tool != "attach_file" || call.Token != "session-token" || arguments["path"] != "shots/home.png" || arguments["caption"] != "The home page" {
+	if err := json.Unmarshal(call.Arguments, &arguments); err != nil || call.Tool != "show_image" || call.Token != "session-token" || arguments["path"] != "shots/home.png" || arguments["caption"] != "The home page" {
 		t.Errorf("relayed %+v", call)
 	}
 	if text != "Loom shows home.png to the user." || isError {
@@ -181,10 +192,10 @@ func TestAnAttachFileCallIsRelayedForAnySession(t *testing.T) {
 	}
 }
 
-func TestAnAttachFileCallFailsWithNoBridgeToRelayItTo(t *testing.T) {
+func TestAShowImageCallFailsWithNoBridgeToRelayItTo(t *testing.T) {
 	c := startWith(t, mcp.Config{Version: "1.2.3"})
 
-	text, isError := callText(t, c, "attach_file", map[string]any{"path": "shots/home.png"})
+	text, isError := callText(t, c, "show_image", map[string]any{"path": "shots/home.png"})
 
 	if !isError || !strings.Contains(text, "isn't connected") {
 		t.Errorf("answer = %q, %v", text, isError)
