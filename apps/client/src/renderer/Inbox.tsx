@@ -135,6 +135,7 @@ const AGENT_DONE = new Set<Session['waitingReason']>(['finished', 'stopped']);
 function isPendingApproval(session: Session): boolean {
   return (
     session.status === 'waiting' &&
+    !session.lead &&
     !isSnoozed(session) &&
     !session.worktreeMissing &&
     AGENT_DONE.has(session.waitingReason) &&

@@ -607,6 +607,14 @@ describe("a Lead's Sessions in the sidebar", () => {
     expect(titles(inbox().getByRole('list', { name: 'Working' }))).toEqual(['Refactor']);
   });
 
+  it('keep a finished Lead whose own open Merge request Babysit watches in the Inbox, never Pending approval', () => {
+    const withOpenMergeRequest: Session = { ...lead, mergeRequest: { number: 38, url: 'https://github.com/theholocoder/loom/pull/38' }, mergeRequestState: 'open' };
+    renderApp(new FakeMain({ projects: [project], sessions: [withOpenMergeRequest], settings: DEFAULT_SETTINGS }));
+
+    expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title]);
+    expect(inbox().getByRole('button', { name: 'Pending approval' }).textContent).toContain('0');
+  });
+
   it('step with j and count with Ctrl+1…9 only the Inbox entries, never the Sessions shown under a Lead', () => {
     const other: Session = { ...lead, id: 20, title: 'Fix login', lead: undefined, branch: 'loom/fix-login', createdAt: 20, updatedAt: 5 };
     const sessions = [{ ...lead, updatedAt: 30 }, task(9, 'Cart', { status: 'waiting', waitingReason: 'approval', updatedAt: 10 }), task(10, 'Payment', { status: 'waiting', waitingReason: 'approval', updatedAt: 20 }), other];
