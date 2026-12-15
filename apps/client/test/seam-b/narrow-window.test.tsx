@@ -185,7 +185,7 @@ describe('the Inbox', () => {
     expect(within(inbox()).queryByRole('button', { name: 'Fix login' })).toBeNull();
     expect(inboxWidth()).toBe('48px');
     expect(within(inbox()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Show the Inbox', 'New', 'Search Sessions and actions', 'Settings', 'Projects', 'Send feedback', 'Dashboard']);
-    expect(within(inbox()).getByRole('button', { name: 'Show the Inbox' }).getAttribute('aria-description')).toBe('2 Waiting');
+    expect(within(inbox()).getByRole('button', { name: 'Show the Inbox' }).getAttribute('aria-description')).toBe('2 in the Inbox');
 
     fireEvent.click(within(inbox()).getByRole('button', { name: 'Show the Inbox' }));
     expect(within(inbox()).getByRole('button', { name: 'Fix login' })).toBeTruthy();

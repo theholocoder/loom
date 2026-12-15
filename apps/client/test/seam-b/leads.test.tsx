@@ -628,6 +628,8 @@ describe("a Lead's Sessions in the sidebar", () => {
     renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
 
     expect(inboxNumber()).toBe('Inbox2');
+    fireEvent.click(inbox().getByRole('button', { name: 'Collapse the Inbox' }));
+    expect(inbox().getByRole('button', { name: 'Show the Inbox' }).getAttribute('aria-description')).toBe('2 in the Inbox');
   });
 
   it('keep a finished Lead whose own open Merge request Babysit watches in the Inbox, never Pending approval', () => {

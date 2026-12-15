@@ -117,6 +117,10 @@ function inInbox(session: Session): boolean {
   return session.status === 'waiting' && !isSnoozed(session) && !isPendingApproval(session) && (session.leadId === undefined || session.waitingReason === 'approval');
 }
 
+export function inboxCount(sessions: Session[]): number {
+  return inboxEntries(sessions.map(placedWhereItWas)).length;
+}
+
 export function inboxOrder(sessions: Session[]): Session[] {
   return inboxEntries(sessions).filter((s) => s.leadId === undefined);
 }
