@@ -76,7 +76,9 @@ export function useAgentCommands(projectId: number | undefined, announced?: Agen
   }, [api, projectId, agent, times]);
   const checkout = listed && listed.projectId === projectId && listed.agent === agent ? listed.commands : NO_COMMANDS;
   const commands = useMemo(() => {
-    const all = announced ? [...announced, ...checkout.filter((c) => c.kind === 'skill')] : checkout;
+    const skills = checkout.filter((c) => c.kind === 'skill');
+    const skillNamed = new Map(skills.map((skill) => [skill.name, skill]));
+    const all = announced ? [...announced.map((c) => skillNamed.get(c.name) ?? c), ...skills] : checkout;
     const names = new Set<string>();
     return all.filter(({ name }) => !names.has(name) && !!names.add(name));
   }, [announced, checkout]);

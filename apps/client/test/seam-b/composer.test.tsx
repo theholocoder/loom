@@ -566,6 +566,18 @@ describe('/ skills and commands', () => {
     expect(composer.getByRole('option', { name: '/tdd' }).textContent).toContain('Test-driven development.');
   });
 
+  it("shows a command the Session announces as the skill the Project's checkout lists under its name", async () => {
+    const announcingTdd: Session = { ...running, agentCommands: [{ kind: 'command', name: 'review' }, { kind: 'command', name: 'tdd' }] };
+    const main = new FakeMain({ projects: [project], sessions: [announcingTdd] }, { 'projects.commands': () => checkoutCommands });
+    const { composer, prompt } = openSession(main);
+
+    type(prompt, '/');
+
+    await waitFor(() => expect(options(composer)).toEqual(['/review', '/tdd', '/grill-me']));
+    expect(within(composer.getByRole('option', { name: '/tdd' })).getByLabelText('Skill')).toBeTruthy();
+    expect(within(composer.getByRole('option', { name: '/review' })).getByLabelText('Command')).toBeTruthy();
+  });
+
   it('asks for them fresh each time / is typed, listing the skills added since', async () => {
     let listed = checkoutCommands;
     const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => listed });

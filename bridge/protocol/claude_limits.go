@@ -142,10 +142,7 @@ func retryAfter(header string) time.Duration {
 }
 
 func claudeAccessToken(ctx context.Context, env shellenv.Env, home string) (string, error) {
-	configDir := env.Get("CLAUDE_CONFIG_DIR")
-	if configDir == "" {
-		configDir = filepath.Join(home, ".claude")
-	}
+	configDir := claudeConfigDir(env, home)
 	stored, err := os.ReadFile(filepath.Join(configDir, ".credentials.json"))
 	if errors.Is(err, fs.ErrNotExist) && runtime.GOOS == "darwin" && env.Get("CLAUDE_CONFIG_DIR") == "" {
 		stored, err = keychainCredentials(ctx, env)

@@ -391,3 +391,77 @@ func TestClaudeSkillOfAnUnknownConversationIsNotFound(t *testing.T) {
 		t.Fatalf("claude.skill of an unknown conversation = %v, want not_found", reply)
 	}
 }
+
+func writeSkill(t *testing.T, folder string) {
+	t.Helper()
+	writeFile(t, filepath.Join(folder, "SKILL.md"), "---\nname: "+filepath.Base(folder)+"\n---\n")
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClaudeSkillsAreTheProjectsThePersonalAndThePluginsOnesByTheirSlashName(t *testing.T) {
+	config := t.TempDir()
+	checkout := t.TempDir()
+	p := startBridgeOn(t, protocol.Machine{Home: t.TempDir(), Environ: []string{"CLAUDE_CONFIG_DIR=" + config}})
+	kit := filepath.Join(config, "plugins", "cache", "market", "kit", "1.0.0")
+	shared := filepath.Join(config, "plugins", "cache", "market", "shared", "2.0.0")
+	elsewhere := filepath.Join(config, "plugins", "cache", "market", "elsewhere", "3.0.0")
+	writeSkill(t, filepath.Join(checkout, ".claude", "skills", "release"))
+	writeSkill(t, filepath.Join(config, "skills", "no-comment"))
+	writeFile(t, filepath.Join(config, "commands", "hello.md"), "Say hello")
+	writeFile(t, filepath.Join(kit, ".claude-plugin", "plugin.json"), `{"name":"kit","skills":["./skills/engineering/implement","./skills/review/"]}`)
+	writeSkill(t, filepath.Join(kit, "skills", "engineering", "implement"))
+	writeSkill(t, filepath.Join(kit, "skills", "review", "code-review"))
+	writeSkill(t, filepath.Join(kit, "project-skills", "react"))
+	writeSkill(t, filepath.Join(shared, "skills", "deploy"))
+	writeSkill(t, filepath.Join(elsewhere, "skills", "other"))
+	installed, _ := json.Marshal(map[string]any{"version": 2, "plugins": map[string]any{
+		"kit@market":       []any{map[string]any{"scope": "user", "installPath": kit}},
+		"shared@market":    []any{map[string]any{"scope": "project", "projectPath": checkout, "installPath": shared}},
+		"elsewhere@market": []any{map[string]any{"scope": "local", "projectPath": t.TempDir(), "installPath": elsewhere}},
+	}})
+	writeFile(t, filepath.Join(config, "plugins", "installed_plugins.json"), string(installed))
+
+	got := p.call(1, "claude.skills", map[string]any{"directory": checkout})["skills"]
+
+	want := []any{
+		map[string]any{"name": "kit:code-review", "source": "personal"},
+		map[string]any{"name": "kit:implement", "source": "personal"},
+		map[string]any{"name": "no-comment", "source": "personal"},
+		map[string]any{"name": "release", "source": "project"},
+		map[string]any{"name": "shared:deploy", "source": "project"},
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("claude.skills = %v, want %v", got, want)
+	}
+}
+
+func TestClaudeSkillsAreNoneWithoutAnySkillFolder(t *testing.T) {
+	p, _ := claudeBridge(t)
+
+	if got := p.call(1, "claude.skills", map[string]any{"directory": t.TempDir()})["skills"]; fmt.Sprint(got) != "[]" {
+		t.Fatalf("claude.skills with no skills = %v, want none", got)
+	}
+}
+
+func TestClaudeSkillsLeaveOutPluginsWhenTheirListCantBeRead(t *testing.T) {
+	home := t.TempDir()
+	checkout := t.TempDir()
+	p := startBridgeOn(t, protocol.Machine{Home: home})
+	writeSkill(t, filepath.Join(checkout, ".claude", "skills", "release"))
+	writeFile(t, filepath.Join(home, ".claude", "plugins", "installed_plugins.json"), "{not json")
+
+	got := p.call(1, "claude.skills", map[string]any{"directory": checkout})["skills"]
+
+	if want := []any{map[string]any{"name": "release", "source": "project"}}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("claude.skills = %v, want %v", got, want)
+	}
+}

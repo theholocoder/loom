@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
@@ -171,6 +171,11 @@ describe.skipIf(windows)("Claude Code's models and Effort", () => {
   });
 });
 
+function writeSkill(folder: string) {
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'SKILL.md'), `---\nname: ${folder.split('/').pop()}\n---\n`);
+}
+
 describe.skipIf(windows)("Claude Code's commands and skills", () => {
   it("offers what Claude Code announces in the Project's checkout before a Session exists, then what its Session announces", async () => {
     const commands = [
@@ -187,6 +192,23 @@ describe.skipIf(windows)("Claude Code's commands and skills", () => {
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
     const [announced] = await waitFor(main.api, 'sessions', session(created.id, (s) => !!s.agentCommands && finished(s)));
     expect(announced!.agentCommands?.map((c) => c.name)).toEqual(['review', 'deploy-docs']);
+  });
+
+  it('tells a skill from a command by the skills on disk, and says where each skill comes from', async () => {
+    const commands = [{ name: 'release', description: 'Ship a release.' }, { name: 'no-comment' }, { name: 'kit:implement' }, { name: 'compact', description: 'Compact the conversation' }];
+    const { main, project, checkout, machine } = await withClaudeCode({ commands });
+    const plugin = join(machine.home, '.claude', 'plugins', 'cache', 'market', 'kit', '1.0.0');
+    writeSkill(join(checkout, '.claude', 'skills', 'release'));
+    writeSkill(join(machine.home, '.claude', 'skills', 'no-comment'));
+    writeSkill(join(plugin, 'skills', 'implement'));
+    writeFileSync(join(machine.home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'kit@market': [{ scope: 'user', installPath: plugin }] } }));
+
+    expect(await main.api.invoke('projects.commands', { id: project.id, agent: 'Claude Code' })).toEqual([
+      { kind: 'skill', name: 'release', description: 'Ship a release.', source: 'project' },
+      { kind: 'skill', name: 'no-comment', source: 'personal' },
+      { kind: 'skill', name: 'kit:implement', source: 'personal' },
+      { kind: 'command', name: 'compact', description: 'Compact the conversation' },
+    ]);
   });
 });
 
