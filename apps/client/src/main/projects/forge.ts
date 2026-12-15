@@ -1,7 +1,3 @@
-// Detecting a checkout's Forge through its Environment's bridge: which Forge
-// `origin` is on (`git remote get-url origin`), and whether that Forge's CLI
-// is installed and signed in to its host (`gh`/`glab auth status --hostname`).
-// Loom reaches the Forge only through that login (ADR 0002).
 import { FORGE_CLI, type ForgeKind, type ForgeStatus } from '../../shared/api';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import { describeFailure } from '../environments/failures';
@@ -12,7 +8,6 @@ const PROBE_TIMEOUT_MS = 8_000;
 
 type RepoView = { kind: 'found'; host: string; repository: string } | { kind: 'missing' } | { kind: 'error'; error: string };
 
-/** What `glab repo view --output json` says of the checkout's repository, run in it. */
 async function glabRepoView(call: BridgeCall, checkoutPath: string): Promise<RepoView> {
   let result: ExecResult;
   try {
@@ -55,7 +50,6 @@ export async function detectForge(call: BridgeCall, checkoutPath: string): Promi
     // glab resolves the repository from the checkout, which copes with a
     // GitLab reached over a different (SSH) host than its web one.
     const repo = await glabRepoView(call, checkoutPath);
-    // glab just talked to the host, so it's signed in.
     if (repo.kind === 'found') return { state: 'available', kind: 'gitlab', host: repo.host, repository: repo.repository, remote: url };
     if (!kind) {
       if (repo.kind === 'missing') return { state: 'unsupported', remote: url, host: parsed.host };
@@ -97,11 +91,6 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * The host and repository path of a remote URL in any form git accepts for a
- * network remote: `https://host/owner/repo.git`, `ssh://git@host:22/owner/repo`
- * or scp-like `git@host:owner/repo.git`. Local paths and `file://` give none.
- */
 export function parseRemote(url: string): { host: string; repository: string } | undefined {
   let host: string;
   let path: string;
@@ -126,12 +115,7 @@ export function parseRemote(url: string): { host: string; repository: string } |
   return repository ? { host: host.toLowerCase(), repository } : undefined;
 }
 
-/**
- * GitHub and GitLab, by host: their public hosts, and self-hosted instances
- * named after them (`github.acme.com`, `gitlab.example.org`).
- */
 function forgeKind(host: string): ForgeKind | undefined {
-  // Any hyphen-separated word of a label: `gitlab-ssh.acme.net`, `ssh-gitlab.x.y`.
   const words = host.split(/[.-]/);
   if (words.includes('github')) return 'github';
   if (words.includes('gitlab')) return 'gitlab';

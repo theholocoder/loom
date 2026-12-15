@@ -1,15 +1,10 @@
-// What makes an answer to an agent's question fit its fields. Main refuses
-// an answer that doesn't; the renderer checks each question with the same
-// rules before the user goes on, so a problem shows where it is.
 import { UserError } from './errors';
 import type { Answer, AnswerValue, QuestionField } from './api';
 
-/** Whether a field's value counts as not given: absent, blank text or no choice. */
 export function isBlank(value: AnswerValue | null | undefined): value is undefined | null {
   return value === undefined || value === null || (typeof value === 'string' && value.trim() === '') || (Array.isArray(value) && value.length === 0);
 }
 
-/** Why a field's value doesn't fit it, or undefined if it does; a blank one only doesn't when required. */
 export function fieldProblem(field: QuestionField, value: AnswerValue | null | undefined): string | undefined {
   const name = field.title ?? field.key;
   if (isBlank(value)) return field.required ? `"${name}" needs an answer.` : undefined;
@@ -38,12 +33,6 @@ export function fieldProblem(field: QuestionField, value: AnswerValue | null | u
   }
 }
 
-/**
- * The answer, with blank fields left out, if it fits the question's fields:
- * every required one given, each value of its field's type, among its
- * options and within its bounds. Keys of no field are dropped. Throws the
- * first problem otherwise.
- */
 export function checkAnswer(fields: QuestionField[], answer: Answer): Answer {
   const checked: Answer = {};
   for (const field of fields) {

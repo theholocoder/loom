@@ -1,4 +1,3 @@
-// The Electron entry point: wires createLoom to the window and IPC.
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, Menu, nativeTheme, Notification, shell } from 'electron';
 import electronUpdater from 'electron-updater';
@@ -22,21 +21,14 @@ import type { Updater } from './updates';
 import type { Session } from '../shared/api';
 import { applicationMenu, windowShortcut, type MenuContext, type WindowAction } from './window-menu';
 
-// Lets tests run the app against a temporary userData.
 if (process.env.LOOM_USER_DATA_DIR) app.setPath('userData', process.env.LOOM_USER_DATA_DIR);
 
 let window: BrowserWindow | undefined;
 const menuContext: MenuContext = { platform: process.platform, dev: !app.isPackaged };
 let loom: Loom | undefined;
-/** Every Session, as main last said, for what to ask before quitting. */
 let sessions: Session[] = [];
-/** Set once the user has said to quit with Sessions Working, so the window closes without asking again. */
 let quitConfirmed = false;
 let restartingForUpdate = false;
-/**
- * CI's check of a packaged build (see self-test.ts): Loom starts, opens its
- * database, connects the bridge, then quits, exiting 1 if any of it failed.
- */
 const selfTesting = !!process.env.LOOM_SELF_TEST;
 const SELF_TEST_TIMEOUT_MS = 60_000;
 // As early as can be, with userData settled: Sentry keeps what it couldn't send yet there.
@@ -47,13 +39,11 @@ function createWindow(look: WindowLook): BrowserWindow {
   const win = new BrowserWindow({
     width: 1400,
     height: 900,
-    // Down to this size, the window's panes give way without scrolling it sideways.
     minWidth: MIN_WINDOW.width,
     minHeight: MIN_WINDOW.height,
     title: 'Loom',
     // The window and taskbar icon. Linux and Windows take it from here; macOS takes it from the app bundle.
     icon: join(import.meta.dirname, '../../resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
-    // The saved theme's background, so the window never shows another first.
     backgroundColor: look.background,
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
@@ -61,12 +51,9 @@ function createWindow(look: WindowLook): BrowserWindow {
       contextIsolation: true,
       enableBlinkFeatures: PAGES_BLINK_FEATURES,
       zoomFactor: look.zoom,
-      // Whether the renderer reports errors too (telemetry.ts).
       additionalArguments: telemetry.rendererArguments,
     },
   });
-  // The window only ever shows Loom: a link that slips past the renderer's own
-  // handling opens in the system browser, if it's a web link, never in here.
   const openOutside = (url: string) => {
     if (isWebLink(url)) void shell.openExternal(url);
   };
@@ -79,7 +66,6 @@ function createWindow(look: WindowLook): BrowserWindow {
     openOutside(url);
   });
   confinePages(win);
-  // With no menu bar, the window keeps reloading and the developer tools in development.
   const actions: Record<WindowAction, () => void> = {
     reload: () => win.webContents.reload(),
     forceReload: () => win.webContents.reloadIgnoringCache(),
@@ -99,7 +85,6 @@ function createWindow(look: WindowLook): BrowserWindow {
 /** Notifications shown and not yet clicked or closed: held, so that a click still reaches its handler. */
 const shownNotifications = new Set<Notification>();
 
-/** Shows a desktop notification; a click brings the window up front and opens its Session. */
 function notify({ title, body, onClick }: DesktopNotification): void {
   if (!Notification.isSupported()) return;
   const notification = new Notification({ title, body });
@@ -117,12 +102,10 @@ function notify({ title, body, onClick }: DesktopNotification): void {
   notification.show();
 }
 
-/** What to ask before quitting, or null to quit without asking. */
 function quitAsking(): string | null {
   return quitConfirmed ? null : quitQuestion(sessions);
 }
 
-/** Asks `message` before quitting; resolves true, and quits from then on without asking, if the user says to quit. */
 async function askToQuit(message: string): Promise<boolean> {
   const options = { type: 'warning' as const, message, buttons: ['Quit', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true };
   const quit = (window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options)).response === 0;
@@ -130,13 +113,6 @@ async function askToQuit(message: string): Promise<boolean> {
   return quit;
 }
 
-/**
- * electron-updater against this repository's GitHub Releases (the `publish`
- * of electron-builder.yml), stable releases only. Updates download in the
- * background and install on quit; Loom restarts only when the user asks.
- * None in development, in the self-test, or outside an AppImage on Linux,
- * which is the only Linux build that can update itself.
- */
 function releaseUpdater(): Updater | undefined {
   if (!app.isPackaged || selfTesting || process.env.LOOM_NO_UPDATES) return undefined;
   if (process.platform === 'linux' && !process.env.APPIMAGE) return undefined;
@@ -172,7 +148,6 @@ function releaseUpdater(): Updater | undefined {
         app.quit();
         return;
       }
-      // The installer waits for Loom to exit, then starts it again.
       autoUpdater.quitAndInstall(false, true);
     },
   };
@@ -231,7 +206,6 @@ if (!app.requestSingleInstanceLock()) {
     loom = undefined;
   });
 
-  /** What the user picks in the open dialog, starting in `defaultPath`; null when they cancel. */
   const chooseOne = async (options: Electron.OpenDialogOptions, defaultPath?: string): Promise<string | null> => {
     const opening = { ...options, ...(defaultPath && { defaultPath }) };
     const result = window ? await dialog.showOpenDialog(window, opening) : await dialog.showOpenDialog(opening);
@@ -272,11 +246,6 @@ if (!app.requestSingleInstanceLock()) {
       void runSelfTest(loom);
       return;
     }
-    // A topic gives its current value as soon as it's subscribed to, so the
-    // saved look is known before the window opens. A damaged database serves
-    // no settings or Sessions: the window opens with the default look and
-    // closes without asking, and follows both once a snapshot is restored.
-    // Matching the system, the theme follows its light or dark mode too.
     let appearance: Appearance = DEFAULT_APPEARANCE;
     let stopWatching: (() => void)[] | undefined;
     const api = loom.api;

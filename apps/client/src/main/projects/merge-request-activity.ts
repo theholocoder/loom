@@ -1,16 +1,10 @@
-// What is going on on a Merge request, read through the Forge's CLI and the
-// user's login (ADR 0002), in terms Babysit needs: who said what, its CI, and
-// whether it conflicts or must be rebased. The user's own comments are
-// already left out.
 import type { BabysitCheck, BabysitCheckState, FeedbackCheck, FeedbackItem, ForgeStatus, MergeRequestCi, MergeRequestState, ReadCi, ReviewCount, ReviewThread, UnreadableCi } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import { isExpected, UserError } from '../../shared/errors';
 import { runJson } from './forge-cli';
 
-/** How much of a comment Loom quotes: the agent gets a link to the rest. */
 const EXCERPT_LENGTH = 400;
 
-/** One piece of a Merge request's activity, with what tells it from the others across polls. */
 export interface KeyedFeedback {
   key: string;
   item: FeedbackItem;
@@ -23,9 +17,7 @@ export interface MergeRequestApproval {
 }
 
 export interface CiRun extends ReadCi {
-  /** Tells this run of the CI from others: a finished run is reported once. */
   key?: string;
-  /** What failed, once it has finished. */
   failing: FeedbackCheck[];
 }
 
@@ -42,17 +34,12 @@ export interface MergeRequestActivity {
    * worked it out, or when it says only that something else blocks the merge.
    */
   behind?: boolean;
-  /** The branch it is to merge into. */
   target: string;
-  /** Its head commit: a push changes it. */
   head: string;
-  /** The reviews and comments of others. */
   reviews: ReviewCount;
-  /** The review threads on the code, not resolved, that others wrote in. */
   threads: ReviewThread[];
 }
 
-/** Reads a Merge request's activity from `forge`; rejects when the Forge can't say. */
 export async function readMergeRequestActivity(call: BridgeCall, forge: ForgeStatus | undefined, workingCopy: string, number: number): Promise<MergeRequestActivity> {
   if (forge?.state !== 'available' || !forge.kind || !forge.host || !forge.repository) throw new UserError("Babysit needs the Project's Forge, which is off.");
   return forge.kind === 'github' ? readGitHub(call, forge.host, forge.repository, number) : readGitLab(call, forge.repository, workingCopy, number);
@@ -61,7 +48,6 @@ export async function readMergeRequestActivity(call: BridgeCall, forge: ForgeSta
 // A CLI installed as a .cmd shim runs through cmd.exe, which stops at a newline
 // and splits at an &: no argument here may have either.
 
-// One query, so a poll is one process. `last`: the newest, should there be more.
 const GITHUB_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   viewer { login }
   repository(owner: $owner, name: $name) {
@@ -150,7 +136,6 @@ async function readGitHub(call: BridgeCall, host: string, repository: string, nu
 
   const approvals = reviews.filter((r) => r.state === 'APPROVED').map((r) => ({ key: `review:${r.databaseId}`, author: authorOf(r), url: r.url }));
   const commit = pull.commits.nodes[0]?.commit;
-  // A reviewer's verdict is their latest one: a comment leaves it as it was.
   const verdicts = new Map<string, string>();
   for (const review of reviews) if (review.state !== 'COMMENTED' && review.state !== 'PENDING') verdicts.set(authorOf(review), review.state);
   return {
@@ -250,7 +235,6 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
     run(['api', 'user']),
     // Newest first, as GitLab returns them by default: a busy Merge request's latest are what matter.
     run(['api', `${project}/merge_requests/${number}/notes?per_page=100`]),
-    // Oldest first, each with its notes: the review threads.
     run(['api', `${project}/merge_requests/${number}/discussions?per_page=100`]),
     run(['api', `${project}/merge_requests/${number}/approvals`]),
   ])) as [GitLabMergeRequest, { username: string }, GitLabNote[], GitLabDiscussion[], { approved_by: { user: { username: string } }[] }];
@@ -270,7 +254,6 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
   return {
     state: gitLabState(request.state),
     feedback,
-    // GitLab's reviews are its approvals.
     reviews: { reviews: approved.length, comments: feedback.length, changesRequested: false },
     approvals: approved.map(({ user: u }) => ({ key: `approval:${u.username}`, author: u.username, url })),
     ci: await gitLabCi(run, project, request.head_pipeline ?? undefined),
@@ -335,12 +318,10 @@ export function ciOf(run: CiRun | UnreadableCi): MergeRequestCi {
   return { ...(run.status ? { status: run.status } : {}), checks: run.checks };
 }
 
-/** Who wrote something on GitHub: `ghost` for a deleted account. */
 export function authorOf({ author }: GitHubAuthored): string {
   return author?.login ?? 'ghost';
 }
 
-/** A pull request's state as GitHub's GraphQL API gives it. */
 export function gitHubState(state: string): MergeRequestState {
   return state === 'OPEN' ? 'open' : state === 'MERGED' ? 'merged' : 'closed';
 }
@@ -364,7 +345,6 @@ function codeOf(hunk: string | undefined): { code?: string } {
   return last && /^[ +-]/.test(last) ? { code: last.slice(1) } : {};
 }
 
-/** A time as the Forge writes it, as clock time; none when it gives none, or one that doesn't parse. */
 export function timeOf(text: string | null | undefined): { at?: number } {
   const at = text ? Date.parse(text) : NaN;
   return Number.isNaN(at) ? {} : { at };

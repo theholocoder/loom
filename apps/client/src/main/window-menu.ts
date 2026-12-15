@@ -7,24 +7,19 @@
 // menus, which Cmd+C, Cmd+V and Cmd+Q need, and does the same in development.
 import type { Input, MenuItemConstructorOptions } from 'electron';
 
-/** Where Loom runs. */
 export interface MenuContext {
   platform: NodeJS.Platform;
-  /** Whether Loom runs from source rather than as a packaged app. */
   dev: boolean;
 }
 
-/** What the window's own key handler can do. */
 export type WindowAction = 'reload' | 'forceReload' | 'toggleDevTools';
 
-/** The application menu's template, or null for none. */
 export function applicationMenu({ platform, dev }: MenuContext): MenuItemConstructorOptions[] | null {
   if (platform !== 'darwin') return null;
   const view: MenuItemConstructorOptions = { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }] };
   return [{ role: 'appMenu' }, { role: 'editMenu' }, ...(dev ? [view] : []), { role: 'windowMenu' }];
 }
 
-/** A key press, as Electron's `before-input-event` gives it. */
 export type KeyInput = Pick<Input, 'type' | 'code' | 'control' | 'shift' | 'meta' | 'alt'>;
 
 /**

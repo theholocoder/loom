@@ -1,8 +1,3 @@
-// How Loom looks: the themes and fonts of docs/prototypes/ui-layout.html,
-// and the font size, density and accent colour laid over them.
-// Fonts are a fixed list, bundled with Loom or the system's own: the renderer
-// loads nothing from the network.
-
 export const THEMES = {
   midnight: { label: 'Midnight', background: '#0f1117', scheme: 'dark' },
   paper: { label: 'Paper', background: '#f6f3ec', scheme: 'light' },
@@ -15,11 +10,9 @@ export type Theme = keyof typeof THEMES;
 export type LightTheme = { [T in Theme]: (typeof THEMES)[T]['scheme'] extends 'light' ? T : never }[Theme];
 export type DarkTheme = Exclude<Theme, LightTheme>;
 
-/** The theme setting: one theme, or whichever of two the system's light or dark mode says. */
 export type ThemeChoice = Theme | 'system';
 export const MATCH_SYSTEM_LABEL = 'Match system';
 
-/** UI fonts, by name, and the CSS font stack each sets. */
 export const UI_FONTS = {
   Inter: '"Inter", system-ui, sans-serif',
   'IBM Plex Sans': '"IBM Plex Sans", system-ui, sans-serif',
@@ -30,7 +23,6 @@ export const UI_FONTS = {
 
 export type UiFont = keyof typeof UI_FONTS;
 
-/** Monospace fonts, for every technical reference, by name. */
 export const MONO_FONTS = {
   'IBM Plex Mono': '"IBM Plex Mono", ui-monospace, monospace',
   'JetBrains Mono': '"JetBrains Mono", ui-monospace, monospace',
@@ -41,10 +33,6 @@ export const MONO_FONTS = {
 
 export type MonoFont = keyof typeof MONO_FONTS;
 
-/**
- * How large the whole window draws, text with its icons and spacing, as the
- * window's zoom: the stylesheet sizes in pixels, so this keeps it in proportion.
- */
 export const FONT_SIZES = {
   small: { label: 'Small', zoom: 0.9 },
   default: { label: 'Default', zoom: 1 },
@@ -54,7 +42,6 @@ export const FONT_SIZES = {
 
 export type FontSize = keyof typeof FONT_SIZES;
 
-/** How much room rows, cards and messages leave around their content: put on <html> as data-density. */
 export const DENSITIES = {
   comfortable: { label: 'Comfortable' },
   compact: { label: 'Compact' },
@@ -62,12 +49,6 @@ export const DENSITIES = {
 
 export type Density = keyof typeof DENSITIES;
 
-/**
- * Accent colours, each in a shade for light themes and one for dark themes,
- * every one readable as text on every surface of its themes and under the
- * label of a primary button (test/seam-b/theme-contrast.test.tsx). `theme`
- * keeps each theme's own.
- */
 export const ACCENTS = {
   theme: { label: "Theme's own" },
   blue: { label: 'Blue', light: '#1d4fc4', dark: '#a3c1ff' },
@@ -80,14 +61,11 @@ export const ACCENTS = {
 
 export type Accent = keyof typeof ACCENTS;
 
-/** A primary button's label on an accent of ACCENTS, by the scheme of the theme. */
 export const ACCENT_TEXT = { light: '#ffffff', dark: '#111318' } as const;
 
 export interface Appearance {
   theme: ThemeChoice;
-  /** The theme while the system is in light mode, when `theme` matches the system. */
   lightTheme: LightTheme;
-  /** The theme while the system is in dark mode, when `theme` matches the system. */
   darkTheme: DarkTheme;
   uiFont: UiFont;
   monoFont: MonoFont;
@@ -107,21 +85,17 @@ export const DEFAULT_APPEARANCE: Appearance = {
   accent: 'theme',
 };
 
-/** The parts of the look that say which theme shows. */
 export type ThemeSetting = Pick<Appearance, 'theme' | 'lightTheme' | 'darkTheme'>;
 
-/** The parts of the look, picked out of a value that holds them, such as the settings. */
 export function appearanceOf({ theme, lightTheme, darkTheme, uiFont, monoFont, fontSize, density, accent }: Appearance): Appearance {
   return { theme, lightTheme, darkTheme, uiFont, monoFont, fontSize, density, accent };
 }
 
-/** The theme the window shows: the one set, or for Match system, the light or dark one as the system is. */
 export function resolveTheme({ theme, lightTheme, darkTheme }: ThemeSetting, systemDark: boolean): Theme {
   if (theme !== 'system') return theme;
   return systemDark ? darkTheme : lightTheme;
 }
 
-/** An accent's colour and its primary buttons' label colour in `theme`; none for the theme's own. */
 export function accentColours(accent: Accent, theme: Theme): { accent: string; accentText: string } | undefined {
   const colours = ACCENTS[accent];
   if (!('light' in colours)) return undefined;
@@ -129,7 +103,6 @@ export function accentColours(accent: Accent, theme: Theme): { accent: string; a
   return { accent: colours[scheme], accentText: ACCENT_TEXT[scheme] };
 }
 
-/** What main gives the window of the look: the theme's background, so it never shows another first, and its zoom. */
 export interface WindowLook {
   background: string;
   zoom: number;
@@ -139,7 +112,6 @@ export function windowLook(appearance: ThemeSetting & Pick<Appearance, 'fontSize
   return { background: THEMES[resolveTheme(appearance, systemDark)].background, zoom: FONT_SIZES[appearance.fontSize].zoom };
 }
 
-/** A check that a value is one of `table`'s keys: one of the choices a setting offers. */
 export const isIn =
   <T extends object>(table: T) =>
   (value: unknown): value is keyof T =>
