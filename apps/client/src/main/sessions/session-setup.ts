@@ -7,9 +7,9 @@ export const SETUP_FAILED = "This Session couldn't be set up: go back to the for
 
 export const NO_WORKTREE_YET = '';
 
-export function firstSetup(worktree: { branch?: string; fetches: boolean } | undefined): SessionSetup {
+export function firstSetup(worktree: { branch?: string; fetches: boolean; namesBranch: boolean } | undefined): SessionSetup {
   const steps: SetupStep[] = [];
-  if (worktree && worktree.branch === undefined) steps.push({ kind: 'name', state: 'running' });
+  if (worktree?.namesBranch) steps.push({ kind: 'name', state: 'running' });
   if (worktree?.fetches) steps.push({ kind: 'fetch', state: steps.length ? 'waiting' : 'running' });
   if (worktree) steps.push({ kind: 'worktree', state: steps.length ? 'waiting' : 'running', ...(worktree.branch !== undefined && { branch: worktree.branch }) });
   steps.push({ kind: 'agent', state: steps.length ? 'waiting' : 'running' });

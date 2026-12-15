@@ -150,7 +150,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
   const perPlace = new Map<string, number>();
   const projectNames = new Map<number, { name: string; day: string }>();
   const perModel = new Map<string, number>();
-  const modelNames = new Map<string, { name: string; day: string }>();
+  const namedByModel = new Map<string, { name: string; day: string }>();
   const perSession = new Map<number, { tokens: number; cost: UsageCost; projectId: number; byModel: Map<string, number> }>();
   const count = (b: { day: string; model: string; cost: number | null } & TokenColumns, place: string, bucketCost: UsageCost) => {
     const tokens = b.input_tokens + b.output_tokens + b.cache_read_tokens + b.cache_write_tokens + b.reasoning_tokens;
@@ -177,8 +177,8 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
     const tokens = count(b, projectKey(b.project_id), bucketCost);
     const named = projectNames.get(b.project_id);
     if (!named || named.day < b.day) projectNames.set(b.project_id, { name: b.project_name, day: b.day });
-    const modelNamed = modelNames.get(b.model);
-    if (b.model_name !== null && (!modelNamed || modelNamed.day < b.day)) modelNames.set(b.model, { name: b.model_name, day: b.day });
+    const modelNamed = namedByModel.get(b.model);
+    if (b.model_name !== null && (!modelNamed || modelNamed.day < b.day)) namedByModel.set(b.model, { name: b.model_name, day: b.day });
     if (!b.own) continue;
     let s = perSession.get(b.session_id);
     if (!s) perSession.set(b.session_id, (s = { tokens: 0, cost: noCost(), projectId: b.project_id, byModel: new Map() }));
@@ -216,7 +216,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
         issue: row ? linkOf(row.issue_number, row.issue_url) : undefined,
         mergeRequest: row ? linkOf(row.merge_request_number, row.merge_request_url) : undefined,
         model,
-        modelName: modelNames.get(model)?.name,
+        modelName: namedByModel.get(model)?.name,
         tokens: usage.tokens,
         cost: usage.cost,
         workingMs: workingMs.get(sessionId) ?? 0,
@@ -273,7 +273,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
     perPlace: places,
     perModel: sameModels(perModel).map(({ models, tokens }) => {
       const model = models[0]!;
-      const name = models.map((m) => modelNames.get(m)?.name).find((n) => n !== undefined) ?? models.map(knownModelName).find((n) => n !== undefined);
+      const name = models.map((m) => namedByModel.get(m)?.name).find((n) => n !== undefined) ?? models.map(knownModelName).find((n) => n !== undefined);
       const modelCost = noCost();
       for (const m of models) addCost(modelCost, perModelCost.get(m)!);
       return withoutUndefined({ model, name, tokens, cost: modelCost });

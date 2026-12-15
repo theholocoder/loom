@@ -2,7 +2,7 @@ import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
 import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Highlight, type HighlightCounts, type Issue, type LeadAction, type LeadReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
 import { heldBackTogether, startedByNotifications, type HeldBack } from '../../shared/leads';
-import { issueBranch, modelNames, suggestBranch } from '../../shared/branches';
+import { issueBranch, namedByModel, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type Steered } from '../agents/adapter';
 import { checkTrueOrFalse } from '../../shared/checks';
 import type { Clock, TimerHandle } from '../clock';
@@ -401,8 +401,8 @@ export class Sessions {
     let branch: string | undefined;
     let worktree: NewWorktree['branch'] | undefined;
     const { namer } = this.options;
-    const byModel = modelNames({ smartNamesOn: namer?.on() === true, lead: title !== undefined || !!leadId || !!params.lead, issue: !!issue, typedBranch: params.branch });
-    let namesBranch = false;
+    const byModel = namedByModel({ smartNamesOn: namer?.on() === true, lead: title !== undefined || !!leadId || !!params.lead, issue: !!issue, typedBranch: params.branch });
+    const namesBranch = byModel.branch && workingCopy === 'worktree' && existing === undefined;
     const claimed = existing && 'worktree' in existing;
     if (existing && 'worktree' in existing) {
       const found = await this.claims.inGitQueue(projectId, async () => {
@@ -418,7 +418,6 @@ export class Sessions {
         worktree = { existing: existing.branch };
       } else {
         const typed = params.branch?.trim();
-        namesBranch = byModel.branch;
         const name = typed || (issue ? issueBranch(project.branchPrefix, issue) : suggestBranch(project.branchPrefix, text));
         await checkBranchName(this.environmentOf({ projectId }), name);
         worktree = { new: name, ...(params.base !== undefined && { base: params.base }) };
@@ -445,7 +444,7 @@ export class Sessions {
       lead: params.lead || undefined,
       leadId,
     };
-    const setup = firstSetup(worktree && { branch, fetches: 'new' in worktree || worktree.existing.remote });
+    const setup = firstSetup(worktree && { branch, fetches: 'new' in worktree || worktree.existing.remote, namesBranch });
     let id: number;
     try {
       const session = await this.store.insert(stored);

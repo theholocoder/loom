@@ -100,7 +100,7 @@ export function branchNameProblem(name: string): string | undefined {
   return branchPrefixProblem(name) ?? (name.endsWith('.') ? "it ends with '.'" : undefined);
 }
 
-export function modelNames({ smartNamesOn, lead, issue, typedBranch }: { smartNamesOn: boolean; lead: boolean; issue: boolean; typedBranch?: string }): { title: boolean; branch: boolean } {
+export function namedByModel({ smartNamesOn, lead, issue, typedBranch }: { smartNamesOn: boolean; lead: boolean; issue: boolean; typedBranch?: string }): { title: boolean; branch: boolean } {
   const title = smartNamesOn && !lead;
   return { title, branch: title && !issue && !typedBranch?.trim() };
 }
