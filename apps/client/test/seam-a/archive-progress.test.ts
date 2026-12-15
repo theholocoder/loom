@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, startMain, tempMachine, until, waitFor } from './harness';
@@ -109,6 +109,22 @@ describe("a Session's archive progress", () => {
     expect(await main.api.invoke('sessions.archive', { id, discard: true })).toEqual({ archived: true });
 
     expect(seen.map((p) => p?.done)).toEqual([1, 2, 3]);
+  });
+
+  it('drops removing the worktree once another Session comes to work in it meanwhile, keeping it', async () => {
+    const { machine, main, id, path } = await worktreeSession();
+    const { projectId } = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
+    const { held, release } = machine.holdCommand('git', `-C ${path} status --porcelain`);
+    const archived = main.api.invoke('sessions.archive', { id });
+    await until(held);
+    const joined = await main.api.invoke('sessions.create', { projectId, workingCopy: 'worktree', existing: { worktree: path }, prompt: 'Also this' });
+    release();
+
+    expect(await archived).toEqual({ archived: true });
+
+    expect(existsSync(path)).toBe(true);
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)?.archiving).toMatchObject({ steps: ['unsaved-work', 'stop-agent'], done: 2 });
+    await waitFor(main.api, 'sessions', session(joined.id, (s) => s.status === 'waiting'));
   });
 
   it('names committing the work when that fails, once kept', async () => {

@@ -1456,6 +1456,7 @@ export class Sessions {
         return true;
       });
       if (!removed) {
+        this.archiveProgress.drop(id, 'remove-worktree');
         this.markArchived(id);
         return { archived: true };
       }
