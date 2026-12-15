@@ -92,9 +92,20 @@ describe('a Session being archived', () => {
 
     expect(header().getByRole('status', { name: '' }).textContent).toBe('Stopping the agent…');
     expect((header().getByRole('button', { name: 'Archiving' }) as HTMLButtonElement).disabled).toBe(true);
-    // A second press does nothing while it runs.
+    // A second press says it's under way, archiving nothing more.
     fireEvent.keyDown(document.body, { key: 'e' });
+    expect((await screen.findByRole('group', { name: 'What went wrong' })).textContent).toContain('This Session is being archived.');
     expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toHaveLength(1);
+  });
+
+  it('says it is being archived when e asks again, archiving nothing more', async () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [archiving()] }));
+    openFromSidebar(done.title);
+
+    fireEvent.keyDown(document.body, { key: 'e' });
+
+    expect((await screen.findByRole('group', { name: 'What went wrong' })).textContent).toContain('This Session is being archived.');
+    expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toEqual([]);
   });
 
   it('collapses out of the Inbox once archived, keeping its place meanwhile, then goes to Archived', () => {
@@ -156,7 +167,27 @@ describe('archiving a Session with unsaved work', () => {
     expect(main.invoked.filter((i) => i.command === 'sessions.archive').map((i) => i.params)).toEqual([{ id: done.id }, { id: done.id, commitWork: true }]);
   });
 
-  it('brings the warning back, saying what went wrong, when keeping the work fails', async () => {
+  it("doesn't bring the warning back when keeping the work fails once archiving began, its card saying what failed", async () => {
+    const main: FakeMain = renderApp(
+      new FakeMain({ projects: [project], sessions: [done] }, {
+        'sessions.archive': ({ commitWork }) => {
+          if (!commitWork) return unsaved;
+          main.publish('sessions', [{ ...archiving({ steps: ['unsaved-work', 'stop-agent', 'commit-work', 'remove-worktree'], error: "Couldn't commit the work: index.lock exists" }), waitingReason: 'error' }]);
+          return Promise.reject(new Error('Loom stopped the agent to archive this Session, but couldn\'t commit its work.'));
+        },
+      }),
+    );
+    fireEvent.click(within(card()).getByRole('button', { name: 'Archive' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Commit and archive' }));
+
+    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.list')).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(card().querySelector('.archive-line.failed')!.textContent).toBe("Couldn't commit the work: index.lock exists");
+    expect(card().querySelector('.row-error')).toBeNull();
+  });
+
+  it('brings the warning back, saying what went wrong, when keeping the work fails before archiving began', async () => {
     renderApp(
       new FakeMain({ projects: [project], sessions: [done] }, { 'sessions.archive': ({ commitWork }) => (commitWork ? Promise.reject(new Error("Couldn't commit the work: no identity")) : unsaved) }),
     );
@@ -216,6 +247,38 @@ describe('an archive that failed', () => {
     await waitFor(() => expect(card().querySelector('.archive-line.failed')!.textContent).toBe("Couldn't remove the worktree: again"));
 
     expect(card().querySelector('.row-error')).toBeNull();
+  });
+
+  it('starts one archive however many Retries are clicked, on the card or in the header', async () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [failed()] }, { 'sessions.archive': () => new Promise(() => {}) }));
+    openFromSidebar(done.title);
+
+    fireEvent.click(within(card()).getByRole('button', { name: 'Retry' }));
+    fireEvent.click(header().getByRole('button', { name: 'Retry archiving' }));
+    fireEvent.click(within(card()).getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toHaveLength(1);
+  });
+
+  it("still says why its other actions fail, apart from the archive's failure", async () => {
+    renderApp(new FakeMain({ projects: [project], sessions: [failed()] }, { 'sessions.setUnread': () => Promise.reject(new Error('The database is locked.')) }));
+
+    fireEvent.click(within(card()).getByRole('button', { name: 'Mark unread' }));
+
+    expect((await within(card()).findByRole('alert')).textContent).toBe('The database is locked.');
+    expect(card().querySelector('.archive-line.failed')!.textContent).toBe("Couldn't remove the worktree: cannot remove a locked working tree");
+  });
+
+  it('stays where it was, with its error and Retry, when it failed once marked archived', () => {
+    const marked: Session = { ...failed(), status: 'archived', waitingReason: undefined, updatedAt: 9_000 };
+    renderApp(new FakeMain({ projects: [project], sessions: [marked, other] }));
+
+    expect(inboxCards().map((c) => c.getAttribute('aria-label'))).toEqual([other.title, done.title]);
+    expect(card().querySelector('.archive-line.failed')!.textContent).toBe("Couldn't remove the worktree: cannot remove a locked working tree");
+    expect(within(card()).getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(inbox().getByRole('button', { name: 'Archived' }).textContent).toContain('0');
   });
 
   it('says under the failure why archiving again could not begin', async () => {

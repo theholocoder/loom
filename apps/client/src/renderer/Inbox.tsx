@@ -114,10 +114,10 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect }:
   );
 }
 
-/** The Session as its card is placed: archived but its archive not over, where it was until the card has left. */
+/** The Session as its card is placed: archived but its archive not over, or failed, where it was, until the card has left or archiving goes again. */
 function placedWhereItWas(session: Session): Session {
   const { archiving } = session;
-  if (session.status !== 'archived' || !archiving || archiving.error) return session;
+  if (session.status !== 'archived' || !archiving) return session;
   const { snoozedUntil: _, ...rest } = session;
   return { ...rest, ...archiving.before };
 }
@@ -203,7 +203,10 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
   const api = useApi();
   const [error, setError] = useState<string>();
   // A failure is about the Session as it was; once its status changes, it's stale.
-  useEffect(() => setError(undefined), [session.updatedAt]);
+  useEffect(() => {
+    setError(undefined);
+    setArchiveError(undefined);
+  }, [session.updatedAt]);
   const card = useRef<HTMLDivElement>(null);
   // The Session being viewed stays in sight, wherever its card moves.
   useEffect(() => {
@@ -224,14 +227,18 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
     setError(undefined);
     action().catch((e: unknown) => setError((e as Error).message));
   };
-  // After a failed archive, the failure shows in place of the card's errors; one archiving again can't begin with shows under it, until another archive begins.
-  const [retryFailed, setRetryFailed] = useState<{ text: string; startedAt: number }>();
-  const archiveAgain = () => {
-    const { startedAt } = archiving!;
-    setRetryFailed(undefined);
-    archiver.archive(session).catch((e: unknown) => setRetryFailed({ text: (e as Error).message, startedAt }));
+  /**
+   * Why archiving from the card failed, apart from its other actions' errors:
+   * shown unless the archive it asked for began and its failure shows on the
+   * card instead, telling archives apart by when they began.
+   */
+  const [archiveError, setArchiveError] = useState<{ text: string; startedAt: number | undefined }>();
+  const archiveNow = () => {
+    const startedAt = archiving?.startedAt;
+    setArchiveError(undefined);
+    archiver.archive(session).catch((e: unknown) => setArchiveError({ text: (e as Error).message, startedAt }));
   };
-  const archiveNow = archive === 'failed' ? archiveAgain : withRowError(() => archiver.archive(session));
+  const archiveErrorShown = archiveError && (!archiving?.error || archiveError.startedAt === archiving.startedAt) ? archiveError.text : undefined;
   // Only a Waiting Session's card has actions, unless its setup failed; the others have their right-click menu. Archiving, it has none: its badge spins.
   const actions = archive === 'running' || archive === 'done' || !waiting || setup
     ? []
@@ -318,14 +325,14 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
       )}
       {archiving && <ArchiveBar progress={archiving} />}
       {pill && pill.sessions.length > 0 && <SessionsPill {...pill} />}
-      {error && archive !== 'failed' && (
+      {error && (
         <div className="err row-error" role="alert">
           <ErrorText text={error} />
         </div>
       )}
-      {retryFailed && archive === 'failed' && retryFailed.startedAt === archiving?.startedAt && (
+      {archiveErrorShown && (
         <div className="err row-error" role="alert">
-          <ErrorText text={retryFailed.text} />
+          <ErrorText text={archiveErrorShown} />
         </div>
       )}
       {actions.length > 0 && <div className="hover-actions">{actions}</div>}

@@ -597,12 +597,15 @@ describe('Delete branch when merged', () => {
   it('deletes the local branch once its Session is archived on merge, saying so in its conversation', async () => {
     const { main, id, forge, checkout } = await babysat('gh', {}, { worktree: true });
     await main.api.invoke('settings.setDeleteMergedBranches', { on: true });
-    const deleting = waitFor(main.api, 'sessions', (sessions) => sessionOf(sessions, id).archiving?.steps.at(-1) === 'delete-branch');
+    const deleting = waitFor(main.api, 'sessions', (sessions) => sessionOf(sessions, id).archiving?.done === 3);
+    const ended = waitFor(main.api, 'sessions', (sessions) => sessionOf(sessions, id).archiving?.done === 4);
     forge({ state: 'merged' });
     await pollEnded(main);
 
-    // Its card shows the branch's deletion as archiving's last step.
-    expect(sessionOf(await deleting, id).archiving?.steps).toEqual(['unsaved-work', 'stop-agent', 'remove-worktree', 'delete-branch']);
+    // Its card shows the branch's deletion as archiving's last step, the Session archived and still being archived meanwhile.
+    const during = sessionOf(await deleting, id);
+    expect(during).toMatchObject({ status: 'archived', archiving: { steps: ['unsaved-work', 'stop-agent', 'remove-worktree', 'delete-branch'] } });
+    await ended;
     const items = await waitFor(main.api, 'transcript', (all) => endedCards(all).length > 0, { sessionId: id });
     expect(endedCards(items)[0]).toMatchObject({ state: 'merged', archived: true, branchDeleted: BRANCH });
     expect(hasBranch(checkout, BRANCH)).toBe(false);

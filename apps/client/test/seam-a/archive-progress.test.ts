@@ -8,6 +8,8 @@ import type { ArchiveProgress, EnvironmentStatus, LoomApi, Session } from '../..
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
+const GIT_IDENTITY = '[user]\n\tname = Dev\n\temail = dev@example.com\n[commit]\n\tgpgsign = false\n';
+
 const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
   const found = sessions.find((s) => s.id === id);
   return !!found && check(found);
@@ -84,9 +86,9 @@ describe("a Session's archive progress", () => {
     expect(seen[0]).toEqual({ steps: ['unsaved-work', 'remove-worktree'], done: 0 });
   });
 
-  it('clears when unsaved work holds it back, and resumes after the check once the user chose to commit it', async () => {
+  it('clears when unsaved work holds it back; kept, the work is checked again, then committed', async () => {
     const { machine, main, id, path } = await worktreeSession();
-    writeFileSync(join(machine.home, '.gitconfig'), '[user]\n\tname = Dev\n\temail = dev@example.com\n[commit]\n\tgpgsign = false\n');
+    writeFileSync(join(machine.home, '.gitconfig'), GIT_IDENTITY);
     writeFileSync(join(path, 'README.md'), 'half done\n');
     const seen = progressOf(main.api, id);
 
@@ -96,7 +98,41 @@ describe("a Session's archive progress", () => {
     seen.length = 0;
     expect(await main.api.invoke('sessions.archive', { id, commitWork: true })).toEqual({ archived: true });
     const steps = ['unsaved-work', 'stop-agent', 'commit-work', 'remove-worktree'];
-    expect(seen).toEqual([1, 2, 3, 4].map((done) => ({ steps, done })));
+    expect(seen).toEqual([0, 1, 2, 3, 4].map((done) => ({ steps, done })));
+  });
+
+  it('goes on from the check once the user chose to discard the work', async () => {
+    const { main, id, path } = await worktreeSession();
+    writeFileSync(join(path, 'README.md'), 'half done\n');
+    const seen = progressOf(main.api, id);
+
+    expect(await main.api.invoke('sessions.archive', { id, discard: true })).toEqual({ archived: true });
+
+    expect(seen.map((p) => p?.done)).toEqual([1, 2, 3]);
+  });
+
+  it('names committing the work when that fails, once kept', async () => {
+    const { main, id, path } = await worktreeSession();
+    writeFileSync(join(path, 'README.md'), 'half done\n');
+    // Another git holds the worktree's index: staging the work fails.
+    writeFileSync(join(git(path, 'rev-parse', '--absolute-git-dir'), 'index.lock'), '');
+
+    await expect(main.api.invoke('sessions.archive', { id, commitWork: true })).rejects.toThrow();
+
+    const { archiving } = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
+    expect(archiving).toMatchObject({ steps: ['unsaved-work', 'stop-agent', 'commit-work', 'remove-worktree'], done: 2 });
+    expect(archiving!.error).toMatch(/^Couldn't commit the work/);
+  });
+
+  it('names the check for unsaved work when it finds a worktree on no branch to commit to', async () => {
+    const { main, id, path } = await worktreeSession();
+    git(path, 'switch', '--quiet', '--detach');
+    writeFileSync(join(path, 'README.md'), 'half done\n');
+
+    await expect(main.api.invoke('sessions.archive', { id, commitWork: true })).rejects.toThrow('on no branch');
+
+    const { archiving } = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
+    expect(archiving).toMatchObject({ done: 0, error: "Couldn't check for unsaved work: This Session's worktree is on no branch, so its work can't be committed to one." });
   });
 
   it('says which step failed and why, until the Session is archived on a retry', async () => {

@@ -8,7 +8,7 @@ import { Archive, FolderX, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ARCHIVE_STEPS, type ArchiveProgress, type ArchiveResult, type CloseSessionParams, type RemovedProject, type Server, type Session, type UnsavedSession, type UnsavedWork } from '../shared/api';
 import { countText } from '../shared/counted';
-import { splitDetails } from '../shared/errors';
+import { splitDetails, UserError } from '../shared/errors';
 import { leadSessions, useUnsavedWork } from './Leads';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
@@ -23,17 +23,24 @@ export interface Archiver {
   dialog: ReactNode;
 }
 
+/** The Sessions an archive was asked for from this window, by its API, and is still under way, whichever card, header or shortcut asked. */
+const askedIn = new WeakMap<object, Set<number>>();
+
+/** Says the Session is being archived already: when it's asked for again meanwhile. */
+const BEING_ARCHIVED = 'This Session is being archived.';
+
 export function useArchive(): Archiver {
   const api = useApi();
   const toast = useToast();
   const sessions = useTopic('sessions');
+  const asked = askedIn.get(api) ?? askedIn.set(api, new Set()).get(api)!;
   const [held, setHeld] = useState<{ session: Session; unsavedWork?: UnsavedWork; heldBack?: UnsavedSession[]; servers?: Server[]; withSessions?: true; error?: string }>();
-  const archiving = useRef(new Set<number>());
   const unarchived = held?.session.lead ? leadSessions(held.session, sessions).filter((s) => s.status !== 'archived') : [];
   const { unsavedWork, heldBack } = useUnsavedWork(held?.withSessions && [...unarchived, held.session], held);
   const archive = async (session: Session) => {
-    if (archiving.current.has(session.id) || archiveRunning(session)) return;
-    archiving.current.add(session.id);
+    const latest = sessions?.find((s) => s.id === session.id) ?? session;
+    if (asked.has(session.id) || archiveRunning(latest)) throw new UserError(BEING_ARCHIVED);
+    asked.add(session.id);
     try {
       const servers = await worktreeServers(api, session.id);
       if (session.lead && leadSessions(session, sessions).some((s) => s.status !== 'archived')) return setHeld({ session, servers, withSessions: true });
@@ -42,7 +49,7 @@ export function useArchive(): Archiver {
       if (!result.archived) return setHeld({ session, unsavedWork: result.unsavedWork, heldBack: result.heldBack });
       archived(session, 0);
     } finally {
-      archiving.current.delete(session.id);
+      asked.delete(session.id);
     }
   };
   const archived = (session: Session, sessionsArchived: number) => {
@@ -72,16 +79,20 @@ export function useArchive(): Archiver {
       error={held.error}
       onClose={async (choice) => {
         const sessionsArchived = unarchived.length;
-        // The warning goes as soon as the user chose, for the card and the header to show the archive going on; it's back if that fails.
+        const { id } = held.session;
+        if (asked.has(id)) throw new UserError(BEING_ARCHIVED);
+        // The warning goes as soon as the user chose, for the card and the header to show the archive going on.
         setHeld(undefined);
         let result: ArchiveResult;
-        archiving.current.add(held.session.id);
+        asked.add(id);
         try {
-          result = await api.invoke('sessions.archive', { id: held.session.id, ...choice });
+          result = await api.invoke('sessions.archive', { id, ...choice });
         } catch (e) {
-          return setHeld({ ...held, error: (e as Error).message });
+          // The card and the header say what failed, with Retry; the warning is back only for what failed before archiving could begin.
+          const shown = (await api.invoke('sessions.list').catch(() => [])).find((s) => s.id === id)?.archiving?.error;
+          return shown ? undefined : setHeld({ ...held, error: (e as Error).message });
         } finally {
-          archiving.current.delete(held.session.id);
+          asked.delete(id);
         }
         // More came meanwhile, to ask about again.
         if (!result.archived) return setHeld({ ...held, error: undefined, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, held.session.id) });

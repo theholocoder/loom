@@ -110,6 +110,12 @@ type Interruption = { sendNow?: number };
 const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed', 'closed', 'question-asked']);
 type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; error?: string };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
+
+/** What a caller does once the Session is archived, as part of archiving it: its `steps` show after archiving's own. */
+interface AfterArchive {
+  steps: ArchiveStep[];
+  run: () => Promise<void>;
+}
 const NO_BRANCH_TO_COMMIT_TO = "This Session's worktree is on no branch, so its work can't be committed to one.";
 const DEFAULT_MODEL = 'default';
 class BranchGone extends Error {
@@ -1160,8 +1166,8 @@ export class Sessions {
     if (session.worktreeMissing) throw new UserError("This Session's worktree is missing; it can only be archived.");
   }
 
-  /** Archives the Session, showing its progress; `after`, the steps its caller takes once it's archived, which then calls `archiveProgress.done`. */
-  async archive({ id, discard = false, commitWork = false }: CloseSessionParams, after: ArchiveStep[] = []): Promise<ArchiveResult> {
+  /** Archives the Session, showing its progress; `after`, what its caller does once it's archived, as part of archiving it. */
+  async archive({ id, discard = false, commitWork = false }: CloseSessionParams, after?: AfterArchive): Promise<ArchiveResult> {
     const session = this.store.get(id);
     if (awaitsWorktree(session)) {
       if (!setupFailed(session.setup!)) throw new UserError(SETTING_UP);
@@ -1187,17 +1193,23 @@ export class Sessions {
     return result;
   }
 
-  /** Archives the Session; with `progress`, showing its steps, then `progress.after` to come once it's archived. */
-  private async archiveTracked(id: number, unsaved: UnsavedHandling, progress?: { after: ArchiveStep[] }): Promise<ArchiveResult> {
+  /**
+   * Archives the Session, then runs `progress.after` once it's archived: the
+   * Session counts as being archived until both are over. With `progress`, its
+   * steps show, `after`'s among them.
+   */
+  private async archiveTracked(id: number, unsaved: UnsavedHandling, progress?: { after?: AfterArchive }): Promise<ArchiveResult> {
     // An archive already running keeps the progress: this one, joining it, mustn't restart or end it.
-    const tracked = progress && !this.archiving.has(id) ? progress : undefined;
-    if (tracked) this.beginArchiveProgress(id, unsaved, tracked.after);
-    const archiving = this.store.get(id).lead ? this.archiveLead(id, unsaved) : this.archiveSession(id, unsaved);
+    const tracked = progress && !this.archiving.has(id);
+    if (tracked) this.beginArchiveProgress(id, unsaved, progress.after?.steps ?? []);
+    const archiving = this.archiveThen(id, unsaved, progress?.after);
     this.archiving.set(id, archiving);
     try {
       const result = await archiving;
-      if (tracked && !result.archived) this.archiveProgress.clear(id);
-      else if (tracked && !tracked.after.length) this.archiveProgress.done(id);
+      if (tracked) {
+        if (result.archived) this.archiveProgress.done(id);
+        else this.archiveProgress.clear(id);
+      }
       return result;
     } catch (error) {
       if (tracked) this.archiveProgress.fail(id, error);
@@ -1207,10 +1219,16 @@ export class Sessions {
     }
   }
 
+  private async archiveThen(id: number, unsaved: UnsavedHandling, after: AfterArchive | undefined): Promise<ArchiveResult> {
+    const result = await (this.store.get(id).lead ? this.archiveLead(id, unsaved) : this.archiveSession(id, unsaved));
+    if (result.archived && after) await after.run();
+    return result;
+  }
+
   /**
    * Starts showing the steps archiving the Session takes, those that apply:
-   * none for one archived already. Once the user chose to keep or discard its
-   * unsaved work, the check for it is done.
+   * none for one archived already. Once the user chose to discard its unsaved
+   * work, there's no checking for it; kept, it's checked again.
    */
   private beginArchiveProgress(id: number, { discard, commitWork }: UnsavedHandling, after: ArchiveStep[]): void {
     const session = this.store.get(id);
@@ -1225,7 +1243,7 @@ export class Sessions {
       ...(removes ? (['remove-worktree'] as const) : []),
       ...after,
     ];
-    this.archiveProgress.begin(id, steps, steps[0] === 'unsaved-work' && (discard || commitWork) ? 1 : 0);
+    this.archiveProgress.begin(id, steps, steps[0] === 'unsaved-work' && discard ? 1 : 0);
   }
 
   async delete({ id, discard = false, commitWork = false }: CloseSessionParams): Promise<DeleteResult> {
@@ -1269,7 +1287,7 @@ export class Sessions {
       id,
       (session) => session.status !== 'archived',
       async (sessionId) => {
-        const result = await this.archiveTracked(sessionId, unsaved, { after: [] });
+        const result = await this.archiveTracked(sessionId, unsaved, {});
         return result.archived ? undefined : result.unsavedWork;
       },
     );
@@ -1516,10 +1534,17 @@ export class Sessions {
     if (this.inRun(id)) return false;
     const branch = worktreeBranch(this.store.get(id));
     const card = { kind: 'merge-request-ended' as const, number: ended.number, url: ended.url, state, ...(branch && { branch }), ...(branch && state === 'merged' && head && { mergedHead: head }) };
-    const deletesBranch = state === 'merged' && this.mergeRequests.deletesMerged(id);
+    let branchDeleted: string | undefined;
+    const deleteBranch: AfterArchive = {
+      steps: this.mergeRequests.deletesMerged(id) ? ['delete-branch'] : [],
+      run: async () => {
+        this.archiveProgress.reach(id, 'delete-branch');
+        branchDeleted = await this.mergeRequests.deleteMerged(id);
+      },
+    };
     let result: ArchiveResult;
     try {
-      result = await this.archive({ id }, deletesBranch ? ['delete-branch'] : []);
+      result = await this.archive({ id }, state === 'merged' ? deleteBranch : undefined);
     } catch (error) {
       if (this.shuttingDown) return false;
       const message = (error as Error).message;
@@ -1533,9 +1558,6 @@ export class Sessions {
       this.setStatus(id, { status: 'waiting', waitingReason: 'unsaved-work' });
       return true;
     }
-    this.archiveProgress.reach(id, 'delete-branch');
-    const branchDeleted = state === 'merged' ? await this.mergeRequests.deleteMerged(id) : undefined;
-    if (this.store.get(id).archiving?.steps.at(-1) === 'delete-branch') this.archiveProgress.done(id);
     this.transcripts.add(id, { ...card, archived: true, ...(branchDeleted && { branchDeleted }) });
     if (state === 'closed') this.writeUnread(id, true);
     return true;
