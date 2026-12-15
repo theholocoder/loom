@@ -210,10 +210,12 @@ export function NewSession({
   const branchProblem = typedBranch ? branchNameProblem(typedBranch) : undefined;
   const branchError = branchProblem && `"${typedBranch}" can't be a branch name: ${branchProblem}`;
   const branchErrorId = useId();
-  const suggested = !chosen ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const environments = useTopic('environments');
   const settings = useTopic('settings');
   const agentsOff = settings?.agentsOff ?? [];
+  const smartNames = settings?.smartNames;
+  const namesBranch = !issue && !!smartNames?.on && !!smartNames.agent && !!smartNames.model && !agentsOff.includes(smartNames.agent);
+  const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const readyAgents = (environments?.find((e) => e.id === chosen?.checkout.environmentId)?.agents ?? []).filter((a) => a.state === 'ready' && !agentsOff.includes(a.name)).map((a) => a.name);
   const [pickedAgent, setPickedAgent] = useState<string | undefined>(restored?.agent);
   const agent = agentAmong(readyAgents, pickedAgent, agentsOff.includes(chosen?.defaultAgent ?? '') ? undefined : chosen?.defaultAgent);
@@ -346,7 +348,7 @@ export function NewSession({
                   <input
                     className="branch tech"
                     aria-label="Branch"
-                    placeholder={`${chosen.branchPrefix}/…`}
+                    placeholder={namesBranch ? 'Named from your prompt' : `${chosen.branchPrefix}/…`}
                     value={editedBranch ?? suggested}
                     aria-invalid={branchError ? true : undefined}
                     aria-describedby={branchError ? branchErrorId : undefined}
@@ -1155,6 +1157,8 @@ function SetupCard({ session, onBack, onDiscard }: { session: Session; onBack: (
 
 function setupStepLabel(step: SetupStep, agent: string): string {
   switch (step.kind) {
+    case 'name':
+      return 'Naming your Session';
     case 'fetch':
       return 'Fetching origin';
     case 'worktree':

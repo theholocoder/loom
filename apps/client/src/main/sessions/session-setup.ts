@@ -7,10 +7,11 @@ export const SETUP_FAILED = "This Session couldn't be set up: go back to the for
 
 export const NO_WORKTREE_YET = '';
 
-export function firstSetup(worktree: { branch: string; fetches: boolean } | undefined): SessionSetup {
+export function firstSetup(worktree: { branch?: string; fetches: boolean } | undefined): SessionSetup {
   const steps: SetupStep[] = [];
-  if (worktree?.fetches) steps.push({ kind: 'fetch', state: 'running' });
-  if (worktree) steps.push({ kind: 'worktree', state: steps.length ? 'waiting' : 'running', branch: worktree.branch });
+  if (worktree && worktree.branch === undefined) steps.push({ kind: 'name', state: 'running' });
+  if (worktree?.fetches) steps.push({ kind: 'fetch', state: steps.length ? 'waiting' : 'running' });
+  if (worktree) steps.push({ kind: 'worktree', state: steps.length ? 'waiting' : 'running', ...(worktree.branch !== undefined && { branch: worktree.branch }) });
   steps.push({ kind: 'agent', state: steps.length ? 'waiting' : 'running' });
   return { steps };
 }
@@ -21,6 +22,11 @@ export function progressed(setup: SessionSetup, event: WorktreeProgress): Sessio
   if (fetched.state === 'none') return reached({ steps: setup.steps.filter((step) => step.kind !== 'fetch') }, 'worktree');
   const steps = fetched.state === 'failed' ? setup.steps.map((step) => (step.kind === 'fetch' ? { ...step, unfetched: fetched.error } : step)) : setup.steps;
   return reached({ steps }, 'worktree');
+}
+
+export function named(setup: SessionSetup, branch: string): SessionSetup {
+  const next = setup.steps.find((step) => step.kind !== 'name')!.kind;
+  return reached({ steps: setup.steps.map((step) => (step.kind === 'worktree' ? { ...step, branch } : step)) }, next);
 }
 
 export function startingAgent(setup: SessionSetup): SessionSetup {

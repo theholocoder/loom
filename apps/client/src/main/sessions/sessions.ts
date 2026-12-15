@@ -13,7 +13,7 @@ import { feedbackPrompt } from './feedback-prompt';
 import { mergeRequestForge } from '../projects/merge-requests';
 import type { LoomDatabase } from '../storage/database';
 import { branchWhere, checkBranchName, commitWork, createWorktree, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
-import { failedSetup, firstSetup, NO_WORKTREE_YET, progressed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
+import { failedSetup, firstSetup, named, NO_WORKTREE_YET, progressed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
 import { checkAnswer } from '../../shared/answers';
 import { goingOn } from '../../shared/going-on';
 import { classifyApproval, mayPush, type ApprovalContext, type ApprovalVerdict } from './approvals';
@@ -43,6 +43,7 @@ import { RenderedPages } from './rendered-pages';
 import { AgentImages } from './agent-images';
 import { LinkCalls, type LinkTool } from './link-calls';
 import { RunCards } from './run-cards';
+import type { Namer, SmartNames } from './smart-names';
 import { baseNamed, checkBranch, checkExisting, checkIssue, checkPick, CONTINUE_AFTER_STOP_PROMPT, CONTINUE_PROMPT, continueAfterErrorPrompt, issuePrompt, mergeRequestPrompt, messageOf, promptText, titleOf, type Message } from './session-inputs';
 
 export interface SessionsOptions {
@@ -84,6 +85,7 @@ export interface SessionsOptions {
   onLimits?: (agent: string, environmentId: string, limits: SubscriptionLimitReport) => void;
   onCleanup?: (notice: CleanupNotice) => void;
   openHighlights: (id: number) => Highlight[];
+  namer?: Namer;
   onLeadAction: (action: LeadAction) => void;
   onAgentRecovered?: (recovery: AgentRecovery) => void;
 }
@@ -398,6 +400,8 @@ export class Sessions {
     let path = project.checkout.path;
     let branch: string | undefined;
     let worktree: NewWorktree['branch'] | undefined;
+    const naming = title === undefined && !leadId && !params.lead && this.options.namer?.on() === true;
+    let namesBranch = false;
     const claimed = existing && 'worktree' in existing;
     if (existing && 'worktree' in existing) {
       const found = await this.claims.inGitQueue(projectId, async () => {
@@ -412,11 +416,13 @@ export class Sessions {
       if (existing) {
         worktree = { existing: existing.branch };
       } else {
-        const name = params.branch?.trim() || (issue ? issueBranch(project.branchPrefix, issue) : suggestBranch(project.branchPrefix, text));
+        const typed = params.branch?.trim();
+        namesBranch = naming && !typed && !issue;
+        const name = typed || (issue ? issueBranch(project.branchPrefix, issue) : suggestBranch(project.branchPrefix, text));
         await checkBranchName(this.environmentOf({ projectId }), name);
         worktree = { new: name, ...(params.base !== undefined && { base: params.base }) };
       }
-      branch = 'new' in worktree ? worktree.new : worktree.existing.name;
+      branch = namesBranch ? undefined : 'new' in worktree ? worktree.new : worktree.existing.name;
     }
     const now = this.options.clock.now();
     const stored: NewSession = {
@@ -438,7 +444,7 @@ export class Sessions {
       lead: params.lead || undefined,
       leadId,
     };
-    const setup = firstSetup(worktree && { branch: branch!, fetches: 'new' in worktree || worktree.existing.remote });
+    const setup = firstSetup(worktree && { branch, fetches: 'new' in worktree || worktree.existing.remote });
     let id: number;
     try {
       const session = await this.store.insert(stored);
@@ -460,7 +466,8 @@ export class Sessions {
     this.transcripts.add(id, { kind: 'user', ...message });
     this.store.publish();
     const session = this.store.get(id);
-    return { session, ready: this.setUp(id, worktree, message, { awaited }) };
+    const names = naming ? this.nameSession(id, projectId, text) : undefined;
+    return { session, ready: this.setUp(id, worktree, message, { awaited, names: namesBranch ? names : undefined }) };
   }
 
   private assertSetUp(id: number): void {
@@ -486,8 +493,25 @@ export class Sessions {
     }
   }
 
-  private async setUp(id: number, worktree: NewWorktree['branch'] | undefined, message: Message, { awaited }: { awaited: boolean }): Promise<void> {
+  private async nameSession(id: number, projectId: number, request: string): Promise<SmartNames> {
+    const provisional = this.store.get(id).title;
+    const names = await this.options.namer!.name(projectId, request).catch((error: unknown): SmartNames => {
+      console.error(`could not name Session ${id}:`, error);
+      return {};
+    });
+    if (names.title && this.store.has(id) && !this.store.isDeleted(id) && this.store.get(id).title === provisional) this.store.update(id, { title: names.title });
+    return names;
+  }
+
+  private async setUp(id: number, worktree: NewWorktree['branch'] | undefined, message: Message, { awaited, names }: { awaited: boolean; names?: Promise<SmartNames> }): Promise<void> {
     const { projectId } = this.store.get(id);
+    if (worktree && 'new' in worktree && names) {
+      const { branch } = await names;
+      if (branch) worktree = { ...worktree, new: branch };
+      const chosen = worktree.new;
+      this.changeSetup(id, (setup) => named(setup, chosen));
+      this.store.update(id, { branch: chosen });
+    }
     if (worktree) {
       try {
         const project = this.options.project(projectId);

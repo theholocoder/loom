@@ -23,6 +23,7 @@ import { Attachments } from './sessions/attachments';
 import { Babysit } from './sessions/babysit';
 import { searchConversations } from './sessions/conversation-search';
 import { Highlights } from './sessions/highlights';
+import { NAMING_FOLDER, namer } from './sessions/smart-names';
 import { Notifications, type DesktopNotification } from './notifications';
 import { openIn, type Opener } from './sessions/open-in';
 import { Panels } from './sessions/panels';
@@ -441,7 +442,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       const environment = environmentById(environmentId);
       if (!environment) return false;
       const path = slashed(directory);
-      if (path.endsWith('/loom-highlights')) return true;
+      if (path.endsWith('/loom-highlights') || path.endsWith(`/${NAMING_FOLDER}`)) return true;
       try {
         const root = slashed(expandRoot(forSessions(environment), settingsService.value.worktreeRoot));
         return within(path, root) && path.length > root.length;
@@ -478,6 +479,15 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     onLimits: reportLimits,
     onCleanup: (notice) => cleanupNotice.set(notice),
     openHighlights: (id) => highlights?.open(id) ?? [],
+    namer: namer({
+      agents,
+      clock: options.clock,
+      settings: () => {
+        const { smartNames } = settingsService.value;
+        return smartNames.agent !== undefined && !agentOn(smartNames.agent) ? { ...smartNames, on: false } : smartNames;
+      },
+      environment: (projectId) => sessionEnvironmentById(environmentIdOf(projectId)),
+    }),
     onLeadAction: (action) => leadAction.set(action),
     onAgentRecovered: (recovery) => agentRecovered.set(recovery),
     maxUntrackedCounted: options.maxUntrackedCounted,
