@@ -43,7 +43,7 @@ import { RenderedPages } from './rendered-pages';
 import { AgentImages } from './agent-images';
 import { LinkCalls, type LinkTool } from './link-calls';
 import { RunCards } from './run-cards';
-import type { Namer, SmartNames } from './smart-names';
+import type { Namer, SessionNames } from './smart-names';
 import { baseNamed, checkBranch, checkExisting, checkIssue, checkPick, CONTINUE_AFTER_STOP_PROMPT, CONTINUE_PROMPT, continueAfterErrorPrompt, issuePrompt, mergeRequestPrompt, messageOf, promptText, titleOf, type Message } from './session-inputs';
 
 export interface SessionsOptions {
@@ -493,9 +493,9 @@ export class Sessions {
     }
   }
 
-  private async nameSession(id: number, projectId: number, request: string): Promise<SmartNames> {
+  private async nameSession(id: number, projectId: number, request: string): Promise<SessionNames> {
     const provisional = this.store.get(id).title;
-    const names = await this.options.namer!.name(projectId, request).catch((error: unknown): SmartNames => {
+    const names = await this.options.namer!.name(projectId, request).catch((error: unknown): SessionNames => {
       console.error(`could not name Session ${id}:`, error);
       return {};
     });
@@ -503,24 +503,26 @@ export class Sessions {
     return names;
   }
 
-  private async setUp(id: number, worktree: NewWorktree['branch'] | undefined, message: Message, { awaited, names }: { awaited: boolean; names?: Promise<SmartNames> }): Promise<void> {
+  private async namedBranch(id: number, worktree: Extract<NewWorktree['branch'], { new: string }>, names: Promise<SessionNames>): Promise<NewWorktree['branch']> {
+    const { branch } = await names;
+    const chosen = branch ?? worktree.new;
+    this.changeSetup(id, (setup) => named(setup, chosen));
+    this.store.update(id, { branch: chosen });
+    return { ...worktree, new: chosen };
+  }
+
+  private async setUp(id: number, worktree: NewWorktree['branch'] | undefined, message: Message, { awaited, names }: { awaited: boolean; names?: Promise<SessionNames> }): Promise<void> {
     const { projectId } = this.store.get(id);
-    if (worktree && 'new' in worktree && names) {
-      const { branch } = await names;
-      if (branch) worktree = { ...worktree, new: branch };
-      const chosen = worktree.new;
-      this.changeSetup(id, (setup) => named(setup, chosen));
-      this.store.update(id, { branch: chosen });
-    }
     if (worktree) {
       try {
+        const branch = 'new' in worktree && names ? await this.namedBranch(id, worktree, names) : worktree;
         const project = this.options.project(projectId);
         if (!project) throw new UserError('The Project was removed.');
         const environment = this.environmentOf({ projectId });
         const made = await this.claims.inGitQueue(projectId, async () => {
           const made = await createWorktree(
             environment,
-            { checkout: project.checkout.path, projectName: project.name, branchPrefix: project.branchPrefix, ...defaultBranchOf(project), branch: worktree, root: this.options.worktreeRoot() },
+            { checkout: project.checkout.path, projectName: project.name, branchPrefix: project.branchPrefix, ...defaultBranchOf(project), branch, root: this.options.worktreeRoot() },
             (event) => this.changeSetup(id, (setup) => progressed(setup, event)),
           );
           this.claims.claim(made.path);

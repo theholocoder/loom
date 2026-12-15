@@ -1,10 +1,8 @@
 import { UserError } from '../../shared/errors';
 import { modelNameIn, type Highlight, type HighlightCounts, type HighlightResolution, type HighlightsSettings, type Session, type SessionHighlights, type TokenCounts, type TranscriptItem } from '../../shared/api';
-import type { AgentEnvironment } from '../agents/adapter';
-import { askToolLess } from '../agents/tool-less-run';
+import { askToolLess, TOOL_LESS_FOLDERS, type ToolLessEnvironment } from '../agents/tool-less-run';
 import type { Agents } from '../agents/registry';
 import type { Clock, TimerHandle } from '../clock';
-import type { BridgeCall } from '../environments/exec';
 import type { LoomDatabase } from '../storage/database';
 import type { HighlightsTable } from '../storage/schema';
 import { Topic } from '../topic';
@@ -15,13 +13,6 @@ export const CHECK_TIMEOUT_MS = 5 * 60_000;
 
 export const MAX_CHECKS = 2;
 
-const WRITE_TIMEOUT_MS = 30_000;
-
-export interface HighlightsEnvironment extends AgentEnvironment {
-  ready(): Promise<void>;
-  tempDir(): string;
-  request: BridgeCall;
-}
 
 export interface HighlightsOptions {
   db: LoomDatabase;
@@ -30,7 +21,7 @@ export interface HighlightsOptions {
   settings: () => HighlightsSettings;
   session: (id: number) => Session | undefined;
   sessions: () => Session[];
-  environment: (session: Session) => HighlightsEnvironment | undefined;
+  environment: (session: Session) => ToolLessEnvironment | undefined;
   transcript: (id: number) => Promise<TranscriptItem[]>;
   projectName: (projectId: number) => string;
   onCounts: (id: number, counts: HighlightCounts | undefined) => void;
@@ -56,7 +47,6 @@ export class Highlights {
   private readonly topics = new Map<number, Topic<SessionHighlights>>();
   private readonly running = new Set<Promise<void>>();
   private readonly pendingChecks: number[] = [];
-  private readonly folderWrites = new Map<string, Promise<unknown>>();
   private stopped = false;
 
   private constructor(private readonly options: HighlightsOptions) {}
@@ -278,18 +268,11 @@ export class Highlights {
     const environment = this.options.environment(session);
     if (!environment) throw new Error(`Loom has no Environment for Session ${session.id}.`);
     const { adapter } = this.options.agents.get(agentName);
-    await environment.ready();
-    const tempDir = environment.tempDir();
-    // A folder of the checks' own, made by writing a file in it: the temp directory itself may not be there yet (native Windows).
-    const folder = `${tempDir}/loom-highlights`;
-    const readme = "Session highlights' checks run here, with every tool refused.\n";
-    await this.writeFolder(environment, folder, readme);
     const usage = this.options.usage?.covers(session, agentName) ? this.options.usage : undefined;
     return askToolLess({
       adapter,
       environment,
-      folder,
-      tempDir,
+      folder: TOOL_LESS_FOLDERS.highlights,
       prompt,
       pick,
       clock: this.options.clock,
@@ -301,14 +284,6 @@ export class Highlights {
         else if (tokens || cost > 0) await this.recordUsage(session, agentName, pick.model ?? 'default', tokens, cost);
       },
     });
-  }
-
-  private writeFolder(environment: HighlightsEnvironment, folder: string, readme: string): Promise<unknown> {
-    const write = (this.folderWrites.get(folder) ?? Promise.resolve())
-      .catch(() => {})
-      .then(() => environment.request('files.write', WRITE_TIMEOUT_MS, { path: `${folder}/README.md`, data: Buffer.from(readme, 'utf8').toString('base64') }));
-    this.folderWrites.set(folder, write);
-    return write;
   }
 
   private async recordUsage(session: Session, agent: string, model: string, tokens: TokenCounts | undefined, cost: number): Promise<void> {

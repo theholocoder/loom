@@ -1,61 +1,46 @@
 import type { SmartNamesSettings } from '../../shared/api';
 import type { Agents } from '../agents/registry';
-import { askToolLess } from '../agents/tool-less-run';
+import { askToolLess, TOOL_LESS_FOLDERS, type ToolLessEnvironment } from '../agents/tool-less-run';
 import type { Clock } from '../clock';
-import type { HighlightsEnvironment } from './highlights';
 import { titleOf } from './session-inputs';
 
 export const NAMING_TIMEOUT_MS = 30_000;
 
-export const NAMING_FOLDER = 'loom-names';
-
 const MAX_BRANCH_LENGTH = 48;
-
-const WRITE_TIMEOUT_MS = 30_000;
 
 const SEMANTIC_PREFIXES = ['feat', 'fix', 'refactor', 'perf', 'docs', 'test', 'build', 'ci', 'chore', 'style'];
 
 const SMART_BRANCH = new RegExp(`^(${SEMANTIC_PREFIXES.join('|')})/[a-z0-9]+(-[a-z0-9]+)*$`);
 
-export interface SmartNames {
+export interface SessionNames {
   branch?: string;
   title?: string;
 }
 
 export interface Namer {
   on(): boolean;
-  name(projectId: number, request: string): Promise<SmartNames>;
+  name(projectId: number, request: string): Promise<SessionNames>;
 }
 
 export interface NamerOptions {
   agents: Agents;
   clock: Clock;
   settings: () => SmartNamesSettings;
-  environment: (projectId: number) => HighlightsEnvironment | undefined;
+  environment: (projectId: number) => ToolLessEnvironment | undefined;
 }
 
 export function namer({ agents, clock, settings, environment: environmentOf }: NamerOptions): Namer {
   return {
-    on: () => {
-      const { on, agent, model } = settings();
-      return on && !!agent && !!model;
-    },
+    on: () => settings().on,
     async name(projectId, request) {
       const { agent: agentName, model, effort } = settings();
       if (!agentName) return {};
       const environment = environmentOf(projectId);
       if (!environment) throw new Error(`Loom has no Environment for Project ${projectId}.`);
-      await environment.ready();
-      const tempDir = environment.tempDir();
-      // A folder of the naming runs' own, made by writing a file in it: the temp directory itself may not be there yet (native Windows).
-      const folder = `${tempDir}/${NAMING_FOLDER}`;
-      const readme = Buffer.from('Smart names for new Sessions are asked for here, with every tool refused.\n', 'utf8').toString('base64');
-      await environment.request('files.write', WRITE_TIMEOUT_MS, { path: `${folder}/README.md`, data: readme });
       const reply = await askToolLess({
         adapter: agents.get(agentName).adapter,
         environment,
-        folder,
-        tempDir,
+        folder: TOOL_LESS_FOLDERS.names,
         prompt: namingPrompt(request),
         pick: { model, effort },
         clock,
@@ -87,7 +72,7 @@ export function namingPrompt(request: string): string {
   ].join('\n');
 }
 
-export function readNames(reply: string): SmartNames {
+export function readNames(reply: string): SessionNames {
   const start = reply.indexOf('{');
   const end = reply.lastIndexOf('}');
   if (start < 0 || end < start) return {};
@@ -99,7 +84,7 @@ export function readNames(reply: string): SmartNames {
   }
   if (typeof parsed !== 'object' || parsed === null) return {};
   const { branch, title } = parsed as Record<string, unknown>;
-  const names: SmartNames = {};
+  const names: SessionNames = {};
   if (typeof branch === 'string' && branch.length <= MAX_BRANCH_LENGTH && SMART_BRANCH.test(branch)) names.branch = branch;
   if (typeof title === 'string' && title.trim()) names.title = titleOf(title.trim());
   return names;

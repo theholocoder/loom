@@ -1,6 +1,6 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, awaitsWorktree, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
+import { APPROVAL_MODES, awaitsWorktree, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Highlight, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { LEAD_DESCRIPTION } from '../shared/leads';
 import { BecameLead, LeadFilterBar, LeadIcon, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type LeadFilter } from './Leads';
 import { leadParts, needsYouOf, type LeadPart } from './lead-log';
@@ -213,9 +213,6 @@ export function NewSession({
   const environments = useTopic('environments');
   const settings = useTopic('settings');
   const agentsOff = settings?.agentsOff ?? [];
-  const smartNames = settings?.smartNames;
-  const namesBranch = !issue && !!smartNames?.on && !!smartNames.agent && !!smartNames.model && !agentsOff.includes(smartNames.agent);
-  const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const readyAgents = (environments?.find((e) => e.id === chosen?.checkout.environmentId)?.agents ?? []).filter((a) => a.state === 'ready' && !agentsOff.includes(a.name)).map((a) => a.name);
   const [pickedAgent, setPickedAgent] = useState<string | undefined>(restored?.agent);
   const agent = agentAmong(readyAgents, pickedAgent, agentsOff.includes(chosen?.defaultAgent ?? '') ? undefined : chosen?.defaultAgent);
@@ -238,6 +235,8 @@ export function NewSession({
   const leadsOn = settings?.leads ?? false;
   const [pickedLead, setLead] = useState(restored?.lead ?? false);
   const lead = leadsOn && pickedLead;
+  const namesBranch = !issue && !lead && !!settings && helperModelOn(settings.smartNames, (name) => !agentsOff.includes(name));
+  const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const forgetDraft = useForgetDraft();
   const drafts = useDraftKeeper();
   const escape = useRef<() => void>(undefined);

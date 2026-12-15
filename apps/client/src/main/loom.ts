@@ -1,8 +1,8 @@
 import { UserError } from '../shared/errors';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import type { AgentRecovery, AgentStatus, Checkout, CleanupNotice, Commands, LeadAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
-import { awaitsWorktree, modelNameIn } from '../shared/api';
+import type { AgentRecovery, HelperModelSettings, AgentStatus, Checkout, CleanupNotice, Commands, LeadAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
+import { awaitsWorktree, helperModelOn, modelNameIn } from '../shared/api';
 import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
 import { AcpAdapter } from './agents/acp-adapter';
@@ -23,7 +23,8 @@ import { Attachments } from './sessions/attachments';
 import { Babysit } from './sessions/babysit';
 import { searchConversations } from './sessions/conversation-search';
 import { Highlights } from './sessions/highlights';
-import { NAMING_FOLDER, namer } from './sessions/smart-names';
+import { namer } from './sessions/smart-names';
+import { isToolLessFolder } from './agents/tool-less-run';
 import { Notifications, type DesktopNotification } from './notifications';
 import { openIn, type Opener } from './sessions/open-in';
 import { Panels } from './sessions/panels';
@@ -184,6 +185,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   };
   const agentPathIn = (environmentId: string) => (agent: string) => settingsService.value.agentPaths[environmentId]?.[agent];
   const agentOn = (agent: string) => !settingsService.value.agentsOff.includes(agent);
+  const withAgentOn = (settings: HelperModelSettings): HelperModelSettings => (helperModelOn(settings, agentOn) ? settings : { ...settings, on: false });
   const answerLeadCall = (call: LeadCall) => sessionService.answerLeadCall(call);
   const native = new Environment({
     id: NATIVE_ENVIRONMENT_ID,
@@ -442,7 +444,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       const environment = environmentById(environmentId);
       if (!environment) return false;
       const path = slashed(directory);
-      if (path.endsWith('/loom-highlights') || path.endsWith(`/${NAMING_FOLDER}`)) return true;
+      if (isToolLessFolder(path)) return true;
       try {
         const root = slashed(expandRoot(forSessions(environment), settingsService.value.worktreeRoot));
         return within(path, root) && path.length > root.length;
@@ -482,10 +484,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     namer: namer({
       agents,
       clock: options.clock,
-      settings: () => {
-        const { smartNames } = settingsService.value;
-        return smartNames.agent !== undefined && !agentOn(smartNames.agent) ? { ...smartNames, on: false } : smartNames;
-      },
+      settings: () => withAgentOn(settingsService.value.smartNames),
       environment: (projectId) => sessionEnvironmentById(environmentIdOf(projectId)),
     }),
     onLeadAction: (action) => leadAction.set(action),
@@ -529,10 +528,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     db,
     clock: options.clock,
     agents,
-    settings: () => {
-      const { highlights } = settingsService.value;
-      return highlights.agent !== undefined && !agentOn(highlights.agent) ? { ...highlights, on: false } : highlights;
-    },
+    settings: () => withAgentOn(settingsService.value.highlights),
     session: sessionOf,
     sessions: () => sessionService.list(),
     environment: environmentForSession,

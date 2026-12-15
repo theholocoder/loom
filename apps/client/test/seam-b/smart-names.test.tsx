@@ -46,9 +46,9 @@ const naming: Session = {
   },
 };
 
-function renderApp(smartNames: SmartNamesSettings) {
+function renderApp(smartNames: SmartNamesSettings, { leads = false } = {}) {
   const main: FakeMain = new FakeMain(
-    { projects: [project], environments: [native], settings: { ...DEFAULT_SETTINGS, smartNames } },
+    { projects: [project], environments: [native], settings: { ...DEFAULT_SETTINGS, smartNames, leads } },
     {
       'projects.branches': () => branches,
       'projects.models': () => MODELS,
@@ -87,6 +87,16 @@ describe('the New Session form with smart names on', () => {
       ['waiting', 'Creating worktree on a new branch'],
       ['waiting', 'Starting OpenCode'],
     ]);
+  });
+
+  it("suggests a Lead's branch from the prompt, as Leads aren't named by the model", () => {
+    renderApp(ON, { leads: true });
+    const pane = startNewSession();
+    fireEvent.click(within(pane).getByRole('switch', { name: 'Lead' }));
+
+    typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Fix the login bug');
+
+    expect(branchInput(pane).value).toBe('loom/fix-login-bug');
   });
 
   it('still suggests a branch from the prompt with smart names off', () => {

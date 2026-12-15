@@ -618,6 +618,10 @@ export interface HelperModelSettings {
   effort?: string;
 }
 
+export function helperModelOn({ on, agent, model }: HelperModelSettings, agentOn: (name: string) => boolean): boolean {
+  return on && !!agent && !!model && agentOn(agent);
+}
+
 export type HighlightsSettings = HelperModelSettings;
 
 export const DEFAULT_HIGHLIGHTS: HighlightsSettings = { on: false };
