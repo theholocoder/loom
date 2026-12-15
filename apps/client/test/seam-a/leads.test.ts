@@ -1026,6 +1026,25 @@ describe('archiving or deleting a Lead', () => {
     expect(await statuses(main)).toEqual({ 'Lead the checkout redesign': 'archived', Cart: 'archived', Totals: 'archived' });
   });
 
+  it("holds the Lead and the Session working in its worktree with it back on that worktree's unsaved work, archiving neither", async () => {
+    const { machine, checkout } = leadMachine(
+      { prompt: 'Lead the checkout redesign', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart', branch: 'lead' }), 'Done.'] },
+      { 'Write the cart': [{ chunks: ['Cart written.'] }] },
+    );
+    const { main, project } = await withLeads(machine, checkout);
+    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
+    await leadDone(main, lead.id);
+    await waitFor(main.api, 'sessions', (list) => list.some((s) => s.leadId === lead.id && s.status === 'waiting') && list.some((s) => s.id === lead.id && s.status === 'waiting'));
+    writeFileSync(join(lead.workingCopy.path, 'notes.md'), 'Not committed yet\n');
+
+    expect(await main.api.invoke('sessions.archive', { id: lead.id })).toMatchObject({ archived: false, unsavedWork: { uncommitted: true } });
+    expect(await statuses(main)).toEqual({ 'Lead the checkout redesign': 'waiting', Cart: 'waiting' });
+
+    expect(await main.api.invoke('sessions.archive', { id: lead.id, discard: true })).toEqual({ archived: true });
+    expect(await statuses(main)).toEqual({ 'Lead the checkout redesign': 'archived', Cart: 'archived' });
+    expect(existsSync(lead.workingCopy.path)).toBe(false);
+  });
+
   it('deletes its Sessions with it, archived ones too, stopping the running ones and holding back unsaved work as archiving does', async () => {
     const { machine, checkout } = twoSessions();
     const { main, lead, cart, totals } = await leading(machine, checkout);
