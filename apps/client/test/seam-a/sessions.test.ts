@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { eventually, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { GIT_TIMEOUT_MS } from '../../src/main/projects/forge';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -301,6 +302,40 @@ describe('Session status for the Inbox', () => {
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'archived' });
     expect((await waitFor(main.api, 'transcript', () => true, { sessionId: id })).some((i) => i.kind === 'error')).toBe(false);
   });
+
+  it('archives a worktree Session whose worktree an earlier attempt left half deleted, removing what is left', async () => {
+    const machine = tempMachine();
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }] } });
+    const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
+    const { main, project } = await withProject(machine, checkout);
+    const { id, workingCopy } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Go' });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+    mkdirSync(join(workingCopy.path, 'node_modules', 'left'), { recursive: true });
+    writeFileSync(join(workingCopy.path, 'node_modules', 'left', 'index.js'), '\n');
+    rmSync(join(workingCopy.path, '.git'));
+    rmSync(join(workingCopy.path, 'README.md'));
+
+    expect(await main.api.invoke('sessions.archive', { id })).toEqual({ archived: true });
+
+    expect(existsSync(workingCopy.path)).toBe(false);
+    expect(execFileSync('git', ['-C', checkout, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' })).not.toContain(workingCopy.path);
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'archived' });
+  });
+
+  it.skipIf(process.platform === 'win32')('archives a worktree Session whose worktree takes longer than a git call to delete', async () => {
+    const machine = tempMachine();
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }] } });
+    const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
+    const { main, project } = await withProject(machine, checkout);
+    const { id, workingCopy } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Go' });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+    const { release } = machine.holdCommand('git', 'worktree remove');
+    setTimeout(release, GIT_TIMEOUT_MS + 1_000);
+
+    expect(await main.api.invoke('sessions.archive', { id })).toEqual({ archived: true });
+
+    expect(existsSync(workingCopy.path)).toBe(false);
+  }, GIT_TIMEOUT_MS + 15_000);
 
   it('waits on an error when the agent process exits while an archive held back by unsaved work checks it', async () => {
     const machine = tempMachine();
