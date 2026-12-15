@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
+import { ApiProvider, useTopic } from '../../src/renderer/api';
 import type { LoomApi, Project, Session, TopicName } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
@@ -46,7 +46,7 @@ function countingSubscriptions(main: FakeMain): { api: LoomApi; open: Map<TopicN
 }
 
 describe('topics the window listens to', () => {
-  it('are subscribed to once, however many Session cards show them', () => {
+  it('are subscribed to once, however many Session cards show them', async () => {
     const main = new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS });
     const { api, open } = countingSubscriptions(main);
     const { unmount } = render(
@@ -63,6 +63,70 @@ describe('topics the window listens to', () => {
     expect(screen.getByRole('listitem', { name: 'Renamed' })).toBeTruthy();
 
     unmount();
+    await Promise.resolve();
     expect(open.get('sessions')).toBe(0);
+  });
+
+  it('keep their value when the last component reading one is replaced by another', async () => {
+    const main = new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS });
+    const { api, open } = countingSubscriptions(main);
+    const answeringLater: LoomApi = { ...api, subscribe: (topic, listener, ...params) => api.subscribe(topic, (value) => queueMicrotask(() => listener(value)), ...params) };
+    const seen: Array<number | undefined> = [];
+    function Count() {
+      const count = useTopic('sessions')?.length;
+      seen.push(count);
+      return <p>{count ?? 'none'}</p>;
+    }
+    const { rerender } = render(
+      <ApiProvider api={answeringLater}>
+        <Count key="a" />
+      </ApiProvider>,
+    );
+    await screen.findByText('12');
+    seen.length = 0;
+
+    rerender(
+      <ApiProvider api={answeringLater}>
+        <Count key="b" />
+      </ApiProvider>,
+    );
+    await act(async () => {});
+
+    expect(seen).not.toContain(undefined);
+    expect(screen.getByText('12')).toBeTruthy();
+    expect(open.get('sessions')).toBe(1);
+  });
+
+  it('can be read again after subscribing to one failed', () => {
+    const main = new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS });
+    let refuse = true;
+    const flaky: LoomApi = {
+      ...main,
+      subscribe: (topic, listener, ...params) => {
+        if (refuse) throw new Error('refused');
+        return main.subscribe(topic, listener, ...params);
+      },
+    };
+    function Count() {
+      return <p>{useTopic('sessions')?.length ?? 'none'}</p>;
+    }
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(() =>
+      render(
+        <ApiProvider api={flaky}>
+          <Count />
+        </ApiProvider>,
+      ),
+    ).toThrow('refused');
+    quiet.mockRestore();
+    cleanup();
+
+    refuse = false;
+    render(
+      <ApiProvider api={flaky}>
+        <Count />
+      </ApiProvider>,
+    );
+    expect(screen.getByText('12')).toBeTruthy();
   });
 });

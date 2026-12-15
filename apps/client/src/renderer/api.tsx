@@ -34,21 +34,28 @@ function read<T extends TopicName>(api: LoomApi, key: string, topic: T, params: 
     const created: SharedTopic = { value: undefined, readers: new Set() };
     topics.set(key, (shared = created));
     created.readers.add(reader);
-    created.unsubscribe = api.subscribe(
-      topic,
-      (value) => {
-        created.value = value;
-        for (const notify of [...created.readers]) notify();
-      },
-      ...params,
-    );
+    try {
+      created.unsubscribe = api.subscribe(
+        topic,
+        (value) => {
+          created.value = value;
+          for (const notify of [...created.readers]) notify();
+        },
+        ...params,
+      );
+    } catch (error) {
+      topics.delete(key);
+      throw error;
+    }
   } else shared.readers.add(reader);
   const reading = shared;
   return () => {
     reading.readers.delete(reader);
-    if (reading.readers.size > 0) return;
-    topics.delete(key);
-    reading.unsubscribe?.();
+    queueMicrotask(() => {
+      if (reading.readers.size > 0 || topics.get(key) !== reading) return;
+      topics.delete(key);
+      reading.unsubscribe?.();
+    });
   };
 }
 
