@@ -73,7 +73,7 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
     if (!local && !(remote && (await hasRef(environment, checkout, refOf({ name, remote: true }))))) throw missingBranch(worktree.branch.existing, fetched);
     let holder = (await worktreesOf(environment, checkout)).find((listed) => listed.branch === name);
     // A worktree deleted outside git still holds its branch until git forgets it.
-    if (holder?.gone && !holder.locked) {
+    if (holder && prunable(holder)) {
       await gitOrThrow(environment, ['-C', checkout, 'worktree', 'prune'], "Couldn't prune the deleted worktrees");
       holder = (await worktreesOf(environment, checkout)).find((listed) => listed.branch === name);
     }
@@ -203,7 +203,12 @@ export async function isWorkingTree(environment: GitRunner, path: string): Promi
 
 async function halfDeleted(environment: GitRunner, checkout: string, path: string): Promise<boolean> {
   if (await isWorkingTree(environment, path)) return false;
-  return (await worktreesOf(environment, checkout)).some((worktree) => worktree.gone && !worktree.locked && samePath(worktree.path, path));
+  const listed = (await worktreesOf(environment, checkout)).find((worktree) => samePath(worktree.path, path));
+  return !listed || prunable(listed);
+}
+
+function prunable(worktree: ListedWorktree): boolean {
+  return worktree.gone && !worktree.locked;
 }
 
 async function deleteFolder(environment: GitRunner, path: string): Promise<void> {
