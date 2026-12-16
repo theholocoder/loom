@@ -1,8 +1,8 @@
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 const [scriptPath, ...args] = process.argv.slice(2);
-appendFileSync(`${scriptPath}.log`, JSON.stringify(args) + '\n');
 const script = JSON.parse(readFileSync(scriptPath, 'utf8'));
+appendFileSync(`${scriptPath}.log`, JSON.stringify(args) + '\n');
 const save = () => {
   writeFileSync(`${scriptPath}.tmp`, JSON.stringify(script));
   renameSync(`${scriptPath}.tmp`, scriptPath);
