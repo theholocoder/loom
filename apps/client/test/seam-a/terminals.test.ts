@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { startMain, tempMachine, WAIT_MS, waitFor, type MainHarness } from './harness';
+import { startMain, tempMachine, waitFor, type MainHarness } from './harness';
 import type { EnvironmentStatus, LoomApi, Session, TerminalInfo } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -18,29 +18,20 @@ async function withSession(): Promise<{ main: MainHarness; checkout: string; id:
   return { main, checkout, id };
 }
 
-function outputUntil(api: LoomApi, id: number, want: string): Promise<string> {
+async function outputUntil(api: LoomApi, id: number, want: string): Promise<string> {
   const decoder = new TextDecoder();
   let text = '';
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      unsubscribe();
-      reject(new Error(`terminal ${id} printed ${JSON.stringify(text)}, still waiting for ${JSON.stringify(want)}`));
-    }, WAIT_MS);
-    let done = false;
-    const unsubscribe = api.subscribe(
-      'terminalOutput',
-      ({ data, replay }) => {
-        text += decoder.decode(data, { stream: true });
-        if (data.length && !replay) void api.invoke('terminals.ack', { id, bytes: data.length }).catch(() => {});
-        if (done || !text.includes(want)) return;
-        done = true;
-        clearTimeout(timer);
-        queueMicrotask(() => unsubscribe());
-        resolve(text);
-      },
-      { id },
-    );
-  });
+  await waitFor(
+    api,
+    'terminalOutput',
+    ({ data, replay }) => {
+      text += decoder.decode(data, { stream: true });
+      if (data.length && !replay) void api.invoke('terminals.ack', { id, bytes: data.length }).catch(() => {});
+      return text.includes(want);
+    },
+    { id },
+  );
+  return text;
 }
 
 describe.skipIf(process.platform === 'win32')('terminals in the dock', () => {
@@ -94,6 +85,7 @@ describe.skipIf(process.platform === 'win32')('terminals in the dock', () => {
     // About 1.3 MB, all from builtins, then a marker.
     await main.api.invoke('terminals.write', { id: terminal.id, data: `i=0; while [ $i -lt 20000 ]; do echo ${line}; i=$((i+1)); done; echo "do""ne"\r` });
 
+    // eslint-disable-next-line no-restricted-syntax -- a terminal held back just goes quiet: neither the bridge nor Loom says so, so only time passing with no more output shows it
     await new Promise((resolve) => setTimeout(resolve, 1000));
     // The bridge's 256 KiB window, plus what the pseudo-terminal buffers.
     expect(received).toBeLessThan(600_000);

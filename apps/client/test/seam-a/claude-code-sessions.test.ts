@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-import { eventually, processEnded, startMain, tempMachine, waitFor, type ClaudeScript, type Machine } from './harness';
+import { eventually, processEnded, startMain, tempMachine, until, waitFor, type ClaudeScript, type Machine } from './harness';
 
 const windows = process.platform === 'win32';
 
@@ -91,10 +91,11 @@ describe.skipIf(windows)('a Session on Claude Code', () => {
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
 
     const [done] = (await waitFor(main.api, 'sessions', session(created.id, finished))).filter((s) => s.id === created.id);
-    const [file] = readdirSync(main.agentLogsDir);
     const log = await eventually(() => {
-      const text = readFileSync(join(main.agentLogsDir, file!), 'utf8');
-      return text.includes('starting up') && text.includes('loom: session ') ? text : undefined;
+      const [file] = readdirSync(main.agentLogsDir);
+      if (!file) return undefined;
+      const text = readFileSync(join(main.agentLogsDir, file), 'utf8');
+      return text.includes('starting up') && text.includes(`loom: session ${done!.agentSessionId}\n`) ? text : undefined;
     });
     expect(log).toMatch(/^loom: Claude Code in Native\n/);
     expect(log).toContain(`loom: working copy ${checkout}\n`);
@@ -541,9 +542,6 @@ describe.skipIf(windows)('a Claude Code Session after claude moved', () => {
 });
 
 describe.skipIf(windows)('steering a Claude Code run', () => {
-  const until = async (check: () => boolean) => {
-    while (!check()) await new Promise((resolve) => setTimeout(resolve, 10));
-  };
   const shown = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'user' || i.kind === 'agent' ? [[i.kind, i.text]] : []));
 
   async function workingOn(acp: ClaudeScript['acp']) {

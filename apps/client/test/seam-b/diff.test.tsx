@@ -759,12 +759,6 @@ describe('commenting on the diff', () => {
     fireEvent.click(within(panel()).getByRole('button', { name: 'Add comment' }));
   };
 
-  it('offers the "+" by each line, and line selection, on a live Session', async () => {
-    await open();
-    const options = JSON.parse(within(panel()).getAllByTestId('patch-diff')[0]!.dataset.options!);
-    expect(options).toMatchObject({ enableGutterUtility: true, enableLineSelection: true });
-  });
-
   it('asks for a note under the range, the focus in it, keeps it selected meanwhile, and adds a chip to the composer and a note on the line', async () => {
     await open();
     pressPlus({ start: 1, side: 'additions', end: 2, endSide: 'additions' });

@@ -22,7 +22,6 @@ const waiting = (reason: string) => (s: Session) => s.status === 'waiting' && s.
 const working = (s: Session) => s.status === 'working';
 
 async function statusOf(main: Awaited<ReturnType<typeof startMain>>, id: number) {
-  await new Promise((resolve) => setTimeout(resolve, 100));
   const { status, waitingReason } = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
   return { status, waitingReason };
 }

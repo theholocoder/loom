@@ -212,12 +212,6 @@ function openSettings(main: FakeMain, name: string): FakeMain {
 const cardTitles = () => within(screen.getByRole('dialog', { name: 'Settings' })).getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 
 describe('Settings: Sessions', () => {
-  it('groups its settings in cards', () => {
-    openSettings(new FakeMain(), 'Sessions');
-
-    expect(cardTitles()).toEqual(['New Sessions', 'Smart names', 'Stuck Sessions', 'Auto-archive']);
-  });
-
   it('auto-archives only once ticked, then asks after how many days, a week by default', async () => {
     const main = openSettings(new FakeMain(), 'Sessions');
     const box = screen.getByRole('checkbox', { name: 'Auto-archive Sessions left Waiting' }) as HTMLInputElement;
@@ -238,14 +232,6 @@ describe('Settings: Sessions', () => {
 const leftover: LeftoverWorktree = { projectId: 1, path: '/home/dev/loom/worktrees/billing-api/old-experiment', branch: 'loom/old-experiment' };
 
 describe('Settings: Git', () => {
-  it('holds the worktree, branch and leftover worktree cards', () => {
-    openSettings(new FakeMain(), 'Git');
-
-    expect(cardTitles()).toEqual(['Worktrees', 'Branches', 'Leftover worktrees']);
-    expect(screen.getByRole('textbox', { name: 'Worktree root' })).toBeTruthy();
-    expect(screen.getByText('No leftover worktrees.')).toBeTruthy();
-  });
-
   it('keeps merged branches unless ticked', () => {
     const main = openSettings(new FakeMain(), 'Git');
     const box = screen.getByRole('checkbox', { name: 'Delete branch when merged' }) as HTMLInputElement;

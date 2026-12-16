@@ -1,10 +1,22 @@
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import electronBinary from 'electron';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { restartAppImage } from '../../src/main/appimage-restart';
 import { tempDir, until } from './harness';
+
+function waitingForLoomToExit(appImage: string): boolean {
+  return readdirSync('/proc').some((pid) => {
+    try {
+      if (readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')[0] !== 'sleep') return false;
+      const parent = readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.split(' ')[1];
+      return readFileSync(`/proc/${parent}/cmdline`, 'utf8').split('\0').includes(appImage);
+    } catch {
+      return false;
+    }
+  });
+}
 
 describe.skipIf(process.platform !== 'linux')('restarting into the updated AppImage', () => {
   let dir: string;
@@ -26,8 +38,7 @@ describe.skipIf(process.platform !== 'linux')('restarting into the updated AppIm
     const exited = new Promise((resolve) => loomUntilKilled.once('exit', resolve));
     restartAppImage({ pid: loomUntilKilled.pid!, appImage, args: ['--flag', 'with space'], env: { PATH: process.env.PATH } });
 
-    const timeForTheShellToStartIt = 500;
-    await new Promise((resolve) => setTimeout(resolve, timeForTheShellToStartIt));
+    await until(() => waitingForLoomToExit(appImage));
     expect(existsSync(record)).toBe(false);
 
     loomUntilKilled.kill();

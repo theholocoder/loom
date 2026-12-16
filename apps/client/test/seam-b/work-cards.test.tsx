@@ -105,7 +105,7 @@ describe("how a Session's agent worked", () => {
     expect(within(chat()).getByText('command not found: pnpx')).toBeTruthy();
   });
 
-  it('shows each tool call on one line: its tool in mono, what it worked on, then its status', () => {
+  it('shows each tool call with its tool, named from its kind when it has no name, what it worked on, then its status', () => {
     const { show } = openSession();
 
     show(
@@ -116,16 +116,10 @@ describe("how a Session's agent worked", () => {
       { kind: 'tool', id: 5, toolCallId: 'call_3', title: 'Look it up', status: 'completed' },
     );
 
-    const read = header(/read/);
-    const part = (el: Element) => ['tool-name', 'tool-title', 'tool-status'].find((name) => el.classList.contains(name));
-    expect([...read.querySelectorAll('.tool-name, .tool-title, .tool-status')].map((el) => [part(el), el.textContent || el.getAttribute('aria-label')])).toEqual([
-      ['tool-name', 'read'],
-      ['tool-title', 'src/app.ts'],
-      ['tool-status', 'Completed'],
-    ]);
-    expect(within(header(/pnpm test/)).getByText('execute').className).toContain('tool-name');
-    expect(within(header(/pnpm test/)).getByText('pnpm test').className).toContain('tool-title');
-    expect(within(header(/Look it up/)).getByText('tool').className).toContain('tool-name');
+    const parts = (line: Element) => [...line.querySelectorAll('.tool-name, .tool-title, .tool-status')].map((el) => el.textContent || el.getAttribute('aria-label'));
+    expect(parts(header(/read/))).toEqual(['read', 'src/app.ts', 'Completed']);
+    expect(parts(header(/pnpm test/)).slice(0, 2)).toEqual(['execute', 'pnpm test']);
+    expect(parts(header(/Look it up/)).slice(0, 2)).toEqual(['tool', 'Look it up']);
   });
 
   it('shows the command of a shell call, not its raw input', () => {

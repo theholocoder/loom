@@ -27,8 +27,6 @@ async function withProject(acp: OpencodeScript['acp'], on: NotificationKind[], {
   return { machine, main, start };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
-
 const shown = (main: MainHarness) => main.notifications.map(({ title, body }) => ({ title, body }));
 
 describe('desktop notifications', () => {
@@ -38,7 +36,6 @@ describe('desktop notifications', () => {
 
     const id = await start();
     await waitFor(main.api, 'sessions', session(id, waiting('finished')));
-    await settle();
 
     expect(main.notifications).toEqual([]);
   });
@@ -62,7 +59,6 @@ describe('desktop notifications', () => {
     const finishes = async (id: number, hold: string) => {
       machine.release(hold);
       await waitFor(main.api, 'sessions', session(id, waiting('finished')));
-      await settle();
     };
     const id = await start();
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
@@ -94,7 +90,6 @@ describe('desktop notifications', () => {
     const approving = await withProject({ turns: [{ chunks: ['Writing.', write], hold: 'never' }] }, ['finished', 'question']);
     const other = await approving.start();
     await waitFor(approving.main.api, 'sessions', session(other, waiting('approval')));
-    await settle();
     expect(approving.main.notifications).toEqual([]);
   });
 
@@ -121,7 +116,6 @@ describe('desktop notifications', () => {
 
     await main.api.invoke('sessions.stop', { id });
     await waitFor(main.api, 'sessions', session(id, waiting('stopped')));
-    await settle();
 
     expect(main.notifications).toEqual([]);
   });
@@ -135,7 +129,6 @@ describe('desktop notifications', () => {
     await main.api.invoke('sessions.archive', { id });
     await main.api.invoke('sessions.unarchive', { id });
     await waitFor(main.api, 'sessions', session(id, waiting('finished')));
-    await settle();
 
     expect(main.notifications).toHaveLength(1);
   });

@@ -15,6 +15,7 @@ import { bridgeBinaryPath } from '../../src/main/environments/bridge-path';
 import { FrameDecoder } from '../../src/main/environments/frames';
 import clientPackage from '../../package.json';
 import { standInWrapper, type StandInWrapper } from './wrapper';
+import { SEAM_A_TEST_TIMEOUT_MS } from '../timeouts';
 
 export const appVersion = clientPackage.version;
 
@@ -67,14 +68,14 @@ import { Machine, removeTemplates, type EditorInvocation } from './machine';
 
 afterAll(removeTemplates);
 
-export async function launched(machine: Machine, name: string, count = 1): Promise<EditorInvocation[]> {
-  const deadline = Date.now() + 10_000;
-  while (Date.now() < deadline) {
-    const runs = machine.editorInvocations(name);
-    if (runs.length >= count) return runs;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`${name} was run ${machine.editorInvocations(name).length} times, want ${count}`);
+export function launched(machine: Machine, name: string, count = 1): Promise<EditorInvocation[]> {
+  return polled(
+    () => {
+      const runs = machine.editorInvocations(name);
+      return runs.length >= count ? runs : undefined;
+    },
+    () => `${name} was run ${machine.editorInvocations(name).length} times, want ${count}`,
+  );
 }
 
 export interface MainHarness {
@@ -269,7 +270,7 @@ export async function startMain(
   };
 }
 
-export const WAIT_MS = process.platform === 'win32' ? 20_000 : 5_000;
+export const WAIT_MS = Math.round((SEAM_A_TEST_TIMEOUT_MS * 2) / 3);
 
 export function waitFor<T extends TopicName>(
   api: LoomApi,
@@ -290,6 +291,7 @@ export function waitWithin<T extends TopicName>(
   return new Promise((resolve, reject) => {
     let last: Topics[T] | undefined;
     let unsubscribe = () => {};
+    // eslint-disable-next-line no-restricted-syntax -- a deadline, not a wait: it turns a hang into a failure that names the topic and its last value
     const timer = setTimeout(() => {
       unsubscribe();
       reject(new Error(`timed out waiting on "${topic}"; last value: ${JSON.stringify(last)}`));
@@ -311,32 +313,35 @@ export function waitWithin<T extends TopicName>(
   });
 }
 
-export async function until(check: () => boolean, timeoutMs = WAIT_MS): Promise<void> {
-  for (const deadline = Date.now() + timeoutMs; !check(); ) {
-    if (Date.now() > deadline) throw new Error('timed out');
+/* eslint-disable no-restricted-syntax -- a process or a file outside Loom says nothing when it changes, so polling it is the only way to wait for it */
+async function polled<T>(read: () => T | undefined, failure: () => string, timeoutMs = WAIT_MS): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = read();
+    if (value !== undefined) return value;
+    if (Date.now() > deadline) throw new Error(failure());
     await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+/* eslint-enable no-restricted-syntax */
+
+export async function until(check: () => boolean, timeoutMs = WAIT_MS): Promise<void> {
+  await polled(() => (check() ? true : undefined), () => 'timed out', timeoutMs);
+}
+
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
   }
 }
 
 export async function processEnded(pid: number): Promise<void> {
-  const deadline = Date.now() + WAIT_MS;
-  for (;;) {
-    try {
-      process.kill(pid, 0);
-    } catch {
-      return;
-    }
-    if (Date.now() > deadline) throw new Error(`process ${pid} still running`);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+  await polled(() => (running(pid) ? undefined : true), () => `process ${pid} still running`);
 }
 
-export async function eventually<T>(check: () => T | undefined): Promise<T> {
-  const deadline = Date.now() + WAIT_MS;
-  for (;;) {
-    const value = check();
-    if (value !== undefined) return value;
-    if (Date.now() > deadline) throw new Error('timed out waiting');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+export function eventually<T>(check: () => T | undefined): Promise<T> {
+  return polled(check, () => 'timed out waiting');
 }

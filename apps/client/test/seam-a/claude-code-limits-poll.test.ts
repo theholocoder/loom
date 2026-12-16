@@ -72,7 +72,6 @@ const MINUTE = 60_000;
 
 async function elapsePolls(main: MainHarness, minutes: number): Promise<void> {
   for (let passed = 0; passed < minutes * MINUTE; passed += LIMITS_POLL_MS) await main.elapse(LIMITS_POLL_MS);
-  await new Promise((resolve) => setTimeout(resolve, 200));
 }
 
 async function refusedOnce(refusal: Record<string, string>) {

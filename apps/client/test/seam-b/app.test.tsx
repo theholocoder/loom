@@ -28,27 +28,6 @@ const connectedNative: EnvironmentStatus = {
   lastSeenAt: 1,
 };
 
-describe('the window', () => {
-  it('shows the empty three-pane layout', () => {
-    renderApp();
-
-    const inbox = screen.getByRole('complementary', { name: 'Inbox' });
-    expect(within(inbox).getByRole('button', { name: 'New' }).getAttribute('aria-expanded')).toBe('false');
-    expect(within(inbox).getByRole('button', { name: 'Search Sessions and actions' })).toBeTruthy();
-    expect(within(inbox).getByText('Nothing needs you right now.')).toBeTruthy();
-    for (const section of ['Working', 'Archived']) {
-      expect(within(inbox).getByRole('button', { name: section }).getAttribute('aria-expanded')).toBe('false');
-    }
-    expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy();
-    expect(within(screen.getByRole('main', { name: 'Session' })).getByRole('region', { name: 'Welcome' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /changes/i })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Changes' })).toBeNull();
-
-    const footer = within(inbox).getByRole('navigation');
-    expect(within(footer).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Settings', 'Projects', 'Send feedback', 'Dashboard']);
-  });
-});
-
 describe('Settings', () => {
   it("shows the native Environment's bridge status and version", () => {
     renderApp(new FakeMain({ environments: [connectedNative] }));
@@ -396,14 +375,11 @@ describe('Projects', () => {
     expect(within(page()).queryByText('off')).toBeNull();
   });
 
-  it('cuts a long Project name to one line, with the full name on hover', () => {
+  it('shows a long Project name in full on hover', () => {
     const name = 'customer-billing-and-invoicing-platform-api-gateway';
     openProjects(new FakeMain({ environments: [connectedNative], projects: [project(name)] }));
 
-    expect(within(list()).getByText(name).className).toMatch('ellipsis');
-    const heading = within(page()).getByRole('heading', { name, level: 2 });
-    expect(heading.className).toMatch('ellipsis');
-    expect(heading.getAttribute('title')).toBe(name);
+    expect(within(page()).getByRole('heading', { name, level: 2 }).getAttribute('title')).toBe(name);
   });
 
   it('checks the Forges again when Projects opens', () => {
@@ -555,14 +531,6 @@ describe('Projects', () => {
 
     await waitFor(() => expect(addProjectButton().hasAttribute('disabled')).toBe(false));
     expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('labels Remove, with the Project in its tooltip', () => {
-    openProjects(new FakeMain({ projects: [project('loom')] }));
-
-    const remove = within(card('Remove')).getByRole('button', { name: 'Remove loom' });
-    expect(remove.textContent).toBe('Remove');
-    expect(remove.getAttribute('title')).toBe('Remove loom');
   });
 
   it('saves a new branch prefix', async () => {

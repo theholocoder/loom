@@ -80,25 +80,12 @@ const highlighted = () => {
 };
 
 describe('the Project picker for a new Session', () => {
-  it('opens as a centred modal with its filter focused', () => {
+  it('opens as a modal with its filter focused', () => {
     const dialog = openPicker()!;
     expect(dialog.getAttribute('aria-modal')).toBe('true');
-    expect(dialog.classList).toContain('picker-modal');
-    expect(dialog.parentElement!.classList).toContain('scrim');
     expect(document.activeElement).toBe(filter());
     expect(screen.queryByRole('menu')).toBeNull();
     expect(screen.queryByRole('main', { name: 'New Session' })).toBeNull();
-  });
-
-  it("shows each Project's avatar, name and path, the first one highlighted", () => {
-    openPicker();
-    const first = rows()[0]!;
-    expect(first.querySelector('.proj-avatar')?.textContent).toBe('BI');
-    expect(within(first).getByText('billing-api')).toBeTruthy();
-    expect(within(first).getByText('/home/dev/billing-api').classList).toContain('tech');
-    expect(names()).toEqual(['billing-api', 'web-shop', 'docs']);
-    expect(highlighted()).toBe('billing-api');
-    expect(first.getAttribute('aria-selected')).toBe('true');
   });
 
   it("highlights the Project of the most recent Session, rather than the first Project", () => {

@@ -66,8 +66,6 @@ async function started(acp: OpencodeScript['acp'], { userDataDir, notify = true,
   return { machine, main, id, project };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
-
 const subagentsOf = (main: MainHarness, id: number, check: (subagents: Subagent[]) => boolean) => waitFor(main.api, 'subagents', check, { sessionId: id });
 const transcriptOf = (main: MainHarness, id: number, subagentId: string, check: (items: TranscriptItem[]) => boolean) =>
   waitFor(main.api, 'subagentTranscript', check, { sessionId: id, subagentId });
@@ -83,7 +81,7 @@ describe('a Session with Subagents', () => {
       ],
     });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text.endsWith('background.')), { sessionId: id });
-    await settle();
+    await waitFor(main.api, 'sessions', session(id, (s) => s.backgroundOnly === true));
 
     await main.elapse(IDLE_STOP_MS + 60_000);
     let [now] = (await main.api.invoke('sessions.list')).filter((s) => s.id === id);
@@ -95,7 +93,7 @@ describe('a Session with Subagents', () => {
 
     machine.release('child-done');
     await subagentsOf(main, id, (list) => list[0]?.status === 'completed');
-    await settle();
+    await waitFor(main.api, 'sessions', session(id, (s) => s.runningSubagents === undefined));
     [now] = (await main.api.invoke('sessions.list')).filter((s) => s.id === id);
     expect(now).toMatchObject({ status: 'working' });
     expect(now!.runningSubagents).toBeUndefined();
@@ -194,7 +192,6 @@ describe('a Session with Subagents', () => {
 
     await main.api.invoke('sessions.stop', { id });
     await waitFor(main.api, 'sessions', session(id, (s) => s.backgroundOnly === true));
-    await settle();
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working', runningSubagents: 2 });
     expect(machine.acpMessages().some((m) => m.message.method === 'session/close')).toBe(false);
 
@@ -304,11 +301,10 @@ describe('a Session with Subagents', () => {
   it('takes no run of its own from an update that says nothing, such as usage after the prompt', async () => {
     const usage = { update: { sessionUpdate: 'usage_update', used: 1000, size: 128000, cost: { amount: 0, currency: 'USD' } } };
     const title = { update: { sessionUpdate: 'session_info_update', title: 'Login bug' } };
-    const { machine, main, id } = await started({ turns: [{ chunks: ['Done.'], after: [{ hold: 'late' }, usage, title] }] });
+    const { machine, main, id } = await started({ turns: [{ chunks: ['Done.'], after: [{ hold: 'late' }, title, usage] }] });
     await waitFor(main.api, 'sessions', session(id, waiting('finished')));
     machine.release('late');
     await waitFor(main.api, 'sessions', session(id, (s) => s.context?.used === 1000));
-    await settle();
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'waiting', waitingReason: 'finished' });
     expect(main.notifications).toHaveLength(1);
   });
@@ -326,7 +322,6 @@ describe('a Session with Subagents', () => {
       { adapter: new AcpAdapter({ ...OPENCODE_ACP, subagents: undefined }, appVersion) },
     );
     await waitFor(main.api, 'sessions', session(id, waiting('finished')));
-    await settle();
 
     expect(await subagentsOf(main, id, () => true)).toEqual([]);
     const [now] = (await main.api.invoke('sessions.list')).filter((s) => s.id === id);

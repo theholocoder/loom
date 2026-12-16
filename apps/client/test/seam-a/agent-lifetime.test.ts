@@ -63,7 +63,6 @@ describe("a Session's agent process", () => {
     const [pid] = agentPids(machine);
 
     await main.elapse(IDLE_STOP_MS - 1);
-    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(alive(pid!)).toBe(true);
 
     await main.elapse(1);
@@ -77,11 +76,12 @@ describe("a Session's agent process", () => {
     await main.elapse(IDLE_STOP_MS);
     await processEnded(first!);
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'waiting', waitingReason: 'finished' });
+    const before = machine.acpMessages().length;
 
     await main.api.invoke('sessions.send', { id, prompt: 'Second' });
 
     await waitFor(main.api, 'sessions', session(id, waiting('finished')));
-    const second = machine.acpMessages().filter((m) => m.pid !== first);
+    const second = machine.acpMessages().slice(before);
     expect(second.find((m) => m.message.method === 'session/resume')?.message.params).toEqual({ sessionId: agentSessionId, cwd: checkout, mcpServers: expect.any(Array) });
     expect(second.some((m) => m.message.method === 'session/new')).toBe(false);
     expect(second.find((m) => m.message.method === 'session/prompt')?.message.params?.sessionId).toBe(agentSessionId);
@@ -100,11 +100,12 @@ describe("a Session's agent process", () => {
     const { agentSessionId } = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
     await main.elapse(IDLE_STOP_MS);
     await processEnded(first!);
+    const before = machine.acpMessages().length;
 
     await main.api.invoke('sessions.send', { id, prompt: 'Second' });
 
     await waitFor(main.api, 'sessions', session(id, waiting('finished')));
-    const second = machine.acpMessages().filter((m) => m.pid !== first);
+    const second = machine.acpMessages().slice(before);
     expect(second.flatMap((m) => (m.message.id !== undefined && m.message.method ? [m.message.method] : []))).toEqual(['initialize', 'session/resume', 'session/load', 'session/prompt']);
     expect(second.find((m) => m.message.method === 'session/load')?.message.params?.sessionId).toBe(agentSessionId);
     expect(texts(await waitFor(main.api, 'transcript', (items) => items.length === 4, { sessionId: id }))).toEqual([
@@ -141,7 +142,6 @@ describe("a Session's agent process", () => {
     await main.elapse(IDLE_STOP_MS / 2);
     await main.api.invoke('sessions.setModel', { id, model: 'anthropic/claude-sonnet-5-5' });
     await main.elapse(IDLE_STOP_MS - 1);
-    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(alive(pid!)).toBe(true);
 
     await main.elapse(1);
@@ -179,7 +179,6 @@ describe("a Session's agent process", () => {
     await waitFor(main.api, 'sessions', session(id, waiting('finished')));
 
     await main.elapse(IDLE_STOP_MS - 1);
-    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(alive(pid!)).toBe(true);
     await main.elapse(1);
     await processEnded(pid!);
@@ -195,6 +194,8 @@ describe('a run in flight when Loom quit', () => {
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
     const { agentSessionId } = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
     await main.close();
+    await processEnded(agentPids(machine)[0]!);
+    const before = machine.acpMessages().length;
 
     const again = await startMain({ machine, userDataDir });
     await waitFor(again.api, 'environments', ready);
@@ -210,7 +211,7 @@ describe('a run in flight when Loom quit', () => {
     await again.api.invoke('sessions.continue', { id });
 
     await waitFor(again.api, 'sessions', session(id, waiting('finished')));
-    const resumed = machine.acpMessages().filter((m) => m.pid !== agentPids(machine)[0]);
+    const resumed = machine.acpMessages().slice(before);
     expect(resumed.find((m) => m.message.method === 'session/resume')?.message.params?.sessionId).toBe(agentSessionId);
     expect(resumed.find((m) => m.message.method === 'session/prompt')?.message.params?.prompt).toEqual([{ type: 'text', text: CONTINUE_PROMPT }]);
     expect(texts(await waitFor(again.api, 'transcript', (items) => items.length === 5, { sessionId: id }))).toEqual([

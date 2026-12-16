@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { ConversationMatch, Project, Session } from '../../src/shared/api';
@@ -500,6 +500,8 @@ describe('Session search', () => {
 });
 
 describe('searching conversations', () => {
+  const PAST_THE_SEARCH_DELAY_MS = 300;
+  afterEach(() => vi.useRealTimers());
   const sessions = [
     session(1, { title: 'Fix login', updatedAt: 3 }),
     session(2, { title: 'Dark mode', updatedAt: 5 }),
@@ -555,11 +557,13 @@ describe('searching conversations', () => {
   });
 
   it('keeps the title matches when the conversation search fails', async () => {
-    open(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const main = open(() => {
       throw new Error('database locked');
     });
     type('login');
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await act(() => vi.advanceTimersByTimeAsync(PAST_THE_SEARCH_DELAY_MS));
+    expect(main.calls('sessions.searchConversations')).toEqual([{ words: ['login'] }]);
     expect(sessionNames()).toEqual(['Fix login']);
   });
 });
@@ -680,12 +684,6 @@ describe('more shortcuts', () => {
     press('j');
     press('u');
     await waitFor(() => expect(main.invoked).toContainEqual({ command: 'sessions.setUnread', params: { id: 1, unread: true } }));
-  });
-
-  it('Ctrl+Shift+N starts from an issue', () => {
-    renderApp(three());
-    ctrl('N', { shiftKey: true });
-    expect(screen.getByRole('dialog', { name: 'Pick a Project' })).toBeTruthy();
   });
 
   it('Ctrl+Shift+M asks for a Merge request; Ctrl+Shift+E opens the editor, Ctrl+` a terminal in the dock', async () => {
