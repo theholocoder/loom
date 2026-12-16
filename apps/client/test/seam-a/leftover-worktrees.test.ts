@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, startMain, tempDir, tempMachine, waitFor } from './harness';
@@ -64,6 +64,19 @@ describe('leftover worktrees', () => {
     expect(existsSync(leftover)).toBe(false);
     expect(git(checkout, 'branch', '--list', 'loom/old-experiment')).not.toBe('');
     expect(await waitFor(main.api, 'leftoverWorktrees', (list) => list.length === 0)).toEqual([]);
+  });
+
+  it('lists one an earlier removal left half deleted, and removes what is left of it', async () => {
+    const { main, checkout, projectId, folder } = await withSession();
+    const leftover = stray(checkout, join(folder, 'old-experiment'), 'loom/old-experiment');
+    mkdirSync(join(leftover, 'node_modules'));
+    rmSync(join(leftover, '.git'));
+
+    expect(await main.api.invoke('worktrees.findLeftovers')).toEqual([{ projectId, path: leftover, branch: 'loom/old-experiment' }]);
+
+    expect(await main.api.invoke('worktrees.removeLeftover', { projectId, path: leftover })).toEqual({ removed: true });
+    expect(existsSync(leftover)).toBe(false);
+    expect(git(checkout, 'worktree', 'list', '--porcelain')).not.toContain(leftover);
   });
 
   it('holds back on unsaved work until told to discard it', async () => {

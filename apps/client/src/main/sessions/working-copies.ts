@@ -7,7 +7,7 @@ import { GIT_TIMEOUT_MS } from '../projects/forge';
 import type { Branches, EndedBranch, ExistingBranch, ExistingWorktree, UnsavedWork } from '../../shared/api';
 import { checkWorktreeRoot } from '../../shared/settings';
 import { branchName } from '../../shared/branches';
-import { within } from '../../shared/paths';
+import { samePath, within } from '../../shared/paths';
 
 export interface GitEnvironment extends GitRunner {
   home(): string | undefined;
@@ -36,6 +36,8 @@ export const FETCH_TIMEOUT_MS = 120_000;
 const COPY_INCLUDED_TIMEOUT_MS = 5 * 60_000;
 /** The bridge stops between two files, so the one it is copying at its deadline still has to finish before the worktree is removed. */
 const COPY_INCLUDED_GRACE_MS = 60_000;
+/** Removing a worktree deletes every file in it, ignored ones such as a `node_modules` included: slow on a loaded machine, on Windows and in WSL. */
+const WORKTREE_REMOVE_TIMEOUT_MS = 10 * 60_000;
 const MAX_SUFFIX = 100;
 
 export type WorktreeProgress = { fetched: Fetched } | { creating: string };
@@ -71,7 +73,7 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
     if (!local && !(remote && (await hasRef(environment, checkout, refOf({ name, remote: true }))))) throw missingBranch(worktree.branch.existing, fetched);
     let holder = (await worktreesOf(environment, checkout)).find((listed) => listed.branch === name);
     // A worktree deleted outside git still holds its branch until git forgets it.
-    if (holder?.gone && !holder.locked) {
+    if (holder && prunable(holder)) {
       await gitOrThrow(environment, ['-C', checkout, 'worktree', 'prune'], "Couldn't prune the deleted worktrees");
       holder = (await worktreesOf(environment, checkout)).find((listed) => listed.branch === name);
     }
@@ -84,7 +86,7 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
   try {
     await copyIncluded(environment, checkout, path);
   } catch (error) {
-    await git(environment, ['-C', checkout, 'worktree', 'remove', '--force', path]).catch(() => {});
+    await removeWorktree(environment, { checkout, path, force: true }).catch(() => {});
     if (created) await git(environment, ['-C', checkout, 'branch', '-D', branch]).catch(() => {});
     throw error;
   }
@@ -123,9 +125,9 @@ export async function findWorktree(environment: GitRunner, checkout: string, pat
 }
 
 export async function worktreesUnder(environment: GitRunner, checkout: string, root: string): Promise<ExistingWorktree[]> {
-  return workable(await worktreesOf(environment, checkout), checkout)
-    .filter((worktree) => !worktree.locked && within(worktree.path, root))
-    .map(({ path, branch }) => (branch ? { path, branch } : { path }));
+  const under = (await worktreesOf(environment, checkout)).filter((worktree) => !worktree.main && !worktree.locked && worktree.path !== checkout && within(worktree.path, root));
+  const left = await Promise.all(under.map(async (worktree) => (worktree.gone ? pathExists(environment, worktree.path) : !worktree.unusable)));
+  return under.filter((_, i) => left[i]).map(({ path, branch }) => (branch ? { path, branch } : { path }));
 }
 
 interface ListedWorktree extends ExistingWorktree {
@@ -182,12 +184,39 @@ export async function commitWork(environment: GitEnvironment, path: string, mess
   await gitOrThrow(environment, ['-C', path, 'commit', '--quiet', '--no-verify', '-m', message], "Couldn't commit the worktree's changes");
 }
 
-export async function removeWorktree(environment: GitEnvironment, { checkout, path, force }: { checkout: string; path: string; force: boolean }): Promise<void> {
+export async function removeWorktree(environment: GitRunner, { checkout, path, force }: { checkout: string; path: string; force: boolean }): Promise<void> {
   if (!(await pathExists(environment, path))) {
     await gitOrThrow(environment, ['-C', checkout, 'worktree', 'prune'], "Couldn't forget the missing worktree");
     return;
   }
-  await gitOrThrow(environment, ['-C', checkout, 'worktree', 'remove', ...(force ? ['--force'] : []), path], "Couldn't remove the worktree");
+  if (await halfDeleted(environment, checkout, path)) {
+    await deleteFiles(environment, path);
+    await gitOrThrow(environment, ['-C', checkout, 'worktree', 'prune'], "Couldn't forget the deleted worktree");
+    return;
+  }
+  await gitOrThrow(environment, ['-C', checkout, 'worktree', 'remove', ...(force ? ['--force'] : []), path], "Couldn't remove the worktree", WORKTREE_REMOVE_TIMEOUT_MS);
+}
+
+export async function isWorkingTree(environment: GitRunner, path: string): Promise<boolean> {
+  return pathExists(environment, `${path}/.git`);
+}
+
+function prunable(worktree: ListedWorktree): boolean {
+  return worktree.gone && !worktree.locked;
+}
+
+async function halfDeleted(environment: GitRunner, checkout: string, path: string): Promise<boolean> {
+  if (await isWorkingTree(environment, path)) return false;
+  const listed = (await worktreesOf(environment, checkout)).find((worktree) => samePath(worktree.path, path));
+  return !listed || prunable(listed);
+}
+
+async function deleteFiles(environment: GitRunner, path: string): Promise<void> {
+  try {
+    await environment.request('files.remove', WORKTREE_REMOVE_TIMEOUT_MS, { path });
+  } catch (error) {
+    throw new Error(`Couldn't delete what is left of the worktree: ${(error as Error).message}`, { cause: error });
+  }
 }
 
 export async function keptBranch(environment: GitRunner, checkout: string, name: string, merged?: string): Promise<EndedBranch> {

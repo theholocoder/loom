@@ -2,7 +2,7 @@ import { UserError } from '../../shared/errors';
 import { samePath } from '../../shared/paths';
 import type { Commands, ExistingWorktree, LeftoverWorktree, Project, RemoveLeftoverResult, Session } from '../../shared/api';
 import type { SessionEnvironment } from './sessions';
-import { expandRoot, removeWorktree, unsavedWork, worktreesUnder } from './working-copies';
+import { expandRoot, isWorkingTree, removeWorktree, unsavedWork, worktreesUnder } from './working-copies';
 
 export class WorktreeClaims {
   private readonly gitQueues = new Map<number, Promise<unknown>>();
@@ -58,7 +58,7 @@ export class WorktreeClaims {
     return this.inGitQueue(projectId, async () => {
       const listed = await this.worktreesUnderRoot(project, environment);
       if (!listed.some((worktree) => samePath(worktree.path, path)) || this.inUse(path)) throw new UserError(`${path} isn't a leftover worktree of "${project.name}".`);
-      if (!discard) {
+      if (!discard && (await isWorkingTree(environment, path))) {
         const work = await unsavedWork(environment, path);
         if (work && (work.uncommitted || work.detached)) return { removed: false, unsavedWork: work };
       }
@@ -73,7 +73,7 @@ export class WorktreeClaims {
       const unused = (await this.worktreesUnderRoot(project, environment)).filter((worktree) => !this.inUse(worktree.path));
       return Promise.all(
         unused.map(async (worktree) => {
-          const work = await unsavedWork(environment, worktree.path);
+          const work = (await isWorkingTree(environment, worktree.path)) ? await unsavedWork(environment, worktree.path) : undefined;
           return { projectId: project.id, ...worktree, ...(work && { unsavedWork: work }) };
         }),
       );

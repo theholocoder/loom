@@ -12,7 +12,7 @@ import type { FeedbackDelivery } from './babysit';
 import { feedbackPrompt } from './feedback-prompt';
 import { mergeRequestForge } from '../projects/merge-requests';
 import type { LoomDatabase } from '../storage/database';
-import { branchWhere, checkBranchName, commitWork, createWorktree, tryFetchOrigin, type Fetched, findWorktree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
+import { branchWhere, checkBranchName, commitWork, createWorktree, tryFetchOrigin, type Fetched, findWorktree, isWorkingTree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
 import { failedSetup, firstSetup, named, NO_WORKTREE_YET, progressed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
 import { checkAnswer } from '../../shared/answers';
 import { goingOn } from '../../shared/going-on';
@@ -1445,7 +1445,7 @@ export class Sessions {
       await this.stopAgent(id);
       return { archived: true };
     }
-    if (!discard && (await pathExists(environment, worktree))) {
+    if (!discard && (await isWorkingTree(environment, worktree))) {
       const work = await unsavedWork(environment, worktree);
       if (work?.detached && keep) throw new UserError(NO_BRANCH_TO_COMMIT_TO);
       if (work && !keep) return { archived: false, unsavedWork: work };
@@ -1454,7 +1454,7 @@ export class Sessions {
     this.denyApprovals(id);
     this.archiveProgress.reach(id, 'stop-agent');
     await this.stopAgent(id);
-    if (keep && (await pathExists(environment, worktree))) {
+    if (keep && (await isWorkingTree(environment, worktree))) {
       this.archiveProgress.reach(id, 'commit-work');
       try {
         if ((await unsavedWork(environment, worktree))?.detached) throw new UserError(NO_BRANCH_TO_COMMIT_TO);
@@ -1465,7 +1465,7 @@ export class Sessions {
       }
     }
     this.archiveProgress.reach(id, 'remove-worktree');
-    if (!discard && (await pathExists(environment, worktree))) {
+    if (!discard && (await isWorkingTree(environment, worktree))) {
       const work = await unsavedWork(environment, worktree);
       const keptOnBranch = keep && work && !work.uncommitted && !work.detached;
       if (work && !keptOnBranch) {
