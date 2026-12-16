@@ -67,6 +67,7 @@ const COLUMNS = {
   error: (error) => ({ error: error ?? null }),
   unread: (unread) => ({ unread: unread ? 1 : 0 }),
   snoozedUntil: (until) => ({ snoozed_until: until ?? null }),
+  continuesAt: (at) => ({ continues_at: at ?? null }),
   createdAt: (createdAt) => ({ created_at: createdAt }),
   updatedAt: (updatedAt) => ({ updated_at: updatedAt }),
 } satisfies { [K in keyof NewSession]-?: ((value: Session[K]) => Partial<Row>) | typeof LIVE };
@@ -210,6 +211,7 @@ export function fromRow(row: Row & { id: number }): Session {
     error: row.error ?? undefined,
     unread: row.unread !== 0,
     snoozedUntil: row.snoozed_until ?? undefined,
+    continuesAt: row.continues_at ?? undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     autoPrompt: row.auto_prompt !== 0 || undefined,

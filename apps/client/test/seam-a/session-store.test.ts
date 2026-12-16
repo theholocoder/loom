@@ -74,6 +74,7 @@ describe('the Session store', () => {
       error: 'It broke.',
       unread: true,
       snoozedUntil: 9_000,
+      continuesAt: 9_500,
       createdAt: 2_000,
       updatedAt: 3_000,
     };

@@ -15,7 +15,7 @@ import type { LoomDatabase } from '../storage/database';
 import { branchWhere, checkBranchName, commitWork, createWorktree, tryFetchOrigin, type Fetched, findWorktree, isWorkingTree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
 import { failedSetup, firstSetup, named, NO_WORKTREE_YET, progressed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
 import { checkAnswer } from '../../shared/answers';
-import { goingOn } from '../../shared/going-on';
+import { goingOn, awaitedLimitReset } from '../../shared/going-on';
 import { classifyApproval, mayPush, type ApprovalContext, type ApprovalVerdict } from './approvals';
 import { checkAttachments, type Attachments } from './attachments';
 import { Subagents } from './subagents';
@@ -37,6 +37,7 @@ import { SessionGit } from './session-git';
 import { SessionMergeRequests, worktreeBranch } from './merge-requests';
 import { MessageQueue } from './message-queue';
 import { Snoozes } from './snoozes';
+import { LimitContinues } from './limit-continues';
 import { ArchiveProgressTracker } from './archive-progress';
 import { LeadAsks } from './lead-asks';
 import { LeadInbox } from './lead-inbox';
@@ -137,6 +138,7 @@ export class Sessions {
   private readonly claims: WorktreeClaims;
   private readonly queue: MessageQueue;
   private readonly snoozes: Snoozes;
+  private readonly limitContinues: LimitContinues;
   private readonly archiveProgress: ArchiveProgressTracker;
   private readonly leadInbox: LeadInbox;
   private readonly leadAsks: LeadAsks;
@@ -209,6 +211,7 @@ export class Sessions {
       addItem: (id, item) => transcripts.add(id, item),
       onCleanup: options.onCleanup,
     });
+    this.limitContinues = new LimitContinues({ clock, perSession, store, shuttingDown, continueNow: (id) => this.continueAtLimitReset(id) });
     this.leadInbox = new LeadInbox({
       perSession,
       store,
@@ -282,6 +285,7 @@ export class Sessions {
       sessions.setStatus(session.id, { status: 'waiting', waitingReason: 'interrupted' });
     }
     sessions.snoozes.start();
+    sessions.limitContinues.start();
     await sessions.flush();
     return sessions;
   }
@@ -1011,6 +1015,33 @@ export class Sessions {
     this.reply(id, { text });
   }
 
+  async continueAtReset({ id, scheduled }: Commands['sessions.continueAtReset']['params']): Promise<void> {
+    if (!scheduled) return this.limitContinues.cancel(id);
+    const items = (await this.transcripts.load(id)).value;
+    const limitResetsAt = awaitedLimitReset(this.store.get(id), items);
+    if (limitResetsAt === undefined) throw new UserError('This Session is not waiting for a Subscription limit to reset.');
+    this.limitContinues.schedule(id, limitResetsAt);
+  }
+
+  private async continueAtLimitReset(id: number): Promise<void> {
+    const session = this.store.find(id);
+    if (session?.continuesAt === undefined) return;
+    try {
+      await this.environmentOf(session).ready();
+    } catch {
+      return;
+    }
+    try {
+      if (this.store.find(id)?.continuesAt === undefined) return;
+      const items = (await this.transcripts.load(id)).value;
+      if (goingOn(this.store.get(id), items) === 'retry') await this.retry({ id });
+      else await this.continue({ id });
+    } catch (error) {
+      console.error(`could not continue Session ${id} once its Subscription limit reset:`, error);
+      this.limitContinues.cancel(id);
+    }
+  }
+
   async requestMergeRequest({ id }: { id: number }): Promise<void> {
     const { kind } = mergeRequestForge(this.options.project(this.store.get(id).projectId)?.forge);
     const branch = await this.git.currentBranch(id);
@@ -1728,10 +1759,17 @@ export class Sessions {
   }
 
   async lookUpBranches(environmentId: string): Promise<void> {
-    const ids = this.list()
+    await Promise.all(this.unarchivedIn(environmentId).map((id) => this.git.lookUpBranch(id)));
+  }
+
+  continueDueAtLimitResets(environmentId: string): void {
+    this.limitContinues.continueDue(this.unarchivedIn(environmentId));
+  }
+
+  private unarchivedIn(environmentId: string): number[] {
+    return this.list()
       .filter((s) => s.status !== 'archived' && this.options.project(s.projectId)?.checkout.environmentId === environmentId)
       .map((s) => s.id);
-    await Promise.all(ids.map((id) => this.git.lookUpBranch(id)));
   }
 
   subscribeTranscript(id: number, listener: (items: TranscriptItem[]) => void): () => void {
@@ -1765,6 +1803,7 @@ export class Sessions {
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
     this.snoozes.shutdown();
+    this.limitContinues.shutdown();
     for (const handle of this.idleStops.values()) this.options.clock.clearTimeout(handle);
     this.idleStops.clear();
     for (const handle of this.stuckWatches.values()) this.options.clock.clearTimeout(handle);
@@ -1967,7 +2006,7 @@ export class Sessions {
       }
       case 'run-failed':
         if (interruption) return this.interrupted(id, interruption);
-        this.fail(id, event.error);
+        this.fail(id, event.error, { limitResetsAt: event.limitResetsAt });
         return this.afterTurn(id);
       case 'closed':
         this.live.delete(id);
@@ -2108,14 +2147,14 @@ export class Sessions {
     return environment;
   }
 
-  private fail(id: number, error: string, { evenIfWaiting = false } = {}): void {
+  private fail(id: number, error: string, { evenIfWaiting = false, limitResetsAt }: { evenIfWaiting?: boolean; limitResetsAt?: number } = {}): void {
     if (this.shuttingDown) return;
     const { status } = this.store.get(id);
     const inRun = this.inRun(id) || this.betweenRuns.has(id);
     if (!inRun && !(evenIfWaiting && status === 'waiting')) return;
     this.leaveBetweenRuns(id);
     this.endRun(id);
-    this.transcripts.add(id, { kind: 'error', message: error, ...(inRun ? {} : { betweenRuns: true as const }) });
+    this.transcripts.add(id, { kind: 'error', message: error, ...(inRun ? {} : { betweenRuns: true as const }), ...(limitResetsAt === undefined ? {} : { limitResetsAt }) });
     this.setStatus(id, { status: 'waiting', waitingReason: 'error', error });
   }
 
@@ -2160,9 +2199,10 @@ export class Sessions {
     if (status === 'archived' && was.status !== 'archived') this.store.saveRowOnly(id, { archived_at: updatedAt });
     if (status !== 'archived' && was.status === 'archived') this.store.saveRowOnly(id, { archived_at: null });
     this.snoozes.clearWake(id);
+    this.limitContinues.clear(id);
     const movesOn = status === 'working' || (was.status === 'archived' && status !== 'archived');
     if (!this.archiving.has(id) && (movesOn || !was.archiving?.error)) this.archiveProgress.clear(id);
-    this.store.update(id, { status, waitingReason, error, unread, updatedAt, snoozedUntil: undefined });
+    this.store.update(id, { status, waitingReason, error, unread, updatedAt, snoozedUntil: undefined, continuesAt: undefined });
     this.watchIdle(id);
     this.watchStuck(id);
     const reason = waitingReason ?? 'finished';

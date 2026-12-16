@@ -32,7 +32,7 @@ export type AgentEvent =
   | { type: 'subagent-usage'; subagentId: string; tokens: TokenCounts }
   | { type: 'background-commands'; running: number }
   | { type: 'run-settled' }
-  | { type: 'run-failed'; error: string }
+  | { type: 'run-failed'; error: string; limitResetsAt?: number }
   | { type: 'closed'; error?: string };
 
 export type SubagentEvent = Extract<AgentEvent, { type: 'text-delta' | 'thinking-delta' | 'plan' | 'tool-started' | 'tool-updated' }>;

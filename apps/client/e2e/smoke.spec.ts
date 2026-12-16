@@ -304,6 +304,7 @@ test('Ctrl+` opens a terminal in the dock, which takes what is typed, Ctrl+C inc
     await window.keyboard.press('Control+Backquote');
     const dock = window.getByRole('region', { name: 'Dock' });
     await expect(dock.getByRole('tab', { name: 'Terminal 1' })).toBeVisible();
+    await expect(dock.locator('.xterm-helper-textarea')).toBeFocused();
     // What the terminal printed, as main has it: the screen may be a WebGL canvas.
     const printed = () =>
       window.evaluate(

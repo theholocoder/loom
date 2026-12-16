@@ -564,6 +564,7 @@ export interface Session {
   error?: string;
   unread: boolean;
   snoozedUntil?: number;
+  continuesAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -995,7 +996,7 @@ export type TranscriptItem =
   | { kind: 'trust'; id: number; message: string; state: TrustState }
   | ApprovalItem
   | SessionAskItem
-  | { kind: 'error'; id: number; message: string; betweenRuns?: true }
+  | { kind: 'error'; id: number; message: string; betweenRuns?: true; limitResetsAt?: number }
   | { kind: 'interruption'; id: number; by: 'stop' | 'send-now' | 'quit' }
   | { kind: 'model'; id: number; model?: string; effort?: string; primaryAgent?: string }
   | { kind: 'html'; id: number; title: string; key: string; source?: string; page?: string; error?: string }
@@ -1252,6 +1253,7 @@ export interface Commands {
   'sessions.openInTerminal': { params: { id: number }; result: void };
   'sessions.retry': { params: { id: number }; result: void };
   'sessions.continue': { params: { id: number }; result: void };
+  'sessions.continueAtReset': { params: { id: number; scheduled: boolean }; result: void };
   'sessions.answer': { params: { id: number; itemId: number; answer: Answer | null }; result: void };
   'sessions.trust': { params: { id: number; itemId: number; trusted: boolean }; result: void };
   'sessions.approve': { params: { id: number; itemId: number; decision: ApprovalDecision; message?: string }; result: void };

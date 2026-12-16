@@ -254,7 +254,7 @@ lines.on('line', async (line) => {
     if (!current.cancelled && turn.settling) await released(turn.settling);
     if (current.cancelled) return send({ id, result: { stopReason: 'cancelled' } });
     if (turn.tokens) record({ tokens: turn.tokens });
-    if (turn.error) return send({ id, error: { code: -32603, message: turn.error } });
+    if (turn.error) return send({ id, error: { code: -32603, message: turn.error, ...(turn.errorData ? { data: turn.errorData } : {}) } });
     send({ id, result: { stopReason: 'end_turn' } });
     if (turn.after) await play(turn.after);
     for (const { id: agent, tokens, model } of turn.records ?? []) record({ ...(agent === '$ROOT' ? {} : { agent }), tokens, model: model?.id });

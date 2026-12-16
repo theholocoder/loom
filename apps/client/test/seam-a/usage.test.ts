@@ -812,6 +812,7 @@ describe("usage from OpenCode's own records", () => {
     db.prepare('alter table sessions drop column notified_turns_in_a_row').run();
     for (const column of ['avatar_image', 'avatar_image_type', 'avatar_image_at', 'default_working_copy', 'on_dashboard']) db.prepare(`alter table projects drop column ${column}`).run();
     for (const table of ['highlights', 'highlight_checks', 'highlight_usage']) db.prepare(`create table ${table} (session_id integer, cost real)`).run();
+    db.prepare('alter table sessions drop column continues_at').run();
     db.pragma(`user_version = ${REPOSITORIES_MIGRATION - 1}`);
     db.close();
 
