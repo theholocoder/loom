@@ -78,8 +78,6 @@ type uploadChunkParams struct {
 	Data   []byte `json:"data"`
 }
 
-// chunk writes the next bytes of an upload: Offset must be what it has
-// written so far, as chunks come one at a time and in order.
 func (u *uploads) chunk(params uploadChunkParams) (*struct{}, *Error) {
 	up := u.find(params.Upload)
 	if up == nil {
