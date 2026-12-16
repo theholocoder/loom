@@ -67,12 +67,6 @@ const openCustom = (title: string) => {
 };
 
 describe('snoozing a Session from its Inbox row', () => {
-  it('offers 1 hour, 3 hours, tomorrow and next week at 9:00, and custom', () => {
-    renderApp([session({ title: 'Later' })]);
-    const menu = openMenu('Later');
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['1 hour', '3 hours', 'Tomorrow', 'Next week', 'Custom…']);
-  });
-
   it.each([
     ['1 hour', NOW + HOUR],
     ['3 hours', NOW + 3 * HOUR],

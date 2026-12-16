@@ -73,7 +73,7 @@ export class WorkingCopyDiff {
       hash.update((await this.git(['rev-parse', '--verify', '--quiet', `refs/heads/${this.target.branch}`])).stdout);
       return hash.digest('hex');
     }
-    const status = await this.git(['--no-optional-locks', 'status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all']);
+    const status = await this.git(['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all']);
     hash.update(`${status.exitCode}\0${status.stdout}`);
     // Its paths are from the repository's top level, which a working copy always is.
     const paths = statusPaths(status.stdout).slice(0, MAX_FINGERPRINT_STATS);
@@ -235,7 +235,7 @@ export class WorkingCopyDiff {
   }
 
   private git(args: string[]): Promise<ExecResult> {
-    return exec(this.environment.request, 'git', ['-C', this.target.repo, '-c', 'core.quotepath=off', ...args], GIT_TIMEOUT_MS);
+    return exec(this.environment.request, 'git', ['-C', this.target.repo, '--no-optional-locks', '-c', 'core.quotepath=off', ...args], GIT_TIMEOUT_MS);
   }
 
   private async gitOrThrow(args: string[]): Promise<ExecResult> {

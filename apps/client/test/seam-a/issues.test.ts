@@ -247,7 +247,7 @@ describe("the agent's Link issue tool", () => {
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix SSO' });
 
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.issue?.number === 7 && s.status === 'waiting'));
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await main.elapse(0);
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === created.id)!.issue).toEqual({ number: 7, url: darkMode.url });
   });
 

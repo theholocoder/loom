@@ -1,11 +1,13 @@
-import { join } from 'node:path';
+import { existsSync, readdirSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
-import type { EnvironmentStatus, UsageDashboard } from '../../src/shared/api';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
+import type { EnvironmentStatus } from '../../src/shared/api';
+import { startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
 import type { ClaudeScript } from './machine';
+import { claudeProjects } from './stand-ins/claude-transcripts.mjs';
 
 const windows = process.platform === 'win32';
 const DAY_MS = 24 * 60 * 60_000;
@@ -35,13 +37,9 @@ async function settled(main: MainHarness, days: 7 | 30 | 90 = 7) {
   return main.api.invoke('usage.dashboard', { days });
 }
 
-async function settledAt(main: MainHarness, tokens: number): Promise<UsageDashboard> {
-  for (let tries = 0; tries < 50; tries++) {
-    const dashboard = await settled(main);
-    if (dashboard.tokens === tokens) return dashboard;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  return settled(main);
+function transcriptWritten(machine: Machine, name: string): boolean {
+  const projects = claudeProjects(machine.home);
+  return existsSync(projects) && readdirSync(projects, { recursive: true }).some((path) => basename(String(path)) === name);
 }
 
 const waiting = (main: MainHarness, id: number) => waitFor(main.api, 'sessions', (sessions) => sessions.find((s) => s.id === id)?.status === 'waiting');
@@ -100,7 +98,7 @@ describe.skipIf(windows)("usage from Claude Code's transcripts", () => {
     const { main, project } = await start(machine, checkout, { userDataDir });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'subagents', (list) => list[0]?.status === 'completed', { sessionId: id });
-    await settledAt(main, 210 + 3550);
+    await until(() => transcriptWritten(machine, 'agent-a83.jsonl'));
     await settled(main);
     const kept = { id: 'a83', prompt: 'Find where sessions are checked.', tokens: 3550 };
     expect(await waitFor(main.api, 'subagents', () => true, { sessionId: id })).toMatchObject([kept]);
@@ -199,8 +197,9 @@ describe.skipIf(windows)('pricing what Claude Code reports no cost for', () => {
     const { main, project } = await start(machine, checkout);
     await settled(main);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Add the column' });
+    await waiting(main, id);
 
-    const dashboard = await settledAt(main, 1100 + 110);
+    const dashboard = await settled(main);
 
     const session = (100 * 2 + 10 * 10) / 1e6;
     const outside = (1000 * 2 + 100 * 10) / 1e6;

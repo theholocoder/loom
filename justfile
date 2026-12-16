@@ -14,8 +14,9 @@ test:
     pnpm test
     pnpm test:e2e
 
-# Typecheck the Client, vet the bridge and check its formatting
+# Lint and typecheck the Client, vet the bridge and check its formatting
 lint:
+    pnpm lint
     pnpm typecheck
     cd bridge && go vet ./...
     @test -z "$(cd bridge && gofmt -l .)" || (echo "gofmt needed on:" && cd bridge && gofmt -l . && exit 1)

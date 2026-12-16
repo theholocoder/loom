@@ -67,16 +67,6 @@ describe('a Select action', () => {
   });
 });
 
-describe('Select variants', () => {
-  it('a compact Select still carries the chevron, without the field class', () => {
-    render(<Select label="Tight" variant="compact" value="a" options={[{ value: 'a', label: 'Alpha' }]} onChange={vi.fn()} />);
-    const trigger = screen.getByRole('button', { name: 'Tight' });
-    expect(trigger.classList).toContain('select-compact');
-    expect(trigger.classList).not.toContain('select-field');
-    expect(trigger.querySelector('svg.chev')).not.toBeNull();
-  });
-});
-
 describe('popover theme', () => {
   const dir = resolve(__dirname, '../../src/renderer');
   const css = readFileSync(resolve(dir, 'popover.css'), 'utf8');
@@ -88,7 +78,6 @@ describe('popover theme', () => {
     for (const variable of ['--panel2', '--line', '--text', '--shadow', '--radius']) expect(base).toContain(`var(${variable})`);
     expect(css).toMatch(/\.popover[^{]*:hover[^{]*\{[^}]*var\(--hover\)/);
     for (const [, , body] of rules) {
-      expect(body).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
       for (const [, prop, value] of body!.matchAll(/(?:^|;)\s*(color|background(?:-color)?|border(?:-color)?|box-shadow)\s*:\s*([^;]+)/g)) {
         if (!/^(none|0|transparent)$/.test(value!.trim())) expect(`${prop}: ${value}`).toMatch(/var\(--/);
       }

@@ -10,7 +10,8 @@ Don't write code comments. Say it with a name, a type or a test instead. The exc
 
 ## Working cheaply
 
-- While you work, run only the test file that covers your change, from `apps/client`: `pnpm test:seam-a test/seam-a/<file>.test.ts` or `pnpm test:seam-b test/seam-b/<file>.test.tsx` (seconds). Don't put `--` before the path: the whole seam then runs. Run the full seams once, before you push; a full seam A run takes about 3 minutes.
+- While you work, run only the test file that covers your change, from `apps/client`: `pnpm test:seam-a test/seam-a/<file>.test.ts` or `pnpm test:seam-b test/seam-b/<file>.test.tsx` (seconds). Don't put `--` before the path: the whole seam then runs. Don't run a full seam locally: CI runs every suite on the pull request. Before you push, run the test files that cover your change. The git hooks lint and typecheck: fix what they report, don't skip them with `--no-verify`.
+- Once the pull request is open, don't watch CI (`gh pr checks --watch`, polling `gh run`): Loom's babysit tells you when a check fails.
 - To review a branch, start with `git diff --stat`, then read the diff one file at a time. Don't print the diff of the whole branch.
 - Search `CONTEXT.md`, `docs/adr/` and `docs/development.md` for the entry you need (`grep -n`), then read those lines. Don't print them whole.
 - Read part of a long file (`sessions.ts` is over 2,000 lines): find the line with a search, then read around it.

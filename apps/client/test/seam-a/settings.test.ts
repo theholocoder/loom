@@ -41,7 +41,7 @@ describe("Loom's settings", () => {
     const settings = await settingsWith({ checkWorktreeRootFolder: () => new Promise<void>((resolve) => (checked = resolve)) });
 
     const rooted = settings.run('settings.set', { worktreeRoot: '/srv/worktrees' });
-    const ranged = await Promise.race([settings.run('settings.set', { dashboardRange: 30 }), new Promise<'stalled'>((resolve) => setTimeout(() => resolve('stalled'), 500))]);
+    const ranged = await settings.run('settings.set', { dashboardRange: 30 });
 
     expect(ranged).toMatchObject({ dashboardRange: 30, worktreeRoot: '~/loom/worktrees' });
     checked();

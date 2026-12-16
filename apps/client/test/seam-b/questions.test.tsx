@@ -43,13 +43,13 @@ const questions: TranscriptItem = { kind: 'question', id: 1, message: 'A few que
 function openSession(items: TranscriptItem[], handlers: ConstructorParameters<typeof FakeMain>[1] = {}, session: Session = asking) {
   const main = new FakeMain({ projects: [project], sessions: [session] }, handlers);
   main.publish('transcript', [{ kind: 'user', id: 0, text: 'Add a button' }, ...items], { sessionId: 7 });
-  render(
+  const { container } = render(
     <ApiProvider api={main}>
       <App />
     </ApiProvider>,
   );
   openFromSidebar(session.title);
-  const composer = () => screen.getByRole('form', { name: 'Composer' });
+  const composer = () => within(container).getByRole('form', { name: 'Composer' });
   const panel = () => within(composer()).getByRole('group', { name: 'Question' });
   const prompt = () => within(composer()).getByRole('textbox', { name: 'Prompt' });
   const step = () => within(panel()).getByRole('heading').textContent;

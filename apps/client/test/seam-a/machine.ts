@@ -237,7 +237,7 @@ export class Machine {
       return { ...process.env, ...home, ...OFFLINE_GIT, ...this.claudeUsageEnv(), PATH: [...this.shellPath, dirname(onHostPath('git')), join(systemRoot, 'System32'), systemRoot].join(delimiter) };
     }
     const shell = join(this.dir, 'login-shell');
-    writeFileSync(
+    if (!existsSync(shell)) writeFileSync(
       shell,
       `#!/bin/sh
 # Stands in for the user's login shell: the bridge runs it as \`-ilc <command>\`,
@@ -585,7 +585,9 @@ ${run}`,
   }
 
   private writeShellPath(): void {
-    writeFileSync(join(this.dir, 'shell-path'), [...this.shellPath, this.systemBin()].join(':'));
+    const shellPath = join(this.dir, 'shell-path');
+    writeFileSync(`${shellPath}.next`, [...this.shellPath, this.systemBin()].join(':'));
+    renameSync(`${shellPath}.next`, shellPath);
   }
 
   private systemBin(): string {

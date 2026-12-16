@@ -2,11 +2,12 @@
 // one that can't start leaves its Sessions Waiting (error) with Retry. These
 // tests kill only the bridge processes their own main started, by handle.
 import { describe, expect, it } from 'vitest';
-import { realBridgePath, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { realBridgePath, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 
 const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')!;
 const agentReady = (envs: EnvironmentStatus[]) => native(envs)?.agents?.some((a) => a.state === 'ready') === true;
+const agentsDetected = (envs: EnvironmentStatus[]) => native(envs).state === 'connected' && native(envs).agents?.every((a) => !a.checking) === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
@@ -41,7 +42,7 @@ async function killBridge(main: MainHarness): Promise<void> {
 describe('a native bridge that dies', () => {
   it('is started again after 1 second', async () => {
     const main = await startMain();
-    await waitFor(main.api, 'environments', (e) => native(e).state === 'connected');
+    await waitFor(main.api, 'environments', agentsDetected);
     const first = main.bridge();
 
     await killBridge(main);
@@ -61,7 +62,7 @@ const launchesSettled = () => new Promise((resolve) => setImmediate(resolve));
 describe('a native bridge that dies and cannot start again', () => {
   it('is tried again after 1, 5 and 30 seconds, then the Environment is failed', async () => {
     const main = await startMain();
-    await waitFor(main.api, 'environments', (e) => native(e).state === 'connected');
+    await waitFor(main.api, 'environments', agentsDetected);
     main.setBridgePath(missingBridge);
 
     await killBridge(main);
@@ -74,8 +75,7 @@ describe('a native bridge that dies and cannot start again', () => {
       await launchesSettled();
       expect(main.bridgeStarts()).toBe(starts - 1);
       main.clock.advance(1);
-      await launchesSettled();
-      expect(main.bridgeStarts()).toBe(starts);
+      await until(() => main.bridgeStarts() === starts);
       if (starts < 4) await waitFor(main.api, 'environments', (e) => native(e).state === 'disconnected');
     }
 

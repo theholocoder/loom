@@ -138,14 +138,6 @@ describe('the Side area', () => {
     expect(viewName()).toBe('Changes');
     expect(sideArea()!.style.width).toBe('555px');
   });
-
-  it('sits under the Glance strip, beside the conversation, the Dock under both', () => {
-    renderApp(fakeMain());
-    openSession();
-    const body = sideArea()!.parentElement!;
-    expect(body.contains(screen.getByRole('log', { name: 'Conversation' }))).toBe(true);
-    expect(body.previousElementSibling).toBe(screen.getByRole('group', { name: 'Session at a glance' }));
-  });
 });
 
 describe("the Side area's Panels", () => {

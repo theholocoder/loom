@@ -185,7 +185,10 @@ describe('Subagents', () => {
     const { subagentTranscript } = openSession({ runningSubagents: 1 });
     const glance = screen.getByRole('group', { name: 'Session at a glance' });
 
-    fireEvent.click(within(glance).getByRole('button', { name: '2 Subagents, 1 running' }));
+    const chip = within(glance).getByRole('button', { name: '2 Subagents, 1 running' });
+    expect(chip.querySelector('.spin')).toBeNull();
+
+    fireEvent.click(chip);
     const list = screen.getByRole('dialog', { name: 'Subagents' });
     const rows = within(list).getAllByRole('button');
     expect(rows.map((row) => row.textContent)).toEqual(['exploreExplore authRunning', 'generalRead the testsCompleted']);
@@ -204,12 +207,6 @@ describe('Subagents', () => {
 
     fireEvent.click(chip);
     expect(within(screen.getByRole('dialog', { name: 'Subagents' })).getAllByRole('button')).toHaveLength(2);
-  });
-
-  it('say how many of them run, without spinning', () => {
-    openSession({ runningSubagents: 1 });
-    const chip = within(screen.getByRole('group', { name: 'Session at a glance' })).getByRole('button', { name: '2 Subagents, 1 running' });
-    expect(chip.querySelector('.spin')).toBeNull();
   });
 
   it('show no chip before any is started', () => {

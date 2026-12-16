@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, waitFor } from './harness';
+import { startMain, tempDir, tempMachine, waitFor, type MainHarness } from './harness';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -24,13 +24,17 @@ async function leftWaitingSession(userDataDir?: string) {
 
 const sessionOf = (list: Session[], id: number) => list.find((s) => s.id === id)!;
 const autoArchived = (items: TranscriptItem[]) => items.filter((i) => i.kind === 'auto-archived');
-const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+const notArchiving = (main: MainHarness, id: number) =>
+  waitFor(main.api, 'sessions', (list) => {
+    const session = sessionOf(list, id);
+    return session.archiving === undefined || session.status === 'archived';
+  });
 
 describe('Auto-archive Sessions left Waiting', () => {
   it('is off by default: a Session left Waiting stays', async () => {
     const { main, id } = await leftWaitingSession();
     await main.elapse(30 * DAY);
-    await settle();
+    await notArchiving(main, id);
 
     expect(sessionOf(await main.api.invoke('sessions.list'), id).status).toBe('waiting');
   });
@@ -40,7 +44,7 @@ describe('Auto-archive Sessions left Waiting', () => {
     await main.api.invoke('settings.set', { autoArchive: { on: true, days: 3 } });
 
     await main.elapse(2 * DAY);
-    await settle();
+    await notArchiving(main, id);
     expect(sessionOf(await main.api.invoke('sessions.list'), id).status).toBe('waiting');
 
     await main.elapse(DAY + 2 * HOUR);
@@ -60,7 +64,7 @@ describe('Auto-archive Sessions left Waiting', () => {
     await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
 
     await main.elapse(2 * DAY);
-    await settle();
+    await notArchiving(main, id);
     expect(sessionOf(await main.api.invoke('sessions.list'), id).status).toBe('waiting');
   });
 
@@ -70,7 +74,7 @@ describe('Auto-archive Sessions left Waiting', () => {
     await main.api.invoke('settings.set', { autoArchive: { on: true, days: 1 } });
 
     await main.elapse(2 * DAY);
-    await settle();
+    await notArchiving(main, id);
     expect(sessionOf(await main.api.invoke('sessions.list'), id).status).toBe('waiting');
     expect(existsSync(join(path, 'notes.txt'))).toBe(true);
   });
@@ -81,7 +85,7 @@ describe('Auto-archive Sessions left Waiting', () => {
     await main.api.invoke('settings.set', { autoArchive: { on: true, days: 1 } });
 
     await main.elapse(3 * DAY);
-    await settle();
+    await notArchiving(main, id);
     expect(sessionOf(await main.api.invoke('sessions.list'), id).status).toBe('waiting');
   });
 
@@ -97,7 +101,7 @@ describe('Auto-archive Sessions left Waiting', () => {
     const again = await startMain({ machine, userDataDir, now: main.clock.now(), pingIntervalMs: HOUR });
     await waitFor(again.api, 'environments', ready);
     await again.elapse(2 * HOUR);
-    await settle();
+    await notArchiving(again, id);
     expect(sessionOf(await again.api.invoke('sessions.list'), id).status).toBe('waiting');
   });
 
@@ -117,7 +121,8 @@ describe('Auto-archive Sessions left Waiting', () => {
 
     await Promise.all([main.api.invoke('settings.set', { autoArchive: { on: true } }), main.api.invoke('settings.set', { autoArchive: { days: 5 } }), main.api.invoke('settings.set', { autoArchive: { days: 6 } })]);
     await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'archived' && sessionOf(list, other.id).status === 'archived');
-    await settle();
+    for (const session of [id, other.id]) await waitFor(main.api, 'transcript', (items) => autoArchived(items).length > 0, { sessionId: session });
+    await main.elapse(0);
 
     for (const session of [id, other.id]) {
       expect(autoArchived(await waitFor(main.api, 'transcript', () => true, { sessionId: session }))).toHaveLength(1);

@@ -1,0 +1,15 @@
+pre-commit:
+  parallel: true
+  jobs:
+    - name: eslint
+      glob: "*.{ts,tsx,mts,mjs,js}"
+      run: pnpm exec eslint --no-warn-ignored {staged_files}
+    - name: stylelint
+      glob: "*.css"
+      run: pnpm exec stylelint --allow-empty-input {staged_files}
+
+pre-push:
+  jobs:
+    - name: typecheck
+      glob: "*.{ts,tsx,mts}"
+      run: pnpm typecheck

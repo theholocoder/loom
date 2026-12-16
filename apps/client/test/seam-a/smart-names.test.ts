@@ -1,5 +1,7 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { git, startMain, tempMachine, until, waitFor, type AcpTurn, type Machine, type MainHarness } from './harness';
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -25,6 +27,15 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
   const found = sessions.find((s) => s.id === id);
   return !!found && check(found);
 };
+
+function namingAgentEnded(main: MainHarness): Promise<void> {
+  return until(() =>
+    readdirSync(main.agentLogsDir).some((name) => {
+      const log = readFileSync(join(main.agentLogsDir, name), 'utf8');
+      return log.includes('loom-names') && /^loom: the agent (exited|was killed)/m.test(log);
+    }),
+  );
+}
 
 function namingPrompts(machine: Machine): string[] {
   return machine
@@ -157,7 +168,7 @@ describe('a Session on the checkout with smart names on', () => {
     machine.release('naming');
 
     await waitFor(main.api, 'sessions', session(start.id, (s) => s.title === 'My title'));
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await namingAgentEnded(main);
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === start.id)!.title).toBe('My title');
   });
 });

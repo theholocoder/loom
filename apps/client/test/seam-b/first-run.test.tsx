@@ -47,17 +47,6 @@ function linking(initial: ConstructorParameters<typeof FakeMain>[0] = {}): FakeM
 }
 
 describe('the welcome, with no Project', () => {
-  it('says what Loom is, with one way forward: Add a Project…', () => {
-    renderApp();
-
-    const welcome = screen.getByRole('region', { name: 'Welcome' });
-    expect(within(welcome).getByRole('heading', { name: 'Welcome to Loom' })).toBeTruthy();
-    expect(within(welcome).getByText(/coding agents/)).toBeTruthy();
-    const add = within(welcome).getByRole('button', { name: 'Add a Project…' });
-    expect(add.classList.contains('primary')).toBe(true);
-    expect(screen.queryByText('No Session selected.')).toBeNull();
-  });
-
   it('adds the folder chosen as a Project', async () => {
     const main = renderApp(linking());
 

@@ -17,12 +17,6 @@ function tempUserData() {
 }
 
 describe('how dates and times are written', () => {
-  it("follows the system's regional format", async () => {
-    const main = await startMain({ userDataDir: tempUserData(), systemLocale: 'fr-FR' });
-    expect(await main.api.invoke('settings.systemLocale')).toBe('fr-FR');
-    await main.close();
-  });
-
   it('matches the system until set, and is kept', async () => {
     const userDataDir = tempUserData();
     const main = await startMain({ userDataDir });

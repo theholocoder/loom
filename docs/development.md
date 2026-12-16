@@ -18,10 +18,12 @@ Common tasks are in the `justfile` (`just` lists them):
 ```bash
 just install        # mise install, then pnpm install
 just dev            # build the bridge and run the app (alias: just start)
-just lint           # typecheck, go vet, gofmt check
+just lint           # ESLint, Stylelint, typecheck, go vet, gofmt check
 just test           # seams C, A and B, then the Electron smoke tests
 just screenshots    # take the README's screenshots again
 ```
+
+`pnpm lint` runs ESLint and Stylelint on the Client (`eslint.config.mjs`, `stylelint.config.mjs`; Loom's own ESLint rules are in `lint/`). `pnpm install` installs Lefthook's git hooks (`lefthook.yml`): pre-commit lints the staged files, pre-push typechecks when the push changes TypeScript. CI's Lint job runs `pnpm lint` on every pull request. In seams A and B, ESLint rejects a test that waits on real time (a `setTimeout` sleep, or a loop against a `Date.now()` deadline): it fails on a loaded machine and passes on a broken one, so wait for the event (`waitFor`) or advance the `ManualClock` instead. The harness's `until`, `eventually`, `processEnded` and `launched` poll what has no event to wait on (a process, a file a stand-in writes); a wait nothing can replace takes an `eslint-disable-next-line no-restricted-syntax` with the reason, as `terminals.test.ts` does. ESLint parses with typescript-eslint, which doesn't support TypeScript 7 yet: the workspace root pins TypeScript 6 for it, while the Client typechecks with its own TypeScript 7.
 
 With no display, run the smoke tests headless: `LOOM_SMOKE_HEADLESS=1 just test`.
 

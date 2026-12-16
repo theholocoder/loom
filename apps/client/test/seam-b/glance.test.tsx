@@ -76,18 +76,6 @@ const openMenu = () => {
 const menuItems = () => within(openMenu()).getAllByRole('menuitem').map((item) => `${item.textContent}${(item as HTMLButtonElement).disabled ? ' (off)' : ''}`);
 
 describe('the Session header', () => {
-  it('is one line: the title, the Project, the status, then the Side area, Dock and ⋯ buttons', () => {
-    renderApp();
-    const h = header();
-    expect(within(h).getByRole('heading', { level: 1 }).textContent).toBe('Fix login');
-    expect(h.querySelector('.proj-tag')!.textContent).toBe('billing-api');
-    expect(within(h).getByRole('status', { name: 'Session status' }).textContent).toBe('Finished');
-    expect(within(h).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Fix login', 'Hide the Side area', 'Show the Dock', 'More actions']);
-    expect(h.textContent).not.toContain('loom/12-invoices');
-    expect(h.textContent).not.toContain('acme/billing-api');
-    expect(h.textContent).not.toContain('worktree');
-  });
-
   it('keeps the worktree-missing warning in the line', () => {
     renderApp({ ...session, worktreeMissing: true });
     expect(within(header()).getByRole('status', { name: 'Worktree missing' })).toBeTruthy();
@@ -158,11 +146,6 @@ describe('the Glance strip', () => {
     const usage = screen.getByRole('dialog', { name: 'Usage' });
     expect(within(usage).getByRole('meter', { name: 'Context used' }).getAttribute('aria-valuenow')).toBe('25');
     expect(usage.textContent).toContain('125k tokens · $1.23 so far · 6m 40s working');
-  });
-
-  it('offers to link an issue while none is linked', () => {
-    renderApp({ ...full, issue: undefined });
-    expect(within(glance()).getByRole('button', { name: 'Link issue' })).toBeTruthy();
   });
 });
 

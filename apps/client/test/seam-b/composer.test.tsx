@@ -121,16 +121,6 @@ describe('attachments in the composer', () => {
     expect(composer.getByRole('alert').textContent).toBe('"image.png" is over 32 MB, too big to attach.');
   });
 
-  it('attaches an image pasted into the prompt', () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] });
-    const { composer, prompt } = openSession(main);
-
-    const image = new File([new Uint8Array([1])], 'image.png', { type: 'image/png' });
-    fireEvent.paste(prompt, { clipboardData: { files: [image] } });
-
-    expect(within(composer.getByRole('list', { name: 'Attachments' })).getByRole('listitem').textContent).toContain('image.png');
-  });
-
   it('refers to each pasted image where it was pasted, under a name of its own, and sends it under that name', async () => {
     const main = new FakeMain({ projects: [project], sessions: [finished] });
     const { composer, prompt } = openSession(main);

@@ -162,7 +162,7 @@ describe('archiving a Session with unsaved work', () => {
 
     fireEvent.keyDown(document.body, { key: 'e' });
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await screen.findByRole('group', { name: 'What went wrong' })).textContent).toContain('This Session is being archived.');
     expect(main.invoked.filter((i) => i.command === 'sessions.archive').map((i) => i.params)).toEqual([{ id: done.id }, { id: done.id, commitWork: true }]);
   });
 
@@ -180,7 +180,6 @@ describe('archiving a Session with unsaved work', () => {
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Commit and archive' }));
 
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.list')).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(card().querySelector('.archive-line.failed')!.textContent).toBe("Couldn't commit the work: index.lock exists");
     expect(card().querySelector('.row-error')).toBeNull();
@@ -257,7 +256,7 @@ describe('an archive that failed', () => {
     fireEvent.click(within(card()).getByRole('button', { name: 'Retry' }));
 
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await within(card()).findByRole('alert')).textContent).toBe('This Session is being archived.');
     expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toHaveLength(1);
   });
 

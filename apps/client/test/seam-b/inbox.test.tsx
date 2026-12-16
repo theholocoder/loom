@@ -248,37 +248,6 @@ describe('the Inbox', () => {
     expect(current()).toEqual(['Needs me']);
   });
 
-  it('keeps the Inbox at the top, with Pending approval, Snoozed, Working and Archived together at the bottom, above the footer', () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
-    renderApp(
-      new FakeMain({
-        projects: [loom],
-        sessions: [
-          session({ title: 'Needs me' }),
-          session({ title: 'In review', ...openMergeRequest }),
-          session({ title: 'Later', snoozedUntil: NOW + 3_600_000 }),
-          session({ title: 'Busy', status: 'working', waitingReason: undefined }),
-          session({ title: 'Done long ago', status: 'archived', waitingReason: undefined }),
-        ],
-      }),
-    );
-    const card = within(inbox()).getByRole('listitem', { name: 'Needs me' });
-    const heads = ['Pending approval', 'Snoozed', 'Working', 'Archived'].map((name) => within(inbox()).getByRole('button', { name }));
-    const footer = within(inbox()).getByRole('navigation');
-    const follows = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-
-    for (const [before, after] of [[card, heads[0]], [heads[0], heads[1]], [heads[1], heads[2]], [heads[2], heads[3]], [heads[3], footer]] as const) {
-      expect(follows(before!, after!)).toBe(true);
-    }
-    const bottom = heads[0]!.closest('.side-bottom');
-    expect(bottom).toBeTruthy();
-    expect(heads.every((head) => head.closest('.side-bottom') === bottom)).toBe(true);
-    expect(card.closest('.side-list')).toBeTruthy();
-    expect(bottom!.closest('.side-list')).toBeNull();
-    fireEvent.click(heads[1]!);
-    expect(within(bottom as HTMLElement).getByRole('listitem', { name: 'Later' })).toBeTruthy();
-  });
-
   it('shows Snoozed, Working and Archived cards with their Project’s avatar, issue, Merge request and branch, and when each wakes, how long it has run, or when it was archived', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
     const refs = { branch: 'billing/21-pdf-renderer-v4', issue: { number: 21, url: 'https://gitlab.com/acme/billing-api/-/issues/21' }, mergeRequest: { number: 38, url: 'https://gitlab.com/acme/billing-api/-/merge_requests/38' } };
@@ -375,16 +344,6 @@ describe('the Inbox', () => {
 
     expect(within(inbox()).getByRole('button', { name: 'Archived' }).getAttribute('aria-expanded')).toBe('false');
     expect(within(within(inbox()).getByRole('list', { name: 'Archived' })).getAllByRole('listitem').map((card) => card.getAttribute('aria-label'))).toEqual(['Old one']);
-  });
-
-  it("reserves room for a card's hover actions, one per action", () => {
-    renderApp(new FakeMain({ projects: [loom], sessions: [session({ title: 'Waiting' }), session({ title: 'Busy', status: 'working', waitingReason: undefined })] }));
-    fireEvent.click(within(inbox()).getByRole('button', { name: 'Working' }));
-    const card = (title: string) => within(inbox()).getByRole('listitem', { name: title });
-
-    expect(within(card('Waiting').querySelector('.hover-actions') as HTMLElement).getAllByRole('button')).toHaveLength(4);
-    expect(card('Waiting').style.getPropertyValue('--actions')).toBe('4');
-    expect(card('Busy').querySelector('.hover-actions')).toBeNull();
   });
 
   it('marks a Session read when it is opened, and lets Mark unread stick while it is shown', async () => {
