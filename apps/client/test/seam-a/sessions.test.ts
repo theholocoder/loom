@@ -491,9 +491,7 @@ describe("a Session's transcript", () => {
     machine.release('rest');
     await waitFor(main.api, 'transcript', (items) => agentText(items) === 'Hello, world!', { sessionId: id });
 
-    // A kill leaves the database as it is on disk: start main on a copy of it.
-    // Main runs in this process and writes synchronously, so the copy can't be torn.
-    const killed = killedCopy(main.userDataDir);
+    const killed = databaseAsAKillLeavesIt(main.userDataDir);
     const again = await started(machine, killed);
 
     expect(await waitFor(again.api, 'transcript', (items) => items.length > 0, { sessionId: id })).toEqual([
@@ -525,7 +523,7 @@ describe("a Session's transcript", () => {
   });
 });
 
-function killedCopy(userDataDir: string): string {
+function databaseAsAKillLeavesIt(userDataDir: string): string {
   const copy = tempDir('loom-killed-');
   for (const file of ['loom.db', 'loom.db-wal']) {
     if (existsSync(join(userDataDir, file))) copyFileSync(join(userDataDir, file), join(copy, file));

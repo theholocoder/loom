@@ -4,7 +4,7 @@ import { exec, type ExecResult } from '../environments/exec';
 import { commandFailure } from '../environments/failures';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
 import type { DiffBaseSource, DiffCounts, DiffFile, DiffFileChange, DiffScope, DiffStat, DiffSummary, FileDiff } from '../../shared/api';
-import type { GitEnvironment } from './working-copies';
+import { diffBaseConfigKey, type GitEnvironment } from './working-copies';
 
 export const MAX_FILE_DIFF_CHARS = 512 * 1024;
 const MAX_FILE_DIFF_LINES = 20_000;
@@ -118,7 +118,7 @@ export class WorkingCopyDiff {
     }
     const branch = await this.branch();
     if (!branch) throw new UserError("This Session's working copy isn't on a branch, so its diff has no base to keep.");
-    await this.gitOrThrow(['config', '--local', `branch.${branch}.loomBase`, base]);
+    await this.gitOrThrow(['config', '--local', diffBaseConfigKey(branch), base]);
   }
 
   async possibleBaseBranches(): Promise<string[]> {
@@ -138,7 +138,7 @@ export class WorkingCopyDiff {
 
   private async baseCandidates(head: string | undefined): Promise<BaseCandidate[]> {
     const branch = await this.branch();
-    const recorded = branch ? await this.git(['config', '--get', `branch.${branch}.loomBase`]) : undefined;
+    const recorded = branch ? await this.git(['config', '--get', diffBaseConfigKey(branch)]) : undefined;
     // Where each candidate's branch may be: on `origin` unless it says otherwise.
     const own = this.target.defaultBranch;
     return [
