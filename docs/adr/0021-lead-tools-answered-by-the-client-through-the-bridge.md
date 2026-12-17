@@ -1,5 +1,7 @@
 # A Lead's tools are answered by the Client, through the bridge
 
+_Its Lead model is superseded by ADR 0023: the bridge, token and tools stay._
+
 A **Lead** (#365) needs tools that return what Loom knows: the Sessions it started, what one of them did, the Session it just started. Loom's tools so far (`link_merge_request`, `link_issue`, `render_html`) return nothing of the sort: `loom-bridge mcp` answers them on its own and Loom acts on seeing the agent call them. Only the Client holds Sessions and their state, so the Lead's tools are answered there.
 
 `loom-bridge mcp` runs inside the **Environment**, started by the agent. Loom passes it, in the MCP server's env, the address of a local socket its Environment's bridge listens on and a token naming the Lead's Session. It relays each call of a Lead tool over that socket to the bridge, which relays it to the Client over the channel it already holds (ADR 0008); the Client answers, and the answer goes back the same way. Without a token, or for a Session that isn't a Lead, the Lead's tools aren't listed.
