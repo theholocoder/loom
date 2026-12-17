@@ -155,6 +155,13 @@ describe('the Inbox', () => {
     }
   });
 
+  it('hides the Pending approval, Snoozed and Working sections while they hold no Session, and keeps Archived', () => {
+    renderApp(new FakeMain({ projects: [loom], sessions: [session({ title: 'Needs me' })] }));
+
+    for (const section of ['Pending approval', 'Snoozed', 'Working']) expect(within(inbox()).queryByRole('button', { name: section })).toBeNull();
+    expect(within(inbox()).getByRole('button', { name: 'Archived' }).textContent).toContain('0');
+  });
+
   it('keeps a read Session whose open Merge request Babysit watches in a collapsed Pending approval section, out of the Inbox', () => {
         renderApp(
       new FakeMain({
@@ -217,7 +224,7 @@ describe('the Inbox', () => {
 
     const list = within(inbox()).getByRole('list', { name: 'Inbox' });
     for (const title of ['Feedback', 'Asks', 'Not watched', 'Cut off', 'Merged']) expect(within(list).getByRole('listitem', { name: title })).toBeTruthy();
-    expect(within(inbox()).getByRole('button', { name: 'Pending approval' }).textContent).toContain('0');
+    expect(within(inbox()).queryByRole('button', { name: 'Pending approval' })).toBeNull();
   });
 
   it('moves a Session into Pending approval as soon as its agent finishes, unread, and back to the Inbox when Babysit brings feedback', () => {
@@ -235,7 +242,7 @@ describe('the Inbox', () => {
     act(() => main.publish('sessions', [{ ...main.value('sessions')[0]!, waitingReason: 'feedback', unread: true, updatedAt: working.updatedAt + 2 }]));
 
     expect(within(within(inbox()).getByRole('list', { name: 'Inbox' })).getByRole('listitem', { name: 'In review' })).toBeTruthy();
-    expect(pendingHead().textContent).toContain('0');
+    expect(within(inbox()).queryByRole('button', { name: 'Pending approval' })).toBeNull();
   });
 
   it('steps with j through the Inbox only, skipping a Session Pending approval', () => {

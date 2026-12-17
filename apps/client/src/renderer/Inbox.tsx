@@ -97,7 +97,7 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect }:
         <Section label="Working" icon={LoaderCircle} sessions={working} opensOn={holdsViewed(working)}>
           {sectionCards('Working', working)}
         </Section>
-        <Section label="Archived" icon={Archive} sessions={archived} opensOn={false} collapsed={viewedArchived.length > 0 && sectionCards('Archived', viewedArchived)}>
+        <Section label="Archived" icon={Archive} sessions={archived} opensOn={false} shownWhenEmpty collapsed={viewedArchived.length > 0 && sectionCards('Archived', viewedArchived)}>
           {sectionCards('Archived', archived)}
         </Section>
       </div>
@@ -415,11 +415,12 @@ function UnreadDot() {
   return <span className="unread-dot" role="img" aria-label="Unread" />;
 }
 
-function Section({ label, icon: Icon, sessions, opensOn, collapsed, children }: { label: string; icon: LucideIcon; sessions: Session[]; opensOn: boolean; collapsed?: ReactNode; children: ReactNode }) {
+function Section({ label, icon: Icon, sessions, opensOn, shownWhenEmpty = false, collapsed, children }: { label: string; icon: LucideIcon; sessions: Session[]; opensOn: boolean; shownWhenEmpty?: boolean; collapsed?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (opensOn) setOpen(true);
   }, [opensOn]);
+  if (sessions.length === 0 && !shownWhenEmpty) return null;
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <>

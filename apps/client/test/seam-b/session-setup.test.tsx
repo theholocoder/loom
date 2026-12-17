@@ -190,9 +190,7 @@ describe('a Session whose setup failed', () => {
       ['waiting', 'Starting OpenCode'],
     ]);
     expect(screen.getByRole('status', { name: 'Session status' }).textContent).toBe("Couldn't start");
-    const working = inbox().getByRole('button', { name: 'Working' });
-    if (working.getAttribute('aria-expanded') === 'false') fireEvent.click(working);
-    expect(within(inbox().getByRole('list', { name: 'Working' })).queryByRole('listitem')).toBeNull();
+    expect(inbox().queryByRole('button', { name: 'Working' })).toBeNull();
     const card = within(inbox().getByRole('list', { name: 'Inbox' })).getByRole('listitem', { name: 'Add a loading state' });
     expect(card.textContent).toContain("Couldn't start");
     expect(within(card).getByRole('img', { name: "Couldn't start" }).getAttribute('class')).toBe('st-setup-failed');
