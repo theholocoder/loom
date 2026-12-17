@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"os/exec"
 	"time"
 	"unicode/utf8"
@@ -68,6 +70,9 @@ func runCommand(ctx context.Context, env shellenv.Env, params execParams) (*exec
 		return nil, stopped
 	}
 	if !exited(err) {
+		if missingDirectory(params.Cwd) {
+			return nil, &Error{Code: "no_directory", Message: fmt.Sprintf("the folder %s doesn't exist", params.Cwd)}
+		}
 		return nil, &Error{Code: "exec_failed", Message: err.Error()}
 	}
 	out, whole := fitEncoded(stdout.String(), maxEncodedStdout)
@@ -105,6 +110,16 @@ func exited(err error) bool {
 	// ErrWaitDelay: the command exited, but something it started kept its
 	// output open; what it printed before exiting still counts.
 	return err == nil || errors.As(err, &exit) || errors.Is(err, exec.ErrWaitDelay)
+}
+
+// With SysProcAttr set, as proc.Isolate does, Go skips its own check of the
+// working directory and reports a missing one as if the program were missing.
+func missingDirectory(dir string) bool {
+	if dir == "" {
+		return false
+	}
+	_, err := os.Stat(dir)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 func fitEncoded(text string, limit int) (string, bool) {
