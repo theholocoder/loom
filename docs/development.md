@@ -6,7 +6,7 @@ See [`CONTEXT.md`](../CONTEXT.md) for the domain language and [`docs/adr/`](adr/
 
 - `apps/client`: the Electron Client (TypeScript, electron-vite, React).
   - `src/main`: main, which owns all state; `src/main/loom.ts` builds it with no Electron in it.
-  - `src/preload`, `src/renderer`: the UI, which talks to main only through the typed API in `src/shared/api.ts`.
+  - `src/preload`, `src/renderer`: the UI, which talks to main only through the typed API in `src/shared/api.ts`. ESLint holds each process to its own folder and `src/shared`, and keeps Node and Electron out of the renderer and `src/shared` (`lint/process-boundaries.mjs`).
   - `resources`: the app icon.
 - `bridge`: `loom-bridge`, the Go helper main drives each Environment through (ADR 0008).
 - `assets`: the logo (`logo.svg`, `logo-dark.svg` for dark backgrounds) and the app icon's source (`icon.svg`).
