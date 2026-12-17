@@ -50,6 +50,7 @@ export interface SessionsTable {
   auto_prompts_in_a_row: number;
   approval_mode: ApprovalMode;
   unread: number;
+  pinned: number;
   snoozed_until: number | null;
   continues_at: number | null;
   woke_at: number | null;

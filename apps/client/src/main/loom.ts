@@ -718,6 +718,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.setBabysitting': (params) => sessionService.setBabysitting(params),
     'sessions.setUnread': (params) => sessionService.setUnread(params),
     'sessions.snooze': (params) => sessionService.snooze(params),
+    'sessions.pin': (params) => sessionService.pin(params),
     'sessions.rename': (params) => sessionService.rename(params),
     'sessions.searchConversations': async ({ words }) => {
       if (!Array.isArray(words)) throw new Error('A search needs the words to look for.');

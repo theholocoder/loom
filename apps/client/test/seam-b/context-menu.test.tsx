@@ -93,22 +93,22 @@ function select(element: Element) {
 }
 
 describe("a Session's right-click menu", () => {
-  it('offers, on its Inbox card, a new Session in its worktree and Snooze, Rename and Mark unread, then Archive and Delete', () => {
+  it('offers, on its Inbox card, a new Session in its worktree, Pin and Snooze, Rename and Mark unread, then Archive and Delete', () => {
     renderApp([session({ title: 'Fix login' })]);
     fireEvent.contextMenu(card('Fix login'));
-    expect(items()).toEqual(['New Session in this worktree', 'Snooze…', '—', 'Rename…', 'Mark unread', '—', 'Archive', 'Delete…']);
+    expect(items()).toEqual(['New Session in this worktree', 'Pin', 'Snooze…', '—', 'Rename…', 'Mark unread', '—', 'Archive', 'Delete…']);
   });
 
   it('offers the same on the Session header', async () => {
     const main = renderApp([session({ title: 'Fix login' })]);
     fireEvent.click(within(card('Fix login')).getByRole('button', { name: 'Fix login' }));
     fireEvent.contextMenu(screen.getByRole('heading', { name: 'Fix login' }));
-    expect(items()).toEqual(['New Session in this worktree', 'Snooze…', '—', 'Rename…', 'Mark unread', '—', 'Archive', 'Delete…']);
+    expect(items()).toEqual(['New Session in this worktree', 'Pin', 'Snooze…', '—', 'Rename…', 'Mark unread', '—', 'Archive', 'Delete…']);
     pick('Archive');
     await waitFor(() => expect(invoked(main, 'sessions.archive')).toEqual([{ id: main.value('sessions')[0]!.id }]));
   });
 
-  it("can't snooze a Working Session nor mark an unread one unread, and offers an archived one Reopen instead of Snooze and Archive", async () => {
+  it("can't snooze a Working Session nor mark an unread one unread, and offers an archived one Reopen instead of Pin, Snooze and Archive", async () => {
     const main = renderApp([session({ title: 'Busy', status: 'working', waitingReason: undefined }), session({ title: 'Done', status: 'archived', waitingReason: undefined, unread: true })]);
     fireEvent.click(screen.getByRole('button', { name: 'Working' }));
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Busy' }));
@@ -119,6 +119,17 @@ describe("a Session's right-click menu", () => {
     expect(items()).toEqual(['New Session on this branch', '—', 'Rename…', '(Mark unread)', '—', 'Reopen', 'Delete…']);
     pick('Reopen');
     await waitFor(() => expect(invoked(main, 'sessions.unarchive')).toEqual([{ id: main.value('sessions').find((s) => s.title === 'Done')!.id }]));
+  });
+
+  it('pins a Session and unpins a pinned one', async () => {
+    const main = renderApp([session({ title: 'Fix login' }), session({ title: 'Keep handy', pinned: true })]);
+    const [fix, handy] = main.value('sessions');
+    fireEvent.contextMenu(card('Fix login'));
+    pick('Pin');
+    fireEvent.contextMenu(card('Keep handy'));
+    expect(items()).toContain('Unpin');
+    pick('Unpin');
+    await waitFor(() => expect(invoked(main, 'sessions.pin')).toEqual([{ id: fix!.id, pinned: true }, { id: handy!.id, pinned: false }]));
   });
 
   it("can't mark unread an archived Session, nor one whose worktree is missing, as main refuses the one and the palette the other", () => {

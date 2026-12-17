@@ -565,6 +565,7 @@ export interface Session {
   waitingReason?: WaitingReason;
   error?: string;
   unread: boolean;
+  pinned?: true;
   snoozedUntil?: number;
   continuesAt?: number;
   createdAt: number;
@@ -1269,6 +1270,7 @@ export interface Commands {
   'sessions.setPanels': { params: { id: number; panels: SessionPanels }; result: void };
   'sessions.setUnread': { params: { id: number; unread: boolean }; result: boolean };
   'sessions.snooze': { params: { id: number; until: number | null }; result: void };
+  'sessions.pin': { params: { id: number; pinned: boolean }; result: void };
   'usage.dashboard': { params: { days: UsageRange }; result: UsageDashboard };
   'usage.read': { params: void; result: void };
   'usage.models': { params: void; result: PricedModel[] };

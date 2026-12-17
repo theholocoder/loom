@@ -548,3 +548,52 @@ describe('the Inbox', () => {
   });
 });
 
+
+describe('pinned Sessions', () => {
+  const titles = (section: string) => within(within(inbox()).getByRole('list', { name: section })).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'));
+  const snoozedUntil = NOW + 3_600_000;
+
+  it('come first in the Inbox, Pending approval, Snoozed and Working, each marked pinned, and in that order with j', () => {
+    renderApp(
+      new FakeMain({
+        projects: [loom],
+        sessions: [
+          session({ title: 'Older pinned', pinned: true, updatedAt: NOW - 5 * 60_000 }),
+          session({ title: 'Recent', updatedAt: NOW - 60_000 }),
+          session({ title: 'Reviewed', waitingReason: 'stopped', updatedAt: NOW - 60_000, ...openMergeRequest }),
+          session({ title: 'Reviewed pinned', waitingReason: 'stopped', pinned: true, updatedAt: NOW - 5 * 60_000, ...openMergeRequest }),
+          session({ title: 'Wakes first', snoozedUntil }),
+          session({ title: 'Wakes later pinned', pinned: true, snoozedUntil: snoozedUntil + 60_000 }),
+          session({ title: 'Busy', status: 'working', waitingReason: undefined }),
+          session({ title: 'Busy pinned', status: 'working', waitingReason: undefined, pinned: true }),
+        ],
+      }),
+    );
+    for (const section of ['Pending approval', 'Snoozed', 'Working']) fireEvent.click(within(inbox()).getByRole('button', { name: section }));
+
+    expect(titles('Inbox')).toEqual(['Older pinned', 'Recent']);
+    expect(titles('Pending approval')).toEqual(['Reviewed pinned', 'Reviewed']);
+    expect(titles('Snoozed')).toEqual(['Wakes later pinned', 'Wakes first']);
+    expect(titles('Working')).toEqual(['Busy pinned', 'Busy']);
+    expect(within(within(inbox()).getByRole('listitem', { name: 'Older pinned' })).getByRole('img', { name: 'Pinned' })).toBeTruthy();
+    expect(within(within(inbox()).getByRole('listitem', { name: 'Recent' })).queryByRole('img', { name: 'Pinned' })).toBeNull();
+
+    const current = () => within(inbox()).queryAllByRole('button', { current: true }).map((b) => b.getAttribute('aria-label'));
+    fireEvent.keyDown(document.body, { key: 'j' });
+    expect(current()).toEqual(['Older pinned']);
+    fireEvent.keyDown(document.body, { key: 'j' });
+    expect(current()).toEqual(['Recent']);
+  });
+
+  it('bring their Session tree first, ahead of more recent Sessions', () => {
+    const first = session({ title: 'Plan billing', updatedAt: NOW - 10 * 60_000 });
+    renderApp(
+      new FakeMain({
+        projects: [loom],
+        sessions: [first, session({ title: 'Recent', updatedAt: NOW - 60_000 }), session({ title: 'Nested pinned', parentId: first.id, treeId: first.id, pinned: true, updatedAt: NOW - 20 * 60_000 })],
+      }),
+    );
+
+    expect(within(within(inbox()).getByRole('list', { name: 'Inbox' })).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual(['Plan billing', 'Nested pinned', 'Plan billing', 'Recent']);
+  });
+});
