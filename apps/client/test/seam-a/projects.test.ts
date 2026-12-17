@@ -326,6 +326,19 @@ describe("a Project's Forge on GitLab, as glab reports it", () => {
     expect((await link(machine, 'https://gitlab.example.org/team/docs.git')).forge).toMatchObject({ state: 'available', kind: 'gitlab' });
   });
 
+  it("reads glab's own version line, not another version it prints", async () => {
+    const machine = tempMachine();
+    machine.installForgeCli('glab', { signedInHosts: ['gitlab.example.org'], version: 'warning: config schema 1.0.0 is deprecated\nglab 1.134.0 ()\n' });
+
+    expect((await link(machine, 'https://gitlab.example.org/team/docs.git')).forge).toMatchObject({ state: 'available', kind: 'gitlab' });
+  });
+
+  it('reports glab missing on a GitLab host without asking it anything more', async () => {
+    const machine = tempMachine();
+
+    expect((await link(machine, 'https://gitlab.example.org/team/docs.git')).forge).toMatchObject({ state: 'cli-missing', kind: 'gitlab', host: 'gitlab.example.org' });
+  });
+
   it("doesn't ask glab its version when repo view resolves the repository, which needs a recent enough glab", async () => {
     const machine = tempMachine();
     machine.installForgeCli('glab', { signedInHosts: [], repoView });
