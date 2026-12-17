@@ -133,7 +133,7 @@ function EnvironmentChoice({ distros, onChoose, onCancel }: { distros: Environme
     wrapTo.focus();
   };
   return (
-    <div className="scrim" onKeyDown={onKeyDown}>
+    <div className="scrim" onKeyDown={onKeyDown} onMouseDown={(event) => event.target === event.currentTarget && event.preventDefault()}>
       <div className="card modal" role="dialog" aria-modal="true" aria-labelledby={`${name}-title`} aria-describedby={`${name}-text`} tabIndex={-1}>
         <div className="card-head">
           <FolderGit2 className="sm" />
@@ -227,9 +227,9 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
   const adding = adder.linking || !!adder.dialog;
   const wasAdding = useRef(adding);
   useEffect(() => {
-    if (wasAdding.current && !adding && document.activeElement === document.body) addButton.current?.focus();
+    if (wasAdding.current && !adding && !adder.added && document.activeElement === document.body) addButton.current?.focus();
     wasAdding.current = adding;
-  }, [adding]);
+  }, [adding, adder.added]);
   const onFilterKey = (event: KeyboardEvent) => {
     if (event.key === 'Enter' && listed[0]) {
       event.preventDefault();

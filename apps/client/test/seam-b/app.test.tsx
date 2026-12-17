@@ -486,6 +486,13 @@ describe('Projects', () => {
       await waitFor(() => expect(document.activeElement).toBe(addProjectButton()));
     });
 
+    it('keeps focus in the choice when its backdrop is clicked', () => {
+      openProjects(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }));
+      fireEvent.click(addProjectButton());
+
+      expect(fireEvent.mouseDown(choice().parentElement!)).toBe(false);
+    });
+
     it('keeps Shift+Tab inside the choice after a click on its text', () => {
       openProjects(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }));
       fireEvent.click(addProjectButton());
