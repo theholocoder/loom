@@ -1856,6 +1856,7 @@ export class Sessions {
       }
     }
     await this.switched(id);
+    if (!this.store.has(id)) return;
     const { model, effort, primaryAgent } = this.store.get(id);
     try {
       await agent.configure({ model, effort, primaryAgent });
@@ -2178,7 +2179,7 @@ export class Sessions {
   }
 
   private fail(id: number, error: string, { evenIfWaiting = false, limitResetsAt }: { evenIfWaiting?: boolean; limitResetsAt?: number } = {}): void {
-    if (this.shuttingDown) return;
+    if (this.shuttingDown || !this.store.has(id)) return;
     const { status } = this.store.get(id);
     const inRun = this.inRun(id) || this.betweenRuns.has(id);
     if (!inRun && !(evenIfWaiting && status === 'waiting')) return;
