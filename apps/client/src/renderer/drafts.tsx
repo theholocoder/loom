@@ -1,28 +1,66 @@
-import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
-type Drafts = Map<string, Map<string, unknown>>;
+type Parts = ReadonlyMap<string, unknown>;
+
+class Drafts {
+  private readonly owners = new Map<string, Parts>();
+  private readonly listeners = new Set<() => void>();
+
+  get(owner: string): Parts | undefined {
+    return this.owners.get(owner);
+  }
+
+  list(): string[] {
+    return [...this.owners.keys()];
+  }
+
+  setPart(owner: string, part: string, value: unknown): void {
+    this.replace(owner, new Map(this.owners.get(owner)).set(part, value));
+  }
+
+  replace(owner: string, parts: Parts): void {
+    this.owners.set(owner, parts);
+    this.changed();
+  }
+
+  delete(owner: string): Parts | undefined {
+    const parts = this.owners.get(owner);
+    if (this.owners.delete(owner)) this.changed();
+    return parts;
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+
+  private changed(): void {
+    for (const listener of [...this.listeners]) listener();
+  }
+}
 
 const DraftsContext = createContext<Drafts | undefined>(undefined);
+const NO_DRAFTS = new Drafts();
 
 export function DraftsProvider({ children }: { children: ReactNode }) {
-  const [drafts] = useState<Drafts>(() => new Map());
+  const [drafts] = useState(() => new Drafts());
   return <DraftsContext.Provider value={drafts}>{children}</DraftsContext.Provider>;
 }
 
 export function useKeptState<T>(owner: string | undefined, part: string, initial: T): [T, (next: T | ((was: T) => T)) => void] {
   const drafts = useContext(DraftsContext);
-  const draft = () => (owner === undefined || !drafts ? undefined : drafts.get(owner) ?? drafts.set(owner, new Map()).get(owner)!);
+  const kept = () => (owner === undefined ? undefined : drafts?.get(owner));
   const [value, setValue] = useState<T>(() => {
-    const parts = draft();
+    const parts = kept();
     return parts?.has(part) ? (parts.get(part) as T) : initial;
   });
   const latest = useRef(value);
   latest.current = value;
   const set = (next: T | ((was: T) => T)) => {
-    const parts = draft();
+    const parts = kept();
     const was = parts?.has(part) ? (parts.get(part) as T) : latest.current;
     const now = typeof next === 'function' ? (next as (was: T) => T)(was) : next;
-    parts?.set(part, now);
+    if (owner !== undefined) drafts?.setPart(owner, part, now);
     latest.current = now;
     setValue(now);
   };
@@ -34,15 +72,29 @@ export function useForgetDraft(): (owner: string) => void {
   return (owner) => void drafts?.delete(owner);
 }
 
-export function useDraftKeeper(): { keep: (owner: string, parts: Record<string, unknown>) => void; take: (owner: string) => Map<string, unknown> | undefined; owners: () => string[] } {
+export function useDraftKeeper(): { get: (owner: string) => Parts | undefined; keep: (owner: string, parts: Record<string, unknown>) => void; keepPart: (owner: string, part: string, value: unknown) => void; take: (owner: string) => Parts | undefined; owners: () => string[] } {
   const drafts = useContext(DraftsContext);
   return {
-    owners: () => [...(drafts?.keys() ?? [])],
-    keep: (owner, parts) => void drafts?.set(owner, new Map(Object.entries(parts))),
-    take: (owner) => {
-      const parts = drafts?.get(owner);
-      drafts?.delete(owner);
-      return parts;
-    },
+    get: (owner) => drafts?.get(owner),
+    owners: () => drafts?.list() ?? [],
+    keep: (owner, parts) => drafts?.replace(owner, new Map(Object.entries(parts))),
+    keepPart: (owner, part, value) => drafts?.setPart(owner, part, value),
+    take: (owner) => drafts?.delete(owner),
   };
+}
+
+export function useDraft(owner: string): Parts | undefined {
+  const drafts = useContext(DraftsContext) ?? NO_DRAFTS;
+  return useSyncExternalStore(drafts.subscribe, () => drafts.get(owner));
+}
+
+export function useOwnersHolding(holds: (parts: Parts) => boolean): ReadonlySet<string> {
+  const drafts = useContext(DraftsContext) ?? NO_DRAFTS;
+  const listed = useSyncExternalStore(drafts.subscribe, () =>
+    drafts
+      .list()
+      .filter((owner) => holds(drafts.get(owner)!))
+      .join('\n'),
+  );
+  return useMemo(() => new Set(listed ? listed.split('\n') : []), [listed]);
 }

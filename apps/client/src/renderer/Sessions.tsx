@@ -1,6 +1,6 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, awaitsWorktree, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
+import { APPROVAL_MODES, awaitsWorktree, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { DelegationFilterBar, nestedSessions, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type DelegationFilter } from './NestedSessions';
 import { delegationParts, needsYouOf, type DelegationPart } from './delegation-log';
 import { WAITING } from './status-looks';
@@ -49,12 +49,46 @@ import { withNote, type PendingComment } from './diff-comments';
 import { useSessionMenu } from './SessionMenu';
 import { isFreeEscape } from './escape';
 import { addToContextMenu, selectedText } from './ContextMenu';
-import { useDraftKeeper, useForgetDraft, useKeptState } from './drafts';
+import { useDraft, useDraftKeeper, useForgetDraft, useKeptState, useOwnersHolding } from './drafts';
 import { ErrorAlert } from './action';
 
 const NEW_SESSION_DRAFT = 'new-session';
-const sessionDraft = (id: number) => `session:${id}`;
-const setupDraft = (id: number) => `setup:${id}`;
+const SESSION_DRAFT = 'session:';
+const SETUP_DRAFT = 'setup:';
+const sessionDraft = (id: number) => `${SESSION_DRAFT}${id}`;
+const setupDraft = (id: number) => `${SETUP_DRAFT}${id}`;
+const idOfDraft = (prefix: string, owner: string) => (owner.startsWith(prefix) ? Number(owner.slice(prefix.length)) : undefined);
+
+type DraftParts = ReadonlyMap<string, unknown>;
+const draftText = (parts: DraftParts | undefined) => (parts?.get('text') as string | undefined) ?? '';
+const draftFiles = (parts: DraftParts | undefined) => (parts?.get('files') as SentDraft['files'] | undefined) ?? [];
+const draftChoices = (parts: DraftParts | undefined) => parts?.get('choices') as NewSessionChoices | undefined;
+
+function holdsPrompt(parts: DraftParts): boolean {
+  return draftText(parts).trim() !== '' || draftFiles(parts).length > 0;
+}
+
+export interface NewSessionDraft {
+  text: string;
+  files: string[];
+  projectId: number | undefined;
+}
+
+export function NewSessionDraftEntry({ render }: { render: (draft: NewSessionDraft) => ReactNode }) {
+  const parts = useDraft(NEW_SESSION_DRAFT);
+  if (!parts || !holdsPrompt(parts)) return null;
+  return render({ text: draftText(parts), files: draftFiles(parts).map((file) => file.name), projectId: draftChoices(parts)?.projectId });
+}
+
+export function useForgetNewSessionDraft(): () => void {
+  const forget = useForgetDraft();
+  return () => forget(NEW_SESSION_DRAFT);
+}
+
+export function useDraftedSessionIds(): ReadonlySet<number> {
+  const owners = useOwnersHolding(holdsPrompt);
+  return useMemo(() => new Set([...owners].map((owner) => idOfDraft(SESSION_DRAFT, owner)).filter((id) => id !== undefined)), [owners]);
+}
 
 export function settingUp(session: Session): 'running' | 'failed' | undefined {
   if (!session.setup) return undefined;
@@ -88,7 +122,7 @@ export function useSetupDraftsCleanup(sessions: Session[]): void {
   const drafts = useDraftKeeper();
   useEffect(() => {
     for (const owner of drafts.owners()) {
-      const id = owner.startsWith('setup:') ? Number(owner.slice('setup:'.length)) : undefined;
+      const id = idOfDraft(SETUP_DRAFT, owner);
       const session = id === undefined ? undefined : sessions.find((listed) => listed.id === id);
       if (session && !session.setup) drafts.take(owner);
     }
@@ -183,7 +217,8 @@ export function NewSession({
 }) {
   const api = useApi();
   const projects = useTopic('projects') ?? [];
-  const restored = restore?.choices;
+  const kept = useDraftKeeper();
+  const [restored] = useState(() => restore?.choices ?? (initialWorkingCopy ? undefined : leftOff(kept.get(NEW_SESSION_DRAFT), initialProjectId, projects)));
   const [projectId, setProjectId] = useState(restored?.projectId ?? initialProjectId);
   const chosen = projects.find((p) => p.id === projectId) ?? projects[0];
   const [pickedWorkingCopy, setPickedWorkingCopy] = useState<WorkingCopyChoice | undefined>(restored?.workingCopy ?? initialWorkingCopy?.workingCopy);
@@ -233,6 +268,11 @@ export function NewSession({
   const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const forgetDraft = useForgetDraft();
   const drafts = useDraftKeeper();
+  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, workingCopy, base: pickedBase, existing, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent, approvalMode: pickedMode };
+  const keptChoices = JSON.stringify(choices);
+  useEffect(() => {
+    if (choices) drafts.keepPart(NEW_SESSION_DRAFT, 'choices', choices);
+  }, [keptChoices]);
   const escape = useRef<() => void>(undefined);
   escape.current = () => !draft.trim() && editedBranch === undefined && onCancel();
   useEffect(() => {
@@ -267,7 +307,6 @@ export function NewSession({
       const taken = effortTaken(models.listed, model, effort);
       const pick = { ...(model !== undefined && { model }), ...(taken !== undefined && { effort: taken }), ...(primaryAgent !== undefined && { primaryAgent }) };
       const session = await api.invoke('sessions.start', { projectId: chosen.id, ...params, ...(issue ? { issue } : {}), agent, ...pick, approvalMode, prompt, ...(attachments.length ? { attachments } : {}) });
-      const choices: NewSessionChoices = { projectId: chosen.id, workingCopy, base: pickedBase, existing, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent, approvalMode: pickedMode };
       drafts.keep(setupDraft(session.id), { text: sent.text, files: sent.files, choices });
       onStarted(session);
       return true;
@@ -460,6 +499,12 @@ export function NewSession({
       )}
     </main>
   );
+}
+
+function leftOff(parts: DraftParts | undefined, projectId: number | undefined, projects: Project[]): NewSessionChoices | undefined {
+  const choices = draftChoices(parts);
+  if (!parts || !holdsPrompt(parts) || !choices || !projects.some((p) => p.id === choices.projectId)) return undefined;
+  return projectId === undefined || projectId === choices.projectId ? choices : undefined;
 }
 
 function workingCopyChoices(offersExisting: boolean, checkoutBranch: string | undefined): { value: WorkingCopyChoice; label: string }[] {
@@ -699,12 +744,12 @@ export function SessionView({
     const typed = drafts.take(NEW_SESSION_DRAFT);
     const drafted = [sent, followUp, typed];
     const text = drafted
-      .map((parts) => parts?.get('text') as string | undefined)
+      .map(draftText)
       .filter(Boolean)
       .join('\n');
-    const files = joinedFiles(...drafted.map((parts) => (parts?.get('files') as SentDraft['files'] | undefined) ?? []));
+    const files = joinedFiles(...drafted.map(draftFiles));
     drafts.keep(NEW_SESSION_DRAFT, { text, caret: text.length, files });
-    onBackToForm?.(session.projectId, { choices: sent?.get('choices') as NewSessionChoices | undefined, error: failure });
+    onBackToForm?.(session.projectId, { choices: draftChoices(sent), error: failure });
   };
 
   const composerSituation = (): string | undefined => {

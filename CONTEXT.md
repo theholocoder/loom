@@ -135,6 +135,10 @@ _Avoid_: Remove (a **Project** is Removed)
 The Client's list of a user's **Waiting** Sessions, one list whatever their **Project**, each showing its Project's avatar: what needs the user's attention now. A Session leaves the Inbox when the user replies (it becomes **Working**), archives it, deletes it or **Snoozes** it, or once it is **Pending approval**. The Inbox counts its entries, **Nested sessions** included.
 _Avoid_: Queue, notifications
 
+**Draft**:
+A prompt the user typed, or **Attachments** they added, in a composer and hasn't sent. Each **Session** keeps its own, and so does the New Session form: one at a time, with its picks: Project, working copy, branch, Issue, Agent, model, **Effort** and **Approval mode**. A Session left with a Draft shows a pencil in the sidebar, as does a folded **Session tree** holding one. The New Session form's Draft is listed at the top of the sidebar, above the **Inbox**, and a click opens the form as the user left it; its Discard button, or Cancel on the form, throws it away. Emptying the composer or sending its message ends a Draft. A Draft lives only while the **Client** runs, and never counts in the Inbox: it isn't **Waiting**.
+_Avoid_: Unsent message
+
 **Notification**:
 A desktop notification that a **Session** went **Waiting**: its run finished or failed, its agent asked a question or for an **Approval request**, **Babysit** brought news of its **Merge request**, or it got stuck. Each kind is turned on in Settings (all are off until then); none comes while the window has the focus on that Session, nor for what the user did themselves (Stop, reopening). **Nested sessions** send none: their **Parent session** hears of them through **Nested session notifications**, and their questions and Approval requests show in the first Session of their **Session tree**. A click opens the Session.
 _Avoid_: Alert, Inbox (the Inbox is the list, not the notification)
