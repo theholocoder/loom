@@ -309,6 +309,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       ...environment.forAgents,
       request: environment.request,
       home: () => environment.status.bridge?.home || undefined,
+      connected: () => environment.status.state === 'connected',
       ready: async () => {
         await environment.ready();
         if (agents.all().some(({ adapter }) => adapter.usage && !usageSync.covers(adapter.name, environment.status.id))) await usageReads.get(environment.status.id);

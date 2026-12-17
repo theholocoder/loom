@@ -7,6 +7,7 @@ import { expandRoot, isWorkingTree, removeWorktree, unsavedWork, worktreesUnder 
 export class WorktreeClaims {
   private readonly gitQueues = new Map<number, Promise<unknown>>();
   private readonly claimed = new Map<string, number>();
+  private readonly lastFound = new Map<number, LeftoverWorktree[]>();
 
   constructor(
     private readonly deps: {
@@ -40,15 +41,21 @@ export class WorktreeClaims {
   }
 
   async leftovers(): Promise<LeftoverWorktree[]> {
-    const found = await Promise.all(
-      this.deps.projects().map((project) =>
-        this.leftoversOf(project).catch((error: unknown) => {
-          console.error(`could not look for leftover worktrees of ${project.name}:`, error);
-          return [];
-        }),
-      ),
-    );
+    const found = await Promise.all(this.deps.projects().map((project) => this.leftoversInConnected(project)));
     return found.flat();
+  }
+
+  private async leftoversInConnected(project: Project): Promise<LeftoverWorktree[]> {
+    const environment = this.deps.environmentOf({ projectId: project.id });
+    if (!environment.connected()) return this.lastFound.get(project.id) ?? [];
+    try {
+      const found = await this.leftoversOf(project, environment);
+      this.lastFound.set(project.id, found);
+      return found;
+    } catch (error) {
+      console.error("could not look for a Project's leftover worktrees:", error);
+      return [];
+    }
   }
 
   async removeLeftover({ projectId, path, discard = false }: Commands['worktrees.removeLeftover']['params']): Promise<RemoveLeftoverResult> {
@@ -67,8 +74,7 @@ export class WorktreeClaims {
     });
   }
 
-  private leftoversOf(project: Project): Promise<LeftoverWorktree[]> {
-    const environment = this.deps.environmentOf({ projectId: project.id });
+  private leftoversOf(project: Project, environment: SessionEnvironment): Promise<LeftoverWorktree[]> {
     return this.inGitQueue(project.id, async () => {
       const unused = (await this.worktreesUnderRoot(project, environment)).filter((worktree) => !this.inUse(worktree.path));
       return Promise.all(

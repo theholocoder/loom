@@ -91,6 +91,7 @@ export interface SessionsOptions {
 }
 
 export interface SessionEnvironment extends AgentEnvironment, GitEnvironment, RecoveringEnvironment {
+  connected(): boolean;
   ready(): Promise<void>;
   restart(): Promise<void>;
   tempDir(): string;
