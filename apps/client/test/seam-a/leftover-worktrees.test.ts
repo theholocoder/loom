@@ -1,15 +1,15 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { git, startMain, tempDir, tempMachine, waitFor } from './harness';
 import type { EnvironmentStatus } from '../../src/shared/api';
 import { slashed } from '../../src/shared/paths';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
+const leftoverErrors = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter(([message]) => String(message).includes('leftover worktrees'));
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
-async function withSession(userDataDir?: string) {
-  const machine = tempMachine();
+async function withSession(userDataDir?: string, machine = tempMachine()) {
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }] } });
   const checkout = machine.gitClone(machine.gitOrigin('billing-api'), 'billing-api');
   const main = await startMain({ machine, userDataDir });
@@ -34,6 +34,37 @@ describe('leftover worktrees', () => {
 
     expect(await main.api.invoke('worktrees.findLeftovers')).toEqual([{ projectId, path: leftover, branch: 'loom/old-experiment' }]);
     expect(await waitFor(main.api, 'leftoverWorktrees', (list) => list.length > 0)).toEqual([{ projectId, path: leftover, branch: 'loom/old-experiment' }]);
+  });
+
+  it.skipIf(process.platform === 'win32')("looks only in connected Environments, and logs nothing about a Project whose Environment isn't", async () => {
+    const userDataDir = tempDir('loom-leftovers-');
+    const wsl = tempMachine();
+    wsl.installWsl(['Ubuntu']);
+    const { machine, main, checkout, folder } = await withSession(userDataDir, wsl);
+    const leftover = stray(checkout, join(folder, 'old-experiment'), 'loom/old-experiment');
+    await waitFor(main.api, 'environments', (envs) => envs.some((e) => e.id === 'wsl:Ubuntu'));
+    await main.api.invoke('projects.link', { path: machine.gitRepo('wsl-api'), environmentId: 'wsl:Ubuntu' });
+    await main.close();
+    machine.installWsl([]);
+    const error = vi.spyOn(console, 'error');
+
+    const again = await startMain({ machine, userDataDir });
+    expect(await waitFor(again.api, 'leftoverWorktrees', (list) => list.length > 0)).toMatchObject([{ path: leftover }]);
+    expect(await again.api.invoke('worktrees.findLeftovers')).toMatchObject([{ path: leftover }]);
+    expect(leftoverErrors(error)).toEqual([]);
+  });
+
+  it('keeps listing the leftovers of a Project whose Environment disconnects', async () => {
+    const { main, checkout, projectId, folder } = await withSession();
+    const leftover = stray(checkout, join(folder, 'old-experiment'), 'loom/old-experiment');
+    await main.api.invoke('worktrees.findLeftovers');
+    const error = vi.spyOn(console, 'error');
+
+    main.bridge().kill();
+    await waitFor(main.api, 'environments', (e) => e.find((env) => env.id === 'native')?.state === 'disconnected');
+
+    expect(await main.api.invoke('worktrees.findLeftovers')).toEqual([{ projectId, path: leftover, branch: 'loom/old-experiment' }]);
+    expect(leftoverErrors(error)).toEqual([]);
   });
 
   it('says what unsaved work a leftover holds', async () => {
