@@ -141,6 +141,25 @@ describe('removing a Project from Projects', () => {
     expect(document.activeElement).toBe(remove);
   });
 
+  it('keeps focus in the dialog while a removal runs and once it fails, and ignores Escape until it is over', async () => {
+    let fail = (_: Error) => {};
+    openProjects(new FakeMain({ projects: [loom] }, { 'projects.remove': () => new Promise((_, reject) => (fail = reject)) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove loom' }));
+    const dialog = screen.getByRole('alertdialog');
+    const remove = within(dialog).getByRole('button', { name: 'Remove' });
+    remove.focus();
+
+    fireEvent.click(remove);
+    await waitFor(() => expect((remove as HTMLButtonElement).disabled).toBe(true));
+    expect(document.activeElement).toBe(dialog);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.getByRole('alertdialog')).toBe(dialog);
+
+    fail(new Error('the checkout is locked'));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch('the checkout is locked');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
   it('keeps focus in the dialog when its backdrop is clicked, and Shift+Tab inside after a click on its text', () => {
     openProjects(new FakeMain({ projects: [loom] }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove loom' }));

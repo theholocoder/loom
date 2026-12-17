@@ -598,21 +598,25 @@ function RemoveProject({ project }: { project: Project }) {
   const { busy, error, setError, run } = useAction();
   const cancelButton = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   useEffect(() => cancelButton.current?.focus(), [step]);
   const close = () => {
     setStep(undefined);
     setError(undefined);
   };
   const cancel = () => {
+    if (busy) return;
     close();
     opener.current?.focus();
   };
-  const remove = (discard: boolean) =>
-    run(async () => {
+  const remove = (discard: boolean) => {
+    card.current?.focus();
+    return run(async () => {
       const result = await api.invoke('projects.remove', discard ? { id: project.id, discard } : { id: project.id });
       if (result.removed) close();
       else setStep({ unsaved: result.unsaved });
     });
+  };
   const open = sessions.filter((s) => s.status !== 'archived').length;
   const count = countText(sessions.length, 'Session');
   const unsaved = step?.unsaved;
@@ -623,7 +627,7 @@ function RemoveProject({ project }: { project: Project }) {
       </button>
       {step && createPortal(
         <div className="scrim" {...scrimKeepingFocus(cancel)}>
-          <div className="card modal" role="alertdialog" aria-modal="true" aria-labelledby={`remove-${project.id}-title`} aria-describedby={`remove-${project.id}-text`} tabIndex={-1}>
+          <div ref={card} className="card modal" role="alertdialog" aria-modal="true" aria-labelledby={`remove-${project.id}-title`} aria-describedby={`remove-${project.id}-text`} tabIndex={-1}>
             <div className="card-head">
               <TriangleAlert className="sm warn-icon" />
               <h3 id={`remove-${project.id}-title`}>{unsaved ? `Remove ${project.name} with unsaved work?` : `Remove ${project.name}?`}</h3>
