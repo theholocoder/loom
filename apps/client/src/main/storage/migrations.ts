@@ -505,4 +505,7 @@ export const migrations: Migration[] = [
     await sql`UPDATE settings SET key = 'delegationInstructions' WHERE key = 'leadInstructions'`.execute(db);
     await db.deleteFrom('settings').where('key', '=', 'leadRunningLimit').execute();
   },
+  async (db) => {
+    await db.schema.alterTable('sessions').addColumn('pinned', 'integer', (c) => c.notNull().defaultTo(0)).execute();
+  },
 ];

@@ -73,6 +73,7 @@ describe('the Session store', () => {
       waitingReason: 'error',
       error: 'It broke.',
       unread: true,
+      pinned: true,
       snoozedUntil: 9_000,
       continuesAt: 9_500,
       createdAt: 2_000,

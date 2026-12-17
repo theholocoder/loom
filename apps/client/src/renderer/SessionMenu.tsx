@@ -1,4 +1,4 @@
-import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, Mail, MessageSquarePlus, Pencil, Trash2 } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, Mail, MessageSquarePlus, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { createContext, useContext, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Session } from '../shared/api';
 import { useApi, useTopic } from './api';
@@ -52,12 +52,17 @@ export function useSessionMenu(session: Session, onError: (message: string) => v
           disabled: !canSnooze(session),
           open: (anchor, close) => <SnoozeMenu anchor={anchor} session={session} onClose={close} onError={onError} />,
         };
+    const pin: ContextMenuItem = {
+      label: session.pinned ? 'Unpin' : 'Pin',
+      icon: session.pinned ? PinOff : Pin,
+      run: () => void api.invoke('sessions.pin', { id: session.id, pinned: !session.pinned }).catch(fail),
+    };
     const archived = session.status === 'archived';
     const archiveOrReopen: ContextMenuItem = archived
       ? { label: 'Reopen', icon: ArchiveRestore, disabled: !project, run: () => void reopener.reopen(session).catch(fail) }
       : { label: 'Archive', icon: Archive, run: () => void archiver.archive(session).catch(fail) };
     return [
-      [{ label: same?.label ?? 'New Session here', icon: MessageSquarePlus, disabled: !same, run: () => same && newSession(session.projectId, same.start) }, ...(archived ? [] : [snooze])],
+      [{ label: same?.label ?? 'New Session here', icon: MessageSquarePlus, disabled: !same, run: () => same && newSession(session.projectId, same.start) }, ...(archived ? [] : [pin, snooze])],
       [
         { label: 'Rename…', icon: Pencil, disabled: !project, open: (anchor, close) => <RenameSession anchor={anchor} session={session} onClose={close} onError={onError} /> },
         { label: 'Mark unread', icon: Mail, disabled: !canMarkUnread(session), run: () => void api.invoke('sessions.setUnread', { id: session.id, unread: true }).catch(fail) },

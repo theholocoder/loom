@@ -1,4 +1,4 @@
-import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, Pencil, X, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, Pencil, Pin, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { mergeRequestRef, readCiOf, type BabysitCi, type Project, type Session } from '../shared/api';
 import { countText } from '../shared/counted';
@@ -54,9 +54,9 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect, n
     });
   }, [selectedId, selectedTree]);
   const entries = inboxEntries(sessions);
-  const pending = latestFirst(sessions.filter(isPendingApproval));
-  const snoozed = [...sessions.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
-  const working = sessions.filter((s) => s.status === 'working');
+  const pending = pinnedFirst(latestFirst(sessions.filter(isPendingApproval)));
+  const snoozed = pinnedFirst([...sessions.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!));
+  const working = pinnedFirst(sessions.filter((s) => s.status === 'working'));
   const archived = latestFirst(sessions.filter((s) => s.status === 'archived'));
   const card = (session: Session, props: Partial<SessionCardProps> = {}) => (
     <SessionCard key={session.id} session={asItIs.get(session.id)!} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} drafted={session.id !== selectedId && drafted.has(session.id)} onSelect={onSelect} {...props} />
@@ -151,7 +151,7 @@ export function inboxOrder(sessions: Session[]): Session[] {
 }
 
 function inboxEntries(sessions: Session[]): Session[] {
-  return latestFirst(sessions.filter(inInbox));
+  return pinnedFirst(latestFirst(sessions.filter(inInbox)));
 }
 
 interface SessionTreeGroup {
@@ -188,6 +188,10 @@ function isPendingApproval(session: Session): boolean {
 
 function latestFirst(sessions: Session[]): Session[] {
   return [...sessions].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+function pinnedFirst(sessions: Session[]): Session[] {
+  return [...sessions].sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
 }
 
 function projectOf(id: number, projects: Project[]): Project {
@@ -287,6 +291,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
           )}
           <span className="title grow ellipsis">{session.title}</span>
           {session.worktreeMissing && <WorktreeMissing />}
+          {session.pinned && <PinMark />}
           {drafted && <DraftMark />}
           {session.unread && <UnreadDot />}
           <CardTime session={session} now={now} />
@@ -446,6 +451,14 @@ function DraftMark() {
   return (
     <span className="draft-mark" title="Unsent draft" role="img" aria-label="Draft">
       <Pencil className="sm" />
+    </span>
+  );
+}
+
+function PinMark() {
+  return (
+    <span className="pin-mark" title="Pinned" role="img" aria-label="Pinned">
+      <Pin className="sm" />
     </span>
   );
 }

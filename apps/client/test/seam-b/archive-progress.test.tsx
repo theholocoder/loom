@@ -123,6 +123,13 @@ describe('a Session being archived', () => {
     expect(inbox().getByRole('button', { name: 'Archived' }).textContent).toContain('1');
   });
 
+  it('keeps its pinned place at the top of the Inbox until archiving is over', () => {
+    const pinned: Session = { ...archiving({ before: { status: 'waiting', waitingReason: 'finished', updatedAt: done.updatedAt, pinned: true } }), status: 'archived', waitingReason: undefined, updatedAt: 9_000 };
+    renderApp(new FakeMain({ projects: [project], sessions: [pinned, other] }));
+
+    expect(inboxCards().map((c) => c.getAttribute('aria-label'))).toEqual([done.title, other.title]);
+  });
+
   it('stays in the section it was in, Working say, until archiving is over, out of the Inbox', () => {
     const busy: Session = { ...archiving({ steps: ['stop-agent'], done: 0, before: { status: 'working', updatedAt: done.updatedAt } }), status: 'archived', waitingReason: undefined, updatedAt: 9_000 };
     renderApp(new FakeMain({ projects: [project], sessions: [busy, other] }));

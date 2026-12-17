@@ -73,7 +73,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--line); 
 .item:hover .hover-actions, .item.menu-open .hover-actions, .item:focus-within .hover-actions { display: flex; background: var(--hover); }
 .unread .title { font-weight: 700; }
 .unread-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
-.draft-mark { display: inline-flex; flex: none; color: var(--muted); }
+.draft-mark, .pin-mark { display: inline-flex; flex: none; color: var(--muted); }
 .elapsed { font-family: var(--mono); font-size: 12px; color: var(--work); white-space: nowrap; text-transform: none; letter-spacing: 0; }
 .time { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .unread .time { color: var(--text); font-weight: 600; }

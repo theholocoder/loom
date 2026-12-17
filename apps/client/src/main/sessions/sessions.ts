@@ -1730,6 +1730,11 @@ export class Sessions {
     this.store.update(id, { unread });
   }
 
+  pin({ id, pinned }: Commands['sessions.pin']['params']): void {
+    if (pinned && this.store.get(id).status === 'archived') throw new UserError("An archived Session can't be pinned.");
+    this.store.update(id, { pinned: pinned || undefined });
+  }
+
   rename({ id, title }: Commands['sessions.rename']['params']): void {
     const session = this.store.get(id);
     if (!this.options.project(session.projectId)) throw new UserError("This Session's Project was removed, so it can't be renamed.");
@@ -2246,7 +2251,7 @@ export class Sessions {
     this.limitContinues.clear(id);
     const movesOn = status === 'working' || (was.status === 'archived' && status !== 'archived');
     if (!this.archiving.has(id) && (movesOn || !was.archiving?.error)) this.archiveProgress.clear(id);
-    this.store.update(id, { status, waitingReason, error, unread, updatedAt, snoozedUntil: undefined, continuesAt: undefined });
+    this.store.update(id, { status, waitingReason, error, unread, updatedAt, snoozedUntil: undefined, continuesAt: undefined, ...(status === 'archived' ? { pinned: undefined } : {}) });
     this.watchIdle(id);
     this.watchStuck(id);
     const reason = waitingReason ?? 'finished';

@@ -185,6 +185,7 @@ export class FakeMain implements LoomApi {
       'sessions.setBabysitting': () => {},
       'sessions.setUnread': () => true,
       'sessions.snooze': () => {},
+      'sessions.pin': () => {},
       'sessions.rename': () => {},
       'sessions.searchConversations': () => [],
       'sessions.setPanels': ({ id, panels }) => this.publish('panels', panels, { sessionId: id }),

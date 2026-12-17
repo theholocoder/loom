@@ -17,8 +17,8 @@ export class ArchiveProgressTracker {
     this.stopLeaving(id);
     const session = this.deps.store.find(id);
     if (!session || !steps.length) return this.set(id, undefined);
-    const { status, waitingReason, snoozedUntil, updatedAt } = session;
-    this.set(id, { steps, done, before: withoutUndefined({ status, waitingReason, snoozedUntil, updatedAt }), startedAt: this.deps.clock.now() });
+    const { status, waitingReason, snoozedUntil, pinned, updatedAt } = session;
+    this.set(id, { steps, done, before: withoutUndefined({ status, waitingReason, snoozedUntil, pinned, updatedAt }), startedAt: this.deps.clock.now() });
   }
 
   reach(id: number, step: ArchiveStep): void {

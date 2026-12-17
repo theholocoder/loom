@@ -151,6 +151,10 @@ _Avoid_: In review, awaiting merge
 A **Waiting** Session the user set aside until a time they picked: out of the **Inbox** until then, when it comes back unread. Anything that changes its status (a reply, new feedback, archiving) ends the snooze early, as does waking it by hand. It is still **Waiting**: a snooze is not a status.
 _Avoid_: Muted, deferred
 
+**Pinned**:
+A **Session** the user keeps at the top of whichever sidebar section holds it (the **Inbox**, **Pending approval**, **Snoozed** or Working), ahead of the others in that section's own order, until they unpin it. A **Nested session** that is Pinned brings its **Session tree** up with it. Archiving unpins it, and reopening doesn't pin it again: Archived has no Pinned Sessions. It is not a status.
+_Avoid_: Starred, favourite
+
 **Forge**:
 The service hosting a **Project**'s repository, issues and merge requests (GitHub or GitLab).
 

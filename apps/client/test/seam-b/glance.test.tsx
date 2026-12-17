@@ -284,6 +284,7 @@ describe('the ⋯ menu', () => {
       'Open in terminal',
       'Copy branch name',
       'New Session in this worktree',
+      'Pin',
       'Snooze…',
       'Rename…',
       'Mark unread',
