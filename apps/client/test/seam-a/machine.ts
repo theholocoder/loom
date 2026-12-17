@@ -462,8 +462,9 @@ exec "$@"
     const [heldAt, releaseAt] = [join(dir, 'held'), join(dir, 'release')];
     const launcher = join(this.binDir(), command);
     const run = existsSync(launcher) ? readFileSync(launcher, 'utf8').replace('#!/bin/sh\n', '') : `exec '${onHostPath(command)}' "$@"\n`;
+    const written = join(dir, command);
     writeFileSync(
-      launcher,
+      written,
       `#!/bin/sh
 case " $* " in
   *" ${args} "*)
@@ -474,6 +475,8 @@ esac
 ${run}`,
       { mode: 0o755 },
     );
+    // Linux refuses to open a file a process is executing for writing (ETXTBSY), but lets a rename replace it.
+    renameSync(written, launcher);
     return { held: () => existsSync(heldAt), release: () => writeFileSync(releaseAt, '') };
   }
 
