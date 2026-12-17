@@ -41,20 +41,21 @@ test.afterEach(async ({}, testInfo) => {
   rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
+const COLD_LAUNCH_TIMEOUT = 20_000;
+
 async function launch(env: NodeJS.ProcessEnv = process.env) {
   app = await electron.launch({ args, env: { ...env, LOOM_USER_DATA_DIR: userDataDir } });
   app.process().stdout?.on('data', (chunk) => appOutput.push(String(chunk)));
   app.process().stderr?.on('data', (chunk) => appOutput.push(String(chunk)));
-  const window = await app.firstWindow({ timeout: 20_000 });
+  const window = await app.firstWindow({ timeout: COLD_LAUNCH_TIMEOUT });
   // Headless windows start at 1x1, where nothing counts as visible.
   if (process.env.LOOM_SMOKE_HEADLESS) await window.setViewportSize({ width: 1400, height: 900 });
+  await expect(window.getByRole('complementary', { name: 'Inbox' })).toBeVisible({ timeout: COLD_LAUNCH_TIMEOUT });
   return window;
 }
 
 test('launches into the three-pane window and connects the native Environment', async () => {
   const window = await launch();
-
-  await expect(window.getByRole('complementary', { name: 'Inbox' })).toBeVisible();
   await expect(window.getByRole('main', { name: 'Session' })).toBeVisible();
   await expect(window.getByRole('button', { name: /Side area/ })).toHaveCount(0);
   await expect(window.getByRole('complementary', { name: 'Side area' })).toHaveCount(0);
@@ -68,7 +69,6 @@ test('launches into the three-pane window and connects the native Environment', 
 
 test('a second launch exits and leaves the first window in place', async () => {
   const window = await launch();
-  await expect(window.getByRole('complementary', { name: 'Inbox' })).toBeVisible();
 
   const second = spawn(electronBinary as unknown as string, args, {
     env: { ...process.env, LOOM_USER_DATA_DIR: userDataDir },
@@ -86,9 +86,49 @@ test('a second launch exits and leaves the first window in place', async () => {
   expect(await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
 });
 
+test("a command's answer never reaches the window before what main published while running it", async () => {
+  const window = await launch();
+  const overtaken = await window.evaluate(async () => {
+    const loom = (globalThis as unknown as { loom: LoomApi }).loom;
+    let seen: string | undefined;
+    const stop = loom.subscribe('settings', (settings) => (seen = settings.theme));
+    let overtakenCount = 0;
+    for (let i = 0; i < 200; i++) {
+      const theme = i % 2 ? 'paper' : 'midnight';
+      await loom.invoke('settings.set', { theme });
+      if (seen !== theme) overtakenCount++;
+    }
+    stop();
+    return overtakenCount;
+  });
+  expect(overtaken).toBe(0);
+});
+
+test('a reloaded window hears only the topics it subscribed to itself', async () => {
+  const window = await launch();
+  await window.evaluate(() => {
+    const loom = (globalThis as unknown as { loom: LoomApi }).loom;
+    for (let i = 0; i < 300; i++) loom.subscribe('settings', () => {});
+  });
+  await window.reload();
+  const strays = await window.evaluate(async () => {
+    const loom = (globalThis as unknown as { loom: LoomApi }).loom;
+    let strayCount = 0;
+    const stops = Array.from({ length: 300 }, () =>
+      loom.subscribe('environments', (environments) => {
+        if (!Array.isArray(environments)) strayCount++;
+      }),
+    );
+    await loom.invoke('settings.set', { theme: 'paper' });
+    await loom.invoke('settings.set', { theme: 'midnight' });
+    stops.forEach((stop) => stop());
+    return strayCount;
+  });
+  expect(strays).toBe(0);
+});
+
 test('the window has no menu bar, and only macOS keeps an application menu', async () => {
   const window = await launch();
-  await expect(window.getByRole('complementary', { name: 'Inbox' })).toBeVisible();
   const menu = await app!.evaluate(({ Menu, BrowserWindow }) => ({
     items: Menu.getApplicationMenu()?.items.map((item) => item.role ?? item.label) ?? null,
     barShown: BrowserWindow.getAllWindows()[0]!.isMenuBarVisible(),
@@ -108,7 +148,6 @@ test('the composer pickers open inside the window, themed', async () => {
   git('-c', 'user.name=Loom', '-c', 'user.email=loom@example.invalid', 'commit', '-qm', 'init');
 
   const window = await launch();
-  await expect(window.getByRole('complementary', { name: 'Inbox' })).toBeVisible();
   await app!.evaluate(({ dialog }, path) => {
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as typeof dialog.showOpenDialog;
   }, repo);
@@ -379,7 +418,6 @@ async function renderPage(html: string) {
   });
   const checkout = machine.gitRepo('billing-api');
   const window = await launch(machine.bridgeEnv());
-  await expect(window.getByRole('complementary', { name: 'Inbox' })).toBeVisible();
   const title = await window.evaluate(async (path) => {
     const { loom } = globalThis as unknown as { loom: LoomApi };
     await new Promise<void>((resolve) => loom.subscribe('environments', (list: EnvironmentStatus[]) => list.some((e) => e.agents?.some((a) => a.state === 'ready')) && resolve()));
