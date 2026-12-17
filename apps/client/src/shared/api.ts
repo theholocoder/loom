@@ -777,6 +777,7 @@ export interface Settings extends Appearance, DateSettings {
   agentPaths: Record<string, Record<string, string>>;
   layout: LayoutSettings;
   inbox: InboxSettings;
+  lastSession?: number;
   diffView: DiffViewSettings;
   smartNames: SmartNamesSettings;
   notifications: NotificationSettings;

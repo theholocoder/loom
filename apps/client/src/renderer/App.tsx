@@ -120,11 +120,19 @@ function Workspace() {
   }, [api]);
   const adder = useProjectAdder();
   const toast = useToast();
-  const sessions = useTopic('sessions') ?? [];
+  const loadedSessions = useTopic('sessions');
+  const sessions = loadedSessions ?? [];
   useSetupDraftsCleanup(sessions);
   const loadedProjects = useTopic('projects');
   const projects = loadedProjects ?? [];
+  const settings = useTopic('settings');
   const [selectedId, setSelectedId] = useState<number>();
+  const [reopening, setReopening] = useState(true);
+  if (reopening && loadedSessions && loadedProjects && settings) {
+    setReopening(false);
+    const last = loadedSessions.find((s) => s.id === settings.lastSession);
+    if (last && loadedProjects.some((p) => p.id === last.projectId)) setSelectedId(last.id);
+  }
   const [replyRequest, setReplyRequest] = useState(0);
   const [turnRequest, setTurnRequest] = useState<{ itemId: number }>();
   const [command, setCommand] = useState<SessionCommand>();
@@ -386,7 +394,7 @@ function Workspace() {
           />
         ) : loadedProjects?.length === 0 ? (
           <Welcome onAddProject={addProject} />
-        ) : !loadedProjects ? (
+        ) : reopening ? (
           <main className="main" aria-label="Session" />
         ) : (
           <main className="main" aria-label="Session">

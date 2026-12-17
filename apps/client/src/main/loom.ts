@@ -653,6 +653,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'window.showing': ({ sessionId }) => {
       if (sessionId !== null && typeof sessionId !== 'number') throw new Error('The Session shown is a Session id, or null for none.');
       showing = sessionId;
+      if (sessionId !== null) return settingsService.keepLastSession(sessionId);
     },
     'sessions.list': () => sessions.value,
     'sessions.create': (params) => sessionService.create(params),

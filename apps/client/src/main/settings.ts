@@ -49,6 +49,12 @@ export class Settings {
     return this.changes.then(() => {});
   }
 
+  keepLastSession(sessionId: number): Promise<void> {
+    return this.inTurn(async () => {
+      if (this.current.lastSession !== sessionId) await this.setAll({ lastSession: sessionId });
+    });
+  }
+
   adoptDefaultAgent(agent: string): Promise<void> | undefined {
     if (this.current.defaultAgent !== undefined || this.adopting) return this.adopting;
     this.adopting = this.inTurn(async () => {
