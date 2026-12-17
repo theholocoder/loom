@@ -114,6 +114,44 @@ describe('removing a Project from Projects', () => {
     expect(removeCalls(main)).toEqual([]);
   });
 
+  it.each([
+    ['Cancel', () => fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))],
+    ['Escape', () => fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' })],
+  ])('gives focus back to the Remove button when closed with %s', (_, close) => {
+    openProjects(new FakeMain({ projects: [loom] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove loom' }));
+
+    close();
+
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove loom' }));
+  });
+
+  it('keeps Tab and Shift+Tab inside the dialog', () => {
+    openProjects(new FakeMain({ projects: [loom] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove loom' }));
+    const dialog = screen.getByRole('alertdialog');
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    const remove = within(dialog).getByRole('button', { name: 'Remove' });
+    remove.focus();
+
+    expect(fireEvent.keyDown(remove, { key: 'Tab' })).toBe(false);
+    expect(document.activeElement).toBe(cancel);
+    expect(fireEvent.keyDown(cancel, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(document.activeElement).toBe(remove);
+  });
+
+  it('keeps focus in the dialog when its backdrop is clicked, and Shift+Tab inside after a click on its text', () => {
+    openProjects(new FakeMain({ projects: [loom] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove loom' }));
+    const dialog = screen.getByRole('alertdialog');
+
+    expect(fireEvent.mouseDown(dialog.parentElement!)).toBe(false);
+    dialog.focus();
+    expect(fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Remove' }));
+  });
+
   it('lists the Sessions with unsaved work, and removes only once told to discard it', async () => {
     let calls = 0;
     const main = openProjects(

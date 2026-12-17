@@ -20,6 +20,7 @@ import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls
 import { SHORTCUTS } from './shortcuts';
 import { ErrorAlert, useAction } from './action';
 import { ConfirmDialog } from './ConfirmDialog';
+import { scrimKeepingFocus } from './modal-focus';
 import { LEAD_INSTRUCTIONS_EXAMPLE } from '../shared/leads';
 import { LeadIcon, LeadInstructionsSetting, TAKEN_AT_NEXT_START } from './Leads';
 import { countText } from '../shared/counted';
@@ -122,18 +123,8 @@ function EnvironmentChoice({ distros, onChoose, onCancel }: { distros: Environme
   const choose = useRef<HTMLButtonElement>(null);
   useEffect(() => choose.current?.focus(), []);
   const options = [{ id: NATIVE_ENVIRONMENT_ID, label: 'Windows' }, ...distros.map((d) => ({ id: d.id, label: `${d.label} (WSL)` }))];
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') onCancel();
-    if (event.key !== 'Tab') return;
-    const stops = [...event.currentTarget.querySelectorAll<HTMLElement>('input:checked, button')];
-    const at = stops.indexOf(document.activeElement as HTMLElement);
-    const wrapTo = event.shiftKey ? (at <= 0 ? stops.at(-1) : undefined) : at === stops.length - 1 ? stops[0] : undefined;
-    if (!wrapTo) return;
-    event.preventDefault();
-    wrapTo.focus();
-  };
   return (
-    <div className="scrim" onKeyDown={onKeyDown} onMouseDown={(event) => event.target === event.currentTarget && event.preventDefault()}>
+    <div className="scrim" {...scrimKeepingFocus(onCancel)}>
       <div className="card modal" role="dialog" aria-modal="true" aria-labelledby={`${name}-title`} aria-describedby={`${name}-text`} tabIndex={-1}>
         <div className="card-head">
           <FolderGit2 className="sm" />
@@ -606,10 +597,15 @@ function RemoveProject({ project }: { project: Project }) {
   const [step, setStep] = useState<{ unsaved?: UnsavedSession[] }>();
   const { busy, error, setError, run } = useAction();
   const cancelButton = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   useEffect(() => cancelButton.current?.focus(), [step]);
   const close = () => {
     setStep(undefined);
     setError(undefined);
+  };
+  const cancel = () => {
+    close();
+    opener.current?.focus();
   };
   const remove = (discard: boolean) =>
     run(async () => {
@@ -622,12 +618,12 @@ function RemoveProject({ project }: { project: Project }) {
   const unsaved = step?.unsaved;
   return (
     <>
-      <button className="sm" type="button" title={`Remove ${project.name}`} aria-label={`Remove ${project.name}`} onClick={() => setStep({})}>
+      <button ref={opener} className="sm" type="button" title={`Remove ${project.name}`} aria-label={`Remove ${project.name}`} onClick={() => setStep({})}>
         Remove
       </button>
       {step && createPortal(
-        <div className="scrim" onKeyDown={(e) => e.key === 'Escape' && close()}>
-          <div className="card modal" role="alertdialog" aria-modal="true" aria-labelledby={`remove-${project.id}-title`} aria-describedby={`remove-${project.id}-text`}>
+        <div className="scrim" {...scrimKeepingFocus(cancel)}>
+          <div className="card modal" role="alertdialog" aria-modal="true" aria-labelledby={`remove-${project.id}-title`} aria-describedby={`remove-${project.id}-text`} tabIndex={-1}>
             <div className="card-head">
               <TriangleAlert className="sm warn-icon" />
               <h3 id={`remove-${project.id}-title`}>{unsaved ? `Remove ${project.name} with unsaved work?` : `Remove ${project.name}?`}</h3>
@@ -657,7 +653,7 @@ function RemoveProject({ project }: { project: Project }) {
             )}
             <ErrorAlert error={error} />
             <div className="row modal-actions">
-              <button ref={cancelButton} type="button" onClick={close}>
+              <button ref={cancelButton} type="button" onClick={cancel}>
                 Cancel
               </button>
               <button type="button" className="danger" disabled={busy} onClick={() => remove(!!unsaved)}>
