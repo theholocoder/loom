@@ -460,6 +460,60 @@ describe('Projects', () => {
       expect(choice().closest('.settings-sections, .page-window')).toBeNull();
     });
 
+    it.each([
+      ['Cancel', () => fireEvent.click(within(choice()).getByRole('button', { name: 'Cancel' }))],
+      ['Escape', () => fireEvent.keyDown(choice(), { key: 'Escape' })],
+      ['a choice', () => fireEvent.click(within(choice()).getByRole('button', { name: 'Choose the folder…' }))],
+    ])('gives focus back to "Add a Project…" when the choice closes with %s', async (_, close) => {
+      openProjects(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }, { 'dialogs.chooseFolder': () => null }));
+      addProjectButton().focus();
+      fireEvent.click(addProjectButton());
+
+      close();
+
+      expect(screen.queryByRole('dialog', { name: "Where does the checkout's work run?" })).toBeNull();
+      await waitFor(() => expect(document.activeElement).toBe(addProjectButton()));
+    });
+
+    it('takes focus when opened from the New menu, and gives it to "Add a Project…" on Escape', async () => {
+      renderApp(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }));
+      fireEvent.click(screen.getByRole('button', { name: 'New' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Add a Project…' }));
+
+      expect(document.activeElement).toBe(within(choice()).getByRole('button', { name: 'Choose the folder…' }));
+      fireEvent.keyDown(choice(), { key: 'Escape' });
+
+      await waitFor(() => expect(document.activeElement).toBe(addProjectButton()));
+    });
+
+    it('keeps focus in the choice when its backdrop is clicked', () => {
+      openProjects(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }));
+      fireEvent.click(addProjectButton());
+
+      expect(fireEvent.mouseDown(choice().parentElement!)).toBe(false);
+    });
+
+    it('keeps Shift+Tab inside the choice after a click on its text', () => {
+      openProjects(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }));
+      fireEvent.click(addProjectButton());
+      choice().focus();
+
+      expect(fireEvent.keyDown(choice(), { key: 'Tab', shiftKey: true })).toBe(false);
+      expect(document.activeElement).toBe(within(choice()).getByRole('button', { name: 'Choose the folder…' }));
+    });
+
+    it('keeps Tab inside the choice', () => {
+      openProjects(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }));
+      fireEvent.click(addProjectButton());
+      const picked = within(choice()).getByRole('radio', { name: 'Ubuntu (WSL)' });
+      const chooseFolder = within(choice()).getByRole('button', { name: 'Choose the folder…' });
+
+      expect(fireEvent.keyDown(chooseFolder, { key: 'Tab' })).toBe(false);
+      expect(document.activeElement).toBe(picked);
+      expect(fireEvent.keyDown(picked, { key: 'Tab', shiftKey: true })).toBe(false);
+      expect(document.activeElement).toBe(chooseFolder);
+    });
+
     it('warns that a WSL checkout on a Windows drive is slow', async () => {
       openProjects(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }, { 'dialogs.chooseFolder': () => 'C:\\code\\loom', 'projects.link': () => inUbuntu('/mnt/c/code/loom') }));
 

@@ -15,7 +15,7 @@ export function PageWindow({ page, onClose, children }: { page: Page; onClose: (
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
-    if (!element.current?.contains(document.activeElement)) element.current?.focus();
+    if (!element.current?.contains(document.activeElement) && !document.activeElement?.closest('[aria-modal="true"]')) element.current?.focus();
   }, [page]);
   useEffect(() => {
     let taken = false;

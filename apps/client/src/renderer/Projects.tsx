@@ -20,6 +20,7 @@ import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls
 import { SHORTCUTS } from './shortcuts';
 import { ErrorAlert, useAction } from './action';
 import { ConfirmDialog } from './ConfirmDialog';
+import { scrimKeepingFocus } from './modal-focus';
 import { LEAD_INSTRUCTIONS_EXAMPLE } from '../shared/leads';
 import { LeadIcon, LeadInstructionsSetting, TAKEN_AT_NEXT_START } from './Leads';
 import { countText } from '../shared/counted';
@@ -123,8 +124,8 @@ function EnvironmentChoice({ distros, onChoose, onCancel }: { distros: Environme
   useEffect(() => choose.current?.focus(), []);
   const options = [{ id: NATIVE_ENVIRONMENT_ID, label: 'Windows' }, ...distros.map((d) => ({ id: d.id, label: `${d.label} (WSL)` }))];
   return (
-    <div className="scrim" onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
-      <div className="card modal" role="dialog" aria-modal="true" aria-labelledby={`${name}-title`} aria-describedby={`${name}-text`}>
+    <div className="scrim" {...scrimKeepingFocus(onCancel)}>
+      <div className="card modal" role="dialog" aria-modal="true" aria-labelledby={`${name}-title`} aria-describedby={`${name}-text`} tabIndex={-1}>
         <div className="card-head">
           <FolderGit2 className="sm" />
           <h3 id={`${name}-title`}>Where does the checkout's work run?</h3>
@@ -213,6 +214,13 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
     if (page.current) page.current.scrollTop = 0;
     if (document.activeElement === document.body) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
   }, [selected?.id]);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const adding = adder.linking || !!adder.dialog;
+  const wasAdding = useRef(adding);
+  useEffect(() => {
+    if (wasAdding.current && !adding && !adder.added && document.activeElement === document.body) addButton.current?.focus();
+    wasAdding.current = adding;
+  }, [adding, adder.added]);
   const onFilterKey = (event: KeyboardEvent) => {
     if (event.key === 'Enter' && listed[0]) {
       event.preventDefault();
@@ -229,7 +237,7 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
       <div className="settings-layout">
         <aside className="settings-side">
           <h1>Projects</h1>
-          <button className={adder.added ? undefined : 'primary'} type="button" disabled={adder.linking} onClick={() => void adder.link()}>
+          <button ref={addButton} className={adder.added ? undefined : 'primary'} type="button" disabled={adder.linking} onClick={() => void adder.link()}>
             <FolderOpen className="sm" />
             {SHORTCUTS.addProject.label}
           </button>
@@ -589,28 +597,37 @@ function RemoveProject({ project }: { project: Project }) {
   const [step, setStep] = useState<{ unsaved?: UnsavedSession[] }>();
   const { busy, error, setError, run } = useAction();
   const cancelButton = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   useEffect(() => cancelButton.current?.focus(), [step]);
   const close = () => {
     setStep(undefined);
     setError(undefined);
   };
-  const remove = (discard: boolean) =>
-    run(async () => {
+  const cancel = () => {
+    if (busy) return;
+    close();
+    opener.current?.focus();
+  };
+  const remove = (discard: boolean) => {
+    card.current?.focus();
+    return run(async () => {
       const result = await api.invoke('projects.remove', discard ? { id: project.id, discard } : { id: project.id });
       if (result.removed) close();
       else setStep({ unsaved: result.unsaved });
     });
+  };
   const open = sessions.filter((s) => s.status !== 'archived').length;
   const count = countText(sessions.length, 'Session');
   const unsaved = step?.unsaved;
   return (
     <>
-      <button className="sm" type="button" title={`Remove ${project.name}`} aria-label={`Remove ${project.name}`} onClick={() => setStep({})}>
+      <button ref={opener} className="sm" type="button" title={`Remove ${project.name}`} aria-label={`Remove ${project.name}`} onClick={() => setStep({})}>
         Remove
       </button>
       {step && createPortal(
-        <div className="scrim" onKeyDown={(e) => e.key === 'Escape' && close()}>
-          <div className="card modal" role="alertdialog" aria-modal="true" aria-labelledby={`remove-${project.id}-title`} aria-describedby={`remove-${project.id}-text`}>
+        <div className="scrim" {...scrimKeepingFocus(cancel)}>
+          <div ref={card} className="card modal" role="alertdialog" aria-modal="true" aria-labelledby={`remove-${project.id}-title`} aria-describedby={`remove-${project.id}-text`} tabIndex={-1}>
             <div className="card-head">
               <TriangleAlert className="sm warn-icon" />
               <h3 id={`remove-${project.id}-title`}>{unsaved ? `Remove ${project.name} with unsaved work?` : `Remove ${project.name}?`}</h3>
@@ -640,7 +657,7 @@ function RemoveProject({ project }: { project: Project }) {
             )}
             <ErrorAlert error={error} />
             <div className="row modal-actions">
-              <button ref={cancelButton} type="button" onClick={close}>
+              <button ref={cancelButton} type="button" disabled={busy} onClick={cancel}>
                 Cancel
               </button>
               <button type="button" className="danger" disabled={busy} onClick={() => remove(!!unsaved)}>
