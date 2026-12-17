@@ -843,6 +843,8 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .mr-none h2 { margin: 0; font-size: 15px; }
 .mr-none p { margin: 0; font-size: 13px; max-width: 320px; }
 .mr-none .link-mr { width: 100%; max-width: 320px; text-align: left; }
+.mr-none > .acts { width: 100%; max-width: 320px; justify-content: center; }
+.mr-none > .acts button { flex: 1 0 auto; justify-content: center; white-space: nowrap; }
 .switch { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; color: var(--text); padding: 5px 4px; border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
 .switch:hover { background: var(--hover); }
 .switch:disabled { opacity: .5; cursor: default; }
