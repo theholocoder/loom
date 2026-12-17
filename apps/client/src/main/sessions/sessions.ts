@@ -153,6 +153,7 @@ export class Sessions {
   private readonly idleStops: Map<number, TimerHandle>;
   private readonly stuckWatches: Map<number, TimerHandle>;
   private readonly closing: Map<number, Promise<void>>;
+  private readonly launching: Map<number, Promise<AgentSession | undefined>>;
   private readonly toolsChanged = new Set<number>();
   private readonly toolsLaunched: Map<number, boolean>;
   private readonly archiving = new Map<number, Promise<unknown>>();
@@ -247,6 +248,7 @@ export class Sessions {
     this.idleStops = perSession.timers();
     this.stuckWatches = perSession.timers();
     this.closing = perSession.map();
+    this.launching = perSession.map();
     this.archivedFrom = perSession.map();
     this.asks = perSession.map();
     this.grants = perSession.map();
@@ -1714,6 +1716,7 @@ export class Sessions {
     const agent = this.live.get(id);
     this.live.delete(id);
     await agent?.close();
+    await (await this.launching.get(id))?.close();
   }
 
   setUnread({ id, unread }: { id: number; unread: boolean }): boolean {
@@ -1919,7 +1922,17 @@ export class Sessions {
     const environment = this.environmentOf(session);
     await environment.ready();
     await this.closing.get(id);
-    const { launched: agent, recovered } = await launchRecovering(environment, session.agent, () => this.launch(id, session, environment));
+    const launch = launchRecovering(environment, session.agent, () => this.launch(id, session, environment));
+    const launched = launch.then(({ launched: agent }) => agent).catch(() => undefined);
+    this.launching.set(id, launched);
+    try {
+      return await this.registered(id, session, await launch);
+    } finally {
+      if (this.launching.get(id) === launched) this.launching.delete(id);
+    }
+  }
+
+  private async registered(id: number, session: Session, { launched: agent, recovered }: { launched: AgentSession; recovered: boolean }): Promise<AgentSession> {
     while (this.archiving.has(id)) await this.archiving.get(id)!.catch(() => {});
     if (!this.store.has(id) || this.store.get(id).status === 'archived') {
       await agent.close();
