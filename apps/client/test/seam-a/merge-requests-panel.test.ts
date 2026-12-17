@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { join } from 'node:path';
 import { git, waitFor } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
 import { GITHUB, GITLAB, pr, mr, machineOn, withSession, session } from './merge-requests';
@@ -139,7 +138,7 @@ describe("the Merge request Panel's read of it", () => {
   it("reads a worktree Session's from GitLab in the Project's checkout, which outlives the worktree", async () => {
     const pipeline = { id: 77, status: 'success', jobs: [{ id: 1, name: 'rspec', status: 'success', url: 'https://ci/1' }] };
     const { machine, checkout } = machineOn('glab', GITLAB, { branch: 'main', mergeRequests: [{ number: 87, url: mr(87), branch: 'loom/fix-login', pipeline }] });
-    const worktree = join(machine.home, 'loom-fix-login');
+    const worktree = machine.folder('loom-fix-login');
     git(checkout, 'worktree', 'add', '--quiet', '-b', 'loom/fix-login', worktree);
     const { main, id } = await withSession(machine, checkout, worktree);
     await waitFor(main.api, 'sessions', session(id, (s) => s.mergeRequest?.number === 87));
