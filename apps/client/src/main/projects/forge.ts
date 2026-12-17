@@ -62,13 +62,11 @@ export async function detectForge(call: BridgeCall, checkoutPath: string): Promi
     // glab resolves the repository from the checkout, which copes with a
     // GitLab reached over a different (SSH) host than its web one.
     const repo = await glabRepoView(call, checkoutPath);
-    if (repo.kind === 'found') {
-      const resolved = { kind: 'gitlab' as const, host: repo.host, repository: repo.repository, remote: url };
-      const cliVersion = await outdatedGlab(call);
-      return cliVersion ? { ...resolved, state: 'cli-outdated', cliVersion } : { ...resolved, state: 'available' };
-    }
+    if (repo.kind === 'found') return { state: 'available', kind: 'gitlab', host: repo.host, repository: repo.repository, remote: url };
     if (!kind) {
       if (repo.kind === 'missing') return { state: 'unsupported', remote: url, host: parsed.host };
+      const cliVersion = await outdatedGlab(call);
+      if (cliVersion) return { state: 'cli-outdated', kind: 'gitlab', host, repository, remote: url, cliVersion };
       return { state: 'unsupported', remote: url, host: parsed.host, error: repo.error };
     }
   }
