@@ -1,5 +1,6 @@
 import { ArchiveRestore, ChartColumn, CircleCheckBig, CircleX, FolderGit2, FolderOpen, GitBranch, Image as ImageIcon, LoaderCircle, MessageSquarePlus, Palette, Search, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { FORGE_CLI, FORGE_NAMES, WORKING_COPY_CHOICES, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession, type WorkingCopyChoice } from '../shared/api';
 import { distroOf, NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { isSlowCheckout } from '../shared/environment-paths';
@@ -248,7 +249,7 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
           )}
         </aside>
         <div className="settings-sections" ref={page}>
-          {adder.dialog}
+          {adder.dialog && createPortal(adder.dialog, document.body)}
           {adder.added && <NextStep added={adder.added} onDismiss={dismiss} />}
           {adder.error && (
             <div className="row page-error">

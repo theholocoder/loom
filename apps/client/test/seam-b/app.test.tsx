@@ -451,6 +451,14 @@ describe('Projects', () => {
       await waitFor(() => expect(main.invoked).toContainEqual({ command: 'projects.link', params: { path: 'C:\\code\\loom', environmentId: 'native' } }));
     });
 
+    it('shows the choice over the whole window, outside the Projects page layout', () => {
+      openProjects(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }));
+
+      fireEvent.click(addProjectButton());
+
+      expect(choice().closest('.scrim')?.parentElement).toBe(document.body);
+    });
+
     it('warns that a WSL checkout on a Windows drive is slow', async () => {
       openProjects(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }, { 'dialogs.chooseFolder': () => 'C:\\code\\loom', 'projects.link': () => inUbuntu('/mnt/c/code/loom') }));
 
