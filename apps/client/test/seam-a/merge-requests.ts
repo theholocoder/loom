@@ -34,12 +34,13 @@ function setOriginDefaultBranch(checkout: string, branch: string) {
   git(checkout, 'symbolic-ref', 'refs/remotes/origin/HEAD', `refs/remotes/origin/${branch}`);
 }
 
-export async function withSession(machine: Machine, checkout: string, prompt = 'Fix the login bug') {
+export async function withSession(machine: Machine, checkout: string, worktree?: string) {
   const main = await startMain({ machine });
   await waitFor(main.api, 'environments', ready);
   const project = await main.api.invoke('projects.link', { path: checkout });
   await waitFor(main.api, 'projects', (list) => list.some((p) => p.id === project.id && p.forge.state === 'available'));
-  const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt });
+  const prompt = 'Fix the login bug';
+  const { id } = await main.api.invoke('sessions.create', worktree ? { projectId: project.id, workingCopy: 'worktree', existing: { worktree }, prompt } : { projectId: project.id, workingCopy: 'checkout', prompt });
   return { main, id };
 }
 

@@ -220,6 +220,22 @@ func TestACommandRunsInTheRequestedDirectory(t *testing.T) {
 	}
 }
 
+func TestACommandInAFolderThatDoesNotExistIsANoDirectoryErrorNotAMissingProgram(t *testing.T) {
+	shell := fakeShell(t, `exec /bin/sh -c "$2"`)
+	p := startBridgeOn(t, protocol.Machine{Shell: shell, Environ: launcherEnv})
+	gone := filepath.Join(t.TempDir(), "gone")
+
+	p.send(map[string]any{"id": 1, "method": "exec", "params": map[string]any{"command": "pwd", "cwd": gone}})
+
+	errObj, ok := p.receive()["error"].(map[string]any)
+	if !ok || errObj["code"] != "no_directory" {
+		t.Fatalf("reply error = %v, want no_directory", errObj)
+	}
+	if message, _ := errObj["message"].(string); !strings.Contains(message, gone) || strings.Contains(message, "pwd") {
+		t.Errorf("message = %q, want it to name %s and not the program", message, gone)
+	}
+}
+
 func TestCommandsRunInTheCLocaleSoTheirMessagesAreInEnglish(t *testing.T) {
 	shell := fakeShell(t, `LANG=fr_FR.UTF-8 LC_ALL=fr_FR.UTF-8 LANGUAGE=fr exec /bin/sh -c "$2"`)
 	p := startBridgeOn(t, protocol.Machine{Shell: shell, Environ: launcherEnv})

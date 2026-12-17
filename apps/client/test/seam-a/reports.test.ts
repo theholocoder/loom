@@ -24,7 +24,8 @@ describe('what Loom reports of the errors it logs', () => {
   it.each([
     ['a message meant for the user', new UserError("Loom hasn't checked this Project's Forge yet.")],
     ['an agent that is not installed', new BridgeRequestError('not_found', 'claude is not on the PATH')],
-    ['the bridge shutting down', new BridgeRequestError('cancelled', 'the bridge is shutting down')],
+    ['a command run in a folder that was removed', new BridgeRequestError('no_directory', "the folder /work/loom-fix doesn't exist")],
+    ['the bridge shutting down',new BridgeRequestError('cancelled', 'the bridge is shutting down')],
     ['one of those behind another error', new Error('OpenCode could not start a session', { cause: new BridgeRequestError('cancelled', 'the bridge is shutting down') })],
   ])('leaves out %s', (_, error) => {
     expect(logged('it failed:', error)).toBeNull();

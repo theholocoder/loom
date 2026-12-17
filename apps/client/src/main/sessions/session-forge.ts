@@ -18,7 +18,7 @@ export interface SessionForgeOptions {
   linkIssue: (id: number, link: ForgeLink) => void;
 }
 
-type ForgeRead = { call: BridgeCall; tempDir: () => string; forge: ForgeStatus | undefined; workingCopy: string };
+type ForgeRead = { call: BridgeCall; tempDir: () => string; forge: ForgeStatus | undefined; workingCopy: string; checkout: string };
 
 export class SessionForge {
   private stopped = false;
@@ -26,13 +26,13 @@ export class SessionForge {
   constructor(private readonly options: SessionForgeOptions) {}
 
   async mergeRequest({ id }: { id: number }): Promise<MergeRequestDetails> {
-    const { call, forge, workingCopy, number } = this.mergeRequestRead(this.get(id));
-    return readMergeRequestDetails(call, forge, workingCopy, number);
+    const { call, forge, checkout, number } = this.mergeRequestRead(this.get(id));
+    return readMergeRequestDetails(call, forge, checkout, number);
   }
 
   async mergeRequestDiff({ id }: { id: number }): Promise<MergeRequestDiff> {
-    const { call, forge, workingCopy, number } = this.mergeRequestRead(this.get(id));
-    return readMergeRequestDiff(call, forge, workingCopy, number);
+    const { call, forge, checkout, number } = this.mergeRequestRead(this.get(id));
+    return readMergeRequestDiff(call, forge, checkout, number);
   }
 
   async squashAndMerge({ id, title, head }: { id: number; title: string; head: string }): Promise<{ state?: MergeRequestState }> {
@@ -98,6 +98,7 @@ export class SessionForge {
       tempDir: () => environment.tempDir(),
       forge: project.forge,
       workingCopy: gone ? project.checkout.path : session.workingCopy.path,
+      checkout: project.checkout.path,
     };
   }
 

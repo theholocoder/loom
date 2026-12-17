@@ -43,7 +43,7 @@ interface Pending {
   timer: TimerHandle;
 }
 
-const EXPECTED_CODES = new Set(['not_found', 'cancelled', 'not_signed_in', 'rate_limited', 'unreachable']);
+const EXPECTED_CODES = new Set(['not_found', 'no_directory', 'cancelled', 'not_signed_in', 'rate_limited', 'unreachable']);
 
 export class BridgeRequestError extends Error {
   constructor(
