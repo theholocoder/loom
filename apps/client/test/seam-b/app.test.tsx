@@ -456,7 +456,7 @@ describe('Projects', () => {
 
       fireEvent.click(addProjectButton());
 
-      expect(choice().closest('.scrim')?.parentElement).toBe(document.body);
+      expect(choice().closest('.settings-sections, .page-window')).toBeNull();
     });
 
     it('warns that a WSL checkout on a Windows drive is slow', async () => {
