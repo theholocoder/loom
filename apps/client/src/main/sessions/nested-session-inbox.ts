@@ -1,11 +1,11 @@
-import type { LeadNotification, Session } from '../../shared/api';
-import { LEAD_NOTIFIED_TURNS_MAX } from '../../shared/leads';
+import type { NestedSessionNotification, Session } from '../../shared/api';
+import { NOTIFIED_TURNS_MAX } from '../../shared/nested-sessions';
 import type { PerSession } from './per-session';
 import type { SessionStore } from './session-store';
 import type { Transcripts } from './transcripts';
 
-export class LeadInbox {
-  private readonly held: Map<number, LeadNotification[]>;
+export class NestedSessionInbox {
+  private readonly held: Map<number, NestedSessionNotification[]>;
   private readonly notifiedTurnsInARow: Map<number, number>;
 
   constructor(
@@ -26,23 +26,23 @@ export class LeadInbox {
 
   load(rows: Array<{ id: number; held_notifications: string | null; notified_turns_in_a_row: number }>): void {
     for (const row of rows) {
-      if (row.held_notifications !== null) this.held.set(row.id, JSON.parse(row.held_notifications) as LeadNotification[]);
+      if (row.held_notifications !== null) this.held.set(row.id, JSON.parse(row.held_notifications) as NestedSessionNotification[]);
       if (row.notified_turns_in_a_row > 0) this.notifiedTurnsInARow.set(row.id, row.notified_turns_in_a_row);
     }
   }
 
-  tell({ leadId }: Session, notification: LeadNotification | undefined): void {
-    const lead = leadId === undefined ? undefined : this.deps.store.find(leadId);
-    if (!notification || !lead?.lead || lead.status === 'archived') return;
-    this.hold(lead.id, [...(this.held.get(lead.id) ?? []), notification]);
-    this.schedule(lead.id);
+  tell({ parentId }: Session, notification: NestedSessionNotification | undefined): void {
+    const parent = parentId === undefined ? undefined : this.deps.store.find(parentId);
+    if (!notification || !parent || parent.status === 'archived') return;
+    this.hold(parent.id, [...(this.held.get(parent.id) ?? []), notification]);
+    this.schedule(parent.id);
   }
 
   waiting(id: number): void {
     if (this.held.has(id)) this.schedule(id);
   }
 
-  take(id: number): LeadNotification[] {
+  take(id: number): NestedSessionNotification[] {
     const held = this.held.get(id) ?? [];
     this.hold(id, []);
     return held;
@@ -56,7 +56,7 @@ export class LeadInbox {
     if (this.notifiedTurns(id) > 0) this.setNotifiedTurns(id, 0);
   }
 
-  private hold(id: number, notifications: LeadNotification[]): void {
+  private hold(id: number, notifications: NestedSessionNotification[]): void {
     if (notifications.length === 0 && !this.held.has(id)) return;
     if (notifications.length > 0) this.held.set(id, notifications);
     else this.held.delete(id);
@@ -66,7 +66,7 @@ export class LeadInbox {
   private schedule(id: number): void {
     void Promise.resolve()
       .then(() => this.deliver(id))
-      .catch((error: unknown) => console.error(`could not tell Lead ${id} what happened to its Sessions:`, error));
+      .catch((error: unknown) => console.error(`could not tell Session ${id} what happened to its Nested sessions:`, error));
   }
 
   private async deliver(id: number): Promise<void> {
@@ -74,7 +74,7 @@ export class LeadInbox {
     await this.deps.transcripts.load(id);
     await this.deps.settled(id);
     if (this.deps.shuttingDown() || !this.held.has(id) || !this.deps.takesNotifications(id)) return;
-    if (this.notifiedTurns(id) >= LEAD_NOTIFIED_TURNS_MAX) return this.pause(id);
+    if (this.notifiedTurns(id) >= NOTIFIED_TURNS_MAX) return this.pause(id);
     this.setNotifiedTurns(id, this.notifiedTurns(id) + 1);
     this.deps.sendNotifications(id);
   }
@@ -82,7 +82,7 @@ export class LeadInbox {
   private pause(id: number): void {
     const said = this.deps.transcripts.of(id).value.findLast((item) => item.kind === 'user' || item.kind === 'notifications-paused');
     if (said?.kind === 'notifications-paused') return;
-    this.deps.transcripts.add(id, { kind: 'notifications-paused', turns: LEAD_NOTIFIED_TURNS_MAX });
+    this.deps.transcripts.add(id, { kind: 'notifications-paused', turns: NOTIFIED_TURNS_MAX });
     this.deps.markUnread(id);
   }
 

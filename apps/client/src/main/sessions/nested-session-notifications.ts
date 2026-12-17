@@ -1,7 +1,7 @@
-import type { FeedbackItem, LeadNotification, LeadNotificationKind, Session, TranscriptItem, WaitingReason } from '../../shared/api';
+import type { FeedbackItem, NestedSessionNotification, NestedSessionNotificationKind, Session, TranscriptItem, WaitingReason } from '../../shared/api';
 import { withoutUndefined } from '../../shared/objects';
 
-export const NOTIFICATION_HEADING = 'Lead notification from Loom, not a message from the user:';
+export const NOTIFICATION_HEADING = 'Nested session notification from Loom, not a message from the user:';
 
 export const USERS_MESSAGE = "The user's message to you:";
 
@@ -15,7 +15,7 @@ const FEEDBACK: Record<FeedbackItem['kind'], string> = {
 
 const UNSAVED_WORK = "its Merge request ended, but Loom didn't archive it: its worktree has unsaved work";
 
-const HAPPENED: Record<Exclude<LeadNotificationKind, 'message'>, string> = {
+const HAPPENED: Record<Exclude<NestedSessionNotificationKind, 'message'>, string> = {
   finished: 'finished',
   failed: 'failed',
   question: 'asked a question, which only the user answers',
@@ -25,7 +25,7 @@ const HAPPENED: Record<Exclude<LeadNotificationKind, 'message'>, string> = {
 
 type Prompt = Extract<TranscriptItem, { kind: 'user' }>;
 
-function notificationAbout(session: Session, kind: LeadNotificationKind, detail?: string): LeadNotification {
+function notificationAbout(session: Session, kind: NestedSessionNotificationKind, detail?: string): NestedSessionNotification {
   return withoutUndefined({ sessionId: session.id, title: session.title, kind, detail });
 }
 
@@ -39,7 +39,7 @@ function feedbackNews(items: TranscriptItem[]): string | undefined {
   return [...new Set(card.items.map((item) => FEEDBACK[item.kind]))].join(', ');
 }
 
-export function notificationOf(session: Session, reason: WaitingReason, items: TranscriptItem[]): LeadNotification | undefined {
+export function notificationOf(session: Session, reason: WaitingReason, items: TranscriptItem[]): NestedSessionNotification | undefined {
   switch (reason) {
     case 'finished':
       return notificationAbout(session, 'finished');
@@ -58,17 +58,17 @@ export function notificationOf(session: Session, reason: WaitingReason, items: T
   }
 }
 
-export function messageNotification(session: Session, text: string): LeadNotification {
+export function messageNotification(session: Session, text: string): NestedSessionNotification {
   return notificationAbout(session, 'message', text);
 }
 
-function lineOf({ sessionId, title, kind, detail }: LeadNotification): string {
-  const session = `Session ${sessionId} “${title}”`;
+function lineOf({ sessionId, title, kind, detail }: NestedSessionNotification): string {
+  const session = `Nested session ${sessionId} “${title}”`;
   const said = kind === 'message' ? `The user wrote to your ${session}` : `Your ${session} ${HAPPENED[kind]}`;
   return detail ? `${said}: ${detail}` : `${said}.`;
 }
 
-export function notificationsPrompt(notifications: LeadNotification[], text: string): string {
+export function notificationsPrompt(notifications: NestedSessionNotification[], text: string): string {
   const told = [NOTIFICATION_HEADING, ...notifications.map((notification) => `- ${lineOf(notification)}`)].join('\n');
   return text ? `${told}\n\n${USERS_MESSAGE}\n\n${text}` : told;
 }

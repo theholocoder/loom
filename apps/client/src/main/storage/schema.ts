@@ -21,7 +21,7 @@ export interface ProjectsTable {
   default_model: string | null;
   default_effort: string | null;
   default_branch: string | null;
-  lead_instructions: string | null;
+  delegation_instructions: string | null;
   trusted: number | null;
   created_at: number;
   removed_at: number | null;
@@ -74,13 +74,11 @@ export interface SessionsTable {
   archived_at: number | null;
   stuck_count: number;
   merge_request_state: MergeRequestState | null;
-  kind: SessionKind;
-  lead_id: number | null;
+  parent_id: number | null;
+  tree_id: number | null;
   held_notifications: string | null;
   notified_turns_in_a_row: number;
 }
-
-export type SessionKind = 'session' | 'lead';
 
 export interface UsageBucketsTable {
   session_id: number;

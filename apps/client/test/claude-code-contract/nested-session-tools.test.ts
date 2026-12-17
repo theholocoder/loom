@@ -1,7 +1,7 @@
-import { describeLeadTools } from '../lead-tools';
+import { describeNestedSessionTools } from '../nested-session-tools';
 import { claudeCode, enabled, sessionIn } from './local';
 
-describeLeadTools(
+describeNestedSessionTools(
   'Claude Code',
   enabled,
   (dir, loomTools, onEvent) => claudeCode().open({ ...sessionIn(dir, onEvent), loomTools }),

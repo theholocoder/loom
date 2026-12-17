@@ -22,7 +22,6 @@ const PARTWAY: Record<TranscriptItem['kind'], boolean> = {
   'merge-request-ended': false,
   'auto-archived': false,
   'notifications-paused': false,
-  'became-lead': false,
   'session-ask': false,
   feedback: false,
   'feedback-info': false,

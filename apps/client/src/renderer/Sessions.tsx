@@ -1,9 +1,8 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { APPROVAL_MODES, awaitsWorktree, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
-import { LEAD_DESCRIPTION } from '../shared/leads';
-import { BecameLead, LeadFilterBar, LeadIcon, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type LeadFilter } from './Leads';
-import { leadParts, needsYouOf, type LeadPart } from './lead-log';
+import { DelegationFilterBar, nestedSessions, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type DelegationFilter } from './NestedSessions';
+import { delegationParts, needsYouOf, type DelegationPart } from './delegation-log';
 import { WAITING } from './status-looks';
 import { goingOn, awaitedLimitReset } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, namedByModel, suggestBranch } from '../shared/branches';
@@ -114,7 +113,6 @@ export interface NewSessionChoices {
   effort?: string;
   primaryAgent?: { agent: string | undefined; id: string };
   approvalMode?: ApprovalMode;
-  lead: boolean;
 }
 
 export interface NewSessionRestore {
@@ -231,10 +229,7 @@ export function NewSession({
   const approvalModeDefault = settings?.approvalModeDefault ?? 'supervised';
   const [pickedMode, setApprovalMode] = useState<ApprovalMode | undefined>(restored?.approvalMode);
   const approvalMode = pickedMode ?? approvalModeDefault;
-  const leadsOn = settings?.leads ?? false;
-  const [pickedLead, setLead] = useState(restored?.lead ?? false);
-  const lead = leadsOn && pickedLead;
-  const namesBranch = namedByModel({ smartNamesOn: !!settings && helperModelOn(settings.smartNames, (name) => !agentsOff.includes(name)), startedByLead: false, issue: !!issue }).branch;
+  const namesBranch = namedByModel({ smartNamesOn: !!settings && helperModelOn(settings.smartNames, (name) => !agentsOff.includes(name)), startedBySession: false, issue: !!issue }).branch;
   const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const forgetDraft = useForgetDraft();
   const drafts = useDraftKeeper();
@@ -271,8 +266,8 @@ export function NewSession({
     try {
       const taken = effortTaken(models.listed, model, effort);
       const pick = { ...(model !== undefined && { model }), ...(taken !== undefined && { effort: taken }), ...(primaryAgent !== undefined && { primaryAgent }) };
-      const session = await api.invoke('sessions.start', { projectId: chosen.id, ...params, ...(issue ? { issue } : {}), agent, ...pick, approvalMode, ...(lead && { lead }), prompt, ...(attachments.length ? { attachments } : {}) });
-      const choices: NewSessionChoices = { projectId: chosen.id, workingCopy, base: pickedBase, existing, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent, approvalMode: pickedMode, lead: pickedLead };
+      const session = await api.invoke('sessions.start', { projectId: chosen.id, ...params, ...(issue ? { issue } : {}), agent, ...pick, approvalMode, prompt, ...(attachments.length ? { attachments } : {}) });
+      const choices: NewSessionChoices = { projectId: chosen.id, workingCopy, base: pickedBase, existing, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent, approvalMode: pickedMode };
       drafts.keep(setupDraft(session.id), { text: sent.text, files: sent.files, choices });
       onStarted(session);
       return true;
@@ -385,15 +380,6 @@ export function NewSession({
                   />
                 </div>
               </>
-            )}
-            {leadsOn && (
-              <Switch
-                label="Lead"
-                icon={<LeadIcon className="sm" />}
-                on={lead}
-                hint={LEAD_DESCRIPTION}
-                onSwitch={setLead}
-              />
             )}
           </section>
         )}
@@ -526,7 +512,7 @@ export type SessionCommand =
   | 'toggleTerminal';
 
 type ConversationPart = TurnPart | TurnWork | ToolRun;
-type ShownPart = LeadPart<ConversationPart>;
+type ShownPart = DelegationPart<ConversationPart>;
 
 const keyOf = (part: TurnPart): number => ('said' in part ? part.said[0]!.id : part.id);
 
@@ -661,7 +647,8 @@ export function SessionView({
 
   const tail = useConversationTail(items, conversation);
   const { foot } = tail;
-  const [leadFilter, setLeadFilter] = useState<LeadFilter>('all');
+  const [delegationFilter, setDelegationFilter] = useState<DelegationFilter>('all');
+  const delegates = nestedSessions(session, useTopic('sessions')).length > 0;
   const [showingTurn, setShowingTurn] = useState<number>();
   useLayoutEffect(() => {
     if (showingTurn === undefined) return;
@@ -834,10 +821,10 @@ export function SessionView({
   const live = (turn: TranscriptItem[], at: number) => at === shownTurns.length - 1 && runGoing && !endedRunOf(turn);
   const partsOf = (turn: TranscriptItem[], at: number): ConversationPart[] =>
     live(turn, at) || turn.some(subagentRuns) ? groupCalls(turnParts(turn)) : foldWork(turn, (call) => runGoing && call.status === 'running');
-  const conversationParts: ShownPart[] = session.lead ? leadParts(shownTurns, partsOf, live) : shownTurns.flatMap(partsOf);
-  const needsYou = session.lead ? needsYouOf(items) : [];
+  const conversationParts: ShownPart[] = delegates ? delegationParts(shownTurns, partsOf, live) : shownTurns.flatMap(partsOf);
+  const needsYou = delegates ? needsYouOf(items) : [];
   const showInConversation = (itemId: number) => {
-    setLeadFilter('all');
+    setDelegationFilter('all');
     setShowingTurn(itemId);
   };
   const needsYouParts = (): ReactNode => {
@@ -958,8 +945,6 @@ export function SessionView({
       />
     ) : item.kind === 'auto-archived' ? (
       <AutoArchivedCard key={item.id} days={item.days} />
-    ) : item.kind === 'became-lead' ? (
-      <BecameLead key={item.id} />
     ) : item.kind === 'notifications-paused' ? (
       <NotificationsPaused key={item.id} turns={item.turns} />
     ) : item.kind === 'session-ask' ? (
@@ -1018,10 +1003,10 @@ export function SessionView({
             />
           ) : (
           <>
-          {session.lead && <LeadFilterBar filter={leadFilter} needing={needsYou.filter((n) => !n.resolved).length} onFilter={setLeadFilter} />}
+          {delegates && <DelegationFilterBar filter={delegationFilter} needing={needsYou.filter((n) => !n.resolved).length} onFilter={setDelegationFilter} />}
           <div ref={foot.attach} className="chat" role="log" aria-label="Conversation" tabIndex={-1} onPointerDown={(e) => delete e.currentTarget.dataset.keyboardFocus} onContextMenu={commentOnConversation}>
-            {tail.hasEarlier && leadFilter === 'all' && <EarlierTurns conversation={conversation} showingFrom={tail.shown[0]?.id} onShow={tail.showEarlier} />}
-            {leadFilter === 'needs' ? needsYouParts() : withDays(conversationParts, shownAt, (part, at, parts) => showShown(part, at === parts.length - 1))}
+            {tail.hasEarlier && delegationFilter === 'all' && <EarlierTurns conversation={conversation} showingFrom={tail.shown[0]?.id} onShow={tail.showEarlier} />}
+            {delegationFilter === 'needs' ? needsYouParts() : withDays(conversationParts, shownAt, (part, at, parts) => showShown(part, at === parts.length - 1))}
             {unshownError && <ErrorCard message={unshownError} />}
             {session.setup && <SetupCard session={session} onBack={backToForm} onDiscard={async () => void (await discardSetup())} />}
             {starting && environment && (

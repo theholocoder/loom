@@ -15,20 +15,29 @@ A **Project** the user took out of Loom: hidden everywhere but the history, its 
 A unit of work on a **Project**: one agent conversation in a working copy, either a git worktree of the **Project**'s checkout (a *worktree Session*: a new one Loom makes, or one that already exists) or the **Project**'s checkout itself (a *checkout Session*), optionally linked to an issue and a merge request. The Session's branch is whatever its working copy has checked out at the moment; it may change during the Session. Several checkout Sessions may share the checkout, and several worktree Sessions one worktree: archiving or deleting one of them leaves a shared worktree to the others, and only the last one removes it. A Session is private to its user and lives only on the machine where it was created.
 _Avoid_: Discussion, chat, thread
 
-**Lead**:
-A **Session** that starts and follows other Sessions of its **Project** for the user, so the user talks to one conversation about any number of pieces of work. It works in its own worktree (one feature split into tasks, its Sessions on new branches from its branch and merged back into it, or working in its worktree on its branch) or in the checkout (unrelated issues side by side). A Session that isn't a Lead and doesn't belong to one can become a Lead, for good, keeping its working copy, branch and conversation. It starts, messages, stops and archives its Sessions on its own, with no more of them running at once than Settings allow, but never decides for the user: what to build, and every choice its instructions and the user's messages don't settle, comes back to the user. It sees only the Sessions it started; none of them is a Lead. They are hidden under it, archived ones too, out of the **Inbox** and its sections, except while one holds an **Approval request**; their questions and Approval requests show in the Lead's conversation too, for the user alone to answer. A Lead is never **Pending approval**: it stays in the Inbox while its own **Merge request** awaits reviewers. Archiving or deleting a Lead archives or deletes its Sessions with it. It runs on Loom's instructions for Leads, followed by the user's own **Lead instructions**. Experimental: off until turned on in Settings.
-_Avoid_: Pilot, orchestrator, conductor, Epic (a Forge's own), Session group; child session, piloted Session (a Lead's Sessions are just Sessions)
+**Nested session**:
+A **Session** that another Session of its **Project**, its **Parent session**, started and follows for the user, so the user talks to one conversation about any number of pieces of work. It works on a new branch from its Parent session's branch, merged back into it, in its Parent session's working copy, or in the checkout (unrelated issues side by side). It is a Session like any other: in the **Inbox** and its sections by the same rules, counted there once like any other, and able to start Nested sessions of its own, which join the same **Session tree**. A Session acts only on its own Nested sessions (it starts, messages, stops and archives them) and hears only of them, through **Nested session notifications**, but never decides for the user: what to build, and every choice its instructions and the user's messages don't settle, comes back to the user. A Nested session's questions and **Approval requests** also show in the conversation of the first Session of its Session tree, for the user alone to answer, and it sends no desktop **Notification**. Archiving or deleting a Session archives or deletes its Nested sessions, and theirs, once the user confirms: all of them, or none. Experimental: off until turned on in Settings; then every Session can start them, on Loom's instructions followed by the user's **Delegation instructions**.
+_Avoid_: Lead, child session, sub-session, Subagent (an agent's own, inside one Session)
 
-**Lead instructions**:
-What the user tells every **Lead** of a **Project** about how to steer work in their workflow (write the spec first, then the tasks, implement each, review…): the Project's own, or else the default set in Settings.
+**Parent session**:
+The **Session** that started a **Nested session**: the one Loom tells about it, the only one that can act on it, and the one whose archiving or deleting takes it along. The first Session of a **Session tree** has none.
+_Avoid_: Lead, spawner, owner
 
-**Lead notification**:
-What Loom tells a **Lead** about its **Sessions** (one finished, failed, asked a question or for an **Approval request**, had news from **Babysit**, or was written to by the user), as if it had noticed on its own: not a message, not in the queue, and not in the conversation beyond a small label on the turn it started. Those arriving while the Lead is **Working** wait for its run to end and go together; it never interrupts a run. After 10 turns in a row started by them without a message from the user, the Lead goes **Waiting** instead.
-_Avoid_: System message, event, auto-prompt (that is **Babysit**'s, and a message)
+**Session tree**:
+The first **Session** that started **Nested sessions**, with them and theirs. In a sidebar section that holds several of its Sessions, the first one included, they sit under a header named after its first Session, which expands and collapses; a section holding one shows it like any Session, and Archived shows them like any Session. It is no status and has no settings of its own.
+_Avoid_: Group, Session group, swarm, family
 
-**Lead report**:
-What a **Lead** tells Loom, before it ends a turn **Lead notifications** started, about how much that turn needs the user: nothing to tell, an update, or needs the user (to decide, answer or act), with a one-line note. Loom folds the turns that need nothing from the user into a quiet log of their notes, each turn in full a click away, and shows the others in full, marked as needing the user until they write. A turn ended without one is an update; one with news of a failed **Session** needs the user whatever it said. A turn that answers the user's own message has none: the user always sees it in full. The Lead's conversation can be narrowed to what needs the user, its Sessions' open questions and **Approval requests** with it.
-_Avoid_: triage, priority, importance
+**Delegation instructions**:
+What the user tells every **Session** of a **Project** about how to steer the work it gives **Nested sessions** in their workflow (write the spec first, then the tasks, implement each, review…): the Project's own, or else the default set in Settings.
+_Avoid_: Lead instructions
+
+**Nested session notification**:
+What Loom tells a **Parent session** about its **Nested sessions** (one finished, failed, asked a question or for an **Approval request**, had news from **Babysit**, or was written to by the user), as if it had noticed on its own: not a message, not in the queue, and not in the conversation beyond a small label on the turn it started. Those arriving while the Parent session is **Working** wait for its run to end and go together; it never interrupts a run. While the experiment is off, they wait until it is on again. After 10 turns in a row started by them without a message from the user, the Parent session goes **Waiting** instead.
+_Avoid_: Lead notification, system message, event, auto-prompt (that is **Babysit**'s, and a message)
+
+**Delegation report**:
+What a **Parent session** tells Loom, before it ends a turn **Nested session notifications** started, about how much that turn needs the user: nothing to tell, an update, or needs the user (to decide, answer or act), with a one-line note. Loom folds the turns that need nothing from the user into a quiet log of their notes, each turn in full a click away, and shows the others in full, marked as needing the user until they write. A turn ended without one is an update; one with news of a failed **Session** needs the user whatever it said. A turn that answers the user's own message has none: the user always sees it in full. The conversation can be narrowed to what needs the user, with the open questions and **Approval requests** of **Nested sessions** shown in it.
+_Avoid_: Lead report, triage, priority, importance
 
 **Client**:
 The desktop application on a developer's machine, where Sessions, codebases and agents live. It is all of Loom: there is no server.
@@ -108,7 +117,7 @@ How a **Session** handles its agent's **Approval requests**, picked when it star
 _Avoid_: Authorization mode, permission mode, yolo
 
 **Archived** (Session status):
-The **Session** is closed and kept for history, its queue with it. A new message or Reopen reopens it (a worktree Session gets a worktree again, on the branch archiving kept, or `origin`'s once that branch was deleted; with neither, the user picks between starting fresh on a new branch of the same name from the default branch and leaving it archived), unless its **Project** was **Removed**: then it is read-only. A worktree's unsaved work holds archiving back until the user discards it or keeps it as a WIP commit on the branch. While archiving runs, its card and header show the step it is on, of those that apply (checking for unsaved work, archiving a Lead's Sessions, stopping the agent, committing the work, removing the worktree, deleting the merged branch); a step that fails stays shown, with Retry, until the Session works again.
+The **Session** is closed and kept for history, its queue with it. A new message or Reopen reopens it (a worktree Session gets a worktree again, on the branch archiving kept, or `origin`'s once that branch was deleted; with neither, the user picks between starting fresh on a new branch of the same name from the default branch and leaving it archived), unless its **Project** was **Removed**: then it is read-only. A worktree's unsaved work holds archiving back until the user discards it or keeps it as a WIP commit on the branch. While archiving runs, its card and header show the step it is on, of those that apply (checking for unsaved work, archiving its Nested sessions, stopping the agent, committing the work, removing the worktree, deleting the merged branch); a step that fails stays shown, with Retry, until the Session works again.
 
 **Auto-archive**:
 Loom archiving a **Waiting** Session left that way for the number of days the user set, counted from its last status change, once turned on in Settings (off until then). One **Snoozed**, asking the user something, with an open **Merge request**, or whose worktree has unsaved work, stays. Its conversation says why it was archived.
@@ -123,15 +132,15 @@ A **Session** the user did away with for good, whatever its status: its agent st
 _Avoid_: Remove (a **Project** is Removed)
 
 **Inbox**:
-The Client's list of a user's **Waiting** Sessions, one list whatever their **Project**, each showing its Project's avatar: what needs the user's attention now. A Session leaves the Inbox when the user replies (it becomes **Working**), archives it, deletes it or **Snoozes** it, or once it is **Pending approval**. A **Lead** is the exception: it stays in the Inbox while **Working** too, and Leads sit at its top, oldest first, so they never move in the list. The Inbox counts its entries: a Lead once, Working or Waiting, and none of the Sessions shown under it.
+The Client's list of a user's **Waiting** Sessions, one list whatever their **Project**, each showing its Project's avatar: what needs the user's attention now. A Session leaves the Inbox when the user replies (it becomes **Working**), archives it, deletes it or **Snoozes** it, or once it is **Pending approval**. The Inbox counts its entries, **Nested sessions** included.
 _Avoid_: Queue, notifications
 
 **Notification**:
-A desktop notification that a **Session** went **Waiting**: its run finished or failed, its agent asked a question or for an **Approval request**, **Babysit** brought news of its **Merge request**, or it got stuck. Each kind is turned on in Settings (all are off until then); none comes while the window has the focus on that Session, nor for what the user did themselves (Stop, reopening). A **Lead**'s Sessions send only their Approval requests' (the Lead hears of the rest through **Lead notifications**). A click opens the Session.
+A desktop notification that a **Session** went **Waiting**: its run finished or failed, its agent asked a question or for an **Approval request**, **Babysit** brought news of its **Merge request**, or it got stuck. Each kind is turned on in Settings (all are off until then); none comes while the window has the focus on that Session, nor for what the user did themselves (Stop, reopening). **Nested sessions** send none: their **Parent session** hears of them through **Nested session notifications**, and their questions and Approval requests show in the first Session of their **Session tree**. A click opens the Session.
 _Avoid_: Alert, Inbox (the Inbox is the list, not the notification)
 
 **Pending approval**:
-A **Waiting** Session with nothing left for the user to do but wait on its **Merge request**'s reviewers, read or not: its agent finished or stopped (not interrupted, nor failed), its worktree still there, its open Merge request watched by **Babysit**. It is listed in its own sidebar section, out of the **Inbox**; new feedback, a question or anything else that needs the user brings it back. A **Lead** is never Pending approval: it stays in the Inbox. It is still **Waiting**: it is not a status.
+A **Waiting** Session with nothing left for the user to do but wait on its **Merge request**'s reviewers, read or not: its agent finished or stopped (not interrupted, nor failed), its worktree still there, its open Merge request watched by **Babysit**. It is listed in its own sidebar section, out of the **Inbox**; new feedback, a question or anything else that needs the user brings it back. It is still **Waiting**: it is not a status.
 _Avoid_: In review, awaiting merge
 
 **Snoozed**:
@@ -151,7 +160,7 @@ A merged Session's conversation offers what is left to clean up: Archive, while 
 _Avoid_: Watch, monitor
 
 **Panel**:
-One tool shown in a tab beside an open **Session**'s conversation: a **Lead**'s Sessions, Changes, the **Merge request**, the issue, a **Terminal**. Each kind has its own size, wherever it sits, and every Terminal shares one.
+One tool shown in a tab beside an open **Session**'s conversation: a Session's **Nested sessions**, Changes, the **Merge request**, the issue, a **Terminal**. Each kind has its own size, wherever it sits, and every Terminal shares one.
 _Avoid_: Applet, widget, view, tab (the tab is only its handle)
 
 **Panel area**:
@@ -173,7 +182,7 @@ _Avoid_: Bottom bar, bottom area
 Which kind of **Panel** sits in which **Panel area** and **Panel stack**, and each kind's size. One for the whole app, kept when Loom quits. Which Panels are open, which one is shown and whether each Panel area is shown belong to each **Session**.
 
 **Glance strip**:
-The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, its usage, its issue, its **Subagents**, a **Lead**'s Sessions), each opening its detail, and how many **Background commands** run. The usage chip shows the context used and, on a Claude Code Session, what is left of a **Subscription limit**: the one closest to running out, or the one the user picks from its right-click menu; its detail adds up the tokens the Session's Subagents used, which are no part of its context, and on a **Lead** the tokens its Sessions used. They wrap onto a second row when the header is narrow.
+The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, its usage, its issue, its **Subagents**, its **Nested sessions**), each opening its detail, and how many **Background commands** run. The usage chip shows the context used and, on a Claude Code Session, what is left of a **Subscription limit**: the one closest to running out, or the one the user picks from its right-click menu; its detail adds up the tokens the Session's Subagents used, which are no part of its context, but none of its **Nested sessions**'. They wrap onto a second row when the header is narrow.
 _Avoid_: Status bar, Session info
 
 **Subscription limit**:
@@ -181,7 +190,7 @@ A share of an **Agent**'s subscription that refills when its window resets: Clau
 _Avoid_: Quota, rate limit, plan usage
 
 **Continue at reset**:
-A **Session** set to go on by itself once the **Subscription limit** that refused its run resets. Claude Code says when, with the error the run ends on; the user picks it on that error, and the Session's Continue (or Retry, for a run refused before any work) is sent 30 seconds after that time, once its **Environment** is running: at the next start if the **Client** was closed then. It is per Session: a **Lead** and each of its Sessions are set apart. Anything that changes its status (a message from the user, archiving) cancels it, as does cancelling it by hand.
+A **Session** set to go on by itself once the **Subscription limit** that refused its run resets. Claude Code says when, with the error the run ends on; the user picks it on that error, and the Session's Continue (or Retry, for a run refused before any work) is sent 30 seconds after that time, once its **Environment** is running: at the next start if the **Client** was closed then. It is per Session: a **Parent session** and each of its **Nested sessions** are set apart. Anything that changes its status (a message from the user, archiving) cancels it, as does cancelling it by hand.
 _Avoid_: Auto-continue, scheduled prompt
 
 **Session details**:
@@ -193,7 +202,7 @@ A **Panel** with a large work surface (Changes, the **Merge request**'s diff) ta
 _Avoid_: Fullscreen, zen mode
 
 **Smart names**:
-The setting that has a model of the user's picking name each new **Session** from its first message, as a conversation of its own with every tool refused: a title, and, for a new worktree, a branch made of a semantic prefix and a short slug (`feat/smart-branch-names`) in place of the **Project**'s branch prefix. Naming the branch is a step of **Setup**, run while `origin` is fetched; the title comes while the agent already runs. A branch the user typed, an issue's branch and the Sessions a Lead starts keep their names (a Lead the user starts is named like any Session), and so does a title the user changed meanwhile. A model that doesn't answer in time, or answers something else, leaves the names Loom makes from the prompt. Off until turned on with its agent and a model.
+The setting that has a model of the user's picking name each new **Session** from its first message, as a conversation of its own with every tool refused: a title, and, for a new worktree, a branch made of a semantic prefix and a short slug (`feat/smart-branch-names`) in place of the **Project**'s branch prefix. Naming the branch is a step of **Setup**, run while `origin` is fetched; the title comes while the agent already runs. A branch the user typed, an issue's branch and the **Nested sessions** a Session starts keep the names it gives them, and so does a title the user changed meanwhile. A model that doesn't answer in time, or answers something else, leaves the names Loom makes from the prompt. Off until turned on with its agent and a model.
 _Avoid_: Auto-title, AI names
 
 **Use outside Loom**:

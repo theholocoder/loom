@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ARCHIVE_STEPS, type ArchiveProgress, type ArchiveResult, type CloseSessionParams, type RemovedProject, type Server, type Session, type UnsavedSession, type UnsavedWork } from '../shared/api';
 import { countText } from '../shared/counted';
 import { splitDetails, UserError } from '../shared/errors';
-import { leadSessions, useUnsavedWork } from './Leads';
+import { nestedSessionsBelow, useUnsavedWork } from './NestedSessions';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { worktreeServers } from './Servers';
@@ -25,7 +25,7 @@ export function useArchive(): Archiver {
   const sessions = useTopic('sessions');
   const asked = askedIn.get(api) ?? askedIn.set(api, new Set()).get(api)!;
   const [held, setHeld] = useState<{ session: Session; unsavedWork?: UnsavedWork; heldBack?: UnsavedSession[]; servers?: Server[]; withSessions?: true; error?: string }>();
-  const unarchived = held?.session.lead ? leadSessions(held.session, sessions).filter((s) => s.status !== 'archived') : [];
+  const unarchived = held?.withSessions ? nestedSessionsBelow(held.session, sessions).filter((s) => s.status !== 'archived') : [];
   const { unsavedWork, heldBack } = useUnsavedWork(held?.withSessions && [...unarchived, held.session], held);
   const archive = async (session: Session) => {
     const latest = sessions?.find((s) => s.id === session.id) ?? session;
@@ -33,7 +33,7 @@ export function useArchive(): Archiver {
     asked.add(session.id);
     try {
       const servers = await worktreeServers(api, session.id);
-      if (session.lead && leadSessions(session, sessions).some((s) => s.status !== 'archived')) return setHeld({ session, servers, withSessions: true });
+      if (nestedSessionsBelow(session, sessions).some((s) => s.status !== 'archived')) return setHeld({ session, servers, withSessions: true });
       if (servers.length) return setHeld({ session, servers });
       const result = await api.invoke('sessions.archive', { id: session.id });
       if (!result.archived) return setHeld({ session, unsavedWork: result.unsavedWork, heldBack: result.heldBack });
@@ -49,17 +49,17 @@ export function useArchive(): Archiver {
       const result = await api.invoke('sessions.unarchive', { id: session.id });
       if (!result.reopened) throw new Error(`its branch ${result.branchGone} is gone; reopen the Session to start fresh.`);
     };
-    toast.show({ message: `Archived “${session.title}”${sessionsArchived ? ` and its ${countText(sessionsArchived, 'Session')}` : ''}${kept}`, undo });
+    toast.show({ message: `Archived “${session.title}”${sessionsArchived ? ` and its ${countText(sessionsArchived, 'Nested session')}` : ''}${kept}`, undo });
   };
   const dialog = held && (
     <CloseSessionDialog
       key={held.session.id}
       id="archive-warning"
-      title={held.withSessions ? `Archive “${held.session.title}” and its ${countText(unarchived.length, 'Session')}?` : unsavedWork ? 'Archive with unsaved work?' : 'Archive with servers running?'}
+      title={held.withSessions ? `Archive “${held.session.title}” and its ${countText(unarchived.length, 'Nested session')}?` : unsavedWork ? 'Archive with unsaved work?' : 'Archive with servers running?'}
       icon={<TriangleAlert className="sm warn-icon" />}
-      text={held.withSessions ? 'Its Sessions are archived with it, the running ones stopped:' : undefined}
+      text={held.withSessions ? 'Its Nested sessions, and theirs, are archived with it, the running ones stopped:' : undefined}
       sessions={held.withSessions && unarchived}
-      note={held.withSessions ? 'Reopening the Lead leaves them archived.' : undefined}
+      note={held.withSessions ? 'Reopening it leaves them archived.' : undefined}
       verb="archive"
       plain="Archive"
       branch={held.session.branch}
@@ -319,7 +319,7 @@ export function CloseSessionDialog({
         <div id={`${id}-text`}>
           {text && <p>{text}</p>}
           {sessions && sessions.length > 0 && (
-            <ul aria-label="Its Sessions">
+            <ul aria-label="Its Nested sessions">
               {sessions.map((s) => (
                 <li key={s.id}>
                   {s.title}

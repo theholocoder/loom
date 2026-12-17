@@ -4,7 +4,7 @@ import type { Server, Session, UnsavedSession, UnsavedWork } from '../shared/api
 import { countText } from '../shared/counted';
 import { useApi, useTopic } from './api';
 import { CloseSessionDialog } from './Archive';
-import { leadSessions, useUnsavedWork } from './Leads';
+import { nestedSessionsBelow, useUnsavedWork } from './NestedSessions';
 import { worktreeServers } from './Servers';
 
 export interface Deleter {
@@ -19,13 +19,14 @@ export function useDelete(): Deleter {
   const close = () => setAsked(undefined);
   const serversAsked = useRef<Promise<Server[]>>(undefined);
   const session = asked?.session;
-  const leadsSessions = session?.lead ? leadSessions(session, sessions) : [];
-  const unarchived = leadsSessions.filter((s) => s.status !== 'archived');
-  const { unsavedWork, heldBack } = useUnsavedWork(session?.lead && [...unarchived, session], asked);
+  const below = session ? nestedSessionsBelow(session, sessions) : [];
+  const unarchived = below.filter((s) => s.status !== 'archived');
+  const withNested = !!session && below.length > 0;
+  const { unsavedWork, heldBack } = useUnsavedWork(withNested && [...unarchived, session], asked);
   useEffect(() => {
     if (!session) return;
     let current = true;
-    if (!session.lead)
+    if (!withNested)
       api
         .invoke('sessions.unsavedWork', { id: session.id })
         .catch(() => null)
@@ -39,17 +40,17 @@ export function useDelete(): Deleter {
     return () => {
       current = false;
     };
-  }, [api, session]);
-  const archivedOnes = leadsSessions.length - unarchived.length;
+  }, [api, session, withNested]);
+  const archivedOnes = below.length - unarchived.length;
   const dialog = asked && (
     <CloseSessionDialog
       key={asked.session.id}
       id="delete-session"
-      title={asked.session.lead && leadsSessions.length ? `Delete “${asked.session.title}” and its ${countText(leadsSessions.length, 'Session')}?` : `Delete “${asked.session.title}”?`}
+      title={withNested ? `Delete “${asked.session.title}” and its ${countText(below.length, 'Nested session')}?` : `Delete “${asked.session.title}”?`}
       icon={<Trash2 className="sm warn-icon" />}
-      text={`Its conversation and attachments are deleted, which can't be undone.${workingCopyText(asked.session)} Its usage still counts on the Dashboard.${unarchived.length ? ' Its Sessions are deleted with it, the running ones stopped:' : ''}`}
+      text={`Its conversation and attachments are deleted, which can't be undone.${workingCopyText(asked.session)} Its usage still counts on the Dashboard.${unarchived.length ? ' Its Nested sessions, and theirs, are deleted with it, the running ones stopped:' : ''}`}
       sessions={unarchived}
-      note={archivedOnes ? `Its ${countText(archivedOnes, 'archived Session')} ${archivedOnes === 1 ? 'is' : 'are'} deleted too.` : undefined}
+      note={archivedOnes ? `Its ${countText(archivedOnes, 'archived Nested session')} ${archivedOnes === 1 ? 'is' : 'are'} deleted too.` : undefined}
       verb="delete"
       plain="Delete"
       branch={asked.session.branch}

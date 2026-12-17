@@ -135,18 +135,6 @@ describe('a new worktree Session with smart names on', () => {
   });
 });
 
-describe('a Lead started from the New Session form with smart names on', () => {
-  it('gets its branch and title from the model too', async () => {
-    const { main, project } = await started([answer({ branch: 'feat/billing-export', title: 'Export billing data' })]);
-    await main.api.invoke('settings.set', { leads: true });
-
-    const start = await main.api.invoke('sessions.start', { projectId: project.id, workingCopy: 'worktree', prompt: 'Lead the billing export work', lead: true });
-
-    const done = await waitFor(main.api, 'sessions', session(start.id, (s) => !s.setup));
-    expect(done.find((s) => s.id === start.id)).toMatchObject({ lead: true, branch: 'feat/billing-export', title: 'Export billing data' });
-  });
-});
-
 describe('a Session on the checkout with smart names on', () => {
   it('starts its agent at once and takes the title the model names', async () => {
     const { main, project } = await started([answer({ branch: 'fix/login', title: 'Fix the login bug in the form' })]);

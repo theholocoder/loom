@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { onTestFinished } from 'vitest';
 import type { AgentEnvironment, AgentEvent, AgentSession, LoomTools, OpenOptions } from '../src/main/agents/adapter';
 import { bridgeBinaryPath } from '../src/main/environments/bridge-path';
-import type { LeadCall } from '../src/main/environments/bridge-connection';
+import type { ToolCall } from '../src/main/environments/bridge-connection';
 import type { Channel, ChannelParams } from '../src/main/environments/channel';
 import { DEFAULT_APPROVALS } from '../src/shared/api';
 
@@ -37,11 +37,11 @@ export const bridgeBinary = bridgeBinaryPath(fileURLToPath(new URL('../../../bri
 
 export const loomTools = (env: LoomTools['env'] = []): LoomTools => ({ command: bridgeBinary, args: ['mcp'], env });
 
-export async function standInBridge(answer: (call: LeadCall) => string): Promise<{ address: string; calls: LeadCall[] }> {
-  const calls: LeadCall[] = [];
+export async function standInBridge(answer: (call: ToolCall) => string): Promise<{ address: string; calls: ToolCall[] }> {
+  const calls: ToolCall[] = [];
   const server = createServer((socket) => {
     createInterface({ input: socket }).once('line', (line) => {
-      const call = JSON.parse(line) as LeadCall;
+      const call = JSON.parse(line) as ToolCall;
       calls.push(call);
       socket.end(JSON.stringify({ text: answer(call), isError: false }) + '\n');
     });

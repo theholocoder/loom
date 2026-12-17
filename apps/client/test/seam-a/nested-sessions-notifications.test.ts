@@ -1,0 +1,304 @@
+import { describe, expect, it } from 'vitest';
+import { git, tempMachine, until, waitFor, type AcpMessage, type AcpTurn, type MainHarness, type Machine } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
+import { signedIn, session, loomTool, mcpEnv, startSession, parentMachine, withNestedSessions } from './nested-sessions';
+
+describe('Nested session notifications', () => {
+  const textOf = (m: AcpMessage) => (m.message.params!.prompt as Array<{ text?: string }>).map((block) => block.text ?? '').join('');
+  const promptsTo = (machine: Machine, first: string) => {
+    const prompts = machine.acpMessages().filter((m) => m.message.method === 'session/prompt');
+    const pid = prompts.find((m) => textOf(m).includes(first))!.pid;
+    return prompts.filter((m) => m.pid === pid).map(textOf);
+  };
+  const said = (main: MainHarness, id: number, text: string) => waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === text), { sessionId: id });
+  const prompted = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'user' ? [{ text: i.text, ...(i.notifications && { notifications: i.notifications }) }] : []));
+  const HEADING = 'Nested session notification from Loom, not a message from the user:';
+  const OPENING = ['session/new', 'session/resume', 'session/load'];
+  const delegates = (m: AcpMessage) => mcpEnv(m).some((v) => v.name === 'LOOM_NESTED_SESSIONS');
+
+  it("are held while the Parent session works and sent together once its run ends, as Loom's prompt, out of its conversation and queue but for a label", async () => {
+    const { machine, checkout } = parentMachine(
+      {
+        prompt: 'Redesign the checkout',
+        chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), startSession({ prompt: 'Write the totals', title: 'Totals' }), { hold: 'parent' }, 'Done.'],
+        then: [{ chunks: ['Noted.'] }],
+      },
+      { 'Write the cart': [{ chunks: ['Cart written.'] }], 'Write the totals': [{ chunks: [{ hold: 'totals' }, 'Totals written.'] }] },
+    );
+    const { main, project } = await withNestedSessions(machine, checkout);
+
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'));
+    machine.release('totals');
+    await waitFor(main.api, 'sessions', session(3, (s) => s.status === 'waiting'));
+    expect(promptsTo(machine, 'Redesign the checkout')).toHaveLength(1);
+    machine.release('parent');
+
+    const items = await said(main, parent.id, 'Noted.');
+    await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
+    expect(prompted(items)).toEqual([
+      { text: 'Redesign the checkout' },
+      {
+        text: '',
+        notifications: [
+          { sessionId: 2, title: 'Cart', kind: 'finished' },
+          { sessionId: 3, title: 'Totals', kind: 'finished' },
+        ],
+      },
+    ]);
+    expect(promptsTo(machine, 'Redesign the checkout')).toEqual(['Redesign the checkout', `${HEADING}\n- Your Nested session 2 “Cart” finished.\n- Your Nested session 3 “Totals” finished.`]);
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === parent.id)).not.toHaveProperty('queue');
+  });
+
+  it('arriving while the experiment is off are sent once it is on again, to an agent with the tools to act on them', async () => {
+    const { machine, checkout } = parentMachine(
+      { prompt: 'Redesign the checkout', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), 'Done.'] },
+      { 'Write the cart': [{ chunks: [{ hold: 'cart' }, 'Cart written.'] }] },
+    );
+    const { main, project } = await withNestedSessions(machine, checkout);
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
+    await said(main, parent.id, 'Done.');
+    await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
+
+    const opened = () => machine.acpMessages().filter((m) => OPENING.includes(m.message.method!));
+    await main.api.invoke('settings.set', { nestedSessions: false });
+    machine.release('cart');
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'));
+
+    await main.api.invoke('settings.set', { nestedSessions: true });
+
+    const items = await waitFor(main.api, 'transcript', (all) => prompted(all).length === 2, { sessionId: parent.id });
+    expect(prompted(items)[1]).toEqual({ text: '', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] });
+    const notifiedPrompts = () => machine.acpMessages().filter((m) => m.message.method === 'session/prompt' && textOf(m).startsWith(HEADING));
+    await until(() => notifiedPrompts().length > 0);
+    const notified = new Set(notifiedPrompts().map((m) => m.pid));
+    expect(opened().filter((m) => notified.has(m.pid)).map(delegates)).toEqual([true]);
+  });
+
+  it('tell the Parent session when one of its Nested sessions finishes, fails, asks a question, is held on an Approval request or gets a message from the user, with what it said', async () => {
+    const question = { elicit: { message: 'Which currency?', toolCallId: 'call_q', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Currency' } }, required: [] } } };
+    const elsewhere = { permission: { toolCallId: 'call_w', name: 'write', title: '/etc/hosts', kind: 'edit', locations: [{ path: '/etc/hosts' }], rawInput: { path: '/etc/hosts', content: 'hi\n' } } };
+    const { machine, checkout } = parentMachine(
+      {
+        prompt: 'Redesign the checkout',
+        chunks: [
+          startSession({ prompt: 'Write the cart', title: 'Cart' }),
+          startSession({ prompt: 'Write the totals', title: 'Totals' }),
+          startSession({ prompt: 'Write the payment step', title: 'Payment' }),
+          startSession({ prompt: 'Write the address form', title: 'Address' }),
+          { hold: 'parent' },
+          'Done.',
+        ],
+        then: [{ chunks: ['Noted.'] }],
+      },
+      {
+        'Write the cart': [{ chunks: ['Cart written.'] }, { chunks: ['Euros used.'] }],
+        'Write the totals': [{ chunks: [{ hold: 'totals' }], error: 'Model overloaded' }],
+        'Write the payment step': [{ chunks: [{ hold: 'payment' }, question, 'Payment written.'] }],
+        'Write the address form': [{ chunks: [{ hold: 'address' }, elsewhere, 'Address written.'] }],
+      },
+    );
+    const { main, project } = await withNestedSessions(machine, checkout);
+
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'));
+    machine.release('totals');
+    const failed = (await waitFor(main.api, 'sessions', session(3, (s) => s.waitingReason === 'error'))).find((s) => s.id === 3)!;
+    machine.release('payment');
+    await waitFor(main.api, 'sessions', session(4, (s) => s.waitingReason === 'question'));
+    machine.release('address');
+    await waitFor(main.api, 'sessions', session(5, (s) => s.waitingReason === 'approval'));
+    await main.api.invoke('sessions.send', { id: 2, prompt: 'Use euros.' });
+    await said(main, 2, 'Euros used.');
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'));
+    machine.release('parent');
+
+    const items = await said(main, parent.id, 'Noted.');
+    expect(failed.error).toContain('Model overloaded');
+    expect(prompted(items)[1]).toEqual({
+      text: '',
+      notifications: [
+        { sessionId: 2, title: 'Cart', kind: 'finished' },
+        { sessionId: 3, title: 'Totals', kind: 'failed', detail: failed.error },
+        { sessionId: 4, title: 'Payment', kind: 'question', detail: 'Which currency?' },
+        { sessionId: 5, title: 'Address', kind: 'approval', detail: '/etc/hosts' },
+        { sessionId: 2, title: 'Cart', kind: 'message', detail: 'Use euros.' },
+        { sessionId: 2, title: 'Cart', kind: 'finished' },
+      ],
+    });
+    expect(promptsTo(machine, 'Redesign the checkout')[1]).toBe(
+      [
+        HEADING,
+        '- Your Nested session 2 “Cart” finished.',
+        `- Your Nested session 3 “Totals” failed: ${failed.error}`,
+        '- Your Nested session 4 “Payment” asked a question, which only the user answers: Which currency?',
+        '- Your Nested session 5 “Address” is held on an Approval request, which only the user answers: /etc/hosts',
+        '- The user wrote to your Nested session 2 “Cart”: Use euros.',
+        '- Your Nested session 2 “Cart” finished.',
+      ].join('\n'),
+    );
+    const asked = (id: number, kind: 'question' | 'approval') => waitFor(main.api, 'transcript', () => true, { sessionId: id }).then((list) => list.find((i) => i.kind === kind)!);
+    await main.api.invoke('sessions.answer', { id: 4, itemId: (await asked(4, 'question')).id, answer: { q0: 'euros' } });
+    await main.api.invoke('sessions.approve', { id: 5, itemId: (await asked(5, 'approval')).id, decision: 'deny' });
+    for (const id of [4, 5]) await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason !== 'question' && s.waitingReason !== 'approval'));
+  });
+
+  it("pause after 10 turns in a row they started without a message from the user, the Parent session left Waiting saying so, until the user's next message, which they go with; the Parent session's own messages are no news", async () => {
+    const again = { chunks: [loomTool('send_message', { session: 2, message: 'Once more.' }), 'Sent.'] };
+    const { machine, checkout } = parentMachine(
+      { prompt: 'Redesign the checkout', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), 'Done.'], then: [...Array.from({ length: 10 }, () => again), { chunks: ['Resumed.'] }] },
+      { 'Write the cart': Array.from({ length: 11 }, () => ({ chunks: ['Written.'] })) },
+    );
+    const { main, project } = await withNestedSessions(machine, checkout);
+
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
+
+    const paused = await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'notifications-paused'), { sessionId: parent.id });
+    await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting' && s.unread));
+    await waitFor(main.api, 'transcript', (items) => items.filter((i) => i.kind === 'user').length === 11, { sessionId: 2 });
+    expect(paused.at(-1)).toMatchObject({ kind: 'notifications-paused', turns: 10 });
+    const told = prompted(paused).slice(1);
+    expect(told).toHaveLength(10);
+    expect(told.every((p) => p.text === '' && p.notifications?.every((n) => n.sessionId === 2 && n.kind === 'finished'))).toBe(true);
+    expect(promptsTo(machine, 'Redesign the checkout')).toHaveLength(11);
+
+    await main.api.invoke('sessions.send', { id: parent.id, prompt: 'Carry on.' });
+
+    const items = await said(main, parent.id, 'Resumed.');
+    expect(prompted(items).at(-1)).toEqual({ text: 'Carry on.', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] });
+    expect(promptsTo(machine, 'Redesign the checkout')).toHaveLength(12);
+  });
+
+  describe('on news from Babysit', () => {
+    const MINUTE = 60_000;
+    const PULL = 'https://github.com/theholocoder/loom/pull/12';
+    const comment = { comments: [{ id: 2, author: 'bob', body: 'Please add a test', url: `${PULL}#c2` }] };
+
+    async function babysatNestedSession(parentThen: AcpTurn[], sessionTurns: AcpTurn[]) {
+      const machine = tempMachine();
+      const issues = [{ number: 31, title: 'Fix the login bug', body: 'Signing in with SSO returns a 500.', url: 'https://github.com/theholocoder/loom/issues/31' }];
+      const forge = (activity: Record<string, unknown> = {}) =>
+        machine.installForgeCli('gh', { signedInHosts: ['github.com'], issues, mergeRequests: [{ number: 12, url: PULL, branch: 'loom/31-fix-login-bug', ...activity }] });
+      forge();
+      machine.installOpencode({
+        version: 'opencode v2.1.4',
+        integrations: signedIn,
+        acp: { turns: [], promptTurns: { 'Follow the billing issues': [{ chunks: [startSession({ prompt: 'Fix it.', title: 'Login bug', issue: '#31' }), 'Done.'] }, ...parentThen], 'Fix it.': sessionTurns } },
+      });
+      const checkout = machine.gitClone(machine.gitOrigin('loom', 'main'), 'loom');
+      git(checkout, 'remote', 'set-url', 'origin', 'https://github.com/theholocoder/loom.git');
+      const { main, project } = await withNestedSessions(machine, checkout);
+      await waitFor(main.api, 'projects', (projects) => projects.some((p) => p.forge.state === 'available'));
+      const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Follow the billing issues' });
+      await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting' && s.babysit?.lastPollAt !== undefined));
+      await said(main, parent.id, 'Noted.');
+      await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
+      return { machine, main, parent, forge };
+    }
+
+    async function commentArrives(main: MainHarness, forge: (activity: Record<string, unknown>) => void) {
+      forge(comment);
+      await main.elapse(3 * MINUTE);
+      const at = main.clock.now();
+      await waitFor(main.api, 'sessions', session(2, (s) => s.babysit?.lastPollAt === at));
+      await main.elapse(2 * MINUTE);
+    }
+
+    it('tell the Parent session what would have made its Session Waiting', async () => {
+      const { machine, main, parent, forge } = await babysatNestedSession([{ chunks: ['Noted.'] }, { chunks: ['Reading the review.'] }], [{ chunks: ['Fixed.'] }]);
+
+      await commentArrives(main, forge);
+
+      const items = await said(main, parent.id, 'Reading the review.');
+      expect((await main.api.invoke('sessions.list')).find((s) => s.id === 2)).toMatchObject({ waitingReason: 'feedback' });
+      expect(prompted(items).at(-1)).toEqual({ text: '', notifications: [{ sessionId: 2, title: 'Login bug', kind: 'babysit', detail: 'a comment' }] });
+      expect(promptsTo(machine, 'Follow the billing issues').at(-1)).toBe(`${HEADING}\n- Your Nested session 2 “Login bug” has news from Babysit on its Merge request: a comment`);
+    });
+
+    it("leave Babysit's auto-prompt to prompt the Session itself, the Parent session told only once it finishes", async () => {
+      const { machine, main, parent, forge } = await babysatNestedSession([{ chunks: ['Noted.'] }, { chunks: ['Good.'] }], [{ chunks: ['Fixed.'] }, { chunks: ['Test added.'] }]);
+      await main.api.invoke('sessions.setAutoPrompt', { id: 2, on: true });
+
+      await commentArrives(main, forge);
+
+      await said(main, 2, 'Test added.');
+      const items = await said(main, parent.id, 'Good.');
+      expect(prompted(items).at(-1)).toEqual({ text: '', notifications: [{ sessionId: 2, title: 'Login bug', kind: 'finished' }] });
+      expect(promptsTo(machine, 'Fix it.').at(-1)).toContain('Please add a test');
+    });
+  });
+
+  it("wait for the user's next message once the user stopped the Parent session, rather than start it again", async () => {
+    const { machine, checkout } = parentMachine(
+      { prompt: 'Redesign the checkout', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), { hold: 'parent' }, 'Done.'], then: [{ chunks: ['Going on.'] }] },
+      { 'Write the cart': [{ chunks: [{ hold: 'cart' }, 'Cart written.'] }] },
+    );
+    const { main, project } = await withNestedSessions(machine, checkout);
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'working'));
+    await main.api.invoke('sessions.stop', { id: parent.id });
+    await waitFor(main.api, 'sessions', session(parent.id, (s) => s.waitingReason === 'stopped'));
+
+    machine.release('cart');
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'));
+    expect(prompted(await waitFor(main.api, 'transcript', () => true, { sessionId: parent.id }))).toEqual([{ text: 'Redesign the checkout' }]);
+    await main.api.invoke('sessions.send', { id: parent.id, prompt: 'Go on.' });
+
+    const items = await said(main, parent.id, 'Going on.');
+    expect(prompted(items).at(-1)).toEqual({ text: 'Go on.', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] });
+    machine.release('parent');
+  });
+
+  it("go with a message the user sends the Parent session while they are held, in the one turn", async () => {
+    const { machine, checkout } = parentMachine(
+      { prompt: 'Redesign the checkout', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), { hold: 'parent' }, 'Done.'], then: [{ chunks: ['Both noted.'] }] },
+      { 'Write the cart': [{ chunks: ['Cart written.'] }] },
+    );
+    const { main, project } = await withNestedSessions(machine, checkout);
+
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'));
+    await main.api.invoke('sessions.send', { id: parent.id, prompt: 'Then the payment step.' });
+    machine.release('parent');
+
+    const items = await said(main, parent.id, 'Both noted.');
+    await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
+    expect(prompted(items).slice(1)).toEqual([{ text: 'Then the payment step.', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] }]);
+    expect(promptsTo(machine, 'Redesign the checkout').slice(1)).toEqual([`${HEADING}\n- Your Nested session 2 “Cart” finished.\n\nThe user's message to you:\n\nThen the payment step.`]);
+  });
+
+  it('wait for the next turn when the user sends the Parent session a slash command while they are held, so the agent still reads it as a command', async () => {
+    const { machine, checkout } = parentMachine(
+      { prompt: 'Redesign the checkout', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), { hold: 'parent' }, 'Done.'], then: [{ chunks: ['Reviewed.'] }, { chunks: ['Cart noted.'] }] },
+      { 'Write the cart': [{ chunks: ['Cart written.'] }] },
+    );
+    const { main, project } = await withNestedSessions(machine, checkout);
+
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'));
+    await main.api.invoke('sessions.send', { id: parent.id, prompt: '/code-review' });
+    machine.release('parent');
+
+    const items = await said(main, parent.id, 'Cart noted.');
+    await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
+    expect(prompted(items).slice(1)).toEqual([{ text: '/code-review' }, { text: '', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] }]);
+    expect(promptsTo(machine, 'Redesign the checkout').slice(1)).toEqual(['/code-review', `${HEADING}\n- Your Nested session 2 “Cart” finished.`]);
+  });
+
+  it('go with a message the user sends the Parent session while they are held that starts with a path, not a command, in the one turn', async () => {
+    const { machine, checkout } = parentMachine(
+      { prompt: 'Redesign the checkout', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), { hold: 'parent' }, 'Done.'], then: [{ chunks: ['Both noted.'] }] },
+      { 'Write the cart': [{ chunks: ['Cart written.'] }] },
+    );
+    const { main, project } = await withNestedSessions(machine, checkout);
+
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'));
+    await main.api.invoke('sessions.send', { id: parent.id, prompt: '/src/cart.ts throws on checkout' });
+    machine.release('parent');
+
+    const items = await said(main, parent.id, 'Both noted.');
+    await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
+    expect(prompted(items).slice(1)).toEqual([{ text: '/src/cart.ts throws on checkout', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] }]);
+  });
+});

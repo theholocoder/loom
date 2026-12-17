@@ -1,5 +1,5 @@
 import type { TranscriptItem } from '../shared/api';
-import { startedByNotifications } from '../shared/leads';
+import { startedByNotifications } from '../shared/nested-sessions';
 import { turnsOf } from './turns';
 
 type Asked = Extract<TranscriptItem, { kind: 'user' }>;
@@ -10,7 +10,7 @@ export interface QuietTurn<P> {
   parts: P[];
 }
 
-export type LeadPart<P> = P | { quiet: QuietTurn<P>[] } | { needs: Asked; resolved: boolean; parts: P[] };
+export type DelegationPart<P> = P | { quiet: QuietTurn<P>[] } | { needs: Asked; resolved: boolean; parts: P[] };
 
 export interface NeedsYou {
   itemId: number;
@@ -40,8 +40,8 @@ function noteOf(turn: TranscriptItem[]): string {
 
 const answeredByTheUser = (turns: TranscriptItem[][], at: number) => turns.slice(at + 1).some(([first]) => first?.kind === 'user' && !startedByNotifications(first));
 
-export function leadParts<P>(turns: TranscriptItem[][], partsOf: (turn: TranscriptItem[], at: number) => P[], live: (turn: TranscriptItem[], at: number) => boolean): LeadPart<P>[] {
-  const parts: LeadPart<P>[] = [];
+export function delegationParts<P>(turns: TranscriptItem[][], partsOf: (turn: TranscriptItem[], at: number) => P[], live: (turn: TranscriptItem[], at: number) => boolean): DelegationPart<P>[] {
+  const parts: DelegationPart<P>[] = [];
   let quiet: QuietTurn<P>[] = [];
   const endQuiet = () => {
     if (quiet.length > 0) parts.push({ quiet });

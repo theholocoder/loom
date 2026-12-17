@@ -42,7 +42,7 @@ import {
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { addToContextMenu, MenuButtonMenu, type ContextMenuSection } from './ContextMenu';
-import { PANELS, type PanelBadge } from './panel-kinds';
+import { PANELS, usePanelOffering, type PanelBadge, type PanelOffering } from './panel-kinds';
 import { useSessionPanels } from './panel-context';
 import { Popover } from './Popover';
 import { ResizeEdge } from './ResizeEdge';
@@ -341,8 +341,8 @@ interface PanelChoice {
   run: () => void;
 }
 
-function choicesFor(area: PanelAreaName, stack: PanelStack | undefined, session: Session, control: PanelsControl): PanelChoice[] {
-  return PANEL_KINDS.filter((kind) => PANELS[kind].offered?.(session) ?? true).map((kind) => {
+function choicesFor(area: PanelAreaName, stack: PanelStack | undefined, session: Session, offering: PanelOffering, control: PanelsControl): PanelChoice[] {
+  return PANEL_KINDS.filter((kind) => PANELS[kind].offered?.(session, offering) ?? true).map((kind) => {
     const place = control.placeFor(kind);
     const to: PanelPlace = place.area === area && (!stack || place.stack === stack) ? place : { area, stack: stack ?? 'first' };
     return { label: PANELS[kind].label, icon: PANELS[kind].icon, run: () => control.add(kind, to) };
@@ -493,6 +493,7 @@ function PanelStackView({
   const state = stackOf(areaState, stack);
   const tab = (panel: PanelId) => tabOf(panel, session, terminals);
   const { stateOf } = useSessionPanels();
+  const offering = usePanelOffering();
   const canReview = (panel: PanelId) => {
     const kind = PANELS[kindOf(panel)];
     return !!kind.reviewable && (kind.canReview?.(stateOf(panel)) ?? true);
@@ -664,7 +665,7 @@ function PanelStackView({
           {target && 'at' in target && target.at === state.panels.length && <span className="panel-tab-drop-end" aria-hidden="true" />}
         </div>
         {fit.hidden.length > 0 && <OverflowMenu hidden={fit.hidden as PanelId[]} tabOf={tab} onShow={control.show} />}
-        <AddMenu area={areaLabel} choices={choicesFor(area, twoStacks ? stack : undefined, session, control)} />
+        <AddMenu area={areaLabel} choices={choicesFor(area, twoStacks ? stack : undefined, session, offering, control)} />
         <span className="grow" />
         {reviewable && (
           <button

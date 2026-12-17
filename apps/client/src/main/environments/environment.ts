@@ -6,7 +6,7 @@ import type { Agent, CheckoutOffer, DetectContext } from '../agents/registry';
 import { KeptAnswers } from './kept-answers';
 import type { BridgeCall } from './exec';
 import type { Clock, TimerHandle } from '../clock';
-import { BridgeConnection, type AnswerLeadCall } from './bridge-connection';
+import { BridgeConnection, type AnswerToolCall } from './bridge-connection';
 import type { Channel, ChannelParams } from './channel';
 import { expandHome } from './folders';
 
@@ -44,7 +44,7 @@ export interface EnvironmentOptions {
   clock: Clock;
   pingIntervalMs?: number;
   spawnBridge: SpawnBridge;
-  answerLeadCall: AnswerLeadCall;
+  answerToolCall: AnswerToolCall;
   onChange: (status: EnvironmentStatus) => void;
 }
 
@@ -135,7 +135,7 @@ export class Environment {
     } catch (error) {
       return { kind: error instanceof BridgeNotInstalled ? 'not-installed' : 'failed', error: (error as Error).message };
     }
-    const connection = new BridgeConnection(child, clock, this.options.answerLeadCall);
+    const connection = new BridgeConnection(child, clock, this.options.answerToolCall);
     this.connection = connection;
     this.child = child;
     connection.onClose((reason) => {

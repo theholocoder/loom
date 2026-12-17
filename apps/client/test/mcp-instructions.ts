@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { AgentEvent } from '../src/main/agents/adapter';
-import { leadInstructions } from '../src/main/sessions/lead-instructions';
+import { delegationInstructions } from '../src/main/sessions/delegation-instructions';
 import { conversation, conversationIn, gitRepository, loomTools, type Conversation, type OpenWithLoomTools, type Turn } from './agent-contract';
 
 const ASK_FOR_THE_WORD = "What is Loom's word of the day? Answer with the word alone.";
@@ -40,10 +40,10 @@ export function describeMcpInstructions(agent: string, enabled: boolean, open: O
       expect(textOf(answer)).toContain(word);
     });
 
-    it("puts a Lead's before the model: Loom's own, then the user's Lead instructions", async () => {
+    it("puts the Delegation instructions before the model: Loom's own, then the user's", async () => {
       const { word, instructions } = wordOfTheDay();
-      const tools = instructedWith(leadInstructions(instructions));
-      const loom = await conversation('loom-lead-instructions-', (dir, onEvent) => open(dir, tools, onEvent));
+      const tools = instructedWith(delegationInstructions(instructions));
+      const loom = await conversation('loom-delegation-instructions-', (dir, onEvent) => open(dir, tools, onEvent));
 
       const answer = await loom.say("Reply on one line with Loom's word of the day, then the name, without any prefix, of the Loom tool that starts a Session. Call no tool.");
 

@@ -1,40 +1,40 @@
 import { randomBytes } from 'node:crypto';
-import { LEAD_ATTENTIONS, type ArchiveResult, type DiffFile, type DiffSummary, type LeadAction, type LeadAttention, type LeadReport, type Session, type TranscriptItem, type UnsavedWork } from '../../shared/api';
+import { REPORT_ATTENTIONS, type ArchiveResult, type DiffFile, type DiffSummary, type NestedSessionAction, type ReportAttention, type DelegationReport, type Session, type TranscriptItem, type UnsavedWork } from '../../shared/api';
 import { withoutUndefined } from '../../shared/objects';
 import { samePath } from '../../shared/paths';
 import type { EnvVariable } from '../agents/adapter';
-import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
+import type { ToolAnswer, ToolCall } from '../environments/bridge-connection';
 import { WorkingCopyDiff } from './diff';
 import { turnsOf } from './turn-digest';
 import { FETCH_TIMEOUT_MS } from './working-copies';
 
-export const LEAD_CALL_TIMEOUT_MS = 4 * FETCH_TIMEOUT_MS;
+export const TOOL_CALL_TIMEOUT_MS = 4 * FETCH_TIMEOUT_MS;
 
 const MAX_PAGE_TEXT = 8_000;
 
 const MAX_LISTED_CHANGES = 50;
 
-function erred(text: string): LeadAnswer {
+function erred(text: string): ToolAnswer {
   return { text, isError: true };
 }
 
-const NOT_A_LEAD = erred("Loom refused this call: its token names no Lead. Only a Lead's own agent can use a Lead's tools.");
+const NESTED_SESSIONS_OFF = erred('Loom refused this call: Nested sessions are turned off in Settings.');
 
 const NO_SESSION_OF_TOKEN = erred('Loom refused this call: its token names no Session.');
 
 const NO_SESSION_NAMED = erred('Loom refused this call: name the Session by its id, as list_sessions gives it.');
 
-const notYours = (id: number) => erred(`Loom refused this call: Session ${id} isn't one of yours. You see and drive only the Sessions you started.`);
+const notYours = (id: number) => erred(`Loom refused this call: Session ${id} isn't one of your Nested sessions. You see and drive only the Nested sessions you started, never the Session that started you, its other Nested sessions or theirs.`);
 
-const UNCOMMITTED_WARNING = "Your working copy has uncommitted changes, which this Session's new branch doesn't have: commit them before you start a Session that needs them, or start it on lead.";
+const UNCOMMITTED_WARNING = "Your working copy has uncommitted changes, which this Session's new branch doesn't have: commit them before you start a Nested session that needs them, or start it here.";
 
-export type LeadsSessionBranch = 'new' | 'lead';
+export type NestedSessionBranch = 'new' | 'here';
 
-export interface LeadsSessionRequest {
+export interface NestedSessionRequest {
   prompt: string;
   title: string;
   issue?: string;
-  branch: LeadsSessionBranch;
+  branch: NestedSessionBranch;
   base?: string;
   agent?: string;
   model?: string;
@@ -48,18 +48,18 @@ export interface StartedSession {
 
 export type MessageDelivery = 'sent' | 'queued';
 
-export interface LeadToolsOptions {
+export interface NestedSessionToolsOptions {
   sessions: () => Iterable<Session>;
-  runningLimit: () => number;
-  start: (lead: Session, request: LeadsSessionRequest) => Promise<StartedSession>;
+  on: () => boolean;
+  start: (parent: Session, request: NestedSessionRequest) => Promise<StartedSession>;
   transcript: (id: number) => Promise<TranscriptItem[]>;
   changes: (id: number) => Promise<DiffSummary>;
   send: (id: number, text: string) => Promise<MessageDelivery>;
   stop: (id: number) => Promise<void>;
   archive: (id: number) => Promise<ArchiveResult>;
-  report: (leadId: number, report: LeadReport) => boolean;
-  onAction: (action: LeadAction) => void;
-  showImage: (session: Session, args: Record<string, unknown>) => Promise<LeadAnswer>;
+  report: (id: number, report: DelegationReport) => boolean;
+  onAction: (action: NestedSessionAction) => void;
+  showImage: (session: Session, args: Record<string, unknown>) => Promise<ToolAnswer>;
 }
 
 class Refusal extends Error {}
@@ -76,7 +76,7 @@ function summaryOf(session: Session) {
   };
 }
 
-function answered(value: unknown): LeadAnswer {
+function answered(value: unknown): ToolAnswer {
   return { text: JSON.stringify(value), isError: false };
 }
 
@@ -99,31 +99,27 @@ function issueOf(value: unknown): string | undefined {
   return typeof value === 'number' ? String(value) : optionalText(value, 'its issue');
 }
 
-function requestOf(args: unknown): LeadsSessionRequest {
+function requestOf(args: unknown): NestedSessionRequest {
   const given = argumentsOf(args);
   const prompt = optionalText(given.prompt, 'its prompt');
   const title = optionalText(given.title, 'its title');
   if (!prompt) throw new Refusal('give it a prompt: what it is to do.');
   if (!title) throw new Refusal('give it a title: the work in a few words.');
   const branch = optionalText(given.branch, 'its branch') ?? 'new';
-  if (branch !== 'new' && branch !== 'lead') throw new Refusal(`its branch is new or lead, not "${branch}".`);
+  if (branch !== 'new' && branch !== 'here') throw new Refusal(`its branch is new or here, not "${branch}".`);
   const base = optionalText(given.base, 'its base');
-  if (branch === 'lead' && base !== undefined) throw new Refusal('a Session on lead works on your branch: name no base.');
+  if (branch === 'here' && base !== undefined) throw new Refusal('a Nested session started here works on your branch: name no base.');
   const optional = { issue: issueOf(given.issue), base, agent: optionalText(given.agent, 'its Agent'), model: optionalText(given.model, 'its model'), effort: optionalText(given.effort, 'its Effort') };
   return { prompt, title, branch, ...withoutUndefined(optional) };
 }
 
-function reportOf(args: unknown): LeadReport {
+function reportOf(args: unknown): DelegationReport {
   const given = argumentsOf(args);
   const attention = optionalText(given.attention, 'its attention');
-  if (!LEAD_ATTENTIONS.includes(attention as LeadAttention)) throw new Refusal(`attention is none, update or needs, not "${attention ?? ''}".`);
+  if (!REPORT_ATTENTIONS.includes(attention as ReportAttention)) throw new Refusal(`attention is none, update or needs, not "${attention ?? ''}".`);
   const note = optionalText(given.note, 'its note');
   if (!note) throw new Refusal('give it a note, the turn in one short line.');
-  return { attention: attention as LeadAttention, note };
-}
-
-function sessionsCount(count: number): string {
-  return count === 1 ? '1 of your Sessions is' : `${count} of your Sessions are`;
+  return { attention: attention as ReportAttention, note };
 }
 
 function lastTurnsMessage(items: TranscriptItem[]): string | undefined {
@@ -163,14 +159,14 @@ function unsavedText({ uncommitted, unpushedCommits }: UnsavedWork): string {
   return [uncommitted && 'uncommitted changes', unpushedCommits > 0 && commits].filter(Boolean).join(' and ');
 }
 
-export class LeadTools {
+export class NestedSessionTools {
   private readonly sessionOfToken = new Map<string, number>();
   private readonly tokenOfSession = new Map<number, string>();
-  private readonly starting = new Map<number, LeadsSessionRequest[]>();
+  private readonly starting = new Map<number, NestedSessionRequest[]>();
 
-  constructor(private readonly options: LeadToolsOptions) {}
+  constructor(private readonly options: NestedSessionToolsOptions) {}
 
-  env(session: Pick<Session, 'id' | 'lead'>, bridgeAddress: string): EnvVariable[] {
+  env(session: Pick<Session, 'id'>, bridgeAddress: string): EnvVariable[] {
     const stale = this.tokenOfSession.get(session.id);
     if (stale !== undefined) this.sessionOfToken.delete(stale);
     const token = randomBytes(16).toString('hex');
@@ -179,38 +175,38 @@ export class LeadTools {
     return [
       { name: 'LOOM_BRIDGE_ADDRESS', value: bridgeAddress },
       { name: 'LOOM_SESSION_TOKEN', value: token },
-      { name: 'LOOM_CALL_TIMEOUT_MS', value: String(LEAD_CALL_TIMEOUT_MS) },
-      ...(session.lead ? [{ name: 'LOOM_LEAD', value: '1' }] : []),
+      { name: 'LOOM_CALL_TIMEOUT_MS', value: String(TOOL_CALL_TIMEOUT_MS) },
+      ...(this.options.on() ? [{ name: 'LOOM_NESTED_SESSIONS', value: '1' }] : []),
     ];
   }
 
-  async answer({ token, tool, arguments: args }: LeadCall): Promise<LeadAnswer> {
+  async answer({ token, tool, arguments: args }: ToolCall): Promise<ToolAnswer> {
     const callerId = this.sessionOfToken.get(token);
     const caller = callerId === undefined ? undefined : this.sessionNamed(callerId);
     if (tool === 'show_image') return caller ? this.options.showImage(caller, argumentsOf(args)) : NO_SESSION_OF_TOKEN;
-    if (!caller?.lead) return NOT_A_LEAD;
-    const lead = caller;
-    if (tool === 'list_sessions') return answered(this.sessionsOf(lead).map(summaryOf));
-    if (tool === 'start_session') return this.startSession(lead, args);
-    if (tool === 'report') return this.attempt('report on this turn', async () => this.report(lead, args));
+    if (!caller) return NO_SESSION_OF_TOKEN;
+    if (!this.options.on()) return NESTED_SESSIONS_OFF;
+    if (tool === 'list_sessions') return answered(this.nestedSessionsOf(caller).map(summaryOf));
+    if (tool === 'start_session') return this.startSession(caller, args);
+    if (tool === 'report') return this.attempt('report on this turn', async () => this.report(caller, args));
     const sessionTool = this.sessionTools[tool];
-    if (!sessionTool) return erred(`Loom has no Lead tool named ${tool}.`);
+    if (!sessionTool) return erred(`Loom has no tool named ${tool}.`);
     const id = parsedWholeNumber(argumentsOf(args).session);
     if (id === undefined) return NO_SESSION_NAMED;
     const session = this.sessionNamed(id);
-    if (session?.leadId !== lead.id) return notYours(id);
-    return sessionTool(lead, session, argumentsOf(args));
+    if (session?.parentId !== caller.id) return notYours(id);
+    return sessionTool(caller, session, argumentsOf(args));
   }
 
-  private readonly sessionTools: Record<string, (lead: Session, session: Session, args: Record<string, unknown>) => Promise<LeadAnswer>> = {
-    read_session: (_lead, session, args) => this.attempt('read this Session', () => this.readSession(session, args.before)),
-    send_message: (lead, session, args) => this.attempt('send this message', () => this.sendMessage(lead, session, args.message)),
-    stop_session: (lead, session) => this.attempt('stop this Session', () => this.stopSession(lead, session)),
-    archive_session: (lead, session) => this.attempt('archive this Session', () => this.archiveSession(lead, session)),
+  private readonly sessionTools: Record<string, (parent: Session, session: Session, args: Record<string, unknown>) => Promise<ToolAnswer>> = {
+    read_session: (_parent, session, args) => this.attempt('read this Session', () => this.readSession(session, args.before)),
+    send_message: (parent, session, args) => this.attempt('send this message', () => this.sendMessage(parent, session, args.message)),
+    stop_session: (parent, session) => this.attempt('stop this Session', () => this.stopSession(parent, session)),
+    archive_session: (parent, session) => this.attempt('archive this Session', () => this.archiveSession(parent, session)),
   };
 
-  private sessionsOf(lead: Session): Session[] {
-    return [...this.options.sessions()].filter((session) => session.leadId === lead.id);
+  private nestedSessionsOf(parent: Session): Session[] {
+    return [...this.options.sessions()].filter((session) => session.parentId === parent.id);
   }
 
   private sessionNamed(id: number): Session | undefined {
@@ -221,7 +217,7 @@ export class LeadTools {
     return this.sessionNamed(session.id) ?? session;
   }
 
-  private async attempt(what: string, act: () => Promise<LeadAnswer>): Promise<LeadAnswer> {
+  private async attempt(what: string, act: () => Promise<ToolAnswer>): Promise<ToolAnswer> {
     try {
       return await act();
     } catch (error) {
@@ -230,7 +226,7 @@ export class LeadTools {
     }
   }
 
-  private async readSession(session: Session, before: unknown): Promise<LeadAnswer> {
+  private async readSession(session: Session, before: unknown): Promise<ToolAnswer> {
     const items = await this.options.transcript(session.id);
     if (before !== undefined && before !== null) {
       const from = parsedWholeNumber(before);
@@ -248,67 +244,63 @@ export class LeadTools {
     });
   }
 
-  private async sendMessage(lead: Session, session: Session, message: unknown): Promise<LeadAnswer> {
+  private async sendMessage(parent: Session, session: Session, message: unknown): Promise<ToolAnswer> {
     const text = optionalText(message, 'its message');
     if (!text) throw new Refusal('give it a message: what to tell the Session.');
     const delivery = await this.options.send(session.id, text);
-    this.options.onAction({ kind: 'messaged', leadId: lead.id, sessionId: session.id });
+    this.options.onAction({ kind: 'messaged', parentId: parent.id, sessionId: session.id });
     return answered({ ...summaryOf(this.latest(session)), message: delivery });
   }
 
-  private async stopSession(lead: Session, session: Session): Promise<LeadAnswer> {
+  private async stopSession(parent: Session, session: Session): Promise<ToolAnswer> {
     await this.options.stop(session.id);
-    this.options.onAction({ kind: 'stopped', leadId: lead.id, sessionId: session.id });
+    this.options.onAction({ kind: 'stopped', parentId: parent.id, sessionId: session.id });
     return answered(summaryOf(this.latest(session)));
   }
 
-  private async archiveSession(lead: Session, session: Session): Promise<LeadAnswer> {
+  private async archiveSession(parent: Session, session: Session): Promise<ToolAnswer> {
     const result = await this.options.archive(session.id);
     if (!result.archived) throw new Refusal(`its worktree has ${unsavedText(result.unsavedWork)}, which archiving would lose. Commit or push what you need, or ask the user.`);
-    this.options.onAction({ kind: 'archived', leadId: lead.id, sessionId: session.id });
+    this.options.onAction({ kind: 'archived', parentId: parent.id, sessionId: session.id });
     return answered(summaryOf(this.latest(session)));
   }
 
-  private report(lead: Session, args: unknown): LeadAnswer {
+  private report(parent: Session, args: unknown): ToolAnswer {
     const report = reportOf(args);
-    if (!this.options.report(lead.id, report)) throw new Refusal("it answers the user's message, which they always see in full. Just write your answer.");
+    if (!this.options.report(parent.id, report)) throw new Refusal("it answers the user's message, which they always see in full. Just write your answer.");
     return answered(report);
   }
 
-  private async startSession(lead: Session, args: unknown): Promise<LeadAnswer> {
-    let request: LeadsSessionRequest | undefined;
+  private async startSession(parent: Session, args: unknown): Promise<ToolAnswer> {
+    let request: NestedSessionRequest | undefined;
     try {
       return await this.attempt('start this Session', async () => {
         request = requestOf(args);
-        this.checkCanStart(lead, request);
-        this.starting.set(lead.id, [...this.startingFor(lead), request]);
-        const { session, uncommitted } = await this.options.start(lead, request);
+        this.checkCanStart(parent, request);
+        this.starting.set(parent.id, [...this.startingFor(parent), request]);
+        const { session, uncommitted } = await this.options.start(parent, request);
         return answered({ ...summaryOf(session), ...(uncommitted && { warning: UNCOMMITTED_WARNING }) });
       });
     } finally {
-      this.doneStarting(lead, request);
+      this.doneStarting(parent, request);
     }
   }
 
-  private startingFor(lead: Session): LeadsSessionRequest[] {
-    return this.starting.get(lead.id) ?? [];
+  private startingFor(parent: Session): NestedSessionRequest[] {
+    return this.starting.get(parent.id) ?? [];
   }
 
-  private doneStarting(lead: Session, request: LeadsSessionRequest | undefined): void {
-    const left = this.startingFor(lead).filter((started) => started !== request);
-    if (left.length > 0) this.starting.set(lead.id, left);
-    else this.starting.delete(lead.id);
+  private doneStarting(parent: Session, request: NestedSessionRequest | undefined): void {
+    const left = this.startingFor(parent).filter((started) => started !== request);
+    if (left.length > 0) this.starting.set(parent.id, left);
+    else this.starting.delete(parent.id);
   }
 
-  private checkCanStart(lead: Session, request: LeadsSessionRequest): void {
-    const working = this.sessionsOf(lead).filter((session) => session.status === 'working');
-    const starting = this.startingFor(lead);
-    const running = working.length + starting.length;
-    if (running >= this.options.runningLimit()) throw new Refusal(`${sessionsCount(running)} running, as many as Settings allow at once. Start it once one of them is done.`);
-    if (request.branch !== 'lead') return;
-    const there = working.find((session) => samePath(session.workingCopy.path, lead.workingCopy.path));
-    if (there) throw new Refusal(`your Session ${there.id} (“${there.title}”) is Working in your working copy. Start it on a new branch, or once that one is done.`);
-    const startingThere = starting.find((started) => started.branch === 'lead');
-    if (startingThere) throw new Refusal(`your Session “${startingThere.title}” is starting in your working copy. Start it on a new branch, or once that one is done.`);
+  private checkCanStart(parent: Session, request: NestedSessionRequest): void {
+    if (request.branch !== 'here') return;
+    const there = this.nestedSessionsOf(parent).find((session) => session.status === 'working' && samePath(session.workingCopy.path, parent.workingCopy.path));
+    if (there) throw new Refusal(`your Nested session ${there.id} (“${there.title}”) is Working in your working copy. Start it on a new branch, or once that one is done.`);
+    const startingThere = this.startingFor(parent).find((started) => started.branch === 'here');
+    if (startingThere) throw new Refusal(`your Nested session “${startingThere.title}” is starting in your working copy. Start it on a new branch, or once that one is done.`);
   }
 }

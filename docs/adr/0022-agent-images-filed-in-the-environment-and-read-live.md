@@ -1,5 +1,7 @@
 # Images an agent shows are filed in the Environment and read live
 
+_Its Lead model is superseded by ADR 0023: `LOOM_NESTED_SESSIONS=1` replaces `LOOM_LEAD=1`, and a Session's own Nested sessions' working copies replace a Lead's Sessions'._
+
 An agent can show the user images in its answers: with Loom's `show_image` tool, with a Markdown image (`![caption](path)`) in its text, or with ACP `image` blocks in its message. Most are screenshots, the proof of UI work, and an agent can take many in one Session. To keep what Loom stores small, images go only where the agent took them, not into the **Client**:
 
 - **Filed on attach.** When the agent attaches or inlines an image, the bridge copies it into the **Session**'s folder in the **Environment**'s cache, at `<session>/<hash>/<name>`, the same place an **Attachment** the user sends gets its copy. A screenshot saved to the same path on every turn can't overwrite the one shown before, and Loom doesn't rely on the agent picking unique names.

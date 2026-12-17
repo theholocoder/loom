@@ -117,10 +117,37 @@ func (g *Group) Wait() error {
 	g.done = true
 	if g.job != 0 {
 		_ = windows.TerminateJobObject(g.job, 1)
+		drain(g.job, jobDrainTimeout)
 		_ = windows.CloseHandle(g.job)
 		g.job = 0
 	}
 	return err
+}
+
+// TerminateJobObject returns before its processes are gone, and a dying one
+// still holds its working directory open, so removing it would fail.
+const jobDrainTimeout = 5 * time.Second
+
+type jobAccounting struct {
+	TotalUserTime             int64
+	TotalKernelTime           int64
+	ThisPeriodTotalUserTime   int64
+	ThisPeriodTotalKernelTime int64
+	TotalPageFaultCount       uint32
+	TotalProcesses            uint32
+	ActiveProcesses           uint32
+	TotalTerminatedProcesses  uint32
+}
+
+func drain(job windows.Handle, timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		var info jobAccounting
+		if err := windows.QueryInformationJobObject(job, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil); err != nil || info.ActiveProcesses == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func newJob() (windows.Handle, error) {

@@ -1,7 +1,7 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
-import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type LeadAction, type LeadReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
-import { heldBackTogether, startedByNotifications, type HeldBack } from '../../shared/leads';
+import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { heldBackTogether, startedByNotifications, type HeldBack } from '../../shared/nested-sessions';
 import { issueBranch, namedByModel, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type Steered } from '../agents/adapter';
 import { checkTrueOrFalse } from '../../shared/checks';
@@ -20,11 +20,11 @@ import { classifyApproval, mayPush, type ApprovalContext, type ApprovalVerdict }
 import { checkAttachments, type Attachments } from './attachments';
 import { Subagents } from './subagents';
 import { launchRecovering, type RecoveringEnvironment } from './agent-recovery';
-import { LeadTools, type LeadsSessionRequest, type MessageDelivery, type StartedSession } from './lead-tools';
-import { leadInstructions } from './lead-instructions';
+import { NestedSessionTools, type NestedSessionRequest, type MessageDelivery, type StartedSession } from './nested-session-tools';
+import { delegationInstructions } from './delegation-instructions';
 import { SESSION_INSTRUCTIONS } from './session-instructions';
-import { messageNotification, notificationOf, notificationsPrompt, promptTextOf } from './lead-notifications';
-import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
+import { messageNotification, notificationOf, notificationsPrompt, promptTextOf } from './nested-session-notifications';
+import type { ToolAnswer, ToolCall } from '../environments/bridge-connection';
 import type { AgentCommand, AskingSubagent, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
 import { Topic } from '../topic';
 import type { Agents } from '../agents/registry';
@@ -40,8 +40,8 @@ import { MessageQueue } from './message-queue';
 import { Snoozes } from './snoozes';
 import { LimitContinues } from './limit-continues';
 import { ArchiveProgressTracker } from './archive-progress';
-import { LeadAsks } from './lead-asks';
-import { LeadInbox } from './lead-inbox';
+import { TreeAsks } from './tree-asks';
+import { NestedSessionInbox } from './nested-session-inbox';
 import { RenderedPages } from './rendered-pages';
 import { AgentImages } from './agent-images';
 import { LinkCalls, type LinkTool } from './link-calls';
@@ -70,9 +70,8 @@ export interface SessionsOptions {
   autoArchive: () => AutoArchiveSettings;
   approvalModeDefault: () => ApprovalMode;
   approvals: () => ApprovalPolicy;
-  leads: () => boolean;
-  leadInstructions: () => string;
-  leadRunningLimit: () => number;
+  nestedSessions: () => boolean;
+  delegationInstructions: () => string;
   agentOn: (agent: string) => boolean;
   namedIssue: (projectId: number, issue: string) => Promise<Issue>;
   stuckAfterMs: () => number;
@@ -87,7 +86,7 @@ export interface SessionsOptions {
   onLimits?: (agent: string, environmentId: string, limits: SubscriptionLimitReport) => void;
   onCleanup?: (notice: CleanupNotice) => void;
   namer?: Namer;
-  onLeadAction: (action: LeadAction) => void;
+  onNestedSessionAction: (action: NestedSessionAction) => void;
   onAgentRecovered?: (recovery: AgentRecovery) => void;
 }
 
@@ -143,21 +142,23 @@ export class Sessions {
   private readonly snoozes: Snoozes;
   private readonly limitContinues: LimitContinues;
   private readonly archiveProgress: ArchiveProgressTracker;
-  private readonly leadInbox: LeadInbox;
-  private readonly leadAsks: LeadAsks;
+  private readonly nestedSessionInbox: NestedSessionInbox;
+  private readonly treeAsks: TreeAsks;
   private readonly pages: RenderedPages;
   private readonly agentImages: AgentImages;
   private readonly linkCalls: LinkCalls;
   private readonly runCards: RunCards;
-  private readonly leadTools: LeadTools;
+  private readonly nestedSessionTools: NestedSessionTools;
   private readonly live: Map<number, AgentSession>;
   private readonly idleStops: Map<number, TimerHandle>;
   private readonly stuckWatches: Map<number, TimerHandle>;
   private readonly closing: Map<number, Promise<void>>;
-  private readonly becomingLead = new Set<number>();
+  private readonly launching: Map<number, Promise<AgentSession | undefined>>;
+  private readonly toolsChanged = new Set<number>();
+  private readonly toolsLaunched: Map<number, boolean>;
   private readonly archiving = new Map<number, Promise<unknown>>();
   private readonly deleting = new Map<number, Promise<unknown>>();
-  private readonly leadStarts = new Map<number, Set<Promise<unknown>>>();
+  private readonly nestedStarts = new Map<number, Set<Promise<unknown>>>();
   private readonly reopening = new Map<number, Promise<void>>();
   private readonly archivedFrom: Map<number, WaitingReason>;
   private readonly removing = new Set<number>();
@@ -181,8 +182,8 @@ export class Sessions {
     const shuttingDown = () => this.shuttingDown;
     const environmentOf = (session: Pick<Session, 'projectId'>) => this.environmentOf(session);
     const store = (this.store = new SessionStore(db, perSession, options.onChange));
-    const transcripts = (this.transcripts = new Transcripts({ db, clock, perSession, store, onAsk: (id, ask) => this.leadAsks.changed(id, ask) }));
-    this.leadAsks = new LeadAsks({ perSession, store, transcripts });
+    const transcripts = (this.transcripts = new Transcripts({ db, clock, perSession, store, onAsk: (id, ask) => this.treeAsks.changed(id, ask) }));
+    this.treeAsks = new TreeAsks({ perSession, store, transcripts });
     this.subagents = new Subagents({ db, clock, write: (write) => store.write(write) });
     this.usage = new SessionUsageMeter({ db, clock, perSession, store, subagents: this.subagents, project: options.project, runModel: (id) => this.runModels.get(id) ?? this.modelOf(id), usage: options.usage, onLimits: options.onLimits });
     this.diffs = new SessionDiffs({ store, project: options.project, environmentOf, maxUntrackedCounted: options.maxUntrackedCounted, shuttingDown });
@@ -215,7 +216,7 @@ export class Sessions {
       onCleanup: options.onCleanup,
     });
     this.limitContinues = new LimitContinues({ clock, perSession, store, shuttingDown, continueNow: (id) => this.continueAtLimitReset(id) });
-    this.leadInbox = new LeadInbox({
+    this.nestedSessionInbox = new NestedSessionInbox({
       perSession,
       store,
       transcripts,
@@ -229,23 +230,25 @@ export class Sessions {
     this.agentImages = new AgentImages({ perSession, store, transcripts, attachments: options.attachments, environmentOf, shuttingDown });
     this.runCards = new RunCards({ perSession, store, transcripts });
     this.linkCalls = new LinkCalls({ perSession, transcripts, link: (id, tool, named) => this.linkNamed(id, tool, named) });
-    this.leadTools = new LeadTools({
+    this.nestedSessionTools = new NestedSessionTools({
       sessions: () => store.values(),
-      runningLimit: () => options.leadRunningLimit(),
-      start: (lead, request) => this.startLeadsSession(lead, request),
+      on: () => options.nestedSessions(),
+      start: (parent, request) => this.startNestedSession(parent, request),
       transcript: (id) => this.transcriptItems(id),
       changes: (id) => this.diff(id),
-      send: (id, text) => this.sendFromLead(id, text),
+      send: (id, text) => this.sendFromParent(id, text),
       stop: (id) => this.stop({ id }),
       archive: (id) => this.archiveAsUser({ id }),
-      report: (leadId, report) => this.reportTurn(leadId, report),
-      onAction: (action) => options.onLeadAction(action),
+      report: (parentId, report) => this.reportTurn(parentId, report),
+      onAction: (action) => options.onNestedSessionAction(action),
       showImage: (session, args) => this.agentImages.attach(session, args),
     });
     this.live = perSession.map();
+    this.toolsLaunched = perSession.map();
     this.idleStops = perSession.timers();
     this.stuckWatches = perSession.timers();
     this.closing = perSession.map();
+    this.launching = perSession.map();
     this.archivedFrom = perSession.map();
     this.asks = perSession.map();
     this.grants = perSession.map();
@@ -276,7 +279,7 @@ export class Sessions {
     }
     sessions.mergeRequests.load(rows);
     sessions.snoozes.load(rows);
-    sessions.leadInbox.load(rows);
+    sessions.nestedSessionInbox.load(rows);
     await sessions.usage.load(rows);
     await sessions.subagents.load();
     await sessions.queue.load();
@@ -369,7 +372,7 @@ export class Sessions {
     return this.store.list();
   }
 
-  async create(params: Commands['sessions.create']['params'], options: { title?: string; leadId?: number } = {}): Promise<Session> {
+  async create(params: Commands['sessions.create']['params'], options: { title?: string; parentId?: number } = {}): Promise<Session> {
     const { session, ready } = await this.start(params, { ...options, awaited: true });
     try {
       await ready;
@@ -380,8 +383,7 @@ export class Sessions {
     return this.store.find(session.id) ?? session;
   }
 
-  async start(params: Commands['sessions.create']['params'], { title, leadId, awaited = false }: { title?: string; leadId?: number; awaited?: boolean } = {}): Promise<{ session: Session; ready: Promise<void> }> {
-    if (params.lead) this.requireLeads();
+  async start(params: Commands['sessions.create']['params'], { title, parentId, awaited = false }: { title?: string; parentId?: number; awaited?: boolean } = {}): Promise<{ session: Session; ready: Promise<void> }> {
     const { projectId, workingCopy, issue } = params;
     const project = this.options.project(projectId);
     if (!project) throw new Error(`unknown Project ${projectId}`);
@@ -390,7 +392,6 @@ export class Sessions {
     if (issue) checkIssue(issue);
     checkPick(params);
     if (params.approvalMode !== undefined && !isApprovalMode(params.approvalMode)) throw new Error(`"${String(params.approvalMode)}" is not an Approval mode`);
-    if (params.lead !== undefined) checkTrueOrFalse(params.lead, 'Whether a Session is a Lead');
     const { existing } = params;
     if (existing !== undefined) {
       checkExisting(existing);
@@ -406,7 +407,7 @@ export class Sessions {
     let branch: string | undefined;
     let worktree: NewWorktree['branch'] | undefined;
     const { namer } = this.options;
-    const byModel = namedByModel({ smartNamesOn: namer?.on() === true, startedByLead: title !== undefined || leadId !== undefined, issue: !!issue, typedBranch: params.branch });
+    const byModel = namedByModel({ smartNamesOn: namer?.on() === true, startedBySession: title !== undefined || parentId !== undefined, issue: !!issue, typedBranch: params.branch });
     const namesBranch = byModel.branch && workingCopy === 'worktree' && existing === undefined;
     const claimed = existing && 'worktree' in existing;
     if (existing && 'worktree' in existing) {
@@ -446,8 +447,8 @@ export class Sessions {
       updatedAt: now,
       autoPrompt: this.options.autoPromptDefault() || undefined,
       fullAccess: (params.approvalMode ?? this.options.approvalModeDefault()) === 'full' || undefined,
-      lead: params.lead || undefined,
-      leadId,
+      parentId,
+      treeId: this.treeOfNestedSession(parentId),
     };
     const setup = firstSetup(worktree && { branch, fetches: 'new' in worktree || worktree.existing.remote, namesBranch });
     let id: number;
@@ -569,44 +570,50 @@ export class Sessions {
     if (setup) this.store.update(id, { setup: change(setup) });
   }
 
-  private async startLeadsSession(lead: Session, request: LeadsSessionRequest): Promise<StartedSession> {
-    this.assertLeadStays(lead.id);
-    const starting = this.startForLead(lead, request);
-    const starts = this.leadStarts.get(lead.id) ?? new Set();
-    this.leadStarts.set(lead.id, starts.add(starting));
+  private async startNestedSession(parent: Session, request: NestedSessionRequest): Promise<StartedSession> {
+    this.assertParentStays(parent.id);
+    const starting = this.startForParent(parent, request);
+    const starts = this.nestedStarts.get(parent.id) ?? new Set();
+    this.nestedStarts.set(parent.id, starts.add(starting));
     try {
       return await starting;
     } finally {
       starts.delete(starting);
-      if (starts.size === 0 && this.leadStarts.get(lead.id) === starts) this.leadStarts.delete(lead.id);
+      if (starts.size === 0 && this.nestedStarts.get(parent.id) === starts) this.nestedStarts.delete(parent.id);
     }
   }
 
-  private assertLeadStays(id: number): void {
-    if (this.archiving.has(id) || this.deleting.has(id)) throw new UserError('you are being archived or deleted, with your Sessions.');
+  private assertParentStays(id: number): void {
+    if (this.archiving.has(id) || this.deleting.has(id)) throw new UserError('you are being archived or deleted, with your Nested sessions.');
   }
 
-  private async startForLead(lead: Session, request: LeadsSessionRequest): Promise<StartedSession> {
-    const project = this.options.project(lead.projectId);
+  private async startForParent(parent: Session, request: NestedSessionRequest): Promise<StartedSession> {
+    const project = this.options.project(parent.projectId);
     if (!project) throw new UserError('Your Project was removed.');
     const issue = request.issue === undefined ? undefined : await this.options.namedIssue(project.id, request.issue);
     const agent = await this.agentFor(project.id, request.agent);
     const projectsModel = agent === project.defaultAgent && request.model === undefined ? project.defaultModel : undefined;
     const modelPick = withoutUndefined({ model: request.model ?? projectsModel?.model, effort: request.effort ?? projectsModel?.effort });
-    const uncommitted = request.branch === 'new' && lead.workingCopy.kind === 'worktree' && (await this.hasUncommittedChanges(lead));
-    this.assertLeadStays(lead.id);
+    const uncommitted = request.branch === 'new' && parent.workingCopy.kind === 'worktree' && (await this.hasUncommittedChanges(parent));
+    this.assertParentStays(parent.id);
     const session = await this.create(
-      { projectId: project.id, prompt: request.prompt, agent, ...modelPick, ...this.leadsSessionPlace(lead, request), ...(issue && { issue }), approvalMode: lead.fullAccess ? 'full' : 'supervised' },
-      { title: request.title, leadId: lead.id },
+      { projectId: project.id, prompt: request.prompt, agent, ...modelPick, ...this.nestedSessionPlace(parent, request), ...(issue && { issue }), approvalMode: parent.fullAccess ? 'full' : 'supervised' },
+      { title: request.title, parentId: parent.id },
     );
     return { session, uncommitted };
   }
 
-  private leadsSessionPlace(lead: Session, { branch, base }: LeadsSessionRequest): Pick<Commands['sessions.create']['params'], 'workingCopy' | 'existing' | 'base'> {
-    const inWorktree = lead.workingCopy.kind === 'worktree';
-    if (branch === 'lead') return inWorktree ? { workingCopy: 'worktree', existing: { worktree: lead.workingCopy.path } } : { workingCopy: 'checkout' };
-    const from = base ?? (inWorktree ? lead.branch : undefined);
+  private nestedSessionPlace(parent: Session, { branch, base }: NestedSessionRequest): Pick<Commands['sessions.create']['params'], 'workingCopy' | 'existing' | 'base'> {
+    const inWorktree = parent.workingCopy.kind === 'worktree';
+    if (branch === 'here') return inWorktree ? { workingCopy: 'worktree', existing: { worktree: parent.workingCopy.path } } : { workingCopy: 'checkout' };
+    const from = base ?? (inWorktree ? parent.branch : undefined);
     return { workingCopy: 'worktree', ...(from && { base: baseNamed(from) }) };
+  }
+
+  private treeOfNestedSession(parentId: number | undefined): number | undefined {
+    if (parentId === undefined) return undefined;
+    const parent = this.store.get(parentId);
+    return parent.treeId ?? parent.id;
   }
 
   private async hasUncommittedChanges(session: Session): Promise<boolean> {
@@ -630,7 +637,7 @@ export class Sessions {
     await this.transcripts.load(id);
     if (this.store.get(id).status !== 'archived') {
       await this.prompt(id, text, newAttachments);
-      this.leadInbox.tell(this.store.get(id), messageNotification(this.store.get(id), text));
+      this.nestedSessionInbox.tell(this.store.get(id), messageNotification(this.store.get(id), text));
       return { sent: true };
     }
     const running = this.reopening.get(id);
@@ -640,7 +647,7 @@ export class Sessions {
     }
     const gone = await this.reopen(id, startFresh, () => this.prompt(id, text, newAttachments, { reopening: true }));
     if (gone) return { sent: false, branchGone: gone };
-    this.leadInbox.tell(this.store.get(id), messageNotification(this.store.get(id), text));
+    this.nestedSessionInbox.tell(this.store.get(id), messageNotification(this.store.get(id), text));
     return { sent: true };
   }
 
@@ -677,15 +684,15 @@ export class Sessions {
     return gone ? { reopened: false, branchGone: gone } : { reopened: true };
   }
 
-  private async prompt(id: number, text: string, newAttachments: NewAttachment[], { reopening = false, byLead = false } = {}): Promise<MessageDelivery> {
+  private async prompt(id: number, text: string, newAttachments: NewAttachment[], { reopening = false, byParent = false } = {}): Promise<MessageDelivery> {
     await this.switched(id);
-    const queues = () => (byLead ? this.inRun(id) : (this.store.get(id).status === 'working' && !this.betweenRuns.has(id)) || this.isStuck(id));
+    const queues = () => (byParent ? this.inRun(id) : (this.store.get(id).status === 'working' && !this.betweenRuns.has(id)) || this.isStuck(id));
     if (reopening) this.assertCanReopen(id);
     else if (!queues()) this.assertCanReply(id);
     const attachments = newAttachments.length ? await this.options.attachments.store(id, newAttachments) : undefined;
     const message = messageOf({ text, attachments });
     this.resetAutoPrompts(id);
-    if (!byLead) this.leadInbox.resetTurns(id);
+    if (!byParent) this.nestedSessionInbox.resetTurns(id);
     if (reopening) {
       this.assertCanReopen(id);
       this.reply(id, message, { reopening });
@@ -697,14 +704,14 @@ export class Sessions {
     }
     const queued = this.queue.enqueue(id, message);
     const run = this.runs.get(id);
-    if (!byLead && this.isStuck(id) && run && run.interruption?.sendNow === undefined) this.interrupt(id, run, { sendNow: queued.id });
+    if (!byParent && this.isStuck(id) && run && run.interruption?.sendNow === undefined) this.interrupt(id, run, { sendNow: queued.id });
     return 'queued';
   }
 
-  private async sendFromLead(id: number, text: string): Promise<MessageDelivery> {
+  private async sendFromParent(id: number, text: string): Promise<MessageDelivery> {
     this.store.get(id);
     await this.transcripts.load(id);
-    return this.prompt(id, text, [], { byLead: true });
+    return this.prompt(id, text, [], { byParent: true });
   }
 
   private reopenable(id: number): boolean {
@@ -1272,7 +1279,7 @@ export class Sessions {
   }
 
   private async archiveThen(id: number, unsaved: UnsavedHandling, after: AfterArchive | undefined): Promise<ArchiveResult> {
-    const result = await (this.store.get(id).lead ? this.archiveLead(id, unsaved) : this.archiveSession(id, unsaved));
+    const result = await (this.hasNestedSessions(id) ? this.archiveParent(id, unsaved) : this.archiveSession(id, unsaved));
     if (result.archived && after) await after.run();
     return result;
   }
@@ -1280,11 +1287,11 @@ export class Sessions {
   private beginArchiveProgress(id: number, { discard, commitWork }: UnsavedHandling, after: ArchiveStep[]): void {
     const session = this.store.get(id);
     if (session.status === 'archived') return this.archiveProgress.clear(id);
-    const removes = session.workingCopy.kind === 'worktree' && !this.worktreeShared(id, (other) => other.leadId === id);
-    const leadSessions = !!session.lead && (this.leadStarts.has(id) || this.list().some((s) => s.leadId === id && s.status !== 'archived'));
+    const removes = session.workingCopy.kind === 'worktree' && !this.worktreeShared(id, this.inTreeBelow(id));
+    const nestedSessions = this.nestedStarts.has(id) || this.list().some((s) => s.parentId === id && s.status !== 'archived');
     const steps: ArchiveStep[] = [
-      ...(removes || session.lead ? (['unsaved-work'] as const) : []),
-      ...(leadSessions ? (['lead-sessions'] as const) : []),
+      ...(removes || nestedSessions ? (['unsaved-work'] as const) : []),
+      ...(nestedSessions ? (['nested-sessions'] as const) : []),
       ...(this.live.has(id) ? (['stop-agent'] as const) : []),
       ...(removes && commitWork ? (['commit-work'] as const) : []),
       ...(removes ? (['remove-worktree'] as const) : []),
@@ -1326,11 +1333,25 @@ export class Sessions {
     return (await unsavedWork(environment, session.workingCopy.path)) ?? null;
   }
 
-  private async archiveLead(id: number, unsaved: UnsavedHandling): Promise<ArchiveResult> {
-    const found = await this.unsavedBeforeClosingLead(id, unsaved);
+  private hasNestedSessions(id: number): boolean {
+    return this.nestedStarts.has(id) || this.list().some((s) => s.parentId === id);
+  }
+
+  private nestedSessionsBelow(id: number): Session[] {
+    const children = this.list().filter((s) => s.parentId === id);
+    return children.flatMap((child) => [child, ...this.nestedSessionsBelow(child.id)]);
+  }
+
+  private inTreeBelow(id: number): (other: Session) => boolean {
+    const below = new Set(this.nestedSessionsBelow(id).map((s) => s.id));
+    return (other) => below.has(other.id);
+  }
+
+  private async archiveParent(id: number, unsaved: UnsavedHandling): Promise<ArchiveResult> {
+    const found = await this.unsavedBeforeClosingTree(id, unsaved);
     if (found.length) return { archived: false, ...heldBackTogether(found) };
-    this.archiveProgress.reach(id, 'lead-sessions');
-    const sessionsHeldBack = await this.closeLeadSessions(
+    this.archiveProgress.reach(id, 'nested-sessions');
+    const sessionsHeldBack = await this.closeNestedSessions(
       id,
       (session) => session.status !== 'archived',
       async (sessionId) => {
@@ -1338,15 +1359,15 @@ export class Sessions {
         return result.archived ? undefined : result.unsavedWork;
       },
     );
-    if (sessionsHeldBack.length) return { archived: false, ...(await this.leadHeldBack(id, sessionsHeldBack)) };
+    if (sessionsHeldBack.length) return { archived: false, ...(await this.parentHeldBack(id, sessionsHeldBack)) };
     const result = await this.archiveSession(id, unsaved);
     return result.archived ? result : { archived: false, ...heldBackTogether([this.heldBackSession(id, result.unsavedWork)]) };
   }
 
-  private async deleteLeadSessions(id: number, unsaved: UnsavedHandling): Promise<DeleteResult | undefined> {
-    const found = await this.unsavedBeforeClosingLead(id, unsaved);
+  private async deleteNestedSessions(id: number, unsaved: UnsavedHandling): Promise<DeleteResult | undefined> {
+    const found = await this.unsavedBeforeClosingTree(id, unsaved);
     if (found.length) return { deleted: false, ...heldBackTogether(found) };
-    const sessionsHeldBack = await this.closeLeadSessions(
+    const sessionsHeldBack = await this.closeNestedSessions(
       id,
       () => true,
       async (sessionId) => {
@@ -1354,26 +1375,28 @@ export class Sessions {
         return result.deleted ? undefined : result.unsavedWork;
       },
     );
-    return sessionsHeldBack.length ? { deleted: false, ...(await this.leadHeldBack(id, sessionsHeldBack)) } : undefined;
+    return sessionsHeldBack.length ? { deleted: false, ...(await this.parentHeldBack(id, sessionsHeldBack)) } : undefined;
   }
 
-  private async unsavedBeforeClosingLead(id: number, { discard, commitWork }: UnsavedHandling): Promise<UnsavedSession[]> {
+  private async unsavedBeforeClosingTree(id: number, { discard, commitWork }: UnsavedHandling): Promise<UnsavedSession[]> {
     if (discard || commitWork) return [];
-    const unarchived = this.list().filter((s) => s.leadId === id && s.status !== 'archived');
+    const unarchived = this.nestedSessionsBelow(id).filter((s) => s.status !== 'archived');
+    const inTree = this.inTreeBelow(id);
+    const onePerWorkingCopy = [this.store.get(id), ...unarchived].filter((s, i, all) => all.findIndex((o) => o.workingCopy.path === s.workingCopy.path) === i);
     const found = await Promise.all(
-      [...unarchived, this.store.get(id)].map(async ({ id: sessionId, title }) => {
-        const work = await this.unsavedWork({ id: sessionId }, sessionId === id ? (other) => other.leadId === id : undefined);
+      onePerWorkingCopy.map(async ({ id: sessionId, title }) => {
+        const work = await this.unsavedWork({ id: sessionId }, inTree);
         return work ? [{ sessionId, title, unsavedWork: work }] : [];
       }),
     );
     return found.flat();
   }
 
-  private async closeLeadSessions(leadId: number, which: (session: Session) => boolean, close: (id: number) => Promise<UnsavedWork | undefined>): Promise<UnsavedSession[]> {
-    await Promise.allSettled(this.leadStarts.get(leadId) ?? []);
+  private async closeNestedSessions(parentId: number, which: (session: Session) => boolean, close: (id: number) => Promise<UnsavedWork | undefined>): Promise<UnsavedSession[]> {
+    await Promise.allSettled(this.nestedStarts.get(parentId) ?? []);
     const tried = new Set<number>();
     const heldBack: UnsavedSession[] = [];
-    const next = () => this.list().find((s) => s.leadId === leadId && which(s) && !tried.has(s.id));
+    const next = () => this.list().find((s) => s.parentId === parentId && which(s) && !tried.has(s.id));
     for (let session = next(); session; session = next()) {
       tried.add(session.id);
       const work = await close(session.id);
@@ -1382,7 +1405,7 @@ export class Sessions {
     return heldBack;
   }
 
-  private async leadHeldBack(id: number, sessionsHeldBack: UnsavedSession[]): Promise<HeldBack> {
+  private async parentHeldBack(id: number, sessionsHeldBack: UnsavedSession[]): Promise<HeldBack> {
     const own = await this.unsavedWork({ id });
     return heldBackTogether(own ? [...sessionsHeldBack, this.heldBackSession(id, own)] : sessionsHeldBack);
   }
@@ -1392,8 +1415,8 @@ export class Sessions {
   }
 
   private async deleteSession(id: number, unsaved: UnsavedHandling): Promise<DeleteResult> {
-    if (this.store.get(id).lead) {
-      const held = await this.deleteLeadSessions(id, unsaved);
+    if (this.hasNestedSessions(id)) {
+      const held = await this.deleteNestedSessions(id, unsaved);
       if (held) return held;
     }
     const session = this.store.get(id);
@@ -1545,7 +1568,7 @@ export class Sessions {
     if (was.status === 'archived') return;
     this.archivedFrom.set(id, inRunOrAsking(was) ? 'stopped' : (was.waitingReason ?? 'finished'));
     this.endRun(id);
-    this.leadInbox.drop(id);
+    this.nestedSessionInbox.drop(id);
     this.setStatus(id, { status: 'archived' });
     this.store.update(id, { worktreeMissing: undefined, diffStat: undefined });
     if (!this.deleting.has(id)) void this.mergeRequests.lookUpState(id);
@@ -1693,6 +1716,7 @@ export class Sessions {
     const agent = this.live.get(id);
     this.live.delete(id);
     await agent?.close();
+    await (await this.launching.get(id))?.close();
   }
 
   setUnread({ id, unread }: { id: number; unread: boolean }): boolean {
@@ -1714,33 +1738,24 @@ export class Sessions {
     this.store.update(id, { title: trimmed });
   }
 
-  private requireLeads(): void {
-    if (!this.options.leads()) throw new UserError('Leads are turned off in Settings.');
+  nestedSessionsSwitched(): void {
+    for (const id of this.live.keys()) this.restartIfToolsChanged(id);
+    for (const { id } of this.list()) this.nestedSessionInbox.waiting(id);
   }
 
-  async makeLead({ id }: Commands['sessions.makeLead']['params']): Promise<Session> {
-    this.requireLeads();
-    this.store.get(id);
-    await this.transcripts.load(id);
-    const session = this.store.get(id);
-    if (session.status === 'archived' || this.archiving.has(id) || this.deleting.has(id)) throw new UserError('This Session is archived.');
-    if (session.lead) throw new UserError('This Session is a Lead already.');
-    if (session.leadId !== undefined) throw new UserError("This Session belongs to a Lead, so it can't be made one.");
-    this.store.update(id, { lead: true });
-    this.transcripts.endStreaming(id);
-    this.transcripts.add(id, { kind: 'became-lead' });
-    if (this.live.has(id)) this.becomingLead.add(id);
-    this.restartAsLead(id);
-    return this.store.get(id);
+  private restartIfToolsChanged(id: number): void {
+    if (this.toolsLaunched.get(id) === this.options.nestedSessions()) return;
+    this.toolsChanged.add(id);
+    this.restartForTools(id);
   }
 
-  private restartAsLead(id: number, { startingRun = false } = {}): void {
-    if (!this.becomingLead.has(id)) return;
-    if (!this.live.has(id)) return void this.becomingLead.delete(id);
+  private restartForTools(id: number, { startingRun = false } = {}): void {
+    if (!this.toolsChanged.has(id)) return;
+    if (!this.live.has(id)) return void this.toolsChanged.delete(id);
     if (!startingRun && (this.inRun(id) || this.betweenRuns.has(id))) return;
     if (this.switching.has(id) || this.runningInBackground(id) > 0) return;
-    this.becomingLead.delete(id);
-    this.closeAgent(id, 'restart its agent as a Lead');
+    this.toolsChanged.delete(id);
+    this.closeAgent(id, 'restart its agent with the Nested session tools switched');
   }
 
   linkIssue({ id, issue }: Commands['sessions.linkIssue']['params']): void {
@@ -1832,7 +1847,7 @@ export class Sessions {
   private async run(id: number, { text, attachments }: Message): Promise<void> {
     this.runs.set(id, {});
     this.leaveBetweenRuns(id);
-    this.restartAsLead(id, { startingRun: true });
+    this.restartForTools(id, { startingRun: true });
     let agent = this.live.get(id);
     if (!agent) {
       try {
@@ -1844,6 +1859,7 @@ export class Sessions {
       }
     }
     await this.switched(id);
+    if (!this.store.has(id)) return;
     const { model, effort, primaryAgent } = this.store.get(id);
     try {
       await agent.configure({ model, effort, primaryAgent });
@@ -1888,14 +1904,17 @@ export class Sessions {
     }
   }
 
-  answerLeadCall(call: LeadCall): Promise<LeadAnswer> {
-    return this.leadTools.answer(call);
+  answerToolCall(call: ToolCall): Promise<ToolAnswer> {
+    return this.nestedSessionTools.answer(call);
   }
 
   private loomToolsOf(session: Session, bridgeAddress: string | undefined): Pick<LoomTools, 'env' | 'instructions'> {
-    const usersInstructions = session.lead ? this.options.project(session.projectId)?.leadInstructions || this.options.leadInstructions() || undefined : undefined;
-    const instructions = session.lead ? `${SESSION_INSTRUCTIONS}\n\n${leadInstructions(usersInstructions)}` : SESSION_INSTRUCTIONS;
-    return { ...(bridgeAddress && { env: this.leadTools.env(session, bridgeAddress) }), instructions };
+    const on = this.options.nestedSessions();
+    this.toolsLaunched.set(session.id, on);
+    if (!on) return { ...(bridgeAddress && { env: this.nestedSessionTools.env(session, bridgeAddress) }), instructions: SESSION_INSTRUCTIONS };
+    const usersInstructions = this.options.project(session.projectId)?.delegationInstructions || this.options.delegationInstructions() || undefined;
+    const instructions = `${SESSION_INSTRUCTIONS}\n\n${delegationInstructions(usersInstructions)}`;
+    return { ...(bridgeAddress && { env: this.nestedSessionTools.env(session, bridgeAddress) }), instructions };
   }
 
   private async open(id: number): Promise<AgentSession> {
@@ -1903,14 +1922,24 @@ export class Sessions {
     const environment = this.environmentOf(session);
     await environment.ready();
     await this.closing.get(id);
-    const { launched: agent, recovered } = await launchRecovering(environment, session.agent, () => this.launch(id, session, environment));
+    const launch = launchRecovering(environment, session.agent, () => this.launch(id, session, environment));
+    const launched = launch.then(({ launched: agent }) => agent).catch(() => undefined);
+    this.launching.set(id, launched);
+    try {
+      return await this.registered(id, session, await launch);
+    } finally {
+      if (this.launching.get(id) === launched) this.launching.delete(id);
+    }
+  }
+
+  private async registered(id: number, session: Session, { launched: agent, recovered }: { launched: AgentSession; recovered: boolean }): Promise<AgentSession> {
     while (this.archiving.has(id)) await this.archiving.get(id)!.catch(() => {});
-    if (this.store.get(id).status === 'archived') {
+    if (!this.store.has(id) || this.store.get(id).status === 'archived') {
       await agent.close();
-      throw new UserError('This Session is archived.');
+      throw new UserError(this.store.has(id) ? 'This Session is archived.' : 'This Session was deleted.');
     }
     this.live.set(id, agent);
-    if (!session.lead && this.store.get(id).lead) this.becomingLead.add(id);
+    if (this.toolsLaunched.get(id) !== this.options.nestedSessions()) this.toolsChanged.add(id);
     if (agent.id !== this.store.get(id).agentSessionId) this.usage.newConversation(id);
     this.store.update(id, { agentSessionId: agent.id, canStopSubagents: agent.stopSubagent ? true : undefined });
     if (recovered) this.options.onAgentRecovered?.({ sessionId: id, agent: session.agent });
@@ -1931,7 +1960,7 @@ export class Sessions {
       ...(session.primaryAgent ? { primaryAgent: session.primaryAgent } : {}),
       ...(session.agentSessionId ? { resume: session.agentSessionId } : {}),
       onEvent: (event) => {
-        if (opened && this.live.get(id) !== opened) return;
+        if (!this.store.has(id) || (opened && this.live.get(id) !== opened)) return;
         this.onAgentEvent(id, event);
       },
     });
@@ -2075,29 +2104,29 @@ export class Sessions {
   }
 
   private sendNext(id: number, message: Message): void {
-    const notifications = isSlashCommand(message.text) ? [] : this.leadInbox.take(id);
+    const notifications = isSlashCommand(message.text) ? [] : this.nestedSessionInbox.take(id);
     this.transcripts.add(id, { kind: 'user', ...message, ...(notifications.length > 0 && { notifications }) });
     this.setStatus(id, { status: 'working' });
     void this.run(id, notifications.length > 0 ? { ...message, text: notificationsPrompt(notifications, message.text) } : message);
   }
 
-  private reportTurn(leadId: number, report: LeadReport): boolean {
-    const asked = this.transcripts.loaded(leadId)?.value.findLast((item) => item.kind === 'user');
+  private reportTurn(parentId: number, report: DelegationReport): boolean {
+    const asked = this.transcripts.loaded(parentId)?.value.findLast((item) => item.kind === 'user');
     if (asked?.kind !== 'user' || !startedByNotifications(asked)) return false;
-    this.transcripts.replace(leadId, { ...asked, report });
+    this.transcripts.replace(parentId, { ...asked, report });
     return true;
   }
 
   private news(id: number, reason: WaitingReason): void {
     this.options.onNews?.(id, reason);
     const session = this.store.get(id);
-    this.leadInbox.tell(session, notificationOf(session, reason, this.transcripts.loaded(id)?.value ?? []));
+    this.nestedSessionInbox.tell(session, notificationOf(session, reason, this.transcripts.loaded(id)?.value ?? []));
   }
 
   private takesNotifications(id: number): boolean {
-    const lead = this.store.find(id);
-    if (!lead || lead.status !== 'waiting' || lead.worktreeMissing || endedEarly(lead)) return false;
-    return !this.inRun(id) && !this.archiving.has(id) && !this.deleting.has(id) && !this.removing.has(lead.projectId);
+    const session = this.store.find(id);
+    if (!this.options.nestedSessions() || !session || session.status !== 'waiting' || session.worktreeMissing || endedEarly(session)) return false;
+    return !this.inRun(id) && !this.archiving.has(id) && !this.deleting.has(id) && !this.removing.has(session.projectId);
   }
 
   private ask(id: number, requestId: string, card: NewItem, reason: Extract<WaitingReason, 'question' | 'approval'> = 'question'): void {
@@ -2163,7 +2192,7 @@ export class Sessions {
   }
 
   private fail(id: number, error: string, { evenIfWaiting = false, limitResetsAt }: { evenIfWaiting?: boolean; limitResetsAt?: number } = {}): void {
-    if (this.shuttingDown) return;
+    if (this.shuttingDown || !this.store.has(id)) return;
     const { status } = this.store.get(id);
     const inRun = this.inRun(id) || this.betweenRuns.has(id);
     if (!inRun && !(evenIfWaiting && status === 'waiting')) return;
@@ -2223,7 +2252,7 @@ export class Sessions {
     const reason = waitingReason ?? 'finished';
     const again = was.status === 'waiting' && was.waitingReason === reason && reason !== 'feedback';
     if (status === 'waiting' && was.status !== 'archived' && !again) this.news(id, reason);
-    if (status === 'waiting') this.leadInbox.waiting(id);
+    if (status === 'waiting') this.nestedSessionInbox.waiting(id);
   }
 
   private watchStuck(id: number): void {
@@ -2244,7 +2273,7 @@ export class Sessions {
     const handle = this.idleStops.get(id);
     if (handle !== undefined) this.options.clock.clearTimeout(handle);
     this.idleStops.delete(id);
-    if (!this.shuttingDown) this.restartAsLead(id);
+    if (!this.shuttingDown) this.restartForTools(id);
     if (this.shuttingDown || this.store.get(id).status !== 'waiting' || this.inRun(id) || !this.live.has(id) || this.runningInBackground(id) > 0) return;
     this.idleStops.set(id, this.options.clock.setTimeout(() => this.stopIdle(id), IDLE_STOP_MS));
   }

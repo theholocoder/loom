@@ -1,7 +1,7 @@
 import { UserError } from '../shared/errors';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import type { AgentRecovery, HelperModelSettings, AgentStatus, Checkout, CleanupNotice, Commands, LeadAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
+import type { AgentRecovery, HelperModelSettings, AgentStatus, Checkout, CleanupNotice, Commands, NestedSessionAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { awaitsWorktree, helperModelOn, modelNameIn } from '../shared/api';
 import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
@@ -19,7 +19,7 @@ import { windowsPath } from '../shared/environment-paths';
 import { bridgeBinaryPath } from './environments/bridge-path';
 import { attachmentsDirOf, tempDirOf } from './environments/folders';
 import { BridgeNotInstalled, Environment, type SpawnBridge } from './environments/environment';
-import type { LeadCall } from './environments/bridge-connection';
+import type { ToolCall } from './environments/bridge-connection';
 import { Projects } from './projects/projects';
 import { Attachments } from './sessions/attachments';
 import { Babysit } from './sessions/babysit';
@@ -190,7 +190,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const agentPathIn = (environmentId: string) => (agent: string) => settingsService.value.agentPaths[environmentId]?.[agent];
   const agentOn = (agent: string) => !settingsService.value.agentsOff.includes(agent);
   const withAgentOn = (settings: HelperModelSettings): HelperModelSettings => (helperModelOn(settings, agentOn) ? settings : { ...settings, on: false });
-  const answerLeadCall = (call: LeadCall) => sessionService.answerLeadCall(call);
+  const answerToolCall = (call: ToolCall) => sessionService.answerToolCall(call);
   const native = new Environment({
     id: NATIVE_ENVIRONMENT_ID,
     label: 'Native',
@@ -201,7 +201,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     pingIntervalMs: options.pingIntervalMs,
     agents: agents.all(),
     spawnBridge,
-    answerLeadCall,
+    answerToolCall,
     onChange: watchEnvironment(),
   });
   environmentsById.set(NATIVE_ENVIRONMENT_ID, native);
@@ -234,7 +234,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       pingIntervalMs: options.pingIntervalMs,
       agents: agents.all(),
       spawnBridge,
-      answerLeadCall,
+      answerToolCall,
       onChange: watchEnvironment(),
     });
     environmentsById.set(id, environment);
@@ -289,6 +289,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
         autoArchive: () => void sessionService.archiveLeftWaiting(),
         agentsOff: () => adoptFirstReady(),
         modelPrices: () => usageSync.repriced(),
+        nestedSessions: () => sessionService.nestedSessionsSwitched(),
       },
     },
   );
@@ -386,7 +387,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const sessions = new Topic<Session[]>([]);
   const leftoverWorktrees = new Topic<LeftoverWorktree[]>([]);
   const cleanupNotice = new Topic<CleanupNotice | null>(null);
-  const leadAction = new Topic<LeadAction | null>(null);
+  const nestedSessionAction = new Topic<NestedSessionAction | null>(null);
   const agentRecovered = new Topic<AgentRecovery | null>(null);
   const findLeftovers = async () => {
     const found = await sessionService.leftoverWorktrees();
@@ -487,14 +488,13 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       settings: () => withAgentOn(settingsService.value.smartNames),
       environment: (projectId) => sessionEnvironmentById(environmentIdOf(projectId)),
     }),
-    onLeadAction: (action) => leadAction.set(action),
+    onNestedSessionAction: (action) => nestedSessionAction.set(action),
     onAgentRecovered: (recovery) => agentRecovered.set(recovery),
     maxUntrackedCounted: options.maxUntrackedCounted,
     projectTrust: { get: (id) => projectService.trusted(id), set: (id, trusted) => projectService.setTrusted(id, trusted) },
     approvals: () => settingsService.value.approvals,
-    leads: () => settingsService.value.leads,
-    leadInstructions: () => settingsService.value.leadInstructions,
-    leadRunningLimit: () => settingsService.value.leadRunningLimit,
+    nestedSessions: () => settingsService.value.nestedSessions,
+    delegationInstructions: () => settingsService.value.delegationInstructions,
     agentOn,
     namedIssue: (projectId, issue) => projectService.namedIssue(projectId, issue),
     stuckAfterMs: () => settingsService.value.stuckAfterMinutes * 60_000,
@@ -575,7 +575,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     });
   };
 
-  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits, leftoverWorktrees, cleanupNotice, leadAction, agentRecovered };
+  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits, leftoverWorktrees, cleanupNotice, nestedSessionAction, agentRecovered };
   const paramTopics: { [T in keyof TopicParams]: (params: TopicParams[T], listener: (value: Topics[T]) => void) => () => void } = {
     transcript: ({ sessionId }, listener) => sessionService.subscribeTranscript(sessionId, listener),
     panels: ({ sessionId }, listener) => panels.subscribe(sessionId, listener),
@@ -719,7 +719,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.setUnread': (params) => sessionService.setUnread(params),
     'sessions.snooze': (params) => sessionService.snooze(params),
     'sessions.rename': (params) => sessionService.rename(params),
-    'sessions.makeLead': (params) => sessionService.makeLead(params),
     'sessions.searchConversations': async ({ words }) => {
       if (!Array.isArray(words)) throw new Error('A search needs the words to look for.');
       await sessionService.flush();

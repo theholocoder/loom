@@ -3,7 +3,7 @@ import { UserError } from '../../shared/errors';
 import { localImagePath } from '../../shared/image-paths';
 import type { AgentImage } from '../agents/adapter';
 import { BridgeRequestError } from '../environments/bridge-connection';
-import type { LeadAnswer } from '../environments/bridge-connection';
+import type { ToolAnswer } from '../environments/bridge-connection';
 import type { Attachments } from './attachments';
 import type { LocalImage } from './pages';
 import type { PerSession } from './per-session';
@@ -37,7 +37,7 @@ export class AgentImages {
     this.sentAsData = deps.perSession.map();
   }
 
-  async attach(session: Session, args: Record<string, unknown>): Promise<LeadAnswer> {
+  async attach(session: Session, args: Record<string, unknown>): Promise<ToolAnswer> {
     const path = typeof args.path === 'string' ? args.path.trim() : '';
     if (!path) return { text: "Give the image's path.", isError: true };
     const caption = typeof args.caption === 'string' ? args.caption.trim().slice(0, MAX_CAPTION) : '';
@@ -46,7 +46,7 @@ export class AgentImages {
       this.attachToAnswer(session.id, Promise.resolve({ ...filed, path, ...(caption && { caption }) }));
       return { text: `Loom shows ${filed.name} to the user with your answer.`, isError: false };
     } catch (error) {
-      return { text: `Loom can't show ${path}: ${refusal(path, error, session)}.`, isError: true };
+      return { text: `Loom can't show ${path}: ${refusal(path, error, this.nestedSessionsOf(session).length > 0)}.`, isError: true };
     }
   }
 
@@ -132,9 +132,11 @@ export class AgentImages {
   }
 
   private roots(session: Session, environment: SessionEnvironment): string[] {
-    const own = [session.workingCopy.path, environment.tempDir()];
-    if (!session.lead) return own;
-    return [...own, ...[...this.deps.store.values()].filter((s) => s.leadId === session.id).map((s) => s.workingCopy.path)];
+    return [session.workingCopy.path, environment.tempDir(), ...this.nestedSessionsOf(session).map((s) => s.workingCopy.path)];
+  }
+
+  private nestedSessionsOf(session: Session): Session[] {
+    return [...this.deps.store.values()].filter((s) => s.parentId === session.id);
   }
 
   private list(id: number, itemId: number, images: Array<AgentAttachment | undefined>): void {
@@ -149,9 +151,9 @@ function folderOf(environment: SessionEnvironment, id: number): string {
   return `${environment.attachmentsDir()}/${id}`;
 }
 
-function refusal(path: string, error: unknown, session: Session): string {
+function refusal(path: string, error: unknown, hasNestedSessions: boolean): string {
   if (!(error instanceof BridgeRequestError)) return (error as Error).message;
-  if (error.code === 'outside') return `${path} is outside the folders Loom shows images from: the working copy and the temp directory${session.lead ? ", and your Sessions' working copies" : ''}`;
+  if (error.code === 'outside') return `${path} is outside the folders Loom shows images from: the working copy and the temp directory${hasNestedSessions ? ", and your Nested sessions' working copies" : ''}`;
   if (error.code === 'read_failed') return `${path} can't be read (${error.message})`;
   return error.message;
 }

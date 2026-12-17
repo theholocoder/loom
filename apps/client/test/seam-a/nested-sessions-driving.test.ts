@@ -3,17 +3,17 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tempDir, waitFor } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
-import { session, started, loomTool, startSession, toolOutputs, leadDone, leadMachine, withLeads } from './leads';
+import { session, started, loomTool, startSession, toolOutputs, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
 
-describe('a Lead driving its Sessions', () => {
+describe('a Session driving its Nested sessions', () => {
   const parsed = (output: { output: string }) => JSON.parse(output.output) as Record<string, unknown>;
 
-  it('reads a summary of one of its Sessions, then its conversation in pages, newest first, and sends it a message at once when it is not running', async () => {
+  it('reads a summary of one of its Nested sessions, then its conversation in pages, newest first, and sends it a message at once when it is not running', async () => {
     const cart = `${'A'.repeat(5000)} Cart written.`;
     const totals = `${'B'.repeat(5000)} Totals added.`;
-    const { machine, checkout } = leadMachine(
+    const { machine, checkout } = parentMachine(
       {
-        prompt: 'Lead the checkout redesign',
+        prompt: 'Redesign the checkout',
         chunks: [
           startSession({ prompt: 'Write the cart', title: 'Cart' }),
           { hold: 'written' },
@@ -28,17 +28,17 @@ describe('a Lead driving its Sessions', () => {
       },
       { 'Write the cart': [{ chunks: [cart] }, { chunks: [totals] }] },
     );
-    const { main, project } = await withLeads(machine, checkout);
+    const { main, project } = await withNestedSessions(machine, checkout);
 
-    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
-    const task = (await waitFor(main.api, 'sessions', (list) => list.some((s) => s.leadId === lead.id && s.status === 'waiting'))).find((s) => s.leadId === lead.id)!;
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
+    const task = (await waitFor(main.api, 'sessions', (list) => list.some((s) => s.parentId === parent.id && s.status === 'waiting'))).find((s) => s.parentId === parent.id)!;
     writeFileSync(join(task.workingCopy.path, 'cart.ts'), 'export const cart = [];\nexport const total = 0;\nexport const items = 0;\n');
     machine.release('written');
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === totals), { sessionId: task.id });
     await waitFor(main.api, 'sessions', session(task.id, (s) => s.status === 'waiting'));
     machine.release('totals');
 
-    const [, sent, summary, latest, older, badPage] = toolOutputs(await leadDone(main, lead.id));
+    const [, sent, summary, latest, older, badPage] = toolOutputs(await turnDone(main, parent.id));
     const userItems = (await waitFor(main.api, 'transcript', () => true, { sessionId: task.id })).filter((i) => i.kind === 'user');
     expect(userItems.map((i) => i.kind === 'user' && i.text)).toEqual(['Write the cart', 'Add the totals too.']);
     expect(parsed(sent!)).toMatchObject({ id: task.id, message: 'sent' });
@@ -58,22 +58,22 @@ describe('a Lead driving its Sessions', () => {
     expect(badPage).toEqual({ status: 'failed', output: 'Loom refused to read this Session: before is a point in its conversation, as conversationBefore or a page gives it.' });
   });
 
-  it('queues a message for one of its Sessions that is running, never interrupting it, sends it once its run settles, and tells the user', async () => {
-    const { machine, checkout } = leadMachine(
+  it('queues a message for one of its Nested sessions that is running, never interrupting it, sends it once its run settles, and tells the user', async () => {
+    const { machine, checkout } = parentMachine(
       {
-        prompt: 'Lead the checkout redesign',
+        prompt: 'Redesign the checkout',
         chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), loomTool('send_message', { session: 2, message: 'Add the totals too.' }), loomTool('send_message', { session: 2, message: '  ' }), 'Done.'],
       },
       { 'Write the cart': [{ chunks: [{ hold: 'cart' }, 'Cart written.'] }, { chunks: ['Totals added.'] }] },
     );
-    const { main, project } = await withLeads(machine, checkout);
+    const { main, project } = await withNestedSessions(machine, checkout);
 
-    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
 
-    const [, queued, empty] = toolOutputs(await leadDone(main, lead.id));
+    const [, queued, empty] = toolOutputs(await turnDone(main, parent.id));
     expect(parsed(queued!)).toMatchObject({ id: 2, status: 'working', message: 'queued' });
     expect(empty).toEqual({ status: 'failed', output: 'Loom refused to send this message: give it a message: what to tell the Session.' });
-    expect(await waitFor(main.api, 'leadAction', (action) => action !== null)).toEqual({ kind: 'messaged', leadId: lead.id, sessionId: 2 });
+    expect(await waitFor(main.api, 'nestedSessionAction', (action) => action !== null)).toEqual({ kind: 'messaged', parentId: parent.id, sessionId: 2 });
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === 2)!.queue).toEqual([expect.objectContaining({ text: 'Add the totals too.' })]);
     machine.release('cart');
     const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent' && i.text === 'Totals added.'), { sessionId: 2 });
@@ -85,47 +85,47 @@ describe('a Lead driving its Sessions', () => {
     ]);
   });
 
-  it("archives one of its Sessions as the user's Archive does, holding it back while its worktree has unsaved work, and tells the user, then sends it no message", async () => {
-    const { machine, checkout } = leadMachine(
+  it("archives one of its Nested sessions as the user's Archive does, holding it back while its worktree has unsaved work, and tells the user, then sends it no message", async () => {
+    const { machine, checkout } = parentMachine(
       {
-        prompt: 'Lead the checkout redesign',
+        prompt: 'Redesign the checkout',
         chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), { hold: 'written' }, loomTool('archive_session', { session: 2 }), { hold: 'cleaned' }, loomTool('archive_session', { session: 2 }), loomTool('send_message', { session: 2, message: 'Add the totals too.' }), 'Done.'],
       },
       { 'Write the cart': [{ chunks: ['Cart written.'] }] },
     );
-    const { main, project } = await withLeads(machine, checkout);
+    const { main, project } = await withNestedSessions(machine, checkout);
 
-    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
     const task = (await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'))).find((s) => s.id === 2)!;
     const scratch = join(task.workingCopy.path, 'cart.ts');
     writeFileSync(scratch, 'export const cart = [];\n');
     machine.release('written');
-    await waitFor(main.api, 'transcript', (items) => items.filter((i) => i.kind === 'tool' && i.status !== 'running').length === 2, { sessionId: lead.id });
+    await waitFor(main.api, 'transcript', (items) => items.filter((i) => i.kind === 'tool' && i.status !== 'running').length === 2, { sessionId: parent.id });
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === 2)).toMatchObject({ status: 'waiting' });
     rmSync(scratch);
     machine.release('cleaned');
 
-    const [, held, archived, toArchived] = toolOutputs(await leadDone(main, lead.id));
+    const [, held, archived, toArchived] = toolOutputs(await turnDone(main, parent.id));
     expect(held).toEqual({ status: 'failed', output: 'Loom refused to archive this Session: its worktree has uncommitted changes, which archiving would lose. Commit or push what you need, or ask the user.' });
     expect(parsed(archived!)).toMatchObject({ id: 2, status: 'archived' });
     expect(existsSync(task.workingCopy.path)).toBe(false);
     expect(toArchived).toEqual({ status: 'failed', output: "Loom couldn't send this message: This Session is archived." });
-    expect(await waitFor(main.api, 'leadAction', (action) => action !== null)).toEqual({ kind: 'archived', leadId: lead.id, sessionId: 2 });
+    expect(await waitFor(main.api, 'nestedSessionAction', (action) => action !== null)).toEqual({ kind: 'archived', parentId: parent.id, sessionId: 2 });
   });
 
-  it("queues a message behind a question one of its Sessions asked, which only the user answers, and sends it once its run settles", async () => {
+  it("queues a message behind a question one of its Nested sessions asked, which only the user answers, and sends it once its run settles", async () => {
     const question = { elicit: { message: 'Which currency?', toolCallId: 'call_q', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Currency' } }, required: [] } } };
-    const { machine, checkout } = leadMachine(
-      { prompt: 'Lead the checkout redesign', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), { hold: 'asked' }, loomTool('send_message', { session: 2, message: 'Add the totals too.' }), 'Done.'] },
+    const { machine, checkout } = parentMachine(
+      { prompt: 'Redesign the checkout', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), { hold: 'asked' }, loomTool('send_message', { session: 2, message: 'Add the totals too.' }), 'Done.'] },
       { 'Write the cart': [{ chunks: [question, 'Cart written in euros.'] }, { chunks: ['Totals added.'] }] },
     );
-    const { main, project } = await withLeads(machine, checkout);
+    const { main, project } = await withNestedSessions(machine, checkout);
 
-    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
     await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting' && s.waitingReason === 'question'));
     machine.release('asked');
 
-    const [, queued] = toolOutputs(await leadDone(main, lead.id));
+    const [, queued] = toolOutputs(await turnDone(main, parent.id));
     expect(parsed(queued!)).toMatchObject({ id: 2, status: 'waiting', waitingReason: 'question', message: 'queued' });
     const card = (await waitFor(main.api, 'transcript', () => true, { sessionId: 2 })).find((i) => i.kind === 'question')!;
     await main.api.invoke('sessions.answer', { id: 2, itemId: card.id, answer: { q0: 'euros' } });
@@ -133,10 +133,10 @@ describe('a Lead driving its Sessions', () => {
     expect(items.flatMap((i) => (i.kind === 'user' || i.kind === 'agent' ? [i.text] : []))).toEqual(['Write the cart', 'Cart written in euros.', 'Add the totals too.', 'Totals added.']);
   });
 
-  it("stops one of its Sessions' run as the user's Stop does, telling the user, its last turn then saying nothing", async () => {
-    const { machine, checkout } = leadMachine(
+  it("stops one of its Nested sessions' run as the user's Stop does, telling the user, its last turn then saying nothing", async () => {
+    const { machine, checkout } = parentMachine(
       {
-        prompt: 'Lead the checkout redesign',
+        prompt: 'Redesign the checkout',
         chunks: [
           startSession({ prompt: 'Write the cart', title: 'Cart' }),
           { hold: 'written' },
@@ -151,18 +151,18 @@ describe('a Lead driving its Sessions', () => {
       },
       { 'Write the cart': [{ chunks: ['Cart written.'] }, { chunks: [{ hold: 'never' }, 'Totals added.'] }] },
     );
-    const { main, project } = await withLeads(machine, checkout);
+    const { main, project } = await withNestedSessions(machine, checkout);
 
-    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
     await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting' && s.waitingReason === 'finished'));
     machine.release('written');
     await waitFor(main.api, 'transcript', (items) => items.filter((i) => i.kind === 'user').length === 2, { sessionId: 2 });
     machine.release('totalling');
     await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting' && s.waitingReason === 'stopped'));
-    expect(await waitFor(main.api, 'leadAction', (action) => action?.kind === 'stopped')).toEqual({ kind: 'stopped', leadId: lead.id, sessionId: 2 });
+    expect(await waitFor(main.api, 'nestedSessionAction', (action) => action?.kind === 'stopped')).toEqual({ kind: 'stopped', parentId: parent.id, sessionId: 2 });
     machine.release('stopped');
 
-    const [, , stopped, again, read] = toolOutputs(await leadDone(main, lead.id));
+    const [, , stopped, again, read] = toolOutputs(await turnDone(main, parent.id));
     expect(parsed(stopped!)).toMatchObject({ id: 2, title: 'Cart' });
     expect(again).toEqual({ status: 'failed', output: "Loom couldn't stop this Session: The agent is not working on this Session." });
     expect(parsed(read!)).toMatchObject({ status: 'waiting', waitingReason: 'stopped' });
@@ -170,36 +170,55 @@ describe('a Lead driving its Sessions', () => {
     expect((await waitFor(main.api, 'transcript', () => true, { sessionId: 2 })).filter((i) => i.kind === 'interruption')).toEqual([expect.objectContaining({ by: 'stop' })]);
   });
 
-  it("refuses every tool for a Session that isn't its own, saying so", async () => {
-    const calls = ['read_session', 'send_message', 'stop_session', 'archive_session'].flatMap((name) => [loomTool(name, { session: 1, message: 'Stop that.' }), loomTool(name, { session: 999, message: 'Stop that.' })]);
-    const { machine, checkout } = leadMachine({ prompt: 'Lead the checkout redesign', chunks: [{ hold: 'plain' }, ...calls, 'Done.'] }, { 'Fix the login bug': [{ chunks: [{ hold: 'login' }, 'Fixed.'] }] });
-    const { main, project } = await withLeads(machine, checkout);
+  it("refuses every tool for a Session that isn't one of its own Nested sessions, its Parent session, its siblings and theirs included, saying so", async () => {
+    const targets = [1, 2, 4, 5, 999];
+    const tools = ['read_session', 'send_message', 'stop_session', 'archive_session'];
+    const calls = tools.flatMap((name) => targets.map((id) => loomTool(name, { session: id, message: 'Stop that.' })));
+    const { machine, checkout } = parentMachine(
+      { prompt: 'Redesign the checkout', chunks: [{ hold: 'plain' }, startSession({ prompt: 'Build the cart', title: 'Cart' }), startSession({ prompt: 'Write the address form', title: 'Address' }), 'Started.'] },
+      {
+        'Fix the login bug': [{ chunks: [{ hold: 'login' }, 'Fixed.'] }],
+        'Build the cart': [{ chunks: [{ hold: 'siblings' }, ...calls, 'Done.'] }],
+        'Write the address form': [{ chunks: [startSession({ prompt: 'Spell the street names', title: 'Streets' }), { hold: 'address' }, 'Written.'] }],
+        'Spell the street names': [{ chunks: [{ hold: 'streets' }, 'Spelt.'] }],
+      },
+    );
+    const { main, project } = await withNestedSessions(machine, checkout);
     const plain = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
     expect(plain.id).toBe(1);
 
-    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
     machine.release('plain');
+    await waitFor(main.api, 'sessions', (list) => list.some((s) => s.id === 4 && s.parentId === parent.id) && list.some((s) => s.id === 5 && s.parentId === 4));
+    machine.release('siblings');
 
-    const outputs = toolOutputs(await leadDone(main, lead.id));
+    const outputs = toolOutputs(await turnDone(main, 3));
     expect(outputs).toEqual(
-      [1, 999, 1, 999, 1, 999, 1, 999].map((id) => ({ status: 'failed', output: `Loom refused this call: Session ${id} isn't one of yours. You see and drive only the Sessions you started.` })),
+      tools.flatMap(() => targets).map((id) => ({
+        status: 'failed',
+        output: `Loom refused this call: Session ${id} isn't one of your Nested sessions. You see and drive only the Nested sessions you started, never the Session that started you, its other Nested sessions or theirs.`,
+      })),
     );
-    const untouched = (await main.api.invoke('sessions.list')).find((s) => s.id === plain.id)!;
-    expect(untouched).toMatchObject({ status: 'working' });
-    expect(untouched).not.toHaveProperty('queue');
+    const untouched = await main.api.invoke('sessions.list');
+    expect(untouched.find((s) => s.id === plain.id)).toMatchObject({ status: 'working' });
+    expect(untouched.find((s) => s.id === 4)).toMatchObject({ status: 'working' });
+    expect(untouched.find((s) => s.id === 5)).toMatchObject({ status: 'working' });
+    for (const s of untouched) expect(s).not.toHaveProperty('queue');
     machine.release('login');
+    machine.release('streets');
+    machine.release('address');
     await waitFor(main.api, 'sessions', session(plain.id, (s) => s.status === 'waiting'));
   });
 });
 
-describe("a Lead's reports", () => {
+describe('Delegation reports', () => {
   const reports = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'tool' && i.title === 'loom_report' ? [{ status: i.status, output: i.output ?? '' }] : []));
   const turns = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'user' ? [{ text: i.text, ...(i.report && { report: i.report }) }] : []));
 
-  it("tag the turn Lead notifications started with how much it needs the user and a note, which a restart keeps, and are refused on a turn answering the user, saying why", async () => {
-    const { machine, checkout } = leadMachine(
+  it("tag the turn Nested session notifications started with how much it needs the user and a note, which a restart keeps, and are refused on a turn answering the user, saying why", async () => {
+    const { machine, checkout } = parentMachine(
       {
-        prompt: 'Lead the checkout redesign',
+        prompt: 'Redesign the checkout',
         chunks: [loomTool('report', { attention: 'update', note: 'Started the cart.' }), startSession({ prompt: 'Write the cart', title: 'Cart' }), 'Done.'],
         then: [
           {
@@ -217,11 +236,11 @@ describe("a Lead's reports", () => {
     );
     const userDataDir = tempDir('loom-user-data-');
     const main = await started(machine, userDataDir);
-    await main.api.invoke('settings.set', { leads: true });
+    await main.api.invoke('settings.set', { nestedSessions: true });
     const project = await main.api.invoke('projects.link', { path: checkout });
 
-    const lead = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Lead the checkout redesign', lead: true });
-    const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent' && i.text === 'Which cart API?'), { sessionId: lead.id });
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
+    const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent' && i.text === 'Which cart API?'), { sessionId: parent.id });
 
     expect(reports(items)).toEqual([
       { status: 'failed', output: "Loom refused to report on this turn: it answers the user's message, which they always see in full. Just write your answer." },
@@ -230,11 +249,11 @@ describe("a Lead's reports", () => {
       { status: 'completed', output: JSON.stringify({ attention: 'update', note: 'Cart written.' }) },
       { status: 'completed', output: JSON.stringify({ attention: 'needs', note: 'Pick the cart API.' }) },
     ]);
-    const reported = [{ text: 'Lead the checkout redesign' }, { text: '', report: { attention: 'needs', note: 'Pick the cart API.' } }];
+    const reported = [{ text: 'Redesign the checkout' }, { text: '', report: { attention: 'needs', note: 'Pick the cart API.' } }];
     expect(turns(items)).toEqual(reported);
-    await waitFor(main.api, 'sessions', session(lead.id, (s) => s.status === 'waiting'));
+    await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
     await main.close();
 
-    expect(turns(await waitFor((await started(machine, userDataDir)).api, 'transcript', (list) => list.length > 0, { sessionId: lead.id }))).toEqual(reported);
+    expect(turns(await waitFor((await started(machine, userDataDir)).api, 'transcript', (list) => list.length > 0, { sessionId: parent.id }))).toEqual(reported);
   });
 });

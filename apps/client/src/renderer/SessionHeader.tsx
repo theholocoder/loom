@@ -19,8 +19,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { awaitsWorktree, ciErrorOf, mergeRequestRef, readCiOf, type BabysitCi, type DiffStat, type ForgeLink, type Project, type RemovedProject, type Session } from '../shared/api';
-import { LeadIcon } from './Leads';
-import { LeadSessionsChip } from './LeadSessions';
+import { NestedSessionsChip } from './NestedSessionsPanel';
 import { useApi } from './api';
 import { useDates } from './dates';
 import { HeaderArchive, ProjectRemoved, WorktreeMissing } from './Archive';
@@ -142,12 +141,6 @@ export function SessionHeader({
               {session.title}
             </button>
           </h1>
-          {session.lead && (
-            <span className="lead-tag">
-              <LeadIcon className="sm" />
-              Lead
-            </span>
-          )}
           {shownProject && (
             <span className="proj-tag" title="Project" style={{ background: `color-mix(in srgb, ${projectColor(shownProject)} 16%, transparent)` }}>
               <span className="proj-dot" aria-hidden style={{ background: projectColor(shownProject) }} />
@@ -229,7 +222,7 @@ export function SessionHeader({
               {session.branch ? <span className="tech branch">{session.branch}</span> : <span className="muted">No branch yet</span>}
             </button>
           </span>
-          <LeadSessionsChip lead={session} onShow={onShowSessions} />
+          <NestedSessionsChip parent={session} onShow={onShowSessions} />
           <ChangesChip stat={session.diffStat} onClick={onShowChanges} />
           <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
           <MergeRequestChip session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />

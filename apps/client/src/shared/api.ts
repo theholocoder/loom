@@ -197,7 +197,7 @@ export interface Project {
   offDashboard?: true;
   branchPrefix: string;
   defaultBranch?: string;
-  leadInstructions?: string;
+  delegationInstructions?: string;
   checkout: Checkout;
   forge: ForgeStatus;
 }
@@ -214,7 +214,7 @@ export interface ProjectEdit {
   defaultWorkingCopy?: WorkingCopyChoice;
   offDashboard?: boolean;
   defaultBranch?: string | null;
-  leadInstructions?: string | null;
+  delegationInstructions?: string | null;
 }
 
 export interface RemovedProject {
@@ -480,11 +480,11 @@ export type Server =
 export type EndedBranch = { state: 'gone' } | { state: 'checked-out' } | { state: 'kept'; unpushedCommits: number };
 export type ArchiveResult = { archived: true } | { archived: false; unsavedWork: UnsavedWork; heldBack?: UnsavedSession[] };
 
-export type ArchiveStep = 'unsaved-work' | 'lead-sessions' | 'stop-agent' | 'commit-work' | 'remove-worktree' | 'delete-branch';
+export type ArchiveStep = 'unsaved-work' | 'nested-sessions' | 'stop-agent' | 'commit-work' | 'remove-worktree' | 'delete-branch';
 
 export const ARCHIVE_STEPS: Record<ArchiveStep, { doing: string; failed: string }> = {
   'unsaved-work': { doing: 'Checking for unsaved work', failed: "Couldn't check for unsaved work" },
-  'lead-sessions': { doing: 'Archiving its Sessions', failed: "Couldn't archive its Sessions" },
+  'nested-sessions': { doing: 'Archiving its Nested sessions', failed: "Couldn't archive its Nested sessions" },
   'stop-agent': { doing: 'Stopping the agent', failed: "Couldn't stop the agent" },
   'commit-work': { doing: 'Committing the work', failed: "Couldn't commit the work" },
   'remove-worktree': { doing: 'Removing the worktree', failed: "Couldn't remove the worktree" },
@@ -542,8 +542,8 @@ export interface Session {
   babysitOff?: boolean;
   autoPrompt?: boolean;
   fullAccess?: boolean;
-  lead?: true;
-  leadId?: number;
+  parentId?: number;
+  treeId?: number;
   status: SessionStatus;
   setup?: SessionSetup;
   worktreeMissing?: boolean;
@@ -784,9 +784,8 @@ export interface Settings extends Appearance, DateSettings {
   modelPrices: Record<string, ModelPrice>;
   usageChipLimit: UsageChipLimit;
   dashboardRange: UsageRange;
-  leads: boolean;
-  leadInstructions: string;
-  leadRunningLimit: number;
+  nestedSessions: boolean;
+  delegationInstructions: string;
 }
 
 export interface AutoArchiveSettings {
@@ -935,20 +934,20 @@ export interface AskingSubagent {
   description: string;
 }
 
-export type LeadNotificationKind = 'finished' | 'failed' | 'question' | 'approval' | 'babysit' | 'message';
+export type NestedSessionNotificationKind = 'finished' | 'failed' | 'question' | 'approval' | 'babysit' | 'message';
 
-export interface LeadNotification {
+export interface NestedSessionNotification {
   sessionId: number;
   title: string;
-  kind: LeadNotificationKind;
+  kind: NestedSessionNotificationKind;
   detail?: string;
 }
 
-export const LEAD_ATTENTIONS = ['none', 'update', 'needs'] as const;
-export type LeadAttention = (typeof LEAD_ATTENTIONS)[number];
+export const REPORT_ATTENTIONS = ['none', 'update', 'needs'] as const;
+export type ReportAttention = (typeof REPORT_ATTENTIONS)[number];
 
-export interface LeadReport {
-  attention: LeadAttention;
+export interface DelegationReport {
+  attention: ReportAttention;
   note: string;
 }
 
@@ -974,7 +973,7 @@ export type Ask = QuestionItem | ApprovalItem;
 export type SessionAskItem = { kind: 'session-ask'; id: number; sessionId: number; title: string; ask: Ask };
 
 export type TranscriptItem =
-  | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; at?: number; notifications?: LeadNotification[]; report?: LeadReport }
+  | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; at?: number; notifications?: NestedSessionNotification[]; report?: DelegationReport }
   | { kind: 'agent'; id: number; text: string; streaming: boolean; model?: string; primaryAgent?: string; at?: number; endedRun?: { at: number; lastItem: number }; attachments?: AgentAttachment[] }
   | { kind: 'plan'; id: number; entries: PlanEntry[] }
   | { kind: 'compaction'; id: number; compactionId: string; status: CompactionStatus; manual?: true; before?: number; after?: number; summary?: string; error?: string }
@@ -1010,7 +1009,6 @@ export type TranscriptItem =
   | ({ kind: 'feedback-info'; id: number } & FeedbackInfo)
   | { kind: 'auto-archived'; id: number; days: number }
   | { kind: 'notifications-paused'; id: number; turns: number }
-  | { kind: 'became-lead'; id: number }
   | { kind: 'merge-request-ended'; id: number; number: number; url: string; state: EndedMergeRequestState; archived: boolean; unsavedWork?: UnsavedWork; archivedByUser?: boolean; branch?: string; mergedHead?: string; branchDeleted?: string };
 
 export type MergeRequestEnded = Extract<TranscriptItem, { kind: 'merge-request-ended' }>;
@@ -1208,7 +1206,6 @@ export interface Commands {
       attachments?: NewAttachment[];
       approvalMode?: ApprovalMode;
       agent?: string;
-      lead?: boolean;
     } & AgentPick;
     result: Session;
   };
@@ -1266,7 +1263,6 @@ export interface Commands {
   'terminals.ack': { params: { id: number; bytes: number }; result: void };
   'terminals.close': { params: { id: number }; result: void };
   'sessions.rename': { params: { id: number; title: string }; result: void };
-  'sessions.makeLead': { params: { id: number }; result: Session };
   'sessions.linkIssue': { params: { id: number; issue: ForgeLink }; result: void };
   'sessions.unlinkIssue': { params: { id: number }; result: void };
   'sessions.issue': { params: { id: number }; result: IssueDetails };
@@ -1308,15 +1304,15 @@ export interface Topics {
   subscriptionLimits: SubscriptionLimits[];
   leftoverWorktrees: LeftoverWorktree[];
   cleanupNotice: CleanupNotice | null;
-  leadAction: LeadAction | null;
+  nestedSessionAction: NestedSessionAction | null;
   agentRecovered: AgentRecovery | null;
 }
 
 export type CleanupNotice = { kind: 'auto-archived'; sessionIds: number[]; days: number } | { kind: 'branch-deleted'; sessionId: number; branch: string };
 
-export interface LeadAction {
+export interface NestedSessionAction {
   kind: 'messaged' | 'stopped' | 'archived';
-  leadId: number;
+  parentId: number;
   sessionId: number;
 }
 

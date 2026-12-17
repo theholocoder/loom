@@ -25,13 +25,9 @@ export class Notifications {
     const kind = notificationKindOf(reason);
     if (!kind || !this.options.settings()[kind]) return;
     const session = this.options.session(id);
-    if (!session || this.options.inView(id) || leftToItsLead(session, reason)) return;
+    if (!session || this.options.inView(id) || session.parentId !== undefined) return;
     this.options.show({ title: session.title, body: `${this.options.projectName(session.projectId)}: ${newsOf(session, reason)}`, onClick: () => this.options.open(id) });
   }
-}
-
-function leftToItsLead(session: Session, reason: WaitingReason): boolean {
-  return session.leadId !== undefined && reason !== 'approval';
 }
 
 function newsOf(session: Session, reason: WaitingReason): string {

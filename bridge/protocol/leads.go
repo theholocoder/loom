@@ -37,7 +37,7 @@ func newLeadCalls(ctx context.Context, out *writer) *leadCalls {
 	l := &leadCalls{ctx: ctx, out: out, pending: map[int]chan leadcall.Answer{}}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		report.Capture(fmt.Errorf("listening for Lead tool calls: %w", err))
+		report.Capture(fmt.Errorf("listening for Loom tool calls: %w", err))
 		return l
 	}
 	l.listener = listener
@@ -125,7 +125,7 @@ func (l *leadCalls) answer(params leadAnswerParams) (any, *Error) {
 	delete(l.pending, params.ID)
 	l.mu.Unlock()
 	if !ok {
-		return nil, &Error{Code: "not_found", Message: fmt.Sprintf("no Lead tool call %d is waiting for an answer", params.ID)}
+		return nil, &Error{Code: "not_found", Message: fmt.Sprintf("no Loom tool call %d is waiting for an answer", params.ID)}
 	}
 	answered <- params.Answer
 	return struct{}{}, nil

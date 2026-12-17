@@ -23,7 +23,7 @@ func toolNames(c *client) []string {
 	return names
 }
 
-func TestListsTheLeadToolsOnlyWhenTheEnvNamesALead(t *testing.T) {
+func TestListsTheNestedSessionToolsOnlyWhenTheEnvTurnsThemOn(t *testing.T) {
 	session := mcp.Loom{Address: "127.0.0.1:1", Token: "session-token"}
 	for _, tc := range []struct {
 		config mcp.Config
@@ -31,9 +31,9 @@ func TestListsTheLeadToolsOnlyWhenTheEnvNamesALead(t *testing.T) {
 	}{
 		{mcp.Config{}, "[link_merge_request link_issue render_html show_image]"},
 		{mcp.Config{Loom: session}, "[link_merge_request link_issue render_html show_image]"},
-		{mcp.Config{Lead: true}, "[link_merge_request link_issue render_html show_image]"},
-		{mcp.Config{Loom: mcp.Loom{Token: "session-token"}, Lead: true}, "[link_merge_request link_issue render_html show_image]"},
-		{mcp.Config{Loom: session, Lead: true}, "[link_merge_request link_issue render_html show_image list_sessions start_session read_session send_message stop_session archive_session report]"},
+		{mcp.Config{NestedSessions: true}, "[link_merge_request link_issue render_html show_image]"},
+		{mcp.Config{Loom: mcp.Loom{Token: "session-token"}, NestedSessions: true}, "[link_merge_request link_issue render_html show_image]"},
+		{mcp.Config{Loom: session, NestedSessions: true}, "[link_merge_request link_issue render_html show_image list_sessions start_session read_session send_message stop_session archive_session report]"},
 	} {
 		tc.config.Version = "1.2.3"
 		c := startWith(t, tc.config)
@@ -43,9 +43,9 @@ func TestListsTheLeadToolsOnlyWhenTheEnvNamesALead(t *testing.T) {
 	}
 }
 
-func leadTool(t *testing.T, name string) map[string]any {
+func nestedSessionTool(t *testing.T, name string) map[string]any {
 	t.Helper()
-	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: "127.0.0.1:1", Token: "lead-token"}, Lead: true})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: "127.0.0.1:1", Token: "session-token"}, NestedSessions: true})
 	c.send(map[string]any{"id": "list", "method": "tools/list"})
 	for _, tool := range c.receive()["result"].(map[string]any)["tools"].([]any) {
 		if tool.(map[string]any)["name"] == name {
@@ -57,7 +57,7 @@ func leadTool(t *testing.T, name string) map[string]any {
 }
 
 func TestListsStartSessionTakingAPromptAndATitleAndOptionallyWhereAndOnWhatItRuns(t *testing.T) {
-	schema := leadTool(t, "start_session")["inputSchema"].(map[string]any)
+	schema := nestedSessionTool(t, "start_session")["inputSchema"].(map[string]any)
 	properties := schema["properties"].(map[string]any)
 
 	if required := fmt.Sprint(schema["required"]); required != "[prompt title]" {
@@ -66,8 +66,8 @@ func TestListsStartSessionTakingAPromptAndATitleAndOptionallyWhereAndOnWhatItRun
 	if names := propertyNames(schema); names != "[agent base branch effort issue model prompt title]" {
 		t.Errorf("properties = %v", names)
 	}
-	if branch := properties["branch"].(map[string]any); fmt.Sprint(branch["enum"]) != "[new lead]" || branch["default"] != "new" {
-		t.Errorf("branch = %v, want new or lead, new by default", branch)
+	if branch := properties["branch"].(map[string]any); fmt.Sprint(branch["enum"]) != "[new here]" || branch["default"] != "new" {
+		t.Errorf("branch = %v, want new or here, new by default", branch)
 	}
 }
 
@@ -87,7 +87,7 @@ func TestListsTheToolsThatDriveOneOfItsSessionsTakingTheSessionsID(t *testing.T)
 		{"stop_session", "[session]", "[session]"},
 		{"archive_session", "[session]", "[session]"},
 	} {
-		schema := leadTool(t, tc.tool)["inputSchema"].(map[string]any)
+		schema := nestedSessionTool(t, tc.tool)["inputSchema"].(map[string]any)
 		if names := propertyNames(schema); names != tc.properties {
 			t.Errorf("%s: properties = %v, want %v", tc.tool, names, tc.properties)
 		}
@@ -101,7 +101,7 @@ func TestListsTheToolsThatDriveOneOfItsSessionsTakingTheSessionsID(t *testing.T)
 }
 
 func TestListsReportTakingHowMuchTheTurnNeedsTheUserAndANote(t *testing.T) {
-	schema := leadTool(t, "report")["inputSchema"].(map[string]any)
+	schema := nestedSessionTool(t, "report")["inputSchema"].(map[string]any)
 
 	if names := propertyNames(schema); names != "[attention note]" {
 		t.Errorf("properties = %v", names)
@@ -116,7 +116,7 @@ func TestListsReportTakingHowMuchTheTurnNeedsTheUserAndANote(t *testing.T) {
 
 func TestAReportCallIsRelayedWithItsArguments(t *testing.T) {
 	address, calls := listenAsTheBridge(t, `{"text":"{}","isError":false}`)
-	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "lead-token"}, Lead: true})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "session-token"}, NestedSessions: true})
 
 	callText(t, c, "report", map[string]any{"attention": "needs", "note": "Pick the cart API."})
 
@@ -129,7 +129,7 @@ func TestAReportCallIsRelayedWithItsArguments(t *testing.T) {
 
 func TestASendMessageCallIsRelayedWithItsArguments(t *testing.T) {
 	address, calls := listenAsTheBridge(t, `{"text":"{\"id\":7}","isError":false}`)
-	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "lead-token"}, Lead: true})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "session-token"}, NestedSessions: true})
 
 	callText(t, c, "send_message", map[string]any{"session": 7, "message": "Fix the failing test."})
 
@@ -142,31 +142,31 @@ func TestASendMessageCallIsRelayedWithItsArguments(t *testing.T) {
 
 func TestAStartSessionCallIsRelayedWithItsArguments(t *testing.T) {
 	address, calls := listenAsTheBridge(t, `{"text":"{\"id\":7}","isError":false}`)
-	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "lead-token"}, Lead: true})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "session-token"}, NestedSessions: true})
 
-	text, isError := callText(t, c, "start_session", map[string]any{"prompt": "Spec the checkout steps", "title": "Checkout spec", "branch": "lead"})
+	text, isError := callText(t, c, "start_session", map[string]any{"prompt": "Spec the checkout steps", "title": "Checkout spec", "branch": "here"})
 
 	if text != `{"id":7}` || isError {
 		t.Errorf("result = %q (isError %v)", text, isError)
 	}
 	call := <-calls
 	var arguments map[string]any
-	if err := json.Unmarshal(call.Arguments, &arguments); err != nil || call.Tool != "start_session" || arguments["branch"] != "lead" || arguments["title"] != "Checkout spec" {
+	if err := json.Unmarshal(call.Arguments, &arguments); err != nil || call.Tool != "start_session" || arguments["branch"] != "here" || arguments["title"] != "Checkout spec" {
 		t.Errorf("relayed %+v", call)
 	}
 }
 
-func TestConfigFromEnvTakesTheBridgesAddressTheSessionsTokenAndWhetherItIsALead(t *testing.T) {
-	env := map[string]string{"LOOM_BRIDGE_ADDRESS": "127.0.0.1:4000", "LOOM_SESSION_TOKEN": "lead-token", "LOOM_CALL_TIMEOUT_MS": "480000", "LOOM_LEAD": "1"}
+func TestConfigFromEnvTakesTheBridgesAddressTheSessionsTokenAndWhetherNestedSessionsAreOn(t *testing.T) {
+	env := map[string]string{"LOOM_BRIDGE_ADDRESS": "127.0.0.1:4000", "LOOM_SESSION_TOKEN": "session-token", "LOOM_CALL_TIMEOUT_MS": "480000", "LOOM_NESTED_SESSIONS": "1"}
 	config := mcp.ConfigFromEnv("1.2.3", func(name string) string { return env[name] })
 
-	if config.Loom != (mcp.Loom{Address: "127.0.0.1:4000", Token: "lead-token", AnswerTimeout: 8 * time.Minute}) || !config.Lead {
+	if config.Loom != (mcp.Loom{Address: "127.0.0.1:4000", Token: "session-token", AnswerTimeout: 8 * time.Minute}) || !config.NestedSessions {
 		t.Errorf("config = %+v", config)
 	}
 }
 
 func TestListsShowImageForClaudeCodeToLoadUpFrontSayingWhenToUseIt(t *testing.T) {
-	tool := leadTool(t, "show_image")
+	tool := nestedSessionTool(t, "show_image")
 	meta, _ := tool["_meta"].(map[string]any)
 	if loaded := meta["anthropic/alwaysLoad"]; loaded != true {
 		t.Errorf("_meta anthropic/alwaysLoad = %v, want true", loaded)
@@ -234,23 +234,23 @@ func callText(t *testing.T, c *client, name string, arguments map[string]any) (s
 	return result["content"].([]any)[0].(map[string]any)["text"].(string), result["isError"] == true
 }
 
-func TestALeadToolsCallIsRelayedToTheBridgeAndItsAnswerReturned(t *testing.T) {
+func TestANestedSessionToolsCallIsRelayedToTheBridgeAndItsAnswerReturned(t *testing.T) {
 	address, calls := listenAsTheBridge(t, `{"text":"[]","isError":false}`)
-	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "lead-token"}, Lead: true})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "session-token"}, NestedSessions: true})
 
 	text, isError := callText(t, c, "list_sessions", map[string]any{})
 
 	if text != "[]" || isError {
 		t.Errorf("result = %q (isError %v), want []", text, isError)
 	}
-	if call := <-calls; call.Token != "lead-token" || call.Tool != "list_sessions" {
+	if call := <-calls; call.Token != "session-token" || call.Tool != "list_sessions" {
 		t.Errorf("relayed %+v", call)
 	}
 }
 
-func TestALeadToolsCallGivesTheBridgeTheWaitLoomAllowsIt(t *testing.T) {
+func TestANestedSessionToolsCallGivesTheBridgeTheWaitLoomAllowsIt(t *testing.T) {
 	address, calls := listenAsTheBridge(t, `{"text":"{}","isError":false}`)
-	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "lead-token", AnswerTimeout: 8 * time.Minute}, Lead: true})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "session-token", AnswerTimeout: 8 * time.Minute}, NestedSessions: true})
 
 	callText(t, c, "start_session", map[string]any{"prompt": "Spec it", "title": "Spec"})
 
@@ -259,23 +259,23 @@ func TestALeadToolsCallGivesTheBridgeTheWaitLoomAllowsIt(t *testing.T) {
 	}
 }
 
-func TestALeadToolsCallKeepsTheErrorTheClientAnswered(t *testing.T) {
-	address, _ := listenAsTheBridge(t, `{"text":"This is no Lead's.","isError":true}`)
-	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "stale"}, Lead: true})
+func TestANestedSessionToolsCallKeepsTheErrorTheClientAnswered(t *testing.T) {
+	address, _ := listenAsTheBridge(t, `{"text":"This Session is none of yours.","isError":true}`)
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "stale"}, NestedSessions: true})
 
-	if text, isError := callText(t, c, "list_sessions", map[string]any{}); text != "This is no Lead's." || !isError {
+	if text, isError := callText(t, c, "list_sessions", map[string]any{}); text != "This Session is none of yours." || !isError {
 		t.Errorf("result = %q (isError %v)", text, isError)
 	}
 }
 
-func TestALeadToolsCallFailsClearlyWhileTheBridgeIsUnreachable(t *testing.T) {
+func TestANestedSessionToolsCallFailsClearlyWhileTheBridgeIsUnreachable(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	address := listener.Addr().String()
 	listener.Close()
-	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "lead-token"}, Lead: true})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "session-token"}, NestedSessions: true})
 
 	text, isError := callText(t, c, "list_sessions", map[string]any{})
 
@@ -284,7 +284,7 @@ func TestALeadToolsCallFailsClearlyWhileTheBridgeIsUnreachable(t *testing.T) {
 	}
 }
 
-func TestALeadToolIsUnknownWithoutALead(t *testing.T) {
+func TestANestedSessionToolIsUnknownWhileNestedSessionsAreOff(t *testing.T) {
 	c := start(t)
 	c.send(map[string]any{"id": 1, "method": "tools/call", "params": map[string]any{"name": "list_sessions", "arguments": map[string]any{}}})
 	if reply := c.receive(); reply["error"] == nil {

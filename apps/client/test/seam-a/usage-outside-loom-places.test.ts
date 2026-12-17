@@ -203,9 +203,9 @@ describe("usage from OpenCode's own records", () => {
     db.prepare('alter table subagents drop column prompt').run();
     db.prepare('alter table subagents drop column tokens').run();
     db.prepare('alter table sessions drop column woke_at').run();
-    db.prepare('alter table sessions drop column kind').run();
-    db.prepare('alter table sessions drop column lead_id').run();
-    db.prepare('alter table projects drop column lead_instructions').run();
+    db.prepare('alter table sessions drop column parent_id').run();
+    db.prepare('alter table sessions drop column tree_id').run();
+    db.prepare('alter table projects drop column delegation_instructions').run();
     db.prepare('alter table sessions drop column held_notifications').run();
     db.prepare('alter table sessions drop column notified_turns_in_a_row').run();
     for (const column of ['avatar_image', 'avatar_image_type', 'avatar_image_at', 'default_working_copy', 'on_dashboard']) db.prepare(`alter table projects drop column ${column}`).run();

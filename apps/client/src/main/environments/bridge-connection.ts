@@ -10,24 +10,24 @@ interface Response {
   error?: { code: string; message: string; retryAfterMs?: number };
 }
 
-export interface LeadCall {
+export interface ToolCall {
   token: string;
   tool: string;
   arguments?: unknown;
 }
 
-export interface LeadAnswer {
+export interface ToolAnswer {
   text: string;
   isError: boolean;
 }
 
-export type AnswerLeadCall = (call: LeadCall) => Promise<LeadAnswer>;
+export type AnswerToolCall = (call: ToolCall) => Promise<ToolAnswer>;
 
-type LeadCallEvent = LeadCall & { call: number };
+type ToolCallEvent = ToolCall & { call: number };
 
 type ChannelEvent = { event: 'channel.data'; params: { channel: number; data: string } } | { event: 'channel.stderr'; params: { channel: number; data: string } } | { event: 'channel.exit'; params: { channel: number; exitCode: number; stderr: string } };
 
-type BridgeEvent = ChannelEvent | { event: 'lead.call'; params: LeadCallEvent };
+type BridgeEvent = ChannelEvent | { event: 'lead.call'; params: ToolCallEvent };
 
 const SHUTDOWN_SIGNALS = new Set<NodeJS.Signals>(['SIGTERM', 'SIGINT', 'SIGHUP']);
 const STDERR_KEPT = 500;
@@ -35,7 +35,7 @@ const STDERR_WAIT_MS = 200;
 
 const CHANNEL_OPEN_TIMEOUT_MS = 30_000;
 
-const LEAD_ANSWER_REQUEST_TIMEOUT_MS = 10_000;
+const TOOL_ANSWER_REQUEST_TIMEOUT_MS = 10_000;
 
 interface Pending {
   resolve: (result: unknown) => void;
@@ -76,7 +76,7 @@ export class BridgeConnection {
   constructor(
     private readonly child: ChildProcess,
     private readonly clock: Clock,
-    private readonly answerLeadCall: AnswerLeadCall,
+    private readonly answerToolCall: AnswerToolCall,
   ) {
     const decoder = new FrameDecoder();
     child.stdout!.on('data', (chunk: Buffer) => {
@@ -160,7 +160,7 @@ export class BridgeConnection {
   }
 
   private dispatch(event: BridgeEvent): void {
-    if (event.event === 'lead.call') return this.answerLead(event.params);
+    if (event.event === 'lead.call') return this.relayToolCall(event.params);
     const channel = this.channels.get(event.params.channel);
     if (!channel) {
       const waiting = this.unclaimed.get(event.params.channel) ?? [];
@@ -178,11 +178,11 @@ export class BridgeConnection {
     }
   }
 
-  private answerLead({ call, ...asked }: LeadCallEvent): void {
+  private relayToolCall({ call, ...asked }: ToolCallEvent): void {
     void Promise.resolve()
-      .then(() => this.answerLeadCall(asked))
-      .catch((error: unknown): LeadAnswer => ({ text: (error as Error).message, isError: true }))
-      .then((answer) => this.request('lead.answer', LEAD_ANSWER_REQUEST_TIMEOUT_MS, { call, ...answer }))
+      .then(() => this.answerToolCall(asked))
+      .catch((error: unknown): ToolAnswer => ({ text: (error as Error).message, isError: true }))
+      .then((answer) => this.request('lead.answer', TOOL_ANSWER_REQUEST_TIMEOUT_MS, { call, ...answer }))
       .catch(() => {});
   }
 
