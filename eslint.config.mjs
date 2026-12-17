@@ -1,6 +1,9 @@
 import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
+import processBoundaries from './lint/process-boundaries.mjs';
 import tableScroll from './lint/table-scroll.mjs';
+
+const loom = { rules: { 'process-boundaries': processBoundaries, 'table-scroll': tableScroll } };
 
 export default defineConfig([
   globalIgnores(['**/out/', '**/dist/', '**/test-results/', '**/playwright-report/', 'bridge/']),
@@ -10,8 +13,12 @@ export default defineConfig([
     linterOptions: { reportUnusedDisableDirectives: 'off' },
   },
   {
+    files: ['apps/client/src/**/*.{ts,tsx}'],
+    plugins: { loom },
+    rules: { 'loom/process-boundaries': 'error' },
+  },
+  {
     files: ['apps/client/src/renderer/**/*.tsx'],
-    plugins: { loom: { rules: { 'table-scroll': tableScroll } } },
     rules: { 'loom/table-scroll': 'error' },
   },
   {
