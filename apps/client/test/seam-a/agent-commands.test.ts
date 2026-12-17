@@ -175,11 +175,11 @@ describe("a Session's commands", () => {
 
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Hi' });
 
-    const found = (await waitFor(main.api, 'sessions', session(id, (s) => s.agentCommands !== undefined))).find((s) => s.id === id)!;
-    expect(found.agentCommands).toEqual([
+    expect(await waitFor(main.api, 'agentCommands', (commands) => commands !== null, { sessionId: id })).toEqual([
       { kind: 'command', name: 'review', description: 'review changes [commit|branch|pr], defaults to uncommitted' },
       { kind: 'command', name: 'hello' },
       { kind: 'command', name: 'compact', description: 'Compact the session' },
     ]);
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).not.toHaveProperty('agentCommands');
   });
 });

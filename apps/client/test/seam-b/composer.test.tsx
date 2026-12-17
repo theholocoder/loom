@@ -536,17 +536,15 @@ describe('/ skills and commands', () => {
     { kind: 'skill', name: 'tdd', description: 'Test-driven development.' },
     { kind: 'skill', name: 'grill-me', description: 'A relentless interview.' },
   ];
-  const running: Session = {
-    ...finished,
-    agentCommands: [
-      { kind: 'command', name: 'review', description: 'review changes' },
-      { kind: 'command', name: 'compact', description: 'Compact the session' },
-    ],
-  };
+  const announced: AgentCommand[] = [
+    { kind: 'command', name: 'review', description: 'review changes' },
+    { kind: 'command', name: 'compact', description: 'Compact the session' },
+  ];
   const options = (composer: ReturnType<typeof within>) => within(composer.getByRole('listbox', { name: 'Skills and commands' })).getAllByRole('option').map((o) => o.getAttribute('aria-label'));
 
   it("lists the Session agent's commands and the Project's skills after /, not the palette's actions", async () => {
-    const main = new FakeMain({ projects: [project], sessions: [running] }, { 'projects.commands': () => checkoutCommands });
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
+    main.publish('agentCommands', announced, { sessionId: finished.id });
     const { composer, prompt } = openSession(main);
 
     type(prompt, '/');
@@ -557,8 +555,8 @@ describe('/ skills and commands', () => {
   });
 
   it("shows a command the Session announces as the skill the Project's checkout lists under its name", async () => {
-    const announcingTdd: Session = { ...running, agentCommands: [{ kind: 'command', name: 'review' }, { kind: 'command', name: 'tdd' }] };
-    const main = new FakeMain({ projects: [project], sessions: [announcingTdd] }, { 'projects.commands': () => checkoutCommands });
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
+    main.publish('agentCommands', [{ kind: 'command', name: 'review' }, { kind: 'command', name: 'tdd' }], { sessionId: finished.id });
     const { composer, prompt } = openSession(main);
 
     type(prompt, '/');
@@ -705,7 +703,8 @@ describe('/ skills and commands', () => {
   });
 
   it("lists a Claude Code skill further in the prompt, which its agent announces as a command", async () => {
-    const main = new FakeMain({ projects: [project], sessions: [running] }, { 'projects.commands': () => [] });
+    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => [] });
+    main.publish('agentCommands', announced, { sessionId: finished.id });
     const { composer, prompt } = openSession(main);
 
     type(prompt, 'Check it, then /rev');

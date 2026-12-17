@@ -25,7 +25,8 @@ import { leadInstructions } from './lead-instructions';
 import { SESSION_INSTRUCTIONS } from './session-instructions';
 import { messageNotification, notificationOf, notificationsPrompt, promptTextOf } from './lead-notifications';
 import type { LeadAnswer, LeadCall } from '../environments/bridge-connection';
-import type { AskingSubagent, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
+import type { AgentCommand, AskingSubagent, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
+import { Topic } from '../topic';
 import type { Agents } from '../agents/registry';
 import { PerSession } from './per-session';
 import { fromRow, type NewSession, SessionStore } from './session-store';
@@ -132,6 +133,7 @@ export class Sessions {
   private readonly store: SessionStore;
   private readonly transcripts: Transcripts;
   private readonly subagents: Subagents;
+  private readonly agentCommands = new Map<number, Topic<AgentCommand[] | null>>();
   private readonly usage: SessionUsageMeter;
   private readonly diffs: SessionDiffs;
   private readonly git: SessionGit;
@@ -795,6 +797,17 @@ export class Sessions {
     return this.subagents.subscribeList(id, listener);
   }
 
+  subscribeAgentCommands(id: number, listener: (commands: AgentCommand[] | null) => void): () => void {
+    this.store.get(id);
+    return this.agentCommandsOf(id).subscribe(listener);
+  }
+
+  private agentCommandsOf(id: number): Topic<AgentCommand[] | null> {
+    let commands = this.agentCommands.get(id);
+    if (!commands) this.agentCommands.set(id, (commands = new Topic<AgentCommand[] | null>(null)));
+    return commands;
+  }
+
   subscribeSubagentTranscript(id: number, subagentId: string, listener: (items: TranscriptItem[]) => void): () => void {
     this.store.get(id);
     return this.subagents.subscribeTranscript(id, subagentId, listener);
@@ -1408,6 +1421,7 @@ export class Sessions {
     this.transcripts.forget(id);
     this.perSession.forget(id);
     this.subagents.forget(id);
+    this.agentCommands.delete(id);
     await this.store.delete(id);
     await this.options.attachments.remove(id).catch((error: unknown) => console.error(`could not remove Session ${id}'s attachments:`, error));
   }
@@ -1952,7 +1966,7 @@ export class Sessions {
       case 'config':
         return this.configured(id, event.config);
       case 'commands':
-        return this.store.update(id, { agentCommands: event.commands });
+        return this.agentCommandsOf(id).set(event.commands);
       case 'usage': {
         if (event.limits) this.usage.reportLimits(id, event.limits);
         this.runCards.contextUsed(id, event.used);
