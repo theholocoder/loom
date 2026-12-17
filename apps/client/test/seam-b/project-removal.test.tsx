@@ -155,6 +155,9 @@ describe('removing a Project from Projects', () => {
     expect((within(dialog).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
     expect(fireEvent.keyDown(dialog, { key: 'Escape' })).toBe(false);
     expect(screen.getByRole('alertdialog')).toBe(dialog);
+    expect(fireEvent.keyDown(dialog, { key: 'Tab' })).toBe(false);
+    expect(fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(document.activeElement).toBe(dialog);
 
     fail(new Error('the checkout is locked'));
     expect((await within(dialog).findByRole('alert')).textContent).toMatch('the checkout is locked');
@@ -188,6 +191,7 @@ describe('removing a Project from Projects', () => {
 
     const warning = await screen.findByRole('alertdialog', { name: 'Remove loom with unsaved work?' });
     expect(within(warning).getByRole('listitem').textContent).toMatch(/Fix the login bug.*uncommitted changes and 2 unpushed commits/);
+    await waitFor(() => expect(document.activeElement).toBe(within(warning).getByRole('button', { name: 'Cancel' })));
 
     fireEvent.click(within(warning).getByRole('button', { name: 'Discard and remove' }));
 
