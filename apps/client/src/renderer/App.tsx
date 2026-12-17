@@ -57,7 +57,7 @@ import { ProjectPicker } from './ProjectPicker';
 import { Dashboard } from './Dashboard';
 import { Projects, useProjectAdder } from './Projects';
 import { DraftsProvider } from './drafts';
-import { NewSession, SessionView, useSetupDraftsCleanup, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
+import { NewSession, SessionView, useForgetNewSessionDraft, useSetupDraftsCleanup, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
 import { canMarkUnread, NewSessionContext } from './SessionMenu';
 import { openable } from './SessionDetails';
 import { ContextMenuHost } from './ContextMenu';
@@ -174,6 +174,15 @@ function Workspace() {
     setNewSession((n) => ({ ...start, from: view === 'new-session' ? n.from : { view, page }, generation: n.generation + 1 }));
     setView('new-session');
     setPage(undefined);
+  };
+  const forgetNewSessionDraft = useForgetNewSessionDraft();
+  const leaveNewSession = () => {
+    setView(newSession.from.view);
+    setPage((open) => open ?? newSession.from.page);
+  };
+  const discardNewSessionDraft = () => {
+    forgetNewSessionDraft();
+    if (view === 'new-session') leaveNewSession();
   };
   const startNewSession = (project: Project | undefined, fromIssue = false) => openNewSession({ projectId: project?.id, fromIssue });
   const startNewSessionOn = (projectId: number, workingCopy: NewSessionWorkingCopy) => openNewSession({ projectId, workingCopy });
@@ -336,7 +345,15 @@ function Workspace() {
                 {bindings.palette && <kbd>{shortcutLabel(bindings.palette)}</kbd>}
               </button>
             </div>
-            <InboxList sessions={sessions} projects={projects} selectedId={behind?.id} onSelect={reply} />
+            <InboxList
+              sessions={sessions}
+              projects={projects}
+              selectedId={behind?.id}
+              onSelect={reply}
+              newSessionShown={view === 'new-session' && !page}
+              onOpenNewSessionDraft={() => openNewSession({})}
+              onDiscardNewSessionDraft={discardNewSessionDraft}
+            />
             <PageNav rail={false} page={page?.name} onPage={openPage} onFeedback={openFeedback} />
           </aside>
         ) : (
@@ -375,10 +392,7 @@ function Workspace() {
             initialWorkingCopy={newSession.workingCopy}
             restore={newSession.restore}
             onStarted={select}
-            onCancel={() => {
-              setView(newSession.from.view);
-              setPage(newSession.from.page);
-            }}
+            onCancel={leaveNewSession}
           />
         ) : selected ? (
           <SessionView

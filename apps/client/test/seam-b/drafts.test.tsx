@@ -183,3 +183,142 @@ describe("New Session's draft", () => {
     expect(screen.getByRole('main', { name: 'New Session' })).toBeTruthy();
   });
 });
+
+describe('drafts in the sidebar', () => {
+  const startNew = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter Projects' }), { key: 'Enter' });
+  };
+  const drafts = () => inbox().queryByRole('list', { name: 'Drafts' });
+  const newSessionDraft = () => within(drafts()!).getByRole('button', { name: 'New Session draft' });
+  const card = (title: string) => inbox().getByRole('listitem', { name: title });
+  const draftMark = (title: string) => within(card(title)).queryByRole('img', { name: 'Draft' });
+
+  it("lists a New Session's draft as soon as its composer holds text, and leads back to it with its picks", async () => {
+    renderApp();
+    startNew();
+    expect(drafts()).toBeNull();
+    type('Add dark mode');
+    expect(newSessionDraft().textContent).toContain('Add dark mode');
+    fireEvent.click(await screen.findByRole('radio', { name: /^Stay on/ }));
+    fireEvent.change(composer().getByLabelText('Attach files or images'), { target: { files: [new File(['a'], 'mock.png', { type: 'image/png' })] } });
+    open('Fix login');
+    fireEvent.click(newSessionDraft());
+    expect(screen.getByRole('main', { name: 'New Session' })).toBeTruthy();
+    expect(promptText(prompt())).toBe('Add dark mode');
+    expect(within(composer().getByRole('list', { name: 'Attachments' })).getByRole('listitem').textContent).toContain('mock.png');
+    expect(screen.getByRole('radio', { name: /^Stay on/ }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it("keeps a New Session's picks when the form opens again from the New menu", async () => {
+    renderApp();
+    startNew();
+    type('Add dark mode');
+    fireEvent.click(await screen.findByRole('radio', { name: /^Stay on/ }));
+    open('Fix login');
+    startNew();
+    expect(screen.getByRole('radio', { name: /^Stay on/ }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('leaves a Page open when its draft is discarded from the sidebar', () => {
+    renderApp();
+    startNew();
+    type('Add dark mode');
+    fireEvent.click(inbox().getByRole('button', { name: 'Settings' }));
+    fireEvent.click(within(drafts()!).getByRole('button', { name: 'Discard the draft' }));
+    expect(drafts()).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
+  });
+
+  it("lists a New Session's draft that holds only an Attachment", () => {
+    renderApp();
+    startNew();
+    fireEvent.change(composer().getByLabelText('Attach files or images'), { target: { files: [new File(['a'], 'mock.png', { type: 'image/png' })] } });
+    expect(newSessionDraft().textContent).toContain('mock.png');
+  });
+
+  it("drops a New Session's draft once its composer is emptied, or Cancel throws it away", () => {
+    renderApp();
+    startNew();
+    type('Add dark mode');
+    type('');
+    expect(drafts()).toBeNull();
+    type('Add dark mode');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(drafts()).toBeNull();
+  });
+
+  it("discards a New Session's draft from the sidebar", () => {
+    renderApp();
+    startNew();
+    type('Add dark mode');
+    open('Fix login');
+    fireEvent.click(within(drafts()!).getByRole('button', { name: 'Discard the draft' }));
+    expect(drafts()).toBeNull();
+    startNew();
+    expect(promptText(prompt())).toBe('');
+  });
+
+  it("doesn't count a draft in the Inbox", () => {
+    renderApp();
+    startNew();
+    type('Add dark mode');
+    expect(within(inbox().getByRole('list', { name: 'Inbox' })).getAllByRole('listitem').map((item) => item.getAttribute('aria-label'))).toEqual(['Fix login', 'Write docs']);
+    fireEvent.click(inbox().getByRole('button', { name: 'Collapse the Inbox' }));
+    expect(screen.getByRole('button', { name: 'Show the Inbox' }).getAttribute('aria-description')).toBe('2 in the Inbox');
+  });
+
+  it("marks a Session left with an unsent prompt, until it's emptied", () => {
+    renderApp();
+    open('Fix login');
+    type('Look at the retry');
+    expect(draftMark('Fix login')).toBeNull();
+    open('Write docs');
+    expect(draftMark('Fix login')).toBeTruthy();
+    expect(draftMark('Write docs')).toBeNull();
+    open('Fix login');
+    type('');
+    open('Write docs');
+    expect(draftMark('Fix login')).toBeNull();
+  });
+
+  it('marks a Session left with only an Attachment', () => {
+    renderApp();
+    open('Fix login');
+    fireEvent.change(composer().getByLabelText('Attach files or images'), { target: { files: [new File(['panic\n'], 'crash.log', { type: 'text/plain' })] } });
+    open('Write docs');
+    expect(draftMark('Fix login')).toBeTruthy();
+  });
+
+  it('unmarks a Session once its message is sent', async () => {
+    const main = renderApp();
+    open('Fix login');
+    type('Look at the retry');
+    fireEvent.click(composer().getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(main.invoked.some((i) => i.command === 'sessions.send')).toBe(true));
+    await waitFor(() => expect(promptText(prompt())).toBe(''));
+    open('Write docs');
+    expect(draftMark('Fix login')).toBeNull();
+  });
+});
+
+describe("a Session tree's draft", () => {
+  it('shows on the folded tree that holds the Session left with it', () => {
+    const notes: Session = { ...session(3, 'Release notes'), parentId: login.id, treeId: login.id };
+    const main = new FakeMain({ projects: [loom], sessions: [login, notes, docs] });
+    render(
+      <ApiProvider api={main}>
+        <App />
+      </ApiProvider>,
+    );
+    open('Release notes');
+    type('Mention the fix');
+    open('Write docs');
+    const head = inbox().getByRole('button', { name: /^Fix login/, expanded: true });
+    expect(within(head).queryByRole('img', { name: 'Draft' })).toBeNull();
+    fireEvent.click(head);
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    expect(within(head).getByRole('img', { name: 'Draft' })).toBeTruthy();
+  });
+});

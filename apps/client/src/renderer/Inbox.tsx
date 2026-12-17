@@ -1,4 +1,4 @@
-import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, Pencil, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { mergeRequestRef, readCiOf, type BabysitCi, type Project, type Session } from '../shared/api';
 import { countText } from '../shared/counted';
@@ -9,7 +9,7 @@ import { useDates } from './dates';
 import { useNow } from './now';
 import { ArchiveBar, archivePhase, archiveStepsText, ArchiveStepLine, ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
 import { ProjectAvatar } from './ProjectAvatar';
-import { settingUp, StatusIcon } from './Sessions';
+import { NewSessionDraftEntry, settingUp, StatusIcon, useDraftedSessionIds, type NewSessionDraft } from './Sessions';
 import { NestedSessionsIcon } from './NestedSessions';
 import { SessionDots } from './NestedSessionsPanel';
 import { isSnoozed, SnoozeButton } from './Snooze';
@@ -21,10 +21,14 @@ export interface InboxProps {
   projects: Project[];
   selectedId: number | undefined;
   onSelect: (session: Session) => void;
+  newSessionShown: boolean;
+  onOpenNewSessionDraft: () => void;
+  onDiscardNewSessionDraft: () => void;
 }
 
-export function InboxList({ sessions: current, projects, selectedId, onSelect }: InboxProps) {
+export function InboxList({ sessions: current, projects, selectedId, onSelect, newSessionShown, onOpenNewSessionDraft, onDiscardNewSessionDraft }: InboxProps) {
   const now = useNow();
+  const drafted = useDraftedSessionIds();
   const sessions = current.map(placedWhereItWas);
   const asItIs = new Map(current.map((s) => [s.id, s]));
   const removed = useTopic('removedProjects');
@@ -55,7 +59,7 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect }:
   const working = sessions.filter((s) => s.status === 'working');
   const archived = latestFirst(sessions.filter((s) => s.status === 'archived'));
   const card = (session: Session, props: Partial<SessionCardProps> = {}) => (
-    <SessionCard key={session.id} session={asItIs.get(session.id)!} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} {...props} />
+    <SessionCard key={session.id} session={asItIs.get(session.id)!} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} drafted={session.id !== selectedId && drafted.has(session.id)} onSelect={onSelect} {...props} />
   );
   const treeEntry = ({ treeId, members }: SessionTreeGroup) => {
     const title = sessions.find((s) => s.id === treeId)?.title ?? members[0]!.title;
@@ -66,6 +70,7 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect }:
           <ChevronRight className={`sm chev${open ? ' open' : ''}`} aria-hidden="true" />
           <NestedSessionsIcon className="sm" aria-hidden="true" />
           <span className="grow ellipsis">{title}</span>
+          {!open && members.some((s) => s.id !== selectedId && drafted.has(s.id)) && <DraftMark />}
           <SessionDots sessions={members} />
           <span className="session-tree-count">{members.length}</span>
         </button>
@@ -87,6 +92,21 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect }:
   return (
     <>
       <div className="side-list">
+        <NewSessionDraftEntry
+          render={(draft) => (
+            <div role="list" aria-label="Drafts">
+              <NewSessionDraftCard
+                draft={draft}
+                project={projectsWithRemoved.find((p) => p.id === draft.projectId)}
+                selected={newSessionShown}
+                onOpen={() => {
+                  if (!newSessionShown) onOpenNewSessionDraft();
+                }}
+                onDiscard={onDiscardNewSessionDraft}
+              />
+            </div>
+          )}
+        />
         <div className="section-head">
           <InboxIcon className="sm" /> Inbox<span className="grow" />
           {entries.length}
@@ -184,13 +204,14 @@ interface SessionCardProps {
   projectRemoved?: boolean;
   now: number;
   selected: boolean;
+  drafted?: boolean;
   onSelect: (session: Session) => void;
   nested?: boolean;
 }
 
 const NEEDS_YOU = new Set<Session['waitingReason']>(['question', 'approval']);
 
-function SessionCard({ session, project, projectRemoved = false, now, selected, onSelect, nested = false }: SessionCardProps) {
+function SessionCard({ session, project, projectRemoved = false, now, selected, drafted = false, onSelect, nested = false }: SessionCardProps) {
   const api = useApi();
   const [error, setError] = useState<string>();
   useEffect(() => {
@@ -266,6 +287,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
           )}
           <span className="title grow ellipsis">{session.title}</span>
           {session.worktreeMissing && <WorktreeMissing />}
+          {drafted && <DraftMark />}
           {session.unread && <UnreadDot />}
           <CardTime session={session} now={now} />
         </div>
@@ -393,6 +415,39 @@ function elapsed(ms: number): string {
   const minutes = Math.floor(ms / MINUTE);
   if (minutes < 60) return `${minutes}m`;
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+function NewSessionDraftCard({ draft, project, selected, onOpen, onDiscard }: { draft: NewSessionDraft; project: Project | undefined; selected: boolean; onOpen: () => void; onDiscard: () => void }) {
+  const excerpt = draft.text.trim().split('\n')[0] || draft.files.join(', ');
+  return (
+    <div role="listitem" aria-label="New Session draft" className={['item', 'B-item', 'draft', selected && 'sel'].filter(Boolean).join(' ')} style={{ '--actions': 1 } as CSSProperties}>
+      <button type="button" className="open" aria-label="New Session draft" aria-current={selected ? 'true' : undefined} onClick={onOpen}>
+        <div className="l1">
+          {project ? (
+            <span title={project.name}>
+              <ProjectAvatar project={project} size={26} />
+            </span>
+          ) : null}
+          <span className="title grow ellipsis">New Session</span>
+          <DraftMark />
+        </div>
+        <div className="l2">
+          <span className="ellipsis">{excerpt}</span>
+        </div>
+      </button>
+      <div className="hover-actions">
+        <Action label="Discard the draft" icon={X} onClick={onDiscard} />
+      </div>
+    </div>
+  );
+}
+
+function DraftMark() {
+  return (
+    <span className="draft-mark" title="Unsent draft" role="img" aria-label="Draft">
+      <Pencil className="sm" />
+    </span>
+  );
 }
 
 function UnreadDot() {
