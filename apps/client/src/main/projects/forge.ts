@@ -1,4 +1,5 @@
-import { FORGE_CLI, type ForgeKind, type ForgeStatus } from '../../shared/api';
+import { FORGE_CLI, GLAB_MIN_VERSION, type ForgeKind, type ForgeStatus } from '../../shared/api';
+import { isOlder, parseVersion } from '../agents/version';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import { describeFailure } from '../environments/failures';
 
@@ -7,6 +8,18 @@ const AUTH_STATUS_TIMEOUT_MS = 15_000;
 const PROBE_TIMEOUT_MS = 8_000;
 
 type RepoView = { kind: 'found'; host: string; repository: string } | { kind: 'missing' } | { kind: 'error'; error: string };
+
+async function outdatedGlab(call: BridgeCall): Promise<string | undefined> {
+  let result: ExecResult;
+  try {
+    result = await exec(call, 'glab', ['--version'], PROBE_TIMEOUT_MS);
+  } catch {
+    return undefined;
+  }
+  const line = /\bglab(?: version)? v?\d+\.\d+\.\d+/.exec(result.stdout);
+  const version = result.exitCode === 0 && line ? parseVersion(line[0]) : undefined;
+  return version && isOlder(version, GLAB_MIN_VERSION) ? version.join('.') : undefined;
+}
 
 async function glabRepoView(call: BridgeCall, checkoutPath: string): Promise<RepoView> {
   let result: ExecResult;
@@ -46,19 +59,25 @@ export async function detectForge(call: BridgeCall, checkoutPath: string): Promi
   const kind = forgeKind(parsed.host);
   const host = parsed.host;
   const repository = parsed.repository;
+  let repo: RepoView | undefined;
   if (!kind || kind === 'gitlab') {
     // glab resolves the repository from the checkout, which copes with a
     // GitLab reached over a different (SSH) host than its web one.
-    const repo = await glabRepoView(call, checkoutPath);
+    repo = await glabRepoView(call, checkoutPath);
     if (repo.kind === 'found') return { state: 'available', kind: 'gitlab', host: repo.host, repository: repo.repository, remote: url };
     if (!kind) {
       if (repo.kind === 'missing') return { state: 'unsupported', remote: url, host: parsed.host };
+      const cliVersion = await outdatedGlab(call);
+      if (cliVersion) return { state: 'cli-outdated', kind: 'gitlab', host, repository, remote: url, cliVersion };
       return { state: 'unsupported', remote: url, host: parsed.host, error: repo.error };
     }
   }
 
   const found = { kind, host, repository, remote: url };
   const cli = FORGE_CLI[kind];
+  if (repo?.kind === 'missing') return { ...found, state: 'cli-missing' };
+  const cliVersion = kind === 'gitlab' ? await outdatedGlab(call) : undefined;
+  if (cliVersion) return { ...found, state: 'cli-outdated', cliVersion };
   let status: ExecResult;
   try {
     status = await exec(call, cli, ['auth', 'status', '--hostname', host], AUTH_STATUS_TIMEOUT_MS);

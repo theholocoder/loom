@@ -1,6 +1,6 @@
 import { ChevronDown, CircleDot, X } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { FORGE_CLI, type ForgeStatus, type Issue, type Project } from '../shared/api';
+import { FORGE_CLI, GLAB_MIN_VERSION, type ForgeStatus, type Issue, type Project } from '../shared/api';
 import { splitDetails } from '../shared/errors';
 import { ErrorText } from './ErrorText';
 import { useApi } from './api';
@@ -126,6 +126,8 @@ function unavailableHint(forge: ForgeStatus): string {
   switch (forge.state) {
     case 'cli-missing':
       return `Install ${cli} and sign in to ${host} to start from an issue.`;
+    case 'cli-outdated':
+      return `${cli} ${forge.cliVersion} is too old. Install ${cli} ${GLAB_MIN_VERSION} or later to start from an issue.`;
     case 'signed-out':
       return `Run \`${cli} auth login --hostname ${host}\` to start from an issue.`;
     case 'no-remote':

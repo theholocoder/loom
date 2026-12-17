@@ -1,7 +1,7 @@
 import { ArchiveRestore, ChartColumn, CircleCheckBig, CircleX, FolderGit2, FolderOpen, GitBranch, Image as ImageIcon, LoaderCircle, MessageSquarePlus, Palette, Search, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { FORGE_CLI, FORGE_NAMES, WORKING_COPY_CHOICES, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession, type WorkingCopyChoice } from '../shared/api';
+import { FORGE_CLI, FORGE_NAMES, GLAB_MIN_VERSION, WORKING_COPY_CHOICES, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession, type WorkingCopyChoice } from '../shared/api';
 import { distroOf, NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { isSlowCheckout } from '../shared/environment-paths';
 import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf } from '../shared/branches';
@@ -703,6 +703,7 @@ function ForgeIcon({ forge }: { forge: ForgeStatus }) {
     case 'unsupported':
       return null;
     case 'cli-missing':
+    case 'cli-outdated':
     case 'signed-out':
       return <TriangleAlert className="sm" />;
     case 'error':
@@ -711,7 +712,7 @@ function ForgeIcon({ forge }: { forge: ForgeStatus }) {
 }
 
 function forgeNeedsFixing(forge: ForgeStatus): boolean {
-  return forge.state === 'cli-missing' || forge.state === 'signed-out' || forge.state === 'error';
+  return forge.state === 'cli-missing' || forge.state === 'cli-outdated' || forge.state === 'signed-out' || forge.state === 'error';
 }
 
 function forgeOffReason(forge: ForgeStatus, environmentLabel: string): ReactNode {
@@ -723,6 +724,12 @@ function forgeOffReason(forge: ForgeStatus, environmentLabel: string): ReactNode
       return (
         <>
           Forge features are off: {cli} isn't installed in {environmentLabel}, or isn't on your shell's PATH. Install it, then Reload the Environment in Settings.
+        </>
+      );
+    case 'cli-outdated':
+      return (
+        <>
+          Forge features are off: {cli} {forge.cliVersion} is too old. Install {cli} {GLAB_MIN_VERSION} or later, then Reload the Environment in Settings.
         </>
       );
     case 'signed-out':

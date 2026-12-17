@@ -344,6 +344,7 @@ describe('Projects', () => {
 
   it.each([
     [{ state: 'cli-missing', kind: 'gitlab', host: 'gitlab.com' }, /glab isn't installed in Native/],
+    [{ state: 'cli-outdated', kind: 'gitlab', host: 'gitlab.com', cliVersion: '1.33.0' }, /glab 1\.33\.0 is too old\. Install glab 1\.37\.0 or later, then Reload the Environment in Settings\./],
     [{ state: 'signed-out', kind: 'github', host: 'github.com' }, /gh isn't signed in to github\.com.*gh auth login --hostname github\.com/],
     [{ state: 'error', error: 'bridge did not answer' }, /couldn't check.*bridge did not answer/],
   ] as const)('shows Forge features off and why when the Forge is %o, and marks the Project in the list', (forge, reason) => {

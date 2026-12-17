@@ -150,6 +150,7 @@ export interface AcpMessage {
 
 export interface ForgeCliScript {
   signedInHosts: string[];
+  version?: string;
   authStatus?: Record<string, { stdout?: string; stderr?: string; exitCode: number }>;
   repoView?: { stdout?: string | object; stderr?: string; exitCode?: number };
   issues?: { number: number; title: string; body: string; url: string; state?: 'open' | 'closed'; labels?: string[]; author?: string; createdAt?: string; comments?: { id: number; author: string | null; body: string; createdAt?: string; system?: boolean }[]; pullRequest?: boolean }[];
