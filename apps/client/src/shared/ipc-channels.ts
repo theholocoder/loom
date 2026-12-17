@@ -1,5 +1,6 @@
 export const IPC = {
   invoke: 'loom:invoke',
+  answer: 'loom:answer',
   subscribe: 'loom:subscribe',
   unsubscribe: 'loom:unsubscribe',
   topic: 'loom:topic',

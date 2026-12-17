@@ -7,14 +7,24 @@ import { IPC, type CommandAnswer } from '../shared/ipc-channels';
 
 const listeners = new Map<number, (value: unknown) => void>();
 let nextSubscription = 1;
+const calls = new Map<number, (answer: CommandAnswer) => void>();
+let nextCall = 1;
 
 ipcRenderer.on(IPC.topic, (_event, subscription: number, value: unknown) => {
   listeners.get(subscription)?.(value);
 });
+ipcRenderer.on(IPC.answer, (_event, call: number, answer: CommandAnswer) => {
+  calls.get(call)?.(answer);
+  calls.delete(call);
+});
 
 const api: LoomApi = {
   invoke: async (command, ...params) => {
-    const answer = (await ipcRenderer.invoke(IPC.invoke, command, params[0])) as CommandAnswer;
+    const call = nextCall++;
+    const answer = await new Promise<CommandAnswer>((resolve) => {
+      calls.set(call, resolve);
+      ipcRenderer.send(IPC.invoke, call, command, params[0]);
+    });
     if ('error' in answer) throw new Error(answer.error);
     return answer.result as never;
   },

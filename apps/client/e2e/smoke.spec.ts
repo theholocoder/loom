@@ -86,6 +86,24 @@ test('a second launch exits and leaves the first window in place', async () => {
   expect(await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
 });
 
+test("a command's answer never reaches the window before what main published while running it", async () => {
+  const window = await launch();
+  const overtaken = await window.evaluate(async () => {
+    const loom = (globalThis as unknown as { loom: LoomApi }).loom;
+    let seen: string | undefined;
+    const stop = loom.subscribe('settings', (settings) => (seen = settings.theme));
+    let overtakenCount = 0;
+    for (let i = 0; i < 200; i++) {
+      const theme = i % 2 ? 'paper' : 'midnight';
+      await loom.invoke('settings.set', { theme });
+      if (seen !== theme) overtakenCount++;
+    }
+    stop();
+    return overtakenCount;
+  });
+  expect(overtaken).toBe(0);
+});
+
 test('the window has no menu bar, and only macOS keeps an application menu', async () => {
   const window = await launch();
   const menu = await app!.evaluate(({ Menu, BrowserWindow }) => ({
