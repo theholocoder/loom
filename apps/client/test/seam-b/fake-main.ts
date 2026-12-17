@@ -41,6 +41,7 @@ const EMPTY: { [T in TopicName]: Topics[T] } = {
   sessions: [],
   transcript: [],
   subagents: [],
+  agentCommands: null,
   subagentTranscript: [],
   panels: SHOWN_PANELS,
   reviewThreads: [],

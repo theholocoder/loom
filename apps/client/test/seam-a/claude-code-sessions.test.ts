@@ -191,8 +191,9 @@ describe.skipIf(windows)("Claude Code's commands and skills", () => {
     ]);
 
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
-    const [announced] = await waitFor(main.api, 'sessions', session(created.id, (s) => !!s.agentCommands && finished(s)));
-    expect(announced!.agentCommands?.map((c) => c.name)).toEqual(['review', 'deploy-docs']);
+    const announced = await waitFor(main.api, 'agentCommands', (commands) => commands !== null, { sessionId: created.id });
+    expect(announced?.map((c) => c.name)).toEqual(['review', 'deploy-docs']);
+    await waitFor(main.api, 'sessions', session(created.id, finished));
   });
 
   it('tells a skill from a command by the skills on disk, and says where each skill comes from', async () => {

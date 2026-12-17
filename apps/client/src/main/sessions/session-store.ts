@@ -60,7 +60,6 @@ const COLUMNS = {
   primaryAgent: (primaryAgent) => ({ primary_agent: primaryAgent ?? null }),
   primaryAgentFixed: LIVE,
   agentConfig: LIVE,
-  agentCommands: LIVE,
   context: (context) => ({ context_used: context?.used ?? null, context_size: context?.size ?? null }),
   usage: LIVE,
   waitingReason: (reason) => ({ waiting_reason: reason ?? null }),

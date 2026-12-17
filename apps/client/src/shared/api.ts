@@ -560,7 +560,6 @@ export interface Session {
   primaryAgent?: string;
   primaryAgentFixed?: true;
   agentConfig?: AgentConfig;
-  agentCommands?: AgentCommand[];
   context?: ContextUsage;
   usage?: SessionUsage;
   waitingReason?: WaitingReason;
@@ -1294,6 +1293,7 @@ export interface Topics {
   sessions: Session[];
   transcript: TranscriptItem[];
   subagents: Subagent[];
+  agentCommands: AgentCommand[] | null;
   subagentTranscript: TranscriptItem[];
   panels: SessionPanels;
   reviewThreads: ReviewThread[];
@@ -1338,6 +1338,7 @@ export interface TopicParams {
   terminalOutput: { id: number };
   servers: { sessionId: number };
   subagents: { sessionId: number };
+  agentCommands: { sessionId: number };
   subagentTranscript: { sessionId: number; subagentId: string };
 }
 

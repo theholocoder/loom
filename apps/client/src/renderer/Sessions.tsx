@@ -556,7 +556,8 @@ export function SessionView({
   useEffect(() => setViewing(undefined), [session.id]);
   const viewed = viewing === undefined ? undefined : subagents.find((s) => s.id === viewing);
   const project = useTopic('projects')?.find((p) => p.id === session.projectId);
-  const { commands, refresh: refreshCommands } = useAgentCommands(project?.id, session.agentCommands, session.agent);
+  const announcedCommands = useTopic('agentCommands', { sessionId: session.id }) ?? undefined;
+  const { commands, refresh: refreshCommands } = useAgentCommands(project?.id, announcedCommands, session.agent);
   const removedProject = useRemovedProject(session.projectId);
   const readOnly = session.status === 'archived' && !project;
   const [error, setError] = useState<string>();

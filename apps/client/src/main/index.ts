@@ -14,6 +14,7 @@ import type { DesktopNotification } from './notifications';
 import { isWebLink } from '../shared/links';
 import { guardQuit, quitQuestion } from './quit';
 import { restartAppImage } from './appimage-restart';
+import { recoverFromCrashes } from './renderer-crash';
 import { selfTest } from './self-test';
 import { startTelemetry } from './telemetry';
 import { localWrapper, type ReleaseSource, type WrapperRelease } from './agents/claude-agent-acp';
@@ -72,6 +73,13 @@ function createWindow(look: WindowLook): BrowserWindow {
     forceReload: () => win.webContents.reloadIgnoringCache(),
     toggleDevTools: () => win.webContents.toggleDevTools(),
   };
+  const crashed = recoverFromCrashes({
+    now: systemClock.now,
+    reload: actions.reload,
+    offerReload: () => void offerReload(win),
+    log: console.warn,
+  });
+  win.webContents.on('render-process-gone', (_event, details) => crashed(details));
   win.webContents.on('before-input-event', (event, input) => {
     const action = windowShortcut(input, menuContext);
     if (!action) return;
@@ -81,6 +89,21 @@ function createWindow(look: WindowLook): BrowserWindow {
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL);
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'));
   return win;
+}
+
+async function offerReload(win: BrowserWindow): Promise<void> {
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'error',
+    message: "Loom's window crashed again.",
+    detail: 'Your Sessions are unaffected. Reload the window to see them again.',
+    buttons: ['Reload', 'Quit'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (win.isDestroyed()) return;
+  if (response === 0) win.webContents.reload();
+  else app.quit();
 }
 
 /** Notifications shown and not yet clicked or closed: held, so that a click still reaches its handler. */

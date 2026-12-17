@@ -584,6 +584,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     terminalOutput: ({ id }, listener) => terminals.subscribeOutput(id, listener),
     servers: ({ sessionId }, listener) => servers.subscribe(sessionId, listener),
     subagents: ({ sessionId }, listener) => sessionService.subscribeSubagents(sessionId, listener),
+    agentCommands: ({ sessionId }, listener) => sessionService.subscribeAgentCommands(sessionId, listener),
     subagentTranscript: ({ sessionId, subagentId }, listener) => sessionService.subscribeSubagentTranscript(sessionId, subagentId, listener),
   };
   const commands: { [C in keyof Commands]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> } = {
