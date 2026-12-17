@@ -3,17 +3,19 @@ import { hookupIpc } from '@sentry/electron/preload-namespaced';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { LoomApi } from '../shared/api';
 import { rendererTelemetryOf } from '../shared/telemetry';
-import { IPC, type CommandAnswer } from '../shared/ipc-channels';
+import { IPC, type CommandAnswer, type PageLoadId } from '../shared/ipc-channels';
 
+const pageLoadId = crypto.randomUUID() as PageLoadId;
 const listeners = new Map<number, (value: unknown) => void>();
 let nextSubscription = 1;
 const calls = new Map<number, (answer: CommandAnswer) => void>();
 let nextCall = 1;
 
-ipcRenderer.on(IPC.topic, (_event, subscription: number, value: unknown) => {
-  listeners.get(subscription)?.(value);
+ipcRenderer.on(IPC.topic, (_event, load: PageLoadId, subscription: number, value: unknown) => {
+  if (load === pageLoadId) listeners.get(subscription)?.(value);
 });
-ipcRenderer.on(IPC.answer, (_event, call: number, answer: CommandAnswer) => {
+ipcRenderer.on(IPC.answer, (_event, load: PageLoadId, call: number, answer: CommandAnswer) => {
+  if (load !== pageLoadId) return;
   calls.get(call)?.(answer);
   calls.delete(call);
 });
@@ -23,7 +25,7 @@ const api: LoomApi = {
     const call = nextCall++;
     const answer = await new Promise<CommandAnswer>((resolve) => {
       calls.set(call, resolve);
-      ipcRenderer.send(IPC.invoke, call, command, params[0]);
+      ipcRenderer.send(IPC.invoke, pageLoadId, call, command, params[0]);
     });
     if ('error' in answer) throw new Error(answer.error);
     return answer.result as never;
@@ -31,10 +33,10 @@ const api: LoomApi = {
   subscribe: (topic, listener, ...params) => {
     const subscription = nextSubscription++;
     listeners.set(subscription, listener as (value: unknown) => void);
-    ipcRenderer.send(IPC.subscribe, subscription, topic, params[0]);
+    ipcRenderer.send(IPC.subscribe, pageLoadId, subscription, topic, params[0]);
     return () => {
       listeners.delete(subscription);
-      ipcRenderer.send(IPC.unsubscribe, subscription);
+      ipcRenderer.send(IPC.unsubscribe, pageLoadId, subscription);
     };
   },
   pathOf: (file) => webUtils.getPathForFile(file),

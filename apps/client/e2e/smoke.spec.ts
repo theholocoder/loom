@@ -104,6 +104,29 @@ test("a command's answer never reaches the window before what main published whi
   expect(overtaken).toBe(0);
 });
 
+test('a reloaded window hears only the topics it subscribed to itself', async () => {
+  const window = await launch();
+  await window.evaluate(() => {
+    const loom = (globalThis as unknown as { loom: LoomApi }).loom;
+    for (let i = 0; i < 300; i++) loom.subscribe('settings', () => {});
+  });
+  await window.reload();
+  const strays = await window.evaluate(async () => {
+    const loom = (globalThis as unknown as { loom: LoomApi }).loom;
+    let strayCount = 0;
+    const stops = Array.from({ length: 300 }, () =>
+      loom.subscribe('environments', (environments) => {
+        if (!Array.isArray(environments)) strayCount++;
+      }),
+    );
+    await loom.invoke('settings.set', { theme: 'paper' });
+    await loom.invoke('settings.set', { theme: 'midnight' });
+    stops.forEach((stop) => stop());
+    return strayCount;
+  });
+  expect(strays).toBe(0);
+});
+
 test('the window has no menu bar, and only macOS keeps an application menu', async () => {
   const window = await launch();
   const menu = await app!.evaluate(({ Menu, BrowserWindow }) => ({

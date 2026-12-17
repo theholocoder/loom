@@ -7,3 +7,5 @@ export const IPC = {
 } as const;
 
 export type CommandAnswer = { result: unknown } | { error: string };
+
+export type PageLoadId = string & { readonly __brand: 'PageLoadId' };
