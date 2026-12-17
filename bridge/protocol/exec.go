@@ -45,8 +45,7 @@ type execResult struct {
 
 // runCommand runs a command to completion in env, with no stdin, in the C
 // locale: what it prints is for Loom to parse, and its messages are then in
-// English whatever the user's language. A command not on the PATH is a not_found error, one whose folder doesn't exist a
-// no_directory error; one that outlives its timeout is
+// English whatever the user's language. A command not on the PATH is a not_found error; one that outlives its timeout is
 // killed, with its process group, and is a timeout error.
 func runCommand(ctx context.Context, env shellenv.Env, params execParams) (*execResult, *Error) {
 	if params.Command == "" {
