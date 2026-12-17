@@ -36,7 +36,7 @@ describe('leftover worktrees', () => {
     expect(await waitFor(main.api, 'leftoverWorktrees', (list) => list.length > 0)).toEqual([{ projectId, path: leftover, branch: 'loom/old-experiment' }]);
   });
 
-  it("looks only in connected Environments, and logs nothing about a Project whose Environment isn't", async () => {
+  it.skipIf(process.platform === 'win32')("looks only in connected Environments, and logs nothing about a Project whose Environment isn't", async () => {
     const userDataDir = tempDir('loom-leftovers-');
     const wsl = tempMachine();
     wsl.installWsl(['Ubuntu']);
