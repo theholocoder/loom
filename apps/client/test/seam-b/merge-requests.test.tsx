@@ -1,12 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { MergeRequestDetails, Project, Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 function renderApp(main: FakeMain) {
   render(
@@ -140,7 +143,7 @@ describe("the Session's Merge request", () => {
 
     const head = shown.querySelector('.mr-head')!;
     expect(head.querySelector('.mr-meta')!.textContent).toBe('Open!12loom/fix-login→main');
-    expect(head.querySelectorAll('.mr-meta')[1]!.textContent).toBe('by dave3 commits3 files+67−1');
+    expect(head.querySelectorAll('.mr-meta')[1]!.textContent).toBe('by dave3 commitsabc1233 files+67−1');
     const checks = within(shown).getByRole('region', { name: /^Checks/ });
     expect(within(checks).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['testFailedDetails', 'lintPassed']);
     expect(checks.textContent).toContain('1 failed, 1 passed');
@@ -165,7 +168,7 @@ describe("the Session's Merge request", () => {
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
 
-    expect(shown.querySelector('.mr-head')!.querySelectorAll('.mr-meta')[1]!.textContent).toBe('by daveReviewersERerinFRfrank3 commits3 files+67−1');
+    expect(shown.querySelector('.mr-head')!.querySelectorAll('.mr-meta')[1]!.textContent).toBe('by daveReviewersERerinFRfrank3 commitsabc1233 files+67−1');
     const section = within(shown).getByRole('region', { name: 'Description' });
     expect(within(section).getByRole('heading', { name: 'What' })).toBeTruthy();
     expect(within(section).getByText('billing').tagName).toBe('STRONG');
@@ -180,6 +183,36 @@ describe("the Session's Merge request", () => {
     await waitFor(() => expect(copied).toEqual(['flowchart LR\n  showInvoice --> currencyFor']));
     const reviews = within(shown).getByRole('region', { name: 'Reviews and comments' });
     expect(within(reviews).getByRole('listitem', { name: 'Comment by carol' }).querySelector('.rb')!.textContent).toBe('Coverage 91%');
+  });
+
+  it('shows the short hash of its head commit, says in the refresh tooltip when it was read, and spins the refresh icon while reading it again', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(1_000_000);
+    let reading: ((value: MergeRequestDetails) => void) | undefined;
+    const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, {
+      'sessions.mergeRequest': () => (main.calls('sessions.mergeRequest').length === 1 ? details({ head: '0123456789abcdef' }) : new Promise<MergeRequestDetails>((resolve) => (reading = resolve))),
+    });
+    open(main);
+    const shown = panel();
+    await within(shown).findByRole('heading', { name: 'Fix the login bug' });
+
+    const hash = within(shown).getByText('0123456');
+    expect(hash.getAttribute('title')).toBe('Head commit 0123456789abcdef');
+    const refresh = within(shown).getByRole('button', { name: 'Refresh the Merge request' });
+    expect(refresh.getAttribute('title')).toBe('Read just now · Read it again from the Forge');
+    expect(refresh.getAttribute('aria-busy')).toBeNull();
+    act(() => vi.advanceTimersByTime(2 * 60_000));
+    expect(refresh.getAttribute('title')).toBe('Read 2 min ago · Read it again from the Forge');
+
+    fireEvent.click(refresh);
+    await waitFor(() => expect(refresh.getAttribute('aria-busy')).toBe('true'));
+    expect(refresh.getAttribute('title')).toBe('Reading it from GitLab…');
+    expect(within(shown).getByText('0123456')).toBeTruthy();
+
+    await act(async () => reading!(details({ head: 'fedcba9876543210' })));
+    await waitFor(() => expect(refresh.getAttribute('aria-busy')).toBeNull());
+    expect(within(shown).getByText('fedcba9')).toBeTruthy();
+    expect(refresh.getAttribute('title')).toBe('Read just now · Read it again from the Forge');
   });
 
   it("shows a diagram it can't draw as its code, saying why, and says when there is no description", async () => {

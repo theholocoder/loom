@@ -59,6 +59,7 @@ export function MergeRequestPanel({
   const [generation, setGeneration] = useState(0);
   const refresh = () => setGeneration((n) => n + 1);
   const read = useMergeRequestRead('sessions.mergeRequest', session, generation);
+  const now = useNow();
   const ids = useId();
   const toReviews = useRef(false);
   const [tab, setTab] = usePanelState<MergeRequestTab>('merge-request', TAB, 'overview');
@@ -119,11 +120,12 @@ export function MergeRequestPanel({
   const ciError = ciErrorOf(ci);
   const { status: ciStatus, checks } = readCiOf(ci) ?? {};
   const allPassed = !!checks?.length && checks.every((check) => check.state === 'passed');
+  const forgeName = forgeNameOf(project?.forge.kind);
   const checkedAt = live ? session.babysit?.lastPollAt : read.at;
   const dates = useDates();
+  const refreshHint = read.loading ? `Reading it from ${forgeName}…` : read.at === undefined ? 'Read it again from the Forge' : `Read ${dates.ago(read.at, now)} · Read it again from the Forge`;
   const watchable = session.status !== 'archived' && project?.forge.state === 'available' && state === 'open';
   const watching = !session.babysitOff;
-  const forgeName = forgeNameOf(project?.forge.kind);
   const mergeable = canAct && state === 'open';
   const mergeBlockedBy = !details ? `Reading it from ${forgeName}…` : details.draft ? `${ref} is a draft: mark it ready on ${forgeName} first.` : !details.head ? `${forgeName} didn't say which commit ${ref} is at.` : undefined;
   const more = details?.moreFiles ? '+' : '';
@@ -175,7 +177,7 @@ export function MergeRequestPanel({
                 Stale
               </span>
             )}
-            <button className="icon-btn sm refresh" type="button" title="Read it again from the Forge" aria-label="Refresh the Merge request" disabled={read.loading} onClick={refresh}>
+            <button className="icon-btn sm refresh" type="button" title={refreshHint} aria-label="Refresh the Merge request" aria-busy={read.loading || undefined} disabled={read.loading} onClick={refresh}>
               <RotateCw />
             </button>
           </div>
@@ -200,6 +202,11 @@ export function MergeRequestPanel({
               <span className="row">
                 <GitCommitHorizontal className="sm" />
                 {countText(details.commits, 'commit', details.moreCommits)}
+                {details.head && (
+                  <span className="tech" title={`Head commit ${details.head}`}>
+                    {details.head.slice(0, 7)}
+                  </span>
+                )}
               </span>
               <span
                 className="diff-stat"
