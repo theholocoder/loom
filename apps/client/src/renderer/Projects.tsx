@@ -608,7 +608,7 @@ function RemoveProject({ project }: { project: Project }) {
       <button className="sm" type="button" title={`Remove ${project.name}`} aria-label={`Remove ${project.name}`} onClick={() => setStep({})}>
         Remove
       </button>
-      {step && (
+      {step && createPortal(
         <div className="scrim" onKeyDown={(e) => e.key === 'Escape' && close()}>
           <div className="card modal" role="alertdialog" aria-modal="true" aria-labelledby={`remove-${project.id}-title`} aria-describedby={`remove-${project.id}-text`}>
             <div className="card-head">
@@ -648,7 +648,8 @@ function RemoveProject({ project }: { project: Project }) {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

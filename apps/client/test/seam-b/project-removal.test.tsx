@@ -77,6 +77,14 @@ describe('removing a Project from Projects', () => {
     expect(document.activeElement).toBe(within(screen.getByRole('navigation', { name: 'Projects' })).getByRole('button', { name: /docs/ }));
   });
 
+  it('asks over the whole window, outside the Projects page layout', () => {
+    openProjects(new FakeMain({ projects: [loom] }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove loom' }));
+
+    expect(screen.getByRole('alertdialog', { name: 'Remove loom?' }).closest('.settings-section, .settings-sections, .page-window')).toBeNull();
+  });
+
   it('asks first, saying the folder stays and how many Sessions go to the Archive', async () => {
     const sessions = [session({}), session({ status: 'working', waitingReason: undefined }), session({ status: 'archived', waitingReason: undefined })];
     const main = openProjects(new FakeMain({ projects: [loom], sessions }));
