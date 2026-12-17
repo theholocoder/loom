@@ -548,7 +548,6 @@ describe('the Inbox', () => {
   });
 });
 
-
 describe('pinned Sessions', () => {
   const titles = (section: string) => within(within(inbox()).getByRole('list', { name: section })).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'));
   const snoozedUntil = NOW + 3_600_000;
@@ -594,6 +593,6 @@ describe('pinned Sessions', () => {
       }),
     );
 
-    expect(within(within(inbox()).getByRole('list', { name: 'Inbox' })).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual(['Plan billing', 'Nested pinned', 'Plan billing', 'Recent']);
+    expect(titles('Inbox')).toEqual(['Plan billing', 'Nested pinned', 'Plan billing', 'Recent']);
   });
 });

@@ -501,7 +501,7 @@ export interface ArchiveProgress {
   steps: ArchiveStep[];
   done: number;
   error?: string;
-  before: Pick<Session, 'status' | 'waitingReason' | 'snoozedUntil' | 'updatedAt'>;
+  before: Pick<Session, 'status' | 'waitingReason' | 'snoozedUntil' | 'pinned' | 'updatedAt'>;
   startedAt: number;
 }
 

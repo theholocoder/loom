@@ -52,9 +52,11 @@ export function useSessionMenu(session: Session, onError: (message: string) => v
           disabled: !canSnooze(session),
           open: (anchor, close) => <SnoozeMenu anchor={anchor} session={session} onClose={close} onError={onError} />,
         };
-    const pin: ContextMenuItem = session.pinned
-      ? { label: 'Unpin', icon: PinOff, run: () => void api.invoke('sessions.pin', { id: session.id, pinned: false }).catch(fail) }
-      : { label: 'Pin', icon: Pin, run: () => void api.invoke('sessions.pin', { id: session.id, pinned: true }).catch(fail) };
+    const pin: ContextMenuItem = {
+      label: session.pinned ? 'Unpin' : 'Pin',
+      icon: session.pinned ? PinOff : Pin,
+      run: () => void api.invoke('sessions.pin', { id: session.id, pinned: !session.pinned }).catch(fail),
+    };
     const archived = session.status === 'archived';
     const archiveOrReopen: ContextMenuItem = archived
       ? { label: 'Reopen', icon: ArchiveRestore, disabled: !project, run: () => void reopener.reopen(session).catch(fail) }
