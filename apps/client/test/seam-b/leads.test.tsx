@@ -538,8 +538,8 @@ describe("a Lead's Sessions in the sidebar", () => {
     renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
 
     expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title]);
-    for (const section of ['Working', 'Archived']) fireEvent.click(inbox().getByRole('button', { name: section }));
-    expect(inbox().queryByRole('list', { name: 'Working' })?.children ?? []).toHaveLength(0);
+    expect(inbox().queryByRole('button', { name: 'Working' })).toBeNull();
+    fireEvent.click(inbox().getByRole('button', { name: 'Archived' }));
     expect(inbox().queryByRole('list', { name: 'Archived' })?.children ?? []).toHaveLength(0);
     expect(within(leadItem()).getByText('Lead')).toBeTruthy();
     expect(within(leadItem()).getByTitle('Merge requests of its Sessions').textContent).toBe('3');
@@ -637,7 +637,7 @@ describe("a Lead's Sessions in the sidebar", () => {
     renderApp(new FakeMain({ projects: [project], sessions: [withOpenMergeRequest], settings: DEFAULT_SETTINGS }));
 
     expect(titles(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([lead.title]);
-    expect(inbox().getByRole('button', { name: 'Pending approval' }).textContent).toContain('0');
+    expect(inbox().queryByRole('button', { name: 'Pending approval' })).toBeNull();
   });
 
   it('step with j and count with Ctrl+1…9 only the Inbox entries, never the Sessions shown under a Lead', () => {
