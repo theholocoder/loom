@@ -120,10 +120,25 @@ function EnvironmentChoice({ distros, onChoose, onCancel }: { distros: Environme
   const [picked, setPicked] = useState(distros[0]!.id);
   const name = useId();
   const choose = useRef<HTMLButtonElement>(null);
-  useEffect(() => choose.current?.focus(), []);
+  useEffect(() => {
+    const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    choose.current?.focus();
+    return () => {
+      if (returnFocus?.isConnected) returnFocus.focus();
+    };
+  }, []);
   const options = [{ id: NATIVE_ENVIRONMENT_ID, label: 'Windows' }, ...distros.map((d) => ({ id: d.id, label: `${d.label} (WSL)` }))];
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') onCancel();
+    if (event.key !== 'Tab') return;
+    const stops = [...event.currentTarget.querySelectorAll<HTMLElement>('input:checked, button')];
+    const [from, to] = event.shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]];
+    if (document.activeElement !== from) return;
+    event.preventDefault();
+    to?.focus();
+  };
   return (
-    <div className="scrim" onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
+    <div className="scrim" onKeyDown={onKeyDown}>
       <div className="card modal" role="dialog" aria-modal="true" aria-labelledby={`${name}-title`} aria-describedby={`${name}-text`}>
         <div className="card-head">
           <FolderGit2 className="sm" />
@@ -213,6 +228,12 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
     if (page.current) page.current.scrollTop = 0;
     if (document.activeElement === document.body) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
   }, [selected?.id]);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const wasLinking = useRef(adder.linking);
+  useEffect(() => {
+    if (wasLinking.current && !adder.linking && document.activeElement === document.body) addButton.current?.focus();
+    wasLinking.current = adder.linking;
+  }, [adder.linking]);
   const onFilterKey = (event: KeyboardEvent) => {
     if (event.key === 'Enter' && listed[0]) {
       event.preventDefault();
@@ -229,7 +250,7 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
       <div className="settings-layout">
         <aside className="settings-side">
           <h1>Projects</h1>
-          <button className={adder.added ? undefined : 'primary'} type="button" disabled={adder.linking} onClick={() => void adder.link()}>
+          <button ref={addButton} className={adder.added ? undefined : 'primary'} type="button" disabled={adder.linking} onClick={() => void adder.link()}>
             <FolderOpen className="sm" />
             {SHORTCUTS.addProject.label}
           </button>

@@ -460,6 +460,33 @@ describe('Projects', () => {
       expect(choice().closest('.settings-sections, .page-window')).toBeNull();
     });
 
+    it.each([
+      ['Cancel', () => fireEvent.click(within(choice()).getByRole('button', { name: 'Cancel' }))],
+      ['Escape', () => fireEvent.keyDown(choice(), { key: 'Escape' })],
+      ['a choice', () => fireEvent.click(within(choice()).getByRole('button', { name: 'Choose the folder…' }))],
+    ])('gives focus back to "Add a Project…" when the choice closes with %s', async (_, close) => {
+      openProjects(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }, { 'dialogs.chooseFolder': () => null }));
+      addProjectButton().focus();
+      fireEvent.click(addProjectButton());
+
+      close();
+
+      expect(screen.queryByRole('dialog', { name: "Where does the checkout's work run?" })).toBeNull();
+      await waitFor(() => expect(document.activeElement).toBe(addProjectButton()));
+    });
+
+    it('keeps Tab inside the choice', () => {
+      openProjects(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }));
+      fireEvent.click(addProjectButton());
+      const picked = within(choice()).getByRole('radio', { name: 'Ubuntu (WSL)' });
+      const chooseFolder = within(choice()).getByRole('button', { name: 'Choose the folder…' });
+
+      expect(fireEvent.keyDown(chooseFolder, { key: 'Tab' })).toBe(false);
+      expect(document.activeElement).toBe(picked);
+      expect(fireEvent.keyDown(picked, { key: 'Tab', shiftKey: true })).toBe(false);
+      expect(document.activeElement).toBe(chooseFolder);
+    });
+
     it('warns that a WSL checkout on a Windows drive is slow', async () => {
       openProjects(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }, { 'dialogs.chooseFolder': () => 'C:\\code\\loom', 'projects.link': () => inUbuntu('/mnt/c/code/loom') }));
 
