@@ -44,8 +44,8 @@ const fix: Session = {
 const LONG =
   'The login form retries twice because the submit handler is bound on both the form and its button, so a single click fires two requests, and the second one races the first to set the session cookie, which explains the flaky logout you saw.';
 
-async function openSession(transcript: TranscriptItem[], session: Session = fix) {
-  const main = new FakeMain({ projects: [loom], sessions: [session] });
+async function openSession(transcript: TranscriptItem[], session: Session = fix, others: Session[] = []) {
+  const main = new FakeMain({ projects: [loom], sessions: [session, ...others] });
   render(
     <ApiProvider api={main}>
       <App />
@@ -117,9 +117,10 @@ describe("replying to an agent's message", () => {
     expect(bubble.querySelector('blockquote')?.textContent?.trim()).toBe('The login form retries twice.');
   });
 
-  it('replies the same way in a Lead', async () => {
-    const lead: Session = { ...fix, title: 'Lead the release', lead: true };
-    const main = await openSession([{ kind: 'user', id: 1, text: 'Fix the login bug' }, answer(2, 'Two Sessions are on it.')], lead);
+  it('replies the same way in a Session with Nested sessions', async () => {
+    const parent: Session = { ...fix, title: 'Ship the release' };
+    const nested: Session = { ...fix, id: fix.id + 1, title: 'Write the changelog', parentId: fix.id, treeId: fix.id, status: 'working', waitingReason: undefined };
+    const main = await openSession([{ kind: 'user', id: 1, text: 'Fix the login bug' }, answer(2, 'Two Sessions are on it.')], parent, [nested]);
 
     fireEvent.click(replyButtons()[0]!);
     typeIn(prompt(), 'Which ones?');

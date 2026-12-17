@@ -21,8 +21,8 @@ import { SHORTCUTS } from './shortcuts';
 import { ErrorAlert, useAction } from './action';
 import { ConfirmDialog } from './ConfirmDialog';
 import { scrimKeepingFocus } from './modal-focus';
-import { LEAD_INSTRUCTIONS_EXAMPLE } from '../shared/leads';
-import { LeadIcon, LeadInstructionsSetting, TAKEN_AT_NEXT_START } from './Leads';
+import { DELEGATION_INSTRUCTIONS_EXAMPLE } from '../shared/nested-sessions';
+import { NestedSessionsIcon, DelegationInstructionsSetting, TAKEN_AT_NEXT_START } from './NestedSessions';
 import { countText } from '../shared/counted';
 
 export interface AddedProject {
@@ -324,7 +324,7 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
   const reason = forgeOffReason(project.forge, environmentLabel);
   const edit: EditProject = (change) => api.invoke('projects.edit', { id: project.id, ...change });
   const settings = useTopic('settings');
-  const leads = settings?.leads ?? false;
+  const nestedSessionsOn = settings?.nestedSessions ?? false;
   return (
     <>
       <header className="project-header">
@@ -403,13 +403,13 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
         </Setting>
       </SettingsCard>
 
-      {leads && (
-        <SettingsCard id={`${id}-leads`} icon={LeadIcon} title="Leads">
-          <Setting title="Lead instructions" description={`What ${project.name}'s Leads are told about steering work your way, after Loom's own instructions. Empty, the default in Settings. ${TAKEN_AT_NEXT_START}`} wide>
-            <LeadInstructionsSetting
-              stored={project.leadInstructions ?? ''}
-              placeholder={settings?.leadInstructions || LEAD_INSTRUCTIONS_EXAMPLE}
-              save={(_, instructions) => edit({ leadInstructions: instructions.trim() || null }).then((p) => p.leadInstructions ?? '')}
+      {nestedSessionsOn && (
+        <SettingsCard id={`${id}-nested-sessions`} icon={NestedSessionsIcon} title="Nested sessions">
+          <Setting title="Delegation instructions" description={`What ${project.name}'s Sessions are told about steering delegated work your way, after Loom's own instructions. Empty, the default in Settings. ${TAKEN_AT_NEXT_START}`} wide>
+            <DelegationInstructionsSetting
+              stored={project.delegationInstructions ?? ''}
+              placeholder={settings?.delegationInstructions || DELEGATION_INSTRUCTIONS_EXAMPLE}
+              save={(_, instructions) => edit({ delegationInstructions: instructions.trim() || null }).then((p) => p.delegationInstructions ?? '')}
             />
           </Setting>
         </SettingsCard>

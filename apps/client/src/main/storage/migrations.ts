@@ -494,4 +494,15 @@ export const migrations: Migration[] = [
   async (db) => {
     await db.schema.alterTable('sessions').addColumn('continues_at', 'integer').execute();
   },
+  async (db) => {
+    await sql`ALTER TABLE sessions RENAME COLUMN lead_id TO parent_id`.execute(db);
+    await db.schema.alterTable('sessions').addColumn('tree_id', 'integer').execute();
+    await sql`UPDATE sessions SET tree_id = parent_id`.execute(db);
+    await db.schema.alterTable('sessions').dropColumn('kind').execute();
+    await sql`ALTER TABLE projects RENAME COLUMN lead_instructions TO delegation_instructions`.execute(db);
+    await db.deleteFrom('events').where('kind', '=', 'became-lead' as never).execute();
+    await sql`UPDATE settings SET key = 'nestedSessions' WHERE key = 'leads'`.execute(db);
+    await sql`UPDATE settings SET key = 'delegationInstructions' WHERE key = 'leadInstructions'`.execute(db);
+    await db.deleteFrom('settings').where('key', '=', 'leadRunningLimit').execute();
+  },
 ];

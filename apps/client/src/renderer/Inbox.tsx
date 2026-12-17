@@ -10,8 +10,8 @@ import { useNow } from './now';
 import { ArchiveBar, archivePhase, archiveStepsText, ArchiveStepLine, ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
 import { ProjectAvatar } from './ProjectAvatar';
 import { settingUp, StatusIcon } from './Sessions';
-import { LeadIcon, leadSessions } from './Leads';
-import { SessionDots } from './LeadSessions';
+import { NestedSessionsIcon } from './NestedSessions';
+import { SessionDots } from './NestedSessionsPanel';
 import { isSnoozed, SnoozeButton } from './Snooze';
 import { canMarkUnread, useSessionMenu } from './SessionMenu';
 import { copyable } from './ContextMenu';
@@ -30,54 +30,49 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect }:
   const removed = useTopic('removedProjects');
   const removedIds = useRemovedProjectIds();
   const projectsWithRemoved = [...projects, ...(removed ?? []).map((p) => ({ ...unknownProject(p.id), name: p.name, color: p.color }))];
-  const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
-  const setExpandedOf = (lead: Session, open: boolean) =>
-    setExpanded((was) => {
+  const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
+  const toggleTree = (treeId: number) =>
+    setCollapsed((was) => {
       const next = new Set(was);
-      if (open) next.add(lead.id);
-      else next.delete(lead.id);
+      if (next.has(treeId)) next.delete(treeId);
+      else next.add(treeId);
       return next;
     });
   const entries = inboxEntries(sessions);
-  const listed = sessions.filter((s) => s.leadId === undefined);
-  const pending = latestFirst(listed.filter(isPendingApproval));
-  const snoozed = [...listed.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
-  const working = listed.filter((s) => s.status === 'working' && !s.lead);
-  const archived = latestFirst(listed.filter((s) => s.status === 'archived'));
-  const viewedLeadId = sessions.find((s) => s.id === selectedId)?.leadId;
+  const pending = latestFirst(sessions.filter(isPendingApproval));
+  const snoozed = [...sessions.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
+  const working = sessions.filter((s) => s.status === 'working');
+  const archived = latestFirst(sessions.filter((s) => s.status === 'archived'));
   const card = (session: Session, props: Partial<SessionCardProps> = {}) => (
     <SessionCard key={session.id} session={asItIs.get(session.id)!} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} onSelect={onSelect} {...props} />
   );
-  const leadEntry = (lead: Session) => {
-    const own = leadSessions(lead, sessions);
-    const open = expanded.has(lead.id);
-    const shown = open ? own : own.filter((s) => inInbox(s) || s.id === selectedId);
-    const hidden = own.length - shown.length;
+  const treeEntry = ({ treeId, members }: SessionTreeGroup) => {
+    const title = sessions.find((s) => s.id === treeId)?.title ?? members[0]!.title;
+    const open = !collapsed.has(treeId) || members.some((s) => s.id === selectedId);
     return (
-      <div key={lead.id} role="listitem" aria-label={lead.title} className="lead-entry">
-        {card(lead, { listItem: false, pill: { sessions: own, expanded: open, onToggle: () => setExpandedOf(lead, !open) } })}
-        {shown.length > 0 && (
-          <>
-            <div role="list" aria-label={`${lead.title}’s Sessions`}>
-              {shown.map((s) => card(s, { nested: true }))}
-            </div>
-            {hidden > 0 && (
-              <button type="button" className="more-sessions" onClick={() => setExpandedOf(lead, true)}>
-                + {countText(hidden, 'more Session')}
-              </button>
-            )}
-          </>
+      <div key={`tree-${treeId}`} role="listitem" aria-label={title} className="session-tree">
+        <button type="button" className="session-tree-head" aria-expanded={open} onClick={() => toggleTree(treeId)}>
+          <ChevronRight className={`sm chev${open ? ' open' : ''}`} aria-hidden="true" />
+          <NestedSessionsIcon className="sm" aria-hidden="true" />
+          <span className="grow ellipsis">{title}</span>
+          <SessionDots sessions={members} />
+          <span className="session-tree-count">{members.length}</span>
+        </button>
+        {open && (
+          <div role="list" aria-label={`${title}’s Session tree`}>
+            {members.map((s) => card(s, { nested: true }))}
+          </div>
         )}
       </div>
     );
   };
-  const sectionCards = (label: string, list: Session[]) => (
+  const sectionCards = (label: string, list: Session[], { grouped = true } = {}) => (
     <div role="list" aria-label={label}>
-      {list.map((session) => (session.lead ? leadEntry(session) : card(session)))}
+      {(grouped ? sessionTrees(list) : list.map((s): SessionTreeGroup => ({ treeId: s.id, members: [s] }))).map((group) => (group.members.length > 1 ? treeEntry(group) : card(group.members[0]!)))}
     </div>
   );
-  const holdsViewed = (list: Session[]) => list.some((s) => s.id === selectedId || s.id === viewedLeadId);
-  const viewedArchived = archived.filter((s) => s.id === selectedId || s.id === viewedLeadId);
+  const holdsViewed = (list: Session[]) => list.some((s) => s.id === selectedId);
+  const viewedArchived = archived.filter((s) => s.id === selectedId);
   return (
     <>
       <div className="side-list">
@@ -97,8 +92,8 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect }:
         <Section label="Working" icon={LoaderCircle} sessions={working} opensOn={holdsViewed(working)}>
           {sectionCards('Working', working)}
         </Section>
-        <Section label="Archived" icon={Archive} sessions={archived} opensOn={false} shownWhenEmpty collapsed={viewedArchived.length > 0 && sectionCards('Archived', viewedArchived)}>
-          {sectionCards('Archived', archived)}
+        <Section label="Archived" icon={Archive} sessions={archived} opensOn={false} shownWhenEmpty collapsed={viewedArchived.length > 0 && sectionCards('Archived', viewedArchived, { grouped: false })}>
+          {sectionCards('Archived', archived, { grouped: false })}
         </Section>
       </div>
     </>
@@ -113,8 +108,7 @@ function placedWhereItWas(session: Session): Session {
 }
 
 function inInbox(session: Session): boolean {
-  if (session.lead && session.status === 'working') return true;
-  return session.status === 'waiting' && !isSnoozed(session) && !isPendingApproval(session) && (session.leadId === undefined || session.waitingReason === 'approval');
+  return session.status === 'waiting' && !isSnoozed(session) && !isPendingApproval(session);
 }
 
 export function inboxCount(sessions: Session[]): number {
@@ -122,15 +116,25 @@ export function inboxCount(sessions: Session[]): number {
 }
 
 export function inboxOrder(sessions: Session[]): Session[] {
-  return inboxEntries(sessions).filter((s) => s.leadId === undefined);
+  return inboxEntries(sessions);
 }
 
 function inboxEntries(sessions: Session[]): Session[] {
-  const waiting = sessions.filter(inInbox);
-  const underWaitingLead = (s: Session) => waiting.some((lead) => lead.id === s.leadId);
-  const entries = waiting.filter((s) => !underWaitingLead(s));
-  const leads = entries.filter((s) => s.lead).sort((a, b) => a.createdAt - b.createdAt || a.id - b.id);
-  return [...leads, ...latestFirst(entries.filter((s) => !s.lead))];
+  return latestFirst(sessions.filter(inInbox));
+}
+
+interface SessionTreeGroup {
+  treeId: number;
+  members: Session[];
+}
+
+function sessionTrees(sessions: Session[]): SessionTreeGroup[] {
+  const groups = new Map<number, Session[]>();
+  for (const session of sessions) {
+    const treeId = session.treeId ?? session.id;
+    groups.set(treeId, [...(groups.get(treeId) ?? []), session]);
+  }
+  return [...groups].map(([treeId, members]) => ({ treeId, members }));
 }
 
 const AGENT_DONE = new Set<Session['waitingReason']>(['finished', 'stopped']);
@@ -138,7 +142,6 @@ const AGENT_DONE = new Set<Session['waitingReason']>(['finished', 'stopped']);
 function isPendingApproval(session: Session): boolean {
   return (
     session.status === 'waiting' &&
-    !session.lead &&
     !isSnoozed(session) &&
     !session.worktreeMissing &&
     AGENT_DONE.has(session.waitingReason) &&
@@ -167,20 +170,12 @@ interface SessionCardProps {
   now: number;
   selected: boolean;
   onSelect: (session: Session) => void;
-  listItem?: boolean;
   nested?: boolean;
-  pill?: SessionsPillProps;
-}
-
-interface SessionsPillProps {
-  sessions: Session[];
-  expanded: boolean;
-  onToggle: () => void;
 }
 
 const NEEDS_YOU = new Set<Session['waitingReason']>(['question', 'approval']);
 
-function SessionCard({ session, project, projectRemoved = false, now, selected, onSelect, listItem = true, nested = false, pill }: SessionCardProps) {
+function SessionCard({ session, project, projectRemoved = false, now, selected, onSelect, nested = false }: SessionCardProps) {
   const api = useApi();
   const [error, setError] = useState<string>();
   useEffect(() => {
@@ -229,14 +224,14 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
         canMarkUnread(session) && <Action key="unread" label="Mark unread" icon={Mail} onClick={withRowError(() => api.invoke('sessions.setUnread', { id: session.id, unread: true }))} />,
       ].filter(Boolean);
   const needsYou = waiting && !snoozed && NEEDS_YOU.has(session.waitingReason);
-  const className = ['item', 'B-item', session.unread && 'unread', selected && 'sel', snoozing && 'menu-open', needsYou && 'needs-you', nested && 'nested', nested && inInbox(session) && 'surfaced', pill && 'lead', setup === 'running' && 'setting-up', archive && `archive-${archive}`]
+  const className = ['item', 'B-item', session.unread && 'unread', selected && 'sel', snoozing && 'menu-open', needsYou && 'needs-you', nested && 'nested', setup === 'running' && 'setting-up', archive && `archive-${archive}`]
     .filter(Boolean)
     .join(' ');
   return (
     <div
       ref={card}
-      role={listItem ? 'listitem' : undefined}
-      aria-label={listItem ? session.title : undefined}
+      role="listitem"
+      aria-label={session.title}
       className={className}
       style={{ '--actions': actions.length } as CSSProperties}
       title={archiving && archive !== 'done' ? archiveStepsText(archiving) : undefined}
@@ -266,12 +261,10 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
             </div>
           )
         ) : (
-          (projectRemoved || pill || issue || mergeRequest || branch || setup) && (
+          (projectRemoved || issue || mergeRequest || branch || setup) && (
             <div className="l2">
               {projectRemoved && <ProjectRemoved />}
-              {pill ? (
-                <LeadLine sessions={pill.sessions} />
-              ) : setup ? (
+              {setup ? (
                 <span className={setup === 'failed' ? 'st-setup-failed' : undefined}>{setup === 'failed' ? "Couldn't start" : 'Setting up…'}</span>
               ) : (
                 <>
@@ -293,7 +286,6 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
         </div>
       )}
       {archiving && <ArchiveBar progress={archiving} />}
-      {pill && pill.sessions.length > 0 && <SessionsPill {...pill} />}
       {error && (
         <div className="err row-error" role="alert">
           <ErrorText text={error} />
@@ -327,29 +319,6 @@ function CardStatus({ session }: { session: Session }) {
         <LoaderCircle className="sm" />
       </span>
     </span>
-  );
-}
-
-function LeadLine({ sessions }: { sessions: Session[] }) {
-  return (
-    <>
-      <span className="row">
-        <LeadIcon className="sm" aria-hidden="true" />
-        Lead
-      </span>
-      <Ref title="Merge requests of its Sessions" icon={GitPullRequest} text={String(sessions.filter((s) => s.mergeRequest).length)} />
-    </>
-  );
-}
-
-function SessionsPill({ sessions, expanded, onToggle }: SessionsPillProps) {
-  const label = `${expanded ? 'Hide' : 'Show'} its Sessions`;
-  return (
-    <button type="button" className={expanded ? 'sessions-pill expanded' : 'sessions-pill'} title={label} aria-label={label} aria-expanded={expanded} onClick={onToggle}>
-      <SessionDots sessions={sessions} />
-      {sessions.length}
-      <ChevronRight className="sm" aria-hidden="true" />
-    </button>
   );
 }
 

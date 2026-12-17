@@ -2,7 +2,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { DEFAULT_BRANCH_PREFIX, WORKING_COPY_CHOICES, type AvatarImage, type ForgeStatus, type Issue, type ModelPick, type Project, type ProjectEdit, type RemovedProject, type RestorableProject, type WorkingCopyChoice } from '../../shared/api';
 import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf } from '../../shared/branches';
-import { checkLeadInstructions } from '../../shared/leads';
+import { checkDelegationInstructions } from '../../shared/nested-sessions';
 import { AVATAR_IMAGE_MAX_BYTES, AVATAR_IMAGE_TYPES, avatarError, isProjectColor, nextProjectColor, projectColorOf, projectNameError } from '../../shared/projects';
 import { NATIVE_ENVIRONMENT_ID } from '../../shared/environment-ids';
 import { pathInEnvironment } from '../../shared/environment-paths';
@@ -34,7 +34,7 @@ export interface ProjectsOptions {
 
 const UNCHECKED: ForgeStatus = { state: 'unknown', checking: false };
 
-const PROJECT_COLUMNS = ['id', 'name', 'color', 'avatar', 'avatar_image_at', 'default_working_copy', 'on_dashboard', 'default_agent', 'default_model', 'default_effort', 'default_branch', 'lead_instructions', 'branch_prefix', 'trusted'] as const;
+const PROJECT_COLUMNS = ['id', 'name', 'color', 'avatar', 'avatar_image_at', 'default_working_copy', 'on_dashboard', 'default_agent', 'default_model', 'default_effort', 'default_branch', 'delegation_instructions', 'branch_prefix', 'trusted'] as const;
 
 interface ProjectRow {
   id: number;
@@ -48,7 +48,7 @@ interface ProjectRow {
   default_model: string | null;
   default_effort: string | null;
   default_branch: string | null;
-  lead_instructions: string | null;
+  delegation_instructions: string | null;
   branch_prefix: string;
 }
 
@@ -66,7 +66,7 @@ function projectOf(row: ProjectRow, checkout: Project['checkout'], forge: ForgeS
     ...(row.on_dashboard === 0 && { offDashboard: true as const }),
     branchPrefix: row.branch_prefix,
     ...(row.default_branch !== null && { defaultBranch: row.default_branch }),
-    ...(row.lead_instructions !== null && { leadInstructions: row.lead_instructions }),
+    ...(row.delegation_instructions !== null && { delegationInstructions: row.delegation_instructions }),
     checkout,
     forge,
   };
@@ -235,7 +235,7 @@ export class Projects {
     return { type: row.avatar_image_type, data: new Uint8Array(row.avatar_image) };
   }
 
-  async edit({ id, name, color, avatar, avatarImage, defaultAgent, defaultModel, defaultWorkingCopy, offDashboard, defaultBranch, leadInstructions }: ProjectEdit): Promise<Project> {
+  async edit({ id, name, color, avatar, avatarImage, defaultAgent, defaultModel, defaultWorkingCopy, offDashboard, defaultBranch, delegationInstructions }: ProjectEdit): Promise<Project> {
     const project = this.projects.get(id);
     if (!project) throw new Error(`unknown Project ${id}`);
     const change: Partial<ProjectRow> = {};
@@ -283,7 +283,7 @@ export class Projects {
       if (branch) await this.checkHasBranch(id, branch);
       change.default_branch = branch || null;
     }
-    if (leadInstructions !== undefined) change.lead_instructions = checkLeadInstructions(leadInstructions ?? '') || null;
+    if (delegationInstructions !== undefined) change.delegation_instructions = checkDelegationInstructions(delegationInstructions ?? '') || null;
     if (Object.keys(change).length > 0 || removesImage) {
       await this.options.db
         .updateTable('projects')

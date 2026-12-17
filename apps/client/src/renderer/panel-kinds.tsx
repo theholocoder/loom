@@ -4,8 +4,9 @@ import type { Project, Session, TerminalInfo } from '../shared/api';
 import { PANEL_SPECS, terminalOf, type PanelId, type PanelKind, type PanelKindSpec } from '../shared/panels';
 import { ChangesView } from './Changes';
 import { IssuePanel } from './IssuePanel';
-import { LeadIcon } from './Leads';
-import { LeadSessionsPanel } from './LeadSessions';
+import { useTopic } from './api';
+import { NestedSessionsIcon, nestedSessions } from './NestedSessions';
+import { NestedSessionsPanel } from './NestedSessionsPanel';
 import { countText } from '../shared/counted';
 import { mergeRequestCanReview, MergeRequestPanel } from './MergeRequestPanel';
 import { useSessionPanels, type PanelState } from './panel-context';
@@ -26,13 +27,22 @@ export interface PanelProps {
   onError: (message: string | undefined) => void;
 }
 
+export interface PanelOffering {
+  nestedSessionsOn: boolean;
+  sessions: Session[] | undefined;
+}
+
+export function usePanelOffering(): PanelOffering {
+  return { nestedSessionsOn: useTopic('settings')?.nestedSessions ?? false, sessions: useTopic('sessions') };
+}
+
 export interface PanelKindView extends PanelKindSpec {
   label: string;
   icon: LucideIcon;
   badge?: (session: Session) => PanelBadge | undefined;
   reviewable?: boolean;
   canReview?: (state: PanelState) => boolean;
-  offered?: (session: Session) => boolean;
+  offered?: (session: Session, offering: PanelOffering) => boolean;
   render(props: PanelProps): ReactNode;
 }
 
@@ -43,9 +53,9 @@ export function canRunTerminals(session: Session): boolean {
 export const PANELS: Record<PanelKind, PanelKindView> = {
   sessions: {
     ...PANEL_SPECS.sessions,
-    label: 'Sessions',
-    icon: LeadIcon,
-    offered: (session) => !!session.lead,
+    label: 'Nested sessions',
+    icon: NestedSessionsIcon,
+    offered: (session, { nestedSessionsOn, sessions }) => nestedSessionsOn || nestedSessions(session, sessions).length > 0,
     render: (props) => <SessionsPanel {...props} />,
   },
   changes: {
@@ -91,7 +101,7 @@ export const PANELS: Record<PanelKind, PanelKindView> = {
 
 function SessionsPanel({ session, project }: PanelProps) {
   const { openSession } = useSessionPanels();
-  return <LeadSessionsPanel lead={session} project={project} onOpen={openSession} />;
+  return <NestedSessionsPanel parent={session} project={project} onOpen={openSession} />;
 }
 
 function Changes({ session }: PanelProps) {

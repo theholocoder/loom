@@ -238,7 +238,7 @@ describe('a Session whose setup failed', () => {
     expect(await again.api.invoke('sessions.list')).toEqual([]);
   });
 
-  it('is undone at once when started with sessions.create, as a Lead starts one, which rejects with the error', async () => {
+  it('is undone at once when started with sessions.create, as a Session starts a Nested session, which rejects with the error', async () => {
     const { machine, checkout } = machineWithClone();
     git(checkout, 'worktree', 'add', '--quiet', '-b', 'feature/busy', machine.folder('elsewhere'));
     const { main, project } = await withProject(machine, checkout);

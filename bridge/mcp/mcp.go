@@ -112,19 +112,19 @@ var tools = []map[string]any{{
 	},
 }}
 
-var leadTools = []map[string]any{{
+var nestedSessionTools = []map[string]any{{
 	"name":  ListSessions,
 	"title": "List Sessions",
-	"description": "List the Sessions you started as this Lead, each with its id, title, status, what it is waiting on, branch, issue and Merge request. " +
-		"You see only your own Sessions, never the user's others.",
+	"description": "List the Nested sessions you started, each with its id, title, status, what it is waiting on, branch, issue and Merge request. " +
+		"You see only your own Nested sessions: never the Session that started you, its other Nested sessions, or the ones yours started.",
 	"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 }, {
 	"name":  StartSession,
 	"title": "Start Session",
-	"description": "Start a Session of your own on a piece of work, with a prompt and a title. It starts at once, and Loom tells you what happens to it. " +
-		"Its prompt is all it knows: it doesn't see your conversation with the user. " +
-		"It runs in your Approval mode, and is refused, saying why, while as many of your Sessions run as Settings allow at once. " +
-		"Its result is the Session as list_sessions shows it, with a warning when your working copy holds uncommitted changes the new Session won't have.",
+	"description": "Start a Nested session of your own on a piece of work, with a prompt and a title. It starts at once, and Loom tells you what happens to it. " +
+		"Its prompt is all it knows: it doesn't see your conversation. It runs in your Approval mode. " +
+		"For short work whose result only you need, use a Subagent instead. " +
+		"Its result is the Nested session as list_sessions shows it, with a warning when your working copy holds uncommitted changes the new one won't have.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -133,10 +133,10 @@ var leadTools = []map[string]any{{
 			"issue":  map[string]any{"type": "string", "description": "An issue of this Project's repository the work is for, by its number (such as 12) or its URL. The Session is linked to it and given its text."},
 			"branch": map[string]any{
 				"type":    "string",
-				"enum":    []string{"new", "lead"},
+				"enum":    []string{"new", "here"},
 				"default": "new",
 				"description": "Where it works. new: a worktree on a new branch from the base. " +
-					"lead: your own working copy, on the branch it has checked out, refused while another of your Sessions is Working there.",
+					"here: your own working copy, on the branch it has checked out, refused while another of your Nested sessions is Working there.",
 			},
 			"base":   map[string]any{"type": "string", "description": "For a new branch, the branch it starts from: your branch if you work in a worktree, else the Project's default branch, unless you name another (origin/<name> for origin's)."},
 			"agent":  map[string]any{"type": "string", "description": "The Agent it runs on, such as Claude Code or OpenCode: the Project's unless you pick another."},
@@ -148,7 +148,7 @@ var leadTools = []map[string]any{{
 }, {
 	"name":  ReadSession,
 	"title": "Read Session",
-	"description": "Read what one of your Sessions did. By default, a summary: the Session as list_sessions shows it, its last message, a summary of its changes and its Merge request's state. " +
+	"description": "Read what one of your Nested sessions did. By default, a summary: the Session as list_sessions shows it, its last message, a summary of its changes and its Merge request's state. " +
 		"The summary names where its conversation ends, as conversationBefore: pass it as before for the latest turns of its conversation, then each page's own before for older ones.",
 	"inputSchema": map[string]any{
 		"type": "object",
@@ -161,7 +161,7 @@ var leadTools = []map[string]any{{
 }, {
 	"name":  SendMessage,
 	"title": "Send Message",
-	"description": "Send one of your Sessions a message, queued as the user's are: it never interrupts a run, and the Session reads it once its run ends, or at once if it is not running. " +
+	"description": "Send one of your Nested sessions a message, queued as the user's are: it never interrupts a run, and the Session reads it once its run ends, or at once if it is not running. " +
 		"Use it to pass on review feedback or ask for fixes. Its result is the Session as list_sessions shows it, and whether the message was sent or queued.",
 	"inputSchema": map[string]any{
 		"type": "object",
@@ -174,18 +174,18 @@ var leadTools = []map[string]any{{
 }, {
 	"name":        StopSession,
 	"title":       "Stop Session",
-	"description": "Stop one of your Sessions' run, as the user's Stop does, for work gone astray. Its result is the Session as list_sessions shows it: a run being stopped may still show working for a moment.",
+	"description": "Stop one of your Nested sessions' run, as the user's Stop does, for work gone astray. Its result is the Session as list_sessions shows it: a run being stopped may still show working for a moment.",
 	"inputSchema": sessionOnly,
 }, {
 	"name":  ArchiveSession,
 	"title": "Archive Session",
-	"description": "Archive one of your Sessions whose work is done or no longer wanted, as the user's Archive does. " +
-		"Loom holds it back while its worktree has unsaved work (uncommitted changes, or commits on no remote), saying so: commit or push what you need, or ask the user.",
+	"description": "Archive one of your Nested sessions whose work is done or no longer wanted, as the user's Archive does, with the Nested sessions it started. " +
+		"Loom holds them all back while a worktree among them has unsaved work (uncommitted changes, or commits on no remote), saying so: commit or push what you need, or ask the user.",
 	"inputSchema": sessionOnly,
 }, {
 	"name":  Report,
 	"title": "Report",
-	"description": "On a turn Lead notifications started, tell Loom how much it needs the user, with a one-line note. " +
+	"description": "On a turn Nested session notifications started, tell Loom how much it needs the user, with a one-line note. " +
 		"Loom shows the turn by it: none and update fold into a quiet log of updates under the note, and needs shows your message in full, marked as needing the user. " +
 		"Write your message as usual; call this once, before you end the turn. It is refused on a turn that answers the user's own message, which the user always sees in full.",
 	"inputSchema": map[string]any{
@@ -212,8 +212,8 @@ var sessionOnly = map[string]any{
 	"required":   []string{"session"},
 }
 
-func isLeadTool(name string) bool {
-	for _, tool := range leadTools {
+func isNestedSessionTool(name string) bool {
+	for _, tool := range nestedSessionTools {
 		if tool["name"] == name {
 			return true
 		}
@@ -227,10 +227,10 @@ var linked = map[string]struct{ what, then string }{
 }
 
 type Config struct {
-	Version      string
-	Instructions string
-	Loom         Loom
-	Lead         bool
+	Version        string
+	Instructions   string
+	Loom           Loom
+	NestedSessions bool
 }
 
 type Loom struct {
@@ -243,16 +243,16 @@ func (l Loom) answers() bool {
 	return l.Address != "" && l.Token != ""
 }
 
-func (c Config) isLead() bool {
-	return c.Lead && c.Loom.answers()
+func (c Config) delegates() bool {
+	return c.NestedSessions && c.Loom.answers()
 }
 
 func ConfigFromEnv(version string, getenv func(string) string) Config {
 	return Config{
-		Version:      version,
-		Instructions: getenv("LOOM_MCP_INSTRUCTIONS"),
-		Loom:         Loom{Address: getenv("LOOM_BRIDGE_ADDRESS"), Token: getenv("LOOM_SESSION_TOKEN"), AnswerTimeout: millisecondsIn(getenv("LOOM_CALL_TIMEOUT_MS"))},
-		Lead:         getenv("LOOM_LEAD") == "1",
+		Version:        version,
+		Instructions:   getenv("LOOM_MCP_INSTRUCTIONS"),
+		Loom:           Loom{Address: getenv("LOOM_BRIDGE_ADDRESS"), Token: getenv("LOOM_SESSION_TOKEN"), AnswerTimeout: millisecondsIn(getenv("LOOM_CALL_TIMEOUT_MS"))},
+		NestedSessions: getenv("LOOM_NESTED_SESSIONS") == "1",
 	}
 }
 
@@ -340,8 +340,8 @@ func (s *server) handle(line []byte) error {
 		return reply(map[string]any{}, nil)
 	case "tools/list":
 		listed := tools
-		if s.config.isLead() {
-			listed = append(append([]map[string]any{}, tools...), leadTools...)
+		if s.config.delegates() {
+			listed = append(append([]map[string]any{}, tools...), nestedSessionTools...)
 		}
 		return reply(map[string]any{"tools": listed}, nil)
 	case "tools/call":
@@ -356,7 +356,7 @@ func (s *server) handle(line []byte) error {
 			answer := leadcall.Disconnected(call.Name)
 			return reply(toolResult(answer.Text, answer.IsError), nil)
 		}
-		if call.Name == ShowImage || (s.config.isLead() && isLeadTool(call.Name)) {
+		if call.Name == ShowImage || (s.config.delegates() && isNestedSessionTool(call.Name)) {
 			go func() {
 				loom := s.config.Loom
 				answer := leadcall.Ask(loom.Address, leadcall.Call{Token: loom.Token, Tool: call.Name, Arguments: call.Arguments, TimeoutMs: loom.AnswerTimeout.Milliseconds()})

@@ -42,8 +42,8 @@ const COLUMNS = {
   babysitOff: (off) => ({ babysit_off: off ? 1 : 0 }),
   autoPrompt: (on) => ({ auto_prompt: on ? 1 : 0 }),
   fullAccess: (full) => ({ approval_mode: full ? 'full' : 'supervised' }),
-  lead: (lead) => ({ kind: lead ? 'lead' : 'session' }),
-  leadId: (leadId) => ({ lead_id: leadId ?? null }),
+  parentId: (parentId) => ({ parent_id: parentId ?? null }),
+  treeId: (treeId) => ({ tree_id: treeId ?? null }),
   status: (status) => ({ status }),
   setup: LIVE,
   worktreeMissing: LIVE,
@@ -216,8 +216,8 @@ export function fromRow(row: Row & { id: number }): Session {
     autoPrompt: row.auto_prompt !== 0 || undefined,
     babysitOff: row.babysit_off !== 0 || undefined,
     fullAccess: row.approval_mode === 'full' || undefined,
-    lead: row.kind === 'lead' || undefined,
-    leadId: row.lead_id ?? undefined,
+    parentId: row.parent_id ?? undefined,
+    treeId: row.tree_id ?? undefined,
   });
 }
 

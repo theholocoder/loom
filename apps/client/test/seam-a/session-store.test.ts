@@ -25,7 +25,7 @@ async function reloaded(userDataDir: string, id: number): Promise<Session> {
 async function addProject(db: LoomDatabase): Promise<number> {
   const { id } = await db
     .insertInto('projects')
-    .values({ name: 'billing-api', branch_prefix: '', avatar: null, avatar_image: null, avatar_image_type: null, avatar_image_at: null, default_agent: null, default_model: null, default_effort: null, default_branch: null, lead_instructions: null, trusted: null, created_at: 0, removed_at: null, identity: null })
+    .values({ name: 'billing-api', branch_prefix: '', avatar: null, avatar_image: null, avatar_image_type: null, avatar_image_at: null, default_agent: null, default_model: null, default_effort: null, default_branch: null, delegation_instructions: null, trusted: null, created_at: 0, removed_at: null, identity: null })
     .returning('id')
     .executeTakeFirstOrThrow();
   return id;
@@ -46,7 +46,7 @@ describe('the Session store', () => {
     const userDataDir = tempDir('loom-session-store-');
     const { db, store } = await storeIn(userDataDir);
     const projectId = await addProject(db);
-    const { id: leadId } = await store.insert({ ...started, projectId });
+    const { id: parentId } = await store.insert({ ...started, projectId });
     const session = await store.insert({ ...started, projectId });
     store.put(session.id, session);
 
@@ -63,8 +63,8 @@ describe('the Session store', () => {
       babysitOff: true,
       autoPrompt: true,
       fullAccess: true,
-      lead: true,
-      leadId,
+      parentId,
+      treeId: parentId,
       status: 'waiting',
       model: 'anthropic/claude-sonnet',
       effort: 'high',
@@ -88,11 +88,11 @@ describe('the Session store', () => {
     const userDataDir = tempDir('loom-session-store-');
     const { db, store } = await storeIn(userDataDir);
     const projectId = await addProject(db);
-    const { id: leadId } = await store.insert({ ...started, projectId });
-    const session = await store.insert({ ...started, projectId, agentSessionId: 'ses_1', branch: 'fix-login', issue: { number: 12, url: 'https://github.com/acme/billing-api/issues/12' }, mergeRequest: { number: 34, url: 'https://github.com/acme/billing-api/pull/34' }, mergeRequestState: 'open', babysitOff: true, autoPrompt: true, fullAccess: true, lead: true, leadId, model: 'anthropic/claude-sonnet', effort: 'high', primaryAgent: 'plan', context: { used: 1, size: 2 }, waitingReason: 'error', error: 'It broke.', snoozedUntil: 9_000 });
+    const { id: parentId } = await store.insert({ ...started, projectId });
+    const session = await store.insert({ ...started, projectId, agentSessionId: 'ses_1', branch: 'fix-login', issue: { number: 12, url: 'https://github.com/acme/billing-api/issues/12' }, mergeRequest: { number: 34, url: 'https://github.com/acme/billing-api/pull/34' }, mergeRequestState: 'open', babysitOff: true, autoPrompt: true, fullAccess: true, parentId, treeId: parentId, model: 'anthropic/claude-sonnet', effort: 'high', primaryAgent: 'plan', context: { used: 1, size: 2 }, waitingReason: 'error', error: 'It broke.', snoozedUntil: 9_000 });
     store.put(session.id, session);
 
-    store.update(session.id, { agentSessionId: undefined, branch: undefined, issue: undefined, mergeRequest: undefined, mergeRequestState: undefined, babysitOff: undefined, autoPrompt: undefined, fullAccess: undefined, lead: undefined, leadId: undefined, model: undefined, effort: undefined, primaryAgent: undefined, context: undefined, waitingReason: undefined, error: undefined, snoozedUntil: undefined });
+    store.update(session.id, { agentSessionId: undefined, branch: undefined, issue: undefined, mergeRequest: undefined, mergeRequestState: undefined, babysitOff: undefined, autoPrompt: undefined, fullAccess: undefined, parentId: undefined, treeId: undefined, model: undefined, effort: undefined, primaryAgent: undefined, context: undefined, waitingReason: undefined, error: undefined, snoozedUntil: undefined });
     await store.flush();
 
     expect(await reloaded(userDataDir, session.id)).toEqual({ id: session.id, projectId, ...started });

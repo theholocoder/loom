@@ -4,7 +4,7 @@ import { checkTrueOrFalse } from './checks';
 import { splitCommandLine } from './command-line';
 import { DEFAULT_DATE_SETTINGS, isDateFormat, isHourCycle } from './dates';
 import { UserError } from './errors';
-import { checkLeadInstructions } from './leads';
+import { checkDelegationInstructions } from './nested-sessions';
 import { clampPanelSize, DEFAULT_LAYOUT, isPanelArea, isPanelDimension, isPanelKind, isPanelStack, readLayout, withPanelPlace } from './panels';
 import { DEFAULT_KEYBINDINGS, readKeybindings, remap } from './shortcuts';
 import { clampInboxWidth, DEFAULT_INBOX } from './window';
@@ -41,9 +41,8 @@ const SETTINGS = {
   autoPromptDefault: checked(false, trueOrFalse('Whether auto-prompt is on')),
   autoArchive: fields(DEFAULT_AUTO_ARCHIVE, { on: trueOrFalse('Whether Sessions left Waiting are auto-archived'), days: wholeAtLeastOne('Auto-archive waits a whole number of days, at least 1.') }, { what: "Auto-archive's settings", part: "part of auto-archive's settings" }),
   deleteMergedBranches: checked(false, trueOrFalse('Whether merged branches are deleted')),
-  leads: checked(false, trueOrFalse('Whether Leads are on')),
-  leadInstructions: checked('', checkLeadInstructions),
-  leadRunningLimit: checked(4, wholeAtLeastOne('A Lead runs a whole number of Sessions at once, at least 1.')),
+  nestedSessions: checked(false, trueOrFalse('Whether Nested sessions are on')),
+  delegationInstructions: checked('', checkDelegationInstructions),
   approvalModeDefault: checked('supervised', oneOf(isApprovalMode, 'an Approval mode')),
   defaultAgent: checked<string | undefined>(undefined, checkAgent),
   agentsOff: {

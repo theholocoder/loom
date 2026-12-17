@@ -65,7 +65,7 @@ import { GIT_PAGE_ID, Settings } from './Settings';
 import { useLeftoverNotice } from './LeftoverWorktrees';
 import { useAgentRecoveredToasts } from './AgentRecovery';
 import { useCleanupNotice } from './Archive';
-import { useLeadToasts } from './Leads';
+import { useNestedSessionToasts } from './NestedSessions';
 import { canSnooze, isSnoozed } from './Snooze';
 import { ShortcutHelp } from './ShortcutHelp';
 import { BindingsProvider, isTerminalShortcut, matchesShortcut, shortcutLabel, SHORTCUTS, typingGuard, useBindings, type Bindings, type ShortcutName } from './shortcuts';
@@ -164,7 +164,7 @@ function Workspace() {
     setPage(undefined);
   };
   useCleanupNotice(select);
-  useLeadToasts(select);
+  useNestedSessionToasts(select);
   useAgentRecoveredToasts(select);
   const reply = (session: Session) => {
     select(session);

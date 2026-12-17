@@ -88,10 +88,10 @@ func TestInitializeAgreesOnTheClientsProtocolVersionAndOffersTools(t *testing.T)
 }
 
 func TestInitializeGivesTheInstructionsItWasStartedWith(t *testing.T) {
-	c := startWith(t, mcp.Config{Version: "1.2.3", Instructions: "You are a Lead."})
+	c := startWith(t, mcp.Config{Version: "1.2.3", Instructions: "Start Nested sessions for big work."})
 	c.send(map[string]any{"id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": "2025-06-18"}})
 
-	if result := c.receive()["result"].(map[string]any); result["instructions"] != "You are a Lead." {
+	if result := c.receive()["result"].(map[string]any); result["instructions"] != "Start Nested sessions for big work." {
 		t.Errorf("instructions = %v", result["instructions"])
 	}
 }
@@ -106,10 +106,10 @@ func TestInitializeGivesNoInstructionsWithoutAny(t *testing.T) {
 }
 
 func TestConfigFromEnvTakesTheInstructionsLoomSets(t *testing.T) {
-	env := map[string]string{"LOOM_MCP_INSTRUCTIONS": "You are a Lead."}
+	env := map[string]string{"LOOM_MCP_INSTRUCTIONS": "Start Nested sessions for big work."}
 	config := mcp.ConfigFromEnv("1.2.3", func(name string) string { return env[name] })
 
-	if config != (mcp.Config{Version: "1.2.3", Instructions: "You are a Lead."}) {
+	if config != (mcp.Config{Version: "1.2.3", Instructions: "Start Nested sessions for big work."}) {
 		t.Errorf("config = %+v", config)
 	}
 }

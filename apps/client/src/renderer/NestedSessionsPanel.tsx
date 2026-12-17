@@ -2,11 +2,11 @@ import { GitBranch, GitPullRequest } from 'lucide-react';
 import { mergeRequestRef, type Project, type Session } from '../shared/api';
 import { countText } from '../shared/counted';
 import { useTopic } from './api';
-import { LeadIcon, leadSessions } from './Leads';
+import { NestedSessionsIcon, nestedSessions } from './NestedSessions';
 import { StatusIcon, statusOf } from './Sessions';
 
-export function useLeadSessions(lead: Session): Session[] {
-  return leadSessions(lead, useTopic('sessions'));
+export function useNestedSessions(parent: Session): Session[] {
+  return nestedSessions(parent, useTopic('sessions'));
 }
 
 export function SessionDots({ sessions }: { sessions: Session[] }) {
@@ -19,14 +19,15 @@ export function SessionDots({ sessions }: { sessions: Session[] }) {
   );
 }
 
-export function LeadSessionsChip({ lead, onShow }: { lead: Session; onShow: () => void }) {
-  const sessions = useLeadSessions(lead);
-  if (!lead.lead) return null;
-  const count = sessions.length ? countText(sessions.length, 'Session') : 'No Sessions yet';
+export function NestedSessionsChip({ parent, onShow }: { parent: Session; onShow: () => void }) {
+  const sessions = useNestedSessions(parent);
+  const on = useTopic('settings')?.nestedSessions ?? false;
+  if (!on && sessions.length === 0) return null;
+  const count = sessions.length ? countText(sessions.length, 'Nested session') : 'No Nested sessions yet';
   return (
     <span className={sessions.length ? 'g-chip' : 'g-chip quiet'}>
-      <button type="button" title="Show its Sessions" aria-label={`Show its Sessions: ${count}`} aria-controls="session-side" onClick={onShow}>
-        <LeadIcon className="sm" aria-hidden="true" />
+      <button type="button" title="Show its Nested sessions" aria-label={`Show its Nested sessions: ${count}`} aria-controls="session-side" onClick={onShow}>
+        <NestedSessionsIcon className="sm" aria-hidden="true" />
         {sessions.length > 0 && <SessionDots sessions={sessions} />}
         {count}
       </button>
@@ -34,45 +35,44 @@ export function LeadSessionsChip({ lead, onShow }: { lead: Session; onShow: () =
   );
 }
 
-export function LeadSessionsPanel({ lead, project, onOpen }: { lead: Session; project: Project | undefined; onOpen?: (session: Session) => void }) {
-  const sessions = useLeadSessions(lead);
-  const limit = useTopic('settings')?.leadRunningLimit;
-  if (sessions.length === 0) return <div className="panel-empty">No Sessions yet. The Lead starts them as it works.</div>;
+export function NestedSessionsPanel({ parent, project, onOpen }: { parent: Session; project: Project | undefined; onOpen?: (session: Session) => void }) {
+  const sessions = useNestedSessions(parent);
+  if (sessions.length === 0) return <div className="panel-empty">No Nested sessions yet. This Session starts them as it hands work off.</div>;
   const running = sessions.filter((s) => s.status === 'working').length;
   const mergeRequests = sessions.filter((s) => s.mergeRequest).length;
   return (
-    <div className="lead-sessions">
-      <p className="lead-sessions-head">
+    <div className="nested-sessions">
+      <p className="nested-sessions-head">
         <span className="grow ellipsis">
-          {countText(sessions.length, 'Session')}
-          {lead.branch && (
+          {countText(sessions.length, 'Nested session')}
+          {parent.branch && (
             <>
               {' on '}
-              <span className="tech">{lead.branch}</span>
+              <span className="tech">{parent.branch}</span>
             </>
           )}
         </span>
-        <span className="row" title="Merge requests of its Sessions">
+        <span className="row" title="Merge requests of its Nested sessions">
           <GitPullRequest className="sm" aria-hidden="true" />
           {mergeRequests}
         </span>
-        {limit !== undefined && <span>{`Running ${running}/${limit}`}</span>}
+        <span>{`Running ${running}`}</span>
       </p>
-      <ul aria-label={`${lead.title}’s Sessions`}>
+      <ul aria-label={`${parent.title}’s Nested sessions`}>
         {sessions.map((session) => (
-          <LeadSessionRow key={session.id} session={session} project={project} onOpen={onOpen} />
+          <NestedSessionRow key={session.id} session={session} project={project} onOpen={onOpen} />
         ))}
       </ul>
     </div>
   );
 }
 
-function LeadSessionRow({ session, project, onOpen }: { session: Session; project: Project | undefined; onOpen?: (session: Session) => void }) {
+function NestedSessionRow({ session, project, onOpen }: { session: Session; project: Project | undefined; onOpen?: (session: Session) => void }) {
   const { label, className } = statusOf(session);
   const { branch, mergeRequest } = session;
   return (
     <li aria-label={session.title}>
-      <button type="button" className="lead-session" aria-label={session.title} disabled={!onOpen} onClick={() => onOpen?.(session)}>
+      <button type="button" className="nested-session" aria-label={session.title} disabled={!onOpen} onClick={() => onOpen?.(session)}>
         <StatusIcon session={session} />
         <b className="ellipsis">{session.title}</b>
         <span className={`what ${className}`}>{label}</span>

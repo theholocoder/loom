@@ -21,8 +21,8 @@ import { LeftoverWorktrees } from './LeftoverWorktrees';
 import { ModelPrices } from './ModelPrices';
 import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
 import { useAction } from './action';
-import { LEAD_DESCRIPTION, LEAD_INSTRUCTIONS_EXAMPLE } from '../shared/leads';
-import { LeadInstructionsSetting, TAKEN_AT_NEXT_START } from './Leads';
+import { NESTED_SESSIONS_DESCRIPTION, DELEGATION_INSTRUCTIONS_EXAMPLE } from '../shared/nested-sessions';
+import { DelegationInstructionsSetting, TAKEN_AT_NEXT_START } from './NestedSessions';
 
 interface SettingEntry {
   title: string;
@@ -364,7 +364,6 @@ function wholeNumberSetting(read: (settings: SettingsValues) => number, save: (a
 
 const StuckAfter = wholeNumberSetting((s) => s.stuckAfterMinutes, (api, minutes) => api.invoke('settings.set', { stuckAfterMinutes: minutes }));
 const AutoArchiveDays = wholeNumberSetting((s) => s.autoArchive.days, (api, days) => api.invoke('settings.set', { autoArchive: { days } }));
-const LeadRunningLimit = wholeNumberSetting((s) => s.leadRunningLimit, (api, limit) => api.invoke('settings.set', { leadRunningLimit: limit }));
 
 function Toggle({ label, on, disabled, change }: { label: string; on: boolean; disabled?: boolean; change: (api: LoomApi, on: boolean) => Promise<unknown> }) {
   const api = useApi();
@@ -387,7 +386,7 @@ function onOffSetting(read: (settings: SettingsValues) => boolean, change: (api:
 const AutoPromptDefault = onOffSetting((s) => s.autoPromptDefault, (api, on) => api.invoke('settings.set', { autoPromptDefault: on }));
 const SingleKeyShortcuts = onOffSetting((s) => s.keybindings.singleKeys, (api, on) => api.invoke('settings.setSingleKeyShortcuts', { on }));
 const AutoArchiveOn = onOffSetting((s) => s.autoArchive.on, (api, on) => api.invoke('settings.set', { autoArchive: { on } }));
-const Leads = onOffSetting((s) => s.leads, (api, on) => api.invoke('settings.set', { leads: on }));
+const NestedSessionsOn = onOffSetting((s) => s.nestedSessions, (api, on) => api.invoke('settings.set', { nestedSessions: on }));
 const DeleteMergedBranches = onOffSetting((s) => s.deleteMergedBranches, (api, on) => api.invoke('settings.set', { deleteMergedBranches: on }));
 
 function NotificationToggle({ label, kind }: { label: string; kind: NotificationKind }) {
@@ -620,9 +619,9 @@ function DiffCollapsedPatterns({ label }: { label: string }) {
   );
 }
 
-function DefaultLeadInstructions() {
-  const stored = useTopic('settings')?.leadInstructions ?? '';
-  return <LeadInstructionsSetting stored={stored} placeholder={LEAD_INSTRUCTIONS_EXAMPLE} save={(api, instructions) => api.invoke('settings.set', { leadInstructions: instructions }).then((s) => s.leadInstructions)} />;
+function DefaultDelegationInstructions() {
+  const stored = useTopic('settings')?.delegationInstructions ?? '';
+  return <DelegationInstructionsSetting stored={stored} placeholder={DELEGATION_INSTRUCTIONS_EXAMPLE} save={(api, instructions) => api.invoke('settings.set', { delegationInstructions: instructions }).then((s) => s.delegationInstructions)} />;
 }
 
 function EnvironmentsTable() {
@@ -987,26 +986,18 @@ const SECTIONS: SettingsSection[] = [
     keywords: 'experiment preview beta',
     settings: [
       {
-        title: 'Leads',
-        description:
-          `${LEAD_DESCRIPTION} On, the New Session dialog can start one. Off, Leads already started keep working; only new ones are blocked.`,
-        keywords: 'lead delegate',
-        Control: Leads,
+        title: 'Nested sessions',
+        description: `${NESTED_SESSIONS_DESCRIPTION} On, every Session gets Loom's tools and instructions for them, at once if its agent is idle, or once its run ends. Off, Nested sessions already started keep working; Sessions start no new ones.`,
+        keywords: 'nested delegate lead subagent tree',
+        Control: NestedSessionsOn,
       },
       {
-        title: 'Lead instructions',
-        description: `What every Lead is told about steering work your way, after Loom's own instructions. A Project's own Lead instructions, in its settings, replace these. ${TAKEN_AT_NEXT_START}`,
-        keywords: 'lead workflow prompt',
+        title: 'Delegation instructions',
+        description: `What every Session is told about steering delegated work your way, after Loom's own instructions. A Project's own Delegation instructions, in its settings, replace these. ${TAKEN_AT_NEXT_START}`,
+        keywords: 'nested delegate workflow prompt lead',
         wide: true,
-        shownWhen: (settings) => settings.leads,
-        Control: DefaultLeadInstructions,
-      },
-      {
-        title: 'Sessions a Lead runs at once',
-        description: 'How many of its Sessions a Lead can have Working at once. Past it, the Lead is told to wait for one to finish before it starts another, so that a Lead doesn’t burn a Subscription limit in minutes.',
-        keywords: 'lead limit running concurrent parallel',
-        shownWhen: (settings) => settings.leads,
-        Control: LeadRunningLimit,
+        shownWhen: (settings) => settings.nestedSessions,
+        Control: DefaultDelegationInstructions,
       },
     ],
   },

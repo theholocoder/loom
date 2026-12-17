@@ -31,7 +31,7 @@ export const HIDDEN_PANELS: SessionPanels = { side: { panels: ['changes'], shown
 
 type Handlers = { [C in CommandName]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> };
 
-type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice' | 'leadAction' | 'agentRecovered'>;
+type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice' | 'nestedSessionAction' | 'agentRecovered'>;
 
 const EMPTY: { [T in TopicName]: Topics[T] } = {
   environments: [],
@@ -56,7 +56,7 @@ const EMPTY: { [T in TopicName]: Topics[T] } = {
   subscriptionLimits: [],
   leftoverWorktrees: [],
   cleanupNotice: null,
-  leadAction: null,
+  nestedSessionAction: null,
   agentRecovered: null,
 };
 
@@ -84,10 +84,10 @@ export class FakeMain implements LoomApi {
       'projects.restorable': () => null,
       'projects.remove': () => ({ removed: true }),
       'projects.setBranchPrefix': ({ id }) => this.value('projects').find((p) => p.id === id)!,
-      'projects.edit': ({ id, name, color, avatar, avatarImage, defaultAgent, defaultModel, defaultWorkingCopy, offDashboard, defaultBranch, leadInstructions }) => {
+      'projects.edit': ({ id, name, color, avatar, avatarImage, defaultAgent, defaultModel, defaultWorkingCopy, offDashboard, defaultBranch, delegationInstructions }) => {
         const projects = this.value('projects').map((p) => {
           if (p.id !== id) return p;
-          const { avatar: _avatar, avatarImage: _image, defaultModel: _model, defaultWorkingCopy: _workingCopy, offDashboard: _off, defaultBranch: _branch, leadInstructions: _instructions, ...rest } = p;
+          const { avatar: _avatar, avatarImage: _image, defaultModel: _model, defaultWorkingCopy: _workingCopy, offDashboard: _off, defaultBranch: _branch, delegationInstructions: _instructions, ...rest } = p;
           const nextImage = avatarImage === null ? undefined : p.avatarImage;
           const nextWorkingCopy = defaultWorkingCopy === undefined ? p.defaultWorkingCopy : defaultWorkingCopy;
           const nextOff = offDashboard === undefined ? p.offDashboard : offDashboard;
@@ -95,7 +95,7 @@ export class FakeMain implements LoomApi {
           const otherAgent = defaultAgent !== undefined && defaultAgent !== p.defaultAgent;
           const nextModel = defaultModel === undefined ? (otherAgent ? undefined : p.defaultModel) : (defaultModel ?? undefined);
           const nextBranch = defaultBranch === undefined ? p.defaultBranch : defaultBranch?.trim() || undefined;
-          const nextInstructions = leadInstructions === undefined ? p.leadInstructions : leadInstructions?.trim() || undefined;
+          const nextInstructions = delegationInstructions === undefined ? p.delegationInstructions : delegationInstructions?.trim() || undefined;
           return {
             ...rest,
             ...(name !== undefined && { name: name.trim() }),
@@ -107,7 +107,7 @@ export class FakeMain implements LoomApi {
             ...(nextWorkingCopy && nextWorkingCopy !== 'worktree' && { defaultWorkingCopy: nextWorkingCopy }),
             ...(nextOff && { offDashboard: true as const }),
             ...(nextBranch && { defaultBranch: nextBranch }),
-            ...(nextInstructions && { leadInstructions: nextInstructions }),
+            ...(nextInstructions && { delegationInstructions: nextInstructions }),
           };
         });
         this.publish('projects', projects);
@@ -186,11 +186,6 @@ export class FakeMain implements LoomApi {
       'sessions.setUnread': () => true,
       'sessions.snooze': () => {},
       'sessions.rename': () => {},
-      'sessions.makeLead': ({ id }) => {
-        const made = { ...this.value('sessions').find((s) => s.id === id)!, lead: true as const };
-        this.publish('sessions', this.value('sessions').map((s) => (s.id === id ? made : s)));
-        return made;
-      },
       'sessions.searchConversations': () => [],
       'sessions.setPanels': ({ id, panels }) => this.publish('panels', panels, { sessionId: id }),
       'sessions.openInEditor': () => {},

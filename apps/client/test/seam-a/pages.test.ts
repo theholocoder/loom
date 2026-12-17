@@ -160,7 +160,7 @@ describe('a page the agent renders', () => {
     expect(await main.api.invoke('sessions.page', { id, itemId: page.id, key: page.key })).toContain(`<img src="data:image/png;base64,${PNG.toString('base64')}">`);
   });
 
-  it("gives a Lead reading a Session's turns its title only", () => {
+  it("gives a Session reading a Nested session's turns its title only", () => {
     const [turn] = turnsOf([{ kind: 'user', id: 0, text: 'Chart it' }, { kind: 'html', id: 1, title: 'Sales', key: 'c0ffee', source: 'a', page: 'b' }], -1);
     expect(turn!.lines).toEqual(['User: Chart it', 'Agent showed the user a page: Sales']);
   });

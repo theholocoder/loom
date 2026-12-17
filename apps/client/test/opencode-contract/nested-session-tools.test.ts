@@ -1,8 +1,8 @@
 import { sessionIn } from '../agent-contract';
-import { describeLeadTools } from '../lead-tools';
+import { describeNestedSessionTools } from '../nested-session-tools';
 import { enabled, openCode } from './local';
 
-describeLeadTools(
+describeNestedSessionTools(
   'OpenCode',
   enabled,
   (dir, loomTools, onEvent) => openCode().open({ ...sessionIn(dir, onEvent), loomTools }),
