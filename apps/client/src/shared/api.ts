@@ -170,7 +170,9 @@ export function forgeName(kind: ForgeKind | undefined): string {
 
 export const FORGE_CLI: Record<ForgeKind, 'gh' | 'glab'> = { github: 'gh', gitlab: 'glab' };
 
-export type ForgeState = 'unknown' | 'available' | 'no-remote' | 'unsupported' | 'cli-missing' | 'signed-out' | 'error';
+export const GLAB_MIN_VERSION = '1.37.0';
+
+export type ForgeState = 'unknown' | 'available' | 'no-remote' | 'unsupported' | 'cli-missing' | 'cli-outdated' | 'signed-out' | 'error';
 
 export interface ForgeStatus {
   state: ForgeState;
@@ -179,6 +181,7 @@ export interface ForgeStatus {
   host?: string;
   repository?: string;
   remote?: string;
+  cliVersion?: string;
   error?: string;
 }
 

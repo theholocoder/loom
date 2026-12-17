@@ -6,7 +6,7 @@ import { authState } from '../../src/main/projects/forge';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
 import { git, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
-import type { EnvironmentStatus } from '../../src/shared/api';
+import { GLAB_MIN_VERSION, type EnvironmentStatus } from '../../src/shared/api';
 import { splitDetails } from '../../src/shared/errors';
 
 const connected = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.state === 'connected';
@@ -300,6 +300,28 @@ describe("a Project's Forge on GitLab, as glab reports it", () => {
     const index = machine.forgeCliInvocations('glab').findIndex((args) => args[0] === 'repo');
     expect(machine.forgeCliInvocations('glab')[index]).toEqual(['repo', 'view', '--output', 'json']);
     expect(machine.forgeCliCwds('glab')[index]).toBe(checkout);
+  });
+
+  it.each([
+    ['repo view resolves it', 'git@gitlab-ssh.axiocode.net:axio/team/app.git', repoView],
+    ['the host is named GitLab', 'https://gitlab.example.org/team/docs.git', undefined],
+  ])("turns Forge features off when glab is too old, naming its version, when %s, and refuses issues without asking glab", async (_, origin, view) => {
+    const machine = tempMachine();
+    machine.installForgeCli('glab', { signedInHosts: ['gitlab.axiocode.net', 'gitlab.example.org'], repoView: view, version: 'glab version 1.33.0 (2023-09-25)\n' });
+    const main = await started(machine);
+
+    const project = await main.api.invoke('projects.link', { path: machine.gitRepo('app', { origin }) });
+
+    expect(project.forge).toMatchObject({ state: 'cli-outdated', kind: 'gitlab', cliVersion: '1.33.0' });
+    await expect(main.api.invoke('projects.issues', { id: project.id })).rejects.toThrow("Issues need the Project's Forge, which is off.");
+    expect(machine.forgeCliInvocations('glab').filter((args) => args[0] === 'issue')).toEqual([]);
+  });
+
+  it('accepts glab at the minimum version', async () => {
+    const machine = tempMachine();
+    machine.installForgeCli('glab', { signedInHosts: ['gitlab.axiocode.net'], repoView, version: `glab ${GLAB_MIN_VERSION} ()\n` });
+
+    expect((await link(machine, 'git@gitlab-ssh.axiocode.net:axio/team/app.git')).forge).toMatchObject({ state: 'available', kind: 'gitlab' });
   });
 
   it('keeps the port of the web URL glab reports', async () => {

@@ -109,7 +109,7 @@ Loom has no server and no account of its own. It drives the agents you already h
 - At least one agent, installed and signed in:
   - **[Claude Code](https://claude.com/claude-code)** 2.1.332 or newer (`claude auth login`). Loom downloads the ACP wrapper it drives Claude Code through (about 107 MB, once per version), so there is nothing else to install.
   - **[OpenCode](https://opencode.ai)** 2.1.4 or newer.
-- **`gh`** and/or **`glab`**, signed in, for the Merge request and issue features on GitHub and GitLab. Loom works without them, with those features off.
+- **`gh`** and/or **`glab`**, signed in, for the Merge request and issue features on GitHub and GitLab. Loom works without them, with those features off. `glab` must be 1.37.0 or newer. Some distribution packages are older: Debian bookworm-backports ships 1.33 and Ubuntu 24.04 ships 1.36. Install `glab` from [its releases](https://gitlab.com/gitlab-org/cli/-/releases) instead.
 
 ## Installation
 

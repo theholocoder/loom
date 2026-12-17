@@ -118,6 +118,7 @@ describe('starting a Session from an issue', () => {
   it.each([
     [{ state: 'cli-missing', kind: 'gitlab', host: 'git.acme.dev' }, 'Install glab and sign in to git.acme.dev'],
     [{ state: 'cli-missing', kind: 'github', host: 'github.com' }, 'Install gh and sign in to github.com'],
+    [{ state: 'cli-outdated', kind: 'gitlab', host: 'git.acme.dev', cliVersion: '1.33.0' }, 'glab 1.33.0 is too old. Install glab 1.37.0 or later to start from an issue.'],
     [{ state: 'signed-out', kind: 'gitlab', host: 'git.acme.dev' }, 'Run `glab auth login --hostname git.acme.dev`'],
     [{ state: 'signed-out', kind: 'github', host: 'github.com' }, 'Run `gh auth login --hostname github.com`'],
     [{ state: 'unsupported', host: 'git.acme.dev' }, 'needs an origin on GitHub or GitLab; git.acme.dev'],

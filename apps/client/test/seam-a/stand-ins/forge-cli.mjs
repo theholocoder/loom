@@ -7,7 +7,9 @@ appendFileSync(`${scriptPath}.log`, JSON.stringify(args) + '\n');
 appendFileSync(`${scriptPath}.cwd`, process.cwd() + '\n');
 
 const hostname = args[args.indexOf('--hostname') + 1];
-if (args[0] === 'auth' && args[1] === 'status' && args.includes('--hostname') && script.authStatus?.[hostname]) {
+if (args[0] === '--version') {
+  process.stdout.write(script.version ?? `${basename(scriptPath, '.json')} 1.134.0 ()\n`);
+} else if (args[0] === 'auth' && args[1] === 'status' && args.includes('--hostname') && script.authStatus?.[hostname]) {
   const { stdout = '', stderr = '', exitCode } = script.authStatus[hostname];
   process.stdout.write(stdout);
   process.stderr.write(stderr);
