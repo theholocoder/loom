@@ -120,26 +120,21 @@ function EnvironmentChoice({ distros, onChoose, onCancel }: { distros: Environme
   const [picked, setPicked] = useState(distros[0]!.id);
   const name = useId();
   const choose = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    choose.current?.focus();
-    return () => {
-      if (returnFocus?.isConnected) returnFocus.focus();
-    };
-  }, []);
+  useEffect(() => choose.current?.focus(), []);
   const options = [{ id: NATIVE_ENVIRONMENT_ID, label: 'Windows' }, ...distros.map((d) => ({ id: d.id, label: `${d.label} (WSL)` }))];
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') onCancel();
     if (event.key !== 'Tab') return;
     const stops = [...event.currentTarget.querySelectorAll<HTMLElement>('input:checked, button')];
-    const [from, to] = event.shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]];
-    if (document.activeElement !== from) return;
+    const at = stops.indexOf(document.activeElement as HTMLElement);
+    const wrapTo = event.shiftKey ? (at <= 0 ? stops.at(-1) : undefined) : at === stops.length - 1 ? stops[0] : undefined;
+    if (!wrapTo) return;
     event.preventDefault();
-    to?.focus();
+    wrapTo.focus();
   };
   return (
     <div className="scrim" onKeyDown={onKeyDown}>
-      <div className="card modal" role="dialog" aria-modal="true" aria-labelledby={`${name}-title`} aria-describedby={`${name}-text`}>
+      <div className="card modal" role="dialog" aria-modal="true" aria-labelledby={`${name}-title`} aria-describedby={`${name}-text`} tabIndex={-1}>
         <div className="card-head">
           <FolderGit2 className="sm" />
           <h3 id={`${name}-title`}>Where does the checkout's work run?</h3>
@@ -229,11 +224,12 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
     if (document.activeElement === document.body) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
   }, [selected?.id]);
   const addButton = useRef<HTMLButtonElement>(null);
-  const wasLinking = useRef(adder.linking);
+  const adding = adder.linking || !!adder.dialog;
+  const wasAdding = useRef(adding);
   useEffect(() => {
-    if (wasLinking.current && !adder.linking && document.activeElement === document.body) addButton.current?.focus();
-    wasLinking.current = adder.linking;
-  }, [adder.linking]);
+    if (wasAdding.current && !adding && document.activeElement === document.body) addButton.current?.focus();
+    wasAdding.current = adding;
+  }, [adding]);
   const onFilterKey = (event: KeyboardEvent) => {
     if (event.key === 'Enter' && listed[0]) {
       event.preventDefault();

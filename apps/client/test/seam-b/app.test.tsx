@@ -475,6 +475,26 @@ describe('Projects', () => {
       await waitFor(() => expect(document.activeElement).toBe(addProjectButton()));
     });
 
+    it('takes focus when opened from the New menu, and gives it to "Add a Project…" on Escape', async () => {
+      renderApp(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }));
+      fireEvent.click(screen.getByRole('button', { name: 'New' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Add a Project…' }));
+
+      expect(document.activeElement).toBe(within(choice()).getByRole('button', { name: 'Choose the folder…' }));
+      fireEvent.keyDown(choice(), { key: 'Escape' });
+
+      await waitFor(() => expect(document.activeElement).toBe(addProjectButton()));
+    });
+
+    it('keeps Shift+Tab inside the choice after a click on its text', () => {
+      openProjects(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }));
+      fireEvent.click(addProjectButton());
+      choice().focus();
+
+      expect(fireEvent.keyDown(choice(), { key: 'Tab', shiftKey: true })).toBe(false);
+      expect(document.activeElement).toBe(within(choice()).getByRole('button', { name: 'Choose the folder…' }));
+    });
+
     it('keeps Tab inside the choice', () => {
       openProjects(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }));
       fireEvent.click(addProjectButton());
