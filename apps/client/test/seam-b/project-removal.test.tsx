@@ -152,7 +152,8 @@ describe('removing a Project from Projects', () => {
     fireEvent.click(remove);
     await waitFor(() => expect((remove as HTMLButtonElement).disabled).toBe(true));
     expect(document.activeElement).toBe(dialog);
-    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect((within(dialog).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(fireEvent.keyDown(dialog, { key: 'Escape' })).toBe(false);
     expect(screen.getByRole('alertdialog')).toBe(dialog);
 
     fail(new Error('the checkout is locked'));

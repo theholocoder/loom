@@ -1,11 +1,14 @@
 import type { KeyboardEvent, MouseEvent } from 'react';
 
-const TABBABLE = 'a[href], button:not(:disabled), select:not(:disabled), textarea:not(:disabled), input:not(:disabled):not([type="radio"]), input[type="radio"]:checked, [tabindex]:not([tabindex="-1"])';
+const TABBABLE = 'a[href], button:not(:disabled), select:not(:disabled), textarea:not(:disabled), input:not(:disabled):not([type="radio"]):not([type="hidden"]), input[type="radio"]:checked, [tabindex]:not([tabindex="-1"])';
 
 export function scrimKeepingFocus(onCancel: () => void) {
   return {
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-      if (event.key === 'Escape') onCancel();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCancel();
+      }
       if (event.key !== 'Tab') return;
       const stops = [...event.currentTarget.querySelectorAll<HTMLElement>(TABBABLE)];
       const at = stops.indexOf(document.activeElement as HTMLElement);

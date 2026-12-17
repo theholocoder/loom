@@ -657,7 +657,7 @@ function RemoveProject({ project }: { project: Project }) {
             )}
             <ErrorAlert error={error} />
             <div className="row modal-actions">
-              <button ref={cancelButton} type="button" onClick={cancel}>
+              <button ref={cancelButton} type="button" disabled={busy} onClick={cancel}>
                 Cancel
               </button>
               <button type="button" className="danger" disabled={busy} onClick={() => remove(!!unsaved)}>
