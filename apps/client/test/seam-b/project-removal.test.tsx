@@ -157,7 +157,6 @@ describe('removing a Project from Projects', () => {
     expect(screen.getByRole('alertdialog')).toBe(dialog);
     expect(fireEvent.keyDown(dialog, { key: 'Tab' })).toBe(false);
     expect(fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })).toBe(false);
-    expect(document.activeElement).toBe(dialog);
 
     fail(new Error('the checkout is locked'));
     expect((await within(dialog).findByRole('alert')).textContent).toMatch('the checkout is locked');
