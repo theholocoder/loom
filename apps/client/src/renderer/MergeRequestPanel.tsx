@@ -2,6 +2,7 @@ import { Bot, ChevronRight, CircleCheck, ExternalLink, Eye, GitBranch, GitCommit
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ciErrorOf, readCiOf, codePlace, forgeName as forgeNameOf, mergeRequestRef, type BabysitCheck, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
+import { CopyText } from './copy';
 import { useApi } from './api';
 import { useDates } from './dates';
 import type { DiffComments } from './Changes';
@@ -169,7 +170,13 @@ export function MergeRequestPanel({
             {details && (
               <span className="row branches" title={`${details.sourceBranch} into ${details.targetBranch}`}>
                 <GitBranch className="sm" />
-                <span className="tech">{details.sourceBranch}</span>→<span className="tech">{details.targetBranch}</span>
+                <CopyText text={details.sourceBranch} what="the branch">
+                  <span className="tech">{details.sourceBranch}</span>
+                </CopyText>
+                →
+                <CopyText text={details.targetBranch} what="the branch">
+                  <span className="tech">{details.targetBranch}</span>
+                </CopyText>
               </span>
             )}
             {session.babysit?.stale && (
@@ -203,9 +210,9 @@ export function MergeRequestPanel({
                 <GitCommitHorizontal className="sm" />
                 {countText(details.commits, 'commit', details.moreCommits)}
                 {details.head && (
-                  <span className="tech" title={`Head commit ${details.head}`}>
-                    {details.head.slice(0, 7)}
-                  </span>
+                  <CopyText text={details.head} what="the head commit">
+                    <span className="tech">{details.head.slice(0, 7)}</span>
+                  </CopyText>
                 )}
               </span>
               <span

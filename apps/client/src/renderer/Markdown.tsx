@@ -12,6 +12,7 @@ import { isWebLink } from '../shared/links';
 import { useApi } from './api';
 import { InlineImage } from './Attachments';
 import { addToContextMenu, copyText } from './ContextMenu';
+import { useCopy } from './copy';
 
 const BLOCK_CONTAINERS = new Set(['root', 'blockquote', 'listItem', 'footnoteDefinition']);
 
@@ -57,18 +58,7 @@ function languageOf(code: Element | undefined): string | undefined {
 }
 
 function CopyButton({ text, label }: { text: string; label: string }) {
-  const [outcome, setOutcome] = useState<'copied' | 'failed'>();
-  useEffect(() => {
-    if (!outcome) return;
-    const timer = setTimeout(() => setOutcome(undefined), 1500);
-    return () => clearTimeout(timer);
-  }, [outcome]);
-  const copy = () => {
-    navigator.clipboard.writeText(text).then(
-      () => setOutcome('copied'),
-      () => setOutcome('failed'),
-    );
-  };
+  const { outcome, copy } = useCopy(text);
   const said = outcome === 'copied' ? 'Copied' : outcome === 'failed' ? 'Copy failed' : undefined;
   return (
     <button type="button" className={`copy-btn${outcome === 'failed' ? ' failed' : ''}`} aria-label={said ?? label} title={label} onClick={copy}>

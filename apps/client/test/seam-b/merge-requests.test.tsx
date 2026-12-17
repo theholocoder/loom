@@ -197,7 +197,7 @@ describe("the Session's Merge request", () => {
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
 
     const hash = within(shown).getByText('0123456');
-    expect(hash.getAttribute('title')).toBe('Head commit 0123456789abcdef');
+    expect(hash.closest('button')!.getAttribute('title')).toBe('Copy the head commit 0123456789abcdef');
     const refresh = within(shown).getByRole('button', { name: 'Refresh the Merge request' });
     expect(refresh.getAttribute('title')).toBe('Read just now · Read it again from the Forge');
     expect(refresh.getAttribute('aria-busy')).toBeNull();
@@ -213,6 +213,25 @@ describe("the Session's Merge request", () => {
     await waitFor(() => expect(refresh.getAttribute('aria-busy')).toBeNull());
     expect(within(shown).getByText('fedcba9')).toBeTruthy();
     expect(refresh.getAttribute('title')).toBe('Read just now · Read it again from the Forge');
+  });
+
+  it('copies its branches and its head commit from the header', async () => {
+    const clipboard: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => void clipboard.push(text) } });
+    const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, { 'sessions.mergeRequest': () => details({ head: '0123456789abcdef' }) });
+    open(main);
+    const shown = panel();
+    await within(shown).findByRole('heading', { name: 'Fix the login bug' });
+
+    const source = within(shown).getByRole('button', { name: 'Copy the branch loom/fix-login' });
+    expect(source.textContent).toBe('loom/fix-login');
+    fireEvent.click(source);
+    await waitFor(() => expect(source.getAttribute('aria-label')).toBe('Copied loom/fix-login'));
+    fireEvent.click(within(shown).getByRole('button', { name: 'Copy the branch main' }));
+    const hash = within(shown).getByRole('button', { name: 'Copy the head commit 0123456789abcdef' });
+    expect(hash.textContent).toBe('0123456');
+    fireEvent.click(hash);
+    await waitFor(() => expect(clipboard).toEqual(['loom/fix-login', 'main', '0123456789abcdef']));
   });
 
   it("shows a diagram it can't draw as its code, saying why, and says when there is no description", async () => {

@@ -7,6 +7,7 @@ import { attempt } from './attempt';
 import { RemovedTag, useRemovedProject } from './Archive';
 import { baseName } from '../shared/paths';
 import { copyable } from './ContextMenu';
+import { useCopy } from './copy';
 import { formatCost, formatDuration, formatTokens } from './Dashboard';
 import { contextPercent, defaultModelOf, listedModels, ModelName } from './ModelPicker';
 import { primaryAgentOf, useSessionModels, useSessionPrimaryAgents } from './checkout';
@@ -160,18 +161,7 @@ export function IconAction({ label, icon, onClick }: { label: string; icon: Reac
 }
 
 export function CopyAction({ text, label }: { text: string; label: string }) {
-  const [outcome, setOutcome] = useState<'copied' | 'failed'>();
-  useEffect(() => {
-    if (!outcome) return;
-    const timer = setTimeout(() => setOutcome(undefined), 1500);
-    return () => clearTimeout(timer);
-  }, [outcome]);
-  const copy = () => {
-    navigator.clipboard.writeText(text).then(
-      () => setOutcome('copied'),
-      () => setOutcome('failed'),
-    );
-  };
+  const { outcome, copy } = useCopy(text);
   const said = outcome === 'copied' ? 'Copied' : outcome === 'failed' ? 'Copy failed' : label;
   return <IconAction label={said} icon={outcome === 'copied' ? <Check /> : outcome === 'failed' ? <TriangleAlert /> : <Copy />} onClick={copy} />;
 }

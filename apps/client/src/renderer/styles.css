@@ -768,6 +768,11 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .mr-head { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; position: relative; }
 .mr-head > .mr-meta:first-child { padding-right: 26px; }
 .mr-head .refresh { position: absolute; top: 10px; right: 10px; }
+.copy-text { all: unset; cursor: copy; border-radius: 4px; padding: 0 3px; margin: 0 -3px; color: inherit; overflow-wrap: anywhere; transition: background .12s, color .12s; }
+.copy-text:hover { background: var(--hover); color: var(--text); }
+.copy-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.copy-text.copied { color: var(--ok); }
+.copy-text.failed { color: var(--err); }
 .mr-head .refresh[aria-busy="true"] { cursor: progress; }
 .mr-head .refresh[aria-busy="true"] svg { animation: spin 1.4s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .mr-head .refresh[aria-busy="true"] svg { animation: none; opacity: .5; } }
