@@ -1380,8 +1380,9 @@ export class Sessions {
     if (discard || commitWork) return [];
     const unarchived = this.nestedSessionsBelow(id).filter((s) => s.status !== 'archived');
     const inTree = this.inTreeBelow(id);
+    const onePerWorkingCopy = [this.store.get(id), ...unarchived].filter((s, i, all) => all.findIndex((o) => o.workingCopy.path === s.workingCopy.path) === i);
     const found = await Promise.all(
-      [...unarchived, this.store.get(id)].map(async ({ id: sessionId, title }) => {
+      onePerWorkingCopy.map(async ({ id: sessionId, title }) => {
         const work = await this.unsavedWork({ id: sessionId }, inTree);
         return work ? [{ sessionId, title, unsavedWork: work }] : [];
       }),
@@ -1736,6 +1737,7 @@ export class Sessions {
 
   nestedSessionsSwitched(): void {
     for (const id of this.live.keys()) this.restartIfToolsChanged(id);
+    for (const { id } of this.list()) this.nestedSessionInbox.waiting(id);
   }
 
   private restartIfToolsChanged(id: number): void {
@@ -2109,7 +2111,7 @@ export class Sessions {
 
   private takesNotifications(id: number): boolean {
     const session = this.store.find(id);
-    if (!session || session.status !== 'waiting' || session.worktreeMissing || endedEarly(session)) return false;
+    if (!this.options.nestedSessions() || !session || session.status !== 'waiting' || session.worktreeMissing || endedEarly(session)) return false;
     return !this.inRun(id) && !this.archiving.has(id) && !this.deleting.has(id) && !this.removing.has(session.projectId);
   }
 

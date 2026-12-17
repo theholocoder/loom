@@ -170,15 +170,17 @@ describe('a Session driving its Nested sessions', () => {
     expect((await waitFor(main.api, 'transcript', () => true, { sessionId: 2 })).filter((i) => i.kind === 'interruption')).toEqual([expect.objectContaining({ by: 'stop' })]);
   });
 
-  it("refuses every tool for a Session that isn't one of its own Nested sessions, its Parent session and its siblings included, saying so", async () => {
-    const targets = [1, 2, 4, 999];
-    const calls = ['read_session', 'send_message', 'stop_session', 'archive_session'].flatMap((name) => targets.map((id) => loomTool(name, { session: id, message: 'Stop that.' })));
+  it("refuses every tool for a Session that isn't one of its own Nested sessions, its Parent session, its siblings and theirs included, saying so", async () => {
+    const targets = [1, 2, 4, 5, 999];
+    const tools = ['read_session', 'send_message', 'stop_session', 'archive_session'];
+    const calls = tools.flatMap((name) => targets.map((id) => loomTool(name, { session: id, message: 'Stop that.' })));
     const { machine, checkout } = parentMachine(
       { prompt: 'Redesign the checkout', chunks: [{ hold: 'plain' }, startSession({ prompt: 'Build the cart', title: 'Cart' }), startSession({ prompt: 'Write the address form', title: 'Address' }), 'Started.'] },
       {
         'Fix the login bug': [{ chunks: [{ hold: 'login' }, 'Fixed.'] }],
         'Build the cart': [{ chunks: [{ hold: 'siblings' }, ...calls, 'Done.'] }],
-        'Write the address form': [{ chunks: [{ hold: 'address' }, 'Written.'] }],
+        'Write the address form': [{ chunks: [startSession({ prompt: 'Spell the street names', title: 'Streets' }), { hold: 'address' }, 'Written.'] }],
+        'Spell the street names': [{ chunks: [{ hold: 'streets' }, 'Spelt.'] }],
       },
     );
     const { main, project } = await withNestedSessions(machine, checkout);
@@ -187,12 +189,12 @@ describe('a Session driving its Nested sessions', () => {
 
     const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
     machine.release('plain');
-    await waitFor(main.api, 'sessions', (list) => list.some((s) => s.id === 4 && s.parentId === parent.id));
+    await waitFor(main.api, 'sessions', (list) => list.some((s) => s.id === 4 && s.parentId === parent.id) && list.some((s) => s.id === 5 && s.parentId === 4));
     machine.release('siblings');
 
     const outputs = toolOutputs(await turnDone(main, 3));
     expect(outputs).toEqual(
-      targets.flatMap(() => targets).map((id) => ({
+      tools.flatMap(() => targets).map((id) => ({
         status: 'failed',
         output: `Loom refused this call: Session ${id} isn't one of your Nested sessions. You see and drive only the Nested sessions you started, never the Session that started you, its other Nested sessions or theirs.`,
       })),
@@ -200,8 +202,10 @@ describe('a Session driving its Nested sessions', () => {
     const untouched = await main.api.invoke('sessions.list');
     expect(untouched.find((s) => s.id === plain.id)).toMatchObject({ status: 'working' });
     expect(untouched.find((s) => s.id === 4)).toMatchObject({ status: 'working' });
+    expect(untouched.find((s) => s.id === 5)).toMatchObject({ status: 'working' });
     for (const s of untouched) expect(s).not.toHaveProperty('queue');
     machine.release('login');
+    machine.release('streets');
     machine.release('address');
     await waitFor(main.api, 'sessions', session(plain.id, (s) => s.status === 'waiting'));
   });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { git, tempMachine, waitFor, type AcpMessage, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { git, tempMachine, until, waitFor, type AcpMessage, type AcpTurn, type MainHarness, type Machine } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
-import { signedIn, session, loomTool, startSession, parentMachine, withNestedSessions } from './nested-sessions';
+import { signedIn, session, loomTool, mcpEnv, startSession, parentMachine, withNestedSessions } from './nested-sessions';
 
 describe('Nested session notifications', () => {
   const textOf = (m: AcpMessage) => (m.message.params!.prompt as Array<{ text?: string }>).map((block) => block.text ?? '').join('');
@@ -13,6 +13,8 @@ describe('Nested session notifications', () => {
   const said = (main: MainHarness, id: number, text: string) => waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === text), { sessionId: id });
   const prompted = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'user' ? [{ text: i.text, ...(i.notifications && { notifications: i.notifications }) }] : []));
   const HEADING = 'Nested session notification from Loom, not a message from the user:';
+  const OPENING = ['session/new', 'session/resume', 'session/load'];
+  const delegates = (m: AcpMessage) => mcpEnv(m).some((v) => v.name === 'LOOM_NESTED_SESSIONS');
 
   it("are held while the Parent session works and sent together once its run ends, as Loom's prompt, out of its conversation and queue but for a label", async () => {
     const { machine, checkout } = parentMachine(
@@ -46,6 +48,31 @@ describe('Nested session notifications', () => {
     ]);
     expect(promptsTo(machine, 'Redesign the checkout')).toEqual(['Redesign the checkout', `${HEADING}\n- Your Nested session 2 “Cart” finished.\n- Your Nested session 3 “Totals” finished.`]);
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === parent.id)).not.toHaveProperty('queue');
+  });
+
+  it('arriving while the experiment is off are sent once it is on again, to an agent with the tools to act on them', async () => {
+    const { machine, checkout } = parentMachine(
+      { prompt: 'Redesign the checkout', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), 'Done.'] },
+      { 'Write the cart': [{ chunks: [{ hold: 'cart' }, 'Cart written.'] }] },
+    );
+    const { main, project } = await withNestedSessions(machine, checkout);
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
+    await said(main, parent.id, 'Done.');
+    await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
+
+    const opened = () => machine.acpMessages().filter((m) => OPENING.includes(m.message.method!));
+    await main.api.invoke('settings.set', { nestedSessions: false });
+    machine.release('cart');
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'));
+
+    await main.api.invoke('settings.set', { nestedSessions: true });
+
+    const items = await waitFor(main.api, 'transcript', (all) => prompted(all).length === 2, { sessionId: parent.id });
+    expect(prompted(items)[1]).toEqual({ text: '', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] });
+    const notifiedPrompts = () => machine.acpMessages().filter((m) => m.message.method === 'session/prompt' && textOf(m).startsWith(HEADING));
+    await until(() => notifiedPrompts().length > 0);
+    const notified = new Set(notifiedPrompts().map((m) => m.pid));
+    expect(opened().filter((m) => notified.has(m.pid)).map(delegates)).toEqual([true]);
   });
 
   it('tell the Parent session when one of its Nested sessions finishes, fails, asks a question, is held on an Approval request or gets a message from the user, with what it said', async () => {

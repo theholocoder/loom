@@ -510,8 +510,8 @@ describe('Session trees in the sidebar', () => {
     expect(titles(inbox().getByRole('list', { name: 'Pending approval' }))).toEqual(expect.arrayContaining([root.title, 'Payment']));
   });
 
-  it('steps with j and counts with Ctrl+1…9 through every Inbox entry, Nested sessions included', () => {
-    const other: Session = { ...root, id: 20, title: 'Fix login', branch: 'loom/fix-login', createdAt: 20, updatedAt: 5 };
+  it('steps with j and counts with Ctrl+1…9 through the Inbox in the order it shows, a tree before a Session newer than some of its members', () => {
+    const other: Session = { ...root, id: 20, title: 'Fix login', branch: 'loom/fix-login', createdAt: 20, updatedAt: 20 };
     const sessions = [{ ...root, updatedAt: 30 }, task(9, 'Cart', { status: 'waiting', waitingReason: 'approval', updatedAt: 10 }), other];
     renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
     const current = () => inbox().queryAllByRole('button', { current: true }).map((b) => b.getAttribute('aria-label'));
@@ -524,6 +524,19 @@ describe('Session trees in the sidebar', () => {
 
     fireEvent.keyDown(document.body, { key: '2', code: 'Digit2', ctrlKey: true });
     expect(current()).toEqual(['Cart']);
+  });
+
+  it('collapses a tree holding the open Session when its header is clicked, and opens it again when a key steps into it', () => {
+    const other: Session = { ...root, id: 20, title: 'Fix login', branch: 'loom/fix-login', createdAt: 20, updatedAt: 5 };
+    const sessions = [{ ...root, updatedAt: 30 }, task(9, 'Cart', { status: 'waiting', waitingReason: 'approval', updatedAt: 10 }), other];
+    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+    fireEvent.click(within(tree()!).getByRole('button', { name: 'Cart' }));
+
+    fireEvent.click(header());
+
+    expect(tree()).toBeNull();
+    fireEvent.keyDown(document.body, { key: '1', code: 'Digit1', ctrlKey: true });
+    expect(titles(tree()!)).toEqual([root.title, 'Cart']);
   });
 });
 

@@ -987,7 +987,7 @@ const SECTIONS: SettingsSection[] = [
     settings: [
       {
         title: 'Nested sessions',
-        description: `${NESTED_SESSIONS_DESCRIPTION} On, every Session gets Loom's tools and instructions for them, at once if its agent is idle, or once its run ends. Off, Nested sessions already started keep working; Sessions start no new ones.`,
+        description: `${NESTED_SESSIONS_DESCRIPTION} On, every Session gets Loom's tools and instructions for them, at once if its agent is idle, or once its run ends. Off, Nested sessions already started keep working, Sessions start no new ones, and their notifications wait until it is on again.`,
         keywords: 'nested delegate lead subagent tree',
         Control: NestedSessionsOn,
       },

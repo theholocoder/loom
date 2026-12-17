@@ -147,6 +147,21 @@ describe('archiving or deleting a Session with Nested sessions', () => {
       expect(existsSync(totals.workingCopy.path)).toBe(false);
     });
 
+    it('names a worktree two Nested sessions below work in once, holding back its unsaved work', async () => {
+      const { machine, checkout } = parentMachine(
+        { prompt: 'Redesign the checkout', chunks: [startSession({ prompt: 'Build the cart', title: 'Cart' }), 'Done.'], then: [{ chunks: ['Noted.'] }, { chunks: ['Noted.'] }] },
+        { 'Build the cart': [{ chunks: [startSession({ prompt: 'Total the cart', title: 'Cart totals', branch: 'here' }), 'Done.'] }, { chunks: ['Noted.'] }], 'Total the cart': [{ chunks: [{ hold: 'totals' }, 'Totals built.'] }] },
+      );
+      const { main, parent, cart, totals } = await withANestedSessionOfANestedSession(machine, checkout);
+      expect(totals.workingCopy.path).toBe(cart.workingCopy.path);
+      writeFileSync(join(cart.workingCopy.path, 'cart.ts'), 'export const cart = [];\n');
+
+      const result = await main.api.invoke('sessions.archive', { id: parent.id });
+
+      expect(result).toMatchObject({ archived: false });
+      expect(result.archived ? [] : result.heldBack).toHaveLength(1);
+    });
+
     it("archives a Nested session with its own, leaving its Parent session alone", async () => {
       const { machine, checkout } = threeLevels();
       const { main, cart } = await withANestedSessionOfANestedSession(machine, checkout);

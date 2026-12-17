@@ -38,6 +38,17 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect }:
       else next.add(treeId);
       return next;
     });
+  const selected = sessions.find((s) => s.id === selectedId);
+  const selectedTree = selected && treeOf(selected);
+  useEffect(() => {
+    if (selectedTree === undefined) return;
+    setCollapsed((was) => {
+      if (!was.has(selectedTree)) return was;
+      const next = new Set(was);
+      next.delete(selectedTree);
+      return next;
+    });
+  }, [selectedId, selectedTree]);
   const entries = inboxEntries(sessions);
   const pending = latestFirst(sessions.filter(isPendingApproval));
   const snoozed = [...sessions.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
@@ -48,7 +59,7 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect }:
   );
   const treeEntry = ({ treeId, members }: SessionTreeGroup) => {
     const title = sessions.find((s) => s.id === treeId)?.title ?? members[0]!.title;
-    const open = !collapsed.has(treeId) || members.some((s) => s.id === selectedId);
+    const open = !collapsed.has(treeId);
     return (
       <div key={`tree-${treeId}`} role="listitem" aria-label={title} className="session-tree">
         <button type="button" className="session-tree-head" aria-expanded={open} onClick={() => toggleTree(treeId)}>
@@ -116,7 +127,7 @@ export function inboxCount(sessions: Session[]): number {
 }
 
 export function inboxOrder(sessions: Session[]): Session[] {
-  return inboxEntries(sessions);
+  return sessionTrees(inboxEntries(sessions)).flatMap((tree) => tree.members);
 }
 
 function inboxEntries(sessions: Session[]): Session[] {
@@ -128,10 +139,14 @@ interface SessionTreeGroup {
   members: Session[];
 }
 
+function treeOf(session: Session): number {
+  return session.treeId ?? session.id;
+}
+
 function sessionTrees(sessions: Session[]): SessionTreeGroup[] {
   const groups = new Map<number, Session[]>();
   for (const session of sessions) {
-    const treeId = session.treeId ?? session.id;
+    const treeId = treeOf(session);
     groups.set(treeId, [...(groups.get(treeId) ?? []), session]);
   }
   return [...groups].map(([treeId, members]) => ({ treeId, members }));
