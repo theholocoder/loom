@@ -38,7 +38,8 @@ Every new issue starts with `needs-triage`. Triage removes that label and leaves
    - a type: `bug` or `enhancement`, plus a platform label (`linux`, `windows`, `macos`) for a bug;
    - who does it:
      - `ready-for-agent` when the issue states what to change and how to check it is done, so an agent needs no questions answered;
-     - `ready-for-human` when it needs a design decision, a UX judgement or real-device testing;
+     - `ready-for-human` when an agent can't do the work itself: a major design call, real-device testing, or access the agent lacks;
+     - `needs-grilling` when it has too many open questions to brief, or needs a decision from the maintainer before any work starts. A grilling session then takes it to a ready state or `wontfix`;
      - nothing yet for an unspecified `P3` idea: it is ready for no one until it is promoted.
 
 When a feature idea is accepted, decide whether it needs a `/spec` and `/tasks` pass before it can be `ready-for-agent`.

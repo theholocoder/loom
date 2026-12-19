@@ -1,6 +1,6 @@
 ---
 name: triage-sweep
-description: Sweep the issue tracker's triage inbox in one session: cluster related or duplicate issues for merging, classify each as bug or enhancement, verify claims in subagents, ask the maintainer for a priority, then label. Use for "triage the issues", "go through needs-triage", "sweep the inbox", or a batch of untriaged issues.
+description: 'Sweep the issue tracker''s triage inbox in one session: cluster related or duplicate issues for merging, classify each as bug or enhancement, verify claims in subagents, ask the maintainer for a priority, then label. Use for "triage the issues", "go through needs-triage", "sweep the inbox", or a batch of untriaged issues.'
 ---
 
 # Triage sweep
