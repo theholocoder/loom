@@ -9,6 +9,7 @@ export const URLS = { gh: 'https://github.com/theholocoder/loom/pull/12', glab: 
 export const BRANCH = 'loom/fix-login';
 
 export const MINUTE = 60_000;
+export const PENDING_CI_POLL = MINUTE / 2;
 export const QUIET_WINDOW = 2 * MINUTE;
 
 type Scripted = NonNullable<ForgeCliScript['mergeRequests']>[number];
