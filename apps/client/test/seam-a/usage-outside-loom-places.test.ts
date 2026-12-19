@@ -212,6 +212,7 @@ describe("usage from OpenCode's own records", () => {
     for (const table of ['highlights', 'highlight_checks', 'highlight_usage']) db.prepare(`create table ${table} (session_id integer, cost real)`).run();
     db.prepare('alter table sessions drop column continues_at').run();
     db.prepare('alter table sessions drop column pinned').run();
+    db.prepare('alter table queued_messages drop column by_parent').run();
     db.pragma(`user_version = ${REPOSITORIES_MIGRATION - 1}`);
     db.close();
 
