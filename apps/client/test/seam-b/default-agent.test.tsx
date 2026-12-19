@@ -182,7 +182,7 @@ describe('Settings: the default agent of new Projects', () => {
   });
 
   it("lists the naming model among the naming agent's models, whatever the Project's default agent", async () => {
-    const main = new FakeMain({ projects: [project], environments: [bothReady], settings: { ...DEFAULT_SETTINGS, smartNames: { on: false, agent: 'OpenCode' } } });
+    const main = new FakeMain({ projects: [project], environments: [bothReady], settings: { ...DEFAULT_SETTINGS, smartNames: { on: true, agent: 'OpenCode' } } });
     openSessions(main);
 
     await waitFor(() => expect(main.invoked).toContainEqual({ command: 'projects.models', params: { id: 1, agent: 'OpenCode' } }));

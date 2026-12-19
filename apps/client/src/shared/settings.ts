@@ -270,9 +270,8 @@ function helperModel({ what, does }: { what: string; does: string }) {
     }
     const picked = model?.trim();
     const level = effort?.trim();
-    if ((on || picked) && !agent) throw new UserError(`Pick the agent that ${does} before its model.`);
+    if ((on || picked) && !agent) throw new UserError(`Pick the agent that ${does} first.`);
     if (agent) context.checkAgent(agent);
-    if (on && !picked) throw new UserError(`Pick the model that ${does} before turning it on.`);
     return { on, ...(agent ? { agent } : {}), ...(picked ? { model: picked } : {}), ...(picked && level ? { effort: level } : {}) };
   };
 }

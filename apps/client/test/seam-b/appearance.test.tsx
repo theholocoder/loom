@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
+import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
 
 afterEach(() => {
@@ -56,6 +57,7 @@ const rowOf = (element: HTMLElement) => element.closest('.setting') as HTMLEleme
 function openSettings(main = new FakeMain()) {
   renderApp(main);
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  settingsPage('Appearance');
   return main;
 }
 

@@ -515,38 +515,37 @@ const SINGLE_KEYS = REMAPPABLE_SHORTCUTS.map((name) => SHORTCUTS[name].shortcut 
   .filter((shortcut) => !shortcut.ctrl)
   .map(shortcutLabel);
 
-const NO_AGENT = '';
-
 type HelperModelKey = 'smartNames';
 
-function helperModelControls(key: HelperModelKey, { agentFirst }: { agentFirst: string }) {
+function useFallbackAgent(): string | undefined {
+  const settings = useTopic('settings');
+  const environments = useTopic('environments') ?? [];
+  if (settings?.defaultAgent) return settings.defaultAgent;
+  return environments.flatMap((e) => e.agents ?? []).find(({ name, state }) => state === 'ready' && !settings?.agentsOff.includes(name))?.name;
+}
+
+function helperModelControls(key: HelperModelKey) {
   const set = (api: LoomApi, value: HelperModelSettings) => api.invoke('settings.set', { [key]: value });
 
   function On({ label }: { label: string }) {
     const current = useTopic('settings')?.[key];
+    const fallbackAgent = useFallbackAgent();
     if (!current) return null;
-    return <Toggle label={label} on={current.on} disabled={!current.on && !(current.agent && current.model)} change={(api, on) => set(api, withoutUndefined({ ...current, on }))} />;
+    const agent = current.agent ?? fallbackAgent;
+    return <Toggle label={label} on={current.on} disabled={!current.on && !agent} change={(api, on) => set(api, withoutUndefined({ ...current, agent, on }))} />;
   }
 
   function Agent({ label }: { label: string }) {
     const current = useTopic('settings')?.[key];
     const options = useAgentOptions(undefined, current?.agent).filter((option) => option.value !== FIRST_READY);
-    if (!current) return null;
-    return (
-      <SelectSetting
-        label={label}
-        value={current.agent ?? NO_AGENT}
-        options={current.agent ? options : [{ value: NO_AGENT, label: 'Pick an agent' }, ...options]}
-        change={(api, agent) => (agent === NO_AGENT || agent === current.agent ? Promise.resolve() : set(api, { on: false, agent }))}
-      />
-    );
+    if (!current?.agent) return null;
+    return <SelectSetting label={label} value={current.agent} options={options} change={(api, agent) => (agent === current.agent ? Promise.resolve() : set(api, { on: current.on, agent }))} />;
   }
 
   function Model() {
     const current = useTopic('settings')?.[key];
     const projectId = useTopic('projects')?.[0]?.id;
-    if (!current) return null;
-    if (!current.agent) return <span className="muted">{agentFirst}</span>;
+    if (!current?.agent) return null;
     if (projectId === undefined) return <span className="muted">Add a Project to pick one from {current.agent}'s models.</span>;
     return <ModelOf current={current} agent={current.agent} projectId={projectId} />;
   }
@@ -565,7 +564,6 @@ function helperModelControls(key: HelperModelKey, { agentFirst }: { agentFirst: 
             model={current.model}
             efforts={effortsOf(models.listed, current.model)}
             effort={current.effort}
-            placeholder="Pick a model"
             onOpen={models.refresh}
             onModel={(model) => change({ model, effort: undefined })}
             onEffort={(effort) => change({ effort })}
@@ -579,7 +577,7 @@ function helperModelControls(key: HelperModelKey, { agentFirst }: { agentFirst: 
   return { On, Agent, Model };
 }
 
-const SmartNames = helperModelControls('smartNames', { agentFirst: 'Pick the naming agent first.' });
+const SmartNames = helperModelControls('smartNames');
 
 function WorktreeRoot({ label }: { label: string }) {
   const stored = useTopic('settings')?.worktreeRoot ?? '';
@@ -656,6 +654,91 @@ const GIT_PAGE: SettingsPage = { id: GIT_PAGE_ID, title: 'Git', icon: GitBranch 
 
 const SECTIONS: SettingsSection[] = [
   {
+    id: 'new-sessions',
+    title: 'New Sessions',
+    icon: MessageSquarePlus,
+    page: SESSIONS_PAGE,
+    settings: [
+      {
+        title: 'Default agent',
+        description: 'The agent new Projects start on, for their new Sessions. Each Project can pick another in its settings.',
+        keywords: 'opencode claude code project',
+        Control: DefaultAgent,
+      },
+      {
+        title: 'Auto-prompt new Sessions',
+        description: `New feedback on a Session's Merge request goes straight to its agent, up to ${MAX_AUTO_PROMPTS} attempts in a row without a message from you. Each Session can change this from its Merge request, in the Glance strip.`,
+        keywords: 'merge request feedback review ci babysit',
+        Control: AutoPromptDefault,
+      },
+    ],
+  },
+  {
+    id: 'smart-names',
+    title: 'Smart names',
+    icon: WandSparkles,
+    page: SESSIONS_PAGE,
+    settings: [
+      {
+        title: 'Name new Sessions with a model',
+        description:
+          "When you send a new Session's first message, a model reads it and names the Session and, for a new worktree, its branch, such as feat/smart-branch-names. A branch you type or an issue's branch stays. If the model doesn't answer in time, Loom names them from the prompt.",
+        keywords: 'smart branch session title name naming slug',
+        Control: SmartNames.On,
+      },
+      {
+        title: 'Naming agent',
+        description: 'The agent that names new Sessions, whichever agent the Session runs on. It starts as the default agent.',
+        keywords: 'smart names branch opencode claude code',
+        Control: SmartNames.Agent,
+        shownWhen: (settings) => settings.smartNames.on,
+      },
+      {
+        title: 'Naming model',
+        description: "It runs as a conversation of its own, with every tool refused, while the Session sets up. Until you pick one, it's the agent's default model. A fast, cheap model keeps that wait short.",
+        keywords: 'smart names branch effort',
+        Control: SmartNames.Model,
+        shownWhen: (settings) => settings.smartNames.on,
+      },
+    ],
+  },
+  {
+    id: 'stuck',
+    title: 'Stuck Sessions',
+    icon: Hourglass,
+    page: SESSIONS_PAGE,
+    settings: [
+      {
+        title: 'Stuck after (minutes)',
+        description: 'A Working Session whose agent says nothing for this long goes Waiting as stuck. Waiting on your answer or approval never counts.',
+        keywords: 'timeout idle',
+        Control: StuckAfter,
+      },
+    ],
+  },
+  {
+    id: 'auto-archive',
+    title: 'Auto-archive',
+    icon: Archive,
+    page: SESSIONS_PAGE,
+    settings: [
+      {
+        title: 'Auto-archive Sessions left Waiting',
+        description:
+          "A Session left Waiting this long is archived, its worktree removed and its branch kept, and comes back when you reopen it. One snoozed, asking you something, with an open Merge request, or whose worktree has unsaved work, stays.",
+        keywords: 'inactive old stale cleanup clean up',
+        Control: AutoArchiveOn,
+      },
+      {
+        title: 'Days of inactivity before auto-archive',
+        description: "Counted from the last time the Session's status changed.",
+        keywords: 'idle inactive stale',
+        Control: AutoArchiveDays,
+        shownWhen: (settings) => settings.autoArchive.on,
+      },
+    ],
+  },
+  {
     id: 'appearance',
     title: 'Appearance',
     icon: Palette,
@@ -713,89 +796,6 @@ const SECTIONS: SettingsSection[] = [
         description: 'Times on a 12-hour or a 24-hour clock, or as the regional format writes them.',
         keywords: '12-hour 24-hour am pm hour',
         Control: ({ label }) => <DateSelect label={label} field="hourCycle" />,
-      },
-    ],
-  },
-  {
-    id: 'new-sessions',
-    title: 'New Sessions',
-    icon: MessageSquarePlus,
-    page: SESSIONS_PAGE,
-    settings: [
-      {
-        title: 'Default agent',
-        description: 'The agent new Projects start on, for their new Sessions. Each Project can pick another in its settings.',
-        keywords: 'opencode claude code project',
-        Control: DefaultAgent,
-      },
-      {
-        title: 'Auto-prompt new Sessions',
-        description: `New feedback on a Session's Merge request goes straight to its agent, up to ${MAX_AUTO_PROMPTS} attempts in a row without a message from you. Each Session can change this from its Merge request, in the Glance strip.`,
-        keywords: 'merge request feedback review ci babysit',
-        Control: AutoPromptDefault,
-      },
-    ],
-  },
-  {
-    id: 'smart-names',
-    title: 'Smart names',
-    icon: WandSparkles,
-    page: SESSIONS_PAGE,
-    settings: [
-      {
-        title: 'Name new Sessions with a model',
-        description:
-          "When you send a new Session's first message, a model reads it and names the Session and, for a new worktree, its branch, such as feat/smart-branch-names. A branch you type or an issue's branch stays. If the model doesn't answer in time, Loom names them from the prompt. It turns on once its agent and model are picked.",
-        keywords: 'smart branch session title name naming slug',
-        Control: SmartNames.On,
-      },
-      {
-        title: 'Naming agent',
-        description: 'The agent that names new Sessions, whichever agent the Session runs on. Picking another turns smart names off until you pick one of its models.',
-        keywords: 'smart names branch opencode claude code',
-        Control: SmartNames.Agent,
-      },
-      {
-        title: 'Naming model',
-        description: 'It runs as a conversation of its own, with every tool refused, while the Session sets up. A fast, cheap model keeps that wait short.',
-        keywords: 'smart names branch effort',
-        Control: SmartNames.Model,
-      },
-    ],
-  },
-  {
-    id: 'stuck',
-    title: 'Stuck Sessions',
-    icon: Hourglass,
-    page: SESSIONS_PAGE,
-    settings: [
-      {
-        title: 'Stuck after (minutes)',
-        description: 'A Working Session whose agent says nothing for this long goes Waiting as stuck. Waiting on your answer or approval never counts.',
-        keywords: 'timeout idle',
-        Control: StuckAfter,
-      },
-    ],
-  },
-  {
-    id: 'auto-archive',
-    title: 'Auto-archive',
-    icon: Archive,
-    page: SESSIONS_PAGE,
-    settings: [
-      {
-        title: 'Auto-archive Sessions left Waiting',
-        description:
-          "A Session left Waiting this long is archived, its worktree removed and its branch kept, and comes back when you reopen it. One snoozed, asking you something, with an open Merge request, or whose worktree has unsaved work, stays.",
-        keywords: 'inactive old stale cleanup clean up',
-        Control: AutoArchiveOn,
-      },
-      {
-        title: 'Days of inactivity before auto-archive',
-        description: "Counted from the last time the Session's status changed.",
-        keywords: 'idle inactive stale',
-        Control: AutoArchiveDays,
-        shownWhen: (settings) => settings.autoArchive.on,
       },
     ],
   },

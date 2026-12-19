@@ -45,13 +45,13 @@ function namingPrompts(machine: Machine): string[] {
 }
 
 describe('the smart names setting', () => {
-  it('picks an agent, then one of its models, and needs both to turn on', async () => {
+  it('needs an agent to turn on, and runs on its default model until one is picked', async () => {
     const { main } = await started([], { smartNames: false });
 
     await expect(main.api.invoke('settings.set', { smartNames: { on: true, model: HAIKU } })).rejects.toThrow(/Pick the agent/);
-    await expect(main.api.invoke('settings.set', { smartNames: { on: true, agent: 'OpenCode' } })).rejects.toThrow(/Pick the model/);
     expect((await waitFor(main.api, 'settings', () => true)).smartNames).toEqual({ on: false });
 
+    expect((await main.api.invoke('settings.set', { smartNames: { on: true, agent: 'OpenCode' } })).smartNames).toEqual({ on: true, agent: 'OpenCode' });
     const settings = await main.api.invoke('settings.set', { smartNames: { on: true, agent: 'OpenCode', model: HAIKU } });
     expect(settings.smartNames).toEqual({ on: true, agent: 'OpenCode', model: HAIKU });
   });

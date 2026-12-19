@@ -100,21 +100,18 @@ describe('the New Session form with smart names on', () => {
 });
 
 describe('the smart names setting', () => {
-  it('turns on only once its agent and a model are picked', async () => {
+  it('shows its agent and model only once on, starting on the default agent and its default model', async () => {
     const main = renderApp({ on: false });
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     settingsPage('Sessions');
-    const box = screen.getByRole('checkbox', { name: 'Name new Sessions with a model' }) as HTMLInputElement;
-    expect(box.disabled).toBe(true);
-    expect(screen.getByText('Pick the naming agent first.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Naming agent' })).toBeNull();
+    expect(screen.queryByText('Naming model')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Naming agent' }));
-    fireEvent.click(screen.getByRole('option', { name: 'OpenCode' }));
-    await waitFor(() => expect(main.calls('settings.set')).toEqual([{ smartNames: { on: false, agent: 'OpenCode' } }]));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Name new Sessions with a model' }));
+    await waitFor(() => expect(main.calls('settings.set')).toEqual([{ smartNames: { on: true, agent: 'OpenCode' } }]));
 
-    act(() => main.publish('settings', { ...DEFAULT_SETTINGS, smartNames: { ...ON, on: false } }));
-    await waitFor(() => expect(box.disabled).toBe(false));
-    fireEvent.click(box);
-    expect(main.calls('settings.set').at(-1)).toEqual({ smartNames: ON });
+    act(() => main.publish('settings', { ...DEFAULT_SETTINGS, smartNames: { on: true, agent: 'OpenCode' } }));
+    expect(screen.getByRole('button', { name: 'Naming agent' }).textContent).toContain('OpenCode');
+    expect(screen.getByText('Naming model')).toBeTruthy();
   });
 });

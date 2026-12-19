@@ -1,7 +1,7 @@
 import { ArchiveRestore, ChartColumn, CircleCheckBig, CircleX, FolderGit2, FolderOpen, GitBranch, Image as ImageIcon, LoaderCircle, MessageSquarePlus, Palette, Search, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { FORGE_CLI, FORGE_NAMES, GLAB_MIN_VERSION, WORKING_COPY_CHOICES, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession, type WorkingCopyChoice } from '../shared/api';
+import { FORGE_CLI, GLAB_MIN_VERSION, WORKING_COPY_CHOICES, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession, type WorkingCopyChoice } from '../shared/api';
 import { distroOf, NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { isSlowCheckout } from '../shared/environment-paths';
 import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf } from '../shared/branches';
@@ -13,6 +13,7 @@ import { FIRST_READY, useAgentOptions } from './agents';
 import { useCheckoutModels } from './checkout';
 import { copyable } from './ContextMenu';
 import { effortsOf, ModelPickers } from './ModelPicker';
+import { ForgeMark } from './ForgeMark';
 import { ProjectAvatar, projectColor } from './ProjectAvatar';
 import { Select } from './Popover';
 import { filterProjects } from './ProjectPicker';
@@ -693,8 +694,9 @@ function ForgeCell({ forge }: { forge: ForgeStatus }) {
   return (
     <>
       {forge.kind && (
-        <div>
-          {FORGE_NAMES[forge.kind]} {forge.repository && <span className="tech">{forge.repository}</span>}
+        <div className="row">
+          <ForgeMark kind={forge.kind} />
+          {forge.repository && <span className="tech">{forge.repository}</span>}
         </div>
       )}
       <span className={`row fg-${look}`} title={reason} tabIndex={reason ? 0 : undefined}>
