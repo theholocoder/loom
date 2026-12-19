@@ -1,6 +1,6 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, awaitsWorktree, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
+import { APPROVAL_MODES, startsSubagent, subagentOfCall, awaitsWorktree, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { DelegationFilterBar, nestedSessions, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type DelegationFilter } from './NestedSessions';
 import { delegationParts, needsYouOf, type DelegationPart } from './delegation-log';
 import { WAITING } from './status-looks';
@@ -44,7 +44,7 @@ import { withDays } from './MessageTimes';
 import { useNow } from './now';
 import { ContextGauge, effortsOf, effortTaken, listedModels, ModelMarker } from './ModelPicker';
 import { CommentNoteForm, Composer, joinedFiles, type SentDraft } from './Composer';
-import { startsSubagent, SubagentCard, subagentOfCall, SubagentView } from './Subagents';
+import { SubagentCard, SubagentView } from './Subagents';
 import { withNote, type PendingComment } from './diff-comments';
 import { useSessionMenu } from './SessionMenu';
 import { isFreeEscape } from './escape';
@@ -850,7 +850,12 @@ export function SessionView({
       }
     : undefined;
 
-  const panelContext = useSessionPanelStore({ diffComments, reviewNotes, openSession: onOpenSession }, panels.show);
+  const showInConversation = (itemId: number) => {
+    setViewing(undefined);
+    setDelegationFilter('all');
+    setShowingTurn(itemId);
+  };
+  const panelContext = useSessionPanelStore({ diffComments, reviewNotes, openSession: onOpenSession, showInConversation }, panels.show);
   const showFile = (path: string) => panelContext.show('changes', path);
   const showMergeRequest = (to?: PanelRequests['merge-request']) => panelContext.show('merge-request', to);
 
@@ -868,10 +873,6 @@ export function SessionView({
     live(turn, at) || turn.some(subagentRuns) ? groupCalls(turnParts(turn)) : foldWork(turn, (call) => runGoing && call.status === 'running');
   const conversationParts: ShownPart[] = delegates ? delegationParts(shownTurns, partsOf, live) : shownTurns.flatMap(partsOf);
   const needsYou = delegates ? needsYouOf(items) : [];
-  const showInConversation = (itemId: number) => {
-    setDelegationFilter('all');
-    setShowingTurn(itemId);
-  };
   const needsYouParts = (): ReactNode => {
     if (needsYou.length === 0) return <p className="needs-you-none">Nothing needs you.</p>;
     const turns = turnsOf(items);

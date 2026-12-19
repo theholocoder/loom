@@ -168,7 +168,7 @@ A merged Session's conversation offers what is left to clean up: Archive, while 
 _Avoid_: Watch, monitor
 
 **Panel**:
-One tool shown in a tab beside an open **Session**'s conversation: a Session's **Nested sessions**, Changes, the **Merge request**, the issue, a **Terminal**. Each kind has its own size, wherever it sits, and every Terminal shares one.
+One tool shown in a tab beside an open **Session**'s conversation: a Session's **Nested sessions**, Changes, the **Merge request**, the issue, the skills its agent used, a **Terminal**. Each kind has its own size, wherever it sits, and every Terminal shares one.
 _Avoid_: Applet, widget, view, tab (the tab is only its handle)
 
 **Panel area**:

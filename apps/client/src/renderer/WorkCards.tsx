@@ -1,13 +1,13 @@
 import { Brain, ChevronRight, Circle, CircleCheck, CircleCheckBig, CircleDot, CircleSlash, FilePen, FileText, Globe, ListTodo, LoaderCircle, OctagonX, Search, Sparkles, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { toolLine, type PlanStatus, type SkillText as SkillTextRead, type ToolDiff, type TranscriptItem } from '../shared/api';
+import { toolLine, type PlanStatus, type SkillText as SkillTextRead, type ToolDiff, type ToolItem, type TranscriptItem } from '../shared/api';
 import { useApi } from './api';
 import { useTheme } from './appearance';
 import { TextDiffView } from './FileDiffView';
 import { Markdown } from './Markdown';
+import { isSkillCall, skillNameOf } from './skill-uses';
 
 type Thinking = Extract<TranscriptItem, { kind: 'thinking' }>;
-type Tool = Extract<TranscriptItem, { kind: 'tool' }>;
 type Plan = Extract<TranscriptItem, { kind: 'plan' }>;
 
 function Fold({ className, head, open, onToggle, children }: { className: string; head: ReactNode; open: boolean; onToggle: () => void; children: ReactNode }) {
@@ -68,7 +68,7 @@ const STATUS = {
   failed: { label: 'Failed', icon: <OctagonX className="sm" /> },
 } as const;
 
-export function ToolCard({ item, sessionId }: { item: Tool; sessionId: number }) {
+export function ToolCard({ item, sessionId }: { item: ToolItem; sessionId: number }) {
   const [open, setOpen] = useState(false);
   if (isSkillCall(item)) return <SkillCard item={item} sessionId={sessionId} />;
   const { tool, what } = toolLine(item);
@@ -93,20 +93,7 @@ export function ToolCard({ item, sessionId }: { item: Tool; sessionId: number })
   );
 }
 
-function isSkillCall(call: Tool): boolean {
-  return call.name?.toLowerCase() === 'skill';
-}
-
-function skillNameOf(call: Tool): string {
-  try {
-    const { skill, name } = JSON.parse(call.input ?? '{}') as { skill?: unknown; name?: unknown };
-    const named = [skill, name].find((value): value is string => typeof value === 'string' && value !== '');
-    if (named) return named;
-  } catch {}
-  return call.title.replace(/^Load skill:\s*/, '');
-}
-
-function SkillCard({ item, sessionId }: { item: Tool; sessionId: number }) {
+function SkillCard({ item, sessionId }: { item: ToolItem; sessionId: number }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="tools">
@@ -129,7 +116,7 @@ function SkillCard({ item, sessionId }: { item: Tool; sessionId: number }) {
   );
 }
 
-function SkillText({ item, sessionId }: { item: Tool; sessionId: number }) {
+export function SkillText({ item, sessionId }: { item: ToolItem; sessionId: number }) {
   const api = useApi();
   const [read, setRead] = useState<SkillTextRead>();
   const completed = item.status === 'completed';
@@ -155,7 +142,7 @@ function SkillText({ item, sessionId }: { item: Tool; sessionId: number }) {
   );
 }
 
-function ToolDetail({ item }: { item: Tool }) {
+function ToolDetail({ item }: { item: ToolItem }) {
   return (
     <>
       {item.command !== undefined ? (
@@ -189,7 +176,7 @@ function ToolDiffs({ diffs }: { diffs: ToolDiff[] }) {
   ));
 }
 
-function StatusIcon({ status }: { status: Tool['status'] }) {
+function StatusIcon({ status }: { status: ToolItem['status'] }) {
   return (
     <span className={`tool-status ${status}${status === 'running' ? ' spin' : ''}`} role="img" aria-label={STATUS[status].label} title={STATUS[status].label}>
       {STATUS[status].icon}
@@ -198,10 +185,10 @@ function StatusIcon({ status }: { status: Tool['status'] }) {
 }
 
 export interface ToolRun {
-  run: Array<Tool | Thinking>;
+  run: Array<ToolItem | Thinking>;
 }
 
-export function withRuns<P>(parts: P[], callOf: (part: P) => Tool | undefined, thoughtsOf: (part: P) => Thinking[] | undefined): Array<P | ToolRun> {
+export function withRuns<P>(parts: P[], callOf: (part: P) => ToolItem | undefined, thoughtsOf: (part: P) => Thinking[] | undefined): Array<P | ToolRun> {
   const runCallOf = (part: P) => {
     const call = callOf(part);
     return call && !isSkillCall(call) ? call : undefined;
@@ -241,7 +228,7 @@ const CATEGORY: Record<Category, { icon: LucideIcon; label: string; says: (n: nu
   other: { icon: Wrench, label: 'Other tools', says: (n) => `${n} other ${n === 1 ? 'call' : 'calls'}` },
 };
 
-function categoryOf(call: Tool): Category {
+function categoryOf(call: ToolItem): Category {
   const kind = call.toolKind ?? '';
   const name = (call.name ?? '').toLowerCase();
   if (call.command !== undefined || kind === 'execute' || name === 'bash' || name === 'shell') return 'run';
@@ -252,13 +239,13 @@ function categoryOf(call: Tool): Category {
   return 'other';
 }
 
-function filesOf(call: Tool): string[] {
+function filesOf(call: ToolItem): string[] {
   if (call.diffs?.length) return call.diffs.map((d) => d.path);
   if (call.subject) return call.subject.split(', ');
   return [`#${call.toolCallId}`];
 }
 
-function summaryOf(calls: Tool[]): { categories: Category[]; text: string } {
+function summaryOf(calls: ToolItem[]): { categories: Category[]; text: string } {
   const counted = new Map<Category, Set<string>>();
   for (const call of calls) {
     const category = categoryOf(call);
@@ -272,7 +259,7 @@ function summaryOf(calls: Tool[]): { categories: Category[]; text: string } {
 
 export function ToolRunCard({ run, live }: { run: ToolRun['run']; live: boolean }) {
   const [open, setOpen] = useState(false);
-  const calls = run.filter((m): m is Tool => m.kind === 'tool');
+  const calls = run.filter((m): m is ToolItem => m.kind === 'tool');
   const last = calls.at(-1)!;
   const failed = calls.filter((c) => c.status === 'failed').length;
   const now = live ? (calls.findLast((c) => c.status === 'running') ?? last) : undefined;
@@ -314,7 +301,7 @@ export function ToolRunCard({ run, live }: { run: ToolRun['run']; live: boolean 
   );
 }
 
-function ToolRow({ item }: { item: Tool }) {
+function ToolRow({ item }: { item: ToolItem }) {
   const [open, setOpen] = useState(false);
   const { tool, what } = toolLine(item);
   return (

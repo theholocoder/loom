@@ -915,7 +915,7 @@ export type ApprovalState = 'asked' | 'approved' | 'approved-session' | 'approve
 
 export type ApprovalDecision = 'once' | 'session' | 'always' | 'deny';
 
-export function toolLine(call: Pick<Extract<TranscriptItem, { kind: 'tool' }>, 'name' | 'toolKind' | 'command' | 'subject' | 'title'>): { tool: string; what?: string } {
+export function toolLine(call: Pick<ToolItem, 'name' | 'toolKind' | 'command' | 'subject' | 'title'>): { tool: string; what?: string } {
   const tool = call.name ?? call.toolKind ?? 'tool';
   const what = call.command ?? call.subject ?? (call.title === tool ? undefined : call.title);
   return what === undefined ? { tool } : { tool, what };
@@ -1013,6 +1013,16 @@ export type TranscriptItem =
   | { kind: 'merge-request-ended'; id: number; number: number; url: string; state: EndedMergeRequestState; archived: boolean; unsavedWork?: UnsavedWork; archivedByUser?: boolean; branch?: string; mergedHead?: string; branchDeleted?: string };
 
 export type MergeRequestEnded = Extract<TranscriptItem, { kind: 'merge-request-ended' }>;
+
+export type ToolItem = Extract<TranscriptItem, { kind: 'tool' }>;
+
+export function subagentOfCall(item: ToolItem, subagents: readonly Subagent[]): Subagent | undefined {
+  return subagents.find((s) => s.id === item.subagentId) ?? subagents.find((s) => s.toolCallId === item.toolCallId && s.depth >= 1);
+}
+
+export function startsSubagent(item: ToolItem, subagents: readonly Subagent[]): boolean {
+  return subagentOfCall(item, subagents) !== undefined;
+}
 
 export function branchToOffer(card: MergeRequestEnded, session: Pick<Session, 'mergeRequest'>): string | undefined {
   return card.state === 'merged' && !card.branchDeleted && session.mergeRequest?.url === card.url ? card.branch : undefined;

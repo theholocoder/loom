@@ -386,7 +386,7 @@ describe("the Session's Merge request", () => {
     expect(main.calls('sessions.requestMergeRequest')).toEqual([{ id: 1 }]);
     expect(main.calls('sessions.mergeRequest')).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: 'Add a Panel to the Side area' }));
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Changes', 'Terminal']);
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Changes', 'Skills', 'Terminal']);
     cleanup();
 
     const off = new FakeMain({ projects: [{ ...gitlab, forge: { state: 'no-remote', checking: false } }], sessions: [session()] });
