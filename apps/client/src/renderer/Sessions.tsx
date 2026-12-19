@@ -850,7 +850,12 @@ export function SessionView({
       }
     : undefined;
 
-  const panelContext = useSessionPanelStore({ diffComments, reviewNotes, openSession: onOpenSession }, panels.show);
+  const showInConversation = (itemId: number) => {
+    setViewing(undefined);
+    setDelegationFilter('all');
+    setShowingTurn(itemId);
+  };
+  const panelContext = useSessionPanelStore({ diffComments, reviewNotes, openSession: onOpenSession, showInConversation }, panels.show);
   const showFile = (path: string) => panelContext.show('changes', path);
   const showMergeRequest = (to?: PanelRequests['merge-request']) => panelContext.show('merge-request', to);
 
@@ -868,10 +873,6 @@ export function SessionView({
     live(turn, at) || turn.some(subagentRuns) ? groupCalls(turnParts(turn)) : foldWork(turn, (call) => runGoing && call.status === 'running');
   const conversationParts: ShownPart[] = delegates ? delegationParts(shownTurns, partsOf, live) : shownTurns.flatMap(partsOf);
   const needsYou = delegates ? needsYouOf(items) : [];
-  const showInConversation = (itemId: number) => {
-    setDelegationFilter('all');
-    setShowingTurn(itemId);
-  };
   const needsYouParts = (): ReactNode => {
     if (needsYou.length === 0) return <p className="needs-you-none">Nothing needs you.</p>;
     const turns = turnsOf(items);

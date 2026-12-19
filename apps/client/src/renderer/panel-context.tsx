@@ -15,6 +15,7 @@ export interface SessionPanelShared {
   diffComments: DiffComments;
   reviewNotes?: ReviewNotes;
   openSession?: (session: Session) => void;
+  showInConversation?: (itemId: number) => void;
 }
 
 export interface SessionPanelContextValue extends SessionPanelShared {

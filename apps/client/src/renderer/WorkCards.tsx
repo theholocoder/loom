@@ -5,6 +5,7 @@ import { useApi } from './api';
 import { useTheme } from './appearance';
 import { TextDiffView } from './FileDiffView';
 import { Markdown } from './Markdown';
+import { isSkillCall, skillNameOf } from './skill-uses';
 
 type Thinking = Extract<TranscriptItem, { kind: 'thinking' }>;
 type Tool = Extract<TranscriptItem, { kind: 'tool' }>;
@@ -91,19 +92,6 @@ export function ToolCard({ item, sessionId }: { item: Tool; sessionId: number })
       </Fold>
     </div>
   );
-}
-
-function isSkillCall(call: Tool): boolean {
-  return call.name?.toLowerCase() === 'skill';
-}
-
-function skillNameOf(call: Tool): string {
-  try {
-    const { skill, name } = JSON.parse(call.input ?? '{}') as { skill?: unknown; name?: unknown };
-    const named = [skill, name].find((value): value is string => typeof value === 'string' && value !== '');
-    if (named) return named;
-  } catch {}
-  return call.title.replace(/^Load skill:\s*/, '');
 }
 
 function SkillCard({ item, sessionId }: { item: Tool; sessionId: number }) {

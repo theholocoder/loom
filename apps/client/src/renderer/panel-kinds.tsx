@@ -1,4 +1,4 @@
-import { CircleDot, FileDiff, GitPullRequest, SquareTerminal, type LucideIcon } from 'lucide-react';
+import { CircleDot, FileDiff, GitPullRequest, Sparkles, SquareTerminal, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Project, Session, TerminalInfo } from '../shared/api';
 import { PANEL_SPECS, terminalOf, type PanelId, type PanelKind, type PanelKindSpec } from '../shared/panels';
@@ -9,6 +9,7 @@ import { NestedSessionsIcon, nestedSessions } from './NestedSessions';
 import { NestedSessionsPanel } from './NestedSessionsPanel';
 import { countText } from '../shared/counted';
 import { mergeRequestCanReview, MergeRequestPanel } from './MergeRequestPanel';
+import { SkillsPanel } from './SkillsPanel';
 import { useSessionPanels, type PanelState } from './panel-context';
 import type { PanelsControl } from './Panels';
 import { TerminalView } from './TerminalView';
@@ -87,6 +88,12 @@ export const PANELS: Record<PanelKind, PanelKindView> = {
     offered: (session) => !!session.issue,
     render: ({ session, project, control, onError }) => <IssuePanel session={session} project={project} onUnlinked={() => control.close('issue')} onError={onError} />,
   },
+  skills: {
+    ...PANEL_SPECS.skills,
+    label: 'Skills',
+    icon: Sparkles,
+    render: (props) => <Skills {...props} />,
+  },
   terminal: {
     ...PANEL_SPECS.terminal,
     label: 'Terminal',
@@ -102,6 +109,11 @@ export const PANELS: Record<PanelKind, PanelKindView> = {
 function SessionsPanel({ session, project }: PanelProps) {
   const { openSession } = useSessionPanels();
   return <NestedSessionsPanel parent={session} project={project} onOpen={openSession} />;
+}
+
+function Skills({ session }: PanelProps) {
+  const { showInConversation } = useSessionPanels();
+  return <SkillsPanel session={session} onShow={showInConversation} />;
 }
 
 function Changes({ session }: PanelProps) {
