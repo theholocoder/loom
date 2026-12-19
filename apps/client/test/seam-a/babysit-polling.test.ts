@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { waitFor } from './harness';
 import { readCiOf } from '../../src/shared/api';
-import { URLS, MINUTE, QUIET_WINDOW, babysat, sessionOf, pollAfter, cardsOf, nextCard, pollNow, infoCards, graphql } from './babysit';
+import { URLS, MINUTE, PENDING_CI_POLL, QUIET_WINDOW, babysat, sessionOf, pollAfter, cardsOf, nextCard, pollNow, infoCards, graphql } from './babysit';
 
 describe('the polling rhythm and CI', () => {
-  it('polls every 3 minutes with no CI pending, every minute while some is, and reports CI only once it has all finished', async () => {
+  it('polls every 3 minutes with no CI pending, every 30 seconds while some is, and reports CI only once it has all finished', async () => {
     const running = { id: 2, name: 'e2e', status: 'IN_PROGRESS' };
     const failed = { id: 1, name: 'unit', conclusion: 'FAILURE', url: 'https://ci/1' };
     const { machine, main, id, forge } = await babysat('gh');
@@ -28,9 +28,9 @@ describe('the polling rhythm and CI', () => {
     expect(card.ci).toBe('failed');
   });
 
-  it('polls a minute after a poll that saw CI pending', async () => {
+  it('polls 30 seconds after a poll that saw CI pending', async () => {
     const { main, id } = await babysat('gh', { checks: [{ id: 2, name: 'e2e', status: 'QUEUED' }] });
-    await pollAfter(main, id, MINUTE);
+    await pollAfter(main, id, PENDING_CI_POLL);
     expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toMatchObject({ status: 'pending' });
   });
 
@@ -61,7 +61,7 @@ describe('the polling rhythm and CI', () => {
   it('shows a green CI as an info card, once', async () => {
     const { main, id, forge } = await babysat('gh', { checks: [{ id: 2, name: 'e2e', status: 'IN_PROGRESS' }] });
     forge({ checks: [{ id: 2, name: 'e2e', conclusion: 'SUCCESS' }] });
-    await pollAfter(main, id, MINUTE);
+    await pollAfter(main, id, PENDING_CI_POLL);
     await pollNow(main, id);
 
     const items = await waitFor(main.api, 'transcript', (list) => infoCards(list).length > 0, { sessionId: id });
@@ -110,7 +110,7 @@ describe('Babysit on GitLab', () => {
         { id: 4, author: 'octocat', body: 'My own' },
       ],
     });
-    await pollAfter(main, id, MINUTE);
+    await pollAfter(main, id, PENDING_CI_POLL);
     await main.elapse(QUIET_WINDOW);
 
     const card = await nextCard(main, id);
@@ -228,7 +228,7 @@ describe('the CI checks of a Merge request', () => {
     expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toMatchObject({ checks: [{ name: 'unit', state: 'pending' }] });
 
     forge({ checks: [{ id: 1, name: 'unit', conclusion: 'SUCCESS' }] });
-    await pollAfter(main, id, MINUTE);
+    await pollAfter(main, id, PENDING_CI_POLL);
     expect(sessionOf(await main.api.invoke('sessions.list'), id).babysit!.ci).toMatchObject({ checks: [{ name: 'unit', state: 'passed' }] });
   });
 });

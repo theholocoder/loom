@@ -6,7 +6,7 @@ import { ciOf, readMergeRequestActivity, type MergeRequestActivity } from '../pr
 import type { LoomDatabase } from '../storage/database';
 import { Topic } from '../topic';
 
-export const POLL_WHILE_CI_PENDING_MS = 60_000;
+export const POLL_WHILE_CI_PENDING_MS = 30_000;
 export const POLL_MS = 3 * 60_000;
 export const QUIET_WINDOW_MS = 2 * 60_000;
 
