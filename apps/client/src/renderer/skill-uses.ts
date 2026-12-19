@@ -3,12 +3,17 @@ import { promptTokens } from './prompt-tokens';
 
 export type SkillUser = 'user' | 'agent' | 'subagent';
 
+export interface SkillFiring {
+  at?: number;
+  itemId?: number;
+  subagent?: string;
+}
+
 export interface SkillUse {
   name: string;
   by: SkillUser;
-  count: number;
-  lastAt?: number;
-  itemId?: number;
+  firings: SkillFiring[];
+  call?: ToolItem;
 }
 
 export interface SkillSources {
@@ -30,15 +35,14 @@ export function skillNameOf(call: Pick<ToolItem, 'input' | 'title'>): string {
   return call.title.replace(/^Load skill:\s*/, '');
 }
 
-interface Fired {
+interface Fired extends SkillFiring {
   name: string;
   by: SkillUser;
-  at?: number;
   place: number;
-  itemId?: number;
+  call?: ToolItem;
 }
 
-type ConversationSpot = Pick<Fired, 'place' | 'itemId'>;
+type ConversationSpot = Pick<Fired, 'place' | 'itemId' | 'subagent'>;
 
 function skillsSentIn(items: readonly TranscriptItem[], commands: SkillSources['commands']): Fired[] {
   const skills = commands.filter((command) => command.kind === 'skill');
@@ -52,7 +56,7 @@ function skillsLoadedIn(items: readonly TranscriptItem[], by: SkillUser, spotOf:
   let at = startedAt;
   items.forEach((item, place) => {
     if ('at' in item && item.at !== undefined) at = item.at;
-    if (item.kind === 'tool' && isSkillCall(item)) fired.push({ name: skillNameOf(item), by, at, ...spotOf(place, item) });
+    if (item.kind === 'tool' && isSkillCall(item)) fired.push({ name: skillNameOf(item), by, at, call: item, ...spotOf(place, item) });
   });
   return fired;
 }
@@ -72,7 +76,7 @@ function rootOf(subagent: Subagent, subagents: readonly Subagent[]): Subagent {
 function startOf(subagent: Subagent, items: readonly TranscriptItem[], subagents: readonly Subagent[]): ConversationSpot {
   const root = rootOf(subagent, subagents);
   const place = items.findIndex((item) => item.kind === 'tool' && subagentOfCall(item, [root]) !== undefined);
-  return place === -1 ? { place } : { place, itemId: items[place]!.id };
+  return { place, subagent: subagent.description, ...(place !== -1 && { itemId: items[place]!.id }) };
 }
 
 const newestFirst = (a: Fired, b: Fired) => b.place - a.place || (b.at ?? 0) - (a.at ?? 0);
@@ -87,12 +91,19 @@ export function skillUses(items: readonly TranscriptItem[], { commands, subagent
     }),
   ];
   const groups = new Map<string, Fired[]>();
-  for (const use of fired) {
+  for (const use of fired.sort((a, b) => newestFirst(b, a))) {
     const key = `${use.by} ${use.name}`;
     groups.set(key, [...(groups.get(key) ?? []), use]);
   }
-  const latest = [...groups.values()].map((uses) => ({ uses, last: uses.reduce((a, b) => (newestFirst(b, a) <= 0 ? b : a)) }));
-  return latest
-    .sort((a, b) => newestFirst(a.last, b.last))
-    .map(({ uses, last }) => ({ name: last.name, by: last.by, count: uses.length, ...(last.at !== undefined && { lastAt: last.at }), ...(last.itemId !== undefined && { itemId: last.itemId }) }));
+  return [...groups.values()]
+    .sort((a, b) => newestFirst(a.at(-1)!, b.at(-1)!))
+    .map((uses) => {
+      const { name, by } = uses[0]!;
+      const call = uses.findLast((use) => use.call)?.call;
+      return { name, by, firings: uses.map(firingOf), ...(call && { call }) };
+    });
+}
+
+function firingOf({ at, itemId, subagent }: Fired): SkillFiring {
+  return { ...(at !== undefined && { at }), ...(itemId !== undefined && { itemId }), ...(subagent !== undefined && { subagent }) };
 }

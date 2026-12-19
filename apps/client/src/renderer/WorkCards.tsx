@@ -116,7 +116,7 @@ function SkillCard({ item, sessionId }: { item: ToolItem; sessionId: number }) {
   );
 }
 
-function SkillText({ item, sessionId }: { item: ToolItem; sessionId: number }) {
+export function SkillText({ item, sessionId }: { item: ToolItem; sessionId: number }) {
   const api = useApi();
   const [read, setRead] = useState<SkillTextRead>();
   const completed = item.status === 'completed';
