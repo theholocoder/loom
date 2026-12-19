@@ -20,7 +20,7 @@ A **Session** that another Session of its **Project**, its **Parent session**, s
 _Avoid_: Lead, child session, sub-session, Subagent (an agent's own, inside one Session)
 
 **Parent session**:
-The **Session** that started a **Nested session**: the one Loom tells about it, the only one that can act on it, and the one whose archiving or deleting takes it along. The first Session of a **Session tree** has none.
+The **Session** that started a **Nested session**: the one Loom tells about it, the only one that can act on it, and the one whose archiving or deleting takes it along. The first Session of a **Session tree** has none. Each message it sends its Nested session (the first one too) reaches the agent with a note naming it, not the user, slash commands aside, and the conversation labels it with its name; it may guide the work, but only the user decides.
 _Avoid_: Lead, spawner, owner
 
 **Session tree**:

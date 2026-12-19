@@ -508,4 +508,7 @@ export const migrations: Migration[] = [
   async (db) => {
     await db.schema.alterTable('sessions').addColumn('pinned', 'integer', (c) => c.notNull().defaultTo(0)).execute();
   },
+  async (db) => {
+    await db.schema.alterTable('queued_messages').addColumn('by_parent', 'integer', (c) => c.notNull().defaultTo(0)).execute();
+  },
 ];

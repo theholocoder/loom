@@ -1,7 +1,7 @@
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { tempDir, waitFor } from './harness';
+import { tempDir, waitFor, type AcpMessage } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
 import { session, started, loomTool, startSession, toolOutputs, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
 
@@ -82,6 +82,40 @@ describe('a Session driving its Nested sessions', () => {
       ['agent', 'Cart written.'],
       ['user', 'Add the totals too.'],
       ['agent', 'Totals added.'],
+    ]);
+  });
+
+  it("names itself to its Nested session's agent on every prompt it sends, queued ones too, but for a slash command, and the user's own messages stay unmarked", async () => {
+    const { machine, checkout } = parentMachine(
+      {
+        prompt: 'Redesign the checkout',
+        chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), { hold: 'written' }, loomTool('send_message', { session: 2, message: 'Add the totals too.' }), loomTool('send_message', { session: 2, message: '/review' }), 'Done.'],
+      },
+      { 'Write the cart': [{ chunks: ['Cart written.'] }, { chunks: [{ hold: 'totals' }, 'Totals added.'] }, { chunks: ['Reviewed.'] }, { chunks: ['Euros it is.'] }] },
+    );
+    const { main, project } = await withNestedSessions(machine, checkout);
+
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'));
+    machine.release('written');
+    await turnDone(main, parent.id);
+    expect((await main.api.invoke('sessions.list')).find((s) => s.id === 2)!.queue).toEqual([expect.objectContaining({ text: '/review', byParent: true })]);
+    machine.release('totals');
+    await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Reviewed.'), { sessionId: 2 });
+    await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting'));
+    await main.api.invoke('sessions.send', { id: 2, prompt: 'Use euros.' });
+    const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent' && i.text === 'Euros it is.'), { sessionId: 2 });
+
+    const note = '[Loom: your Parent session 1 "Redesign the checkout" sent this message, not the user.]';
+    const textOf = (m: AcpMessage) => (m.message.params!.prompt as Array<{ text?: string }>).map((block) => block.text ?? '').join('');
+    const prompts = machine.acpMessages().filter((m) => m.message.method === 'session/prompt');
+    const pid = prompts.find((m) => textOf(m).includes('Write the cart'))!.pid;
+    expect(prompts.filter((m) => m.pid === pid).map(textOf)).toEqual([`${note}\n\nWrite the cart`, `${note}\n\nAdd the totals too.`, '/review', 'Use euros.']);
+    expect(items.flatMap((i) => (i.kind === 'user' ? [{ text: i.text, ...(i.byParent && { byParent: i.byParent }) }] : []))).toEqual([
+      { text: 'Write the cart', byParent: true },
+      { text: 'Add the totals too.', byParent: true },
+      { text: '/review', byParent: true },
+      { text: 'Use euros.' },
     ]);
   });
 
