@@ -21,7 +21,7 @@ import { checkAttachments, type Attachments } from './attachments';
 import { Subagents } from './subagents';
 import { launchRecovering, type RecoveringEnvironment } from './agent-recovery';
 import { NestedSessionTools, type NestedSessionRequest, type MessageDelivery, type StartedSession } from './nested-session-tools';
-import { delegationInstructions, NESTED_SESSION_INSTRUCTIONS } from './delegation-instructions';
+import { delegationInstructions } from './delegation-instructions';
 import { SESSION_INSTRUCTIONS } from './session-instructions';
 import { messageNotification, notificationOf, promptTextOf } from './nested-session-notifications';
 import type { ToolAnswer, ToolCall } from '../environments/bridge-connection';
@@ -1916,10 +1916,9 @@ export class Sessions {
   private loomToolsOf(session: Session, bridgeAddress: string | undefined): Pick<LoomTools, 'env' | 'instructions'> {
     const on = this.options.nestedSessions();
     this.toolsLaunched.set(session.id, on);
-    const sessionInstructions = session.parentId === undefined ? SESSION_INSTRUCTIONS : `${SESSION_INSTRUCTIONS}\n\n${NESTED_SESSION_INSTRUCTIONS}`;
-    if (!on) return { ...(bridgeAddress && { env: this.nestedSessionTools.env(session, bridgeAddress) }), instructions: sessionInstructions };
+    if (!on) return { ...(bridgeAddress && { env: this.nestedSessionTools.env(session, bridgeAddress) }), instructions: SESSION_INSTRUCTIONS };
     const usersInstructions = this.options.project(session.projectId)?.delegationInstructions || this.options.delegationInstructions() || undefined;
-    const instructions = `${sessionInstructions}\n\n${delegationInstructions(usersInstructions)}`;
+    const instructions = `${SESSION_INSTRUCTIONS}\n\n${delegationInstructions(usersInstructions)}`;
     return { ...(bridgeAddress && { env: this.nestedSessionTools.env(session, bridgeAddress) }), instructions };
   }
 

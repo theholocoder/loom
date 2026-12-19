@@ -3,8 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tempDir, waitFor, type AcpMessage } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
-import { NESTED_SESSION_INSTRUCTIONS } from '../../src/main/sessions/delegation-instructions';
-import { mcpEnv, session, started, loomTool, startSession, toolOutputs, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
+import { session, started, loomTool, startSession, toolOutputs, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
 
 describe('a Session driving its Nested sessions', () => {
   const parsed = (output: { output: string }) => JSON.parse(output.output) as Record<string, unknown>;
@@ -112,9 +111,6 @@ describe('a Session driving its Nested sessions', () => {
     const prompts = machine.acpMessages().filter((m) => m.message.method === 'session/prompt');
     const pid = prompts.find((m) => textOf(m).includes('Write the cart'))!.pid;
     expect(prompts.filter((m) => m.pid === pid).map(textOf)).toEqual([`${note}\n\nWrite the cart`, `${note}\n\nAdd the totals too.`, '/review', 'Use euros.']);
-    const instructions = machine.acpMessages().filter((m) => m.message.method === 'session/new').map((m) => ({ pid: m.pid, text: mcpEnv(m).find((v) => v.name === 'LOOM_MCP_INSTRUCTIONS')!.value }));
-    expect(instructions.find((i) => i.pid === pid)!.text).toContain(NESTED_SESSION_INSTRUCTIONS);
-    expect(instructions.find((i) => i.pid !== pid)!.text).not.toContain(NESTED_SESSION_INSTRUCTIONS);
     expect(items.flatMap((i) => (i.kind === 'user' ? [{ text: i.text, ...(i.byParent && { byParent: i.byParent }) }] : []))).toEqual([
       { text: 'Write the cart', byParent: true },
       { text: 'Add the totals too.', byParent: true },

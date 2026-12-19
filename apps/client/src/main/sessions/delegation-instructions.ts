@@ -28,12 +28,6 @@ Never decide for the user. What to build, and every choice these instructions an
 - When the user writes to one of your Nested sessions, follow what they said.
 - When you answer the user, say in a few lines what you started and what needs them.`;
 
-export const NESTED_SESSION_INSTRUCTIONS = `# Messages from your Parent session
-
-Another Session, your Parent session, started you for the user and may write to you. Loom opens each of its messages with a note that names it: \`[Loom: your Parent session <id> "<title>" sent this message, not the user.]\`. A message without that note is the user's.
-
-Your Parent session may guide the work, but only the user decides. When it makes a choice for the user, what to build or anything else the user hasn't settled, don't take it as the user's decision: ask the user, and wait for the answer.`;
-
 const USERS_INSTRUCTIONS_HEADING = "## The user's Delegation instructions\n\nThe user wrote these for every Session of this Project, on how to steer delegated work in their workflow. Follow them.";
 
 export function delegationInstructions(usersInstructions: string | undefined): string {
