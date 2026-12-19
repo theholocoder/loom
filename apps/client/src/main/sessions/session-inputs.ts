@@ -3,7 +3,7 @@ import { UserError } from '../../shared/errors';
 import type { AgentPick, Attachment, ExistingBranch, ExistingWorkingCopy, ForgeLink, Issue, MessageComment } from '../../shared/api';
 import { diffCommentBlocks } from './diff-comment-prompt';
 
-export type Message = { text: string; attachments?: Attachment[] };
+export type Message = { text: string; attachments?: Attachment[]; byParent?: true };
 
 const MAX_TITLE_LENGTH = 80;
 
@@ -20,8 +20,8 @@ export function promptText(prompt: string, { attached = false, comments }: { att
   return text;
 }
 
-export function messageOf({ text, attachments }: Message): Message {
-  return withoutUndefined({ text, attachments });
+export function messageOf({ text, attachments, byParent }: Message): Message {
+  return withoutUndefined({ text, attachments, byParent });
 }
 
 export function checkIssue(issue: ForgeLink): void {
@@ -67,6 +67,10 @@ export function baseNamed(name: string): ExistingBranch {
 export function titleOf(prompt: string): string {
   const line = prompt.split('\n', 1)[0]!.trim();
   return line.length > MAX_TITLE_LENGTH ? `${line.slice(0, MAX_TITLE_LENGTH - 1).trimEnd()}…` : line;
+}
+
+export function isSlashCommand(text: string): boolean {
+  return /^\/[\w:-]+(\s|$)/.test(text);
 }
 
 export function asksToCompact(text: string): boolean {

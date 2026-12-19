@@ -1,5 +1,6 @@
 import type { FeedbackItem, NestedSessionNotification, NestedSessionNotificationKind, Session, TranscriptItem, WaitingReason } from '../../shared/api';
 import { withoutUndefined } from '../../shared/objects';
+import { isSlashCommand } from './session-inputs';
 
 export const NOTIFICATION_HEADING = 'Nested session notification from Loom, not a message from the user:';
 
@@ -73,6 +74,11 @@ export function notificationsPrompt(notifications: NestedSessionNotification[], 
   return text ? `${told}\n\n${USERS_MESSAGE}\n\n${text}` : told;
 }
 
-export function promptTextOf({ text, notifications }: Prompt): string {
-  return notifications ? notificationsPrompt(notifications, text) : text;
+export function senderNote(parent: Pick<Session, 'id' | 'title'>): string {
+  return `[Loom: your Parent session ${parent.id} "${parent.title}" sent this message, not the user.]`;
+}
+
+export function promptTextOf({ text, notifications, byParent }: Pick<Prompt, 'text' | 'notifications' | 'byParent'>, parent: Pick<Session, 'id' | 'title'> | undefined): string {
+  const sent = byParent && parent && !isSlashCommand(text) ? `${senderNote(parent)}\n\n${text}` : text;
+  return notifications ? notificationsPrompt(notifications, sent) : sent;
 }

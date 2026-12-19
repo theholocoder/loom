@@ -325,7 +325,10 @@ function acp() {
       if (running) return send({ id, error: { code: -32603, message: 'session is busy' } });
       if (prompts === 0) {
         const text = (params?.prompt ?? []).map((block) => block.text ?? '').join('');
-        prompted = Object.entries(script.acp?.promptTurns ?? {}).find(([start]) => text.includes(start))?.[1];
+        const endOf = (start) => (text.includes(start) ? text.lastIndexOf(start) + start.length : -1);
+        prompted = Object.entries(script.acp?.promptTurns ?? {})
+          .filter(([start]) => endOf(start) >= 0)
+          .sort(([a], [b]) => endOf(b) - endOf(a))[0]?.[1];
       }
       const turn = toolLess ? nextToolLessTurn(scriptPath, script.acp?.toolLessTurns) : (turns()[prompts++] ?? { chunks: [] });
       const current = { cancelled: false };

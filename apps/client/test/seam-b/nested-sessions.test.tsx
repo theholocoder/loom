@@ -244,6 +244,33 @@ describe('Nested session notifications in the Parent session’s conversation', 
   });
 });
 
+describe("a Nested session's conversation", () => {
+  const cart: Session = { ...root, id: 8, title: 'Cart', parentId: root.id };
+
+  it("labels the messages its Parent session sent with the Parent session's name, which opens it, and leaves the user's unlabelled", () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
+    openSession(cart);
+    act(() =>
+      main.publish(
+        'transcript',
+        [
+          { kind: 'user', id: 0, text: 'Write the cart', byParent: true },
+          { kind: 'agent', id: 1, text: 'Cart written.', streaming: false },
+          { kind: 'user', id: 2, text: 'Use euros.' },
+        ],
+        { sessionId: cart.id },
+      ),
+    );
+
+    const conversation = within(screen.getByRole('main', { name: 'Session' }));
+    expect(conversation.getAllByText('sent this message').map((line) => line.parentElement!.textContent)).toEqual(['Checkout redesignsent this message']);
+    expect(conversation.getByText('Write the cart').closest('[data-item-id]')!.textContent).toContain('Checkout redesignsent this message');
+    expect(conversation.getByText('Use euros.').closest('[data-item-id]')!.textContent).not.toContain('sent this message');
+    fireEvent.click(conversation.getByRole('button', { name: 'Checkout redesign' }));
+    expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Checkout redesign')).toBeTruthy();
+  });
+});
+
 describe("a Parent session's conversation between the user's messages", () => {
   const cart: Session = { ...root, id: 8, title: 'Cart', parentId: root.id };
   const payment: Session = { ...root, id: 9, title: 'Payment', parentId: root.id };

@@ -21,9 +21,9 @@ import { checkAttachments, type Attachments } from './attachments';
 import { Subagents } from './subagents';
 import { launchRecovering, type RecoveringEnvironment } from './agent-recovery';
 import { NestedSessionTools, type NestedSessionRequest, type MessageDelivery, type StartedSession } from './nested-session-tools';
-import { delegationInstructions } from './delegation-instructions';
+import { delegationInstructions, NESTED_SESSION_INSTRUCTIONS } from './delegation-instructions';
 import { SESSION_INSTRUCTIONS } from './session-instructions';
-import { messageNotification, notificationOf, notificationsPrompt, promptTextOf } from './nested-session-notifications';
+import { messageNotification, notificationOf, promptTextOf } from './nested-session-notifications';
 import type { ToolAnswer, ToolCall } from '../environments/bridge-connection';
 import type { AgentCommand, AskingSubagent, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
 import { Topic } from '../topic';
@@ -47,7 +47,7 @@ import { AgentImages } from './agent-images';
 import { LinkCalls, type LinkTool } from './link-calls';
 import { RunCards } from './run-cards';
 import type { Namer, SessionNames } from './smart-names';
-import { baseNamed, checkBranch, checkExisting, checkIssue, checkPick, CONTINUE_AFTER_STOP_PROMPT, CONTINUE_PROMPT, continueAfterErrorPrompt, issuePrompt, mergeRequestPrompt, messageOf, promptText, titleOf, type Message } from './session-inputs';
+import { baseNamed, checkBranch, checkExisting, checkIssue, checkPick, CONTINUE_AFTER_STOP_PROMPT, CONTINUE_PROMPT, continueAfterErrorPrompt, issuePrompt, mergeRequestPrompt, isSlashCommand, messageOf, promptText, titleOf, type Message } from './session-inputs';
 
 export interface SessionsOptions {
   db: LoomDatabase;
@@ -467,7 +467,7 @@ export class Sessions {
       await this.forget(id).catch((e: unknown) => console.error(`could not undo Session ${id}:`, e));
       throw new Error(`Loom could not keep the attachments: ${(error as Error).message}`, { cause: error });
     }
-    const message = messageOf({ text, attachments });
+    const message = messageOf({ text, attachments, byParent: parentId === undefined ? undefined : true });
     this.transcripts.start(id);
     this.transcripts.add(id, { kind: 'user', ...message });
     this.store.publish();
@@ -560,7 +560,7 @@ export class Sessions {
     const { agent } = this.store.get(id);
     await this.options.adoptDefaultAgent(projectId, agent).catch((e: unknown) => console.error(`could not make ${agent} the default agent of Project ${projectId}:`, e));
     void this.git.lookUpBranch(id);
-    void this.run(id, message).finally(() => {
+    void this.run(id, { ...message, text: this.promptTextOf(id, message) }).finally(() => {
       if (this.store.has(id) && !this.store.isDeleted(id)) this.store.update(id, { setup: undefined });
     });
   }
@@ -690,7 +690,7 @@ export class Sessions {
     if (reopening) this.assertCanReopen(id);
     else if (!queues()) this.assertCanReply(id);
     const attachments = newAttachments.length ? await this.options.attachments.store(id, newAttachments) : undefined;
-    const message = messageOf({ text, attachments });
+    const message = messageOf({ text, attachments, byParent: byParent || undefined });
     this.resetAutoPrompts(id);
     if (!byParent) this.nestedSessionInbox.resetTurns(id);
     if (reopening) {
@@ -911,7 +911,7 @@ export class Sessions {
     this.queue.dequeue(id, current.id);
     let steered: Steered;
     try {
-      steered = await steer({ text: current.text, files });
+      steered = await steer({ text: this.promptTextOf(id, current), files });
     } catch (error) {
       if (this.store.isDeleted(id)) return;
       this.queue.put(id, current);
@@ -1020,7 +1020,7 @@ export class Sessions {
     const environment = this.environmentOf(session);
     this.setStatus(id, { status: 'working' });
     environment.restart().catch(() => {});
-    void this.run(id, messageOf({ text: promptTextOf(prompt), attachments: prompt.attachments }));
+    void this.run(id, messageOf({ text: this.promptTextOf(id, prompt), attachments: prompt.attachments }));
   }
 
   async continue({ id }: { id: number }): Promise<void> {
@@ -1916,9 +1916,10 @@ export class Sessions {
   private loomToolsOf(session: Session, bridgeAddress: string | undefined): Pick<LoomTools, 'env' | 'instructions'> {
     const on = this.options.nestedSessions();
     this.toolsLaunched.set(session.id, on);
-    if (!on) return { ...(bridgeAddress && { env: this.nestedSessionTools.env(session, bridgeAddress) }), instructions: SESSION_INSTRUCTIONS };
+    const sessions = session.parentId === undefined ? SESSION_INSTRUCTIONS : `${SESSION_INSTRUCTIONS}\n\n${NESTED_SESSION_INSTRUCTIONS}`;
+    if (!on) return { ...(bridgeAddress && { env: this.nestedSessionTools.env(session, bridgeAddress) }), instructions: sessions };
     const usersInstructions = this.options.project(session.projectId)?.delegationInstructions || this.options.delegationInstructions() || undefined;
-    const instructions = `${SESSION_INSTRUCTIONS}\n\n${delegationInstructions(usersInstructions)}`;
+    const instructions = `${sessions}\n\n${delegationInstructions(usersInstructions)}`;
     return { ...(bridgeAddress && { env: this.nestedSessionTools.env(session, bridgeAddress) }), instructions };
   }
 
@@ -2110,9 +2111,15 @@ export class Sessions {
 
   private sendNext(id: number, message: Message): void {
     const notifications = isSlashCommand(message.text) ? [] : this.nestedSessionInbox.take(id);
-    this.transcripts.add(id, { kind: 'user', ...message, ...(notifications.length > 0 && { notifications }) });
+    const prompt = { ...message, ...(notifications.length > 0 && { notifications }) };
+    this.transcripts.add(id, { kind: 'user', ...prompt });
     this.setStatus(id, { status: 'working' });
-    void this.run(id, notifications.length > 0 ? { ...message, text: notificationsPrompt(notifications, message.text) } : message);
+    void this.run(id, { ...message, text: this.promptTextOf(id, prompt) });
+  }
+
+  private promptTextOf(id: number, prompt: Parameters<typeof promptTextOf>[0]): string {
+    const { parentId } = this.store.get(id);
+    return promptTextOf(prompt, parentId === undefined ? undefined : this.store.find(parentId));
   }
 
   private reportTurn(parentId: number, report: DelegationReport): boolean {
@@ -2322,8 +2329,4 @@ function endedEarly({ waitingReason }: Pick<Session, 'waitingReason'>): boolean 
 
 function beingRemoved(project: Pick<Project, 'name'>): Error {
   return new UserError(`The Project "${project.name}" is being removed.`);
-}
-
-function isSlashCommand(text: string): boolean {
-  return /^\/[\w:-]+(\s|$)/.test(text);
 }

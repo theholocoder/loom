@@ -137,6 +137,26 @@ export function NotificationLabels({ notifications, onOpen }: { notifications: N
   );
 }
 
+export function SentByParentLabel({ parentId, onOpen }: { parentId: number; onOpen?: (session: Session) => void }) {
+  const parent = useTopic('sessions')?.find((s) => s.id === parentId);
+  const name = parent?.title ?? 'Your Parent session';
+  return (
+    <div className="notification-labels">
+      <p className="notification-label">
+        <NestedSessionsIcon className="sm" aria-hidden="true" />
+        {parent && onOpen ? (
+          <button type="button" className="link who" onClick={() => onOpen(parent)}>
+            {name}
+          </button>
+        ) : (
+          <span className="who">{name}</span>
+        )}
+        <span>sent this message</span>
+      </p>
+    </div>
+  );
+}
+
 export function NotificationsPaused({ turns }: { turns: number }) {
   return (
     <div className="interruption" role="note">

@@ -20,9 +20,9 @@ export class MessageQueue {
   async load(): Promise<void> {
     const { db, store } = this.deps;
     const queued = await db.selectFrom('queued_messages').selectAll().orderBy('id').execute();
-    for (const { id, session_id, text, attachments } of queued) {
+    for (const { id, session_id, text, attachments, by_parent } of queued) {
       const session = store.find(session_id);
-      const message: QueuedMessage = attachments ? { id, text, attachments: JSON.parse(attachments) as Attachment[] } : { id, text };
+      const message: QueuedMessage = withoutUndefined({ id, text, attachments: attachments ? (JSON.parse(attachments) as Attachment[]) : undefined, byParent: by_parent ? (true as const) : undefined });
       if (session) store.put(session_id, { ...session, queue: [...(session.queue ?? []), message] });
       this.nextQueuedId = Math.max(this.nextQueuedId, id + 1);
     }
@@ -34,8 +34,8 @@ export class MessageQueue {
     return message;
   }
 
-  enqueue(id: number, { text, attachments }: Message): QueuedMessage {
-    const message: QueuedMessage = withoutUndefined({ id: this.nextQueuedId++, text, attachments });
+  enqueue(id: number, { text, attachments, byParent }: Message): QueuedMessage {
+    const message: QueuedMessage = withoutUndefined({ id: this.nextQueuedId++, text, attachments, byParent });
     this.put(id, message);
     return message;
   }
@@ -43,8 +43,8 @@ export class MessageQueue {
   put(id: number, message: QueuedMessage): void {
     const { store } = this.deps;
     store.update(id, { queue: [...(store.get(id).queue ?? []), message].sort((a, b) => a.id - b.id) });
-    const { text, attachments } = message;
-    const row = { id: message.id, session_id: id, text, attachments: attachments ? JSON.stringify(attachments) : null, created_at: this.deps.clock.now() };
+    const { text, attachments, byParent } = message;
+    const row = { id: message.id, session_id: id, text, attachments: attachments ? JSON.stringify(attachments) : null, by_parent: byParent ? 1 : 0, created_at: this.deps.clock.now() };
     store.write((trx) => trx.insertInto('queued_messages').values(row).execute());
   }
 
