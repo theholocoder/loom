@@ -1,9 +1,12 @@
 import type { FeedbackItem, NestedSessionNotification, NestedSessionNotificationKind, Session, TranscriptItem, WaitingReason } from '../../shared/api';
 import { withoutUndefined } from '../../shared/objects';
+import { isSlashCommand } from './session-inputs';
 
 export const NOTIFICATION_HEADING = 'Nested session notification from Loom, not a message from the user:';
 
 export const USERS_MESSAGE = "The user's message to you:";
+
+export const PARENTS_MESSAGE = "Your Parent session's message to you:";
 
 const FEEDBACK: Record<FeedbackItem['kind'], string> = {
   review: 'a review',
@@ -68,11 +71,20 @@ function lineOf({ sessionId, title, kind, detail }: NestedSessionNotification): 
   return detail ? `${said}: ${detail}` : `${said}.`;
 }
 
-export function notificationsPrompt(notifications: NestedSessionNotification[], text: string): string {
+export function notificationsPrompt(notifications: NestedSessionNotification[], text: string, heading = USERS_MESSAGE): string {
   const told = [NOTIFICATION_HEADING, ...notifications.map((notification) => `- ${lineOf(notification)}`)].join('\n');
-  return text ? `${told}\n\n${USERS_MESSAGE}\n\n${text}` : told;
+  return text ? `${told}\n\n${heading}\n\n${text}` : told;
 }
 
-export function promptTextOf({ text, notifications }: Prompt): string {
-  return notifications ? notificationsPrompt(notifications, text) : text;
+export type Sender = Pick<Session, 'id'> & Partial<Pick<Session, 'title'>>;
+
+function senderNote(parent: Sender): string {
+  const named = parent.title === undefined ? '' : ` ${JSON.stringify(parent.title)}`;
+  return `[Loom: your Parent session ${parent.id}${named} sent this message, not the user.]`;
+}
+
+export function promptTextOf({ text, notifications, byParent }: Pick<Prompt, 'text' | 'notifications' | 'byParent'>, parent: Sender | undefined): string {
+  const fromParent = byParent && parent && !isSlashCommand(text);
+  const sent = fromParent ? `${senderNote(parent)}\n\n${text}` : text;
+  return notifications ? notificationsPrompt(notifications, sent, fromParent ? PARENTS_MESSAGE : USERS_MESSAGE) : sent;
 }

@@ -633,6 +633,7 @@ export interface QueuedMessage {
   id: number;
   text: string;
   attachments?: Attachment[];
+  byParent?: true;
 }
 
 export function hasNothingToSend({ text, attachments }: Pick<QueuedMessage, 'text' | 'attachments'>): boolean {
@@ -974,7 +975,7 @@ export type Ask = QuestionItem | ApprovalItem;
 export type SessionAskItem = { kind: 'session-ask'; id: number; sessionId: number; title: string; ask: Ask };
 
 export type TranscriptItem =
-  | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; at?: number; notifications?: NestedSessionNotification[]; report?: DelegationReport }
+  | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; byParent?: true; at?: number; notifications?: NestedSessionNotification[]; report?: DelegationReport }
   | { kind: 'agent'; id: number; text: string; streaming: boolean; model?: string; primaryAgent?: string; at?: number; endedRun?: { at: number; lastItem: number }; attachments?: AgentAttachment[] }
   | { kind: 'plan'; id: number; entries: PlanEntry[] }
   | { kind: 'compaction'; id: number; compactionId: string; status: CompactionStatus; manual?: true; before?: number; after?: number; summary?: string; error?: string }

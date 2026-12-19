@@ -142,6 +142,7 @@ export interface QueuedMessagesTable {
   session_id: number;
   text: string;
   attachments: string | null;
+  by_parent: number;
   created_at: number;
 }
 

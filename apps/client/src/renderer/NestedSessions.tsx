@@ -114,25 +114,36 @@ export function NotificationLabels({ notifications, onOpen }: { notifications: N
   return (
     <div className="notification-labels">
       {notifications.map((notification, at) => {
-        const { icon: Icon, className } = NOTIFICATION_LOOKS[notification.kind];
         const session = sessions?.find((s) => s.id === notification.sessionId);
-        const name = session?.title ?? notification.title;
-        return (
-          <p key={at} className="notification-label">
-            <span className={className}>
-              <Icon className="sm" aria-hidden="true" />
-            </span>
-            {session && onOpen ? (
-              <button type="button" className="link who" onClick={() => onOpen(session)}>
-                {name}
-              </button>
-            ) : (
-              <span className="who">{name}</span>
-            )}
-            <span>{NOTIFICATION_HAPPENED[notification.kind]}</span>
-          </p>
-        );
+        return <SessionLabel key={at} look={NOTIFICATION_LOOKS[notification.kind]} session={session} name={session?.title ?? notification.title} said={NOTIFICATION_HAPPENED[notification.kind]} onOpen={onOpen} />;
       })}
+    </div>
+  );
+}
+
+function SessionLabel({ look: { icon: Icon, className }, session, name, said, onOpen }: { look: { icon: LucideIcon; className?: string }; session: Session | undefined; name: string; said: string; onOpen?: (session: Session) => void }) {
+  return (
+    <p className="notification-label">
+      <span className={className}>
+        <Icon className="sm" aria-hidden="true" />
+      </span>
+      {session && onOpen ? (
+        <button type="button" className="link who" onClick={() => onOpen(session)}>
+          {name}
+        </button>
+      ) : (
+        <span className="who">{name}</span>
+      )}
+      <span>{said}</span>
+    </p>
+  );
+}
+
+export function SentByParentLabel({ parentId, onOpen }: { parentId: number; onOpen?: (session: Session) => void }) {
+  const parent = useTopic('sessions')?.find((s) => s.id === parentId);
+  return (
+    <div className="notification-labels">
+      <SessionLabel look={{ icon: NestedSessionsIcon }} session={parent} name={parent?.title ?? 'Your Parent session'} said="sent this message" onOpen={onOpen} />
     </div>
   );
 }
