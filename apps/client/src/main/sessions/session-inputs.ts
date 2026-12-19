@@ -20,6 +20,10 @@ export function promptText(prompt: string, { attached = false, comments }: { att
   return text;
 }
 
+export function sentByParent(byParent: boolean): true | undefined {
+  return byParent || undefined;
+}
+
 export function messageOf({ text, attachments, byParent }: Message): Message {
   return withoutUndefined({ text, attachments, byParent });
 }

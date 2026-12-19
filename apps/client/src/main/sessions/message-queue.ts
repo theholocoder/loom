@@ -3,7 +3,7 @@ import { UserError } from '../../shared/errors';
 import { hasNothingToSend, type Attachment, type QueuedMessage } from '../../shared/api';
 import type { Clock } from '../clock';
 import type { LoomDatabase } from '../storage/database';
-import type { Message } from './session-inputs';
+import { sentByParent, type Message } from './session-inputs';
 import type { SessionStore } from './session-store';
 
 export class MessageQueue {
@@ -22,7 +22,7 @@ export class MessageQueue {
     const queued = await db.selectFrom('queued_messages').selectAll().orderBy('id').execute();
     for (const { id, session_id, text, attachments, by_parent } of queued) {
       const session = store.find(session_id);
-      const message: QueuedMessage = withoutUndefined({ id, text, attachments: attachments ? (JSON.parse(attachments) as Attachment[]) : undefined, byParent: by_parent ? (true as const) : undefined });
+      const message: QueuedMessage = withoutUndefined({ id, text, attachments: attachments ? (JSON.parse(attachments) as Attachment[]) : undefined, byParent: sentByParent(by_parent === 1) });
       if (session) store.put(session_id, { ...session, queue: [...(session.queue ?? []), message] });
       this.nextQueuedId = Math.max(this.nextQueuedId, id + 1);
     }
