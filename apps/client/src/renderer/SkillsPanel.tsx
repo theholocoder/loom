@@ -15,11 +15,7 @@ function SubagentTranscript({ sessionId, subagentId, onItems }: { sessionId: num
   return null;
 }
 
-const TRIGGERS: Record<SkillUse['trigger'], string> = { user: 'you', agent: 'agent' };
-
-function triggerOf(use: SkillUse): string {
-  return use.bySubagent ? 'a Subagent' : TRIGGERS[use.trigger];
-}
+const USERS: Record<SkillUse['by'], string> = { user: 'you', agent: 'agent', subagent: 'a Subagent' };
 
 export function SkillsPanel({ session, onShow }: { session: Session; onShow?: (itemId: number) => void }) {
   const items = useTopic('transcript', { sessionId: session.id });
@@ -28,8 +24,7 @@ export function SkillsPanel({ session, onShow }: { session: Session; onShow?: (i
   const { commands } = useAgentCommands(session.projectId, announced, session.agent);
   const [subagentItems, setSubagentItems] = useState<ReadonlyMap<string, readonly TranscriptItem[]>>(new Map());
   const keep = useCallback((subagentId: string, list: readonly TranscriptItem[]) => setSubagentItems((all) => new Map(all).set(subagentId, list)), []);
-  const skills = useMemo(() => new Set(commands.filter((c) => c.kind === 'skill').map((c) => c.name)), [commands]);
-  const uses = useMemo(() => skillUses(items ?? [], { skills, subagents: subagents ?? [], subagentItems }), [items, skills, subagents, subagentItems]);
+  const uses = useMemo(() => skillUses(items ?? [], { commands, subagents: subagents ?? [], subagentItems }), [items, commands, subagents, subagentItems]);
   const dates = useDates();
   const now = useNow();
   return (
@@ -40,15 +35,15 @@ export function SkillsPanel({ session, onShow }: { session: Session; onShow?: (i
       ) : (
         <ul aria-label="Skills used">
           {uses.map((use) => {
-            const by = triggerOf(use);
+            const by = USERS[use.by];
             const label = `${use.name}, by ${by}, ${countText(use.count, 'time')}`;
             return (
-              <li key={`${use.name} ${use.trigger} ${use.bySubagent}`}>
+              <li key={`${use.by} ${use.name}`}>
                 <button type="button" className="skill-use" aria-label={label} title="Show in conversation" disabled={use.itemId === undefined || !onShow} onClick={() => use.itemId !== undefined && onShow?.(use.itemId)}>
                   <span className="grow ellipsis tech">{use.name}</span>
                   {use.count > 1 && <span className="chip">{`×${use.count}`}</span>}
                   <span className="sub">
-                    <span className={`skill-by ${use.bySubagent ? 'subagent' : use.trigger}`}>{by}</span>
+                    <span>{by}</span>
                     {use.lastAt !== undefined && (
                       <time dateTime={new Date(use.lastAt).toISOString()} title={dates.full(use.lastAt)}>
                         {dates.ago(use.lastAt, now)}

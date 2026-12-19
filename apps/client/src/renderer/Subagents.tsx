@@ -1,6 +1,6 @@
 import { ArrowLeft, CircleCheckBig, CircleSlash, LoaderCircle, OctagonX, Square, Workflow } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { keepsWhenSaid, modelNameIn, type ModelChoice, type Session, type Subagent, type SubagentStatus, type TranscriptItem } from '../shared/api';
+import { keepsWhenSaid, modelNameIn, startsSubagent, subagentOfCall, type ModelChoice, type Session, type Subagent, type SubagentStatus, type TranscriptItem } from '../shared/api';
 import { useTopic } from './api';
 import { formatDuration, formatTokens } from './Dashboard';
 import { Markdown } from './Markdown';
@@ -11,8 +11,6 @@ import { Popover } from './Popover';
 import { PlanCard, ToolCard, ToolRunCard, withRuns } from './WorkCards';
 import { useConversationFoot } from './conversation-foot';
 import { countText } from '../shared/counted';
-
-type Tool = Extract<TranscriptItem, { kind: 'tool' }>;
 
 const STATUS: Record<SubagentStatus, { label: string; icon: ReactNode }> = {
   running: { label: 'Running', icon: <LoaderCircle className="sm" /> },
@@ -34,14 +32,6 @@ function useNow(ticking: boolean): number {
 
 function elapsed(subagent: Subagent, now: number): string {
   return formatDuration(Math.max(0, (subagent.endedAt ?? now) - subagent.startedAt));
-}
-
-export function subagentOfCall(item: Tool, subagents: readonly Subagent[]): Subagent | undefined {
-  return subagents.find((s) => s.id === item.subagentId) ?? subagents.find((s) => s.toolCallId === item.toolCallId && s.depth >= 1);
-}
-
-export function startsSubagent(item: Tool, subagents: readonly Subagent[]): boolean {
-  return subagentOfCall(item, subagents) !== undefined;
 }
 
 function StatusLine({ subagent }: { subagent: Subagent }) {

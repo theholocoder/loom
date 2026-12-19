@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { Subagent, TranscriptItem } from '../../src/shared/api';
+import type { Subagent, ToolItem, TranscriptItem } from '../../src/shared/api';
 import { skillUses } from '../../src/renderer/skill-uses';
 
-const skills = new Set(['code-review', 'tdd']);
-const skillCall = (id: number, skill: string, extra: Partial<Extract<TranscriptItem, { kind: 'tool' }>> = {}): TranscriptItem => ({
+const commands = [
+  { kind: 'skill', name: 'code-review' },
+  { kind: 'skill', name: 'tdd' },
+  { kind: 'command', name: 'compact' },
+] as const;
+const skillCall = (id: number, skill: string, extra: Partial<ToolItem> = {}): TranscriptItem => ({
   kind: 'tool',
   id,
   toolCallId: `toolu_${id}`,
@@ -17,7 +21,7 @@ const explore: Subagent = { id: 'sub_1', toolCallId: 'toolu_task', depth: 1, des
 
 describe('the skills a Session used', () => {
   it('lists none when no skill fired', () => {
-    expect(skillUses([{ kind: 'user', id: 1, text: 'Fix the login /tmp/x', at: 1 }], { skills })).toEqual([]);
+    expect(skillUses([{ kind: 'user', id: 1, text: 'Fix the login /tmp/x', at: 1 }], { commands })).toEqual([]);
   });
 
   it('lists a slash-command skill the user sent and a skill the agent loaded, newest first', () => {
@@ -26,9 +30,9 @@ describe('the skills a Session used', () => {
       { kind: 'agent', id: 2, text: 'Reviewing.', streaming: false, at: 2_000 },
       skillCall(3, 'tdd'),
     ];
-    expect(skillUses(items, { skills })).toEqual([
-      { name: 'tdd', trigger: 'agent', bySubagent: false, count: 1, lastAt: 2_000, itemId: 3 },
-      { name: 'code-review', trigger: 'user', bySubagent: false, count: 1, lastAt: 1_000, itemId: 1 },
+    expect(skillUses(items, { commands })).toEqual([
+      { name: 'tdd', by: 'agent', count: 1, lastAt: 2_000, itemId: 3 },
+      { name: 'code-review', by: 'user', count: 1, lastAt: 1_000, itemId: 1 },
     ]);
   });
 
@@ -39,12 +43,12 @@ describe('the skills a Session used', () => {
       { kind: 'user', id: 3, text: 'Again', at: 3_000 },
       skillCall(4, 'tdd', { name: 'skill', input: JSON.stringify({ name: 'tdd' }) }),
     ];
-    expect(skillUses(items, { skills })).toEqual([{ name: 'tdd', trigger: 'agent', bySubagent: false, count: 2, lastAt: 3_000, itemId: 4 }]);
+    expect(skillUses(items, { commands })).toEqual([{ name: 'tdd', by: 'agent', count: 2, lastAt: 3_000, itemId: 4 }]);
   });
 
   it("ignores a slash command that is not a skill and a word that only contains a slash", () => {
     const items: TranscriptItem[] = [{ kind: 'user', id: 1, text: '/compact then read src/tdd and/tdd', at: 1 }];
-    expect(skillUses(items, { skills })).toEqual([]);
+    expect(skillUses(items, { commands })).toEqual([]);
   });
 
   it("marks a skill a Subagent loaded and points at the call that started the Subagent", () => {
@@ -54,6 +58,6 @@ describe('the skills a Session used', () => {
       ['sub_1', [skillCall(0, 'code-review')]],
       ['sub_2', [{ kind: 'agent', id: 0, text: 'On it.', streaming: false, at: 7_000 }, skillCall(1, 'code-review')]],
     ]);
-    expect(skillUses(items, { skills, subagents: [explore, nested], subagentItems })).toEqual([{ name: 'code-review', trigger: 'agent', bySubagent: true, count: 2, lastAt: 7_000, itemId: 2 }]);
+    expect(skillUses(items, { commands, subagents: [explore, nested], subagentItems })).toEqual([{ name: 'code-review', by: 'subagent', count: 2, lastAt: 7_000, itemId: 2 }]);
   });
 });

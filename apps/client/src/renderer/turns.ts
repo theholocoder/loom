@@ -1,8 +1,7 @@
-import type { TranscriptItem } from '../shared/api';
+import type { ToolItem, TranscriptItem } from '../shared/api';
 
 export type Said = Extract<TranscriptItem, { kind: 'agent' | 'thinking' }>;
 type Agent = Extract<TranscriptItem, { kind: 'agent' }>;
-type Tool = Extract<TranscriptItem, { kind: 'tool' }>;
 
 export interface Words {
   said: Said[];
@@ -11,7 +10,7 @@ export interface Words {
 export type TurnPart = Exclude<TranscriptItem, Said> | Words;
 export interface TurnWork {
   work: TurnPart[];
-  calls: Tool[];
+  calls: ToolItem[];
   workedMs?: number;
 }
 
@@ -44,7 +43,7 @@ export function turnParts(items: TranscriptItem[]): TurnPart[] {
   return parts;
 }
 
-export function foldWork(turn: TranscriptItem[], stillRunning: (call: Tool) => boolean): Array<TurnPart | TurnWork> {
+export function foldWork(turn: TranscriptItem[], stillRunning: (call: ToolItem) => boolean): Array<TurnPart | TurnWork> {
   const answer = answerOf(turn);
   const folded = turn.filter((item) => isWork(item) && !answer.includes(item) && !(item.kind === 'tool' && stillRunning(item)));
   if (folded.every((item) => item.kind === 'thinking')) return markAnswer(turnParts(turn), answer);
