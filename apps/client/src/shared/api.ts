@@ -583,8 +583,8 @@ export interface HelperModelSettings {
   effort?: string;
 }
 
-export function helperModelOn({ on, agent, model }: HelperModelSettings, agentOn: (name: string) => boolean): boolean {
-  return on && !!agent && !!model && agentOn(agent);
+export function helperModelOn({ on, agent }: HelperModelSettings, agentOn: (name: string) => boolean): boolean {
+  return on && !!agent && agentOn(agent);
 }
 
 export type SmartNamesSettings = HelperModelSettings;

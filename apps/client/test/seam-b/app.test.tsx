@@ -337,7 +337,7 @@ describe('Projects', () => {
   it('shows Forge features available, with the repository', () => {
     openProjects(new FakeMain({ projects: [project('loom', { repository: 'theholocoder/loom' })] }));
 
-    expect(within(card('Checkout')).getByText('GitHub')).toBeTruthy();
+    expect(within(card('Checkout')).getByRole('img', { name: 'GitHub' })).toBeTruthy();
     expect(within(card('Checkout')).getByText('theholocoder/loom')).toBeTruthy();
     expect(within(page()).queryByRole('alert')).toBeNull();
   });
@@ -976,9 +976,9 @@ describe('Settings: sections, search and feedback', () => {
   it('gives each section a page of its own, listed beside it, the first one shown', () => {
     openSettings();
 
-    expect(sectionNames()).toEqual(['Appearance', 'Dates and times', 'Sessions', 'Agents', 'Notifications', 'Approvals', 'Git', 'Editor and terminal', 'Changes', 'Keybindings', 'Model prices', 'Environments', 'Experimental']);
-    expect(pageHeadings()).toEqual(['Appearance']);
-    expect(currentPage()).toEqual(['Appearance']);
+    expect(sectionNames()).toEqual(['Sessions', 'Appearance', 'Dates and times', 'Agents', 'Notifications', 'Approvals', 'Git', 'Editor and terminal', 'Changes', 'Keybindings', 'Model prices', 'Environments', 'Experimental']);
+    expect(pageHeadings()).toEqual(['New Sessions', 'Smart names', 'Stuck Sessions', 'Auto-archive']);
+    expect(currentPage()).toEqual(['Sessions']);
     expect(screen.queryByRole('textbox', { name: 'Worktree root' })).toBeNull();
   });
 
@@ -1048,6 +1048,7 @@ describe('Settings: sections, search and feedback', () => {
 
   it('says Saved for a picked option or a ticked box', async () => {
     openSettings();
+    settingsPage('Appearance');
 
     fireEvent.click(screen.getByRole('button', { name: 'UI font' }));
     fireEvent.click(within(screen.getByRole('listbox', { name: 'UI font' })).getByRole('option', { name: 'Figtree' }));
