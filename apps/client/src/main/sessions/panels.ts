@@ -4,6 +4,7 @@ import type { LoomDatabase } from '../storage/database';
 export interface PanelsOptions {
   layout(): LayoutSettings;
   ended(id: number): boolean;
+  usesGit(sessionId: number): boolean;
 }
 
 export class Panels {
@@ -30,7 +31,7 @@ export class Panels {
   }
 
   of(sessionId: number): SessionPanels {
-    return this.applied(this.states.get(sessionId) ?? DEFAULT_SESSION_PANELS);
+    return this.applied(sessionId, this.states.get(sessionId) ?? DEFAULT_SESSION_PANELS);
   }
 
   subscribe(sessionId: number, listener: (panels: SessionPanels) => void): () => void {
@@ -49,7 +50,7 @@ export class Panels {
   }
 
   async set(sessionId: number, panels: SessionPanels): Promise<void> {
-    const kept = this.applied(checkSessionPanels(panels));
+    const kept = this.applied(sessionId, checkSessionPanels(panels));
     const state = JSON.stringify(kept);
     await this.db
       .insertInto('session_panels')
@@ -60,7 +61,7 @@ export class Panels {
     this.publish(sessionId);
   }
 
-  settingsChanged(): void {
+  republish(): void {
     for (const sessionId of [...this.listeners.keys()]) this.publish(sessionId);
   }
 
@@ -68,8 +69,8 @@ export class Panels {
     this.publish(sessionId);
   }
 
-  private applied(panels: SessionPanels): SessionPanels {
-    return servedPanels(panels, this.options.layout(), (id) => this.options.ended(id));
+  private applied(sessionId: number, panels: SessionPanels): SessionPanels {
+    return servedPanels(panels, this.options.layout(), (id) => this.options.ended(id), this.options.usesGit(sessionId));
   }
 
   private publish(sessionId: number): void {

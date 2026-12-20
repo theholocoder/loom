@@ -18,7 +18,7 @@ import {
   SquareTerminal,
 } from 'lucide-react';
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { awaitsWorktree, ciErrorOf, mergeRequestRef, readCiOf, type BabysitCi, type DiffStat, type ForgeLink, type Project, type RemovedProject, type Session } from '../shared/api';
+import { awaitsWorktree, usesGit, ciErrorOf, mergeRequestRef, readCiOf, type BabysitCi, type DiffStat, type ForgeLink, type Project, type RemovedProject, type Session } from '../shared/api';
 import { NestedSessionsChip } from './NestedSessionsPanel';
 import { useApi } from './api';
 import { useDates } from './dates';
@@ -109,6 +109,7 @@ export function SessionHeader({
   }, [serversShown, popover?.kind, onPopover]);
   const close = () => onPopover(undefined);
   const noWorktree = awaitsWorktree(session);
+  const git = usesGit(session, project);
   const details = popover?.kind === 'details' ? popover.from : undefined;
   const toggleDetails = (from: DetailsAnchor) => onPopover(details === from ? undefined : { kind: 'details', from });
   const canOpen = openable(session);
@@ -118,7 +119,7 @@ export function SessionHeader({
       { label: 'Session details…', icon: Info, run: () => onPopover({ kind: 'details', from: 'menu' }) },
       { label: 'Open in editor', icon: CodeXml, disabled: !canOpen, run: () => run('sessions.openInEditor') },
       { label: 'Open in terminal', icon: SquareTerminal, disabled: !canOpen, run: () => run('sessions.openInTerminal') },
-      { label: 'Copy branch name', icon: Copy, disabled: !session.branch, run: () => session.branch && copyText(session.branch) },
+      ...(git ? [{ label: 'Copy branch name', icon: Copy, disabled: !session.branch, run: () => session.branch && copyText(session.branch) }] : []),
     ],
     ...menu.sections(),
   ];
@@ -208,25 +209,27 @@ export function SessionHeader({
         )
       ) : (
         <div className="glance" role="group" aria-label="Session at a glance" onContextMenu={menu.onContextMenu}>
-          <span className="g-chip">
-            <button
-              ref={anchors.branch}
-              type="button"
-              title={session.branch ? `${session.branch} · Session details` : 'Session details'}
-              aria-haspopup="dialog"
-              aria-expanded={details === 'branch'}
-              onClick={() => toggleDetails('branch')}
-              {...copyable('branch name', session.branch)}
-            >
-              <GitBranch className="sm" />
-              {session.branch ? <span className="tech branch">{session.branch}</span> : <span className="muted">No branch yet</span>}
-            </button>
-          </span>
-          <NestedSessionsChip parent={session} onShow={onShowSessions} />
-          <ChangesChip stat={session.diffStat} onClick={onShowChanges} />
+          {git && (
+            <span className="g-chip">
+              <button
+                ref={anchors.branch}
+                type="button"
+                title={session.branch ? `${session.branch} · Session details` : 'Session details'}
+                aria-haspopup="dialog"
+                aria-expanded={details === 'branch'}
+                onClick={() => toggleDetails('branch')}
+                {...copyable('branch name', session.branch)}
+              >
+                <GitBranch className="sm" />
+                {session.branch ? <span className="tech branch">{session.branch}</span> : <span className="muted">No branch yet</span>}
+              </button>
+            </span>
+          )}
+          {git && <ChangesChip stat={session.diffStat} onClick={onShowChanges} />}
           <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
           <MergeRequestChip session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />
           <UsageChip session={session} project={project} open={popover?.kind === 'usage'} onToggle={() => onPopover(popover?.kind === 'usage' ? undefined : { kind: 'usage' })} />
+          <NestedSessionsChip parent={session} onShow={onShowSessions} />
           <SubagentsChip
             session={session}
             open={popover?.kind === 'subagents'}

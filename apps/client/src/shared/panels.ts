@@ -271,8 +271,16 @@ export function withPanelAt(panels: SessionPanels, panel: PanelId, place: PanelP
   return { ...next, [place.area]: { ...withStack(area, place.stack, { panels: list, shown: shown ? panel : (stack.shown ?? panel) }), open: area.open || shown } };
 }
 
-export function servedPanels(panels: SessionPanels, layout: LayoutSettings, ended: (terminal: number) => boolean): SessionPanels {
-  return inLayout(withoutTerminals(panels, ended), layout);
+const GIT_PANELS: readonly PanelKind[] = ['changes', 'merge-request'];
+
+function withoutGitPanels(panels: SessionPanels): SessionPanels {
+  return PANEL_AREAS.flatMap((area) => panelsIn(panels[area]))
+    .filter((panel) => GIT_PANELS.includes(kindOf(panel)))
+    .reduce(withoutPanel, panels);
+}
+
+export function servedPanels(panels: SessionPanels, layout: LayoutSettings, ended: (terminal: number) => boolean, usesGit = true): SessionPanels {
+  return inLayout(withoutTerminals(usesGit ? panels : withoutGitPanels(panels), ended), layout);
 }
 
 export function inLayout(panels: SessionPanels, layout: LayoutSettings): SessionPanels {

@@ -116,6 +116,9 @@ export class FakeMain implements LoomApi {
       'projects.chooseAvatarImage': () => null,
       'projects.avatarImage': () => null,
       'projects.issues': () => [],
+      'projects.initGit': () => {
+        throw new Error('projects.initGit is not scripted');
+      },
       'projects.branches': () => ({ defaultBase: { name: 'main', remote: true }, bases: [{ name: 'main', remote: true }], existing: [], worktrees: [] }),
       'projects.check': () => {},
       'projects.models': () => [],

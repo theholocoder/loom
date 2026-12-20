@@ -7,7 +7,6 @@ import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
 import { git, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
 import { GLAB_MIN_VERSION, type EnvironmentStatus } from '../../src/shared/api';
-import { splitDetails } from '../../src/shared/errors';
 
 const connected = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.state === 'connected';
 
@@ -55,16 +54,6 @@ describe('linking an existing checkout', () => {
     const project = await main.api.invoke('projects.link', { path: inside });
 
     expect(project.checkout.path).toBe(path);
-  });
-
-  it('rejects a folder that is not in a git repository', async () => {
-    const machine = tempMachine();
-    const path = machine.folder('notes');
-    const main = await started(machine);
-
-    const refusal = await main.api.invoke('projects.link', { path }).catch((error: Error) => error.message);
-    expect(splitDetails(refusal as string)).toEqual({ message: `${path} isn't in a git repository`, details: expect.stringContaining('fatal: not a git repository') });
-    expect(await main.api.invoke('projects.list')).toEqual([]);
   });
 
   it('rejects a checkout that is already a Project', async () => {

@@ -1,6 +1,6 @@
 import { Check, CodeXml, Copy, Info, SquareTerminal, TriangleAlert } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, modelNameIn, primaryAgentName, type EnvironmentStatus, type Project, type Server, type Session } from '../shared/api';
+import { APPROVAL_MODES, modelNameIn, primaryAgentName, usesGit, type EnvironmentStatus, type Project, type Server, type Session } from '../shared/api';
 import { NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { useApi, useTopic } from './api';
 import { attempt } from './attempt';
@@ -38,6 +38,7 @@ export function SessionDetails({ session, project, servers, anchor, onClose, onE
   const primaryAgent = primaryAgentOf(session);
   const primaryAgents = useSessionPrimaryAgents(session, project?.id).offered;
   const { workingCopy } = session;
+  const git = usesGit(session, project);
   const sessions = useTopic('sessions');
   const worktreeRemoved =
     workingCopy.kind === 'worktree' &&
@@ -68,7 +69,7 @@ export function SessionDetails({ session, project, servers, anchor, onClose, onE
             )
           }
         >
-          <span className="chip">{workingCopy.kind}</span>
+          <span className="chip">{git ? workingCopy.kind : 'folder'}</span>
         </Fact>
         <Fact label="Path" actions={<CopyAction text={workingCopy.path} label="Copy path" />}>
           <span className="tech path" {...copyable(workingCopy.kind === 'worktree' ? 'worktree path' : 'path', workingCopy.path)}>
@@ -78,15 +79,17 @@ export function SessionDetails({ session, project, servers, anchor, onClose, onE
             <span className="muted">{removedProject ? 'Removed on archiving.' : 'Removed on archiving; made again here when the Session reopens.'}</span>
           )}
         </Fact>
-        <Fact label="Branch" actions={session.branch && <CopyAction text={session.branch} label="Copy branch name" />}>
-          {session.branch ? (
-            <span className="tech path" {...copyable('branch name', session.branch)}>
-              {breakable(session.branch)}
-            </span>
-          ) : (
-            <span className="muted">Not known yet</span>
-          )}
-        </Fact>
+        {git && (
+          <Fact label="Branch" actions={session.branch && <CopyAction text={session.branch} label="Copy branch name" />}>
+            {session.branch ? (
+              <span className="tech path" {...copyable('branch name', session.branch)}>
+                {breakable(session.branch)}
+              </span>
+            ) : (
+              <span className="muted">Not known yet</span>
+            )}
+          </Fact>
+        )}
       </Group>
       {servers?.length ? <ServersGroup session={session} servers={servers} onError={onError} /> : null}
       <Group label="Agent">

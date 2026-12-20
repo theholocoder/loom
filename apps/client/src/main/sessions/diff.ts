@@ -36,14 +36,16 @@ export class WorkingCopyDiff {
   async summary(scope: DiffScope = 'all'): Promise<DiffSummary> {
     const archived = !!this.target.branch;
     const uncommitted = scope === 'uncommitted' && !archived;
-    const base = uncommitted ? undefined : await this.base();
-    const from = base ? await this.mergeBase(base.ref) : 'HEAD';
-    const listed = parseRawNumstat((await this.gitOrThrow(['diff', '--raw', '--numstat', '-z', '-M', ...BASE_FLAGS, ...this.range(from, scope)])).stdout);
+    const start = archived ? 'HEAD' : await this.head();
+    const unborn = start !== 'HEAD';
+    const base = uncommitted || unborn ? undefined : await this.base();
+    const from = base ? await this.mergeBase(base.ref) : start;
+    const listed = unborn && scope === 'committed' ? [] : parseRawNumstat((await this.gitOrThrow(['diff', '--raw', '--numstat', '-z', '-M', ...BASE_FLAGS, ...this.range(from, scope)])).stdout);
     const files: DiffFile[] = [];
     if (archived || scope === 'committed') {
       for (const file of listed) files.push({ ...file, status: 'committed' });
     } else {
-      const changed = uncommitted ? undefined : new Set(await this.uncommittedPaths());
+      const changed = uncommitted || unborn ? undefined : new Set(await this.uncommittedPaths(start));
       for (const file of listed) files.push({ ...file, status: !changed || changed.has(file.path) ? 'modified' : 'committed' });
       files.push(...(await this.untracked()));
     }
@@ -53,7 +55,10 @@ export class WorkingCopyDiff {
 
   async counts(): Promise<DiffCounts> {
     const untracked = await this.untrackedPaths();
-    const counts: DiffCounts = { uncommitted: (await this.uncommittedPaths()).length + untracked.length };
+    const head = await this.head();
+    const uncommitted = (await this.uncommittedPaths(head)).length + untracked.length;
+    if (head !== 'HEAD') return { all: uncommitted, committed: 0, uncommitted };
+    const counts: DiffCounts = { uncommitted };
     const base = await this.base().catch(() => undefined);
     if (!base) return counts;
     const from = await this.mergeBase(base.ref);
@@ -98,7 +103,8 @@ export class WorkingCopyDiff {
     if (file.status === 'untracked' && !archived) {
       result = await this.git([...BIG_FILE, 'diff', '--no-index', ...BASE_FLAGS, '--', '/dev/null', file.path]);
     } else {
-      const from = scope === 'uncommitted' && !archived ? 'HEAD' : await this.mergeBase((await this.base()).ref);
+      const start = archived ? 'HEAD' : await this.head();
+      const from = (scope === 'uncommitted' && !archived) || start !== 'HEAD' ? start : await this.mergeBase((await this.base()).ref);
       const paths = file.oldPath ? [file.oldPath, file.path] : [file.path];
       result = await this.git(['--literal-pathspecs', 'diff', '-M', ...BASE_FLAGS, ...this.range(from, scope), '--', ...paths]);
     }
@@ -204,8 +210,13 @@ export class WorkingCopyDiff {
     return scope === 'committed' ? [from, 'HEAD'] : [from];
   }
 
-  private async uncommittedPaths(): Promise<string[]> {
-    return splitZ((await this.gitOrThrow(['diff', '--name-only', '-z', '-M', ...BASE_FLAGS, 'HEAD'])).stdout);
+  private async head(): Promise<string> {
+    if ((await this.git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])).exitCode === 0) return 'HEAD';
+    return (await this.gitOrThrow(['hash-object', '-t', 'tree', '/dev/null'])).stdout.trim();
+  }
+
+  private async uncommittedPaths(head: string): Promise<string[]> {
+    return splitZ((await this.gitOrThrow(['diff', '--name-only', '-z', '-M', ...BASE_FLAGS, head])).stdout);
   }
 
   /**

@@ -388,6 +388,11 @@ export async function listFiles(environment: GitRunner, path: string, limit: num
   return [...new Set(wholePaths(result.stdout))].sort().slice(0, limit);
 }
 
+export async function walkFiles(environment: GitRunner, path: string, limit: number): Promise<string[]> {
+  const { files } = await environment.request<{ files: string[] }>('files.walk', GIT_TIMEOUT_MS, { path, limit });
+  return files.sort();
+}
+
 function wholePaths(nulTerminated: string): string[] {
   return nulTerminated.split('\0').slice(0, -1).filter(Boolean);
 }

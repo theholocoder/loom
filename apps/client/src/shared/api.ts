@@ -154,6 +154,7 @@ export interface EnvironmentStatus {
 export interface Checkout {
   environmentId: string;
   path: string;
+  noGit?: true;
 }
 
 export type ForgeKind = 'github' | 'gitlab';
@@ -261,6 +262,11 @@ export interface SessionSetup {
 
 export function setupFailed(setup: SessionSetup): boolean {
   return setup.steps.some((step) => step.state === 'failed');
+}
+
+export function usesGit(session: Pick<Session, 'workingCopy' | 'branch'>, project: Pick<Project, 'checkout'> | undefined): boolean {
+  if (project) return !project.checkout.noGit;
+  return session.workingCopy.kind === 'worktree' || session.branch !== undefined;
 }
 
 export function awaitsWorktree({ setup }: Pick<Session, 'setup'>): boolean {
@@ -1188,6 +1194,7 @@ export interface Commands {
   'projects.issues': { params: { id: number; search?: string }; result: Issue[] };
   'projects.branches': { params: { id: number }; result: Branches };
   'projects.check': { params: void; result: void };
+  'projects.initGit': { params: { id: number }; result: Project };
   'projects.models': { params: { id: number; agent?: string }; result: ModelChoice[] };
   'projects.primaryAgents': { params: { id: number; agent?: string }; result: PrimaryAgent[] };
   'projects.commands': { params: { id: number; agent?: string; fresh?: boolean }; result: AgentCommand[] };

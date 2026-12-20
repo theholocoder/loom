@@ -1,6 +1,6 @@
 import { CircleDot, FileDiff, GitPullRequest, Sparkles, SquareTerminal, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { Project, Session, TerminalInfo } from '../shared/api';
+import { usesGit, type Project, type Session, type TerminalInfo } from '../shared/api';
 import { PANEL_SPECS, terminalOf, type PanelId, type PanelKind, type PanelKindSpec } from '../shared/panels';
 import { ChangesView } from './Changes';
 import { IssuePanel } from './IssuePanel';
@@ -31,10 +31,11 @@ export interface PanelProps {
 export interface PanelOffering {
   nestedSessionsOn: boolean;
   sessions: Session[] | undefined;
+  projects: Project[] | undefined;
 }
 
 export function usePanelOffering(): PanelOffering {
-  return { nestedSessionsOn: useTopic('settings')?.nestedSessions ?? false, sessions: useTopic('sessions') };
+  return { nestedSessionsOn: useTopic('settings')?.nestedSessions ?? false, sessions: useTopic('sessions'), projects: useTopic('projects') };
 }
 
 export interface PanelKindView extends PanelKindSpec {
@@ -64,6 +65,7 @@ export const PANELS: Record<PanelKind, PanelKindView> = {
     label: 'Changes',
     icon: FileDiff,
     reviewable: true,
+    offered: (session, { projects }) => usesGit(session, projects?.find((p) => p.id === session.projectId)),
     badge: ({ diffStat }) => (diffStat?.files ? { text: String(diffStat.files), description: `${diffStat.files} ${diffStat.files === 1 ? 'file' : 'files'} changed` } : undefined),
     render: (props) => <Changes {...props} />,
   },

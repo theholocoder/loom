@@ -65,7 +65,7 @@ export class SessionDiffs {
   async lookUpStat(id: number): Promise<void> {
     try {
       const session = this.deps.store.get(id);
-      if (session.status === 'archived' || session.worktreeMissing || awaitsWorktree(session)) return;
+      if (session.status === 'archived' || session.worktreeMissing || awaitsWorktree(session) || this.deps.project(session.projectId)?.checkout.noGit) return;
       const diff = this.workingCopyDiff(session);
       const summary = await diff.summary();
       this.summaries.set(summaryKey(id, 'all'), summary);
@@ -93,6 +93,7 @@ export class SessionDiffs {
   private async diffOf(id: number): Promise<WorkingCopyDiff | undefined> {
     const session = this.deps.store.get(id);
     if (session.status === 'archived' && !this.deps.project(session.projectId)) return undefined;
+    if (this.deps.project(session.projectId)?.checkout.noGit) return undefined;
     const environment = this.deps.environmentOf(session);
     if (session.status !== 'archived') return session.worktreeMissing || awaitsWorktree(session) ? undefined : this.workingCopyDiff(session);
     if (session.workingCopy.kind !== 'worktree' || !session.branch) return undefined;

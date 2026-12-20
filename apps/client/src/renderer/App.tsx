@@ -40,7 +40,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
-import { forgeName, mergeRequestRef, type Project, type Session } from '../shared/api';
+import { forgeName, mergeRequestRef, usesGit, type Project, type Session } from '../shared/api';
 import { MATCH_SYSTEM_LABEL, THEMES, type Theme, type ThemeChoice } from '../shared/appearance';
 import { useApi, useTopic } from './api';
 import { useReleaseNotes } from './release-notes';
@@ -515,6 +515,7 @@ function paletteActions(app: {
   const shortcutAction = (name: ShortcutName, icon: LucideIcon, run: PaletteAction['run']): PaletteAction => ({ label: SHORTCUTS[name].label, icon, shortcut: app.bindings[name], run });
   const project = session && app.projects.find((p) => p.id === session.projectId);
   const active = session && session.status !== 'archived' && !session.worktreeMissing ? session : undefined;
+  const git = session && usesGit(session, project);
   const mergeRequest = active?.mergeRequest;
   const canCreateMergeRequest = active && !mergeRequest && project?.forge.state === 'available';
   const open = session && session.status !== 'archived' ? session : undefined;
@@ -550,8 +551,8 @@ function paletteActions(app: {
     active && shortcutAction('toggleTerminal', SquareTerminal, () => app.command('toggleTerminal')),
     shortcutAction('toggleInbox', PanelLeftClose, app.toggleInbox),
     session && shortcutAction('toggleSideArea', PanelRight, () => app.command('toggleSideArea')),
-    session && shortcutAction('toggleDiff', FileDiff, () => app.command('toggleChanges')),
-    session && shortcutAction('reviewChanges', Maximize2, () => app.command('reviewChanges')),
+    git && shortcutAction('toggleDiff', FileDiff, () => app.command('toggleChanges')),
+    git && shortcutAction('reviewChanges', Maximize2, () => app.command('reviewChanges')),
     session && shortcutAction('sessionDetails', Info, () => app.command('sessionDetails')),
     session && canMarkUnread(session) && shortcutAction('markUnread', Mail, () => app.command('markUnread')),
     session && canSnooze(session) && { label: 'Snooze this Session…', icon: AlarmClock, run: () => app.command('snooze') },

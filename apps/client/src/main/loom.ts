@@ -2,7 +2,7 @@ import { UserError } from '../shared/errors';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import type { AgentRecovery, HelperModelSettings, AgentStatus, Checkout, CleanupNotice, Commands, NestedSessionAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
-import { awaitsWorktree, helperModelOn, modelNameIn } from '../shared/api';
+import { awaitsWorktree, helperModelOn, modelNameIn, usesGit } from '../shared/api';
 import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
 import { AcpAdapter } from './agents/acp-adapter';
@@ -252,6 +252,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
 
   const projects = new Topic<Project[]>([]);
   const removedProjects = new Topic<RemovedProject[]>([]);
+  let panelsOnceLoaded: Panels | undefined;
   const projectService = await Projects.load({
     db,
     clock: options.clock,
@@ -259,7 +260,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       const environment = environmentById(id);
       return environment && { label: environment.status.label, connected: () => environment.status.state === 'connected', request: environment.request };
     },
-    onChange: (list) => projects.set(list),
+    onChange: (list) => {
+      projects.set(list);
+      panelsOnceLoaded?.republish();
+    },
     onRemovedChange: (list) => removedProjects.set(list),
     agents,
     defaultAgent: () => {
@@ -275,12 +279,20 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   }
 
   const about = await About.load(db, options.appVersion);
-  const panels = await Panels.load(db, { layout: () => settingsService.value.layout, ended: (id) => terminals.ended(id) });
+  const panels = await Panels.load(db, {
+    layout: () => settingsService.value.layout,
+    ended: (id) => terminals.ended(id),
+    usesGit: (id) => {
+      const session = sessionService.list().find((s) => s.id === id);
+      return !session || usesGit(session, projectService.get(session.projectId));
+    },
+  });
+  panelsOnceLoaded = panels;
   const settingsService = await Settings.load(
     db,
     (value) => {
       settings.set(value);
-      panels.settingsChanged();
+      panels.republish();
     },
     {
       checkWorktreeRootFolder: (root) => (native.status.state === 'connected' ? checkWorktreeRootFolder(forSessions(native), root) : Promise.resolve()),
@@ -470,6 +482,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     projects: () => projectService.list(),
     newSessionAgent,
     adoptDefaultAgent: (projectId, agent) => projectService.adoptDefaultAgent(projectId, agent),
+    lookForGit: (projectId) => projectService.lookForGit(projectId),
     environment: sessionEnvironmentById,
     worktreeRoot: () => settingsService.value.worktreeRoot,
     onChange: (list) => {
@@ -635,6 +648,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'projects.issues': ({ id, search }) => projectService.issues(id, search),
     'projects.branches': ({ id }) => sessionService.branches(id),
     'projects.check': () => projectService.checkForges(),
+    'projects.initGit': async ({ id }) => {
+      const project = await projectService.initGit(id);
+      await sessionService.lookUpBranches(project.checkout.environmentId);
+      return project;
+    },
     'projects.models': ({ id, agent }) => listModels(id, agent),
     'projects.primaryAgents': ({ id, agent }) => listPrimaryAgents(id, agent),
     'projects.commands': ({ id, agent, fresh }) => listCommands(id, agent, fresh),
