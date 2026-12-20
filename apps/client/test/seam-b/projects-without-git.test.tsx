@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Project, Session } from '../../src/shared/api';
+import type { Project, Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
 import { openFromSidebar } from './sidebar';
@@ -136,6 +136,35 @@ describe('a Session without git', () => {
     const where = within(screen.getByRole('dialog', { name: 'Session details' })).getByRole('region', { name: 'Where' });
     expect(within(where).getAllByRole('term').map((t) => t.textContent)).toEqual(['Project', 'Environment', 'Working copy', 'Path']);
     expect(within(where).getByText('folder')).toBeTruthy();
+  });
+
+  it('leaves Review mode when its repository goes away', async () => {
+    const main = renderApp(new FakeMain({ projects: [withGit], sessions: [session] }));
+    openFromSidebar(session.title);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review Changes' }));
+    expect(screen.getByRole('region', { name: 'Review mode' })).toBeTruthy();
+
+    act(() => main.publish('projects', [plain]));
+
+    expect(screen.queryByRole('region', { name: 'Review mode' })).toBeNull();
+  });
+
+  it('names the places of earlier feedback without leading to Changes', async () => {
+    const url = 'https://github.com/acme/notes/pull/12';
+    const feedback: TranscriptItem = {
+      kind: 'feedback',
+      id: 0,
+      number: 12,
+      url,
+      state: 'sent',
+      items: [{ kind: 'review', author: 'alice', verdict: 'changes-requested', excerpt: 'Needs work', url, comments: [{ path: 'src/a.ts', line: 10, excerpt: 'Off by one', url }] }],
+    };
+    const main = renderApp(new FakeMain({ projects: [plain], sessions: [session] }));
+    act(() => main.publish('transcript', [feedback], { sessionId: session.id }));
+    openFromSidebar(session.title);
+
+    expect(await screen.findByText(/src\/a\.ts/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /src\/a\.ts/ })).toBeNull();
   });
 
   it('offers no Changes action', () => {

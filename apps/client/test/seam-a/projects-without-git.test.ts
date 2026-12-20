@@ -7,7 +7,7 @@ import { Projects } from '../../src/main/projects/projects';
 import { openDatabase } from '../../src/main/storage/database';
 import { DEFAULT_SESSION_PANELS, panelsIn } from '../../src/shared/panels';
 import { git, ManualClock, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
-import { session, signedIn, started, startSession, toolOutputs, withNestedSessions } from './nested-sessions';
+import { loomTool, session, signedIn, started, startSession, toolOutputs, withNestedSessions } from './nested-sessions';
 
 function machineWith(turns: AcpTurn[] = [{ chunks: ['Done.'] }]): { machine: Machine; path: string } {
   const machine = tempMachine();
@@ -123,7 +123,8 @@ describe('giving a Project git', () => {
     writeFileSync(join(path, 'staged.md'), 'one\n');
 
     const after = await main.api.invoke('projects.initGit', { id: project.id });
-    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)!.branch).toBe(git(path, 'symbolic-ref', '--short', 'HEAD').trim());
+    const branch = git(path, 'symbolic-ref', '--short', 'HEAD').trim();
+    await waitFor(main.api, 'sessions', session(id, (s) => s.branch === branch && s.diffStat?.files === 2));
     git(path, 'config', 'core.autocrlf', 'false');
     git(path, 'add', 'staged.md');
 
@@ -261,6 +262,46 @@ describe('a Project whose repository goes away', () => {
     renameSync(join(path, 'git-away'), join(path, '.git'));
     await main.api.invoke('sessions.check');
     await waitFor(main.api, 'sessions', session(id, (s) => s.branch === branch));
+  });
+
+  it('goes on without git when a folder above it has a repository', async () => {
+    const { machine } = machineWith();
+    const path = machine.gitRepo('billing-api');
+    const main = await started(machine, tempDir('loom-no-git-'));
+    await main.api.invoke('projects.link', { path });
+    git(machine.folder(''), 'init', '--quiet');
+
+    renameSync(join(path, '.git'), join(path, 'git-away'));
+    await main.api.invoke('projects.check');
+
+    expect((await main.api.invoke('projects.list'))[0]!.checkout.noGit).toBe(true);
+  });
+
+  it("leaves the git details out of what an agent is told of its Nested sessions", async () => {
+    const { machine } = machineWith([]);
+    machine.installOpencode({
+      version: 'opencode v2.1.4',
+      integrations: signedIn,
+      acp: {
+        turns: [{ chunks: ['Done.'] }],
+        promptTurns: {
+          'Sort them': [{ chunks: [startSession({ prompt: 'Sort the ideas', title: 'Ideas', branch: 'here' }), 'Done.'] }, { chunks: ['Done.'] }, { chunks: [loomTool('list_sessions', {}), 'Done.'] }],
+        },
+      },
+    });
+    const path = machine.gitRepo('billing-api');
+    const { main, project } = await withNestedSessions(machine, path);
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Sort them' });
+    await waitFor(main.api, 'transcript', (items) => items.filter((i) => i.kind === 'agent' && i.text === 'Done.').length === 2, { sessionId: id });
+    await waitFor(main.api, 'sessions', (list) => list.some((s) => s.parentId === id && !!s.branch) && list.every((s) => s.status === 'waiting'));
+
+    renameSync(join(path, '.git'), join(path, 'git-away'));
+    await main.api.invoke('projects.check');
+    await main.api.invoke('sessions.send', { id, prompt: 'List them' });
+
+    const outputs = toolOutputs(await waitFor(main.api, 'transcript', (items) => toolOutputs(items).filter((o) => o.output).length === 2, { sessionId: id }));
+    expect(outputs[1]!.output).toContain('Ideas');
+    expect(outputs[1]!.output).not.toContain('"branch"');
   });
 
   it('stays a git Project while its folder is away', async () => {

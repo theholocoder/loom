@@ -1,6 +1,6 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, startsSubagent, subagentOfCall, awaitsWorktree, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
+import { APPROVAL_MODES, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { DelegationFilterBar, nestedSessions, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type DelegationFilter } from './NestedSessions';
 import { delegationParts, needsYouOf, type DelegationPart } from './delegation-log';
 import { WAITING } from './status-looks';
@@ -593,6 +593,7 @@ export function SessionView({
   useEffect(() => setViewing(undefined), [session.id]);
   const viewed = viewing === undefined ? undefined : subagents.find((s) => s.id === viewing);
   const project = useTopic('projects')?.find((p) => p.id === session.projectId);
+  const hasGit = usesGit(session, project);
   const announcedCommands = useTopic('agentCommands', { sessionId: session.id }) ?? undefined;
   const { commands, refresh: refreshCommands } = useAgentCommands(project?.id, announcedCommands, session.agent);
   const removedProject = useRemovedProject(session.projectId);
@@ -603,7 +604,7 @@ export function SessionView({
   const setup = settingUp(session);
   const runsTerminals = canRunTerminals(session);
   const terminals = useTopic('terminals', { sessionId: session.id });
-  const panels = usePanels(session.id);
+  const panels = usePanels(session.id, hasGit);
   const { side, dock } = panels.state;
   const sideShown = panels.sideShown && !noWorktree;
   const hasDock = !noWorktree && (runsTerminals || panelsIn(dock).length > 0);
@@ -980,7 +981,7 @@ export function SessionView({
         readOnly={session.status === 'archived' || !!session.worktreeMissing}
         onOpen={openLink}
         onSend={() => api.invoke('sessions.sendFeedback', { id: session.id, itemId: item.id })}
-        onShowPlace={showFile}
+        onShowPlace={hasGit ? showFile : undefined}
       />
     ) : item.kind === 'feedback-info' ? (
       <FeedbackInfoCard key={item.id} item={item} onOpen={() => openLink(item.url)} />

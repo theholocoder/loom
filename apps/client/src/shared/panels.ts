@@ -273,8 +273,12 @@ export function withPanelAt(panels: SessionPanels, panel: PanelId, place: PanelP
 
 const GIT_PANELS: readonly PanelKind[] = ['changes', 'merge-request', 'issue'];
 
+export function isGitPanel(panel: PanelId): boolean {
+  return GIT_PANELS.includes(kindOf(panel));
+}
+
 function gitPanelsIn(panels: SessionPanels): PanelId[] {
-  return PANEL_AREAS.flatMap((area) => panelsIn(panels[area])).filter((panel) => GIT_PANELS.includes(kindOf(panel)));
+  return PANEL_AREAS.flatMap((area) => panelsIn(panels[area])).filter(isGitPanel);
 }
 
 function withoutGitPanels(panels: SessionPanels): SessionPanels {
@@ -290,7 +294,7 @@ export function withGitPanelsOf(panels: SessionPanels, before: SessionPanels): S
   }, panels);
 }
 
-export function servedPanels(panels: SessionPanels, layout: LayoutSettings, ended: (terminal: number) => boolean, usesGit = true): SessionPanels {
+export function servedPanels(panels: SessionPanels, layout: LayoutSettings, ended: (terminal: number) => boolean, usesGit: boolean): SessionPanels {
   return inLayout(withoutTerminals(usesGit ? panels : withoutGitPanels(panels), ended), layout);
 }
 

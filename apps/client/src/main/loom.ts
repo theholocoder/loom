@@ -252,8 +252,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
 
   const projects = new Topic<Project[]>([]);
   const removedProjects = new Topic<RemovedProject[]>([]);
-  let onGitChange = () => {};
-  let withoutGit = '';
+  let onGitChange = (_regained: number[]) => {};
+  let idsWithoutGit = new Set<number>();
   const projectService = await Projects.load({
     db,
     clock: options.clock,
@@ -263,10 +263,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     onChange: (list) => {
       projects.set(list);
-      const now = list.filter((p) => p.checkout.noGit).map((p) => p.id).join();
-      if (now === withoutGit) return;
-      withoutGit = now;
-      onGitChange();
+      const before = idsWithoutGit;
+      idsWithoutGit = new Set(list.filter((p) => p.checkout.noGit).map((p) => p.id));
+      if (before.size === idsWithoutGit.size && [...before].every((id) => idsWithoutGit.has(id))) return;
+      onGitChange(list.filter((p) => before.has(p.id) && !p.checkout.noGit).map((p) => p.id));
     },
     onRemovedChange: (list) => removedProjects.set(list),
     agents,
@@ -283,12 +283,13 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   }
 
   const about = await About.load(db, options.appVersion);
+  const hasGit = (session: Session) => usesGit(session, projectService.get(session.projectId));
   const panels = await Panels.load(db, {
     layout: () => settingsService.value.layout,
     ended: (id) => terminals.ended(id),
     usesGit: (id) => {
       const session = sessionService.list().find((s) => s.id === id);
-      return !session || usesGit(session, projectService.get(session.projectId));
+      return !session || hasGit(session);
     },
   });
   const settingsService = await Settings.load(
@@ -400,7 +401,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     return environment.readSkill(agent, conversationId, toolCallId);
   };
   const sessions = new Topic<Session[]>([]);
-  const publishSessions = (list: Session[]) => sessions.set(list.map((session) => (usesGit(session, projectService.get(session.projectId)) ? session : withoutGitDetails(session))));
+  const publishSessions = (list: Session[]) => sessions.set(list.map((session) => (hasGit(session) ? session : withoutGitDetails(session))));
   const leftoverWorktrees = new Topic<LeftoverWorktree[]>([]);
   const cleanupNotice = new Topic<CleanupNotice | null>(null);
   const nestedSessionAction = new Topic<NestedSessionAction | null>(null);
@@ -528,9 +529,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
   });
   publishSessions(sessionService.list());
-  onGitChange = () => {
+  onGitChange = (regained) => {
     publishSessions(sessionService.list());
     panels.republish();
+    for (const id of regained) inBackground(sessionService.lookUpGitOf(id));
   };
   limitsPoll = new LimitsPoll({
     clock: options.clock,
@@ -656,19 +658,19 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'projects.issues': ({ id, search }) => projectService.issues(id, search),
     'projects.branches': ({ id }) => sessionService.branches(id),
     'projects.check': () => projectService.checkCheckouts(),
-    'projects.initGit': async ({ id }) => {
-      const project = await projectService.initGit(id);
-      await sessionService.lookUpBranches(project.checkout.environmentId);
-      return project;
-    },
+    'projects.initGit': ({ id }) => projectService.initGit(id),
     'projects.models': ({ id, agent }) => listModels(id, agent),
     'projects.primaryAgents': ({ id, agent }) => listPrimaryAgents(id, agent),
     'projects.commands': ({ id, agent, fresh }) => listCommands(id, agent, fresh),
     'projects.subagentTypes': ({ id, agent, fresh }) => listSubagentTypes(id, agent, fresh),
     'projects.files': ({ id, ref }) => sessionService.projectFiles(id, ref),
     'sessions.check': async () => {
-      await projectService.lookForGit();
-      await Promise.all(environments.value.map((e) => sessionService.lookUpBranches(e.id)));
+      await Promise.all(
+        environments.value.map(async ({ id }) => {
+          await projectService.lookForGit(id);
+          await sessionService.lookUpBranches(id);
+        }),
+      );
       babysitter.pollAll();
     },
     ...settingsService.commands,

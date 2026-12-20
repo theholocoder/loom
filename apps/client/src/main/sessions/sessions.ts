@@ -1813,6 +1813,11 @@ export class Sessions {
     await Promise.all(this.unarchivedIn(environmentId).map((id) => this.git.lookUpBranch(id)));
   }
 
+  async lookUpGitOf(projectId: number): Promise<void> {
+    const live = this.list().filter((s) => s.projectId === projectId && s.status !== 'archived');
+    await Promise.all(live.map(({ id }) => this.lookUpGit(id)));
+  }
+
   continueDueAtLimitResets(environmentId: string): void {
     this.limitContinues.continueDue(this.unarchivedIn(environmentId));
   }
@@ -2117,7 +2122,7 @@ export class Sessions {
   }
 
   private afterTurn(id: number): void {
-    const looking = this.lookUpGit(id);
+    const looking = this.options.findsGit(this.store.get(id).projectId).catch(() => {}).then(() => this.lookUpGit(id));
     this.afterTurns.set(id, looking);
     void looking.finally(() => {
       if (this.afterTurns.get(id) === looking) this.afterTurns.delete(id);
@@ -2125,7 +2130,6 @@ export class Sessions {
   }
 
   private async lookUpGit(id: number): Promise<void> {
-    await this.options.findsGit(this.store.get(id).projectId).catch(() => {});
     await this.git.lookUpBranch(id);
     await Promise.all([this.diffs.lookUpStat(id), this.mergeRequests.lookUp(id)]);
   }

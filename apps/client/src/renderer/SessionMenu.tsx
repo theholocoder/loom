@@ -12,9 +12,9 @@ import { canSnooze, isSnoozed, SnoozeMenu } from './Snooze';
 
 export const NewSessionContext = createContext<(projectId: number, workingCopy: NewSessionWorkingCopy) => void>(() => {});
 
-export function sameWorkingCopy(session: Session, sessions: Session[], project?: Project): { label: string; start: NewSessionWorkingCopy } | undefined {
+export function sameWorkingCopy(session: Session, sessions: Session[], project: Project): { label: string; start: NewSessionWorkingCopy } | undefined {
   const { workingCopy, branch } = session;
-  if (workingCopy.kind === 'checkout') return { label: project?.checkout.noGit ? 'New Session in this folder' : 'New Session in the checkout', start: { workingCopy: 'checkout' } };
+  if (workingCopy.kind === 'checkout') return { label: project.checkout.noGit ? 'New Session in this folder' : 'New Session in the checkout', start: { workingCopy: 'checkout' } };
   const there = (s: Session) => s.status !== 'archived' && !s.worktreeMissing && s.workingCopy.kind === 'worktree' && s.workingCopy.path === workingCopy.path;
   if (sessions.some(there) || there(session)) {
     return { label: 'New Session in this worktree', start: { workingCopy: 'existing', existing: { worktree: { path: workingCopy.path, ...(branch ? { branch } : {}) } } } };
