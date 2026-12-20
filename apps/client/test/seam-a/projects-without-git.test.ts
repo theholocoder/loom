@@ -1,6 +1,6 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { BridgeCall, ExecResult } from '../../src/main/environments/exec';
 import { saysNoRepository } from '../../src/main/projects/git-repositories';
 import { Projects } from '../../src/main/projects/projects';
@@ -183,7 +183,6 @@ describe('giving a Project git', () => {
     };
     let staleCheck: Promise<void> | undefined;
     const db = await openDatabase(tempDir('loom-no-git-'));
-    onTestFinished(() => db.destroy());
     const projects = await Projects.load({
       db,
       clock: new ManualClock(0),
@@ -195,7 +194,9 @@ describe('giving a Project git', () => {
     });
     const project = await projects.link({ path: '/home/dev/notes' });
 
-    expect((await projects.initGit(project.id)).checkout.noGit).toBeUndefined();
+    const after = await projects.initGit(project.id).finally(() => db.destroy());
+
+    expect(after.checkout.noGit).toBeUndefined();
   });
 
   it('notices a repository made there by other means when its branches are asked for', async () => {
