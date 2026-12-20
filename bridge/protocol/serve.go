@@ -227,11 +227,17 @@ func (s *server) handle(ctx context.Context, req request) response {
 		}
 		return reply(walkFiles(params))
 	case "files.readImage":
-		var params readImageParams
+		var params localFileParams
 		if err := decodeParams(req.Params, &params); err != nil {
 			return reply(nil, err)
 		}
 		return reply(readImage(params))
+	case "files.readPage":
+		var params localFileParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(readPage(params))
 	case "files.keepImage":
 		var params keepImageParams
 		if err := decodeParams(req.Params, &params); err != nil {

@@ -213,7 +213,7 @@ func TestEndsCleanlyWhenStdinCloses(t *testing.T) {
 	}
 }
 
-func TestListsRenderHTMLRequiringATitleAndHTML(t *testing.T) {
+func TestListsRenderHTMLRequiringOnlyATitle(t *testing.T) {
 	c := start(t)
 	c.send(map[string]any{"id": 1, "method": "tools/list"})
 
@@ -222,7 +222,7 @@ func TestListsRenderHTMLRequiringATitleAndHTML(t *testing.T) {
 		t.Fatalf("name = %v, want render_html", tool["name"])
 	}
 	schema := tool["inputSchema"].(map[string]any)
-	if required := fmt.Sprint(schema["required"]); required != "[title html]" {
+	if required := fmt.Sprint(schema["required"]); required != "[title]" {
 		t.Errorf("required = %v", required)
 	}
 }
@@ -250,6 +250,10 @@ func TestRenderHTMLSaysWhyItRefusesAPage(t *testing.T) {
 		{map[string]any{"title": " ", "html": "<p>hi"}, "title"},
 		{map[string]any{"title": "Chart"}, "html"},
 		{map[string]any{"title": "Chart", "html": "\n"}, "html"},
+		{map[string]any{"title": "Chart", "path": " "}, "path"},
+		{map[string]any{"title": "Chart", "html": "<p>hi", "path": "chart.html"}, "not both"},
+		{map[string]any{"path": "chart.html"}, "title"},
+		{map[string]any{"title": "Chart", "path": "chart.html"}, "isn't connected"},
 		{map[string]any{"title": "Chart", "html": strings.Repeat("x", 1<<20+1)}, "1048577 bytes"},
 	} {
 		c.send(map[string]any{"id": i, "method": "tools/call", "params": map[string]any{"name": "render_html", "arguments": refused.arguments}})

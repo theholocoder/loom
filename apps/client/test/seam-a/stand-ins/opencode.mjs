@@ -346,9 +346,10 @@ function acp() {
           if (text.update) send({ method: 'session/update', params: { sessionId, update: text.update } });
           if (text.loomTool) {
             const toolCallId = `call_loom_${++loomToolCalls}`;
-            send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', toolCallId, title: `loom_${text.loomTool.name}`, kind: 'other', status: 'pending', rawInput: text.loomTool.arguments ?? {} } } });
+            const report = (update) => text.loomTool.unreported || send({ method: 'session/update', params: { sessionId, update: { toolCallId, ...update } } });
+            report({ sessionUpdate: 'tool_call', title: `loom_${text.loomTool.name}`, kind: 'other', status: 'pending', rawInput: text.loomTool.arguments ?? {} });
             const answer = await callLoomTool(mcpServers, text.loomTool);
-            send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId, status: answer.isError ? 'failed' : 'completed', content: [{ type: 'content', content: { type: 'text', text: answer.text } }] } } });
+            report({ sessionUpdate: 'tool_call_update', status: answer.isError ? 'failed' : 'completed', content: [{ type: 'content', content: { type: 'text', text: answer.text } }] });
           }
           if (text.notify) notifyOf(text.notify);
           if (text.switchMode) {

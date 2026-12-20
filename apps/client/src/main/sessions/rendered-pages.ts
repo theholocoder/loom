@@ -2,8 +2,10 @@ import { randomBytes } from 'node:crypto';
 import type { Session, TranscriptItem } from '../../shared/api';
 import { UserError } from '../../shared/errors';
 import { pageDocument } from '../../shared/pages';
+import type { ToolAnswer } from '../environments/bridge-connection';
 import type { Attachments } from './attachments';
-import { embedImages, imageReader, inputWithoutHtml, isRenderTool, renderedPage, type RenderedPage } from './pages';
+import { localFileRefusal, READ_FILE_TIMEOUT_MS, rootsOf } from './local-files';
+import { askedPage, askedPageIn, embedImages, imageReader, inputWithoutHtml, isRenderTool, type PageFile, type RenderedPage } from './pages';
 import type { PerSession } from './per-session';
 import type { SessionEnvironment } from './sessions';
 import type { SessionStore } from './session-store';
@@ -13,6 +15,7 @@ type PageItem = Extract<TranscriptItem, { kind: 'html' }>;
 
 export class RenderedPages {
   private readonly renderCalls: Map<number, Map<string, string | undefined>>;
+  private readonly filesRead: Map<number, Array<PageFile & RenderedPage>>;
 
   constructor(
     private readonly deps: {
@@ -25,6 +28,20 @@ export class RenderedPages {
     },
   ) {
     this.renderCalls = deps.perSession.map();
+    this.filesRead = deps.perSession.map();
+  }
+
+  async readFile(session: Session, args: Record<string, unknown>): Promise<ToolAnswer> {
+    const file = askedPage(args);
+    if (!file || !('path' in file)) return { text: 'Give the page a title, and the path of its file.', isError: true };
+    const environment = this.deps.environmentOf(session);
+    try {
+      const { html } = await environment.request<{ html: string }>('files.readPage', READ_FILE_TIMEOUT_MS, { path: file.path, roots: rootsOf(session, environment) });
+      this.filesRead.set(session.id, [...(this.filesRead.get(session.id) ?? []), { ...file, html }]);
+      return { text: "Loom shows the page to the user, in the conversation. Don't describe it or repeat what it says.", isError: false };
+    } catch (error) {
+      return { text: `Loom can't show ${file.path}: ${localFileRefusal('pages', file.path, error)}.`, isError: true };
+    }
   }
 
   toolReported(id: number, event: ToolEvent): void {
@@ -37,6 +54,7 @@ export class RenderedPages {
 
   endRun(id: number): void {
     this.renderCalls.delete(id);
+    this.filesRead.delete(id);
   }
 
   async page(id: number, itemId: number, key: string): Promise<string> {
@@ -65,14 +83,22 @@ export class RenderedPages {
       calls.set(toolCallId, input ?? calls.get(toolCallId));
       this.renderCalls.set(id, calls);
       if (status !== 'completed') return [];
-      const page = renderedPage(calls.get(toolCallId));
+      const page = this.pageOf(id, calls.get(toolCallId));
       return page ? [page] : [];
     }
     if (status !== 'completed' && status !== 'failed') return [];
     return (scriptCalls ?? []).flatMap((call) => {
-      const page = call.status === 'completed' && isRenderTool(call.name) ? renderedPage(call.input) : undefined;
+      const page = call.status === 'completed' && isRenderTool(call.name) ? this.pageOf(id, call.input) : undefined;
       return page ?? [];
     });
+  }
+
+  private pageOf(id: number, input: string | undefined): RenderedPage | undefined {
+    const page = askedPageIn(input);
+    if (!page || 'html' in page) return page;
+    const read = this.filesRead.get(id) ?? [];
+    const newest = read.findLastIndex((file) => file.path === page.path && file.title === page.title);
+    return newest < 0 ? undefined : read.splice(newest, 1)[0];
   }
 
   private showPage(id: number, { title, html }: RenderedPage): void {
@@ -96,7 +122,7 @@ export class RenderedPages {
     const environment = this.deps.environmentOf(session);
     try {
       const source = await attachments.storePage(id, html);
-      const shown = await embedImages(html, imageReader(environment.request, [session.workingCopy.path, environment.tempDir()]));
+      const shown = await embedImages(html, imageReader(environment.request, rootsOf(session, environment)));
       return { source, page: shown === html || store.isDeleted(id) ? source : await attachments.storePage(id, shown) };
     } finally {
       if (store.isDeleted(id)) await attachments.remove(id);

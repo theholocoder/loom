@@ -1,6 +1,6 @@
 # Images an agent shows are filed in the Environment and read live
 
-_Its Lead model is superseded by ADR 0023: `LOOM_NESTED_SESSIONS=1` replaces `LOOM_LEAD=1`, and a Session's own Nested sessions' working copies replace a Lead's Sessions'._
+_Its Lead model is superseded by ADR 0023: `LOOM_NESTED_SESSIONS=1` replaces `LOOM_LEAD=1`, and a Session's own Nested sessions' working copies replace a Lead's Sessions'. The Client also answers `render_html` when it is given a file (ADR 0020)._
 
 An agent can show the user images in its answers: with Loom's `show_image` tool, with a Markdown image (`![caption](path)`) in its text, or with ACP `image` blocks in its message. Most are screenshots, the proof of UI work, and an agent can take many in one Session. To keep what Loom stores small, images go only where the agent took them, not into the **Client**:
 

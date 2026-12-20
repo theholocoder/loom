@@ -78,19 +78,22 @@ var tools = []map[string]any{{
 	"title": "Render HTML",
 	"description": "Show the user an HTML page in this Loom conversation, live. Use it when seeing or playing with something beats reading about it: a chart, a UI mockup, a diagram, a visual comparison, a small simulation. " +
 		"Prefer Markdown for text, code and simple tables. Don't use it to write a file of the project.\n\n" +
+		"Give the page as html, or as the path of an HTML file that already exists, not both. The file must be in the working copy or the temp directory. " +
+		"Loom keeps a copy as the file is when you call it, so changing the file later doesn't change the page. Loom says why if it refuses one.\n\n" +
 		"The page is sandboxed. Inline scripts and styles run, and it can load scripts, styles, fonts, images and data from public https URLs, such as a chart library from a CDN. " +
 		"It can't reach localhost, files, cookies or browser storage, open frames or popups, or submit forms: handle button clicks in a script instead of form submits. It can't send anything back to you, so you won't see the page or what the user does in it.\n\n" +
 		"It shows about 700px wide and up to 600px high before it scrolls, and the user can enlarge it: lay it out responsively, and avoid vh units. " +
 		"Loom sets the colours and fonts of the user's theme, which may be light or dark, with CSS variables to use in place of your own: " +
 		"--bg, --panel, --panel2, --line, --text, --muted, --accent, --accent-text, --ok, --wait (a warning), --err, --p1 to --p3 (chart series), --font and --mono. Text and background already use them.\n\n" +
-		"<img src> may be the path of an image in the working copy (absolute, or relative to its root) or the temp directory.",
+		"<img src> may be the path of an image in the working copy (absolute, or relative to its root, also in a page given by its path) or the temp directory. Scripts and stylesheets can't be local files: inline them.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"title": map[string]any{"type": "string", "description": "A short name for the page, shown above it."},
 			"html":  map[string]any{"type": "string", "description": "The page's HTML, whole or just its body; at most 1 MB (16,000 characters from OpenCode)."},
+			"path":  map[string]any{"type": "string", "description": "In place of html, the path of an HTML file of at most 1 MB, absolute or relative to the working copy's root."},
 		},
-		"required": []string{"title", "html"},
+		"required": []string{"title"},
 	},
 }, {
 	"name":  ShowImage,
@@ -352,23 +355,27 @@ func (s *server) handle(line []byte) error {
 		if err := json.Unmarshal(m.Params, &call); err != nil {
 			return reply(nil, invalidParams(err))
 		}
-		if call.Name == ShowImage && !s.config.Loom.answers() {
-			answer := leadcall.Disconnected(call.Name)
-			return reply(toolResult(answer.Text, answer.IsError), nil)
-		}
-		if call.Name == ShowImage || (s.config.delegates() && isNestedSessionTool(call.Name)) {
+		relay := func() error {
+			loom := s.config.Loom
+			if !loom.answers() {
+				answer := leadcall.Disconnected(call.Name)
+				return reply(toolResult(answer.Text, answer.IsError), nil)
+			}
 			go func() {
-				loom := s.config.Loom
 				answer := leadcall.Ask(loom.Address, leadcall.Call{Token: loom.Token, Tool: call.Name, Arguments: call.Arguments, TimeoutMs: loom.AnswerTimeout.Milliseconds()})
 				_ = reply(toolResult(answer.Text, answer.IsError), nil)
 			}()
 			return nil
+		}
+		if call.Name == ShowImage || (s.config.delegates() && isNestedSessionTool(call.Name)) {
+			return relay()
 		}
 		var arguments struct {
 			Number json.Number `json:"number"`
 			URL    string      `json:"url"`
 			Title  string      `json:"title"`
 			HTML   string      `json:"html"`
+			Path   string      `json:"path"`
 		}
 		if len(call.Arguments) > 0 {
 			if err := json.Unmarshal(call.Arguments, &arguments); err != nil {
@@ -376,7 +383,13 @@ func (s *server) handle(line []byte) error {
 			}
 		}
 		if call.Name == RenderHTML {
-			return reply(s.renderHTML(arguments.Title, arguments.HTML), nil)
+			if refusal := s.refusePage(arguments.Title, arguments.HTML, arguments.Path); refusal != "" {
+				return reply(toolResult(refusal, true), nil)
+			}
+			if strings.TrimSpace(arguments.Path) != "" {
+				return relay()
+			}
+			return reply(toolResult("Loom shows the page to the user, in the conversation. Don't describe it or repeat what it says.", false), nil)
 		}
 		tool, known := linked[call.Name]
 		if !known {
@@ -403,16 +416,19 @@ func toolResult(text string, isError bool) map[string]any {
 	return map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": isError}
 }
 
-func (s *server) renderHTML(title, html string) map[string]any {
+func (s *server) refusePage(title, html, path string) string {
+	hasHTML, hasPath := strings.TrimSpace(html) != "", strings.TrimSpace(path) != ""
 	switch {
 	case strings.TrimSpace(title) == "":
-		return toolResult("Give the page a title.", true)
-	case strings.TrimSpace(html) == "":
-		return toolResult("Give the page's html.", true)
+		return "Give the page a title."
+	case hasHTML && hasPath:
+		return "Give the page's html or the path of its file, not both."
+	case !hasHTML && !hasPath:
+		return "Give the page's html, or the path of its file."
 	case len(html) > maxHTML:
-		return toolResult(fmt.Sprintf("The html is %d bytes, over the limit of %d. Load libraries from a CDN rather than inlining them, and name local images by their path in <img src>.", len(html), maxHTML), true)
+		return fmt.Sprintf("The html is %d bytes, over the limit of %d. Load libraries from a CDN rather than inlining them, and name local images by their path in <img src>.", len(html), maxHTML)
 	case s.client == openCodeClient && len(utf16.Encode([]rune(html))) > openCodeScriptInputLimit:
-		return toolResult(fmt.Sprintf("The html is over the %d characters OpenCode can pass to Loom. Make the page smaller: load libraries and data from public URLs, generate repeated markup in a script, or split it into several pages.", openCodeScriptInputLimit), true)
+		return fmt.Sprintf("The html is over the %d characters OpenCode can pass to Loom. Write the page to a file in the temp directory and give its path instead, or make it smaller.", openCodeScriptInputLimit)
 	}
-	return toolResult("Loom shows the page to the user, in the conversation. Don't describe it or repeat what it says.", false)
+	return ""
 }

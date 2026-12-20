@@ -1,11 +1,14 @@
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { embedImages, type LocalImage } from '../../src/main/sessions/pages';
+import { tempDirOf } from '../../src/main/environments/folders';
 import { isPrivateHost } from '../../src/main/private-hosts';
 import { turnsOf } from '../../src/main/sessions/turn-digest';
 import type { EnvironmentStatus, TranscriptItem } from '../../src/shared/api';
 import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
+import type { Machine } from './machine';
 
 type Page = Extract<TranscriptItem, { kind: 'html' }>;
 type Chunk = NonNullable<AcpTurn['chunks']>[number];
@@ -25,8 +28,12 @@ function renders(title: string, html: string, { name = 'loom_render_html', statu
   ];
 }
 
-async function ran(turns: AcpTurn[], prepare: (checkout: string) => void = () => {}) {
+const rendersFile = (args: Record<string, unknown>, unreported = false): Chunk => ({ loomTool: { name: 'render_html', arguments: args, unreported } });
+const toolCards = (items: TranscriptItem[]) => items.filter((i) => i.kind === 'tool');
+
+async function ran(scripted: AcpTurn[] | ((machine: Machine) => AcpTurn[]), prepare: (checkout: string) => void = () => {}) {
   const machine = tempMachine();
+  const turns = typeof scripted === 'function' ? scripted(machine) : scripted;
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }], acp: { turns } });
   const checkout = machine.gitRepo('billing-api');
   prepare(checkout);
@@ -163,6 +170,104 @@ describe('a page the agent renders', () => {
   it("gives a Session reading a Nested session's turns its title only", () => {
     const [turn] = turnsOf([{ kind: 'user', id: 0, text: 'Chart it' }, { kind: 'html', id: 1, title: 'Sales', key: 'c0ffee', source: 'a', page: 'b' }], -1);
     expect(turn!.lines).toEqual(['User: Chart it', 'Agent showed the user a page: Sales']);
+  });
+});
+
+describe('a page the agent gives as a file', () => {
+  it('shows once, as the file was when the agent called, also after the file is gone and Loom restarts', async () => {
+    const html = '<h1>Q3 é</h1><img src="docs/shot.png">';
+    let file = '';
+    const { machine, main, id, userDataDir } = await ran([{ chunks: [rendersFile({ title: 'Sales', path: 'docs/sales.html' }), { hold: 'rewritten' }, rendersFile({ title: 'Sales', path: 'docs/sales.html' }), 'There it is.'] }], (checkout) => {
+      mkdirSync(join(checkout, 'docs'));
+      file = join(checkout, 'docs/sales.html');
+      writeFileSync(file, html);
+      writeFileSync(join(checkout, 'docs/shot.png'), PNG);
+    });
+    await shown(main, id);
+    writeFileSync(file, '<h1>Q4</h1>');
+    machine.release('rewritten');
+    const items = await waitFor(main.api, 'transcript', (list) => said('There it is.')(list) && pages(list).length === 2 && pages(list).every((p) => p.page), { sessionId: id });
+    expect(items.map((i) => i.kind)).toEqual(['user', 'tool', 'html', 'tool', 'html', 'agent']);
+    expect(toolCards(items)[0]!.output).toContain("Don't describe it");
+    expect(items[1]).toMatchObject({ status: 'completed', input: JSON.stringify({ title: 'Sales', path: 'docs/sales.html' }, null, 2) });
+    await waitFor(main.api, 'sessions', (list) => list.some((s) => s.id === id && s.status === 'waiting'));
+    rmSync(file);
+    await main.close();
+
+    const again = await startMain({ machine, userDataDir });
+    const [first, second] = pages(await waitFor(again.api, 'transcript', (list) => list.length > 0, { sessionId: id }));
+    expect(first!.title).toBe('Sales');
+    expect(await again.api.invoke('sessions.pageSource', { id, itemId: first!.id })).toBe(html);
+    expect(await again.api.invoke('sessions.page', { id, itemId: first!.id, key: first!.key })).toContain(`<img src="data:image/png;base64,${PNG.toString('base64')}">`);
+    expect(await again.api.invoke('sessions.pageSource', { id, itemId: second!.id })).toBe('<h1>Q4</h1>');
+  });
+
+  it('shows from the temp directory', async () => {
+    let file = '';
+    const { main, id } = await ran((machine) => {
+      const temp = tempDirOf({ os: process.platform === 'win32' ? 'windows' : process.platform, home: machine.home });
+      mkdirSync(temp, { recursive: true });
+      file = join(temp, `loom-page-${randomUUID()}.html`);
+      writeFileSync(file, '<h1>Q3</h1>');
+      return [{ chunks: [rendersFile({ title: 'Sales', path: file })] }];
+    });
+    try {
+      const page = await shown(main, id);
+      expect(await main.api.invoke('sessions.pageSource', { id, itemId: page.id })).toBe('<h1>Q3</h1>');
+    } finally {
+      rmSync(file);
+    }
+  });
+
+  it.each([
+    ['a Code Mode script', { update: { sessionUpdate: 'tool_call_update', toolCallId: 'call_script', status: 'completed', rawOutput: { metadata: { toolCalls: [{ tool: 'loom.render_html', status: 'completed', input: { title: 'Sales', path: 'sales.html' } }] } } } }],
+    ["Claude Code's name for the tool", { update: { sessionUpdate: 'tool_call', toolCallId: 'call_page', title: 'mcp__loom__render_html', kind: 'other', status: 'completed', rawInput: { title: 'Sales', path: 'sales.html' } } }],
+  ])('shows when called through %s', async (_how, reported: Chunk) => {
+    const script: Chunk = { update: { sessionUpdate: 'tool_call', toolCallId: 'call_script', name: 'execute', title: 'execute', kind: 'other', status: 'pending', rawInput: {} } };
+    const { main, id } = await ran([{ chunks: [script, rendersFile({ title: 'Sales', path: 'sales.html' }, true), reported, 'There it is.'] }], (checkout) => writeFileSync(join(checkout, 'sales.html'), '<h1>Q3</h1>'));
+    const page = await shown(main, id);
+    expect(await main.api.invoke('sessions.pageSource', { id, itemId: page.id })).toBe('<h1>Q3</h1>');
+  });
+
+  it("shows the file as it is now, not as a Subagent's call of the same page read it", async () => {
+    const page = { title: 'Sales', path: 'sales.html' };
+    let file = '';
+    const { machine, main, id } = await ran([{ chunks: [rendersFile(page, true), 'The Subagent is done.', { hold: 'edited' }, rendersFile(page), 'There it is.'] }], (checkout) => {
+      file = join(checkout, 'sales.html');
+      writeFileSync(file, '<h1>Q3</h1>');
+    });
+    expect(pages(await waitFor(main.api, 'transcript', said('The Subagent is done.'), { sessionId: id }))).toEqual([]);
+    writeFileSync(file, '<h1>Q4</h1>');
+    machine.release('edited');
+    const items = await waitFor(main.api, 'transcript', (list) => said('There it is.')(list) && pages(list).some((p) => p.page), { sessionId: id });
+    expect(pages(items)).toHaveLength(1);
+    expect(await main.api.invoke('sessions.pageSource', { id, itemId: pages(items)[0]!.id })).toBe('<h1>Q4</h1>');
+  });
+
+  it('is refused, saying why, and not shown', async () => {
+    const outside = join(process.platform === 'win32' ? tempDir('loom-elsewhere-') : '/etc', 'hosts');
+    if (process.platform === 'win32') writeFileSync(outside, '<p>secret');
+    const linked = process.platform === 'win32' ? outside : 'link.html';
+    const calls = [
+      { title: 'Sales', path: outside },
+      { title: 'Sales', path: linked },
+      { title: 'Sales', path: 'gone.html' },
+      { title: 'Sales', path: 'big.html' },
+      { title: 'Sales', path: 'sales.html', html: '<p>Q3' },
+      { title: 'Sales' },
+    ];
+    const { main, id } = await ran([{ chunks: [...calls.map((call) => rendersFile(call)), 'There it is.'] }], (checkout) => {
+      writeFileSync(join(checkout, 'sales.html'), '<p>Q3');
+      writeFileSync(join(checkout, 'big.html'), 'x'.repeat(1024 * 1024 + 1));
+      if (process.platform !== 'win32') symlinkSync(outside, join(checkout, 'link.html'));
+    });
+    const items = await waitFor(main.api, 'transcript', said('There it is.'), { sessionId: id });
+
+    const cards = toolCards(items);
+    expect(cards.map((c) => c.status)).toEqual(calls.map(() => 'failed'));
+    const reasons = [/outside the folders Loom shows pages from/, /outside the folders Loom shows pages from/, /gone\.html can't be read/, /big\.html is over 1 MB/, /not both/, /html, or the path/];
+    reasons.forEach((reason, i) => expect(cards[i]!.output).toMatch(reason));
+    expect(pages(items)).toEqual([]);
   });
 });
 

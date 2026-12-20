@@ -72,6 +72,13 @@ describe('a page in the conversation', () => {
     expect(screen.getByRole('region', { name: 'Sales' })).toBeTruthy();
   });
 
+  it('shows the same when the agent gave it as a file', () => {
+    open(turn.map((i) => (i.kind === 'tool' ? { ...i, input: '{\n  "title": "Sales",\n  "path": "docs/sales.html"\n}' } : i)));
+    expect(screen.queryByText('loom_render_html')).toBeNull();
+    expect(screen.getAllByRole('region', { name: 'Sales' })).toHaveLength(1);
+    expect(iframe().getAttribute('src')).toBe('loom-html://session-7-item-2-c0ffee/');
+  });
+
   it('is as high as the page says, within bounds', () => {
     open();
     report({ loom: 'height', height: 250 });

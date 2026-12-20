@@ -243,7 +243,10 @@ export class Sessions {
       archive: (id) => this.archiveAsUser({ id }),
       report: (parentId, report) => this.reportTurn(parentId, report),
       onAction: (action) => options.onNestedSessionAction(action),
-      showImage: (session, args) => this.agentImages.attach(session, args),
+      toolsOfAnySession: {
+        show_image: (session, args) => this.agentImages.attach(session, args),
+        render_html: (session, args) => this.pages.readFile(session, args),
+      },
     });
     this.live = perSession.map();
     this.toolsLaunched = perSession.map();

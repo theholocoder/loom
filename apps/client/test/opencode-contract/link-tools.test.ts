@@ -7,7 +7,7 @@
 // a throwaway git repository.
 import { describe, expect, it } from 'vitest';
 import type { AgentEvent } from '../../src/main/agents/adapter';
-import { isRenderTool, renderedPage } from '../../src/main/sessions/pages';
+import { askedPageIn, isRenderTool } from '../../src/main/sessions/pages';
 import { approvalAsked, conversation, loomTools, sessionIn } from '../agent-contract';
 import { enabled, openCode } from './local';
 
@@ -39,9 +39,9 @@ describe.skipIf(!enabled)('real OpenCode: link tools', () => {
     expect(ended).toBe('run-settled');
 
     const tools = toolEvents(events);
-    const direct = tools.filter((e) => /^loom[_.]render_html$/.test(e.title ?? '')).map((e) => renderedPage(tools.findLast((t) => t.toolCallId === e.toolCallId && t.input !== undefined)?.input));
-    const scripted = tools.flatMap((e) => e.scriptCalls ?? []).filter((c) => isRenderTool(c.name) && c.status === 'completed').map((c) => renderedPage(c.input));
-    const page = [...direct, ...scripted].find((p) => p !== undefined);
+    const direct = tools.filter((e) => /^loom[_.]render_html$/.test(e.title ?? '')).map((e) => askedPageIn(tools.findLast((t) => t.toolCallId === e.toolCallId && t.input !== undefined)?.input));
+    const scripted = tools.flatMap((e) => e.scriptCalls ?? []).filter((c) => isRenderTool(c.name) && c.status === 'completed').map((c) => askedPageIn(c.input));
+    const page = [...direct, ...scripted].find((p) => p !== undefined && 'html' in p);
     expect(page?.title).toBe('Numbers');
     expect(page?.html).toMatch(/Item 1\b[^]*Item 400\b[^]*END/);
     expect(approvalAsked(events)).toBe(false);
