@@ -1,5 +1,9 @@
+import { defaultStackParser as rendererStackParser } from '@sentry/electron/renderer';
+import { defaultStackParser as nodeStackParser } from '@sentry/electron/utility';
 import { describe, expect, it } from 'vitest';
+import { commandFailure } from '../../src/main/environments/failures';
 import { MAX_MESSAGE, scrubBreadcrumb, scrubEvent, scrubLog, scrubMessage, scrubText, type Machine } from '../../src/shared/scrub';
+import { messageFreeStacksIntegration } from '../../src/shared/stacks';
 import { withDetails } from '../../src/shared/errors';
 
 const machine: Machine = { home: '/home/erin', user: 'erin', host: 'erins-laptop' };
@@ -97,7 +101,6 @@ describe('what Loom sends Sentry, made safe to send', () => {
             stacktrace: {
               frames: [
                 { filename: 'app:///out/main/index.js', function: 'open', lineno: 3, context_line: 'throw error' },
-                { filename: '<path>', function: 'y' },
                 { filename: 'node:internal/process/task_queues', function: 'z' },
               ],
             },
@@ -123,5 +126,99 @@ describe('what Loom sends Sentry, made safe to send', () => {
   it('scrubs a log line, dropping the values it was formatted from', () => {
     const log = { level: 'warn', message: 'Loom could not check for updates: fetch https://x failed', attributes: { 'sentry.message.template': '%s %s', 'sentry.message.parameter.0': 'private', 'sentry.release': 'loom@0.1.0', 'os.name': 'Linux', where: '/home/erin/x', environment: 'erin', problem: 'file is not a database\nraw output', count: 2 } };
     expect(scrubLog(log, machine)).toEqual({ level: 'warn', message: 'Loom could not check for updates: fetch <url> failed', attributes: { 'sentry.release': 'loom@0.1.0', 'os.name': 'Linux', where: '<path>', environment: '<user>', problem: 'file is not a database', count: 2 } });
+  });
+});
+
+const REAL_FRAMES = [
+  { filename: 'node:internal/process/task_queues', module: 'task_queues', function: 'process.processTicksAndRejections', lineno: 105, colno: 5, in_app: false },
+  { filename: 'app:///out/main/index.js', module: 'index', function: 'Worktrees.remove', lineno: 120, colno: 11, in_app: true },
+];
+
+function thrown(error: Error): Error {
+  error.stack = `${error.name}: ${error.message}\n    at Worktrees.remove (app:///out/main/index.js:120:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)`;
+  return error;
+}
+
+function gitFailure(stderr: string): Error {
+  return thrown(commandFailure("Couldn't delete the branch", 'git', { path: 'git', exitCode: 1, stdout: '', stderr }));
+}
+
+function causesFirst(error: Error): Error[] {
+  return error.cause instanceof Error ? [...causesFirst(error.cause), error] : [error];
+}
+
+function parsedBySentry(error: Error, stackParser: typeof nodeStackParser) {
+  return { type: undefined, exception: { values: causesFirst(error).map((each) => ({ type: each.name, value: each.message, stacktrace: { frames: stackParser(each.stack!, 1) } })) } };
+}
+
+function parsedByLoom(error: Error, stackParser: typeof nodeStackParser) {
+  const event = parsedBySentry(error, stackParser);
+  messageFreeStacksIntegration().preprocessEvent(event, { originalException: error }, { getOptions: () => ({ stackParser }) });
+  return event;
+}
+
+describe("a command's output in an error's message", () => {
+  const pathOutputs: [string, string][] = [
+    ['a path', "error: cannot delete branch 'feat/secret-name' used by worktree at '/home/me/wt/feat/secret-name'"],
+    ['a Windows path', "error: cannot delete branch 'feat/secret-name' used by worktree at 'C:\\Users\\Me\\wt\\feat\\secret-name'"],
+    ['an unquoted path and position', 'hook failed\nat /home/me/wt/feat/secret-name:12:5'],
+    ['several lines with an "at"', "hint: it is in use\nused by worktree at '/home/me/wt/secret-name'\nand at secret-name (C:\\wt\\secret-name:3:4)"],
+  ];
+  const outputs: [string, string][] = [
+    ...pathOutputs,
+    ["another program's stack trace", 'it threw\n    at secret-name (file:///home/me/secret-name.js:1:2)\n    at new secret-name (<anonymous>)\n    at secret-name (node:internal/modules/cjs/loader:1554:14)\n    at secret-name (native)'],
+    ["a position in Loom's own files", 'it threw\n    at secret-name (app:///out/main/index.js:1205:4)'],
+    ['an encoded name', 'it threw\n    at secret-name (node:secret-name%20x:3:4)'],
+    ['more lines with an "at" than Sentry keeps frames', `it threw\n${"look at 'secret-name'\n".repeat(60)}`],
+  ];
+
+  describe.each([
+    ['main', nodeStackParser],
+    ['the renderer', rendererStackParser],
+  ])('in %s', (_, parse) => {
+    const realFrames = parse(thrown(new Error('boom')).stack!);
+
+    it.each(pathOutputs)('never gets past the scrubber as a stack frame: %s', (_, stderr) => {
+      const event = parsedBySentry(gitFailure(stderr), parse);
+      expect(JSON.stringify(event.exception.values[0]!.stacktrace)).toContain('secret-name');
+
+      const sent = scrubEvent(event, machine);
+
+      expect(JSON.stringify(sent)).not.toContain('secret-name');
+      expect(sent.exception.values[0]!.stacktrace.frames).toEqual(realFrames);
+    });
+
+    it.each(outputs)('is left out of the parsed stack, which keeps its real frames: %s', (_, stderr) => {
+      expect(parsedByLoom(gitFailure(stderr), parse).exception.values[0]!.stacktrace.frames).toEqual(realFrames);
+    });
+
+    it.each(outputs)("is left out of the parsed stack of an error's cause: %s", (_, stderr) => {
+      const error = thrown(new Error('Loom could not clean up', { cause: gitFailure(stderr) }));
+
+      const sent = scrubEvent(parsedByLoom(error, parse), machine);
+
+      expect(JSON.stringify(sent)).not.toContain('secret-name');
+      expect(sent.exception.values.map(({ stacktrace }) => stacktrace.frames)).toEqual([realFrames, realFrames]);
+    });
+  });
+
+  it('is left out of a stack made before the message was changed', () => {
+    const error = gitFailure("used by worktree at '/home/me/wt/secret-name'");
+    error.message = `Cleanup failed: ${error.message}`;
+
+    expect(parsedByLoom(error, nodeStackParser).exception.values[0]!.stacktrace.frames).toEqual(REAL_FRAMES);
+  });
+
+  it('leaves each linked error its own stack, when they say the same', () => {
+    const cause = new Error('boom');
+    cause.stack = 'Error: boom\n    at inner (app:///out/main/index.js:1:1)';
+    const error = new Error('boom', { cause });
+    error.stack = 'Error: boom\n    at outer (app:///out/main/index.js:2:2)';
+
+    expect(parsedByLoom(error, nodeStackParser).exception.values.map(({ stacktrace }) => stacktrace.frames.map((frame) => frame.function))).toEqual([['inner'], ['outer']]);
+  });
+
+  it("leaves the frames of Loom's code and Node's as they are", () => {
+    expect(scrubEvent(parsedByLoom(thrown(new Error('boom')), nodeStackParser), machine).exception.values[0]!.stacktrace.frames).toEqual(REAL_FRAMES);
   });
 });

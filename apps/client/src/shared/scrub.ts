@@ -60,11 +60,18 @@ function scrubValue(value: Json, key: string | undefined, machine: Machine): Jso
     const out: Record<string, Json> = {};
     for (const [k, v] of Object.entries(value)) {
       if (DROPPED_KEYS.has(k)) continue;
-      out[k] = k === 'frames' && Array.isArray(v) ? v.map((frame) => scrubFrame(frame, machine)) : scrubValue(v, k, machine);
+      out[k] = k === 'frames' && Array.isArray(v) ? v.filter((frame) => isOwnFile(frame?.filename)).map((frame) => scrubFrame(frame, machine)) : scrubValue(v, k, machine);
     }
     return out;
   }
   return value;
+}
+
+const LOOM_FILE = 'app:///';
+const NODE_FILE = 'node:';
+
+function isOwnFile(path: unknown): boolean {
+  return typeof path === 'string' && (path.startsWith(LOOM_FILE) || path.startsWith(NODE_FILE));
 }
 
 function scrubFrame(frame: Json, machine: Machine): Json {
@@ -74,10 +81,10 @@ function scrubFrame(frame: Json, machine: Machine): Json {
   for (const key of ['filename', 'abs_path', 'module', 'package']) {
     const path = out[key];
     if (typeof path !== 'string') continue;
-    if (path.startsWith('app:///') || path.startsWith('node:') || !/[\\/]/.test(path)) continue;
+    if (isOwnFile(path) || !/[\\/]/.test(path)) continue;
     out[key] = scrubText(path, machine);
   }
-  if (typeof out.filename === 'string' && !out.filename.startsWith('app:///')) {
+  if (typeof out.filename === 'string' && !out.filename.startsWith(LOOM_FILE)) {
     delete out.pre_context;
     delete out.context_line;
     delete out.post_context;
