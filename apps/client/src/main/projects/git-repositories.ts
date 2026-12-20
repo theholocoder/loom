@@ -1,6 +1,4 @@
 import { exec, type BridgeCall, type ExecResult } from '../environments/exec';
-import { describeFailure, NOT_A_REPOSITORY } from '../environments/failures';
-import { splitDetails } from '../../shared/errors';
 import { GIT_TIMEOUT_MS, parseRemote } from './forge';
 
 const NO_SUCH_REMOTE = 2;
@@ -13,7 +11,7 @@ export async function mainWorktreeOf(call: BridgeCall, directory: string): Promi
 }
 
 export function saysNoRepository(result: ExecResult): boolean {
-  return result.exitCode !== 0 && splitDetails(describeFailure('git', result)).message === NOT_A_REPOSITORY;
+  return result.exitCode !== 0 && /not a git repository \(or any/i.test(result.stderr);
 }
 
 export async function repositoryAt(call: BridgeCall, folder: string): Promise<'top' | 'inside' | 'none' | 'unreadable'> {

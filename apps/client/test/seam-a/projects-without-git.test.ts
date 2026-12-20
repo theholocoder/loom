@@ -1,8 +1,12 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import type { BridgeCall, ExecResult } from '../../src/main/environments/exec';
+import { saysNoRepository } from '../../src/main/projects/git-repositories';
+import { Projects } from '../../src/main/projects/projects';
+import { openDatabase } from '../../src/main/storage/database';
 import { DEFAULT_SESSION_PANELS, panelsIn } from '../../src/shared/panels';
-import { git, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { git, ManualClock, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 import { session, signedIn, started, startSession, toolOutputs, withNestedSessions } from './nested-sessions';
 
 function machineWith(turns: AcpTurn[] = [{ chunks: ['Done.'] }]): { machine: Machine; path: string } {
@@ -118,6 +122,59 @@ describe('giving a Project git', () => {
     expect((await main.api.invoke('sessions.diffFile', { id, path: 'staged.md' }))!.text).toContain('+one');
   });
 
+  it('gives back the Changes Panel to a Session whose Panels changed meanwhile, leaving its side area open', async () => {
+    const { main, project } = await linked();
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Sort them' });
+    await waitFor(main.api, 'sessions', finished(id));
+    const served = await waitFor(main.api, 'panels', () => true, { sessionId: id });
+
+    await main.api.invoke('sessions.setPanels', { id, panels: { ...served, side: { ...served.side, open: true } } });
+    const emptyButOpen = await waitFor(main.api, 'panels', (p) => p.side.open, { sessionId: id });
+    await main.api.invoke('sessions.setPanels', { id, panels: { ...emptyButOpen, side: { panels: ['skills'], shown: 'skills', open: true } } });
+    const without = await waitFor(main.api, 'panels', (p) => p.side.shown === 'skills', { sessionId: id });
+    await main.api.invoke('projects.initGit', { id: project.id });
+
+    expect(emptyButOpen.side.panels).toEqual([]);
+    expect(without.side.panels).toEqual(['skills']);
+    expect((await waitFor(main.api, 'panels', (p) => p.side.panels.length === 2, { sessionId: id })).side).toEqual({ panels: ['changes', 'skills'], shown: 'skills', open: true });
+  });
+
+  it('is seen past a check that looked just before git was initialized', async () => {
+    let hasRepository = false;
+    let endStaleCheck: (() => void) | undefined;
+    const noRepository = { path: 'git', exitCode: 128, stdout: '', stderr: 'fatal: not a git repository (or any of the parent directories): .git' };
+    const done = { path: 'git', exitCode: 0, stdout: '', stderr: '' };
+    const git = async ({ args }: { args: string[] }): Promise<ExecResult> => {
+      if (args.includes('init')) {
+        const held = new Promise<void>((release) => (endStaleCheck = release));
+        staleCheck = held;
+        void projects.checkForge(project.id);
+        hasRepository = true;
+        setImmediate(() => endStaleCheck!());
+        return done;
+      }
+      const seen = hasRepository;
+      await staleCheck;
+      if (!seen) return noRepository;
+      return args.includes('remote') ? { ...done, exitCode: 2 } : done;
+    };
+    let staleCheck: Promise<void> | undefined;
+    const db = await openDatabase(tempDir('loom-no-git-'));
+    onTestFinished(() => db.destroy());
+    const projects = await Projects.load({
+      db,
+      clock: new ManualClock(0),
+      environment: () => ({ label: 'Native', connected: () => true, request: ((_method: string, _timeoutMs: number, params: { args: string[] }) => git(params)) as BridgeCall }),
+      onChange: () => {},
+      onRemovedChange: () => {},
+      agents: { get: () => { throw new Error('no agent here'); } },
+      defaultAgent: () => undefined,
+    });
+    const project = await projects.link({ path: '/home/dev/notes' });
+
+    expect((await projects.initGit(project.id)).checkout.noGit).toBeUndefined();
+  });
+
   it('notices a repository made there by other means when its branches are asked for', async () => {
     const { main, machine, path, project } = await linked();
     git(path, 'init', '--quiet', '--initial-branch=main');
@@ -134,5 +191,45 @@ describe('giving a Project git', () => {
     await main.api.invoke('projects.check');
 
     expect((await main.api.invoke('projects.list')).find((p) => p.id === project.id)!.checkout.noGit).toBe(true);
+  });
+});
+
+describe('a Project whose repository goes away', () => {
+  it('goes on without git, and has it again once the repository is back', async () => {
+    const { machine } = machineWith();
+    const path = machine.gitRepo('billing-api', { origin: 'https://github.com/acme/billing-api.git' });
+    const main = await started(machine, tempDir('loom-no-git-'));
+    const project = await main.api.invoke('projects.link', { path });
+    const now = async () => (await main.api.invoke('projects.list')).find((p) => p.id === project.id)!;
+
+    renameSync(join(path, '.git'), join(path, 'git-away'));
+    await main.api.invoke('projects.check');
+    expect(await now()).toMatchObject({ checkout: { noGit: true }, forge: { state: 'no-remote' } });
+
+    renameSync(join(path, 'git-away'), join(path, '.git'));
+    await main.api.invoke('projects.check');
+    expect((await now()).checkout).toEqual(project.checkout);
+    expect((await now()).forge).toEqual(project.forge);
+  });
+
+  it('stays a git Project while its folder is away', async () => {
+    const { machine } = machineWith();
+    const path = machine.gitRepo('billing-api');
+    const main = await started(machine, tempDir('loom-no-git-'));
+    await main.api.invoke('projects.link', { path });
+
+    renameSync(path, `${path}-away`);
+    await main.api.invoke('projects.check');
+
+    expect((await main.api.invoke('projects.list'))[0]!.checkout.noGit).toBeUndefined();
+  });
+
+  it.each([
+    ['fatal: not a git repository (or any of the parent directories): .git', true],
+    ['fatal: not a git repository (or any parent up to mount point /)', true],
+    ['fatal: not a git repository: /home/dev/billing/.git/worktrees/gone', false],
+    ['fatal: gitfile does not point to a valid repository: /home/dev/gone/.git', false],
+  ])('tells a folder without git from one whose link to its repository is broken: %s', (stderr, none) => {
+    expect(saysNoRepository({ exitCode: 128, path: 'git', stdout: '', stderr })).toBe(none);
   });
 });

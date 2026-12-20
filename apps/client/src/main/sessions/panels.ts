@@ -1,4 +1,4 @@
-import { checkSessionPanels, DEFAULT_SESSION_PANELS, sameSessionPanels, servedPanels, withoutTerminals, type LayoutSettings, type SessionPanels } from '../../shared/panels';
+import { checkSessionPanels, DEFAULT_SESSION_PANELS, sameSessionPanels, servedPanels, withGitPanelsOf, withoutTerminals, type LayoutSettings, type SessionPanels } from '../../shared/panels';
 import type { LoomDatabase } from '../storage/database';
 
 export interface PanelsOptions {
@@ -31,7 +31,11 @@ export class Panels {
   }
 
   of(sessionId: number): SessionPanels {
-    return this.applied(sessionId, this.states.get(sessionId) ?? DEFAULT_SESSION_PANELS);
+    return this.applied(sessionId, this.stored(sessionId));
+  }
+
+  private stored(sessionId: number): SessionPanels {
+    return this.states.get(sessionId) ?? DEFAULT_SESSION_PANELS;
   }
 
   subscribe(sessionId: number, listener: (panels: SessionPanels) => void): () => void {
@@ -50,7 +54,8 @@ export class Panels {
   }
 
   async set(sessionId: number, panels: SessionPanels): Promise<void> {
-    const kept = this.applied(sessionId, checkSessionPanels(panels));
+    const served = this.applied(sessionId, checkSessionPanels(panels));
+    const kept = this.options.usesGit(sessionId) ? served : withGitPanelsOf(served, this.stored(sessionId));
     const state = JSON.stringify(kept);
     await this.db
       .insertInto('session_panels')

@@ -273,10 +273,21 @@ export function withPanelAt(panels: SessionPanels, panel: PanelId, place: PanelP
 
 const GIT_PANELS: readonly PanelKind[] = ['changes', 'merge-request'];
 
+function gitPanelsIn(panels: SessionPanels): PanelId[] {
+  return PANEL_AREAS.flatMap((area) => panelsIn(panels[area])).filter((panel) => GIT_PANELS.includes(kindOf(panel)));
+}
+
 function withoutGitPanels(panels: SessionPanels): SessionPanels {
-  return PANEL_AREAS.flatMap((area) => panelsIn(panels[area]))
-    .filter((panel) => GIT_PANELS.includes(kindOf(panel)))
-    .reduce(withoutPanel, panels);
+  const { side, dock } = gitPanelsIn(panels).reduce(withoutPanel, panels);
+  return { side: { ...side, open: panels.side.open }, dock: { ...dock, open: panels.dock.open } };
+}
+
+export function withGitPanelsOf(panels: SessionPanels, before: SessionPanels): SessionPanels {
+  return gitPanelsIn(before).reduce((next, panel) => {
+    const place = placeOf(before, panel);
+    if (!place || placeOf(next, panel)) return next;
+    return withPanelAt(next, panel, place, { at: stackOf(before[place.area], place.stack).panels.indexOf(panel), shown: false });
+  }, panels);
 }
 
 export function servedPanels(panels: SessionPanels, layout: LayoutSettings, ended: (terminal: number) => boolean, usesGit = true): SessionPanels {

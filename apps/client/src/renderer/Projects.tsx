@@ -153,9 +153,9 @@ function EnvironmentChoice({ distros, onChoose, onCancel }: { distros: Environme
       <div className="card modal" role="dialog" aria-modal="true" aria-labelledby={`${name}-title`} aria-describedby={`${name}-text`} tabIndex={-1}>
         <div className="card-head">
           <FolderGit2 className="sm" />
-          <h3 id={`${name}-title`}>Where does the checkout's work run?</h3>
+          <h3 id={`${name}-title`}>Where does the Project's work run?</h3>
         </div>
-        <p id={`${name}-text`}>Its agent, git and Forge CLI run there. A checkout in a WSL distro works fastest in the distro's own folders.</p>
+        <p id={`${name}-text`}>Its agent, git and Forge CLI run there. A folder in a WSL distro works fastest in the distro's own folders.</p>
         <div className="environment-choice">
           {options.map((option) => (
             <label key={option.id} className="row">
@@ -196,7 +196,7 @@ function RestoreOffer({ project, onRestore, onNew, onCancel }: { project: Restor
       id="restore"
       icon={<ArchiveRestore className="sm" />}
       title={`Restore ${project.name}?`}
-      text={`This checkout is of a Project you removed. Restore ${project.name} with ${restoredWith}, or start a new Project?`}
+      text={`This folder is a Project you removed. Restore ${project.name} with ${restoredWith}, or start a new Project?`}
       focusCancel={false}
       onCancel={onCancel}
     >
@@ -508,7 +508,7 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
       </SettingsCard>
 
       <SettingsCard id={`${id}-remove`} icon={Trash2} title="Remove">
-        <Setting title={`Remove ${project.name}`} description="Loom forgets the Project; its folder stays on disk and its Sessions are Archived, read-only. Adding a checkout of it again offers to restore it.">
+        <Setting title={`Remove ${project.name}`} description="Loom forgets the Project; its folder stays on disk and its Sessions are Archived, read-only. Adding it again offers to restore it.">
           <RemoveProject project={project} />
         </Setting>
       </SettingsCard>
@@ -723,7 +723,7 @@ function RemoveProject({ project }: { project: Project }) {
                     Its {count} {open > 0 && `(${open} still Working or Waiting, which are archived first) `}stay in the Archive, read-only.{' '}
                   </>
                 )}
-                Adding a checkout of it again offers to restore it.
+                Adding it again offers to restore it.
               </p>
             )}
             <ErrorAlert error={error} />

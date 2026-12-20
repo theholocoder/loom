@@ -374,6 +374,7 @@ export class Projects {
     if (!this.projects.get(id)?.checkout.noGit) return this.projects.get(id) ?? project;
     const result = await runGit(environment, ['-C', project.checkout.path, 'init', '--quiet']);
     if (result.exitCode !== 0) throw commandFailure(`Couldn't initialize git in ${project.checkout.path}`, 'git', result);
+    await this.checking.get(id);
     await this.checkForge(id);
     return this.projects.get(id) ?? project;
   }

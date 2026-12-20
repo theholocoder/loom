@@ -30,3 +30,20 @@ func TestWalkListsShallowFilesFirstWithoutDependenciesUpToItsLimit(t *testing.T)
 		t.Errorf("files.walk limited to 2 = %v", limited)
 	}
 }
+
+func TestWalkRefusesAFolderItCantRead(t *testing.T) {
+	p := startBridge(t)
+
+	for id, refused := range []struct {
+		params map[string]any
+		code   string
+	}{
+		{map[string]any{"path": "", "limit": 1}, "bad_params"},
+		{map[string]any{"path": t.TempDir(), "limit": 0}, "bad_params"},
+		{map[string]any{"path": filepath.Join(t.TempDir(), "absent"), "limit": 1}, "list_failed"},
+	} {
+		if code := p.errorOf(id+1, "files.walk", refused.params)["code"]; code != refused.code {
+			t.Errorf("files.walk(%v): error %v, want %v", refused.params, code, refused.code)
+		}
+	}
+}

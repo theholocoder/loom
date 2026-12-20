@@ -5,7 +5,7 @@
 import { UserError, withDetails } from '../../shared/errors';
 import type { ExecResult } from './exec';
 
-export const NOT_A_REPOSITORY = "it isn't in a git repository";
+const NOT_A_REPOSITORY = "it isn't in a git repository";
 
 type Explainer = (output: string, cli: string) => string | undefined;
 
