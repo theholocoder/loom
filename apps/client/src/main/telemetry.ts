@@ -4,6 +4,7 @@ import { app } from 'electron';
 import type { Feedback, LoomApi } from '../shared/api';
 import { eventToSend } from '../shared/reports';
 import { scrubBreadcrumb, scrubEvent, scrubLog, scrubMessage, type Machine } from '../shared/scrub';
+import { messageFreeStacksIntegration } from '../shared/stacks';
 import { rendererTelemetryArgument } from '../shared/telemetry';
 
 /** The `loom` project, which main, the preload and the renderer report to. Public by design: a DSN only lets one send. */
@@ -67,6 +68,7 @@ export function startTelemetry({ selfTesting }: { selfTesting: boolean }): Telem
     },
     integrations: (defaults) => [
       ...defaults.filter((integration) => !DROPPED_INTEGRATIONS.has(integration.name)),
+      messageFreeStacksIntegration(),
       Sentry.startupTracingIntegration(),
       Sentry.captureConsoleIntegration({ levels: ['error'] }),
       Sentry.consoleLoggingIntegration({ levels: ['warn', 'error'] }),
