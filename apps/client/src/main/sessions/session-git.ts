@@ -9,6 +9,7 @@ export class SessionGit {
   constructor(
     private readonly deps: {
       store: Pick<SessionStore, 'get' | 'update'>;
+      hasNoGit: (projectId: number) => boolean;
       environmentOf: (session: Pick<Session, 'projectId'>) => SessionEnvironment;
       shuttingDown: () => boolean;
     },
@@ -47,7 +48,7 @@ export class SessionGit {
 
   private async lookUpWorktree(id: number): Promise<boolean> {
     const session = this.deps.store.get(id);
-    if (awaitsWorktree(session)) return false;
+    if (awaitsWorktree(session) || this.deps.hasNoGit(session.projectId)) return false;
     if (session.workingCopy.kind !== 'worktree') return true;
     const exists = await pathExists(this.deps.environmentOf(session), session.workingCopy.path);
     const current = this.deps.store.get(id);

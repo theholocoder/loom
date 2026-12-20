@@ -384,7 +384,7 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
   const reason = forgeOffReason(project.forge, environmentLabel);
   const edit: EditProject = (change) => api.invoke('projects.edit', { id: project.id, ...change });
   const settings = useTopic('settings');
-  const git = !project.checkout.noGit;
+  const hasGit = !project.checkout.noGit;
   const nestedSessionsOn = settings?.nestedSessions ?? false;
   return (
     <>
@@ -427,7 +427,7 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
       </SettingsCard>
 
       <SettingsCard id={`${id}-sessions`} icon={GitBranch} title="New Sessions">
-        {git && (
+        {hasGit && (
           <>
             <Setting title="Branch prefix" description="What the branch of each new worktree Session starts with.">
               <TextSetting
@@ -480,16 +480,16 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
         </SettingsCard>
       )}
 
-      <SettingsCard id={`${id}-checkout`} icon={git ? FolderGit2 : Folder} title={git ? 'Checkout' : 'Folder'}>
-        <Setting title="Folder" description={git ? "The git checkout the Project's Sessions work in, or branch their worktrees from." : "The folder the Project's Sessions work in."} wide>
+      <SettingsCard id={`${id}-checkout`} icon={hasGit ? FolderGit2 : Folder} title={hasGit ? 'Checkout' : 'Folder'}>
+        <Setting title="Folder" description={hasGit ? "The git checkout the Project's Sessions work in, or branch their worktrees from." : "The folder the Project's Sessions work in."} wide>
           <span className="tech project-path" {...copyable('path', project.checkout.path)}>
             {project.checkout.path}
           </span>
         </Setting>
-        <Setting title="Environment" description={git ? "Where the Project's agent, git and Forge CLI run." : "Where the Project's agent runs."}>
+        <Setting title="Environment" description={hasGit ? "Where the Project's agent, git and Forge CLI run." : "Where the Project's agent runs."}>
           <span>{environmentLabel}</span>
         </Setting>
-        {git ? (
+        {hasGit ? (
           <Setting title="Forge" description="Issues, Merge requests and Babysit, through the Forge's CLI.">
             <div className="project-forge">
               <ForgeCell forge={project.forge} />

@@ -51,6 +51,7 @@ export type MessageDelivery = 'sent' | 'queued';
 export interface NestedSessionToolsOptions {
   sessions: () => Iterable<Session>;
   on: () => boolean;
+  hasNoGit: (projectId: number) => boolean;
   start: (parent: Session, request: NestedSessionRequest) => Promise<StartedSession>;
   transcript: (id: number) => Promise<TranscriptItem[]>;
   changes: (id: number) => Promise<DiffSummary>;
@@ -298,9 +299,10 @@ export class NestedSessionTools {
 
   private checkCanStart(parent: Session, request: NestedSessionRequest): void {
     if (request.branch !== 'here') return;
+    const instead = this.options.hasNoGit(parent.projectId) ? 'Start it once that one is done.' : 'Start it on a new branch, or once that one is done.';
     const there = this.nestedSessionsOf(parent).find((session) => session.status === 'working' && samePath(session.workingCopy.path, parent.workingCopy.path));
-    if (there) throw new Refusal(`your Nested session ${there.id} (“${there.title}”) is Working in your working copy. Start it on a new branch, or once that one is done.`);
+    if (there) throw new Refusal(`your Nested session ${there.id} (“${there.title}”) is Working in your working copy. ${instead}`);
     const startingThere = this.startingFor(parent).find((started) => started.branch === 'here');
-    if (startingThere) throw new Refusal(`your Nested session “${startingThere.title}” is starting in your working copy. Start it on a new branch, or once that one is done.`);
+    if (startingThere) throw new Refusal(`your Nested session “${startingThere.title}” is starting in your working copy. ${instead}`);
   }
 }

@@ -6,7 +6,7 @@ import { saysNoRepository } from '../../src/main/projects/git-repositories';
 import { Projects } from '../../src/main/projects/projects';
 import { openDatabase } from '../../src/main/storage/database';
 import { DEFAULT_SESSION_PANELS, panelsIn } from '../../src/shared/panels';
-import { git, ManualClock, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { git, ManualClock, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
 import { session, signedIn, started, startSession, toolOutputs, withNestedSessions } from './nested-sessions';
 
 function machineWith(turns: AcpTurn[] = [{ chunks: ['Done.'] }]): { machine: Machine; path: string } {
@@ -92,6 +92,28 @@ describe('a Project without git', () => {
   });
 });
 
+describe('a second Nested session started here without git', () => {
+  it('is told to wait for the first, not to take a branch', async () => {
+    const { machine, path } = machineWith([]);
+    machine.installOpencode({
+      version: 'opencode v2.1.4',
+      integrations: signedIn,
+      acp: {
+        turns: [{ chunks: [{ hold: 'first' }, 'Done.'] }],
+        promptTurns: { 'Sort them': [{ chunks: [startSession({ prompt: 'Sort the ideas', title: 'Ideas', branch: 'here' }), startSession({ prompt: 'Sort the todos', title: 'Todos', branch: 'here' }), 'Done.'] }] },
+      },
+    });
+    const { main, project } = await withNestedSessions(machine, path);
+
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Sort them' });
+    const outputs = toolOutputs(await waitFor(main.api, 'transcript', (items) => toolOutputs(items).filter((o) => o.output).length === 2, { sessionId: id }));
+    machine.release('first');
+
+    expect(outputs[1]!.output).toContain('is Working in your working copy');
+    expect(outputs[1]!.output).not.toContain('branch');
+  });
+});
+
 describe('giving a Project git', () => {
   it('initializes it on demand, and shows every file as a change before the first commit', async () => {
     const { main, path, project } = await linked();
@@ -148,7 +170,7 @@ describe('giving a Project git', () => {
       if (args.includes('init')) {
         const held = new Promise<void>((release) => (endStaleCheck = release));
         staleCheck = held;
-        void projects.checkForge(project.id);
+        void projects.checkCheckout(project.id);
         hasRepository = true;
         setImmediate(() => endStaleCheck!());
         return done;
@@ -186,9 +208,14 @@ describe('giving a Project git', () => {
 
   it('stays without git when only a folder above it gets a repository', async () => {
     const { main, machine, project } = await linked();
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Sort them' });
+    await waitFor(main.api, 'sessions', finished(id));
     git(machine.folder(''), 'init', '--quiet');
 
     await main.api.invoke('projects.check');
+    await main.api.invoke('sessions.check');
+
+    expect((await main.api.invoke('sessions.list'))[0]!.branch).toBeUndefined();
 
     expect((await main.api.invoke('projects.list')).find((p) => p.id === project.id)!.checkout.noGit).toBe(true);
   });
@@ -210,6 +237,30 @@ describe('a Project whose repository goes away', () => {
     await main.api.invoke('projects.check');
     expect((await now()).checkout).toEqual(project.checkout);
     expect((await now()).forge).toEqual(project.forge);
+  });
+
+  it.each([
+    ['a turn ends', async (main: MainHarness, id: number) => {
+      await main.api.invoke('sessions.send', { id, prompt: 'Go on' });
+    }],
+    ['the window gets the focus', (main: MainHarness) => main.api.invoke('sessions.check')],
+    ['the branches are asked for', (main: MainHarness, _id: number, projectId: number) => main.api.invoke('projects.branches', { id: projectId })],
+  ])('is noticed when %s, its Sessions showing no branch until the repository is back', async (_when, happens) => {
+    const { machine } = machineWith([{ chunks: ['Done.'] }, { chunks: ['Done.'] }]);
+    const path = machine.gitRepo('billing-api');
+    const main = await started(machine, tempDir('loom-no-git-'));
+    const project = await main.api.invoke('projects.link', { path });
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix it' });
+    const branch = (await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && !!s.branch))).find((s) => s.id === id)!.branch;
+
+    renameSync(join(path, '.git'), join(path, 'git-away'));
+    await happens(main, id, project.id);
+    await waitFor(main.api, 'projects', (list) => list[0]!.checkout.noGit === true);
+    await waitFor(main.api, 'sessions', session(id, (s) => s.branch === undefined));
+
+    renameSync(join(path, 'git-away'), join(path, '.git'));
+    await main.api.invoke('sessions.check');
+    await waitFor(main.api, 'sessions', session(id, (s) => s.branch === branch));
   });
 
   it('stays a git Project while its folder is away', async () => {

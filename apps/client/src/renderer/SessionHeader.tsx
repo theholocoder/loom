@@ -109,7 +109,7 @@ export function SessionHeader({
   }, [serversShown, popover?.kind, onPopover]);
   const close = () => onPopover(undefined);
   const noWorktree = awaitsWorktree(session);
-  const git = usesGit(session, project);
+  const hasGit = usesGit(session, project);
   const details = popover?.kind === 'details' ? popover.from : undefined;
   const toggleDetails = (from: DetailsAnchor) => onPopover(details === from ? undefined : { kind: 'details', from });
   const canOpen = openable(session);
@@ -119,7 +119,7 @@ export function SessionHeader({
       { label: 'Session details…', icon: Info, run: () => onPopover({ kind: 'details', from: 'menu' }) },
       { label: 'Open in editor', icon: CodeXml, disabled: !canOpen, run: () => run('sessions.openInEditor') },
       { label: 'Open in terminal', icon: SquareTerminal, disabled: !canOpen, run: () => run('sessions.openInTerminal') },
-      ...(git ? [{ label: 'Copy branch name', icon: Copy, disabled: !session.branch, run: () => session.branch && copyText(session.branch) }] : []),
+      ...(hasGit ? [{ label: 'Copy branch name', icon: Copy, disabled: !session.branch, run: () => session.branch && copyText(session.branch) }] : []),
     ],
     ...menu.sections(),
   ];
@@ -209,7 +209,7 @@ export function SessionHeader({
         )
       ) : (
         <div className="glance" role="group" aria-label="Session at a glance" onContextMenu={menu.onContextMenu}>
-          {git && (
+          {hasGit && (
             <span className="g-chip">
               <button
                 ref={anchors.branch}
@@ -225,7 +225,7 @@ export function SessionHeader({
               </button>
             </span>
           )}
-          {git && <ChangesChip stat={session.diffStat} onClick={onShowChanges} />}
+          {hasGit && <ChangesChip stat={session.diffStat} onClick={onShowChanges} />}
           <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
           <MergeRequestChip session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />
           <UsageChip session={session} project={project} open={popover?.kind === 'usage'} onToggle={() => onPopover(popover?.kind === 'usage' ? undefined : { kind: 'usage' })} />

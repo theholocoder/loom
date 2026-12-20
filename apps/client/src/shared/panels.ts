@@ -271,7 +271,7 @@ export function withPanelAt(panels: SessionPanels, panel: PanelId, place: PanelP
   return { ...next, [place.area]: { ...withStack(area, place.stack, { panels: list, shown: shown ? panel : (stack.shown ?? panel) }), open: area.open || shown } };
 }
 
-const GIT_PANELS: readonly PanelKind[] = ['changes', 'merge-request'];
+const GIT_PANELS: readonly PanelKind[] = ['changes', 'merge-request', 'issue'];
 
 function gitPanelsIn(panels: SessionPanels): PanelId[] {
   return PANEL_AREAS.flatMap((area) => panelsIn(panels[area])).filter((panel) => GIT_PANELS.includes(kindOf(panel)));

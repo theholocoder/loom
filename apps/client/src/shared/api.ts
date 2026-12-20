@@ -269,6 +269,10 @@ export function usesGit(session: Pick<Session, 'workingCopy' | 'branch'>, projec
   return session.workingCopy.kind === 'worktree' || session.branch !== undefined;
 }
 
+export function withoutGitDetails(session: Session): Session {
+  return { ...session, branch: undefined, diffStat: undefined, issue: undefined, mergeRequest: undefined, mergeRequestState: undefined, babysit: undefined };
+}
+
 export function awaitsWorktree({ setup }: Pick<Session, 'setup'>): boolean {
   return !!setup?.steps.some((step) => step.kind === 'worktree' && step.state !== 'done');
 }

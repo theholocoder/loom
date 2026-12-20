@@ -33,6 +33,7 @@ export interface ProjectsOptions {
 }
 
 const UNCHECKED: ForgeStatus = { state: 'unknown', checking: false };
+const NO_REMOTE = { state: 'no-remote' } as const;
 
 const PROJECT_COLUMNS = ['id', 'name', 'color', 'avatar', 'avatar_image_at', 'default_working_copy', 'on_dashboard', 'default_agent', 'default_model', 'default_effort', 'default_branch', 'delegation_instructions', 'branch_prefix', 'trusted'] as const;
 
@@ -168,7 +169,7 @@ export class Projects {
     this.projects.set(id, projectOf(row, checkoutOf(environmentId, topLevel, noGit), UNCHECKED));
     this.publish();
     if (restore !== undefined) this.publishRemoved();
-    await this.checkForge(id);
+    await this.checkCheckout(id);
     return this.projects.get(id)!;
   }
 
@@ -331,7 +332,7 @@ export class Projects {
     await this.options.db.updateTable('projects').set({ trusted: trusted ? 1 : 0 }).where('id', '=', id).execute();
   }
 
-  checkForge(id: number): Promise<void> {
+  checkCheckout(id: number): Promise<void> {
     const running = this.checking.get(id);
     if (running) return running;
     const check = (async () => {
@@ -339,7 +340,8 @@ export class Projects {
       const environment = project && this.options.environment(project.checkout.environmentId);
       if (!project || !environment?.connected()) return;
       this.update(id, { forge: { ...project.forge, checking: true } });
-      const { noGit, forge } = await this.detect(environment, project.checkout);
+      const noGit = await this.looksWithoutGit(environment, project.checkout);
+      const forge = noGit ? NO_REMOTE : await detectForge(environment.request, project.checkout.path);
       await this.setNoGit(id, noGit);
       this.update(id, { forge: { ...forge, checking: false } });
     })().finally(() => this.checking.delete(id));
@@ -347,11 +349,10 @@ export class Projects {
     return check;
   }
 
-  private async detect(environment: ProjectEnvironment, { path, noGit }: Project['checkout']): Promise<{ noGit: boolean; forge: Omit<ForgeStatus, 'checking'> }> {
-    if (noGit && (await repositoryAt(environment.request, path).catch(() => 'unreadable')) !== 'top') return { noGit: true, forge: { state: 'no-remote' } };
-    const forge = await detectForge(environment.request, path);
-    const lostGit = forge.state === 'error' && (await repositoryAt(environment.request, path).catch(() => 'unreadable')) === 'none';
-    return lostGit ? { noGit: true, forge: { state: 'no-remote' } } : { noGit: false, forge };
+  private async looksWithoutGit(environment: ProjectEnvironment, { path, noGit = false }: { path: string; noGit?: boolean }): Promise<boolean> {
+    const repository = await repositoryAt(environment.request, path);
+    if (repository === 'unreadable') return noGit;
+    return repository === 'none' || (noGit && repository === 'inside');
   }
 
   private async setNoGit(id: number, noGit: boolean): Promise<void> {
@@ -361,8 +362,22 @@ export class Projects {
     this.update(id, { checkout: checkoutOf(project.checkout.environmentId, project.checkout.path, noGit) });
   }
 
-  async lookForGit(id: number): Promise<void> {
-    if (this.projects.get(id)?.checkout.noGit) await this.checkForge(id);
+  async findsGit(id: number): Promise<boolean> {
+    const checkout = this.projects.get(id)?.checkout;
+    if (!checkout) return false;
+    const environment = this.options.environment(checkout.environmentId);
+    if (!environment?.connected()) return !checkout.noGit;
+    if ((await this.looksWithoutGit(environment, checkout)) !== !!checkout.noGit) await this.checkAfresh(id);
+    return !this.projects.get(id)?.checkout.noGit;
+  }
+
+  async lookForGit(): Promise<void> {
+    await Promise.all(this.list().map(({ id }) => this.findsGit(id)));
+  }
+
+  private async checkAfresh(id: number): Promise<void> {
+    await this.checking.get(id);
+    await this.checkCheckout(id);
   }
 
   async initGit(id: number): Promise<Project> {
@@ -370,12 +385,10 @@ export class Projects {
     if (!project) throw new Error(`unknown Project ${id}`);
     const environment = this.environment(project.checkout.environmentId);
     if (!environment.connected()) throw new UserError(`${environment.label} isn't connected.`);
-    await this.lookForGit(id);
-    if (!this.projects.get(id)?.checkout.noGit) return this.projects.get(id) ?? project;
+    if (await this.findsGit(id)) return this.projects.get(id) ?? project;
     const result = await runGit(environment, ['-C', project.checkout.path, 'init', '--quiet']);
     if (result.exitCode !== 0) throw commandFailure(`Couldn't initialize git in ${project.checkout.path}`, 'git', result);
-    await this.checking.get(id);
-    await this.checkForge(id);
+    await this.checkAfresh(id);
     return this.projects.get(id) ?? project;
   }
 
@@ -396,11 +409,11 @@ export class Projects {
     return pickable(await readNamedIssue(environment.request, project.forge, project.checkout.path, named));
   }
 
-  async checkForges(environmentId?: string): Promise<void> {
+  async checkCheckouts(environmentId?: string): Promise<void> {
     const ids = this.list()
       .filter((p) => environmentId === undefined || p.checkout.environmentId === environmentId)
       .map((p) => p.id);
-    await Promise.all(ids.map((id) => this.checkForge(id)));
+    await Promise.all(ids.map((id) => this.checkCheckout(id)));
   }
 
   private update(id: number, change: Partial<Project>): void {

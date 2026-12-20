@@ -15,7 +15,8 @@ export function saysNoRepository(result: ExecResult): boolean {
 }
 
 export async function repositoryAt(call: BridgeCall, folder: string): Promise<'top' | 'inside' | 'none' | 'unreadable'> {
-  const result = await exec(call, 'git', ['-C', folder, 'rev-parse', '--show-prefix'], GIT_TIMEOUT_MS);
+  const result = await exec(call, 'git', ['-C', folder, 'rev-parse', '--show-prefix'], GIT_TIMEOUT_MS).catch(() => undefined);
+  if (!result) return 'unreadable';
   if (result.exitCode === 0) return result.stdout.trim() === '' ? 'top' : 'inside';
   return saysNoRepository(result) ? 'none' : 'unreadable';
 }

@@ -2,7 +2,7 @@ import { UserError } from '../shared/errors';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import type { AgentRecovery, HelperModelSettings, AgentStatus, Checkout, CleanupNotice, Commands, NestedSessionAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
-import { awaitsWorktree, helperModelOn, modelNameIn, usesGit } from '../shared/api';
+import { awaitsWorktree, helperModelOn, modelNameIn, usesGit, withoutGitDetails } from '../shared/api';
 import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
 import { AcpAdapter } from './agents/acp-adapter';
@@ -172,7 +172,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       publishEnvironments();
       const isConnected = status.state === 'connected';
       if (isConnected && !wasConnected) {
-        inBackground(projectService.checkForges(status.id).catch(() => {}).then(() => babysit?.pollAll()));
+        inBackground(projectService.checkCheckouts(status.id).catch(() => {}).then(() => babysit?.pollAll()));
         inBackground(sessionService.lookUpBranches(status.id));
         sessionService.continueDueAtLimitResets(status.id);
         refreshLeftovers();
@@ -252,7 +252,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
 
   const projects = new Topic<Project[]>([]);
   const removedProjects = new Topic<RemovedProject[]>([]);
-  let panelsOnceLoaded: Panels | undefined;
+  let onGitChange = () => {};
+  let withoutGit = '';
   const projectService = await Projects.load({
     db,
     clock: options.clock,
@@ -262,7 +263,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     onChange: (list) => {
       projects.set(list);
-      panelsOnceLoaded?.republish();
+      const now = list.filter((p) => p.checkout.noGit).map((p) => p.id).join();
+      if (now === withoutGit) return;
+      withoutGit = now;
+      onGitChange();
     },
     onRemovedChange: (list) => removedProjects.set(list),
     agents,
@@ -287,7 +291,6 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       return !session || usesGit(session, projectService.get(session.projectId));
     },
   });
-  panelsOnceLoaded = panels;
   const settingsService = await Settings.load(
     db,
     (value) => {
@@ -397,6 +400,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     return environment.readSkill(agent, conversationId, toolCallId);
   };
   const sessions = new Topic<Session[]>([]);
+  const publishSessions = (list: Session[]) => sessions.set(list.map((session) => (usesGit(session, projectService.get(session.projectId)) ? session : withoutGitDetails(session))));
   const leftoverWorktrees = new Topic<LeftoverWorktree[]>([]);
   const cleanupNotice = new Topic<CleanupNotice | null>(null);
   const nestedSessionAction = new Topic<NestedSessionAction | null>(null);
@@ -482,11 +486,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     projects: () => projectService.list(),
     newSessionAgent,
     adoptDefaultAgent: (projectId, agent) => projectService.adoptDefaultAgent(projectId, agent),
-    lookForGit: (projectId) => projectService.lookForGit(projectId),
+    findsGit: (projectId) => projectService.findsGit(projectId),
     environment: sessionEnvironmentById,
     worktreeRoot: () => settingsService.value.worktreeRoot,
     onChange: (list) => {
-      sessions.set(list);
+      publishSessions(list);
       babysit?.sessionsChanged(list);
       terminals.sessionsChanged(list);
     },
@@ -523,7 +527,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       return { models: await listModels(projectId, agent), primaryAgents: await listPrimaryAgents(projectId, agent) };
     },
   });
-  sessions.set(sessionService.list());
+  publishSessions(sessionService.list());
+  onGitChange = () => {
+    publishSessions(sessionService.list());
+    panels.republish();
+  };
   limitsPoll = new LimitsPoll({
     clock: options.clock,
     agents: usageAgents,
@@ -614,7 +622,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     'environments.reload': async ({ id }) => {
       await knownEnvironment(id).reload();
-      await projectService.checkForges(id);
+      await projectService.checkCheckouts(id);
     },
     'links.open': async ({ url }) => {
       if (!isWebLink(url)) throw new UserError('Loom only opens web links.');
@@ -647,7 +655,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'projects.avatarImage': ({ id }) => projectService.avatarImage(id),
     'projects.issues': ({ id, search }) => projectService.issues(id, search),
     'projects.branches': ({ id }) => sessionService.branches(id),
-    'projects.check': () => projectService.checkForges(),
+    'projects.check': () => projectService.checkCheckouts(),
     'projects.initGit': async ({ id }) => {
       const project = await projectService.initGit(id);
       await sessionService.lookUpBranches(project.checkout.environmentId);
@@ -659,6 +667,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'projects.subagentTypes': ({ id, agent, fresh }) => listSubagentTypes(id, agent, fresh),
     'projects.files': ({ id, ref }) => sessionService.projectFiles(id, ref),
     'sessions.check': async () => {
+      await projectService.lookForGit();
       await Promise.all(environments.value.map((e) => sessionService.lookUpBranches(e.id)));
       babysitter.pollAll();
     },

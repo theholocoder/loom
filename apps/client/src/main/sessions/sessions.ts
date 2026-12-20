@@ -57,7 +57,7 @@ export interface SessionsOptions {
   projects: () => Project[];
   newSessionAgent: (projectId: number) => Promise<string>;
   adoptDefaultAgent: (projectId: number, agent: string) => Promise<void>;
-  lookForGit: (projectId: number) => Promise<void>;
+  findsGit: (projectId: number) => Promise<boolean>;
   environment: (id: string) => SessionEnvironment | undefined;
   worktreeRoot: () => string;
   onChange: (sessions: Session[]) => void;
@@ -187,8 +187,8 @@ export class Sessions {
     this.treeAsks = new TreeAsks({ perSession, store, transcripts });
     this.subagents = new Subagents({ db, clock, write: (write) => store.write(write) });
     this.usage = new SessionUsageMeter({ db, clock, perSession, store, subagents: this.subagents, project: options.project, runModel: (id) => this.runModels.get(id) ?? this.modelOf(id), usage: options.usage, onLimits: options.onLimits });
-    this.diffs = new SessionDiffs({ store, project: options.project, environmentOf, maxUntrackedCounted: options.maxUntrackedCounted, shuttingDown });
-    const git = (this.git = new SessionGit({ store, environmentOf, shuttingDown }));
+    this.diffs = new SessionDiffs({ store, project: options.project, hasNoGit: (projectId) => this.hasNoGit(projectId), environmentOf, maxUntrackedCounted: options.maxUntrackedCounted, shuttingDown });
+    const git = (this.git = new SessionGit({ store, hasNoGit: (projectId) => this.hasNoGit(projectId), environmentOf, shuttingDown }));
     this.mergeRequests = new SessionMergeRequests({
       perSession,
       store,
@@ -234,6 +234,7 @@ export class Sessions {
     this.nestedSessionTools = new NestedSessionTools({
       sessions: () => store.values(),
       on: () => options.nestedSessions(),
+      hasNoGit: (projectId) => this.hasNoGit(projectId),
       start: (parent, request) => this.startNestedSession(parent, request),
       transcript: (id) => this.transcriptItems(id),
       changes: (id) => this.diff(id),
@@ -302,8 +303,7 @@ export class Sessions {
     if (!project) throw new Error(`unknown Project ${projectId}`);
     const environment = this.environmentOf({ projectId });
     await environment.ready();
-    await this.options.lookForGit(projectId);
-    if (this.hasNoGit(projectId)) return { bases: [], existing: [], worktrees: [] };
+    if (!(await this.options.findsGit(projectId))) return { bases: [], existing: [], worktrees: [] };
     const branches = await listBranches(environment, project.checkout.path, project.defaultBranch);
     return branches;
   }
@@ -597,16 +597,14 @@ export class Sessions {
   }
 
   private async checkUsesGit({ id, name }: Project): Promise<void> {
-    await this.options.lookForGit(id);
-    if (this.hasNoGit(id)) throw new UserError(`${name} has no git repository, so it has no branches or worktrees: a Session works in its folder.`);
+    if (!(await this.options.findsGit(id))) throw new UserError(`${name} has no git repository, so it has no branches or worktrees: a Session works in its folder.`);
   }
 
   private async startForParent(parent: Session, request: NestedSessionRequest): Promise<StartedSession> {
     const project = this.options.project(parent.projectId);
     if (!project) throw new UserError('Your Project was removed.');
-    if (request.branch === 'new') {
-      await this.options.lookForGit(project.id);
-      if (this.hasNoGit(project.id)) throw new UserError(`${project.name} has no git repository, so a Nested session can't have its own branch: start it with branch "here".`);
+    if (request.branch === 'new' && !(await this.options.findsGit(project.id))) {
+      throw new UserError(`${project.name} has no git repository, so a Nested session can't have its own branch: start it with branch "here".`);
     }
     const issue = request.issue === undefined ? undefined : await this.options.namedIssue(project.id, request.issue);
     const agent = await this.agentFor(project.id, request.agent);
@@ -2119,13 +2117,17 @@ export class Sessions {
   }
 
   private afterTurn(id: number): void {
-    const { projectId } = this.store.get(id);
-    const found = this.hasNoGit(projectId) ? this.options.lookForGit(projectId).catch(() => {}) : undefined;
-    const looking = (found ? found.then(() => this.git.lookUpBranch(id)) : this.git.lookUpBranch(id)).then(() => Promise.all([this.diffs.lookUpStat(id), this.mergeRequests.lookUp(id)]));
+    const looking = this.lookUpGit(id);
     this.afterTurns.set(id, looking);
     void looking.finally(() => {
       if (this.afterTurns.get(id) === looking) this.afterTurns.delete(id);
     });
+  }
+
+  private async lookUpGit(id: number): Promise<void> {
+    await this.options.findsGit(this.store.get(id).projectId).catch(() => {});
+    await this.git.lookUpBranch(id);
+    await Promise.all([this.diffs.lookUpStat(id), this.mergeRequests.lookUp(id)]);
   }
 
   private sendNext(id: number, message: Message): void {

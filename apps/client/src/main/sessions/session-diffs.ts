@@ -13,6 +13,7 @@ export class SessionDiffs {
     private readonly deps: {
       store: Pick<SessionStore, 'get' | 'update'>;
       project: (id: number) => Project | undefined;
+      hasNoGit: (projectId: number) => boolean;
       environmentOf: (session: Pick<Session, 'projectId'>) => SessionEnvironment;
       maxUntrackedCounted?: number;
       shuttingDown: () => boolean;
@@ -65,7 +66,7 @@ export class SessionDiffs {
   async lookUpStat(id: number): Promise<void> {
     try {
       const session = this.deps.store.get(id);
-      if (session.status === 'archived' || session.worktreeMissing || awaitsWorktree(session) || this.deps.project(session.projectId)?.checkout.noGit) return;
+      if (session.status === 'archived' || session.worktreeMissing || awaitsWorktree(session) || this.deps.hasNoGit(session.projectId)) return;
       const diff = this.workingCopyDiff(session);
       const summary = await diff.summary();
       this.summaries.set(summaryKey(id, 'all'), summary);
@@ -93,7 +94,7 @@ export class SessionDiffs {
   private async diffOf(id: number): Promise<WorkingCopyDiff | undefined> {
     const session = this.deps.store.get(id);
     if (session.status === 'archived' && !this.deps.project(session.projectId)) return undefined;
-    if (this.deps.project(session.projectId)?.checkout.noGit) return undefined;
+    if (this.deps.hasNoGit(session.projectId)) return undefined;
     const environment = this.deps.environmentOf(session);
     if (session.status !== 'archived') return session.worktreeMissing || awaitsWorktree(session) ? undefined : this.workingCopyDiff(session);
     if (session.workingCopy.kind !== 'worktree' || !session.branch) return undefined;

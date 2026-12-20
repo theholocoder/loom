@@ -137,7 +137,7 @@ export type ExistingPick = { worktree: ExistingWorktree } | { branch: ExistingBr
 
 export interface NewSessionChoices {
   projectId: number;
-  workingCopy: WorkingCopyChoice;
+  workingCopy?: WorkingCopyChoice;
   base?: ExistingBranch;
   existing?: ExistingPick;
   branch?: string;
@@ -270,7 +270,7 @@ export function NewSession({
   const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const forgetDraft = useForgetDraft();
   const drafts = useDraftKeeper();
-  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, workingCopy, base: pickedBase, existing, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent, approvalMode: pickedMode };
+  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, workingCopy: offersWorktrees ? workingCopy : pickedWorkingCopy, base: pickedBase, existing, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent, approvalMode: pickedMode };
   const keptChoices = JSON.stringify(choices);
   useEffect(() => {
     if (choices) drafts.keepPart(NEW_SESSION_DRAFT, 'choices', choices);

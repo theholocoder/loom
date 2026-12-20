@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+import { typeIn } from './prompt';
 import { openFromSidebar } from './sidebar';
 
 afterEach(cleanup);
@@ -158,6 +159,18 @@ describe('the New Session form', () => {
 
     expect(setup.queryByRole('radiogroup', { name: 'Working copy' })).toBeNull();
     expect(setup.queryByText('Issue')).toBeNull();
+  });
+
+  it('starts a draft kept without git on a new worktree, once the Project has git', async () => {
+    const main = new FakeMain({ projects: [plain], sessions: [session] });
+    form(main);
+    typeIn(screen.getByRole('textbox', { name: 'Prompt' }), 'Sort my ideas');
+    openFromSidebar('Sort the ideas');
+    act(() => main.publish('projects', [withGit]));
+    fireEvent.click(screen.getByRole('button', { name: 'New Session draft' }));
+
+    const setup = within(screen.getByRole('region', { name: 'Session setup' }));
+    expect((await setup.findByRole('radio', { checked: true })).textContent).toBe('New worktree');
   });
 
   it('offers only the checkout before the first commit', async () => {
