@@ -192,6 +192,25 @@ func TestAShowImageCallIsRelayedForAnySession(t *testing.T) {
 	}
 }
 
+func TestARenderHTMLCallIsRelayedOnlyForAFile(t *testing.T) {
+	address, calls := listenAsTheBridge(t, `{"text":"chart.html is empty","isError":true}`)
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "session-token"}})
+
+	if text, isError := callText(t, c, "render_html", map[string]any{"title": "Chart", "html": "<p>hi"}); isError {
+		t.Errorf("html answer = %q", text)
+	}
+	text, isError := callText(t, c, "render_html", map[string]any{"title": "Chart", "path": "chart.html"})
+
+	call := <-calls
+	var arguments map[string]any
+	if err := json.Unmarshal(call.Arguments, &arguments); err != nil || call.Tool != "render_html" || call.Token != "session-token" || arguments["path"] != "chart.html" || arguments["title"] != "Chart" {
+		t.Errorf("relayed %+v", call)
+	}
+	if text != "chart.html is empty" || !isError {
+		t.Errorf("answer = %q, %v", text, isError)
+	}
+}
+
 func TestAShowImageCallFailsWithNoBridgeToRelayItTo(t *testing.T) {
 	c := startWith(t, mcp.Config{Version: "1.2.3"})
 

@@ -98,7 +98,7 @@ export interface AcpTurn {
     | { notify: { method: string; params: Record<string, unknown> } }
     | { tool: ClaudeToolUse }
     | { skill: { toolCallId: string; name: string; text: string } }
-    | { loomTool: { name: string; arguments?: Record<string, unknown>; token?: string } }
+    | { loomTool: { name: string; arguments?: Record<string, unknown>; token?: string; unreported?: boolean } }
   >;
   after?: Array<
     | string

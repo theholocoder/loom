@@ -5,13 +5,13 @@ import type { AgentImage } from '../agents/adapter';
 import { BridgeRequestError } from '../environments/bridge-connection';
 import type { ToolAnswer } from '../environments/bridge-connection';
 import type { Attachments } from './attachments';
+import { localFileRefusal, READ_FILE_TIMEOUT_MS, rootsOf } from './local-files';
 import type { LocalImage } from './pages';
 import type { PerSession } from './per-session';
 import type { SessionEnvironment } from './sessions';
 import type { SessionStore } from './session-store';
 import type { Transcripts } from './transcripts';
 
-const IMAGE_TIMEOUT_MS = 30_000;
 const MAX_CAPTION = 200;
 const MAX_SENT_IMAGE_BYTES = 10 * 1024 * 1024;
 const EXTENSIONS: Record<string, string> = { 'image/jpeg': 'jpg', 'image/svg+xml': 'svg' };
@@ -46,7 +46,7 @@ export class AgentImages {
       this.attachToAnswer(session.id, Promise.resolve({ ...filed, path, ...(caption && { caption }) }));
       return { text: `Loom shows ${filed.name} to the user with your answer.`, isError: false };
     } catch (error) {
-      return { text: `Loom can't show ${path}: ${refusal(path, error, this.nestedSessionsOf(session).length > 0)}.`, isError: true };
+      return { text: `Loom can't show ${path}: ${localFileRefusal('images', path, error, this.nestedSessionsOf(session).length ? ["your Nested sessions' working copies"] : [])}.`, isError: true };
     }
   }
 
@@ -106,7 +106,7 @@ export class AgentImages {
     const environment = this.deps.environmentOf(session);
     const folder = folderOf(environment, id);
     try {
-      const { data } = await environment.request<LocalImage>('files.readImage', IMAGE_TIMEOUT_MS, { path: `${folder}/${image.hash}/${image.name}`, roots: [folder] });
+      const { data } = await environment.request<LocalImage>('files.readImage', READ_FILE_TIMEOUT_MS, { path: `${folder}/${image.hash}/${image.name}`, roots: [folder] });
       return Buffer.from(data, 'base64');
     } catch (error) {
       if (error instanceof BridgeRequestError) throw new UserError(`Loom no longer has "${image.name}".`, { cause: error });
@@ -120,7 +120,7 @@ export class AgentImages {
 
   private async file(session: Session, path: string): Promise<Filed> {
     const environment = this.deps.environmentOf(session);
-    return environment.request<Filed>('files.keepImage', IMAGE_TIMEOUT_MS, { path, roots: this.roots(session, environment), folder: folderOf(environment, session.id) });
+    return environment.request<Filed>('files.keepImage', READ_FILE_TIMEOUT_MS, { path, roots: this.roots(session, environment), folder: folderOf(environment, session.id) });
   }
 
   private async keep(id: number, { mimeType, data }: { mimeType: string; data: string }, nth: number): Promise<AgentAttachment> {
@@ -132,7 +132,7 @@ export class AgentImages {
   }
 
   private roots(session: Session, environment: SessionEnvironment): string[] {
-    return [session.workingCopy.path, environment.tempDir(), ...this.nestedSessionsOf(session).map((s) => s.workingCopy.path)];
+    return [...rootsOf(session, environment), ...this.nestedSessionsOf(session).map((s) => s.workingCopy.path)];
   }
 
   private nestedSessionsOf(session: Session): Session[] {
@@ -149,13 +149,6 @@ export class AgentImages {
 
 function folderOf(environment: SessionEnvironment, id: number): string {
   return `${environment.attachmentsDir()}/${id}`;
-}
-
-function refusal(path: string, error: unknown, hasNestedSessions: boolean): string {
-  if (!(error instanceof BridgeRequestError)) return (error as Error).message;
-  if (error.code === 'outside') return `${path} is outside the folders Loom shows images from: the working copy and the temp directory${hasNestedSessions ? ", and your Nested sessions' working copies" : ''}`;
-  if (error.code === 'read_failed') return `${path} can't be read (${error.message})`;
-  return error.message;
 }
 
 export function markdownImages(text: string): Array<{ path: string; caption?: string }> {

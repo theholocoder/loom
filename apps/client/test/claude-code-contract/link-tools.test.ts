@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentEvent } from '../../src/main/agents/adapter';
-import { renderedPage } from '../../src/main/sessions/pages';
+import { askedPageIn } from '../../src/main/sessions/pages';
 import { approvalAsked, conversation, loomTools } from '../agent-contract';
 import { claudeCode, enabled, sessionIn } from './local';
 
@@ -31,7 +31,7 @@ describe.skipIf(!enabled)("real Claude Code: Loom's link tools", () => {
     expect(ended).toBe('run-settled');
 
     const input = lastInputOf(events, 'mcp__loom__render_html');
-    expect(renderedPage(input)).toEqual({ title: 'Numbers', html: expect.stringMatching(/One[^]*Two[^]*END/) });
+    expect(askedPageIn(input)).toEqual({ title: 'Numbers', html: expect.stringMatching(/One[^]*Two[^]*END/) });
     expect(approvalAsked(events)).toBe(false);
   });
 });

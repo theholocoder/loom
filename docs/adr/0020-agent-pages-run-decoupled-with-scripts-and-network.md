@@ -9,7 +9,9 @@ Loom's MCP server gets a `render_html` tool (#349), which shows a page the agent
 
 Like **Approval requests**, this guards against mistakes. An agent can already use the network without asking, so a page that does gives it little it didn't have.
 
-This amends ADR 0006: `render_html` is the third of Loom's own tools. Like the others it does nothing itself; Loom sees the agent call it. It also amends ADR 0007: like attachments, pages are kept as files, not in the database, since the whole conversation goes to the window on every change.
+This amends ADR 0006: `render_html` is the third of Loom's own tools. Given the page's HTML, it does nothing itself, like the others: Loom sees the agent call it. It also amends ADR 0007: like attachments, pages are kept as files, not in the database, since the whole conversation goes to the window on every change.
+
+The agent can give the path of an HTML file in place of the HTML (#528). The **Client** then answers the call, as it does `show_image`'s (ADR 0022), so it can tell the agent why it refused a file. This amends ADR 0022, where `show_image` is the only one of these tools the Client answers. The bridge reads the file once, at the call, only from the working copy or the temp directory, up to the same 1 MB. Loom shows the page when it sees the call end, as it does for HTML, and keeps its own copy: later changes to the file don't change the page. A relative image path in the file is still resolved from the working copy's root, not from the file's folder.
 
 ## Considered options
 
@@ -25,4 +27,4 @@ This amends ADR 0006: `render_html` is the third of Loom's own tools. Like the o
 - A public hostname that resolves to a private address may get past main's check.
 - WebRTC over TCP gets past it too: a page can open a connection to a private address and send WebRTC's own handshake, though not read or write anything else. Electron can't turn WebRTC off for a frame; a proxy for all of Loom's traffic could.
 - Opening a Session again runs its pages again: they contact their servers each time, and those that load from a CDN don't work offline.
-- A page from OpenCode is at most 16,000 characters: that is how much of a Code Mode script's tool input it reports, and Loom takes the page from there. The tool refuses a bigger one, so the agent can make it smaller.
+- A page from OpenCode is at most 16,000 characters: that is how much of a Code Mode script's tool input it reports, and Loom takes the page from there. The tool refuses a bigger one, so the agent can make it smaller or give it as a file, which has no such limit.

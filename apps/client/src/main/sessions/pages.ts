@@ -1,10 +1,10 @@
 import { localImagePath } from '../../shared/image-paths';
 import type { BridgeCall } from '../environments/exec';
+import { READ_FILE_TIMEOUT_MS } from './local-files';
 
 export const MAX_PAGE_BYTES = 1024 * 1024;
 const MAX_PAGE_TITLE = 200;
 const MAX_PAGE_IMAGE_BYTES = 25 * 1024 * 1024;
-const READ_IMAGE_TIMEOUT_MS = 30_000;
 
 const CUT_BY_OPENCODE = /… \[\d+ more chars\]$/;
 
@@ -13,25 +13,38 @@ export interface RenderedPage {
   html: string;
 }
 
+export interface PageFile {
+  title: string;
+  path: string;
+}
+
+export type AskedPage = RenderedPage | PageFile;
+
 export function isRenderTool(name: string): boolean {
   return /^(?:mcp__)?loom(?:__|[_.:-])render_html$/i.test(name.trim());
 }
 
-export function renderedPage(input: string | undefined): RenderedPage | undefined {
+export function askedPageIn(input: string | undefined): AskedPage | undefined {
   try {
-    const { title, html } = JSON.parse(input ?? '') as { title?: unknown; html?: unknown };
-    if (typeof title !== 'string' || typeof html !== 'string' || !title.trim() || !html.trim()) return undefined;
-    if (Buffer.byteLength(html) > MAX_PAGE_BYTES || CUT_BY_OPENCODE.test(html)) return undefined;
-    return { title: title.trim().slice(0, MAX_PAGE_TITLE), html };
+    return askedPage(JSON.parse(input ?? '') as Record<string, unknown>);
   } catch {
     return undefined;
   }
 }
 
+export function askedPage(args: Record<string, unknown>): AskedPage | undefined {
+  const [title, html, path] = [args.title, args.html, args.path].map((value) => (typeof value === 'string' && value.trim() ? value : undefined));
+  if (!title || (html && path)) return undefined;
+  const shownTitle = title.trim().slice(0, MAX_PAGE_TITLE);
+  if (path) return { title: shownTitle, path: path.trim() };
+  if (!html || Buffer.byteLength(html) > MAX_PAGE_BYTES || CUT_BY_OPENCODE.test(html)) return undefined;
+  return { title: shownTitle, html };
+}
+
 export function inputWithoutHtml(input: string): string {
   try {
-    const { title } = JSON.parse(input) as { title?: unknown };
-    return JSON.stringify({ title }, null, 2);
+    const { title, path } = JSON.parse(input) as { title?: unknown; path?: unknown };
+    return JSON.stringify({ title, path }, null, 2);
   } catch {
     return '';
   }
@@ -43,7 +56,7 @@ export interface LocalImage {
 }
 
 export function imageReader(request: BridgeCall, roots: string[]): (path: string) => Promise<LocalImage> {
-  return (path) => request<LocalImage>('files.readImage', READ_IMAGE_TIMEOUT_MS, { path, roots });
+  return (path) => request<LocalImage>('files.readImage', READ_FILE_TIMEOUT_MS, { path, roots });
 }
 
 export async function embedImages(html: string, read: (path: string) => Promise<LocalImage>): Promise<string> {

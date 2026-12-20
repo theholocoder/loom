@@ -60,7 +60,7 @@ export interface NestedSessionToolsOptions {
   archive: (id: number) => Promise<ArchiveResult>;
   report: (id: number, report: DelegationReport) => boolean;
   onAction: (action: NestedSessionAction) => void;
-  showImage: (session: Session, args: Record<string, unknown>) => Promise<ToolAnswer>;
+  toolsOfAnySession: Record<string, (session: Session, args: Record<string, unknown>) => Promise<ToolAnswer>>;
 }
 
 class Refusal extends Error {}
@@ -184,8 +184,9 @@ export class NestedSessionTools {
   async answer({ token, tool, arguments: args }: ToolCall): Promise<ToolAnswer> {
     const callerId = this.sessionOfToken.get(token);
     const caller = callerId === undefined ? undefined : this.sessionNamed(callerId);
-    if (tool === 'show_image') return caller ? this.options.showImage(caller, argumentsOf(args)) : NO_SESSION_OF_TOKEN;
     if (!caller) return NO_SESSION_OF_TOKEN;
+    const toolOfAnySession = this.options.toolsOfAnySession[tool];
+    if (toolOfAnySession) return toolOfAnySession(caller, argumentsOf(args));
     if (!this.options.on()) return NESTED_SESSIONS_OFF;
     if (tool === 'list_sessions') return answered(this.nestedSessionsOf(caller).map((session) => this.summaryOf(session)));
     if (tool === 'start_session') return this.startSession(caller, args);
