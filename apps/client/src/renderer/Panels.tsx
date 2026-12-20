@@ -38,6 +38,7 @@ import {
   type PanelPlace,
   type PanelStack,
   type SessionPanels,
+  isGitPanel,
 } from '../shared/panels';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
@@ -92,7 +93,7 @@ export interface PanelsControl {
   resize(kind: PanelKind, dimension: PanelDimension, size: number, done: boolean): void;
 }
 
-export function usePanels(sessionId: number): PanelsControl {
+export function usePanels(sessionId: number, hasGit: boolean): PanelsControl {
   const { narrow } = useWindowLayout();
   const api = useApi();
   const stored = useTopic('panels', { sessionId });
@@ -110,7 +111,7 @@ export function usePanels(sessionId: number): PanelsControl {
   const [review, setReview] = useState<PanelId>();
   const reviewing = useRef(review);
   reviewing.current = review;
-  useEffect(() => setReview(undefined), [sessionId]);
+  useEffect(() => setReview(undefined), [sessionId, hasGit]);
   const opening = useRef(false);
 
   const current = local ?? stored ?? DEFAULT_SESSION_PANELS;
@@ -133,8 +134,9 @@ export function usePanels(sessionId: number): PanelsControl {
     save(next);
     return next;
   };
+  const lacksGit = (panel: PanelId) => !hasGit && isGitPanel(panel);
   const show = (panel: PanelId, layoutNow = layout.value) => {
-    if (reviewing.current === panel) return;
+    if (reviewing.current === panel || lacksGit(panel)) return;
     if (reviewing.current && (areaOf(latest.current, panel) ?? panelArea(layoutNow, kindOf(panel))) === 'side') setReview(undefined);
     const next = update((state) => showing(inLayout(state, layoutNow), panel, layoutNow));
     if (narrow && next && panelsIn(next.side).includes(panel)) setDrawerOpen(true);
@@ -213,7 +215,7 @@ export function usePanels(sessionId: number): PanelsControl {
     closeDrawer: () => setDrawerOpen(false),
     review,
     toggleReview: (panel) => {
-      if (areaOf(latest.current, panel) === 'dock') return;
+      if (lacksGit(panel) || areaOf(latest.current, panel) === 'dock') return;
       setDrawerOpen(false);
       setReview(reviewing.current === panel ? undefined : panel);
     },

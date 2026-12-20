@@ -26,7 +26,7 @@ export function FeedbackCard({
   readOnly: boolean;
   onSend: () => Promise<void>;
   onOpen: (url: string) => void;
-  onShowPlace: (path: string) => void;
+  onShowPlace?: (path: string) => void;
 }) {
   const { busy, error, run } = useAction();
   const sent = item.state === 'sent';
@@ -67,14 +67,18 @@ export function FeedbackCard({
   );
 }
 
-function FeedbackLine({ entry, onOpen, onShowPlace }: { entry: FeedbackItem; onOpen: (url: string) => void; onShowPlace: (path: string) => void }) {
+function FeedbackLine({ entry, onOpen, onShowPlace }: { entry: FeedbackItem; onOpen: (url: string) => void; onShowPlace?: (path: string) => void }) {
   const places = (comments: Array<{ path: string; line?: number }>) =>
     comments.map((comment, at) => (
       <span key={at}>
         {at > 0 && ', '}
-        <button type="button" className="feedback-link tech" onClick={() => onShowPlace(comment.path)}>
-          {codePlace(comment)}
-        </button>
+        {onShowPlace ? (
+          <button type="button" className="feedback-link tech" onClick={() => onShowPlace(comment.path)}>
+            {codePlace(comment)}
+          </button>
+        ) : (
+          <span className="tech">{codePlace(comment)}</span>
+        )}
       </span>
     ));
   switch (entry.kind) {

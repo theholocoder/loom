@@ -20,7 +20,7 @@
 
 ## What it is
 
-Loom is a desktop app that runs AI coding agents on your own machine. Each piece of work is a **Session**: one agent conversation, in its own git worktree of a **Project** (a git checkout you add). You can have many Sessions going at once, on as many Projects as you like.
+Loom is a desktop app that runs AI coding agents on your own machine. Each piece of work is a **Session**: one agent conversation, in its own git worktree of a **Project** (a git checkout you add, or a plain folder, where Sessions work in the folder itself). You can have many Sessions going at once, on as many Projects as you like.
 
 A Session is either **Working** (the agent is busy) or **Waiting** (it needs you: it finished, asked a question, wants an approval, hit an error or got stuck). The **Inbox** lists only the Waiting ones, most recent first, each with its Project's avatar, so you go from one thing that needs you to the next instead of watching terminals.
 
@@ -153,7 +153,7 @@ just dev            # build the bridge and start Loom
 ## Getting started
 
 1. Start Loom. The welcome screen says which agents it found and whether each is ready.
-2. Add a Project (`Ctrl O`): pick a git checkout on your machine.
+2. Add a Project (`Ctrl O`): pick a git checkout, or any folder, on your machine.
 3. Start a Session (`Ctrl N`): choose the Project, type what you want done, and send.
 4. Carry on with something else. The Session shows up in the Inbox when it needs you.
 

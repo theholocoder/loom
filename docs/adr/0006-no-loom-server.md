@@ -6,7 +6,7 @@ We first designed a team-shared Server holding Projects, Project and User memory
 
 ## Consequences
 
-- Any git checkout can be a Project; Forge features need its remote on GitHub or GitLab and the user's `gh`/`glab` login (ADR 0002).
+- Any git checkout, or folder without git, can be a Project; Forge features need its remote on GitHub or GitLab and the user's `gh`/`glab` login (ADR 0002).
 - No Client/Server version coupling: the Client only updates itself.
 - Nothing is shared between teammates or synced between one user's machines through Loom.
 - Bringing back a team store later would be a new subsystem plus an account model, not a toggle.

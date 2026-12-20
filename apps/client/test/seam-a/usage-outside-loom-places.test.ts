@@ -213,6 +213,7 @@ describe("usage from OpenCode's own records", () => {
     db.prepare('alter table sessions drop column continues_at').run();
     db.prepare('alter table sessions drop column pinned').run();
     db.prepare('alter table queued_messages drop column by_parent').run();
+    db.prepare('alter table checkouts drop column no_git').run();
     db.pragma(`user_version = ${REPOSITORIES_MIGRATION - 1}`);
     db.close();
 

@@ -1,4 +1,4 @@
-import { ArchiveRestore, ChartColumn, CircleCheckBig, CircleX, FolderGit2, FolderOpen, GitBranch, Image as ImageIcon, LoaderCircle, MessageSquarePlus, Palette, Search, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { ArchiveRestore, ChartColumn, CircleCheckBig, CircleX, Folder, FolderGit2, FolderOpen, GitBranch, Image as ImageIcon, LoaderCircle, MessageSquarePlus, Palette, Search, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FORGE_CLI, GLAB_MIN_VERSION, WORKING_COPY_CHOICES, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession, type WorkingCopyChoice } from '../shared/api';
@@ -48,8 +48,13 @@ export function useProjectAdder(): ProjectAdder {
   const [added, setAdded] = useState<AddedProject>();
   const [choosing, setChoosing] = useState(false);
   const [offer, setOffer] = useState<{ checkout: CheckoutPick; project: RestorableProject }>();
+  const [gitOffer, setGitOffer] = useState<AddedProject>();
   const attempt = useRef(0);
   const notifyAdded = useRef<(added: AddedProject) => void>(undefined);
+  const finish = (result: AddedProject) => {
+    setAdded(result);
+    notifyAdded.current?.(result);
+  };
   const run = async (action: () => Promise<AddedProject | undefined>) => {
     setError(undefined);
     setAdded(undefined);
@@ -57,10 +62,9 @@ export function useProjectAdder(): ProjectAdder {
     const current = attempt.current;
     try {
       const result = await action();
-      if (result && attempt.current === current) {
-        setAdded(result);
-        notifyAdded.current?.(result);
-      }
+      if (!result || attempt.current !== current) return;
+      if (result.project.checkout.noGit) setGitOffer(result);
+      else finish(result);
     } catch (e) {
       if (attempt.current === current) setError((e as Error).message);
     } finally {
@@ -91,6 +95,23 @@ export function useProjectAdder(): ProjectAdder {
       restored: restore,
     }));
   };
+  const answerGit = async (init: boolean) => {
+    if (!gitOffer) return;
+    setGitOffer(undefined);
+    if (!init) return finish(gitOffer);
+    const current = attempt.current;
+    setLinking(true);
+    try {
+      const project = await api.invoke('projects.initGit', { id: gitOffer.project.id });
+      if (attempt.current === current) finish({ ...gitOffer, project });
+    } catch (e) {
+      if (attempt.current !== current) return;
+      setAdded(gitOffer);
+      setError((e as Error).message);
+    } finally {
+      setLinking(false);
+    }
+  };
   const chosen = (environmentId: string) => {
     setChoosing(false);
     void linkIn(environmentId);
@@ -102,6 +123,8 @@ export function useProjectAdder(): ProjectAdder {
   };
   const dialog = choosing ? (
     <EnvironmentChoice distros={distros} onChoose={chosen} onCancel={cancel} />
+  ) : gitOffer ? (
+    <GitOffer project={gitOffer.project} onAnswer={(init) => void answerGit(init)} />
   ) : (
     offer && <RestoreOffer project={offer.project} onRestore={() => answer(true)} onNew={() => answer(false)} onCancel={cancel} />
   );
@@ -112,6 +135,7 @@ export function useProjectAdder(): ProjectAdder {
     setAdded(undefined);
     setChoosing(false);
     setOffer(undefined);
+    setGitOffer(undefined);
   }, []);
   return { linking, error, added, link, dismiss, dialog };
 }
@@ -129,9 +153,9 @@ function EnvironmentChoice({ distros, onChoose, onCancel }: { distros: Environme
       <div className="card modal" role="dialog" aria-modal="true" aria-labelledby={`${name}-title`} aria-describedby={`${name}-text`} tabIndex={-1}>
         <div className="card-head">
           <FolderGit2 className="sm" />
-          <h3 id={`${name}-title`}>Where does the checkout's work run?</h3>
+          <h3 id={`${name}-title`}>Where does the Project's work run?</h3>
         </div>
-        <p id={`${name}-text`}>Its agent, git and Forge CLI run there. A checkout in a WSL distro works fastest in the distro's own folders.</p>
+        <p id={`${name}-text`}>Its agent, git and Forge CLI run there. A folder in a WSL distro works fastest in the distro's own folders.</p>
         <div className="environment-choice">
           {options.map((option) => (
             <label key={option.id} className="row">
@@ -172,7 +196,7 @@ function RestoreOffer({ project, onRestore, onNew, onCancel }: { project: Restor
       id="restore"
       icon={<ArchiveRestore className="sm" />}
       title={`Restore ${project.name}?`}
-      text={`This checkout is of a Project you removed. Restore ${project.name} with ${restoredWith}, or start a new Project?`}
+      text={`This folder is a Project you removed. Restore ${project.name} with ${restoredWith}, or start a new Project?`}
       focusCancel={false}
       onCancel={onCancel}
     >
@@ -183,6 +207,40 @@ function RestoreOffer({ project, onRestore, onNew, onCancel }: { project: Restor
         Restore
       </button>
     </ConfirmDialog>
+  );
+}
+
+const WHAT_GIT_GIVES = "With git, a Project's Sessions can each have their own worktree and branch, and Loom shows what they changed. Without it, they all work in the folder itself.";
+
+function GitOffer({ project, onAnswer }: { project: Project; onAnswer: (init: boolean) => void }) {
+  return (
+    <ConfirmDialog
+      id="init-git"
+      icon={<GitBranch className="sm" />}
+      title={`Initialize git in ${project.name}?`}
+      text={`This folder has no git repository. ${WHAT_GIT_GIVES} You can also do it later, in the Project's settings.`}
+      cancelLabel="Continue without git"
+      focusCancel={false}
+      onCancel={() => onAnswer(false)}
+    >
+      <button autoFocus type="button" className="primary" onClick={() => onAnswer(true)}>
+        Initialize git
+      </button>
+    </ConfirmDialog>
+  );
+}
+
+function InitGit({ project }: { project: Project }) {
+  const api = useApi();
+  const { busy, error, run } = useAction();
+  return (
+    <>
+      <button type="button" disabled={busy} onClick={() => void run(() => api.invoke('projects.initGit', { id: project.id }))}>
+        <GitBranch className="sm" />
+        Initialize git
+      </button>
+      <ErrorAlert error={error} />
+    </>
   );
 }
 
@@ -261,7 +319,8 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
           {adder.dialog && createPortal(adder.dialog, document.body)}
           {adder.added && <NextStep added={adder.added} onDismiss={dismiss} />}
           {adder.error && (
-            <div className="row page-error">
+            <div className="page-error">
+              <CircleX className="sm" aria-hidden="true" />
               <ErrorAlert error={adder.error} />
               <button className="icon-btn sm" type="button" title="Dismiss" aria-label="Dismiss" onClick={dismiss}>
                 <X />
@@ -274,7 +333,7 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
             <div className="card">
               <div className="empty">
                 <FolderGit2 className="sm" />
-                No Projects yet. Add a git checkout on this machine with "{SHORTCUTS.addProject.label}".
+                No Projects yet. Add a folder on this machine with "{SHORTCUTS.addProject.label}".
               </div>
             </div>
           )}
@@ -325,6 +384,7 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
   const reason = forgeOffReason(project.forge, environmentLabel);
   const edit: EditProject = (change) => api.invoke('projects.edit', { id: project.id, ...change });
   const settings = useTopic('settings');
+  const hasGit = !project.checkout.noGit;
   const nestedSessionsOn = settings?.nestedSessions ?? false;
   return (
     <>
@@ -367,29 +427,33 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
       </SettingsCard>
 
       <SettingsCard id={`${id}-sessions`} icon={GitBranch} title="New Sessions">
-        <Setting title="Branch prefix" description="What the branch of each new worktree Session starts with.">
-          <TextSetting
-            label="Branch prefix"
-            stored={project.branchPrefix}
-            width="16ch"
-            check={branchPrefixError}
-            hint={(value) => (branchPrefixError(value) ? 'Not a valid branch prefix' : <span className="tech">{`${branchPrefixOf(value)}/<session>`}</span>)}
-            save={(_, branchPrefix) => api.invoke('projects.setBranchPrefix', { id: project.id, branchPrefix }).then((p) => p.branchPrefix)}
-          />
-        </Setting>
-        <Setting title="Default branch" description="What new worktree Sessions branch from, on origin or else local, and what Changes compares with when where a branch started isn't known. Empty, origin's default branch.">
-          <TextSetting
-            label="Default branch"
-            stored={project.defaultBranch ?? ''}
-            width="16ch"
-            placeholder="git's own"
-            check={defaultBranchError}
-            save={(_, branch) => edit({ defaultBranch: defaultBranchOf(branch) || null }).then((p) => p.defaultBranch ?? '')}
-          />
-        </Setting>
-        <Setting title="Default working copy" description={`Where new Sessions in ${project.name} work, until another is picked.`}>
-          <DefaultWorkingCopyPicker project={project} edit={edit} />
-        </Setting>
+        {hasGit && (
+          <>
+            <Setting title="Branch prefix" description="What the branch of each new worktree Session starts with.">
+              <TextSetting
+                label="Branch prefix"
+                stored={project.branchPrefix}
+                width="16ch"
+                check={branchPrefixError}
+                hint={(value) => (branchPrefixError(value) ? 'Not a valid branch prefix' : <span className="tech">{`${branchPrefixOf(value)}/<session>`}</span>)}
+                save={(_, branchPrefix) => api.invoke('projects.setBranchPrefix', { id: project.id, branchPrefix }).then((p) => p.branchPrefix)}
+              />
+            </Setting>
+            <Setting title="Default branch" description="What new worktree Sessions branch from, on origin or else local, and what Changes compares with when where a branch started isn't known. Empty, origin's default branch.">
+              <TextSetting
+                label="Default branch"
+                stored={project.defaultBranch ?? ''}
+                width="16ch"
+                placeholder="git's own"
+                check={defaultBranchError}
+                save={(_, branch) => edit({ defaultBranch: defaultBranchOf(branch) || null }).then((p) => p.defaultBranch ?? '')}
+              />
+            </Setting>
+            <Setting title="Default working copy" description={`Where new Sessions in ${project.name} work, until another is picked.`}>
+              <DefaultWorkingCopyPicker project={project} edit={edit} />
+            </Setting>
+          </>
+        )}
         <Setting title="Default agent" description={`New Sessions in ${project.name} start on it, where it is ready, until another is picked.`}>
           <DefaultAgentPicker project={project} edit={edit} />
         </Setting>
@@ -416,29 +480,35 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
         </SettingsCard>
       )}
 
-      <SettingsCard id={`${id}-checkout`} icon={FolderGit2} title="Checkout">
-        <Setting title="Folder" description="The git checkout the Project's Sessions work in, or branch their worktrees from." wide>
+      <SettingsCard id={`${id}-checkout`} icon={hasGit ? FolderGit2 : Folder} title={hasGit ? 'Checkout' : 'Folder'}>
+        <Setting title="Folder" description={hasGit ? "The git checkout the Project's Sessions work in, or branch their worktrees from." : "The folder the Project's Sessions work in."} wide>
           <span className="tech project-path" {...copyable('path', project.checkout.path)}>
             {project.checkout.path}
           </span>
         </Setting>
-        <Setting title="Environment" description="Where the Project's agent, git and Forge CLI run.">
+        <Setting title="Environment" description={hasGit ? "Where the Project's agent, git and Forge CLI run." : "Where the Project's agent runs."}>
           <span>{environmentLabel}</span>
         </Setting>
-        <Setting title="Forge" description="Issues, Merge requests and Babysit, through the Forge's CLI.">
-          <div className="project-forge">
-            <ForgeCell forge={project.forge} />
-          </div>
-          {reason && (
-            <div className="warn project-forge-reason" role="note">
-              {reason}
+        {hasGit ? (
+          <Setting title="Forge" description="Issues, Merge requests and Babysit, through the Forge's CLI.">
+            <div className="project-forge">
+              <ForgeCell forge={project.forge} />
             </div>
-          )}
-        </Setting>
+            {reason && (
+              <div className="warn project-forge-reason" role="note">
+                {reason}
+              </div>
+            )}
+          </Setting>
+        ) : (
+          <Setting title="Git" description={`This folder has no git repository. ${WHAT_GIT_GIVES}`}>
+            <InitGit project={project} />
+          </Setting>
+        )}
       </SettingsCard>
 
       <SettingsCard id={`${id}-remove`} icon={Trash2} title="Remove">
-        <Setting title={`Remove ${project.name}`} description="Loom forgets the Project; its folder stays on disk and its Sessions are Archived, read-only. Adding a checkout of it again offers to restore it.">
+        <Setting title={`Remove ${project.name}`} description="Loom forgets the Project; its folder stays on disk and its Sessions are Archived, read-only. Adding it again offers to restore it.">
           <RemoveProject project={project} />
         </Setting>
       </SettingsCard>
@@ -653,7 +723,7 @@ function RemoveProject({ project }: { project: Project }) {
                     Its {count} {open > 0 && `(${open} still Working or Waiting, which are archived first) `}stay in the Archive, read-only.{' '}
                   </>
                 )}
-                Adding a checkout of it again offers to restore it.
+                Adding it again offers to restore it.
               </p>
             )}
             <ErrorAlert error={error} />

@@ -418,7 +418,7 @@ describe('Projects', () => {
     const windowsNative: EnvironmentStatus = { ...connectedNative, bridge: { ...connectedNative.bridge!, os: 'windows', home: 'C:\\Users\\dev' } };
     const distro = (name: string): EnvironmentStatus => ({ id: wslEnvironmentId(name), label: name, distro: name, state: 'idle' });
     const inUbuntu = (path: string): Project => ({ ...project('loom'), checkout: { environmentId: wslEnvironmentId('Ubuntu'), path } });
-    const choice = () => screen.getByRole('dialog', { name: "Where does the checkout's work run?" });
+    const choice = () => screen.getByRole('dialog', { name: "Where does the Project's work run?" });
 
     it('asks where the checkout works, a WSL distro picked, then picks the folder there', async () => {
       const main = openProjects(
@@ -438,7 +438,7 @@ describe('Projects', () => {
 
       await waitFor(() => expect(main.invoked).toContainEqual({ command: 'projects.link', params: { path: '\\\\wsl.localhost\\Ubuntu\\home\\dev\\loom', environmentId: wslEnvironmentId('Ubuntu') } }));
       expect(main.invoked).toContainEqual({ command: 'dialogs.chooseFolder', params: { environmentId: wslEnvironmentId('Ubuntu') } });
-      expect(screen.queryByRole('dialog', { name: "Where does the checkout's work run?" })).toBeNull();
+      expect(screen.queryByRole('dialog', { name: "Where does the Project's work run?" })).toBeNull();
       expect(screen.queryByRole('note', { name: 'Slow checkout' })).toBeNull();
     });
 
@@ -471,7 +471,7 @@ describe('Projects', () => {
 
       close();
 
-      expect(screen.queryByRole('dialog', { name: "Where does the checkout's work run?" })).toBeNull();
+      expect(screen.queryByRole('dialog', { name: "Where does the Project's work run?" })).toBeNull();
       await waitFor(() => expect(document.activeElement).toBe(addProjectButton()));
     });
 

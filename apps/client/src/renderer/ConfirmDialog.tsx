@@ -7,6 +7,7 @@ export function ConfirmDialog({
   title,
   text,
   error,
+  cancelLabel = 'Cancel',
   focusCancel = true,
   onCancel,
   children,
@@ -16,6 +17,7 @@ export function ConfirmDialog({
   title: ReactNode;
   text: ReactNode;
   error?: string;
+  cancelLabel?: string;
   focusCancel?: boolean;
   onCancel: () => void;
   children: ReactNode;
@@ -35,7 +37,7 @@ export function ConfirmDialog({
         <ErrorAlert error={error} />
         <div className="row modal-actions">
           <button ref={cancel} type="button" onClick={onCancel}>
-            Cancel
+            {cancelLabel}
           </button>
           {children}
         </div>

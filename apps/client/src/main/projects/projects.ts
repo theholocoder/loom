@@ -1,19 +1,19 @@
 import { readFile, stat } from 'node:fs/promises';
 import { extname } from 'node:path';
-import { DEFAULT_BRANCH_PREFIX, WORKING_COPY_CHOICES, type AvatarImage, type ForgeStatus, type Issue, type ModelPick, type Project, type ProjectEdit, type RemovedProject, type RestorableProject, type WorkingCopyChoice } from '../../shared/api';
+import { DEFAULT_BRANCH_PREFIX, WORKING_COPY_CHOICES, type AvatarImage, type Checkout, type ForgeStatus, type Issue, type ModelPick, type Project, type ProjectEdit, type RemovedProject, type RestorableProject, type WorkingCopyChoice } from '../../shared/api';
 import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf } from '../../shared/branches';
 import { checkDelegationInstructions } from '../../shared/nested-sessions';
 import { AVATAR_IMAGE_MAX_BYTES, AVATAR_IMAGE_TYPES, avatarError, isProjectColor, nextProjectColor, projectColorOf, projectNameError } from '../../shared/projects';
 import { NATIVE_ENVIRONMENT_ID } from '../../shared/environment-ids';
 import { pathInEnvironment } from '../../shared/environment-paths';
-import { splitDetails, UserError, withDetails } from '../../shared/errors';
+import { UserError } from '../../shared/errors';
 import type { Agents } from '../agents/registry';
 import type { Clock } from '../clock';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
-import { commandFailure, describeFailure, NOT_A_REPOSITORY } from '../environments/failures';
+import { commandFailure } from '../environments/failures';
 import type { LoomDatabase } from '../storage/database';
 import { detectForge, GIT_TIMEOUT_MS } from './forge';
-import { originOf } from './git-repositories';
+import { originOf, repositoryAt, saysNoRepository } from './git-repositories';
 import { issueNamedOrRefused, pickable, readNamedIssue, searchIssues } from './issues';
 
 export interface ProjectEnvironment {
@@ -33,6 +33,7 @@ export interface ProjectsOptions {
 }
 
 const UNCHECKED: ForgeStatus = { state: 'unknown', checking: false };
+const NO_REMOTE = { state: 'no-remote' } as const;
 
 const PROJECT_COLUMNS = ['id', 'name', 'color', 'avatar', 'avatar_image_at', 'default_working_copy', 'on_dashboard', 'default_agent', 'default_model', 'default_effort', 'default_branch', 'delegation_instructions', 'branch_prefix', 'trusted'] as const;
 
@@ -96,11 +97,11 @@ export class Projects {
     const rows = await options.db
       .selectFrom('projects')
       .innerJoin('checkouts', 'checkouts.project_id', 'projects.id')
-      .select([...PROJECT_COLUMNS, 'environment_id', 'path'])
+      .select([...PROJECT_COLUMNS, 'environment_id', 'path', 'no_git'])
       .execute();
     for (const row of rows) {
       if (row.trusted !== null) projects.trust.set(row.id, row.trusted !== 0);
-      projects.projects.set(row.id, projectOf(row, { environmentId: row.environment_id, path: row.path }, UNCHECKED));
+      projects.projects.set(row.id, projectOf(row, checkoutOf(row.environment_id, row.path, row.no_git !== 0), UNCHECKED));
     }
     const removed = await options.db.selectFrom('projects').select(['id', 'name', 'color']).where('removed_at', 'is not', null).execute();
     for (const { id, name, color } of removed) projects.removed.set(id, { id, name, color: projectColorOf(color) });
@@ -121,7 +122,8 @@ export class Projects {
 
   async link({ path, environmentId = NATIVE_ENVIRONMENT_ID, restore }: { path: string; environmentId?: string; restore?: number }): Promise<Project> {
     const environment = this.environment(environmentId);
-    const topLevel = await topLevelOf(environment, pathInEnvironment(environmentId, path));
+    const checkout = await checkoutAt(environment, environmentId, pathInEnvironment(environmentId, path));
+    const topLevel = checkout.path;
     const name = topLevel.split('/').filter(Boolean).pop() ?? topLevel;
     const linked = () => this.list().find((p) => p.checkout.environmentId === environmentId && p.checkout.path === topLevel);
     const alreadyLinked = () => new UserError(`${topLevel} is already the Project "${linked()?.name ?? name}"`);
@@ -156,7 +158,7 @@ export class Projects {
         if (!restored) throw new UserError('That Project is no longer removed.');
         project = restored;
       }
-      await trx.insertInto('checkouts').values({ project_id: project.id, environment_id: environmentId, path: topLevel }).execute();
+      await trx.insertInto('checkouts').values({ project_id: project.id, environment_id: environmentId, path: topLevel, no_git: checkout.noGit ? 1 : 0 }).execute();
       return project;
     }).catch((error: unknown) => {
       if ((error as { code?: string }).code === 'SQLITE_CONSTRAINT_UNIQUE') throw alreadyLinked();
@@ -165,17 +167,17 @@ export class Projects {
     const { id } = row;
     if (row.trusted !== null) this.trust.set(id, row.trusted !== 0);
     this.removed.delete(id);
-    this.projects.set(id, projectOf(row, { environmentId, path: topLevel }, UNCHECKED));
+    this.projects.set(id, projectOf(row, checkout, UNCHECKED));
     this.publish();
     if (restore !== undefined) this.publishRemoved();
-    await this.checkForge(id);
+    await this.checkCheckout(id);
     return this.projects.get(id)!;
   }
 
   async restorable({ path, environmentId = NATIVE_ENVIRONMENT_ID }: { path: string; environmentId?: string }): Promise<RestorableProject | null> {
     if (this.removed.size === 0) return null;
     const environment = this.environment(environmentId);
-    return this.restorableAt(environment, environmentId, await topLevelOf(environment, pathInEnvironment(environmentId, path)));
+    return this.restorableAt(environment, environmentId, (await checkoutAt(environment, environmentId, pathInEnvironment(environmentId, path))).path);
   }
 
   private async restorableAt(environment: ProjectEnvironment, environmentId: string, checkout: string): Promise<RestorableProject | null> {
@@ -331,7 +333,7 @@ export class Projects {
     await this.options.db.updateTable('projects').set({ trusted: trusted ? 1 : 0 }).where('id', '=', id).execute();
   }
 
-  checkForge(id: number): Promise<void> {
+  checkCheckout(id: number): Promise<void> {
     const running = this.checking.get(id);
     if (running) return running;
     const check = (async () => {
@@ -339,11 +341,55 @@ export class Projects {
       const environment = project && this.options.environment(project.checkout.environmentId);
       if (!project || !environment?.connected()) return;
       this.update(id, { forge: { ...project.forge, checking: true } });
-      const forge = await detectForge(environment.request, project.checkout.path);
-      this.update(id, { forge: { ...forge, checking: false } });
+      const noGit = await this.looksWithoutGit(environment, project.checkout);
+      const forge = noGit ? NO_REMOTE : await detectForge(environment.request, project.checkout.path);
+      await this.saveNoGit(id, noGit);
+      this.update(id, { checkout: checkoutOf(project.checkout.environmentId, project.checkout.path, noGit), forge: { ...forge, checking: false } });
     })().finally(() => this.checking.delete(id));
     this.checking.set(id, check);
     return check;
+  }
+
+  private async looksWithoutGit(environment: ProjectEnvironment, { path, noGit }: Checkout): Promise<boolean> {
+    const repository = await repositoryAt(environment.request, path);
+    if (repository === 'unreadable') return !!noGit;
+    return repository !== 'top';
+  }
+
+  private async saveNoGit(id: number, noGit: boolean): Promise<void> {
+    const project = this.projects.get(id);
+    if (!project || !!project.checkout.noGit === noGit) return;
+    await this.options.db.updateTable('checkouts').set({ no_git: noGit ? 1 : 0 }).where('project_id', '=', id).execute();
+  }
+
+  async findsGit(id: number): Promise<boolean> {
+    const checkout = this.projects.get(id)?.checkout;
+    if (!checkout) return false;
+    const environment = this.options.environment(checkout.environmentId);
+    if (!environment?.connected()) return !checkout.noGit;
+    if ((await this.looksWithoutGit(environment, checkout)) !== !!checkout.noGit) await this.checkAfresh(id);
+    return !this.projects.get(id)?.checkout.noGit;
+  }
+
+  async lookForGit(environmentId: string): Promise<void> {
+    await Promise.all(this.idsIn(environmentId).map((id) => this.findsGit(id)));
+  }
+
+  private async checkAfresh(id: number): Promise<void> {
+    await this.checking.get(id);
+    await this.checkCheckout(id);
+  }
+
+  async initGit(id: number): Promise<Project> {
+    const project = this.projects.get(id);
+    if (!project) throw new Error(`unknown Project ${id}`);
+    const environment = this.environment(project.checkout.environmentId);
+    if (!environment.connected()) throw new UserError(`${environment.label} isn't connected.`);
+    if (await this.findsGit(id)) return this.projects.get(id) ?? project;
+    const result = await runGit(environment, ['-C', project.checkout.path, 'init', '--quiet']);
+    if (result.exitCode !== 0) throw commandFailure(`Couldn't initialize git in ${project.checkout.path}`, 'git', result);
+    await this.checkAfresh(id);
+    return this.projects.get(id) ?? project;
   }
 
   async issues(id: number, search?: string): Promise<Issue[]> {
@@ -363,11 +409,14 @@ export class Projects {
     return pickable(await readNamedIssue(environment.request, project.forge, project.checkout.path, named));
   }
 
-  async checkForges(environmentId?: string): Promise<void> {
-    const ids = this.list()
+  async checkCheckouts(environmentId?: string): Promise<void> {
+    await Promise.all(this.idsIn(environmentId).map((id) => this.checkCheckout(id)));
+  }
+
+  private idsIn(environmentId?: string): number[] {
+    return this.list()
       .filter((p) => environmentId === undefined || p.checkout.environmentId === environmentId)
       .map((p) => p.id);
-    await Promise.all(ids.map((id) => this.checkForge(id)));
   }
 
   private update(id: number, change: Partial<Project>): void {
@@ -400,19 +449,29 @@ function placeIdentity(environmentId: string, checkout: string): string {
   return `${environmentId}:${checkout}`;
 }
 
-async function topLevelOf(environment: ProjectEnvironment, path: string): Promise<string> {
-  let result: ExecResult;
+function checkoutOf(environmentId: string, path: string, noGit: boolean): Checkout {
+  return { environmentId, path, ...(noGit && { noGit: true as const }) };
+}
+
+async function checkoutAt(environment: ProjectEnvironment, environmentId: string, path: string): Promise<Checkout> {
+  const result = await runGit(environment, ['-C', path, 'rev-parse', '--show-toplevel']);
+  if (result.exitCode === 0) return checkoutOf(environmentId, result.stdout.trim(), false);
+  if (saysNoRepository(result)) return checkoutOf(environmentId, folderPath(path), true);
+  throw commandFailure(`git can't open "${path}"`, 'git', result);
+}
+
+async function runGit(environment: ProjectEnvironment, args: string[]): Promise<ExecResult> {
   try {
-    result = await exec(environment.request, 'git', ['-C', path, 'rev-parse', '--show-toplevel'], GIT_TIMEOUT_MS);
+    return await exec(environment.request, 'git', args, GIT_TIMEOUT_MS);
   } catch (error) {
     if (isNotFound(error)) {
       throw new UserError(`git isn't installed in ${environment.label}, or isn't on your shell's PATH`);
     }
     throw error;
   }
-  if (result.exitCode !== 0) {
-    const { message, details } = splitDetails(describeFailure('git', result));
-    throw message === NOT_A_REPOSITORY ? new UserError(withDetails(`${path} isn't in a git repository`, details)) : commandFailure(`git can't open "${path}"`, 'git', result);
-  }
-  return result.stdout.trim();
+}
+
+function folderPath(path: string): string {
+  const slashed = /^([A-Za-z]:|\\\\)/.test(path) ? path.replaceAll('\\', '/') : path;
+  return /^([A-Za-z]:)?\/+$/.test(slashed) ? slashed : slashed.replace(/\/+$/, '');
 }

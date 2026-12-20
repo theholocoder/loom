@@ -86,7 +86,8 @@ export class WorktreeClaims {
     });
   }
 
-  private worktreesUnderRoot(project: Project, environment: SessionEnvironment): Promise<ExistingWorktree[]> {
+  private async worktreesUnderRoot(project: Project, environment: SessionEnvironment): Promise<ExistingWorktree[]> {
+    if (project.checkout.noGit) return [];
     return worktreesUnder(environment, project.checkout.path, expandRoot(environment, this.deps.worktreeRoot()));
   }
 

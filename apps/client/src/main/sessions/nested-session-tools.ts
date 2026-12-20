@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { REPORT_ATTENTIONS, type ArchiveResult, type DiffFile, type DiffSummary, type NestedSessionAction, type ReportAttention, type DelegationReport, type Session, type TranscriptItem, type UnsavedWork } from '../../shared/api';
+import { REPORT_ATTENTIONS, withoutGitDetails, type ArchiveResult, type DiffFile, type DiffSummary, type NestedSessionAction, type ReportAttention, type DelegationReport, type Session, type TranscriptItem, type UnsavedWork } from '../../shared/api';
 import { withoutUndefined } from '../../shared/objects';
 import { samePath } from '../../shared/paths';
 import type { EnvVariable } from '../agents/adapter';
@@ -51,6 +51,7 @@ export type MessageDelivery = 'sent' | 'queued';
 export interface NestedSessionToolsOptions {
   sessions: () => Iterable<Session>;
   on: () => boolean;
+  hasNoGit: (projectId: number) => boolean;
   start: (parent: Session, request: NestedSessionRequest) => Promise<StartedSession>;
   transcript: (id: number) => Promise<TranscriptItem[]>;
   changes: (id: number) => Promise<DiffSummary>;
@@ -64,7 +65,7 @@ export interface NestedSessionToolsOptions {
 
 class Refusal extends Error {}
 
-function summaryOf(session: Session) {
+function detailsOf(session: Session) {
   return {
     id: session.id,
     title: session.title,
@@ -186,7 +187,7 @@ export class NestedSessionTools {
     if (tool === 'show_image') return caller ? this.options.showImage(caller, argumentsOf(args)) : NO_SESSION_OF_TOKEN;
     if (!caller) return NO_SESSION_OF_TOKEN;
     if (!this.options.on()) return NESTED_SESSIONS_OFF;
-    if (tool === 'list_sessions') return answered(this.nestedSessionsOf(caller).map(summaryOf));
+    if (tool === 'list_sessions') return answered(this.nestedSessionsOf(caller).map((session) => this.summaryOf(session)));
     if (tool === 'start_session') return this.startSession(caller, args);
     if (tool === 'report') return this.attempt('report on this turn', async () => this.report(caller, args));
     const sessionTool = this.sessionTools[tool];
@@ -237,7 +238,7 @@ export class NestedSessionTools {
     const lastMessage = lastTurnsMessage(items);
     const end = items.at(-1);
     return answered({
-      ...summaryOf(this.latest(session)),
+      ...this.summaryOf(this.latest(session)),
       ...(lastMessage !== undefined && { lastMessage }),
       changes: changesOf(changes),
       ...(end && { conversationBefore: end.id + 1 }),
@@ -249,20 +250,20 @@ export class NestedSessionTools {
     if (!text) throw new Refusal('give it a message: what to tell the Session.');
     const delivery = await this.options.send(session.id, text);
     this.options.onAction({ kind: 'messaged', parentId: parent.id, sessionId: session.id });
-    return answered({ ...summaryOf(this.latest(session)), message: delivery });
+    return answered({ ...this.summaryOf(this.latest(session)), message: delivery });
   }
 
   private async stopSession(parent: Session, session: Session): Promise<ToolAnswer> {
     await this.options.stop(session.id);
     this.options.onAction({ kind: 'stopped', parentId: parent.id, sessionId: session.id });
-    return answered(summaryOf(this.latest(session)));
+    return answered(this.summaryOf(this.latest(session)));
   }
 
   private async archiveSession(parent: Session, session: Session): Promise<ToolAnswer> {
     const result = await this.options.archive(session.id);
     if (!result.archived) throw new Refusal(`its worktree has ${unsavedText(result.unsavedWork)}, which archiving would lose. Commit or push what you need, or ask the user.`);
     this.options.onAction({ kind: 'archived', parentId: parent.id, sessionId: session.id });
-    return answered(summaryOf(this.latest(session)));
+    return answered(this.summaryOf(this.latest(session)));
   }
 
   private report(parent: Session, args: unknown): ToolAnswer {
@@ -279,11 +280,15 @@ export class NestedSessionTools {
         this.checkCanStart(parent, request);
         this.starting.set(parent.id, [...this.startingFor(parent), request]);
         const { session, uncommitted } = await this.options.start(parent, request);
-        return answered({ ...summaryOf(session), ...(uncommitted && { warning: UNCOMMITTED_WARNING }) });
+        return answered({ ...this.summaryOf(session), ...(uncommitted && { warning: UNCOMMITTED_WARNING }) });
       });
     } finally {
       this.doneStarting(parent, request);
     }
+  }
+
+  private summaryOf(session: Session) {
+    return detailsOf(this.options.hasNoGit(session.projectId) ? withoutGitDetails(session) : session);
   }
 
   private startingFor(parent: Session): NestedSessionRequest[] {
@@ -298,9 +303,10 @@ export class NestedSessionTools {
 
   private checkCanStart(parent: Session, request: NestedSessionRequest): void {
     if (request.branch !== 'here') return;
+    const instead = this.options.hasNoGit(parent.projectId) ? 'Start it once that one is done.' : 'Start it on a new branch, or once that one is done.';
     const there = this.nestedSessionsOf(parent).find((session) => session.status === 'working' && samePath(session.workingCopy.path, parent.workingCopy.path));
-    if (there) throw new Refusal(`your Nested session ${there.id} (“${there.title}”) is Working in your working copy. Start it on a new branch, or once that one is done.`);
+    if (there) throw new Refusal(`your Nested session ${there.id} (“${there.title}”) is Working in your working copy. ${instead}`);
     const startingThere = this.startingFor(parent).find((started) => started.branch === 'here');
-    if (startingThere) throw new Refusal(`your Nested session “${startingThere.title}” is starting in your working copy. Start it on a new branch, or once that one is done.`);
+    if (startingThere) throw new Refusal(`your Nested session “${startingThere.title}” is starting in your working copy. ${instead}`);
   }
 }

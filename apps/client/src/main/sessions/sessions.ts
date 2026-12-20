@@ -12,7 +12,7 @@ import type { FeedbackDelivery } from './babysit';
 import { feedbackPrompt } from './feedback-prompt';
 import { mergeRequestForge } from '../projects/merge-requests';
 import type { LoomDatabase } from '../storage/database';
-import { branchWhere, checkBranchName, commitWork, createWorktree, tryFetchOrigin, type Fetched, findWorktree, isWorkingTree, listBranches, listFiles, pathExists, removeWorktree, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
+import { branchWhere, checkBranchName, commitWork, createWorktree, tryFetchOrigin, type Fetched, findWorktree, isWorkingTree, listBranches, listFiles, pathExists, removeWorktree, walkFiles, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
 import { failedSetup, firstSetup, named, NO_WORKTREE_YET, progressed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
 import { checkAnswer } from '../../shared/answers';
 import { goingOn, awaitedLimitReset } from '../../shared/going-on';
@@ -57,6 +57,7 @@ export interface SessionsOptions {
   projects: () => Project[];
   newSessionAgent: (projectId: number) => Promise<string>;
   adoptDefaultAgent: (projectId: number, agent: string) => Promise<void>;
+  findsGit: (projectId: number) => Promise<boolean>;
   environment: (id: string) => SessionEnvironment | undefined;
   worktreeRoot: () => string;
   onChange: (sessions: Session[]) => void;
@@ -186,8 +187,8 @@ export class Sessions {
     this.treeAsks = new TreeAsks({ perSession, store, transcripts });
     this.subagents = new Subagents({ db, clock, write: (write) => store.write(write) });
     this.usage = new SessionUsageMeter({ db, clock, perSession, store, subagents: this.subagents, project: options.project, runModel: (id) => this.runModels.get(id) ?? this.modelOf(id), usage: options.usage, onLimits: options.onLimits });
-    this.diffs = new SessionDiffs({ store, project: options.project, environmentOf, maxUntrackedCounted: options.maxUntrackedCounted, shuttingDown });
-    const git = (this.git = new SessionGit({ store, environmentOf, shuttingDown }));
+    this.diffs = new SessionDiffs({ store, project: options.project, hasNoGit: (projectId) => this.hasNoGit(projectId), environmentOf, maxUntrackedCounted: options.maxUntrackedCounted, shuttingDown });
+    const git = (this.git = new SessionGit({ store, hasNoGit: (projectId) => this.hasNoGit(projectId), environmentOf, shuttingDown }));
     this.mergeRequests = new SessionMergeRequests({
       perSession,
       store,
@@ -233,6 +234,7 @@ export class Sessions {
     this.nestedSessionTools = new NestedSessionTools({
       sessions: () => store.values(),
       on: () => options.nestedSessions(),
+      hasNoGit: (projectId) => this.hasNoGit(projectId),
       start: (parent, request) => this.startNestedSession(parent, request),
       transcript: (id) => this.transcriptItems(id),
       changes: (id) => this.diff(id),
@@ -301,8 +303,13 @@ export class Sessions {
     if (!project) throw new Error(`unknown Project ${projectId}`);
     const environment = this.environmentOf({ projectId });
     await environment.ready();
+    if (!(await this.options.findsGit(projectId))) return { bases: [], existing: [], worktrees: [] };
     const branches = await listBranches(environment, project.checkout.path, project.defaultBranch);
     return branches;
+  }
+
+  private hasNoGit(projectId: number): boolean {
+    return !!this.options.project(projectId)?.checkout.noGit;
   }
 
   worktreeGoesOnClose(id: number): boolean {
@@ -365,6 +372,7 @@ export class Sessions {
   private async listFilesIn(projectId: number, path: string, ref?: string): Promise<string[]> {
     const environment = this.environmentOf({ projectId });
     await environment.ready();
+    if (this.hasNoGit(projectId)) return walkFiles(environment, path, MAX_LISTED_FILES);
     return listFiles(environment, path, MAX_LISTED_FILES, ref);
   }
 
@@ -389,6 +397,7 @@ export class Sessions {
     if (!project) throw new Error(`unknown Project ${projectId}`);
     if (this.removing.has(projectId)) throw beingRemoved(project);
     if (workingCopy !== 'checkout' && workingCopy !== 'worktree') throw new Error(`unsupported working copy "${workingCopy as string}"`);
+    if (workingCopy === 'worktree') await this.checkUsesGit(project);
     if (issue) checkIssue(issue);
     checkPick(params);
     if (params.approvalMode !== undefined && !isApprovalMode(params.approvalMode)) throw new Error(`"${String(params.approvalMode)}" is not an Approval mode`);
@@ -587,9 +596,16 @@ export class Sessions {
     if (this.archiving.has(id) || this.deleting.has(id)) throw new UserError('you are being archived or deleted, with your Nested sessions.');
   }
 
+  private async checkUsesGit({ id, name }: Project): Promise<void> {
+    if (!(await this.options.findsGit(id))) throw new UserError(`${name} has no git repository, so it has no branches or worktrees: a Session works in its folder.`);
+  }
+
   private async startForParent(parent: Session, request: NestedSessionRequest): Promise<StartedSession> {
     const project = this.options.project(parent.projectId);
     if (!project) throw new UserError('Your Project was removed.');
+    if (request.branch === 'new' && !(await this.options.findsGit(project.id))) {
+      throw new UserError(`${project.name} has no git repository, so a Nested session can't have its own branch: start it with branch "here".`);
+    }
     const issue = request.issue === undefined ? undefined : await this.options.namedIssue(project.id, request.issue);
     const agent = await this.agentFor(project.id, request.agent);
     const projectsModel = agent === project.defaultAgent && request.model === undefined ? project.defaultModel : undefined;
@@ -1797,6 +1813,11 @@ export class Sessions {
     await Promise.all(this.unarchivedIn(environmentId).map((id) => this.git.lookUpBranch(id)));
   }
 
+  async lookUpGitOf(projectId: number): Promise<void> {
+    const live = this.list().filter((s) => s.projectId === projectId && s.status !== 'archived');
+    await Promise.all(live.map(({ id }) => this.lookUpGit(id)));
+  }
+
   continueDueAtLimitResets(environmentId: string): void {
     this.limitContinues.continueDue(this.unarchivedIn(environmentId));
   }
@@ -2101,11 +2122,16 @@ export class Sessions {
   }
 
   private afterTurn(id: number): void {
-    const looking = this.git.lookUpBranch(id).then(() => Promise.all([this.diffs.lookUpStat(id), this.mergeRequests.lookUp(id)]));
+    const looking = this.options.findsGit(this.store.get(id).projectId).catch(() => {}).then(() => this.lookUpGit(id));
     this.afterTurns.set(id, looking);
     void looking.finally(() => {
       if (this.afterTurns.get(id) === looking) this.afterTurns.delete(id);
     });
+  }
+
+  private async lookUpGit(id: number): Promise<void> {
+    await this.git.lookUpBranch(id);
+    await Promise.all([this.diffs.lookUpStat(id), this.mergeRequests.lookUp(id)]);
   }
 
   private sendNext(id: number, message: Message): void {

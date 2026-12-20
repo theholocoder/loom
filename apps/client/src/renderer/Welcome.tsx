@@ -13,7 +13,7 @@ export function Welcome({ onAddProject }: { onAddProject: () => void }) {
         <h1>
           <Logo /> Welcome to Loom
         </h1>
-        <p className="muted">Loom runs coding agents on your own machine, one Session per piece of work, each in its own worktree of a Project: a git checkout you add from this machine.</p>
+        <p className="muted">Loom runs coding agents on your own machine, one Session per piece of work, each in its own worktree of a Project: a git checkout you add from this machine, or a folder without git, where they all work in the folder itself.</p>
         <button className="primary" type="button" onClick={onAddProject}>
           <FolderOpen className="sm" />
           {SHORTCUTS.addProject.label}

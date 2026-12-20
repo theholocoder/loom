@@ -1,6 +1,6 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, startsSubagent, subagentOfCall, awaitsWorktree, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
+import { APPROVAL_MODES, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { DelegationFilterBar, nestedSessions, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type DelegationFilter } from './NestedSessions';
 import { delegationParts, needsYouOf, type DelegationPart } from './delegation-log';
 import { WAITING } from './status-looks';
@@ -137,7 +137,7 @@ export type ExistingPick = { worktree: ExistingWorktree } | { branch: ExistingBr
 
 export interface NewSessionChoices {
   projectId: number;
-  workingCopy: WorkingCopyChoice;
+  workingCopy?: WorkingCopyChoice;
   base?: ExistingBranch;
   existing?: ExistingPick;
   branch?: string;
@@ -224,11 +224,13 @@ export function NewSession({
   const [pickedWorkingCopy, setPickedWorkingCopy] = useState<WorkingCopyChoice | undefined>(restored?.workingCopy ?? initialWorkingCopy?.workingCopy);
   const [pickedBase, setPickedBase] = useState<ExistingBranch | undefined>(restored?.base);
   const [existing, setExisting] = useState<ExistingPick | undefined>(restored ? restored.existing : initialWorkingCopy?.workingCopy === 'existing' ? initialWorkingCopy.existing : undefined);
-  const { listed, refresh, refreshing } = useBranches(chosen?.id);
+  const noGit = !!chosen?.checkout.noGit;
+  const { listed, refresh, refreshing } = useBranches(chosen?.id, noGit);
   const branches = listed && 'value' in listed ? listed.value : undefined;
   const unlisted = listed && 'error' in listed ? listed : undefined;
   const offersExisting = !branches || !!existing || existingOptions(branches).length > 0;
-  const wantedWorkingCopy = pickedWorkingCopy ?? chosen?.defaultWorkingCopy ?? 'worktree';
+  const offersWorktrees = !noGit && (!branches || branches.bases.length > 0 || offersExisting);
+  const wantedWorkingCopy = !offersWorktrees ? 'checkout' : pickedWorkingCopy ?? chosen?.defaultWorkingCopy ?? 'worktree';
   const workingCopy = wantedWorkingCopy === 'existing' && !offersExisting ? 'worktree' : wantedWorkingCopy;
   const needsWorktree = workingCopy === 'existing' && !existing;
   const stale = workingCopy === 'checkout' ? undefined : branches?.fetchError;
@@ -268,7 +270,7 @@ export function NewSession({
   const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const forgetDraft = useForgetDraft();
   const drafts = useDraftKeeper();
-  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, workingCopy, base: pickedBase, existing, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent, approvalMode: pickedMode };
+  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, workingCopy: offersWorktrees ? workingCopy : pickedWorkingCopy, base: pickedBase, existing, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent, approvalMode: pickedMode };
   const keptChoices = JSON.stringify(choices);
   useEffect(() => {
     if (choices) drafts.keepPart(NEW_SESSION_DRAFT, 'choices', choices);
@@ -339,56 +341,60 @@ export function NewSession({
             <div className="setup-value">
               <ProjectSelect icon={<FolderTree className="sm" />} projects={projects} value={chosen.id} onChange={pickProject} />
             </div>
-            <span className="setup-key">Working copy</span>
-            <div className="setup-value">
-              <span className="seg" role="radiogroup" aria-label="Working copy">
-                {workingCopyChoices(offersExisting, branches?.checkoutBranch).map((choice) => (
-                  <button key={choice.value} type="button" role="radio" className={choice.value === workingCopy ? 'on' : undefined} aria-checked={choice.value === workingCopy} onClick={() => setPickedWorkingCopy(choice.value)}>
-                    {choice.label}
-                  </button>
-                ))}
-              </span>
-              {workingCopy === 'existing' && (
-                <SearchPicker
-                  label="Worktree"
-                  placeholder="Pick a worktree"
-                  icon={<FolderTree className="sm" />}
-                  noun="worktrees"
-                  loading="Listing branches…"
-                  options={branches ? { value: existingOptions(branches) } : unlisted}
-                  selected={existing && existingKey(existing)}
-                  onOpen={refresh}
-                  onChange={setExisting}
-                />
-              )}
-              {workingCopy === 'worktree' && (
-                <SearchPicker
-                  label="Branch from"
-                  placeholder="Pick a branch"
-                  icon={<GitBranch className="sm" />}
-                  noun="branches"
-                  loading="Listing branches…"
-                  options={branches ? { value: branches.bases.map((branch) => ({ ...baseKey(branch), value: branch })) } : unlisted}
-                  selected={base === undefined ? undefined : baseKey(base)}
-                  onOpen={refresh}
-                  onChange={setPickedBase}
-                />
-              )}
-              {workingCopy === 'worktree' && (
-                <label className="pick" title="Branch">
-                  <GitBranch className="sm" />
-                  <input
-                    className="branch tech"
-                    aria-label="Branch"
-                    placeholder={namesBranch ? 'Named from your prompt' : `${chosen.branchPrefix}/…`}
-                    value={editedBranch ?? suggested}
-                    aria-invalid={branchError ? true : undefined}
-                    aria-describedby={branchError ? branchErrorId : undefined}
-                    onChange={(event) => setEditedBranch(event.target.value)}
-                  />
-                </label>
-              )}
-            </div>
+            {!noGit && (
+              <>
+                <span className="setup-key">Working copy</span>
+                <div className="setup-value">
+                  <span className="seg" role="radiogroup" aria-label="Working copy">
+                    {workingCopyChoices(offersWorktrees, offersExisting, branches?.checkoutBranch).map((choice) => (
+                      <button key={choice.value} type="button" role="radio" className={choice.value === workingCopy ? 'on' : undefined} aria-checked={choice.value === workingCopy} onClick={() => setPickedWorkingCopy(choice.value)}>
+                        {choice.label}
+                      </button>
+                    ))}
+                  </span>
+                  {workingCopy === 'existing' && (
+                    <SearchPicker
+                      label="Worktree"
+                      placeholder="Pick a worktree"
+                      icon={<FolderTree className="sm" />}
+                      noun="worktrees"
+                      loading="Listing branches…"
+                      options={branches ? { value: existingOptions(branches) } : unlisted}
+                      selected={existing && existingKey(existing)}
+                      onOpen={refresh}
+                      onChange={setExisting}
+                    />
+                  )}
+                  {workingCopy === 'worktree' && (
+                    <SearchPicker
+                      label="Branch from"
+                      placeholder="Pick a branch"
+                      icon={<GitBranch className="sm" />}
+                      noun="branches"
+                      loading="Listing branches…"
+                      options={branches ? { value: branches.bases.map((branch) => ({ ...baseKey(branch), value: branch })) } : unlisted}
+                      selected={base === undefined ? undefined : baseKey(base)}
+                      onOpen={refresh}
+                      onChange={setPickedBase}
+                    />
+                  )}
+                  {workingCopy === 'worktree' && (
+                    <label className="pick" title="Branch">
+                      <GitBranch className="sm" />
+                      <input
+                        className="branch tech"
+                        aria-label="Branch"
+                        placeholder={namesBranch ? 'Named from your prompt' : `${chosen.branchPrefix}/…`}
+                        value={editedBranch ?? suggested}
+                        aria-invalid={branchError ? true : undefined}
+                        aria-describedby={branchError ? branchErrorId : undefined}
+                        onChange={(event) => setEditedBranch(event.target.value)}
+                      />
+                    </label>
+                  )}
+                </div>
+              </>
+            )}
             {branchError && (
               <div className="setup-note err" role="alert" id={branchErrorId}>
                 <ErrorText text={branchError} />
@@ -403,7 +409,7 @@ export function NewSession({
                 </ErrorText>
               </div>
             )}
-            {chosen.forge.state !== 'unknown' && (
+            {chosen.forge.state !== 'unknown' && !noGit && (
               <>
                 <span className="setup-key">Issue</span>
                 <div className="setup-value">
@@ -507,15 +513,15 @@ function leftOff(parts: DraftParts | undefined, projectId: number | undefined, p
   return projectId === undefined || projectId === choices.projectId ? choices : undefined;
 }
 
-function workingCopyChoices(offersExisting: boolean, checkoutBranch: string | undefined): { value: WorkingCopyChoice; label: string }[] {
+function workingCopyChoices(offersWorktrees: boolean, offersExisting: boolean, checkoutBranch: string | undefined): { value: WorkingCopyChoice; label: string }[] {
   return [
-    { value: 'worktree', label: 'New worktree' },
-    ...(offersExisting ? [{ value: 'existing' as const, label: 'Existing worktree' }] : []),
+    ...(offersWorktrees ? [{ value: 'worktree' as const, label: 'New worktree' }] : []),
+    ...(offersWorktrees && offersExisting ? [{ value: 'existing' as const, label: 'Existing worktree' }] : []),
     { value: 'checkout', label: checkoutBranch ? `Stay on ${checkoutBranch}` : 'Stay on current branch' },
   ];
 }
 
-function useBranches(projectId: number | undefined): { listed: Loaded<Branches>; refresh: () => void; refreshing: boolean } {
+function useBranches(projectId: number | undefined, noGit: boolean): { listed: Loaded<Branches>; refresh: () => void; refreshing: boolean } {
   const api = useApi();
   const [listed, setListed] = useState<{ projectId: number; generation: number; result: NonNullable<Loaded<Branches>> }>();
   const [generation, setGeneration] = useState(0);
@@ -529,7 +535,7 @@ function useBranches(projectId: number | undefined): { listed: Loaded<Branches>;
     return () => {
       current = false;
     };
-  }, [api, projectId, generation]);
+  }, [api, projectId, noGit, generation]);
   const refresh = useCallback(() => setGeneration((n) => n + 1), []);
   const shown = listed && listed.projectId === projectId ? listed : undefined;
   return { listed: shown?.result, refresh, refreshing: !!shown && shown.generation !== generation };
@@ -587,6 +593,7 @@ export function SessionView({
   useEffect(() => setViewing(undefined), [session.id]);
   const viewed = viewing === undefined ? undefined : subagents.find((s) => s.id === viewing);
   const project = useTopic('projects')?.find((p) => p.id === session.projectId);
+  const hasGit = usesGit(session, project);
   const announcedCommands = useTopic('agentCommands', { sessionId: session.id }) ?? undefined;
   const { commands, refresh: refreshCommands } = useAgentCommands(project?.id, announcedCommands, session.agent);
   const removedProject = useRemovedProject(session.projectId);
@@ -597,7 +604,7 @@ export function SessionView({
   const setup = settingUp(session);
   const runsTerminals = canRunTerminals(session);
   const terminals = useTopic('terminals', { sessionId: session.id });
-  const panels = usePanels(session.id);
+  const panels = usePanels(session.id, hasGit);
   const { side, dock } = panels.state;
   const sideShown = panels.sideShown && !noWorktree;
   const hasDock = !noWorktree && (runsTerminals || panelsIn(dock).length > 0);
@@ -974,7 +981,7 @@ export function SessionView({
         readOnly={session.status === 'archived' || !!session.worktreeMissing}
         onOpen={openLink}
         onSend={() => api.invoke('sessions.sendFeedback', { id: session.id, itemId: item.id })}
-        onShowPlace={showFile}
+        onShowPlace={hasGit ? showFile : undefined}
       />
     ) : item.kind === 'feedback-info' ? (
       <FeedbackInfoCard key={item.id} item={item} onOpen={() => openLink(item.url)} />

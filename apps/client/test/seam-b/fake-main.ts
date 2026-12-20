@@ -1,5 +1,5 @@
 import { ownLocale } from '../../src/shared/dates';
-import { type CommandName, type Settings, Commands, LoomApi, TopicArgs, TopicName, Topics, type UsageDashboard, type UsageRange } from '../../src/shared/api';
+import { usesGit, type CommandName, type Settings, Commands, LoomApi, TopicArgs, TopicName, Topics, type UsageDashboard, type UsageRange } from '../../src/shared/api';
 import { DEFAULT_SETTINGS, SETTINGS_COMMANDS, type SettingsContext } from '../../src/shared/settings';
 import { servedPanels, type SessionPanels } from '../../src/shared/panels';
 
@@ -116,6 +116,9 @@ export class FakeMain implements LoomApi {
       'projects.chooseAvatarImage': () => null,
       'projects.avatarImage': () => null,
       'projects.issues': () => [],
+      'projects.initGit': () => {
+        throw new Error('projects.initGit is not scripted');
+      },
       'projects.branches': () => ({ defaultBase: { name: 'main', remote: true }, bases: [{ name: 'main', remote: true }], existing: [], worktrees: [] }),
       'projects.check': () => {},
       'projects.models': () => [],
@@ -228,7 +231,10 @@ export class FakeMain implements LoomApi {
     const value = (this.values.has(k) ? this.values.get(k) : EMPTY[topic]) as Topics[T];
     if (topic !== 'panels') return value;
     const running = new Set(this.value('terminals', ...(params as TopicArgs<'terminals'>)).map((t) => t.id));
-    return servedPanels(value as SessionPanels, this.value('settings').layout, (id) => !running.has(id)) as Topics[T];
+    const [{ sessionId }] = params as TopicArgs<'panels'>;
+    const session = this.value('sessions').find((s) => s.id === sessionId);
+    const hasGit = !session || usesGit(session, this.value('projects').find((p) => p.id === session.projectId));
+    return servedPanels(value as SessionPanels, this.value('settings').layout, (id) => !running.has(id), hasGit) as Topics[T];
   }
 
   calls(command: CommandName): unknown[] {

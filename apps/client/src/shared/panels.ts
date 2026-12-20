@@ -271,8 +271,31 @@ export function withPanelAt(panels: SessionPanels, panel: PanelId, place: PanelP
   return { ...next, [place.area]: { ...withStack(area, place.stack, { panels: list, shown: shown ? panel : (stack.shown ?? panel) }), open: area.open || shown } };
 }
 
-export function servedPanels(panels: SessionPanels, layout: LayoutSettings, ended: (terminal: number) => boolean): SessionPanels {
-  return inLayout(withoutTerminals(panels, ended), layout);
+const GIT_PANELS: readonly PanelKind[] = ['changes', 'merge-request', 'issue'];
+
+export function isGitPanel(panel: PanelId): boolean {
+  return GIT_PANELS.includes(kindOf(panel));
+}
+
+function gitPanelsIn(panels: SessionPanels): PanelId[] {
+  return PANEL_AREAS.flatMap((area) => panelsIn(panels[area])).filter(isGitPanel);
+}
+
+function withoutGitPanels(panels: SessionPanels): SessionPanels {
+  const { side, dock } = gitPanelsIn(panels).reduce(withoutPanel, panels);
+  return { side: { ...side, open: panels.side.open }, dock: { ...dock, open: panels.dock.open } };
+}
+
+export function withGitPanelsOf(panels: SessionPanels, before: SessionPanels): SessionPanels {
+  return gitPanelsIn(before).reduce((next, panel) => {
+    const place = placeOf(before, panel);
+    if (!place || placeOf(next, panel)) return next;
+    return withPanelAt(next, panel, place, { at: stackOf(before[place.area], place.stack).panels.indexOf(panel), shown: false });
+  }, panels);
+}
+
+export function servedPanels(panels: SessionPanels, layout: LayoutSettings, ended: (terminal: number) => boolean, usesGit: boolean): SessionPanels {
+  return inLayout(withoutTerminals(usesGit ? panels : withoutGitPanels(panels), ended), layout);
 }
 
 export function inLayout(panels: SessionPanels, layout: LayoutSettings): SessionPanels {

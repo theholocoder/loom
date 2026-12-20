@@ -32,6 +32,7 @@ export interface CheckoutsTable {
   project_id: number;
   environment_id: string;
   path: string;
+  no_git: Generated<number>;
 }
 
 export interface SessionsTable {

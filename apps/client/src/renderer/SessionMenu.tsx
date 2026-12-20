@@ -1,6 +1,6 @@
 import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, Mail, MessageSquarePlus, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { createContext, useContext, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import type { Session } from '../shared/api';
+import type { Project, Session } from '../shared/api';
 import { useApi, useTopic } from './api';
 import { archiveRunning, useArchive } from './Archive';
 import { useReopen } from './Reopen';
@@ -12,9 +12,9 @@ import { canSnooze, isSnoozed, SnoozeMenu } from './Snooze';
 
 export const NewSessionContext = createContext<(projectId: number, workingCopy: NewSessionWorkingCopy) => void>(() => {});
 
-export function sameWorkingCopy(session: Session, sessions: Session[]): { label: string; start: NewSessionWorkingCopy } | undefined {
+export function sameWorkingCopy(session: Session, sessions: Session[], project: Project): { label: string; start: NewSessionWorkingCopy } | undefined {
   const { workingCopy, branch } = session;
-  if (workingCopy.kind === 'checkout') return { label: 'New Session in the checkout', start: { workingCopy: 'checkout' } };
+  if (workingCopy.kind === 'checkout') return { label: project.checkout.noGit ? 'New Session in this folder' : 'New Session in the checkout', start: { workingCopy: 'checkout' } };
   const there = (s: Session) => s.status !== 'archived' && !s.worktreeMissing && s.workingCopy.kind === 'worktree' && s.workingCopy.path === workingCopy.path;
   if (sessions.some(there) || there(session)) {
     return { label: 'New Session in this worktree', start: { workingCopy: 'existing', existing: { worktree: { path: workingCopy.path, ...(branch ? { branch } : {}) } } } };
@@ -43,7 +43,7 @@ export function useSessionMenu(session: Session, onError: (message: string) => v
   const deleter = useDelete();
   const fail = (e: unknown) => onError((e as Error).message);
   const sections = (): ContextMenuSection[] => {
-    const same = project ? sameWorkingCopy(session, sessions) : undefined;
+    const same = project ? sameWorkingCopy(session, sessions, project) : undefined;
     const snooze: ContextMenuItem = isSnoozed(session)
       ? { label: 'Wake', icon: AlarmClockOff, run: () => void api.invoke('sessions.snooze', { id: session.id, until: null }).catch(fail) }
       : {
