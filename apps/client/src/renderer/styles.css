@@ -1009,9 +1009,9 @@ input.toggle:disabled { cursor: not-allowed; }
 .my-detail { display: flex; flex-direction: column; }
 .my-group h2 { font-size: 13px; font-weight: 600; margin: 0; padding: 10px 12px 6px; gap: 8px; position: sticky; top: 0; background: var(--bg); z-index: 1; }
 .my-group ul { list-style: none; margin: 0; padding: 0 6px 6px; }
-.my-row { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); cursor: pointer; font: inherit; }
+.my-row { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); cursor: pointer; font: inherit; }
 .my-row:hover { background: var(--hover); }
-.my-row.on { background: var(--panel2); }
+.my-row.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .my-row-title { display: flex; gap: 6px; align-items: center; font-weight: 550; overflow-wrap: anywhere; }
 .my-row-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
 .my-row-badges { display: flex; flex-wrap: wrap; gap: 4px; }
