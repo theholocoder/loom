@@ -45,24 +45,26 @@ export class MyForge {
     return readIssueOn(call, account, ref.repository, ref.number);
   }
 
-  private async mine<T extends { url: string }>(list: (call: BridgeCall, account: ForgeAccount) => Promise<Mine<T>>, merge: (known: T, found: T) => T): Promise<{ accounts: ForgeAccount[]; items: T[]; failures: ForgeAccountFailure[] }> {
+  private async mine<T extends { url: string; account: ForgeAccount }>(list: (call: BridgeCall, account: ForgeAccount) => Promise<Mine<T>>, merge: (known: T, found: T) => T): Promise<{ accounts: ForgeAccount[]; items: T[]; failures: ForgeAccountFailure[] }> {
     const { accounts: signedIn, failures } = await this.signedIn();
     const read = await Promise.allSettled(signedIn.map(async (account) => list(this.callOf(account), account)));
-    const profiles = new Set<string>();
-    const accounts: ForgeAccount[] = [];
+    const profileOf = (account: ForgeAccount, listed: Mine<T>) => `${account.kind} ${listed.profile ?? `https://${account.host}/${account.user}`}`;
+    const keepers = new Map<string, ForgeAccount>();
+    read.forEach((result, at) => {
+      if (result.status === 'rejected') return;
+      const account = signedIn[at]!;
+      const profile = profileOf(account, result.value);
+      const kept = keepers.get(profile);
+      if (!kept || (kept.host !== profileHost(result.value.profile) && account.host === profileHost(result.value.profile))) keepers.set(profile, account);
+    });
+    const accounts = signedIn.filter((account, at) => read[at]!.status === 'rejected' || [...keepers.values()].includes(account));
     const seen = new Map<string, T>();
     read.forEach((result, at) => {
       const account = signedIn[at]!;
-      if (result.status === 'rejected') {
-        accounts.push(account);
-        failures.push({ ...account, error: (result.reason as Error).message });
-        return;
-      }
-      const profile = `${account.kind} ${result.value.profile ?? `${account.host}/${account.user}`}`;
-      if (profiles.has(profile)) return;
-      profiles.add(profile);
-      accounts.push(account);
-      for (const found of result.value.items) {
+      if (result.status === 'rejected') return void failures.push({ ...account, error: (result.reason as Error).message });
+      const profile = profileOf(account, result.value);
+      for (const item of result.value.items) {
+        const found = { ...item, account: keepers.get(profile)! };
         const key = `${profile} ${found.url}`;
         const known = seen.get(key);
         seen.set(key, known ? merge(known, found) : found);
@@ -75,7 +77,7 @@ export class MyForge {
   private readable({ account, repository, number }: ForgeItemRef): { call: BridgeCall; account: ForgeAccount } {
     const known = this.accounts.find((a) => sameAccount(a, account) && a.environmentId === account.environmentId);
     if (!known) throw new UserError(`Loom found no ${FORGE_CLI[account.kind]} account signed in to ${account.host} as ${account.user}.`);
-    if (!/^[\w.-]+(\/[\w.-]+)+$/.test(repository) || !Number.isInteger(number) || number <= 0) throw new UserError(`${repository} ${number} isn't a merge request Loom can read.`);
+    if (!/^[\w.-]+(\/[\w.-]+)+$/.test(repository) || !Number.isInteger(number) || number <= 0) throw new UserError(`Loom can't read ${repository} ${number} on the Forge.`);
     return { call: this.callOf(known), account: known };
   }
 
@@ -102,6 +104,14 @@ async function authStatusIn({ id, call }: ForgeEnvironment, kind: ForgeKind): Pr
   }
   const { accounts, failures } = authStatusOf(kind, output);
   return { accounts: accounts.map((account) => ({ kind, ...account, environmentId: id })), failures: failures.map((failure) => ({ kind, ...failure, environmentId: id })) };
+}
+
+function profileHost(profile: string | undefined): string | undefined {
+  try {
+    return profile === undefined ? undefined : new URL(profile).host.toLowerCase();
+  } catch {
+    return undefined;
+  }
 }
 
 export function authStatusOf(kind: ForgeKind, output: string): { accounts: { host: string; user: string }[]; failures: { host: string; user?: string; error: string }[] } {

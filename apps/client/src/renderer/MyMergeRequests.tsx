@@ -22,7 +22,7 @@ export function MyMergeRequests({ onOpenSession }: { onOpenSession: (session: Se
   return (
     <MyForgeList<MyMergeRequest>
       title="My merge requests"
-      noun={{ one: 'merge request', many: 'merge requests' }}
+      noun={{ one: 'merge request', a: 'a merge request', many: 'merge requests' }}
       load={() => api.invoke('forge.myMergeRequests').then(({ mergeRequests, ...rest }) => ({ ...rest, items: mergeRequests }))}
       sort={view.sort}
       onSort={(sort) => change({ sort })}

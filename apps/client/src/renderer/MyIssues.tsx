@@ -20,7 +20,7 @@ export function MyIssues({ onOpenSession, onStartSession }: { onOpenSession: (se
   return (
     <MyForgeList<MyIssue>
       title="My issues"
-      noun={{ one: 'issue', many: 'issues' }}
+      noun={{ one: 'issue', a: 'an issue', many: 'issues' }}
       load={() => api.invoke('forge.myIssues').then(({ issues, ...rest }) => ({ ...rest, items: issues }))}
       sort={view.sort}
       onSort={(sort) => change({ sort })}

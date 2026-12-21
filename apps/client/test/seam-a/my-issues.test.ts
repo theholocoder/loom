@@ -88,6 +88,18 @@ describe('My issues', () => {
     expect(issues.map((i) => i.account.host)).toEqual(['gitlab.example.org']);
   });
 
+  it('keeps the host of the profile when the other host of the same Forge signed in first', async () => {
+    const machine = tempMachine();
+    const issue = { number: 8, url: 'https://gitlab.example.org/acme/api/-/issues/8', repository: 'acme/api', title: 'Shared' };
+    machine.installForgeCli('glab', { signedInHosts: ['gitlab-ssh.example.org', 'gitlab.example.org'], profileHost: 'gitlab.example.org', mineIssues: [{ ...issue, host: 'gitlab-ssh.example.org' }, { ...issue, host: 'gitlab.example.org' }] });
+    const main = await started(machine);
+
+    const { accounts, issues } = await main.api.invoke('forge.myIssues');
+
+    expect(accounts).toEqual([gitlab]);
+    expect(issues.map((i) => i.account)).toEqual([gitlab]);
+  });
+
   it("reads a listed issue's detail without a Project, from its account's host", async () => {
     const machine = tempMachine();
     machine.installForgeCli('glab', {

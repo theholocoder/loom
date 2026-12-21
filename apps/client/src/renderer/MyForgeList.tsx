@@ -25,7 +25,7 @@ export function MyForgeList<T extends ForgeItem>({
   detail,
 }: {
   title: string;
-  noun: { one: string; many: string };
+  noun: { one: string; a: string; many: string };
   load: () => Promise<MyForgeListing<T>>;
   sort: ForgeListSort;
   onSort: (sort: ForgeListSort) => void;
@@ -110,7 +110,7 @@ export function MyForgeList<T extends ForgeItem>({
             ))
           )}
         </div>
-        <div className="my-detail">{selected ? <Fragment key={itemKey(selected)}>{detail(selected)}</Fragment> : <p className="muted empty">Select {noun.one === 'issue' ? 'an' : 'a'} {noun.one} to see it here.</p>}</div>
+        <div className="my-detail">{selected ? <Fragment key={itemKey(selected)}>{detail(selected)}</Fragment> : <p className="muted empty">Select {noun.a} to see it here.</p>}</div>
       </div>
     </div>
   );
