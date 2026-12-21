@@ -27,7 +27,7 @@ import { useDates } from './dates';
 import { ForgeMark } from './ForgeMark';
 import { CHECK_STATES } from './MergeRequestLooks';
 import { MergeRequestFacts, MergeRequestOverview } from './MergeRequestPanel';
-import { linkedSessions, OTHER_GROUP, groupKeyOf, projectOf, shownGroups } from './my-merge-requests';
+import { itemKey, linkedSessions, OTHER_GROUP, OTHER_REPOSITORIES, groupKeyOf, projectOf, shownGroups } from './my-merge-requests';
 import { useNow } from './now';
 import { Popover, Select } from './Popover';
 import { ProjectAvatar } from './ProjectAvatar';
@@ -46,7 +46,7 @@ export function MyMergeRequests({ onOpenSession }: { onOpenSession: (session: Se
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const [generation, setGeneration] = useState(0);
-  const [selectedUrl, setSelectedUrl] = useState<string>();
+  const [selectedKey, setSelectedKey] = useState<string>();
   const refresh = () => setGeneration((n) => n + 1);
 
   useEffect(() => {
@@ -71,7 +71,7 @@ export function MyMergeRequests({ onOpenSession }: { onOpenSession: (session: Se
   };
 
   const groups = listed ? shownGroups(listed.mergeRequests, { view, search, projects, sessions }) : [];
-  const selected = listed?.mergeRequests.find((m) => m.url === selectedUrl);
+  const selected = listed?.mergeRequests.find((m) => itemKey(m) === selectedKey);
 
   return (
     <div className="dash my-list-page">
@@ -96,7 +96,7 @@ export function MyMergeRequests({ onOpenSession }: { onOpenSession: (session: Se
         </button>
       </ErrorAlert>
       {listed?.failures.map((failure) => (
-        <ErrorAlert key={`${failure.environmentId}:${failure.kind}:${failure.host}:${failure.user ?? ''}`} error={`Couldn't read the merge requests of ${failure.user ?? 'your account'} on ${failure.host}: ${failure.error}`}>
+        <ErrorAlert key={accountKey({ ...failure, user: failure.user ?? '' })} error={`Couldn't read the merge requests of ${failure.user ?? 'your account'} on ${failure.host}: ${failure.error}`}>
           {' '}
           <button type="button" className="link" onClick={refresh}>
             Retry
@@ -122,16 +122,16 @@ export function MyMergeRequests({ onOpenSession }: { onOpenSession: (session: Se
             <p className="muted empty">{listed.mergeRequests.length === 0 ? 'No open merge requests.' : 'No merge request matches.'}</p>
           ) : (
             groups.map((group) => (
-              <section key={group.key} className="my-group" aria-label={group.project?.name ?? 'Other repositories'}>
+              <section key={group.key} className="my-group" aria-label={group.project?.name ?? OTHER_REPOSITORIES}>
                 <h2 className="row">
                   {group.project ? <ProjectAvatar project={group.project} size={18} /> : null}
-                  {group.project?.name ?? 'Other repositories'}
+                  {group.project?.name ?? OTHER_REPOSITORIES}
                   <span className="muted">{group.mergeRequests.length}</span>
                 </h2>
                 <ul>
                   {group.mergeRequests.map((mergeRequest) => (
-                    <li key={mergeRequest.url}>
-                      <Row mergeRequest={mergeRequest} sessions={sessions} selected={mergeRequest.url === selectedUrl} onSelect={() => setSelectedUrl(mergeRequest.url)} />
+                    <li key={itemKey(mergeRequest)}>
+                      <Row mergeRequest={mergeRequest} sessions={sessions} selected={itemKey(mergeRequest) === selectedKey} onSelect={() => setSelectedKey(itemKey(mergeRequest))} />
                     </li>
                   ))}
                 </ul>
@@ -139,7 +139,7 @@ export function MyMergeRequests({ onOpenSession }: { onOpenSession: (session: Se
             ))
           )}
         </div>
-        <div className="my-detail">{selected ? <Detail key={selected.url} mergeRequest={selected} sessions={linkedSessions(selected, sessions)} onOpenSession={onOpenSession} /> : <p className="muted empty">Select a merge request to see it here.</p>}</div>
+        <div className="my-detail">{selected ? <Detail key={itemKey(selected)} mergeRequest={selected} sessions={linkedSessions(selected, sessions)} onOpenSession={onOpenSession} /> : <p className="muted empty">Select a merge request to see it here.</p>}</div>
       </div>
     </div>
   );
@@ -303,7 +303,15 @@ function OpenSession({ sessions, onOpenSession }: { sessions: Session[]; onOpenS
       {open && (
         <Popover anchor={trigger} role="menu" label="Sessions linking it" onClose={() => setOpen(false)}>
           {sessions.map((session) => (
-            <button key={session.id} type="button" role="menuitem" onClick={() => onOpenSession(session)}>
+            <button
+              key={session.id}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onOpenSession(session);
+              }}
+            >
               {session.title}
               {session.status === 'archived' && <span className="muted"> · Archived</span>}
             </button>
@@ -345,7 +353,7 @@ function Filters({ view, listed, projects, onChange }: { view: MyMergeRequestsVi
           )}
           {accounts.length > 0 && (
             <Checks<string>
-              legend="Forge"
+              legend="Forge account"
               choices={Object.fromEntries(accounts.map((account) => [accountKey(account), accountName(account)]))}
               chosen={accounts.map(accountKey).filter((key) => !view.hiddenAccounts.includes(key))}
               onToggle={(key, on) => onChange({ hiddenAccounts: toggle(view.hiddenAccounts, key, !on) })}
@@ -376,7 +384,7 @@ function activeFilters(view: MyMergeRequestsView): number {
 
 function groupsOf(listed: Listed | undefined, projects: Project[]): { key: string; name: string }[] {
   const keys = new Set(listed?.mergeRequests.map((m) => groupKeyOf(projectOf(m, projects))));
-  return [...projects.filter((p) => keys.has(groupKeyOf(p))).map((p) => ({ key: groupKeyOf(p), name: p.name })), ...(keys.has(OTHER_GROUP) ? [{ key: OTHER_GROUP, name: 'Other repositories' }] : [])];
+  return [...projects.filter((p) => keys.has(groupKeyOf(p))).map((p) => ({ key: groupKeyOf(p), name: p.name })), ...(keys.has(OTHER_GROUP) ? [{ key: OTHER_GROUP, name: OTHER_REPOSITORIES }] : [])];
 }
 
 function accountName(account: ForgeAccount): string {

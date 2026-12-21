@@ -93,6 +93,36 @@ describe('My merge requests', () => {
     expect(failures).toEqual([expect.objectContaining({ kind: 'gitlab', host: 'gitlab.example.org', user: 'octocat', environmentId: 'native', error: expect.stringContaining('401 Unauthorized') })]);
   });
 
+  it('names an account whose sign-in has expired', async () => {
+    const machine = tempMachine();
+    machine.installForgeCli('gh', { signedInHosts: [], expiredHosts: ['github.com'] });
+    machine.installForgeCli('glab', { signedInHosts: [], expiredHosts: ['gitlab.example.org'] });
+    const main = await started(machine);
+
+    expect(await main.api.invoke('forge.myMergeRequests')).toEqual({
+      accounts: [],
+      mergeRequests: [],
+      failures: [
+        { kind: 'github', host: 'github.com', user: 'octocat', environmentId: 'native', error: 'The token in keyring is invalid.' },
+        { kind: 'gitlab', host: 'gitlab.example.org', environmentId: 'native', error: 'api call failed: GET https://gitlab.example.org/api/v4/user: 401 {message: 401 Unauthorized}' },
+      ],
+    });
+  });
+
+  it("keeps apart the roles two of the user's accounts play in the same merge request", async () => {
+    const machine = tempMachine();
+    const pull = { number: 3, url: 'https://github.com/acme/api/pull/3', repository: 'acme/api', title: 'Shared' };
+    machine.installForgeCli('gh', { signedInHosts: ['github.com', 'ghe.example.org'], mine: [{ ...pull, host: 'github.com', roles: ['authored'] }, { ...pull, host: 'ghe.example.org', roles: ['review-requested'] }] });
+    const main = await started(machine);
+
+    const { mergeRequests } = await main.api.invoke('forge.myMergeRequests');
+
+    expect(mergeRequests.map((m) => [m.account.host, m.roles])).toEqual([
+      ['github.com', ['authored']],
+      ['ghe.example.org', ['review-requested']],
+    ]);
+  });
+
   it('has no accounts when no Forge CLI is signed in, or installed', async () => {
     const machine = tempMachine();
     machine.installForgeCli('gh', { signedInHosts: [] });

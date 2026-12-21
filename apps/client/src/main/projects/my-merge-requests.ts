@@ -1,4 +1,4 @@
-import { FORGE_CLI, sameAccount, type ChecksState, type ForgeAccount, type ForgeAccountFailure, type ForgeKind, type ForgeMergeRequestRef, type MergeRequestDetails, type MergeRequestRole, type MyMergeRequest, type MyMergeRequests } from '../../shared/api';
+import { accountKey, FORGE_CLI, sameAccount, type ChecksState, type ForgeAccount, type ForgeAccountFailure, type ForgeKind, type ForgeMergeRequestRef, type MergeRequestDetails, type MergeRequestRole, type MyMergeRequest, type MyMergeRequests } from '../../shared/api';
 import { UserError } from '../../shared/errors';
 import { exec, type BridgeCall } from '../environments/exec';
 import { runJson } from './forge-cli';
@@ -19,28 +19,29 @@ export class MyForge {
   constructor(private readonly environments: () => ForgeEnvironment[]) {}
 
   async mergeRequests(): Promise<MyMergeRequests> {
-    this.accounts = await this.signedIn();
-    const failures: ForgeAccountFailure[] = [];
-    const byUrl = new Map<string, MyMergeRequest>();
+    const { accounts, failures } = await this.signedIn();
+    this.accounts = accounts;
+    const seen = new Map<string, MyMergeRequest>();
     await Promise.all(
-      this.accounts.map(async (account) => {
+      accounts.map(async (account) => {
         try {
           for (const found of await listMine(this.callOf(account), account)) {
-            const known = byUrl.get(found.url);
-            byUrl.set(found.url, known ? { ...known, roles: [...known.roles, ...found.roles.filter((role) => !known.roles.includes(role))] } : found);
+            const key = `${accountKey(account)} ${found.url}`;
+            const known = seen.get(key);
+            seen.set(key, known ? { ...known, roles: [...known.roles, ...found.roles.filter((role) => !known.roles.includes(role))] } : found);
           }
         } catch (error) {
           failures.push({ ...account, error: (error as Error).message });
         }
       }),
     );
-    return { accounts: this.accounts, mergeRequests: [...byUrl.values()], failures };
+    return { accounts, mergeRequests: [...seen.values()], failures };
   }
 
   async mergeRequest({ account, repository, number }: ForgeMergeRequestRef): Promise<MergeRequestDetails> {
     const known = this.accounts.find((a) => sameAccount(a, account) && a.environmentId === account.environmentId);
     if (!known) throw new UserError(`Loom found no ${FORGE_CLI[account.kind]} account signed in to ${account.host} as ${account.user}.`);
-    if (!/^[\w.-]+(\/[\w.-]+)+$/.test(repository) || !Number.isInteger(number) || number <= 0) throw new Error(`${repository}${number} isn't a merge request Loom can read.`);
+    if (!/^[\w.-]+(\/[\w.-]+)+$/.test(repository) || !Number.isInteger(number) || number <= 0) throw new UserError(`${repository} ${number} isn't a merge request Loom can read.`);
     return readMergeRequestOn(this.callOf(known), known, repository, number);
   }
 
@@ -50,33 +51,44 @@ export class MyForge {
     return environment.call;
   }
 
-  private async signedIn(): Promise<ForgeAccount[]> {
-    const found = await Promise.all(this.environments().flatMap((environment) => KINDS.map((kind) => accountsIn(environment, kind))));
-    return found.flat().filter((account, at, all) => all.findIndex((other) => sameAccount(other, account)) === at);
+  private async signedIn(): Promise<{ accounts: ForgeAccount[]; failures: ForgeAccountFailure[] }> {
+    const found = await Promise.all(this.environments().flatMap((environment) => KINDS.map((kind) => authStatusIn(environment, kind))));
+    const once = <T extends ForgeAccountFailure | ForgeAccount>(items: T[]) => items.filter((item, at) => items.findIndex((other) => other.kind === item.kind && other.host === item.host && other.user === item.user) === at);
+    return { accounts: once(found.flatMap((f) => f.accounts)), failures: once(found.flatMap((f) => f.failures)) };
   }
 }
 
-async function accountsIn({ id, call }: ForgeEnvironment, kind: ForgeKind): Promise<ForgeAccount[]> {
+async function authStatusIn({ id, call }: ForgeEnvironment, kind: ForgeKind): Promise<{ accounts: ForgeAccount[]; failures: ForgeAccountFailure[] }> {
+  let output: string;
   try {
     const { stdout, stderr } = await exec(call, FORGE_CLI[kind], ['auth', 'status'], AUTH_STATUS_TIMEOUT_MS);
-    return signedInAccounts(kind, `${stdout}\n${stderr}`).map(({ host, user }) => ({ kind, host, user, environmentId: id }));
+    output = `${stdout}\n${stderr}`;
   } catch {
-    return [];
+    return { accounts: [], failures: [] };
   }
+  const { accounts, failures } = authStatusOf(kind, output);
+  return { accounts: accounts.map((account) => ({ kind, ...account, environmentId: id })), failures: failures.map((failure) => ({ kind, ...failure, environmentId: id })) };
 }
 
-export function signedInAccounts(kind: ForgeKind, output: string): { host: string; user: string }[] {
+export function authStatusOf(kind: ForgeKind, output: string): { accounts: { host: string; user: string }[]; failures: { host: string; user?: string; error: string }[] } {
   const login = kind === 'github' ? /Logged in to (\S+) account (\S+)/ : /Logged in to (\S+) as (\S+)/;
   const lines = output.split('\n');
   const accounts: { host: string; user: string }[] = [];
+  const failures: { host: string; user?: string; error: string }[] = [];
   lines.forEach((line, at) => {
+    const failed = kind === 'github' ? /Failed to log in to (\S+) account (\S+)/.exec(line) : /^\s*[x✗×]\s+(\S+?):\s*(.+)$/.exec(line);
+    if (failed) {
+      const reason = kind === 'github' ? lines.slice(at + 1).find((next) => /^\s*-\s/.test(next) && !/Active account:/.test(next))?.replace(/^\s*-\s*/, '') : failed[2];
+      failures.push({ host: failed[1]!.toLowerCase(), ...(kind === 'github' ? { user: failed[2]! } : {}), error: reason?.trim() || line.trim() });
+      return;
+    }
     const found = login.exec(line);
     if (!found) return;
     const active = lines.slice(at + 1).find((next) => login.test(next) || /Active account:/.test(next));
     if (active && /Active account:\s*false/.test(active)) return;
     accounts.push({ host: found[1]!.toLowerCase(), user: found[2]! });
   });
-  return accounts;
+  return { accounts, failures };
 }
 
 const ROLES: Record<string, MergeRequestRole> = { authored: 'authored', assigned: 'assigned', reviewRequested: 'review-requested' };

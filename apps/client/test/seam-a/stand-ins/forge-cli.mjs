@@ -29,9 +29,16 @@ if (args[0] === '--version') {
 } else if (args[0] === 'auth' && args[1] === 'status') {
   const gitlab = basename(scriptPath, '.json') === 'glab';
   const user = script.viewer ?? 'octocat';
-  const lines = script.signedInHosts.map((host) =>
-    gitlab ? `${host}\n  ✓ Logged in to ${host} as ${user} (/home/me/.config/glab-cli/config.yml)\n  ✓ Token found: ****\n` : `${host}\n  ✓ Logged in to ${host} account ${user} (keyring)\n  - Active account: true\n`,
-  );
+  const lines = [
+    ...(script.expiredHosts ?? []).map((host) =>
+      gitlab
+        ? `${host}\n  x ${host}: api call failed: GET https://${host}/api/v4/user: 401 {message: 401 Unauthorized}\n`
+        : `${host}\n  X Failed to log in to ${host} account ${user} (keyring)\n  - The token in keyring is invalid.\n  - To re-authenticate, run: gh auth login -h ${host}\n`,
+    ),
+    ...script.signedInHosts.map((host) =>
+      gitlab ? `${host}\n  ✓ Logged in to ${host} as ${user} (/home/me/.config/glab-cli/config.yml)\n  ✓ Token found: ****\n` : `${host}\n  ✓ Logged in to ${host} account ${user} (keyring)\n  - Active account: true\n`,
+    ),
+  ];
   if (lines.length === 0) {
     process.stderr.write(gitlab ? 'No GitLab instances have been authenticated with glab.\n' : 'You are not logged into any GitHub hosts. To log in, run: gh auth login\n');
     process.exit(1);

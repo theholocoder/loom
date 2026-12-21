@@ -2,6 +2,12 @@ import { accountKey, mergeRequestRef, type Either, type ForgeListSort, type MyMe
 
 export const OTHER_GROUP = 'other';
 
+export const OTHER_REPOSITORIES = 'Other repositories';
+
+export function itemKey(mergeRequest: MyMergeRequest): string {
+  return `${accountKey(mergeRequest.account)} ${mergeRequest.url}`;
+}
+
 export interface MergeRequestGroup {
   key: string;
   project?: Project;
