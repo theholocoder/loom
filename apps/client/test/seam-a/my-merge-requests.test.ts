@@ -127,18 +127,15 @@ describe('My merge requests', () => {
     });
   });
 
-  it("keeps apart the roles two of the user's accounts play in the same merge request", async () => {
+  it('lists once, with every role, a merge request its user sees through two hosts of the same Forge', async () => {
     const machine = tempMachine();
-    const pull = { number: 3, url: 'https://github.com/acme/api/pull/3', repository: 'acme/api', title: 'Shared' };
-    machine.installForgeCli('gh', { signedInHosts: ['github.com', 'ghe.example.org'], mine: [{ ...pull, host: 'github.com', roles: ['authored'] }, { ...pull, host: 'ghe.example.org', roles: ['review-requested'] }] });
+    const request = { number: 3, url: 'https://gitlab.example.org/acme/api/-/merge_requests/3', repository: 'acme/api', title: 'Shared' };
+    machine.installForgeCli('glab', { signedInHosts: ['gitlab.example.org', 'gitlab-ssh.example.org'], mine: [{ ...request, host: 'gitlab.example.org', roles: ['authored'] }, { ...request, host: 'gitlab-ssh.example.org', roles: ['authored', 'review-requested'] }] });
     const main = await started(machine);
 
     const { mergeRequests } = await main.api.invoke('forge.myMergeRequests');
 
-    expect(mergeRequests.map((m) => [m.account.host, m.roles])).toEqual([
-      ['github.com', ['authored']],
-      ['ghe.example.org', ['review-requested']],
-    ]);
+    expect(mergeRequests.map((m) => [m.account.host, m.roles])).toEqual([['gitlab.example.org', ['authored', 'review-requested']]]);
   });
 
   it('has no accounts when no Forge CLI is signed in, or installed', async () => {

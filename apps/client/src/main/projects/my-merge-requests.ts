@@ -1,4 +1,4 @@
-import { accountKey, FORGE_CLI, sameAccount, type ChecksState, type ForgeAccount, type ForgeAccountFailure, type ForgeKind, type ForgeMergeRequestRef, type MergeRequestDetails, type MergeRequestDiff, type MergeRequestRole, type MyMergeRequest, type MyMergeRequests } from '../../shared/api';
+import { FORGE_CLI, sameAccount, type ChecksState, type ForgeAccount, type ForgeAccountFailure, type ForgeKind, type ForgeMergeRequestRef, type MergeRequestDetails, type MergeRequestDiff, type MergeRequestRole, type MyMergeRequest, type MyMergeRequests } from '../../shared/api';
 import { UserError } from '../../shared/errors';
 import { exec, type BridgeCall } from '../environments/exec';
 import { runJson } from './forge-cli';
@@ -28,7 +28,7 @@ export class MyForge {
       const account = accounts[at]!;
       if (result.status === 'rejected') return void failures.push({ ...account, error: (result.reason as Error).message });
       for (const found of result.value) {
-        const key = `${accountKey(account)} ${found.url}`;
+        const key = `${account.kind} ${account.user} ${found.url}`;
         const known = seen.get(key);
         seen.set(key, known ? { ...known, roles: [...known.roles, ...found.roles.filter((role) => !known.roles.includes(role))] } : found);
       }

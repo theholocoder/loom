@@ -5,7 +5,7 @@ export const OTHER_GROUP = 'other';
 export const OTHER_REPOSITORIES = 'Other repositories';
 
 export function itemKey(mergeRequest: MyMergeRequest): string {
-  return `${accountKey(mergeRequest.account)} ${mergeRequest.url}`;
+  return `${mergeRequest.account.kind} ${mergeRequest.account.user} ${mergeRequest.url}`;
 }
 
 export interface MergeRequestGroup {
