@@ -1,4 +1,5 @@
-import { FORGE_CLI, sameAccount, type ChecksState, type ForgeAccount, type ForgeAccountFailure, type ForgeKind, type ForgeMergeRequestRef, type MergeRequestDetails, type MergeRequestDiff, type MergeRequestRole, type MyMergeRequest, type MyMergeRequests } from '../../shared/api';
+import { FORGE_CLI, sameAccount, type ChecksState, type ForgeAccount, type ForgeAccountFailure, type ForgeItemRef, type ForgeKind, type IssueDetails, type MergeRequestDetails, type MergeRequestDiff, type MergeRequestRole, type MyIssue, type MyIssues, type MyMergeRequest, type MyMergeRequests } from '../../shared/api';
+import { readIssueOn } from './issues';
 import { UserError } from '../../shared/errors';
 import { exec, type BridgeCall } from '../environments/exec';
 import { runJson } from './forge-cli';
@@ -20,33 +21,58 @@ export class MyForge {
   constructor(private readonly environments: () => ForgeEnvironment[]) {}
 
   async mergeRequests(): Promise<MyMergeRequests> {
-    const { accounts, failures } = await this.signedIn();
-    this.accounts = accounts;
-    const read = await Promise.allSettled(accounts.map(async (account) => listMine(this.callOf(account), account)));
-    const seen = new Map<string, MyMergeRequest>();
-    read.forEach((result, at) => {
-      const account = accounts[at]!;
-      if (result.status === 'rejected') return void failures.push({ ...account, error: (result.reason as Error).message });
-      for (const found of result.value) {
-        const key = `${account.kind} ${account.user} ${found.url}`;
-        const known = seen.get(key);
-        seen.set(key, known ? { ...known, roles: [...known.roles, ...found.roles.filter((role) => !known.roles.includes(role))] } : found);
-      }
-    });
-    return { accounts, mergeRequests: [...seen.values()], failures };
+    const { accounts, items, failures } = await this.mine(listMergeRequests, (known, found) => ({ ...known, roles: [...known.roles, ...found.roles.filter((role) => !known.roles.includes(role))] }));
+    return { accounts, mergeRequests: items, failures };
   }
 
-  async mergeRequest(ref: ForgeMergeRequestRef): Promise<MergeRequestDetails> {
+  async issues(): Promise<MyIssues> {
+    const { accounts, items, failures } = await this.mine(listIssues, (known) => known);
+    return { accounts, issues: items, failures };
+  }
+
+  async mergeRequest(ref: ForgeItemRef): Promise<MergeRequestDetails> {
     const { call, account } = this.readable(ref);
     return readMergeRequestOn(call, account, ref.repository, ref.number);
   }
 
-  async mergeRequestDiff(ref: ForgeMergeRequestRef): Promise<MergeRequestDiff> {
+  async mergeRequestDiff(ref: ForgeItemRef): Promise<MergeRequestDiff> {
     const { call, account } = this.readable(ref);
     return readMergeRequestDiffOn(call, account, ref.repository, ref.number);
   }
 
-  private readable({ account, repository, number }: ForgeMergeRequestRef): { call: BridgeCall; account: ForgeAccount } {
+  async issue(ref: ForgeItemRef): Promise<IssueDetails> {
+    const { call, account } = this.readable(ref);
+    return readIssueOn(call, account, ref.repository, ref.number);
+  }
+
+  private async mine<T extends { url: string }>(list: (call: BridgeCall, account: ForgeAccount) => Promise<Mine<T>>, merge: (known: T, found: T) => T): Promise<{ accounts: ForgeAccount[]; items: T[]; failures: ForgeAccountFailure[] }> {
+    const { accounts: signedIn, failures } = await this.signedIn();
+    const read = await Promise.allSettled(signedIn.map(async (account) => list(this.callOf(account), account)));
+    const profiles = new Set<string>();
+    const accounts: ForgeAccount[] = [];
+    const seen = new Map<string, T>();
+    read.forEach((result, at) => {
+      const account = signedIn[at]!;
+      if (result.status === 'rejected') {
+        accounts.push(account);
+        failures.push({ ...account, error: (result.reason as Error).message });
+        return;
+      }
+      const profile = `${account.kind} ${result.value.profile ?? `${account.host}/${account.user}`}`;
+      if (profiles.has(profile)) return;
+      profiles.add(profile);
+      accounts.push(account);
+      for (const found of result.value.items) {
+        const key = `${profile} ${found.url}`;
+        const known = seen.get(key);
+        seen.set(key, known ? merge(known, found) : found);
+      }
+    });
+    this.accounts = accounts;
+    return { accounts, items: [...seen.values()], failures };
+  }
+
+  private readable({ account, repository, number }: ForgeItemRef): { call: BridgeCall; account: ForgeAccount } {
     const known = this.accounts.find((a) => sameAccount(a, account) && a.environmentId === account.environmentId);
     if (!known) throw new UserError(`Loom found no ${FORGE_CLI[account.kind]} account signed in to ${account.host} as ${account.user}.`);
     if (!/^[\w.-]+(\/[\w.-]+)+$/.test(repository) || !Number.isInteger(number) || number <= 0) throw new UserError(`${repository} ${number} isn't a merge request Loom can read.`);
@@ -99,20 +125,28 @@ export function authStatusOf(kind: ForgeKind, output: string): { accounts: { hos
   return { accounts, failures };
 }
 
+interface Mine<T> {
+  profile?: string;
+  items: T[];
+}
+
 const ROLES = { authored: 'authored', assigned: 'assigned', reviewRequested: 'review-requested' } as const satisfies Record<string, MergeRequestRole>;
 
-type Alias = keyof typeof ROLES;
+type RoleAlias = keyof typeof ROLES;
 
-const ALIASES = Object.keys(ROLES) as Alias[];
+const ROLE_ALIASES = Object.keys(ROLES) as RoleAlias[];
 
 const MAX_PAGES = 10;
 
 const PAGE = 'pageInfo { hasNextPage endCursor } nodes { ...mine }';
 
-const VARIABLES = ALIASES.map((alias) => `$${alias}: Boolean!, $${alias}After: String`).join(', ');
+const variablesOf = (aliases: readonly string[]) => aliases.map((alias) => `$${alias}: Boolean!, $${alias}After: String`).join(', ');
 
 // No newline or & in an argument: see merge-request-activity.ts.
-const GITHUB_MINE = `query(${VARIABLES}) {
+const oneLine = (query: string) => query.replace(/\s*\n\s*/g, ' ');
+
+const GITHUB_MERGE_REQUESTS = oneLine(`query(${variablesOf(ROLE_ALIASES)}) {
+  viewer { url }
   authored: search(query: "is:pr is:open archived:false author:@me", type: ISSUE, first: ${LISTED}, after: $authoredAfter) @include(if: $authored) { ${PAGE} }
   assigned: search(query: "is:pr is:open archived:false assignee:@me", type: ISSUE, first: ${LISTED}, after: $assignedAfter) @include(if: $assigned) { ${PAGE} }
   reviewRequested: search(query: "is:pr is:open archived:false review-requested:@me", type: ISSUE, first: ${LISTED}, after: $reviewRequestedAfter) @include(if: $reviewRequested) { ${PAGE} }
@@ -120,10 +154,11 @@ const GITHUB_MINE = `query(${VARIABLES}) {
 fragment mine on PullRequest {
   number url title isDraft createdAt updatedAt author { login } repository { nameWithOwner } reviewDecision mergeable
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-}`.replace(/\s*\n\s*/g, ' ');
+}`);
 
-const GITLAB_MINE = `query(${VARIABLES}) {
+const GITLAB_MERGE_REQUESTS = oneLine(`query(${variablesOf(ROLE_ALIASES)}) {
   currentUser {
+    webUrl
     authored: authoredMergeRequests(state: opened, first: ${LISTED}, after: $authoredAfter) @include(if: $authored) { ${PAGE} }
     assigned: assignedMergeRequests(state: opened, first: ${LISTED}, after: $assignedAfter) @include(if: $assigned) { ${PAGE} }
     reviewRequested: reviewRequestedMergeRequests(state: opened, first: ${LISTED}, after: $reviewRequestedAfter) @include(if: $reviewRequested) { ${PAGE} }
@@ -131,7 +166,27 @@ const GITLAB_MINE = `query(${VARIABLES}) {
 }
 fragment mine on MergeRequest {
   iid webUrl title draft createdAt updatedAt author { username } project { fullPath } approved conflicts headPipeline { status }
-}`.replace(/\s*\n\s*/g, ' ');
+}`);
+
+const ISSUE_ALIASES = ['assigned'] as const;
+
+const LABELS_READ = 20;
+
+const GITHUB_ISSUES = oneLine(`query(${variablesOf(ISSUE_ALIASES)}) {
+  viewer { url }
+  assigned: search(query: "is:issue is:open archived:false assignee:@me", type: ISSUE, first: ${LISTED}, after: $assignedAfter) @include(if: $assigned) { ${PAGE} }
+}
+fragment mine on Issue {
+  number url title createdAt updatedAt author { login } repository { nameWithOwner } labels(first: ${LABELS_READ}) { nodes { name } } milestone { title }
+}`);
+
+const GITLAB_ISSUES = oneLine(`query($me: String!, ${variablesOf(ISSUE_ALIASES)}) {
+  currentUser { webUrl }
+  assigned: issues(assigneeUsernames: [$me], state: opened, first: ${LISTED}, after: $assignedAfter) @include(if: $assigned) { ${PAGE} }
+}
+fragment mine on Issue {
+  iid webUrl title createdAt updatedAt author { username } reference(full: true) labels(first: ${LABELS_READ}) { nodes { title } } milestone { title }
+}`);
 
 interface GitHubMine {
   number: number;
@@ -161,31 +216,98 @@ interface GitLabMine {
   headPipeline: { status: string } | null;
 }
 
+interface GitHubMineIssue {
+  number: number;
+  url: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  author: { login: string } | null;
+  repository: { nameWithOwner: string };
+  labels: { nodes: { name: string }[] };
+  milestone: { title: string } | null;
+}
+
+interface GitLabMineIssue {
+  iid: string;
+  webUrl: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  author: { username: string } | null;
+  reference: string;
+  labels: { nodes: { title: string }[] };
+  milestone: { title: string } | null;
+}
+
 type Page<T> = { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: (T | null)[] };
 
-type Listed<T> = Partial<Record<Alias, Page<T>>>;
+interface Listed {
+  viewer?: { url?: string };
+  currentUser?: ({ webUrl?: string } & Record<string, unknown>) | null;
+  [alias: string]: unknown;
+}
 
-async function listMine(call: BridgeCall, account: ForgeAccount): Promise<MyMergeRequest[]> {
-  const query = account.kind === 'github' ? GITHUB_MINE : GITLAB_MINE;
-  const after = new Map<Alias, string | undefined>(ALIASES.map((alias) => [alias, undefined]));
-  const found: MyMergeRequest[] = [];
+async function listPages<A extends string, T>(call: BridgeCall, account: ForgeAccount, query: string, aliases: readonly A[], variables: string[] = []): Promise<{ profile?: string; nodes: [A, T][] }> {
+  const after = new Map<A, string | undefined>(aliases.map((alias) => [alias, undefined]));
+  const nodes: [A, T][] = [];
+  let profile: string | undefined;
   for (let page = 0; page < MAX_PAGES && after.size > 0; page++) {
-    const variables = ALIASES.flatMap((alias) => [
-      '-F',
-      `${alias}=${after.has(alias)}`,
-      ...(after.get(alias) === undefined ? [] : ['-f', `${alias}After=${after.get(alias)}`]),
-    ]);
-    const response = (await runJson(call, account.kind, ['api', 'graphql', '-f', `query=${query}`, ...variables, '--hostname', account.host])) as { data?: Listed<GitHubMine> & { currentUser?: Listed<GitLabMine> | null } };
-    const listed: Listed<GitHubMine | GitLabMine> | undefined | null = account.kind === 'github' ? response.data : response.data?.currentUser;
-    if (!listed) throw new Error(`${FORGE_CLI[account.kind]} api graphql printed something unexpected.`);
+    const paging = aliases.flatMap((alias) => ['-F', `${alias}=${after.has(alias)}`, ...(after.get(alias) === undefined ? [] : ['-f', `${alias}After=${after.get(alias)}`])]);
+    const response = (await runJson(call, account.kind, ['api', 'graphql', '-f', `query=${query}`, ...variables, ...paging, '--hostname', account.host])) as { data?: Listed | null };
+    const data = response.data;
+    if (!data || (account.kind === 'gitlab' && !data.currentUser)) throw new Error(`${FORGE_CLI[account.kind]} api graphql printed something unexpected.`);
+    profile ??= account.kind === 'github' ? data.viewer?.url : data.currentUser?.webUrl;
+    const listed: Record<string, unknown> = { ...data, ...data.currentUser };
     for (const alias of [...after.keys()]) {
-      const listedPage = listed[alias];
-      for (const node of listedPage?.nodes ?? []) if (node) found.push(account.kind === 'github' ? fromGitHub(account, node as GitHubMine, ROLES[alias]) : fromGitLab(account, node as GitLabMine, ROLES[alias]));
+      const listedPage = listed[alias] as Page<T> | undefined;
+      for (const node of listedPage?.nodes ?? []) if (node) nodes.push([alias, node]);
       if (listedPage?.pageInfo.hasNextPage && listedPage.pageInfo.endCursor) after.set(alias, listedPage.pageInfo.endCursor);
       else after.delete(alias);
     }
   }
-  return found;
+  return { profile, nodes };
+}
+
+async function listMergeRequests(call: BridgeCall, account: ForgeAccount): Promise<Mine<MyMergeRequest>> {
+  if (account.kind === 'github') {
+    const { profile, nodes } = await listPages<RoleAlias, GitHubMine>(call, account, GITHUB_MERGE_REQUESTS, ROLE_ALIASES);
+    return { profile, items: nodes.map(([alias, node]) => fromGitHub(account, node, ROLES[alias])) };
+  }
+  const { profile, nodes } = await listPages<RoleAlias, GitLabMine>(call, account, GITLAB_MERGE_REQUESTS, ROLE_ALIASES);
+  return { profile, items: nodes.map(([alias, node]) => fromGitLab(account, node, ROLES[alias])) };
+}
+
+async function listIssues(call: BridgeCall, account: ForgeAccount): Promise<Mine<MyIssue>> {
+  if (account.kind === 'github') {
+    const { profile, nodes } = await listPages<'assigned', GitHubMineIssue>(call, account, GITHUB_ISSUES, ISSUE_ALIASES);
+    return { profile, items: nodes.map(([, node]) => issueOf(account, { ...node, repository: node.repository.nameWithOwner, author: node.author?.login, labels: node.labels.nodes.map((label) => label.name) })) };
+  }
+  const { profile, nodes } = await listPages<'assigned', GitLabMineIssue>(call, account, GITLAB_ISSUES, ISSUE_ALIASES, ['-f', `me=${account.user}`]);
+  return {
+    profile,
+    items: nodes.map(([, node]) =>
+      issueOf(account, { ...node, number: Number(node.iid), url: node.webUrl, repository: node.reference.replace(/#\d+$/, ''), author: node.author?.username, labels: node.labels.nodes.map((label) => label.title) }),
+    ),
+  };
+}
+
+function issueOf(
+  account: ForgeAccount,
+  issue: { number: number; url: string; repository: string; title: string; author: string | undefined; createdAt: string; updatedAt: string; labels: string[]; milestone: { title: string } | null },
+): MyIssue {
+  return {
+    account,
+    number: issue.number,
+    url: issue.url,
+    repository: issue.repository,
+    title: issue.title,
+    author: issue.author ?? 'ghost',
+    labels: issue.labels,
+    ...(issue.milestone ? { milestone: issue.milestone.title } : {}),
+    createdAt: Date.parse(issue.createdAt),
+    updatedAt: Date.parse(issue.updatedAt),
+  };
 }
 
 const GITHUB_CHECKS: Record<string, ChecksState> = { SUCCESS: 'passed', FAILURE: 'failed', ERROR: 'failed', PENDING: 'pending', EXPECTED: 'pending' };

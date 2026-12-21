@@ -518,11 +518,48 @@ export function accountKey({ kind, host, user }: Pick<ForgeAccount, 'kind' | 'ho
   return `${kind}:${host}:${user}`;
 }
 
-export interface ForgeMergeRequestRef {
+export interface ForgeItemRef {
   account: ForgeAccount;
   repository: string;
   number: number;
 }
+
+export interface MyIssue extends ForgeLink {
+  account: ForgeAccount;
+  repository: string;
+  title: string;
+  author: string;
+  createdAt: number;
+  updatedAt: number;
+  labels: string[];
+  milestone?: string;
+}
+
+export interface MyIssues {
+  accounts: ForgeAccount[];
+  issues: MyIssue[];
+  failures: ForgeAccountFailure[];
+}
+
+export const NO_MILESTONE = '';
+
+export interface MyIssuesView {
+  sort: ForgeListSort;
+  linkedSession: Either;
+  labels: string[];
+  milestones: string[];
+  hiddenGroups: string[];
+  hiddenAccounts: string[];
+}
+
+export const DEFAULT_MY_ISSUES_VIEW: MyIssuesView = {
+  sort: 'updated',
+  linkedSession: 'any',
+  labels: [],
+  milestones: [],
+  hiddenGroups: [],
+  hiddenAccounts: [],
+};
 
 export interface IssueDetails extends ForgeLink {
   title: string;
@@ -888,6 +925,7 @@ export interface Settings extends Appearance, DateSettings {
   usageChipLimit: UsageChipLimit;
   dashboardRange: UsageRange;
   myMergeRequests: MyMergeRequestsView;
+  myIssues: MyIssuesView;
   nestedSessions: boolean;
   delegationInstructions: string;
 }
@@ -1290,8 +1328,10 @@ export interface Commands {
   'projects.issues': { params: { id: number; search?: string }; result: Issue[] };
   'projects.branches': { params: { id: number }; result: Branches };
   'forge.myMergeRequests': { params: void; result: MyMergeRequests };
-  'forge.mergeRequest': { params: ForgeMergeRequestRef; result: MergeRequestDetails };
-  'forge.mergeRequestDiff': { params: ForgeMergeRequestRef; result: MergeRequestDiff };
+  'forge.mergeRequest': { params: ForgeItemRef; result: MergeRequestDetails };
+  'forge.mergeRequestDiff': { params: ForgeItemRef; result: MergeRequestDiff };
+  'forge.myIssues': { params: void; result: MyIssues };
+  'forge.issue': { params: ForgeItemRef; result: IssueDetails };
   'projects.check': { params: void; result: void };
   'projects.initGit': { params: { id: number }; result: Project };
   'projects.models': { params: { id: number; agent?: string }; result: ModelChoice[] };
