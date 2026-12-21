@@ -1,4 +1,4 @@
-import { DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, DEFAULT_DIFF_COLLAPSED_PATTERNS, DEFAULT_DIFF_VIEW, DEFAULT_NOTIFICATIONS, DEFAULT_SMART_NAMES, isApprovalMode, isUsageChipLimit, isUsageRange, MODEL_PRICE_KINDS, modelKey, type ApprovalSetting, type CommandName, type Commands, type HelperModelSettings, type ModelPrice, type Settings } from './api';
+import { CHECKS_FILTERS, DEFAULT_MY_MERGE_REQUESTS_VIEW, FORGE_LIST_SORTS, MERGE_REQUEST_ROLES, DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, DEFAULT_DIFF_COLLAPSED_PATTERNS, DEFAULT_DIFF_VIEW, DEFAULT_NOTIFICATIONS, DEFAULT_SMART_NAMES, isApprovalMode, isUsageChipLimit, isUsageRange, MODEL_PRICE_KINDS, modelKey, type ApprovalSetting, type Either, type CommandName, type Commands, type HelperModelSettings, type ModelPrice, type Settings } from './api';
 import { DEFAULT_APPEARANCE, isAccent, isDarkTheme, isDensity, isFontSize, isLightTheme, isMonoFont, isThemeChoice, isUiFont } from './appearance';
 import { checkTrueOrFalse } from './checks';
 import { splitCommandLine } from './command-line';
@@ -77,6 +77,21 @@ const SETTINGS = {
   } satisfies ChangeableSetting<Record<string, ModelPrice>, Record<string, ModelPrice | null>>,
   usageChipLimit: checked('auto', oneOf(isUsageChipLimit, 'a subscription limit the usage chip can show')),
   dashboardRange: checked(7, oneOf(isUsageRange, 'a range the Dashboard offers')),
+  myMergeRequests: fields(
+    DEFAULT_MY_MERGE_REQUESTS_VIEW,
+    {
+      sort: oneOf(keyOf(FORGE_LIST_SORTS), 'a sort My merge requests offers'),
+      roles: listOf(keyOf(MERGE_REQUEST_ROLES), 'a role in a merge request'),
+      draft: oneOf(isEither, 'any, yes or no'),
+      checks: listOf(keyOf(CHECKS_FILTERS), 'a state of checks'),
+      approved: oneOf(isEither, 'any, yes or no'),
+      conflicts: oneOf(isEither, 'any, yes or no'),
+      linkedSession: oneOf(isEither, 'any, yes or no'),
+      hiddenGroups: listOf(isText, 'a group of the list'),
+      hiddenAccounts: listOf(isText, 'a Forge account'),
+    },
+    { what: "My merge requests' sort and filters", part: "part of My merge requests' sort and filters" },
+  ),
   theme: checked(DEFAULT_APPEARANCE.theme, oneOf(isThemeChoice, 'a theme')),
   lightTheme: checked(DEFAULT_APPEARANCE.lightTheme, oneOf(isLightTheme, 'a light theme')),
   darkTheme: checked(DEFAULT_APPEARANCE.darkTheme, oneOf(isDarkTheme, 'a dark theme')),
@@ -218,6 +233,27 @@ function oneOf<V>(valid: (value: unknown) => value is V, what: string): Check<V>
   return (value) => {
     if (!valid(value)) throw new Error(`"${String(value)}" is not ${what}`);
     return value;
+  };
+}
+
+function keyOf<K extends string>(choices: Record<K, unknown>): (value: unknown) => value is K {
+  return (value): value is K => typeof value === 'string' && Object.hasOwn(choices, value);
+}
+
+function isEither(value: unknown): value is Either {
+  return value === 'any' || value === 'yes' || value === 'no';
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
+function listOf<V>(valid: (value: unknown) => value is V, what: string): Check<V[]> {
+  return (value) => {
+    if (!Array.isArray(value)) throw new Error(`Not a list of ${what}`);
+    const wrong = value.find((item) => !valid(item));
+    if (wrong !== undefined) throw new Error(`"${String(wrong)}" is not ${what}`);
+    return [...new Set(value as V[])];
   };
 }
 

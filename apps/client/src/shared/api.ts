@@ -478,6 +478,44 @@ export interface MyMergeRequests {
   failures: ForgeAccountFailure[];
 }
 
+export const FORGE_LIST_SORTS = { updated: 'Recently updated', newest: 'Newest created', oldest: 'Oldest created', repository: 'Repository / number' } as const;
+
+export type ForgeListSort = keyof typeof FORGE_LIST_SORTS;
+
+export type Either = 'any' | 'yes' | 'no';
+
+export const CHECKS_FILTERS = { passed: 'Passing', failed: 'Failing', pending: 'Pending', none: 'No checks' } as const;
+
+export type ChecksFilter = keyof typeof CHECKS_FILTERS;
+
+export interface MyMergeRequestsView {
+  sort: ForgeListSort;
+  roles: MergeRequestRole[];
+  draft: Either;
+  checks: ChecksFilter[];
+  approved: Either;
+  conflicts: Either;
+  linkedSession: Either;
+  hiddenGroups: string[];
+  hiddenAccounts: string[];
+}
+
+export const DEFAULT_MY_MERGE_REQUESTS_VIEW: MyMergeRequestsView = {
+  sort: 'updated',
+  roles: ['authored', 'assigned', 'review-requested'],
+  draft: 'any',
+  checks: ['passed', 'failed', 'pending', 'none'],
+  approved: 'any',
+  conflicts: 'any',
+  linkedSession: 'any',
+  hiddenGroups: [],
+  hiddenAccounts: [],
+};
+
+export function accountKey({ kind, host, user }: Pick<ForgeAccount, 'kind' | 'host' | 'user'>): string {
+  return `${kind}:${host}:${user}`;
+}
+
 export interface ForgeMergeRequestRef {
   account: ForgeAccount;
   repository: string;
@@ -847,6 +885,7 @@ export interface Settings extends Appearance, DateSettings {
   modelPrices: Record<string, ModelPrice>;
   usageChipLimit: UsageChipLimit;
   dashboardRange: UsageRange;
+  myMergeRequests: MyMergeRequestsView;
   nestedSessions: boolean;
   delegationInstructions: string;
 }
