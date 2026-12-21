@@ -51,14 +51,17 @@ if (args[0] === '--version') {
   }
   const gitlab = basename(scriptPath, '.json') === 'glab';
   const mine = (script.mine ?? []).filter((m) => (m.host ?? script.signedInHosts[0]) === hostname);
-  const withRole = (role) => ({ nodes: mine.filter((m) => m.roles.includes(role)).map(gitlab ? asGitLabMine : asGitHubMine) });
-  process.stdout.write(
-    JSON.stringify(
-      gitlab
-        ? { data: { currentUser: { authored: withRole('authored'), assigned: withRole('assigned'), reviewRequested: withRole('review-requested') } } }
-        : { data: { authored: withRole('authored'), assigned: withRole('assigned'), reviewRequested: withRole('review-requested') } },
-    ),
-  );
+  const variable = (name) => args.find((a, at) => (args[at - 1] === '-f' || args[at - 1] === '-F') && a.startsWith(`${name}=`))?.slice(name.length + 1);
+  const size = script.minePageSize ?? 100;
+  const page = (alias, role) => {
+    if (variable(alias) !== 'true') return {};
+    const from = Number(variable(`${alias}After`) ?? 0);
+    const all = mine.filter((m) => m.roles.includes(role));
+    const next = from + size;
+    return { [alias]: { pageInfo: { hasNextPage: next < all.length, endCursor: next < all.length ? String(next) : null }, nodes: all.slice(from, next).map(gitlab ? asGitLabMine : asGitHubMine) } };
+  };
+  const listed = { ...page('authored', 'authored'), ...page('assigned', 'assigned'), ...page('reviewRequested', 'review-requested') };
+  process.stdout.write(JSON.stringify(gitlab ? { data: { currentUser: listed } } : { data: listed }));
 } else if (args[0] === 'issue' && args[1] === 'list') {
   const search = args.includes('--search') ? args[args.indexOf('--search') + 1].toLowerCase() : '';
   const limit = Number(args[args.findIndex((a) => a === '--limit' || a === '--per-page') + 1]);

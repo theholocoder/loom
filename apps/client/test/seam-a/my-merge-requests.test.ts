@@ -93,6 +93,24 @@ describe('My merge requests', () => {
     expect(failures).toEqual([expect.objectContaining({ kind: 'gitlab', host: 'gitlab.example.org', user: 'octocat', environmentId: 'native', error: expect.stringContaining('401 Unauthorized') })]);
   });
 
+  it('reads every page of each role, asking again only for the roles that have more', async () => {
+    const machine = tempMachine();
+    const pull = (number: number, roles: ('authored' | 'review-requested')[]) => ({ number, url: `https://gitlab.example.org/acme/api/-/merge_requests/${number}`, repository: 'acme/api', title: `MR ${number}`, roles });
+    machine.installForgeCli('glab', { signedInHosts: ['gitlab.example.org'], minePageSize: 2, mine: [pull(1, ['authored']), pull(2, ['authored']), pull(3, ['authored']), pull(4, ['authored']), pull(5, ['authored']), pull(9, ['review-requested'])] });
+    const main = await started(machine);
+
+    const { mergeRequests } = await main.api.invoke('forge.myMergeRequests');
+
+    expect(mergeRequests.map((m) => m.number).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 9]);
+    const pages = machine.forgeCliInvocations('glab').filter((args) => args[1] === 'graphql');
+    expect(pages).toHaveLength(3);
+    expect(pages.map((args) => args.filter((a) => /^(authored|assigned|reviewRequested)(After)?=/.test(a)))).toEqual([
+      ['authored=true', 'assigned=true', 'reviewRequested=true'],
+      ['authored=true', 'authoredAfter=2', 'assigned=false', 'reviewRequested=false'],
+      ['authored=true', 'authoredAfter=4', 'assigned=false', 'reviewRequested=false'],
+    ]);
+  });
+
   it('names an account whose sign-in has expired', async () => {
     const machine = tempMachine();
     machine.installForgeCli('gh', { signedInHosts: [], expiredHosts: ['github.com'] });

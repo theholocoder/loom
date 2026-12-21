@@ -159,6 +159,7 @@ export interface ForgeCliScript {
   offline?: boolean;
   mine?: ScriptedMine[];
   expiredHosts?: string[];
+  minePageSize?: number;
   mineFails?: string;
 }
 

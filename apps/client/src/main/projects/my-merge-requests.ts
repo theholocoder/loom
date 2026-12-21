@@ -99,24 +99,34 @@ export function authStatusOf(kind: ForgeKind, output: string): { accounts: { hos
   return { accounts, failures };
 }
 
-const ROLES: Record<string, MergeRequestRole> = { authored: 'authored', assigned: 'assigned', reviewRequested: 'review-requested' };
+const ROLES = { authored: 'authored', assigned: 'assigned', reviewRequested: 'review-requested' } as const satisfies Record<string, MergeRequestRole>;
+
+type Alias = keyof typeof ROLES;
+
+const ALIASES = Object.keys(ROLES) as Alias[];
+
+const MAX_PAGES = 10;
+
+const PAGE = 'pageInfo { hasNextPage endCursor } nodes { ...mine }';
+
+const VARIABLES = ALIASES.map((alias) => `$${alias}: Boolean!, $${alias}After: String`).join(', ');
 
 // No newline or & in an argument: see merge-request-activity.ts.
-const GITHUB_MINE = `query {
-  authored: search(query: "is:pr is:open archived:false author:@me", type: ISSUE, first: ${LISTED}) { nodes { ...mine } }
-  assigned: search(query: "is:pr is:open archived:false assignee:@me", type: ISSUE, first: ${LISTED}) { nodes { ...mine } }
-  reviewRequested: search(query: "is:pr is:open archived:false review-requested:@me", type: ISSUE, first: ${LISTED}) { nodes { ...mine } }
+const GITHUB_MINE = `query(${VARIABLES}) {
+  authored: search(query: "is:pr is:open archived:false author:@me", type: ISSUE, first: ${LISTED}, after: $authoredAfter) @include(if: $authored) { ${PAGE} }
+  assigned: search(query: "is:pr is:open archived:false assignee:@me", type: ISSUE, first: ${LISTED}, after: $assignedAfter) @include(if: $assigned) { ${PAGE} }
+  reviewRequested: search(query: "is:pr is:open archived:false review-requested:@me", type: ISSUE, first: ${LISTED}, after: $reviewRequestedAfter) @include(if: $reviewRequested) { ${PAGE} }
 }
 fragment mine on PullRequest {
   number url title isDraft createdAt updatedAt author { login } repository { nameWithOwner } reviewDecision mergeable
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
 }`.replace(/\s*\n\s*/g, ' ');
 
-const GITLAB_MINE = `query {
+const GITLAB_MINE = `query(${VARIABLES}) {
   currentUser {
-    authored: authoredMergeRequests(state: opened, first: ${LISTED}) { nodes { ...mine } }
-    assigned: assignedMergeRequests(state: opened, first: ${LISTED}) { nodes { ...mine } }
-    reviewRequested: reviewRequestedMergeRequests(state: opened, first: ${LISTED}) { nodes { ...mine } }
+    authored: authoredMergeRequests(state: opened, first: ${LISTED}, after: $authoredAfter) @include(if: $authored) { ${PAGE} }
+    assigned: assignedMergeRequests(state: opened, first: ${LISTED}, after: $assignedAfter) @include(if: $assigned) { ${PAGE} }
+    reviewRequested: reviewRequestedMergeRequests(state: opened, first: ${LISTED}, after: $reviewRequestedAfter) @include(if: $reviewRequested) { ${PAGE} }
   }
 }
 fragment mine on MergeRequest {
@@ -151,19 +161,31 @@ interface GitLabMine {
   headPipeline: { status: string } | null;
 }
 
-type Listed<T> = Partial<Record<keyof typeof ROLES, { nodes: (T | null)[] }>>;
+type Page<T> = { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: (T | null)[] };
+
+type Listed<T> = Partial<Record<Alias, Page<T>>>;
 
 async function listMine(call: BridgeCall, account: ForgeAccount): Promise<MyMergeRequest[]> {
   const query = account.kind === 'github' ? GITHUB_MINE : GITLAB_MINE;
-  const response = (await runJson(call, account.kind, ['api', 'graphql', '-f', `query=${query}`, '--hostname', account.host])) as { data?: Listed<GitHubMine> & { currentUser?: Listed<GitLabMine> | null } };
-  const listed: Listed<GitHubMine | GitLabMine> | undefined | null = account.kind === 'github' ? response.data : response.data?.currentUser;
-  if (!listed) throw new Error(`${FORGE_CLI[account.kind]} api graphql printed something unexpected.`);
-  return Object.entries(ROLES).flatMap(([alias, role]) =>
-    (listed[alias]?.nodes ?? []).flatMap((node) => {
-      if (!node) return [];
-      return [account.kind === 'github' ? fromGitHub(account, node as GitHubMine, role) : fromGitLab(account, node as GitLabMine, role)];
-    }),
-  );
+  const after = new Map<Alias, string | undefined>(ALIASES.map((alias) => [alias, undefined]));
+  const found: MyMergeRequest[] = [];
+  for (let page = 0; page < MAX_PAGES && after.size > 0; page++) {
+    const variables = ALIASES.flatMap((alias) => [
+      '-F',
+      `${alias}=${after.has(alias)}`,
+      ...(after.get(alias) === undefined ? [] : ['-f', `${alias}After=${after.get(alias)}`]),
+    ]);
+    const response = (await runJson(call, account.kind, ['api', 'graphql', '-f', `query=${query}`, ...variables, '--hostname', account.host])) as { data?: Listed<GitHubMine> & { currentUser?: Listed<GitLabMine> | null } };
+    const listed: Listed<GitHubMine | GitLabMine> | undefined | null = account.kind === 'github' ? response.data : response.data?.currentUser;
+    if (!listed) throw new Error(`${FORGE_CLI[account.kind]} api graphql printed something unexpected.`);
+    for (const alias of [...after.keys()]) {
+      const listedPage = listed[alias];
+      for (const node of listedPage?.nodes ?? []) if (node) found.push(account.kind === 'github' ? fromGitHub(account, node as GitHubMine, ROLES[alias]) : fromGitLab(account, node as GitLabMine, ROLES[alias]));
+      if (listedPage?.pageInfo.hasNextPage && listedPage.pageInfo.endCursor) after.set(alias, listedPage.pageInfo.endCursor);
+      else after.delete(alias);
+    }
+  }
+  return found;
 }
 
 const GITHUB_CHECKS: Record<string, ChecksState> = { SUCCESS: 'passed', FAILURE: 'failed', ERROR: 'failed', PENDING: 'pending', EXPECTED: 'pending' };
