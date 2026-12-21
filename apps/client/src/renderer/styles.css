@@ -1000,6 +1000,28 @@ input.toggle:disabled { cursor: not-allowed; }
 .page-window-close { position: absolute; top: 16px; right: 18px; z-index: 2; }
 .page-window > .dash > .row:first-child { padding-right: 40px; }
 .page-window > .settings { flex: 1; min-height: 0; }
+.page-window > .my-list-page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 20px; }
+.my-tools .my-search { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); }
+.my-tools .my-search input { border: 0; background: transparent; color: var(--text); outline: none; width: 24ch; padding: 0; font: inherit; }
+.my-tools .refresh[aria-busy="true"] svg { animation: spin 1.4s linear infinite; }
+.my-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 2fr) minmax(320px, 3fr); gap: 16px; }
+.my-items, .my-detail { min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.my-detail { display: flex; flex-direction: column; }
+.my-group h2 { font-size: 13px; font-weight: 600; margin: 0; padding: 10px 12px 6px; gap: 8px; position: sticky; top: 0; background: var(--bg); z-index: 1; }
+.my-group ul { list-style: none; margin: 0; padding: 0 6px 6px; }
+.my-row { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); cursor: pointer; font: inherit; }
+.my-row:hover { background: var(--hover); }
+.my-row.on { background: var(--panel2); }
+.my-row-title { display: flex; gap: 6px; align-items: center; font-weight: 550; overflow-wrap: anywhere; }
+.my-row-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
+.my-row-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.my-row-badges:empty { display: none; }
+.my-filters { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; min-width: 240px; }
+.my-filters fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.my-filters fieldset.either { flex-direction: row; flex-wrap: wrap; gap: 10px; }
+.my-filters legend { font-size: 12px; font-weight: 600; color: var(--muted); padding: 0 0 4px; }
+.my-filters label { display: flex; gap: 6px; align-items: center; font-size: 12.5px; }
+.page-window-scrim.narrow .my-split { grid-template-columns: 1fr; }
 .main-pane { display: contents; }
 
 .toast-region { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 60; width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
