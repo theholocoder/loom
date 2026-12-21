@@ -102,6 +102,7 @@ describe("a Project's settings without git", () => {
     expect(page.queryByText('Branch prefix')).toBeNull();
     expect(page.queryByText('Default branch')).toBeNull();
     expect(page.queryByText('Default working copy')).toBeNull();
+    expect(page.queryByText('Worktree script')).toBeNull();
     expect(page.queryByText('Forge')).toBeNull();
     fireEvent.click(page.getByRole('button', { name: 'Initialize git' }));
 

@@ -33,6 +33,7 @@ Loom has no server and no account of its own. It drives the agents you already h
 - **Claude Code and OpenCode**: each Session runs on the agent you pick when you start it, the Project's default unless you choose another, with its model, Effort and Primary agent (Build, Plan or your own) in one selector. Settings has an Agents page to turn each one on or off, see its version and whether it is signed in, and point Loom at another binary.
 - **Inbox of Waiting Sessions**, with unread markers, Snooze, Archive and Undo. Move through it with `j` and `k`. A Session whose Merge request only waits on its reviewers moves to its own *Pending approval* section, and comes back when there is news.
 - **One worktree per Session**, on a new or an existing branch, or in the checkout itself, set up in a card above the composer along with the Project and an issue.
+- **Worktree script**: each Project can have a script, such as `pnpm install`, that Loom runs in every worktree it creates, before the agent starts. If it fails, the agent starts anyway and is told why.
 - **Cleanup**: Loom can delete a merged Session's branch, archive Sessions left Waiting for a number of days, and remove the worktrees a crash left behind. All of it is off until you turn it on in Settings.
 
 ### Working with the agent

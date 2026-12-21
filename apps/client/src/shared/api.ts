@@ -199,6 +199,7 @@ export interface Project {
   branchPrefix: string;
   defaultBranch?: string;
   delegationInstructions?: string;
+  worktreeScript?: string;
   checkout: Checkout;
   forge: ForgeStatus;
 }
@@ -216,6 +217,7 @@ export interface ProjectEdit {
   offDashboard?: boolean;
   defaultBranch?: string | null;
   delegationInstructions?: string | null;
+  worktreeScript?: string | null;
 }
 
 export interface RemovedProject {
@@ -246,7 +248,7 @@ export type WaitingReason = 'finished' | 'stopped' | 'question' | 'approval' | '
 
 export type WorkingCopyKind = 'worktree' | 'checkout';
 
-export type SetupStepKind = 'name' | 'fetch' | 'worktree' | 'agent';
+export type SetupStepKind = 'name' | 'fetch' | 'worktree' | 'script' | 'agent';
 
 export interface SetupStep {
   kind: SetupStepKind;
@@ -261,7 +263,7 @@ export interface SessionSetup {
 }
 
 export function setupFailed(setup: SessionSetup): boolean {
-  return setup.steps.some((step) => step.state === 'failed');
+  return setup.steps.some((step) => step.state === 'failed' && step.kind !== 'script');
 }
 
 export function usesGit(session: Pick<Session, 'workingCopy' | 'branch'>, project: Pick<Project, 'checkout'> | undefined): boolean {

@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { WORKTREE_SCRIPT_MAX } from '../../src/shared/worktree-script';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { AgentStatus, EnvironmentStatus, ForgeStatus, Project } from '../../src/shared/api';
@@ -776,6 +777,28 @@ describe('Projects', () => {
       fireEvent.change(field('Default branch'), { target: { value: '' } });
       fireEvent.submit(field('Default branch'));
       await waitFor(() => expect(main.calls('projects.edit')).toContainEqual({ id: 1, defaultBranch: null }));
+    });
+
+    it('sets a worktree script, saying which shell runs it, refuses one past its longest, and removes it when emptied', async () => {
+      const main = openProjects(new FakeMain({ projects: [project('loom')] }));
+      const script = () => field('Worktree script');
+      expect(script().value).toBe('');
+      expect(within(card('New Sessions')).getByText(/\$SHELL/)).toBeTruthy();
+      expect(within(card('New Sessions')).getByText(/PowerShell/)).toBeTruthy();
+
+      fireEvent.change(script(), { target: { value: 'x'.repeat(WORKTREE_SCRIPT_MAX + 1) } });
+      fireEvent.blur(script());
+      expect(within(card('New Sessions')).getByRole('alert').textContent).toContain(`at most ${WORKTREE_SCRIPT_MAX.toLocaleString('en')} characters`);
+      expect(main.calls('projects.edit')).toEqual([]);
+
+      fireEvent.change(script(), { target: { value: 'pnpm install\n' } });
+      fireEvent.blur(script());
+      await waitFor(() => expect(main.calls('projects.edit')).toEqual([{ id: 1, worktreeScript: 'pnpm install' }]));
+      await waitFor(() => expect(script().value).toBe('pnpm install'));
+
+      fireEvent.change(script(), { target: { value: ' ' } });
+      fireEvent.blur(script());
+      await waitFor(() => expect(main.calls('projects.edit')).toContainEqual({ id: 1, worktreeScript: null }));
     });
 
     it("shows main's error, keeping what was typed", async () => {

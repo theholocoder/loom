@@ -1209,6 +1209,8 @@ function setupStepLabel(step: SetupStep, agent: string): string {
       return 'Fetching origin';
     case 'worktree':
       return `Creating worktree on ${step.branch ?? 'a new branch'}`;
+    case 'script':
+      return 'Running the worktree script';
     case 'agent':
       return `Starting ${agent}`;
   }
