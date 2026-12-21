@@ -435,6 +435,95 @@ export interface IssueComment {
   url: string;
 }
 
+export interface ForgeAccount {
+  kind: ForgeKind;
+  host: string;
+  user: string;
+  environmentId: string;
+}
+
+export function sameAccount(a: ForgeAccount, b: ForgeAccount): boolean {
+  return a.kind === b.kind && a.host === b.host && a.user === b.user;
+}
+
+export const MERGE_REQUEST_ROLES = { authored: 'Authored', assigned: 'Assigned', 'review-requested': 'Review requested' } as const;
+
+export type MergeRequestRole = keyof typeof MERGE_REQUEST_ROLES;
+
+export type ChecksState = 'passed' | 'failed' | 'pending';
+
+export interface MyMergeRequest extends ForgeLink {
+  account: ForgeAccount;
+  repository: string;
+  title: string;
+  author: string;
+  draft: boolean;
+  createdAt: number;
+  updatedAt: number;
+  roles: MergeRequestRole[];
+  checks?: ChecksState;
+  approved: boolean;
+  conflicts: boolean;
+}
+
+export interface ForgeAccountFailure {
+  kind: ForgeKind;
+  host: string;
+  user?: string;
+  environmentId: string;
+  error: string;
+}
+
+export interface MyMergeRequests {
+  accounts: ForgeAccount[];
+  mergeRequests: MyMergeRequest[];
+  failures: ForgeAccountFailure[];
+}
+
+export const FORGE_LIST_SORTS = { updated: 'Recently updated', newest: 'Newest created', oldest: 'Oldest created', repository: 'Repository / number' } as const;
+
+export type ForgeListSort = keyof typeof FORGE_LIST_SORTS;
+
+export type Either = 'any' | 'yes' | 'no';
+
+export const CHECKS_FILTERS = { passed: 'Passing', failed: 'Failing', pending: 'Pending', none: 'No checks' } as const;
+
+export type ChecksFilter = keyof typeof CHECKS_FILTERS;
+
+export interface MyMergeRequestsView {
+  sort: ForgeListSort;
+  roles: MergeRequestRole[];
+  draft: Either;
+  checks: ChecksFilter[];
+  approved: Either;
+  conflicts: Either;
+  linkedSession: Either;
+  hiddenGroups: string[];
+  hiddenAccounts: string[];
+}
+
+export const DEFAULT_MY_MERGE_REQUESTS_VIEW: MyMergeRequestsView = {
+  sort: 'updated',
+  roles: ['authored', 'assigned', 'review-requested'],
+  draft: 'any',
+  checks: ['passed', 'failed', 'pending', 'none'],
+  approved: 'any',
+  conflicts: 'any',
+  linkedSession: 'any',
+  hiddenGroups: [],
+  hiddenAccounts: [],
+};
+
+export function accountKey({ kind, host, user }: Pick<ForgeAccount, 'kind' | 'host' | 'user'>): string {
+  return `${kind}:${host}:${user}`;
+}
+
+export interface ForgeMergeRequestRef {
+  account: ForgeAccount;
+  repository: string;
+  number: number;
+}
+
 export interface IssueDetails extends ForgeLink {
   title: string;
   state: 'open' | 'closed';
@@ -798,6 +887,7 @@ export interface Settings extends Appearance, DateSettings {
   modelPrices: Record<string, ModelPrice>;
   usageChipLimit: UsageChipLimit;
   dashboardRange: UsageRange;
+  myMergeRequests: MyMergeRequestsView;
   nestedSessions: boolean;
   delegationInstructions: string;
 }
@@ -1199,6 +1289,9 @@ export interface Commands {
   'projects.avatarImage': { params: { id: number }; result: AvatarImage | null };
   'projects.issues': { params: { id: number; search?: string }; result: Issue[] };
   'projects.branches': { params: { id: number }; result: Branches };
+  'forge.myMergeRequests': { params: void; result: MyMergeRequests };
+  'forge.mergeRequest': { params: ForgeMergeRequestRef; result: MergeRequestDetails };
+  'forge.mergeRequestDiff': { params: ForgeMergeRequestRef; result: MergeRequestDiff };
   'projects.check': { params: void; result: void };
   'projects.initGit': { params: { id: number }; result: Project };
   'projects.models': { params: { id: number; agent?: string }; result: ModelChoice[] };

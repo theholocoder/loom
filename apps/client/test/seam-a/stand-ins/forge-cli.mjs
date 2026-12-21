@@ -26,6 +26,42 @@ if (args[0] === '--version') {
     process.stderr.write(`You are not logged into any accounts on ${hostname}\n`);
     process.exit(1);
   }
+} else if (args[0] === 'auth' && args[1] === 'status') {
+  const gitlab = basename(scriptPath, '.json') === 'glab';
+  const user = script.viewer ?? 'octocat';
+  const lines = [
+    ...(script.expiredHosts ?? []).map((host) =>
+      gitlab
+        ? `${host}\n  x ${host}: api call failed: GET https://${host}/api/v4/user: 401 {message: 401 Unauthorized}\n`
+        : `${host}\n  X Failed to log in to ${host} account ${user} (keyring)\n  - The token in keyring is invalid.\n  - To re-authenticate, run: gh auth login -h ${host}\n`,
+    ),
+    ...script.signedInHosts.map((host) =>
+      gitlab ? `${host}\n  ✓ Logged in to ${host} as ${user} (/home/me/.config/glab-cli/config.yml)\n  ✓ Token found: ****\n` : `${host}\n  ✓ Logged in to ${host} account ${user} (keyring)\n  - Active account: true\n`,
+    ),
+  ];
+  if (lines.length === 0) {
+    process.stderr.write(gitlab ? 'No GitLab instances have been authenticated with glab.\n' : 'You are not logged into any GitHub hosts. To log in, run: gh auth login\n');
+    process.exit(1);
+  }
+  (gitlab ? process.stderr : process.stdout).write(lines.join(''));
+} else if (args[0] === 'api' && args[1] === 'graphql' && args.some((a) => /^query=.*(review-requested:@me|reviewRequestedMergeRequests)/.test(a))) {
+  if (script.mineFails) {
+    process.stderr.write(`${script.mineFails}\n`);
+    process.exit(1);
+  }
+  const gitlab = basename(scriptPath, '.json') === 'glab';
+  const mine = (script.mine ?? []).filter((m) => (m.host ?? script.signedInHosts[0]) === hostname);
+  const variable = (name) => args.find((a, at) => (args[at - 1] === '-f' || args[at - 1] === '-F') && a.startsWith(`${name}=`))?.slice(name.length + 1);
+  const size = script.minePageSize ?? 100;
+  const page = (alias, role) => {
+    if (variable(alias) !== 'true') return {};
+    const from = Number(variable(`${alias}After`) ?? 0);
+    const all = mine.filter((m) => m.roles.includes(role));
+    const next = from + size;
+    return { [alias]: { pageInfo: { hasNextPage: next < all.length, endCursor: next < all.length ? String(next) : null }, nodes: all.slice(from, next).map(gitlab ? asGitLabMine : asGitHubMine) } };
+  };
+  const listed = { ...page('authored', 'authored'), ...page('assigned', 'assigned'), ...page('reviewRequested', 'review-requested') };
+  process.stdout.write(JSON.stringify(gitlab ? { data: { currentUser: listed } } : { data: listed }));
 } else if (args[0] === 'issue' && args[1] === 'list') {
   const search = args.includes('--search') ? args[args.indexOf('--search') + 1].toLowerCase() : '';
   const limit = Number(args[args.findIndex((a) => a === '--limit' || a === '--per-page') + 1]);
@@ -174,6 +210,26 @@ if (args[0] === '--version') {
 } else {
   process.stderr.write(`forge CLI stand-in: unscripted command ${JSON.stringify(args)}\n`);
   process.exit(1);
+}
+
+function asGitHubMine({ number, url, repository, title, draft = false, author = 'octocat', createdAt = '2026-11-01T00:00:00Z', updatedAt = createdAt, checks, approved = false, conflicts = false }) {
+  return {
+    number,
+    url,
+    title,
+    isDraft: draft,
+    createdAt,
+    updatedAt,
+    author: { login: author },
+    repository: { nameWithOwner: repository },
+    reviewDecision: approved ? 'APPROVED' : 'REVIEW_REQUIRED',
+    mergeable: conflicts ? 'CONFLICTING' : 'MERGEABLE',
+    commits: { nodes: [{ commit: { statusCheckRollup: checks ? { state: checks } : null } }] },
+  };
+}
+
+function asGitLabMine({ number, url, repository, title, draft = false, author = 'octocat', createdAt = '2026-11-01T00:00:00Z', updatedAt = createdAt, checks, approved = false, conflicts = false }) {
+  return { iid: String(number), webUrl: url, title, draft, createdAt, updatedAt, author: { username: author }, project: { fullPath: repository }, approved, conflicts, headPipeline: checks ? { status: checks } : null };
 }
 
 function perPage() {

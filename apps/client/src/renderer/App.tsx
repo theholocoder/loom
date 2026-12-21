@@ -53,6 +53,7 @@ import { inboxCount, inboxOrder, InboxList } from './Inbox';
 import { Logo } from './Logo';
 import { Popover } from './Popover';
 import { PageWindow, type Page } from './PageWindow';
+import { MyMergeRequests } from './MyMergeRequests';
 import { ProjectPicker } from './ProjectPicker';
 import { Dashboard } from './Dashboard';
 import { Projects, useProjectAdder } from './Projects';
@@ -424,7 +425,7 @@ function Workspace() {
         </div>
         {page && (
           <PageWindow page={page.name} onClose={closePage}>
-            {page.name === 'settings' ? <Settings key={page.settingsPage} startAt={page.settingsPage} /> : page.name === 'dashboard' ? <Dashboard onOpenSession={select} /> : <Projects adder={adder} onStartSession={(project) => startNewSession(project)} />}
+            {page.name === 'settings' ? <Settings key={page.settingsPage} startAt={page.settingsPage} /> : page.name === 'dashboard' ? <Dashboard onOpenSession={select} /> : page.name === 'merge-requests' ? <MyMergeRequests onOpenSession={select} /> : <Projects adder={adder} onStartSession={(project) => startNewSession(project)} />}
           </PageWindow>
         )}
         {picking && (
@@ -624,6 +625,7 @@ function PageNav({ rail, page, onPage, onFeedback }: { rail: boolean; page: Page
     <nav className={rail ? 'rail-foot' : 'side-foot'}>
       <FootButton label="Settings" icon={SettingsIcon} current={page === 'settings'} onClick={() => onPage('settings')} />
       <FootButton label="Projects" icon={FolderGit2} current={page === 'projects'} onClick={() => onPage('projects')} />
+      <FootButton label="My merge requests" icon={GitPullRequest} current={page === 'merge-requests'} onClick={() => onPage('merge-requests')} />
       <FootButton label="Send feedback" icon={MessageSquareText} current={false} onClick={(event) => onFeedback(event.currentTarget)} />
       <span className="grow" />
       <UpdateNotice labelled={!rail} />

@@ -1,6 +1,6 @@
 import { Bot, ChevronRight, CircleCheck, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { ciErrorOf, readCiOf, codePlace, forgeName as forgeNameOf, mergeRequestRef, type BabysitCheck, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { ciErrorOf, readCiOf, codePlace, forgeName as forgeNameOf, mergeRequestRef, type BabysitCheck, type MergeRequestCi, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { CopyText } from './copy';
 import { useApi } from './api';
@@ -118,9 +118,6 @@ export function MergeRequestPanel({
   const state = details?.state ?? session.mergeRequestState;
   const live = session.babysit?.ci;
   const ci = live ?? details?.ci;
-  const ciError = ciErrorOf(ci);
-  const { status: ciStatus, checks } = readCiOf(ci) ?? {};
-  const allPassed = !!checks?.length && checks.every((check) => check.state === 'passed');
   const forgeName = forgeNameOf(project?.forge.kind);
   const checkedAt = live ? session.babysit?.lastPollAt : read.at;
   const dates = useDates();
@@ -129,7 +126,6 @@ export function MergeRequestPanel({
   const watching = !session.babysitOff;
   const mergeable = canAct && state === 'open';
   const mergeBlockedBy = !details ? `Reading it from ${forgeName}…` : details.draft ? `${ref} is a draft: mark it ready on ${forgeName} first.` : !details.head ? `${forgeName} didn't say which commit ${ref} is at.` : undefined;
-  const more = details?.moreFiles ? '+' : '';
   const stateChip =
     state === 'merged' || state === 'closed' ? (
       <span className={`chip ${ENDED_LOOKS[state].tone}`}>
@@ -150,16 +146,6 @@ export function MergeRequestPanel({
       )
     );
 
-  const step = (event: KeyboardEvent) => {
-    const at = TABS.indexOf(tab);
-    const to = event.key === 'ArrowRight' ? at + 1 : event.key === 'ArrowLeft' ? at - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : undefined;
-    if (to === undefined) return;
-    event.preventDefault();
-    const next = TABS[(to + TABS.length) % TABS.length]!;
-    onTab(next);
-    event.currentTarget.querySelector<HTMLElement>(`#${CSS.escape(`${ids}-tab-${next}`)}`)?.focus();
-  };
-
   return (
     <div className="mr-panel">
       <div className={tab === 'diff' ? 'mr-scroll on-diff' : 'mr-scroll'}>
@@ -167,18 +153,7 @@ export function MergeRequestPanel({
           <div className="mr-meta">
             {stateChip}
             <span className="tech">{ref}</span>
-            {details && (
-              <span className="row branches" title={`${details.sourceBranch} into ${details.targetBranch}`}>
-                <GitBranch className="sm" />
-                <CopyText text={details.sourceBranch} what="the branch">
-                  <span className="tech">{details.sourceBranch}</span>
-                </CopyText>
-                →
-                <CopyText text={details.targetBranch} what="the branch">
-                  <span className="tech">{details.targetBranch}</span>
-                </CopyText>
-              </span>
-            )}
+            {details && <MergeRequestBranches details={details} />}
             {session.babysit?.stale && (
               <span className="chip stale" title="Loom couldn't reach the Forge on its last check: this may be out of date.">
                 Stale
@@ -189,49 +164,7 @@ export function MergeRequestPanel({
             </button>
           </div>
           <h2>{details ? details.title : `Merge request ${ref}`}</h2>
-          {details && (
-            <div className="mr-meta">
-              <span className="row">
-                <User className="sm" />
-                by {details.author}
-              </span>
-              {details.reviewers.length > 0 && (
-                <span className="row reviewers">
-                  {details.reviewers.length === 1 ? 'Reviewer' : 'Reviewers'}
-                  {details.reviewers.map((reviewer) => (
-                    <span key={reviewer} className="row">
-                      <Avatar name={reviewer} />
-                      {reviewer}
-                    </span>
-                  ))}
-                </span>
-              )}
-              <span className="row">
-                <GitCommitHorizontal className="sm" />
-                {countText(details.commits, 'commit', details.moreCommits)}
-                {details.head && (
-                  <CopyText text={details.head} what="the head commit">
-                    <span className="tech">{details.head.slice(0, 7)}</span>
-                  </CopyText>
-                )}
-              </span>
-              <span
-                className="diff-stat"
-                title={details.moreFiles ? `${forgeName} listed only the first ${details.files} files: there are more, and more lines changed.` : undefined}
-                aria-label={`${countText(details.files, 'file', details.moreFiles)}, ${details.added}${more} added, ${details.removed}${more} removed`}
-              >
-                <span className="files">{countText(details.files, 'file', details.moreFiles)}</span>
-                <span className="add">
-                  +{details.added}
-                  {more}
-                </span>
-                <span className="del">
-                  −{details.removed}
-                  {more}
-                </span>
-              </span>
-            </div>
-          )}
+          {details && <MergeRequestFacts details={details} forgeName={forgeName} />}
           {read.loading && !details && (
             <p className="muted" role="status">
               Reading it from {forgeName}…
@@ -269,64 +202,14 @@ export function MergeRequestPanel({
             )}
           </div>
         )}
-        <div className="mr-tabs" role="tablist" aria-label="Merge request" onKeyDown={step}>
-          {TABS.map((t) => (
-            <button
-              key={t}
-              type="button"
-              role="tab"
-              id={`${ids}-tab-${t}`}
-              aria-selected={t === tab}
-              aria-controls={`${ids}-${t}`}
-              tabIndex={t === tab ? 0 : -1}
-              className={t === tab ? 'on' : undefined}
-              aria-label={t === 'overview' ? 'Overview' : 'Diff'}
-              aria-description={t === 'diff' && details ? countText(details.files, 'file', details.moreFiles) : undefined}
-              onClick={() => onTab(t)}
-            >
-              {t === 'overview' ? 'Overview' : 'Diff'}
-              {t === 'diff' && details && (
-                <span className="badge" aria-hidden="true" title={countText(details.files, 'file', details.moreFiles)}>
-                  {details.files}
-                  {more}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+        <MergeRequestTabs ids={ids} tab={tab} details={details} onTab={onTab} />
         {tab === 'diff' ? (
           <div className="mr-tab-view" role="tabpanel" id={`${ids}-diff`} aria-labelledby={`${ids}-tab-diff`}>
-            <MergeRequestDiffView session={session} forge={project?.forge.kind} generation={generation} comments={comments} reviews={reviewNotes} onRefresh={refresh} />
+            <SessionDiff session={session} forge={project?.forge.kind} generation={generation} comments={comments} reviews={reviewNotes} onRefresh={refresh} />
           </div>
         ) : (
         <div role="tabpanel" id={`${ids}-overview`} aria-labelledby={`${ids}-tab-overview`}>
-        <section className="mr-sec" aria-labelledby={`${ids}-checks`}>
-          <h3 id={`${ids}-checks`}>
-            Checks
-            {checks && checks.length > 0 && !allPassed && <span className="summary">{checksSummary(checks)}</span>}
-          </h3>
-          {ciError !== undefined && <ErrorAlert error={`Couldn't read the checks from ${forgeName}: ${ciError}`} />}
-          {checks?.length ? (
-            allPassed ? (
-              <PassedChecks checks={checks} onOpen={openCheck} />
-            ) : (
-              <CheckList checks={checks} onOpen={openCheck} />
-            )
-          ) : (
-            checks && <p className="muted">{ciStatus ? 'No checks listed.' : 'No CI checks.'}</p>
-          )}
-          {ci && checkedAt !== undefined && <p className="muted checked">{`Checked ${dates.time(checkedAt)}`}</p>}
-        </section>
-        <section className="mr-sec" aria-labelledby={`${ids}-reviews`}>
-          <h3 id={`${ids}-reviews`} ref={reviews} tabIndex={-1}>
-            Reviews and comments
-          </h3>
-          {details && <Discussion details={details} onOpen={(url) => attempt(onError, () => api.invoke('links.open', { url }))} />}
-        </section>
-        <section className="mr-sec mr-desc" aria-labelledby={`${ids}-description`}>
-          <h3 id={`${ids}-description`}>Description</h3>
-          {details && (details.description.trim() ? <Markdown text={details.description} flavour="forge" /> : <p className="muted">No description.</p>)}
-        </section>
+        <MergeRequestOverview details={details} ci={ci} checkedAt={checkedAt} forgeName={forgeName} reviewsHeading={reviews} onOpen={openCheck} />
         </div>
         )}
       </div>
@@ -370,6 +253,166 @@ export function MergeRequestPanel({
         />
       )}
     </div>
+  );
+}
+
+export function MergeRequestTabs({ ids, tab, details, onTab }: { ids: string; tab: MergeRequestTab; details: MergeRequestDetails | undefined; onTab: (tab: MergeRequestTab) => void }) {
+  const more = details?.moreFiles ? '+' : '';
+  const step = (event: KeyboardEvent) => {
+    const at = TABS.indexOf(tab);
+    const to = event.key === 'ArrowRight' ? at + 1 : event.key === 'ArrowLeft' ? at - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : undefined;
+    if (to === undefined) return;
+    event.preventDefault();
+    const next = TABS[(to + TABS.length) % TABS.length]!;
+    onTab(next);
+    event.currentTarget.querySelector<HTMLElement>(`#${CSS.escape(`${ids}-tab-${next}`)}`)?.focus();
+  };
+  return (
+    <div className="mr-tabs" role="tablist" aria-label="Merge request" onKeyDown={step}>
+      {TABS.map((t) => (
+        <button
+          key={t}
+          type="button"
+          role="tab"
+          id={`${ids}-tab-${t}`}
+          aria-selected={t === tab}
+          aria-controls={`${ids}-${t}`}
+          tabIndex={t === tab ? 0 : -1}
+          className={t === tab ? 'on' : undefined}
+          aria-label={t === 'overview' ? 'Overview' : 'Diff'}
+          aria-description={t === 'diff' && details ? countText(details.files, 'file', details.moreFiles) : undefined}
+          onClick={() => onTab(t)}
+        >
+          {t === 'overview' ? 'Overview' : 'Diff'}
+          {t === 'diff' && details && (
+            <span className="badge" aria-hidden="true" title={countText(details.files, 'file', details.moreFiles)}>
+              {details.files}
+              {more}
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function MergeRequestBranches({ details }: { details: MergeRequestDetails }) {
+  return (
+    <span className="row branches" title={`${details.sourceBranch} into ${details.targetBranch}`}>
+      <GitBranch className="sm" />
+      <CopyText text={details.sourceBranch} what="the branch">
+        <span className="tech">{details.sourceBranch}</span>
+      </CopyText>
+      →
+      <CopyText text={details.targetBranch} what="the branch">
+        <span className="tech">{details.targetBranch}</span>
+      </CopyText>
+    </span>
+  );
+}
+
+function SessionDiff({ session, generation, ...shown }: { session: Session; generation: number } & Omit<Parameters<typeof MergeRequestDiffView>[0], 'read'>) {
+  const read = useMergeRequestRead('sessions.mergeRequestDiff', session, generation);
+  return <MergeRequestDiffView read={read} {...shown} />;
+}
+
+export function MergeRequestFacts({ details, forgeName }: { details: MergeRequestDetails; forgeName: string }) {
+  const more = details.moreFiles ? '+' : '';
+  return (
+    <div className="mr-meta">
+      <span className="row">
+        <User className="sm" />
+        by {details.author}
+      </span>
+      {details.reviewers.length > 0 && (
+        <span className="row reviewers">
+          {details.reviewers.length === 1 ? 'Reviewer' : 'Reviewers'}
+          {details.reviewers.map((reviewer) => (
+            <span key={reviewer} className="row">
+              <Avatar name={reviewer} />
+              {reviewer}
+            </span>
+          ))}
+        </span>
+      )}
+      <span className="row">
+        <GitCommitHorizontal className="sm" />
+        {countText(details.commits, 'commit', details.moreCommits)}
+        {details.head && (
+          <CopyText text={details.head} what="the head commit">
+            <span className="tech">{details.head.slice(0, 7)}</span>
+          </CopyText>
+        )}
+      </span>
+      <span
+        className="diff-stat"
+        title={details.moreFiles ? `${forgeName} listed only the first ${details.files} files: there are more, and more lines changed.` : undefined}
+        aria-label={`${countText(details.files, 'file', details.moreFiles)}, ${details.added}${more} added, ${details.removed}${more} removed`}
+      >
+        <span className="files">{countText(details.files, 'file', details.moreFiles)}</span>
+        <span className="add">
+          +{details.added}
+          {more}
+        </span>
+        <span className="del">
+          −{details.removed}
+          {more}
+        </span>
+      </span>
+    </div>
+  );
+}
+
+export function MergeRequestOverview({
+  details,
+  ci,
+  checkedAt,
+  forgeName,
+  reviewsHeading,
+  onOpen,
+}: {
+  details: MergeRequestDetails | undefined;
+  ci: MergeRequestCi | undefined;
+  checkedAt: number | undefined;
+  forgeName: string;
+  reviewsHeading?: RefObject<HTMLHeadingElement | null>;
+  onOpen: (url: string) => void;
+}) {
+  const ids = useId();
+  const dates = useDates();
+  const ciError = ciErrorOf(ci);
+  const { status: ciStatus, checks } = readCiOf(ci) ?? {};
+  const allPassed = !!checks?.length && checks.every((check) => check.state === 'passed');
+  return (
+    <>
+    <section className="mr-sec" aria-labelledby={`${ids}-checks`}>
+      <h3 id={`${ids}-checks`}>
+        Checks
+        {checks && checks.length > 0 && !allPassed && <span className="summary">{checksSummary(checks)}</span>}
+      </h3>
+      {ciError !== undefined && <ErrorAlert error={`Couldn't read the checks from ${forgeName}: ${ciError}`} />}
+      {checks?.length ? (
+        allPassed ? (
+          <PassedChecks checks={checks} onOpen={onOpen} />
+        ) : (
+          <CheckList checks={checks} onOpen={onOpen} />
+        )
+      ) : (
+        checks && <p className="muted">{ciStatus ? 'No checks listed.' : 'No CI checks.'}</p>
+      )}
+      {ci && checkedAt !== undefined && <p className="muted checked">{`Checked ${dates.time(checkedAt)}`}</p>}
+    </section>
+    <section className="mr-sec" aria-labelledby={`${ids}-reviews`}>
+      <h3 id={`${ids}-reviews`} ref={reviewsHeading} tabIndex={-1}>
+        Reviews and comments
+      </h3>
+      {details && <Discussion details={details} onOpen={onOpen} />}
+    </section>
+    <section className="mr-sec mr-desc" aria-labelledby={`${ids}-description`}>
+      <h3 id={`${ids}-description`}>Description</h3>
+      {details && (details.description.trim() ? <Markdown text={details.description} flavour="forge" /> : <p className="muted">No description.</p>)}
+    </section>
+    </>
   );
 }
 

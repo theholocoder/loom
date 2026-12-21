@@ -157,6 +157,26 @@ export interface ForgeCliScript {
   mergeRequests?: ({ number: number; url: string; branch: string; state?: 'open' | 'merged' | 'closed' } & ScriptedActivity)[];
   viewer?: string;
   offline?: boolean;
+  mine?: ScriptedMine[];
+  expiredHosts?: string[];
+  minePageSize?: number;
+  mineFails?: string;
+}
+
+export interface ScriptedMine {
+  host?: string;
+  number: number;
+  url: string;
+  repository: string;
+  title: string;
+  roles: ('authored' | 'assigned' | 'review-requested')[];
+  draft?: boolean;
+  author?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  checks?: string;
+  approved?: boolean;
+  conflicts?: boolean;
 }
 
 export interface ScriptedActivity {

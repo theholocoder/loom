@@ -1,14 +1,21 @@
-import type { ForgeStatus, MergeRequestDiff, MergeRequestDiffFile } from '../../shared/api';
+import type { ForgeKind, ForgeStatus, MergeRequestDiff, MergeRequestDiffFile } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import { MAX_FILE_DIFF_CHARS } from '../sessions/diff';
-import { runJsonList } from './forge-cli';
+import { onGitLab, runJsonList, workingCopyOf, type GitLabPlace } from './forge-cli';
 import { mergeRequestForge } from './merge-requests';
 
 export const MAX_MERGE_REQUEST_DIFF_FILES = 100;
 
 export async function readMergeRequestDiff(call: BridgeCall, forge: ForgeStatus | undefined, workingCopy: string, number: number): Promise<MergeRequestDiff> {
   const { kind } = mergeRequestForge(forge);
-  const { files, more } = kind === 'github' ? await readGitHub(call, forge!.host!, forge!.repository!, number) : await readGitLab(call, forge!.repository!, workingCopy, number);
+  return listed(kind === 'github' ? await readGitHub(call, forge!.host!, forge!.repository!, number) : await readGitLab(call, forge!.repository!, { workingCopy }, number));
+}
+
+export async function readMergeRequestDiffOn(call: BridgeCall, { kind, host }: { kind: ForgeKind; host: string }, repository: string, number: number): Promise<MergeRequestDiff> {
+  return listed(kind === 'github' ? await readGitHub(call, host, repository, number) : await readGitLab(call, repository, { host }, number));
+}
+
+function listed({ files, more }: ListedFiles): MergeRequestDiff {
   return { files, ...(more ? { moreFiles: true } : {}) };
 }
 
@@ -64,10 +71,10 @@ interface GitLabDiff {
   too_large?: boolean;
 }
 
-async function readGitLab(call: BridgeCall, repository: string, workingCopy: string, number: number): Promise<ListedFiles> {
+async function readGitLab(call: BridgeCall, repository: string, place: GitLabPlace, number: number): Promise<ListedFiles> {
   // No & in an argument: see merge-request-activity.ts.
   const path = `projects/${encodeURIComponent(repository)}/merge_requests/${number}/diffs`;
-  const { listed, more } = await runJsonList(call, 'gitlab', MAX_MERGE_REQUEST_DIFF_FILES, (limit) => ['api', `${path}?per_page=${limit}`], workingCopy);
+  const { listed, more } = await runJsonList(call, 'gitlab', MAX_MERGE_REQUEST_DIFF_FILES, (limit) => onGitLab(place, repository, ['api', `${path}?per_page=${limit}`]), workingCopyOf(place));
   if (!Array.isArray(listed)) throw new Error(`GitLab listed something other than the diffs of merge request !${number}.`);
   const files = (listed as GitLabDiff[]).map((file) => {
     let added = 0;

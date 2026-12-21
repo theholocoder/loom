@@ -1,16 +1,21 @@
 import { UserError } from '../../shared/errors';
-import type { ForgeStatus, MergeRequestComment, MergeRequestDetails, MergeRequestReview, ReviewVerdict } from '../../shared/api';
+import type { ForgeKind, ForgeStatus, MergeRequestComment, MergeRequestDetails, MergeRequestReview, ReviewVerdict } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import { authorOf, ciOf, gitHubCi, gitHubState, gitLabCi, gitLabState, lineOf, timeOf, type GitHubAuthored, type GitHubContext, type GitLabMergeRequest } from './merge-request-activity';
-import { runJson, runJsonList } from './forge-cli';
+import { onGitLab, runJson, runJsonList, workingCopyOf, type GitLabPlace } from './forge-cli';
 import { mergeRequestForge } from './merge-requests';
 
 const PER_PAGE = 100;
 
 export async function readMergeRequestDetails(call: BridgeCall, forge: ForgeStatus | undefined, workingCopy: string, number: number): Promise<MergeRequestDetails> {
   const { kind } = mergeRequestForge(forge);
-  return kind === 'github' ? readGitHub(call, forge!.host!, forge!.repository!, number) : readGitLab(call, forge!.repository!, workingCopy, number);
+  return kind === 'github' ? readGitHub(call, forge!.host!, forge!.repository!, number) : readGitLab(call, forge!.repository!, { workingCopy }, number);
 }
+
+export function readMergeRequestOn(call: BridgeCall, { kind, host }: { kind: ForgeKind; host: string }, repository: string, number: number): Promise<MergeRequestDetails> {
+  return kind === 'github' ? readGitHub(call, host, repository, number) : readGitLab(call, repository, { host }, number);
+}
+
 
 // No newline or & in an argument: see merge-request-activity.ts.
 const GITHUB_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
@@ -131,9 +136,10 @@ interface GitLabNote {
   position?: { new_path?: string; old_path?: string; new_line?: number | null; old_line?: number | null };
 }
 
-async function readGitLab(call: BridgeCall, repository: string, workingCopy: string, number: number): Promise<MergeRequestDetails> {
+async function readGitLab(call: BridgeCall, repository: string, place: GitLabPlace, number: number): Promise<MergeRequestDetails> {
   const project = `projects/${encodeURIComponent(repository)}`;
-  const run = (args: string[]) => runJson(call, 'gitlab', args, workingCopy);
+  const workingCopy = workingCopyOf(place);
+  const run = (args: string[]) => runJson(call, 'gitlab', onGitLab(place, repository, args), workingCopy);
   const path = `${project}/merge_requests/${number}`;
   const [request, notes, approvals, reviewerStates, commits, { listed: diffs, more: moreFiles }] = (await Promise.all([
     run(['mr', 'view', String(number), '--output', 'json']),
@@ -141,7 +147,7 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
     run(['api', `${path}/approvals`]),
     run(['api', `${path}/reviewers`]),
     run(['api', `${path}/commits?per_page=${PER_PAGE}`]),
-    runJsonList(call, 'gitlab', PER_PAGE, (limit) => ['api', `${path}/diffs?per_page=${limit}`], workingCopy),
+    runJsonList(call, 'gitlab', PER_PAGE, (limit) => onGitLab(place, repository, ['api', `${path}/diffs?per_page=${limit}`]), workingCopy),
   ])) as [GitLabView, GitLabNote[], { approved_by: { user: { username: string } }[] }, { user: { username: string }; state?: string }[], unknown[], { listed: { diff: string }[]; more: boolean }];
   const ci = await gitLabCi(run, project, request.head_pipeline ?? undefined);
   let added = 0;

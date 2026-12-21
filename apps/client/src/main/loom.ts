@@ -21,6 +21,7 @@ import { attachmentsDirOf, tempDirOf } from './environments/folders';
 import { BridgeNotInstalled, Environment, type SpawnBridge } from './environments/environment';
 import type { ToolCall } from './environments/bridge-connection';
 import { Projects } from './projects/projects';
+import { MyForge } from './projects/my-merge-requests';
 import { Attachments } from './sessions/attachments';
 import { Babysit } from './sessions/babysit';
 import { searchConversations } from './sessions/conversation-search';
@@ -449,6 +450,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     const environment = environmentById(id);
     return environment?.status.state === 'connected' ? environment.request : undefined;
   };
+  const myForge = new MyForge(() => [...environmentsById.values()].flatMap((environment) => (environment.status.state === 'connected' ? [{ id: environment.status.id, call: environment.request }] : [])));
   const usageAgents = agents.all().flatMap(({ name, adapter }) => (adapter.usage ? [{ name, usage: adapter.usage }] : []));
   const usageSync = await UsageSync.load({
     db,
@@ -657,6 +659,9 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'projects.avatarImage': ({ id }) => projectService.avatarImage(id),
     'projects.issues': ({ id, search }) => projectService.issues(id, search),
     'projects.branches': ({ id }) => sessionService.branches(id),
+    'forge.myMergeRequests': () => myForge.mergeRequests(),
+    'forge.mergeRequest': (params) => myForge.mergeRequest(params),
+    'forge.mergeRequestDiff': (params) => myForge.mergeRequestDiff(params),
     'projects.check': () => projectService.checkCheckouts(),
     'projects.initGit': ({ id }) => projectService.initGit(id),
     'projects.models': ({ id, agent }) => listModels(id, agent),

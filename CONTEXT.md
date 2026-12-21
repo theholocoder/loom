@@ -162,8 +162,16 @@ _Avoid_: Starred, favourite
 The service hosting a **Project**'s repository, issues and merge requests (GitHub or GitLab).
 
 **Merge request**:
-A request to merge a **Session**'s branch, whatever the **Forge** calls it (MR on GitLab, PR on GitHub).
+A request to merge a branch on the **Forge**, a **Session**'s or anyone's, whatever the **Forge** calls it (MR on GitLab, PR on GitHub).
 _Avoid_: PR (except when talking about GitHub specifically)
+
+**My merge requests**:
+The screen, opened from the sidebar, that lists the open **Merge requests**, drafts included, that the user opened, is assigned to, or is asked to review, on every **Forge** account signed in to in any **Environment**, each account counted once. Those of a **Project**'s repository show under that Project, the others under "Other repositories". Selecting one shows its detail beside the list. The list is fetched when the screen opens and when the user refreshes it.
+_Avoid_: Merge request page (a **Page** is an agent's card)
+
+**My issues**:
+The screen, opened from the sidebar, that lists the open issues assigned to the user on every **Forge** account signed in to in any **Environment**, each account counted once. Those of a **Project**'s repository show under that Project, the others under "Other repositories". Selecting one shows its detail beside the list. The list is fetched when the screen opens and when the user refreshes it.
+_Avoid_: Issue page (a **Page** is an agent's card)
 
 **Babysit**:
 Loom watching a **Session**'s open **Merge request** on the **Forge**: new feedback (review comments from others, failed checks, merge conflicts, a branch the Forge won't merge until it is brought up to date with its target) puts the Session in **Waiting**, or is sent straight to the agent when auto-prompt is on (at most 3 times in a row without a message from the user, then it pauses and the Session goes **Waiting**); a merged or closed Merge request archives the Session, once its run has ended, unless its worktree has unsaved work (the Session goes **Waiting** instead); once merged, the worktree Session it archives has its local branch deleted too if the user asked for that in Settings (a Session archived before, or held back by unsaved work, keeps its branch); one closed without merging is left unread. The user can stop and restart the watch per **Session**; a newly linked Merge request is always watched.

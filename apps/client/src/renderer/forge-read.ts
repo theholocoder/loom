@@ -35,3 +35,21 @@ export function useForgeRead<C extends ForgeRead>(command: C, sessionId: number,
 export function useMergeRequestRead<C extends 'sessions.mergeRequest' | 'sessions.mergeRequestDiff'>(command: C, session: Session, generation: number): ForgeReadState<Commands[C]['result']> {
   return useForgeRead(command, session.id, session.mergeRequest?.url, [session.babysit?.lastPollAt, generation]);
 }
+
+export function useRead<T>(load: () => Promise<T>, again: readonly unknown[]): ForgeReadState<T> {
+  const [read, setRead] = useState<{ value?: T; error?: string; at?: number }>({});
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setLoading(true);
+    load()
+      .then((value) => current && setRead({ value, at: Date.now() }))
+      .catch((e: unknown) => current && setRead((was) => ({ ...was, error: (e as Error).message })))
+      .finally(() => current && setLoading(false));
+    return () => {
+      current = false;
+      setLoading(false);
+    };
+  }, again);
+  return { ...read, loading };
+}

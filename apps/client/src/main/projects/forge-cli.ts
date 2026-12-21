@@ -35,3 +35,14 @@ export async function runJson(call: BridgeCall, kind: ForgeKind, args: string[],
     throw new Error(withDetails(`${what} printed something other than JSON`, result.stdout.slice(0, 200)));
   }
 }
+
+export type GitLabPlace = { workingCopy: string } | { host: string };
+
+export function workingCopyOf(place: GitLabPlace): string | undefined {
+  return 'workingCopy' in place ? place.workingCopy : undefined;
+}
+
+export function onGitLab(place: GitLabPlace, repository: string, args: string[]): string[] {
+  if ('workingCopy' in place) return args;
+  return args[0] === 'api' ? [...args, '--hostname', place.host] : [...args, '--repo', `https://${place.host}/${repository}`];
+}
