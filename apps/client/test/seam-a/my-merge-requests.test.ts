@@ -149,6 +149,22 @@ describe('My merge requests', () => {
     for (const args of glab) expect(args).toEqual(expect.arrayContaining(args[0] === 'mr' ? ['--repo', 'https://gitlab.example.org/acme/api'] : ['--hostname', 'gitlab.example.org']));
   });
 
+  it("reads a listed merge request's diff without a Project, from its account's host", async () => {
+    const machine = tempMachine();
+    machine.installForgeCli('glab', {
+      signedInHosts: ['gitlab.example.org'],
+      mine: [{ number: 7, url: 'https://gitlab.example.org/acme/api/-/merge_requests/7', repository: 'acme/api', title: 'Fix login', roles: ['assigned'] }],
+      mergeRequests: [{ number: 7, url: 'https://gitlab.example.org/acme/api/-/merge_requests/7', branch: 'fix-login', diffs: [{ new_path: 'src/login.ts', diff: '@@ -1 +1 @@\n-old\n+new\n' }] }],
+    });
+    const main = await started(machine);
+    await main.api.invoke('forge.myMergeRequests');
+
+    const diff = await main.api.invoke('forge.mergeRequestDiff', { account: gitlab, repository: 'acme/api', number: 7 });
+
+    expect(diff.files.map((f) => [f.path, f.added, f.removed])).toEqual([['src/login.ts', 1, 1]]);
+    expect(machine.forgeCliInvocations('glab').find((args) => args[0] === 'api' && args[1]?.includes('/diffs'))).toEqual(expect.arrayContaining(['--hostname', 'gitlab.example.org']));
+  });
+
   it("refuses to read a merge request for an account it hasn't found", async () => {
     const machine = tempMachine();
     machine.installForgeCli('gh', { signedInHosts: ['github.com'] });

@@ -1,8 +1,9 @@
-import { accountKey, FORGE_CLI, sameAccount, type ChecksState, type ForgeAccount, type ForgeAccountFailure, type ForgeKind, type ForgeMergeRequestRef, type MergeRequestDetails, type MergeRequestRole, type MyMergeRequest, type MyMergeRequests } from '../../shared/api';
+import { accountKey, FORGE_CLI, sameAccount, type ChecksState, type ForgeAccount, type ForgeAccountFailure, type ForgeKind, type ForgeMergeRequestRef, type MergeRequestDetails, type MergeRequestDiff, type MergeRequestRole, type MyMergeRequest, type MyMergeRequests } from '../../shared/api';
 import { UserError } from '../../shared/errors';
 import { exec, type BridgeCall } from '../environments/exec';
 import { runJson } from './forge-cli';
 import { readMergeRequestOn } from './merge-request-details';
+import { readMergeRequestDiffOn } from './merge-request-diff';
 
 const AUTH_STATUS_TIMEOUT_MS = 15_000;
 const LISTED = 100;
@@ -21,28 +22,35 @@ export class MyForge {
   async mergeRequests(): Promise<MyMergeRequests> {
     const { accounts, failures } = await this.signedIn();
     this.accounts = accounts;
+    const read = await Promise.allSettled(accounts.map(async (account) => listMine(this.callOf(account), account)));
     const seen = new Map<string, MyMergeRequest>();
-    await Promise.all(
-      accounts.map(async (account) => {
-        try {
-          for (const found of await listMine(this.callOf(account), account)) {
-            const key = `${accountKey(account)} ${found.url}`;
-            const known = seen.get(key);
-            seen.set(key, known ? { ...known, roles: [...known.roles, ...found.roles.filter((role) => !known.roles.includes(role))] } : found);
-          }
-        } catch (error) {
-          failures.push({ ...account, error: (error as Error).message });
-        }
-      }),
-    );
+    read.forEach((result, at) => {
+      const account = accounts[at]!;
+      if (result.status === 'rejected') return void failures.push({ ...account, error: (result.reason as Error).message });
+      for (const found of result.value) {
+        const key = `${accountKey(account)} ${found.url}`;
+        const known = seen.get(key);
+        seen.set(key, known ? { ...known, roles: [...known.roles, ...found.roles.filter((role) => !known.roles.includes(role))] } : found);
+      }
+    });
     return { accounts, mergeRequests: [...seen.values()], failures };
   }
 
-  async mergeRequest({ account, repository, number }: ForgeMergeRequestRef): Promise<MergeRequestDetails> {
+  async mergeRequest(ref: ForgeMergeRequestRef): Promise<MergeRequestDetails> {
+    const { call, account } = this.readable(ref);
+    return readMergeRequestOn(call, account, ref.repository, ref.number);
+  }
+
+  async mergeRequestDiff(ref: ForgeMergeRequestRef): Promise<MergeRequestDiff> {
+    const { call, account } = this.readable(ref);
+    return readMergeRequestDiffOn(call, account, ref.repository, ref.number);
+  }
+
+  private readable({ account, repository, number }: ForgeMergeRequestRef): { call: BridgeCall; account: ForgeAccount } {
     const known = this.accounts.find((a) => sameAccount(a, account) && a.environmentId === account.environmentId);
     if (!known) throw new UserError(`Loom found no ${FORGE_CLI[account.kind]} account signed in to ${account.host} as ${account.user}.`);
     if (!/^[\w.-]+(\/[\w.-]+)+$/.test(repository) || !Number.isInteger(number) || number <= 0) throw new UserError(`${repository} ${number} isn't a merge request Loom can read.`);
-    return readMergeRequestOn(this.callOf(known), known, repository, number);
+    return { call: this.callOf(known), account: known };
   }
 
   private callOf(account: ForgeAccount): BridgeCall {

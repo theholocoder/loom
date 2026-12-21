@@ -2,7 +2,7 @@ import { UserError } from '../../shared/errors';
 import type { ForgeKind, ForgeStatus, MergeRequestComment, MergeRequestDetails, MergeRequestReview, ReviewVerdict } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import { authorOf, ciOf, gitHubCi, gitHubState, gitLabCi, gitLabState, lineOf, timeOf, type GitHubAuthored, type GitHubContext, type GitLabMergeRequest } from './merge-request-activity';
-import { runJson, runJsonList } from './forge-cli';
+import { onGitLab, runJson, runJsonList, workingCopyOf, type GitLabPlace } from './forge-cli';
 import { mergeRequestForge } from './merge-requests';
 
 const PER_PAGE = 100;
@@ -16,12 +16,6 @@ export function readMergeRequestOn(call: BridgeCall, { kind, host }: { kind: For
   return kind === 'github' ? readGitHub(call, host, repository, number) : readGitLab(call, repository, { host }, number);
 }
 
-type GitLabPlace = { workingCopy: string } | { host: string };
-
-function onGitLab(place: GitLabPlace, repository: string, args: string[]): string[] {
-  if ('workingCopy' in place) return args;
-  return args[0] === 'api' ? [...args, '--hostname', place.host] : [...args, '--repo', `https://${place.host}/${repository}`];
-}
 
 // No newline or & in an argument: see merge-request-activity.ts.
 const GITHUB_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
@@ -144,7 +138,7 @@ interface GitLabNote {
 
 async function readGitLab(call: BridgeCall, repository: string, place: GitLabPlace, number: number): Promise<MergeRequestDetails> {
   const project = `projects/${encodeURIComponent(repository)}`;
-  const workingCopy = 'workingCopy' in place ? place.workingCopy : undefined;
+  const workingCopy = workingCopyOf(place);
   const run = (args: string[]) => runJson(call, 'gitlab', onGitLab(place, repository, args), workingCopy);
   const path = `${project}/merge_requests/${number}`;
   const [request, notes, approvals, reviewerStates, commits, { listed: diffs, more: moreFiles }] = (await Promise.all([

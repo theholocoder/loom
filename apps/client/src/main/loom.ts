@@ -661,6 +661,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'projects.branches': ({ id }) => sessionService.branches(id),
     'forge.myMergeRequests': () => myForge.mergeRequests(),
     'forge.mergeRequest': (params) => myForge.mergeRequest(params),
+    'forge.mergeRequestDiff': (params) => myForge.mergeRequestDiff(params),
     'projects.check': () => projectService.checkCheckouts(),
     'projects.initGit': ({ id }) => projectService.initGit(id),
     'projects.models': ({ id, agent }) => listModels(id, agent),

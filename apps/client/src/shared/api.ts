@@ -1289,6 +1289,7 @@ export interface Commands {
   'projects.branches': { params: { id: number }; result: Branches };
   'forge.myMergeRequests': { params: void; result: MyMergeRequests };
   'forge.mergeRequest': { params: ForgeMergeRequestRef; result: MergeRequestDetails };
+  'forge.mergeRequestDiff': { params: ForgeMergeRequestRef; result: MergeRequestDiff };
   'projects.check': { params: void; result: void };
   'projects.initGit': { params: { id: number }; result: Project };
   'projects.models': { params: { id: number; agent?: string }; result: ModelChoice[] };
