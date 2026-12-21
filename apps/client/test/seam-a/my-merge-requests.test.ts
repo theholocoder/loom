@@ -127,15 +127,26 @@ describe('My merge requests', () => {
     });
   });
 
-  it('lists once, with every role, a merge request its user sees through two hosts of the same Forge', async () => {
+  it('counts as one account, listing each merge request once, a user signed in through two hosts of the same Forge', async () => {
     const machine = tempMachine();
-    const request = { number: 3, url: 'https://gitlab.example.org/acme/api/-/merge_requests/3', repository: 'acme/api', title: 'Shared' };
-    machine.installForgeCli('glab', { signedInHosts: ['gitlab.example.org', 'gitlab-ssh.example.org'], mine: [{ ...request, host: 'gitlab.example.org', roles: ['authored'] }, { ...request, host: 'gitlab-ssh.example.org', roles: ['authored', 'review-requested'] }] });
+    const request = { number: 3, url: 'https://gitlab.example.org/acme/api/-/merge_requests/3', repository: 'acme/api', title: 'Shared', roles: ['authored', 'review-requested'] as const };
+    machine.installForgeCli('glab', { signedInHosts: ['gitlab.example.org', 'gitlab-ssh.example.org'], profileHost: 'gitlab.example.org', mine: [{ ...request, host: 'gitlab.example.org', roles: [...request.roles] }, { ...request, host: 'gitlab-ssh.example.org', roles: [...request.roles] }] });
     const main = await started(machine);
 
-    const { mergeRequests } = await main.api.invoke('forge.myMergeRequests');
+    const { accounts, mergeRequests } = await main.api.invoke('forge.myMergeRequests');
 
+    expect(accounts).toEqual([gitlab]);
     expect(mergeRequests.map((m) => [m.account.host, m.roles])).toEqual([['gitlab.example.org', ['authored', 'review-requested']]]);
+  });
+
+  it('keeps apart two hosts of the same user name whose profiles differ', async () => {
+    const machine = tempMachine();
+    machine.installForgeCli('glab', { signedInHosts: ['gitlab.example.org', 'gitlab.other.org'] });
+    const main = await started(machine);
+
+    const { accounts } = await main.api.invoke('forge.myMergeRequests');
+
+    expect(accounts.map((a) => a.host)).toEqual(['gitlab.example.org', 'gitlab.other.org']);
   });
 
   it('has no accounts when no Forge CLI is signed in, or installed', async () => {

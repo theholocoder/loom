@@ -1,4 +1,4 @@
-import { CHECKS_FILTERS, DEFAULT_MY_MERGE_REQUESTS_VIEW, FORGE_LIST_SORTS, MERGE_REQUEST_ROLES, DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, DEFAULT_DIFF_COLLAPSED_PATTERNS, DEFAULT_DIFF_VIEW, DEFAULT_NOTIFICATIONS, DEFAULT_SMART_NAMES, isApprovalMode, isUsageChipLimit, isUsageRange, MODEL_PRICE_KINDS, modelKey, type ApprovalSetting, type Either, type CommandName, type Commands, type HelperModelSettings, type ModelPrice, type Settings } from './api';
+import { CHECKS_FILTERS, DEFAULT_MY_ISSUES_VIEW, DEFAULT_MY_MERGE_REQUESTS_VIEW, FORGE_LIST_SORTS, MERGE_REQUEST_ROLES, DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, DEFAULT_DIFF_COLLAPSED_PATTERNS, DEFAULT_DIFF_VIEW, DEFAULT_NOTIFICATIONS, DEFAULT_SMART_NAMES, isApprovalMode, isUsageChipLimit, isUsageRange, MODEL_PRICE_KINDS, modelKey, type ApprovalSetting, type Either, type CommandName, type Commands, type HelperModelSettings, type ModelPrice, type Settings } from './api';
 import { DEFAULT_APPEARANCE, isAccent, isDarkTheme, isDensity, isFontSize, isLightTheme, isMonoFont, isThemeChoice, isUiFont } from './appearance';
 import { checkTrueOrFalse } from './checks';
 import { splitCommandLine } from './command-line';
@@ -91,6 +91,18 @@ const SETTINGS = {
       hiddenAccounts: listOf(isText, 'a Forge account'),
     },
     { what: "My merge requests' sort and filters", part: "part of My merge requests' sort and filters" },
+  ),
+  myIssues: fields(
+    DEFAULT_MY_ISSUES_VIEW,
+    {
+      sort: oneOf(keyOf(FORGE_LIST_SORTS), 'a sort My issues offers'),
+      linkedSession: oneOf(isEither, 'any, yes or no'),
+      labels: listOf(isText, 'a label'),
+      milestones: listOf(isText, 'a milestone'),
+      hiddenGroups: listOf(isText, 'a group of the list'),
+      hiddenAccounts: listOf(isText, 'a Forge account'),
+    },
+    { what: "My issues' sort and filters", part: "part of My issues' sort and filters" },
   ),
   theme: checked(DEFAULT_APPEARANCE.theme, oneOf(isThemeChoice, 'a theme')),
   lightTheme: checked(DEFAULT_APPEARANCE.lightTheme, oneOf(isLightTheme, 'a light theme')),

@@ -3,7 +3,7 @@ import type { ForgeKind, ForgeStatus, Issue, IssueDetails } from '../../shared/a
 import { FORGE_CLI } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import { forgeItemNamed, isPageOf, isWebLink, type ForgeItemName } from './merge-requests';
-import { runJson, runJsonList } from './forge-cli';
+import { onGitLab, runJson, runJsonList, workingCopyOf, type GitLabPlace } from './forge-cli';
 import { timeOf } from './merge-request-activity';
 
 const ISSUES_LISTED = 100;
@@ -123,28 +123,36 @@ interface GitLabIssueNote {
 
 export async function readIssue(call: BridgeCall, status: ForgeStatus | undefined, workingCopy: string, number: number): Promise<IssueDetails> {
   const forge = issueForge(status);
-  if (forge.kind === 'github') {
-    const path = `repos/${forge.repository}/issues/${number}`;
-    const run = (target: string) => runJson(call, 'github', ['api', target, '--hostname', forge.host]);
-    const [issue, comments] = (await issueAndComments(run(path), run(`${path}/comments?per_page=${COMMENTS_READ}`))) as [GitHubIssue, GitHubIssueComment[]];
-    // GitHub's issues API gives its pull requests too.
-    if (issue.pull_request) throw new UserError(`#${number} is a pull request on GitHub, not an issue.`);
-    return {
-      number: issue.number,
-      url: issue.html_url,
-      title: issue.title,
-      state: issue.state === 'closed' ? 'closed' : 'open',
-      labels: issue.labels.flatMap((label) => (typeof label === 'string' ? [label] : label.name ? [label.name] : [])),
-      author: issue.user?.login ?? 'ghost',
-      ...timeOf(issue.created_at),
-      body: issue.body ?? '',
-      commentCount: issue.comments,
-      comments: comments.map((comment) => ({ author: comment.user?.login ?? 'ghost', body: comment.body ?? '', ...timeOf(comment.created_at), url: comment.html_url })),
-    };
-  }
-  // glab resolves the host from the working copy, knowing the SSH/web host mapping.
-  const path = `projects/${encodeURIComponent(forge.repository)}/issues/${number}`;
-  const run = (args: string[]) => runJson(call, 'gitlab', args, workingCopy);
+  return forge.kind === 'github' ? readGitHubIssue(call, forge.host, forge.repository, number) : readGitLabIssue(call, forge.repository, { workingCopy }, number);
+}
+
+export function readIssueOn(call: BridgeCall, { kind, host }: { kind: ForgeKind; host: string }, repository: string, number: number): Promise<IssueDetails> {
+  return kind === 'github' ? readGitHubIssue(call, host, repository, number) : readGitLabIssue(call, repository, { host }, number);
+}
+
+async function readGitHubIssue(call: BridgeCall, host: string, repository: string, number: number): Promise<IssueDetails> {
+  const path = `repos/${repository}/issues/${number}`;
+  const run = (target: string) => runJson(call, 'github', ['api', target, '--hostname', host]);
+  const [issue, comments] = (await issueAndComments(run(path), run(`${path}/comments?per_page=${COMMENTS_READ}`))) as [GitHubIssue, GitHubIssueComment[]];
+  // GitHub's issues API gives its pull requests too.
+  if (issue.pull_request) throw new UserError(`#${number} is a pull request on GitHub, not an issue.`);
+  return {
+    number: issue.number,
+    url: issue.html_url,
+    title: issue.title,
+    state: issue.state === 'closed' ? 'closed' : 'open',
+    labels: issue.labels.flatMap((label) => (typeof label === 'string' ? [label] : label.name ? [label.name] : [])),
+    author: issue.user?.login ?? 'ghost',
+    ...timeOf(issue.created_at),
+    body: issue.body ?? '',
+    commentCount: issue.comments,
+    comments: comments.map((comment) => ({ author: comment.user?.login ?? 'ghost', body: comment.body ?? '', ...timeOf(comment.created_at), url: comment.html_url })),
+  };
+}
+
+async function readGitLabIssue(call: BridgeCall, repository: string, place: GitLabPlace, number: number): Promise<IssueDetails> {
+  const path = `projects/${encodeURIComponent(repository)}/issues/${number}`;
+  const run = (args: string[]) => runJson(call, 'gitlab', onGitLab(place, repository, args), workingCopyOf(place));
   const [issue, notes] = (await issueAndComments(run(['api', path]), run(['api', `${path}/notes`, '--method', 'GET', '-f', 'sort=asc', '-f', 'order_by=created_at', '-f', `per_page=${COMMENTS_READ}`]))) as [GitLabIssue, GitLabIssueNote[]];
   return {
     number: issue.iid,

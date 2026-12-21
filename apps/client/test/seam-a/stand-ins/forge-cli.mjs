@@ -44,24 +44,35 @@ if (args[0] === '--version') {
     process.exit(1);
   }
   (gitlab ? process.stderr : process.stdout).write(lines.join(''));
-} else if (args[0] === 'api' && args[1] === 'graphql' && args.some((a) => /^query=.*(review-requested:@me|reviewRequestedMergeRequests)/.test(a))) {
+} else if (args[0] === 'api' && args[1] === 'graphql' && args.some((a) => /^query=.*(review-requested:@me|reviewRequestedMergeRequests|is:issue is:open|assigneeUsernames)/.test(a))) {
   if (script.mineFails) {
     process.stderr.write(`${script.mineFails}\n`);
     process.exit(1);
   }
   const gitlab = basename(scriptPath, '.json') === 'glab';
-  const mine = (script.mine ?? []).filter((m) => (m.host ?? script.signedInHosts[0]) === hostname);
+  const issues = args.some((a) => /^query=.*(is:issue is:open|assigneeUsernames)/.test(a));
+  const ofHost = (items) => (items ?? []).filter((m) => (m.host ?? script.signedInHosts[0]) === hostname);
   const variable = (name) => args.find((a, at) => (args[at - 1] === '-f' || args[at - 1] === '-F') && a.startsWith(`${name}=`))?.slice(name.length + 1);
   const size = script.minePageSize ?? 100;
-  const page = (alias, role) => {
+  const page = (alias, all, as) => {
     if (variable(alias) !== 'true') return {};
     const from = Number(variable(`${alias}After`) ?? 0);
-    const all = mine.filter((m) => m.roles.includes(role));
     const next = from + size;
-    return { [alias]: { pageInfo: { hasNextPage: next < all.length, endCursor: next < all.length ? String(next) : null }, nodes: all.slice(from, next).map(gitlab ? asGitLabMine : asGitHubMine) } };
+    return { [alias]: { pageInfo: { hasNextPage: next < all.length, endCursor: next < all.length ? String(next) : null }, nodes: all.slice(from, next).map(as) } };
   };
-  const listed = { ...page('authored', 'authored'), ...page('assigned', 'assigned'), ...page('reviewRequested', 'review-requested') };
-  process.stdout.write(JSON.stringify(gitlab ? { data: { currentUser: listed } } : { data: listed }));
+  const mine = ofHost(script.mine);
+  const listed = issues
+    ? page('assigned', ofHost(script.mineIssues), gitlab ? asGitLabIssue : asGitHubIssue)
+    : Object.fromEntries(
+        [
+          ['authored', 'authored'],
+          ['assigned', 'assigned'],
+          ['reviewRequested', 'review-requested'],
+        ].flatMap(([alias, role]) => Object.entries(page(alias, mine.filter((m) => m.roles.includes(role)), gitlab ? asGitLabMine : asGitHubMine))),
+      );
+  const profile = `https://${script.profileHost ?? hostname}/${script.viewer ?? 'octocat'}`;
+  const data = !gitlab ? { viewer: { url: profile }, ...listed } : issues ? { currentUser: { webUrl: profile }, ...listed } : { currentUser: { webUrl: profile, ...listed } };
+  process.stdout.write(JSON.stringify({ data }));
 } else if (args[0] === 'issue' && args[1] === 'list') {
   const search = args.includes('--search') ? args[args.indexOf('--search') + 1].toLowerCase() : '';
   const limit = Number(args[args.findIndex((a) => a === '--limit' || a === '--per-page') + 1]);
@@ -230,6 +241,14 @@ function asGitHubMine({ number, url, repository, title, draft = false, author = 
 
 function asGitLabMine({ number, url, repository, title, draft = false, author = 'octocat', createdAt = '2026-11-01T00:00:00Z', updatedAt = createdAt, checks, approved = false, conflicts = false }) {
   return { iid: String(number), webUrl: url, title, draft, createdAt, updatedAt, author: { username: author }, project: { fullPath: repository }, approved, conflicts, headPipeline: checks ? { status: checks } : null };
+}
+
+function asGitHubIssue({ number, url, repository, title, author = 'octocat', createdAt = '2026-11-01T00:00:00Z', updatedAt = createdAt, labels = [], milestone }) {
+  return { number, url, title, createdAt, updatedAt, author: { login: author }, repository: { nameWithOwner: repository }, labels: { nodes: labels.map((name) => ({ name })) }, milestone: milestone ? { title: milestone } : null };
+}
+
+function asGitLabIssue({ number, url, repository, title, author = 'octocat', createdAt = '2026-11-01T00:00:00Z', updatedAt = createdAt, labels = [], milestone }) {
+  return { iid: String(number), webUrl: url, title, createdAt, updatedAt, author: { username: author }, reference: `${repository}#${number}`, labels: { nodes: labels.map((title) => ({ title })) }, milestone: milestone ? { title: milestone } : null };
 }
 
 function perPage() {

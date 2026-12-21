@@ -21,7 +21,7 @@ import { attachmentsDirOf, tempDirOf } from './environments/folders';
 import { BridgeNotInstalled, Environment, type SpawnBridge } from './environments/environment';
 import type { ToolCall } from './environments/bridge-connection';
 import { Projects } from './projects/projects';
-import { MyForge } from './projects/my-merge-requests';
+import { MyForge } from './projects/my-forge';
 import { Attachments } from './sessions/attachments';
 import { Babysit } from './sessions/babysit';
 import { searchConversations } from './sessions/conversation-search';
@@ -662,6 +662,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'forge.myMergeRequests': () => myForge.mergeRequests(),
     'forge.mergeRequest': (params) => myForge.mergeRequest(params),
     'forge.mergeRequestDiff': (params) => myForge.mergeRequestDiff(params),
+    'forge.myIssues': () => myForge.issues(),
+    'forge.issue': (params) => myForge.issue(params),
     'projects.check': () => projectService.checkCheckouts(),
     'projects.initGit': ({ id }) => projectService.initGit(id),
     'projects.models': ({ id, agent }) => listModels(id, agent),

@@ -161,6 +161,21 @@ export interface ForgeCliScript {
   expiredHosts?: string[];
   minePageSize?: number;
   mineFails?: string;
+  mineIssues?: ScriptedMineIssue[];
+  profileHost?: string;
+}
+
+export interface ScriptedMineIssue {
+  host?: string;
+  number: number;
+  url: string;
+  repository: string;
+  title: string;
+  author?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  labels?: string[];
+  milestone?: string;
 }
 
 export interface ScriptedMine {

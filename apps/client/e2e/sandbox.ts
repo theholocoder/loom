@@ -90,6 +90,11 @@ export async function launchSandbox(options: SandboxOptions): Promise<Sandbox> {
       },
       { number: 15, title: 'Add CSV export', body: 'Export invoices to CSV.', url: 'https://github.com/acme/billing-api/issues/15' },
     ],
+    mineIssues: [
+      { number: 12, title: 'Invoices show the wrong currency', url: 'https://github.com/acme/billing-api/issues/12', repository: 'acme/billing-api', labels: ['bug'], milestone: 'v2.4', author: 'aduval', createdAt: '2026-11-09T10:00:00Z', updatedAt: '2026-11-10T09:30:00Z' },
+      { number: 15, title: 'Add CSV export', url: 'https://github.com/acme/billing-api/issues/15', repository: 'acme/billing-api', labels: ['feature'], createdAt: '2026-11-05T10:00:00Z' },
+      { number: 88, title: 'Document the webhook retries', url: 'https://github.com/acme/handbook/issues/88', repository: 'acme/handbook', labels: ['docs'], author: 'mlefort', createdAt: '2026-11-02T10:00:00Z', updatedAt: '2026-11-08T10:00:00Z' },
+    ],
     mergeRequests: [
       {
         number: 40,
