@@ -433,6 +433,57 @@ export interface IssueComment {
   url: string;
 }
 
+export interface ForgeAccount {
+  kind: ForgeKind;
+  host: string;
+  user: string;
+  environmentId: string;
+}
+
+export function sameAccount(a: ForgeAccount, b: ForgeAccount): boolean {
+  return a.kind === b.kind && a.host === b.host && a.user === b.user;
+}
+
+export const MERGE_REQUEST_ROLES = { authored: 'Authored', assigned: 'Assigned', 'review-requested': 'Review requested' } as const;
+
+export type MergeRequestRole = keyof typeof MERGE_REQUEST_ROLES;
+
+export type ChecksState = 'passed' | 'failed' | 'pending';
+
+export interface MyMergeRequest extends ForgeLink {
+  account: ForgeAccount;
+  repository: string;
+  title: string;
+  author: string;
+  draft: boolean;
+  createdAt: number;
+  updatedAt: number;
+  roles: MergeRequestRole[];
+  checks?: ChecksState;
+  approved: boolean;
+  conflicts: boolean;
+}
+
+export interface ForgeAccountFailure {
+  kind: ForgeKind;
+  host: string;
+  user?: string;
+  environmentId: string;
+  error: string;
+}
+
+export interface MyMergeRequests {
+  accounts: ForgeAccount[];
+  mergeRequests: MyMergeRequest[];
+  failures: ForgeAccountFailure[];
+}
+
+export interface ForgeMergeRequestRef {
+  account: ForgeAccount;
+  repository: string;
+  number: number;
+}
+
 export interface IssueDetails extends ForgeLink {
   title: string;
   state: 'open' | 'closed';
@@ -1197,6 +1248,8 @@ export interface Commands {
   'projects.avatarImage': { params: { id: number }; result: AvatarImage | null };
   'projects.issues': { params: { id: number; search?: string }; result: Issue[] };
   'projects.branches': { params: { id: number }; result: Branches };
+  'forge.myMergeRequests': { params: void; result: MyMergeRequests };
+  'forge.mergeRequest': { params: ForgeMergeRequestRef; result: MergeRequestDetails };
   'projects.check': { params: void; result: void };
   'projects.initGit': { params: { id: number }; result: Project };
   'projects.models': { params: { id: number; agent?: string }; result: ModelChoice[] };

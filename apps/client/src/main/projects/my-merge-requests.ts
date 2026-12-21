@@ -1,0 +1,200 @@
+import { FORGE_CLI, sameAccount, type ChecksState, type ForgeAccount, type ForgeAccountFailure, type ForgeKind, type ForgeMergeRequestRef, type MergeRequestDetails, type MergeRequestRole, type MyMergeRequest, type MyMergeRequests } from '../../shared/api';
+import { UserError } from '../../shared/errors';
+import { exec, type BridgeCall } from '../environments/exec';
+import { runJson } from './forge-cli';
+import { readMergeRequestOn } from './merge-request-details';
+
+const AUTH_STATUS_TIMEOUT_MS = 15_000;
+const LISTED = 100;
+const KINDS: ForgeKind[] = ['github', 'gitlab'];
+
+export interface ForgeEnvironment {
+  id: string;
+  call: BridgeCall;
+}
+
+export class MyForge {
+  private accounts: ForgeAccount[] = [];
+
+  constructor(private readonly environments: () => ForgeEnvironment[]) {}
+
+  async mergeRequests(): Promise<MyMergeRequests> {
+    this.accounts = await this.signedIn();
+    const failures: ForgeAccountFailure[] = [];
+    const byUrl = new Map<string, MyMergeRequest>();
+    await Promise.all(
+      this.accounts.map(async (account) => {
+        try {
+          for (const found of await listMine(this.callOf(account), account)) {
+            const known = byUrl.get(found.url);
+            byUrl.set(found.url, known ? { ...known, roles: [...known.roles, ...found.roles.filter((role) => !known.roles.includes(role))] } : found);
+          }
+        } catch (error) {
+          failures.push({ ...account, error: (error as Error).message });
+        }
+      }),
+    );
+    return { accounts: this.accounts, mergeRequests: [...byUrl.values()], failures };
+  }
+
+  async mergeRequest({ account, repository, number }: ForgeMergeRequestRef): Promise<MergeRequestDetails> {
+    const known = this.accounts.find((a) => sameAccount(a, account) && a.environmentId === account.environmentId);
+    if (!known) throw new UserError(`Loom found no ${FORGE_CLI[account.kind]} account signed in to ${account.host} as ${account.user}.`);
+    if (!/^[\w.-]+(\/[\w.-]+)+$/.test(repository) || !Number.isInteger(number) || number <= 0) throw new Error(`${repository}${number} isn't a merge request Loom can read.`);
+    return readMergeRequestOn(this.callOf(known), known, repository, number);
+  }
+
+  private callOf(account: ForgeAccount): BridgeCall {
+    const environment = this.environments().find((e) => e.id === account.environmentId);
+    if (!environment) throw new UserError(`The Environment ${account.environmentId} isn't running.`);
+    return environment.call;
+  }
+
+  private async signedIn(): Promise<ForgeAccount[]> {
+    const found = await Promise.all(this.environments().flatMap((environment) => KINDS.map((kind) => accountsIn(environment, kind))));
+    return found.flat().filter((account, at, all) => all.findIndex((other) => sameAccount(other, account)) === at);
+  }
+}
+
+async function accountsIn({ id, call }: ForgeEnvironment, kind: ForgeKind): Promise<ForgeAccount[]> {
+  try {
+    const { stdout, stderr } = await exec(call, FORGE_CLI[kind], ['auth', 'status'], AUTH_STATUS_TIMEOUT_MS);
+    return signedInAccounts(kind, `${stdout}\n${stderr}`).map(({ host, user }) => ({ kind, host, user, environmentId: id }));
+  } catch {
+    return [];
+  }
+}
+
+export function signedInAccounts(kind: ForgeKind, output: string): { host: string; user: string }[] {
+  const login = kind === 'github' ? /Logged in to (\S+) account (\S+)/ : /Logged in to (\S+) as (\S+)/;
+  const lines = output.split('\n');
+  const accounts: { host: string; user: string }[] = [];
+  lines.forEach((line, at) => {
+    const found = login.exec(line);
+    if (!found) return;
+    const active = lines.slice(at + 1).find((next) => login.test(next) || /Active account:/.test(next));
+    if (active && /Active account:\s*false/.test(active)) return;
+    accounts.push({ host: found[1]!.toLowerCase(), user: found[2]! });
+  });
+  return accounts;
+}
+
+const ROLES: Record<string, MergeRequestRole> = { authored: 'authored', assigned: 'assigned', reviewRequested: 'review-requested' };
+
+// No newline or & in an argument: see merge-request-activity.ts.
+const GITHUB_MINE = `query {
+  authored: search(query: "is:pr is:open archived:false author:@me", type: ISSUE, first: ${LISTED}) { nodes { ...mine } }
+  assigned: search(query: "is:pr is:open archived:false assignee:@me", type: ISSUE, first: ${LISTED}) { nodes { ...mine } }
+  reviewRequested: search(query: "is:pr is:open archived:false review-requested:@me", type: ISSUE, first: ${LISTED}) { nodes { ...mine } }
+}
+fragment mine on PullRequest {
+  number url title isDraft createdAt updatedAt author { login } repository { nameWithOwner } reviewDecision mergeable
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+}`.replace(/\s*\n\s*/g, ' ');
+
+const GITLAB_MINE = `query {
+  currentUser {
+    authored: authoredMergeRequests(state: opened, first: ${LISTED}) { nodes { ...mine } }
+    assigned: assignedMergeRequests(state: opened, first: ${LISTED}) { nodes { ...mine } }
+    reviewRequested: reviewRequestedMergeRequests(state: opened, first: ${LISTED}) { nodes { ...mine } }
+  }
+}
+fragment mine on MergeRequest {
+  iid webUrl title draft createdAt updatedAt author { username } project { fullPath } approved conflicts headPipeline { status }
+}`.replace(/\s*\n\s*/g, ' ');
+
+interface GitHubMine {
+  number: number;
+  url: string;
+  title: string;
+  isDraft: boolean;
+  createdAt: string;
+  updatedAt: string;
+  author: { login: string } | null;
+  repository: { nameWithOwner: string };
+  reviewDecision: string | null;
+  mergeable: string;
+  commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
+}
+
+interface GitLabMine {
+  iid: string;
+  webUrl: string;
+  title: string;
+  draft: boolean;
+  createdAt: string;
+  updatedAt: string;
+  author: { username: string } | null;
+  project: { fullPath: string };
+  approved: boolean;
+  conflicts: boolean;
+  headPipeline: { status: string } | null;
+}
+
+type Listed<T> = Partial<Record<keyof typeof ROLES, { nodes: (T | null)[] }>>;
+
+async function listMine(call: BridgeCall, account: ForgeAccount): Promise<MyMergeRequest[]> {
+  const query = account.kind === 'github' ? GITHUB_MINE : GITLAB_MINE;
+  const response = (await runJson(call, account.kind, ['api', 'graphql', '-f', `query=${query}`, '--hostname', account.host])) as { data?: Listed<GitHubMine> & { currentUser?: Listed<GitLabMine> | null } };
+  const listed: Listed<GitHubMine | GitLabMine> | undefined | null = account.kind === 'github' ? response.data : response.data?.currentUser;
+  if (!listed) throw new Error(`${FORGE_CLI[account.kind]} api graphql printed something unexpected.`);
+  return Object.entries(ROLES).flatMap(([alias, role]) =>
+    (listed[alias]?.nodes ?? []).flatMap((node) => {
+      if (!node) return [];
+      return [account.kind === 'github' ? fromGitHub(account, node as GitHubMine, role) : fromGitLab(account, node as GitLabMine, role)];
+    }),
+  );
+}
+
+const GITHUB_CHECKS: Record<string, ChecksState> = { SUCCESS: 'passed', FAILURE: 'failed', ERROR: 'failed', PENDING: 'pending', EXPECTED: 'pending' };
+
+function fromGitHub(account: ForgeAccount, pull: GitHubMine, role: MergeRequestRole): MyMergeRequest {
+  const checks = GITHUB_CHECKS[pull.commits.nodes[0]?.commit.statusCheckRollup?.state ?? ''];
+  return {
+    account,
+    number: pull.number,
+    url: pull.url,
+    repository: pull.repository.nameWithOwner,
+    title: pull.title,
+    author: pull.author?.login ?? 'ghost',
+    draft: pull.isDraft,
+    createdAt: Date.parse(pull.createdAt),
+    updatedAt: Date.parse(pull.updatedAt),
+    roles: [role],
+    ...(checks ? { checks } : {}),
+    approved: pull.reviewDecision === 'APPROVED',
+    conflicts: pull.mergeable === 'CONFLICTING',
+  };
+}
+
+const GITLAB_CHECKS: Record<string, ChecksState> = {
+  SUCCESS: 'passed',
+  FAILED: 'failed',
+  CANCELED: 'failed',
+  CREATED: 'pending',
+  WAITING_FOR_RESOURCE: 'pending',
+  PREPARING: 'pending',
+  PENDING: 'pending',
+  RUNNING: 'pending',
+  SCHEDULED: 'pending',
+  WAITING_FOR_CALLBACK: 'pending',
+};
+
+function fromGitLab(account: ForgeAccount, request: GitLabMine, role: MergeRequestRole): MyMergeRequest {
+  const checks = GITLAB_CHECKS[request.headPipeline?.status ?? ''];
+  return {
+    account,
+    number: Number(request.iid),
+    url: request.webUrl,
+    repository: request.project.fullPath,
+    title: request.title,
+    author: request.author?.username ?? 'ghost',
+    draft: request.draft,
+    createdAt: Date.parse(request.createdAt),
+    updatedAt: Date.parse(request.updatedAt),
+    roles: [role],
+    ...(checks ? { checks } : {}),
+    approved: request.approved,
+    conflicts: request.conflicts,
+  };
+}

@@ -116,6 +116,10 @@ export class FakeMain implements LoomApi {
       'projects.chooseAvatarImage': () => null,
       'projects.avatarImage': () => null,
       'projects.issues': () => [],
+      'forge.myMergeRequests': () => ({ accounts: [], mergeRequests: [], failures: [] }),
+      'forge.mergeRequest': () => {
+        throw new Error('forge.mergeRequest is not scripted');
+      },
       'projects.initGit': () => {
         throw new Error('projects.initGit is not scripted');
       },
