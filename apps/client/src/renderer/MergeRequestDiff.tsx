@@ -1,24 +1,22 @@
 import { useRef } from 'react';
-import { forgeName as forgeNameOf, type DiffFile, type ForgeKind, type Session } from '../shared/api';
+import { forgeName as forgeNameOf, type DiffFile, type ForgeKind, type MergeRequestDiff } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useTopic } from './api';
 import { useTheme } from './appearance';
 import { DiffFiles, DiffViewToggles, useDiffView, useWide, WIDE_CHANGES_PX, type DiffComments } from './Changes';
-import { useMergeRequestRead } from './forge-read';
+import type { ForgeReadState } from './forge-read';
 import type { ReviewNotes } from './ReviewNotes';
 
 export function MergeRequestDiffView({
-  session,
+  read,
   forge,
-  generation,
   comments,
   reviews,
   onRefresh,
 }: {
-  session: Session;
+  read: ForgeReadState<MergeRequestDiff>;
   forge: ForgeKind | undefined;
-  generation: number;
-  comments: DiffComments | undefined;
+  comments?: DiffComments;
   reviews?: ReviewNotes;
   onRefresh: () => void;
 }) {
@@ -27,7 +25,6 @@ export function MergeRequestDiffView({
   const [view, changeView] = useDiffView(settings?.diffView);
   const root = useRef<HTMLDivElement>(null);
   const wide = useWide(root, WIDE_CHANGES_PX);
-  const read = useMergeRequestRead('sessions.mergeRequestDiff', session, generation);
   const forgeName = forgeNameOf(forge);
   const diff = read.value;
   const byPath = new Map(diff?.files.map((file) => [file.path, file]));

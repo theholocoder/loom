@@ -126,7 +126,6 @@ export function MergeRequestPanel({
   const watching = !session.babysitOff;
   const mergeable = canAct && state === 'open';
   const mergeBlockedBy = !details ? `Reading it from ${forgeName}…` : details.draft ? `${ref} is a draft: mark it ready on ${forgeName} first.` : !details.head ? `${forgeName} didn't say which commit ${ref} is at.` : undefined;
-  const more = details?.moreFiles ? '+' : '';
   const stateChip =
     state === 'merged' || state === 'closed' ? (
       <span className={`chip ${ENDED_LOOKS[state].tone}`}>
@@ -147,16 +146,6 @@ export function MergeRequestPanel({
       )
     );
 
-  const step = (event: KeyboardEvent) => {
-    const at = TABS.indexOf(tab);
-    const to = event.key === 'ArrowRight' ? at + 1 : event.key === 'ArrowLeft' ? at - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : undefined;
-    if (to === undefined) return;
-    event.preventDefault();
-    const next = TABS[(to + TABS.length) % TABS.length]!;
-    onTab(next);
-    event.currentTarget.querySelector<HTMLElement>(`#${CSS.escape(`${ids}-tab-${next}`)}`)?.focus();
-  };
-
   return (
     <div className="mr-panel">
       <div className={tab === 'diff' ? 'mr-scroll on-diff' : 'mr-scroll'}>
@@ -164,18 +153,7 @@ export function MergeRequestPanel({
           <div className="mr-meta">
             {stateChip}
             <span className="tech">{ref}</span>
-            {details && (
-              <span className="row branches" title={`${details.sourceBranch} into ${details.targetBranch}`}>
-                <GitBranch className="sm" />
-                <CopyText text={details.sourceBranch} what="the branch">
-                  <span className="tech">{details.sourceBranch}</span>
-                </CopyText>
-                →
-                <CopyText text={details.targetBranch} what="the branch">
-                  <span className="tech">{details.targetBranch}</span>
-                </CopyText>
-              </span>
-            )}
+            {details && <MergeRequestBranches details={details} />}
             {session.babysit?.stale && (
               <span className="chip stale" title="Loom couldn't reach the Forge on its last check: this may be out of date.">
                 Stale
@@ -224,34 +202,10 @@ export function MergeRequestPanel({
             )}
           </div>
         )}
-        <div className="mr-tabs" role="tablist" aria-label="Merge request" onKeyDown={step}>
-          {TABS.map((t) => (
-            <button
-              key={t}
-              type="button"
-              role="tab"
-              id={`${ids}-tab-${t}`}
-              aria-selected={t === tab}
-              aria-controls={`${ids}-${t}`}
-              tabIndex={t === tab ? 0 : -1}
-              className={t === tab ? 'on' : undefined}
-              aria-label={t === 'overview' ? 'Overview' : 'Diff'}
-              aria-description={t === 'diff' && details ? countText(details.files, 'file', details.moreFiles) : undefined}
-              onClick={() => onTab(t)}
-            >
-              {t === 'overview' ? 'Overview' : 'Diff'}
-              {t === 'diff' && details && (
-                <span className="badge" aria-hidden="true" title={countText(details.files, 'file', details.moreFiles)}>
-                  {details.files}
-                  {more}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+        <MergeRequestTabs ids={ids} tab={tab} details={details} onTab={onTab} />
         {tab === 'diff' ? (
           <div className="mr-tab-view" role="tabpanel" id={`${ids}-diff`} aria-labelledby={`${ids}-tab-diff`}>
-            <MergeRequestDiffView session={session} forge={project?.forge.kind} generation={generation} comments={comments} reviews={reviewNotes} onRefresh={refresh} />
+            <SessionDiff session={session} forge={project?.forge.kind} generation={generation} comments={comments} reviews={reviewNotes} onRefresh={refresh} />
           </div>
         ) : (
         <div role="tabpanel" id={`${ids}-overview`} aria-labelledby={`${ids}-tab-overview`}>
@@ -300,6 +254,66 @@ export function MergeRequestPanel({
       )}
     </div>
   );
+}
+
+export function MergeRequestTabs({ ids, tab, details, onTab }: { ids: string; tab: MergeRequestTab; details: MergeRequestDetails | undefined; onTab: (tab: MergeRequestTab) => void }) {
+  const more = details?.moreFiles ? '+' : '';
+  const step = (event: KeyboardEvent) => {
+    const at = TABS.indexOf(tab);
+    const to = event.key === 'ArrowRight' ? at + 1 : event.key === 'ArrowLeft' ? at - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : undefined;
+    if (to === undefined) return;
+    event.preventDefault();
+    const next = TABS[(to + TABS.length) % TABS.length]!;
+    onTab(next);
+    event.currentTarget.querySelector<HTMLElement>(`#${CSS.escape(`${ids}-tab-${next}`)}`)?.focus();
+  };
+  return (
+    <div className="mr-tabs" role="tablist" aria-label="Merge request" onKeyDown={step}>
+      {TABS.map((t) => (
+        <button
+          key={t}
+          type="button"
+          role="tab"
+          id={`${ids}-tab-${t}`}
+          aria-selected={t === tab}
+          aria-controls={`${ids}-${t}`}
+          tabIndex={t === tab ? 0 : -1}
+          className={t === tab ? 'on' : undefined}
+          aria-label={t === 'overview' ? 'Overview' : 'Diff'}
+          aria-description={t === 'diff' && details ? countText(details.files, 'file', details.moreFiles) : undefined}
+          onClick={() => onTab(t)}
+        >
+          {t === 'overview' ? 'Overview' : 'Diff'}
+          {t === 'diff' && details && (
+            <span className="badge" aria-hidden="true" title={countText(details.files, 'file', details.moreFiles)}>
+              {details.files}
+              {more}
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function MergeRequestBranches({ details }: { details: MergeRequestDetails }) {
+  return (
+    <span className="row branches" title={`${details.sourceBranch} into ${details.targetBranch}`}>
+      <GitBranch className="sm" />
+      <CopyText text={details.sourceBranch} what="the branch">
+        <span className="tech">{details.sourceBranch}</span>
+      </CopyText>
+      →
+      <CopyText text={details.targetBranch} what="the branch">
+        <span className="tech">{details.targetBranch}</span>
+      </CopyText>
+    </span>
+  );
+}
+
+function SessionDiff({ session, generation, ...shown }: { session: Session; generation: number } & Omit<Parameters<typeof MergeRequestDiffView>[0], 'read'>) {
+  const read = useMergeRequestRead('sessions.mergeRequestDiff', session, generation);
+  return <MergeRequestDiffView read={read} {...shown} />;
 }
 
 export function MergeRequestFacts({ details, forgeName }: { details: MergeRequestDetails; forgeName: string }) {

@@ -174,6 +174,26 @@ describe('My merge requests', () => {
     expect(within(view).queryByRole('button', { name: /Open Session/ })).toBeNull();
   });
 
+  it("shows the selected merge request's diff, read from its account without a Session", async () => {
+    const text = 'diff --git a/src/retry.ts b/src/retry.ts\n--- a/src/retry.ts\n+++ b/src/retry.ts\n@@ -1,2 +1,2 @@\n context\n-once\n+three times\n';
+    const main = new FakeMain(
+      { projects: [project] },
+      {
+        'forge.myMergeRequests': () => listed,
+        'forge.mergeRequest': () => details,
+        'forge.mergeRequestDiff': () => ({ files: [{ path: 'src/retry.ts', status: 'committed', added: 1, removed: 1, binary: false, text, truncated: false }] }),
+      },
+    );
+    const view = openScreen(main);
+    fireEvent.click(await within(view).findByRole('button', { name: /Add retries/ }));
+    await within(view).findByText('three');
+
+    fireEvent.click(within(view).getByRole('tab', { name: 'Diff' }));
+
+    expect(await within(view).findByText('src/retry.ts')).toBeTruthy();
+    expect(main.calls('forge.mergeRequestDiff')).toEqual([{ account: github, repository: 'theholocoder/loom', number: 12 }]);
+  });
+
   it('opens the Session that links the merge request, or picks one of several, active ones first', async () => {
     const link = { number: 12, url: retries.url };
     const sessions = [session(1, { mergeRequest: link, status: 'archived', updatedAt: 9, title: 'Old try' }), session(2, { mergeRequest: link, updatedAt: 5, title: 'Retries' })];

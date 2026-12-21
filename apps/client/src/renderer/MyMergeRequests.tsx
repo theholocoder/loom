@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, ExternalLink, GitPullRequest, GitPullRequestDraft, MessagesSquare, RotateCw, Search, SlidersHorizontal } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import {
   accountKey,
   CHECKS_FILTERS,
@@ -12,10 +12,9 @@ import {
   type Either,
   type ForgeAccount,
   type ForgeListSort,
-  type MergeRequestDetails,
   type MergeRequestRole,
   type MyMergeRequest,
-  type MyMergeRequests as Listed,
+  type MyMergeRequests,
   type MyMergeRequestsView,
   type Project,
   type Session,
@@ -26,7 +25,9 @@ import { attempt } from './attempt';
 import { useDates } from './dates';
 import { ForgeMark } from './ForgeMark';
 import { CHECK_STATES } from './MergeRequestLooks';
-import { MergeRequestFacts, MergeRequestOverview } from './MergeRequestPanel';
+import { MergeRequestDiffView } from './MergeRequestDiff';
+import { MergeRequestBranches, MergeRequestFacts, MergeRequestOverview, MergeRequestTabs, type MergeRequestTab } from './MergeRequestPanel';
+import { useRead } from './forge-read';
 import { itemKey, linkedSessions, OTHER_GROUP, OTHER_REPOSITORIES, groupKeyOf, projectOf, shownGroups } from './my-merge-requests';
 import { useNow } from './now';
 import { Popover, Select } from './Popover';
@@ -42,28 +43,10 @@ export function MyMergeRequests({ onOpenSession }: { onOpenSession: (session: Se
   const [changed, setChanged] = useState<MyMergeRequestsView>();
   const view = changed ?? stored;
   const [search, setSearch] = useState('');
-  const [listed, setListed] = useState<Listed>();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string>();
   const [generation, setGeneration] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string>();
   const refresh = () => setGeneration((n) => n + 1);
-
-  useEffect(() => {
-    let current = true;
-    setLoading(true);
-    setError(undefined);
-    api
-      .invoke('forge.myMergeRequests')
-      .then(
-        (value) => current && setListed(value),
-        (e: unknown) => current && setError((e as Error).message),
-      )
-      .finally(() => current && setLoading(false));
-    return () => {
-      current = false;
-    };
-  }, [api, generation]);
+  const { value: listed, loading, error } = useRead(() => api.invoke('forge.myMergeRequests'), [api, generation]);
 
   const change = (part: ViewChange) => {
     setChanged({ ...view, ...part });
@@ -203,40 +186,20 @@ function Row({ mergeRequest, sessions, selected, onSelect }: { mergeRequest: MyM
 
 function Detail({ mergeRequest, sessions, onOpenSession }: { mergeRequest: MyMergeRequest; sessions: Session[]; onOpenSession: (session: Session) => void }) {
   const api = useApi();
-  const [details, setDetails] = useState<MergeRequestDetails>();
-  const [readAt, setReadAt] = useState<number>();
-  const [error, setError] = useState<string>();
+  const ids = useId();
+  const [tab, setTab] = useState<MergeRequestTab>('overview');
   const [actionError, setActionError] = useState<string>();
-  const [loading, setLoading] = useState(false);
   const [generation, setGeneration] = useState(0);
+  const refresh = () => setGeneration((n) => n + 1);
   const { account, repository, number } = mergeRequest;
+  const read = useRead(() => api.invoke('forge.mergeRequest', { account, repository, number }), [api, generation]);
+  const details = read.value;
   const forge = forgeName(account.kind);
   const ref = mergeRequestRef(account.kind, number);
-
-  useEffect(() => {
-    let current = true;
-    setLoading(true);
-    setError(undefined);
-    api
-      .invoke('forge.mergeRequest', { account, repository, number })
-      .then(
-        (value) => {
-          if (!current) return;
-          setDetails(value);
-          setReadAt(Date.now());
-        },
-        (e: unknown) => current && setError((e as Error).message),
-      )
-      .finally(() => current && setLoading(false));
-    return () => {
-      current = false;
-    };
-  }, [api, account, repository, number, generation]);
-
   const open = (url: string) => attempt(setActionError, () => api.invoke('links.open', { url }));
   return (
     <div className="mr-panel">
-      <div className="mr-scroll">
+      <div className={tab === 'diff' ? 'mr-scroll on-diff' : 'mr-scroll'}>
         <header className="mr-head">
           <div className="mr-meta">
             {mergeRequest.draft ? (
@@ -254,20 +217,30 @@ function Detail({ mergeRequest, sessions, onOpenSession }: { mergeRequest: MyMer
               {repository}
               {ref}
             </span>
-            <button className="icon-btn sm refresh" type="button" title="Read it again from the Forge" aria-label="Refresh the merge request" aria-busy={loading || undefined} disabled={loading} onClick={() => setGeneration((n) => n + 1)}>
+            {details && <MergeRequestBranches details={details} />}
+            <button className="icon-btn sm refresh" type="button" title="Read it again from the Forge" aria-label="Refresh the merge request" aria-busy={read.loading || undefined} disabled={read.loading} onClick={refresh}>
               <RotateCw />
             </button>
           </div>
           <h2>{details?.title ?? mergeRequest.title}</h2>
           {details && <MergeRequestFacts details={details} forgeName={forge} />}
-          {loading && !details && (
+          {read.loading && !details && (
             <p className="muted" role="status">
               Reading it from {forge}…
             </p>
           )}
-          <ErrorAlert error={error && `Couldn't read it from ${forge}: ${error}`} />
+          <ErrorAlert error={read.error && `Couldn't read it from ${forge}: ${read.error}`} />
         </header>
-        <MergeRequestOverview details={details} ci={details?.ci} checkedAt={readAt} forgeName={forge} onOpen={open} />
+        <MergeRequestTabs ids={ids} tab={tab} details={details} onTab={setTab} />
+        {tab === 'diff' ? (
+          <div className="mr-tab-view" role="tabpanel" id={`${ids}-diff`} aria-labelledby={`${ids}-tab-diff`}>
+            <AccountDiff mergeRequest={mergeRequest} generation={generation} onRefresh={refresh} />
+          </div>
+        ) : (
+          <div role="tabpanel" id={`${ids}-overview`} aria-labelledby={`${ids}-tab-overview`}>
+            <MergeRequestOverview details={details} ci={details?.ci} checkedAt={read.at} forgeName={forge} onOpen={open} />
+          </div>
+        )}
       </div>
       <footer className="mr-foot">
         <button type="button" onClick={() => open(mergeRequest.url)}>
@@ -279,6 +252,13 @@ function Detail({ mergeRequest, sessions, onOpenSession }: { mergeRequest: MyMer
       </footer>
     </div>
   );
+}
+
+function AccountDiff({ mergeRequest, generation, onRefresh }: { mergeRequest: MyMergeRequest; generation: number; onRefresh: () => void }) {
+  const api = useApi();
+  const { account, repository, number } = mergeRequest;
+  const read = useRead(() => api.invoke('forge.mergeRequestDiff', { account, repository, number }), [api, generation]);
+  return <MergeRequestDiffView read={read} forge={account.kind} onRefresh={onRefresh} />;
 }
 
 function OpenSession({ sessions, onOpenSession }: { sessions: Session[]; onOpenSession: (session: Session) => void }) {
@@ -322,7 +302,7 @@ function OpenSession({ sessions, onOpenSession }: { sessions: Session[]; onOpenS
   );
 }
 
-function Filters({ view, listed, projects, onChange }: { view: MyMergeRequestsView; listed: Listed | undefined; projects: Project[]; onChange: (part: ViewChange) => void }) {
+function Filters({ view, listed, projects, onChange }: { view: MyMergeRequestsView; listed: MyMergeRequests | undefined; projects: Project[]; onChange: (part: ViewChange) => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const active = activeFilters(view);
@@ -382,7 +362,7 @@ function activeFilters(view: MyMergeRequestsView): number {
   ].filter(Boolean).length;
 }
 
-function groupsOf(listed: Listed | undefined, projects: Project[]): { key: string; name: string }[] {
+function groupsOf(listed: MyMergeRequests | undefined, projects: Project[]): { key: string; name: string }[] {
   const keys = new Set(listed?.mergeRequests.map((m) => groupKeyOf(projectOf(m, projects))));
   return [...projects.filter((p) => keys.has(groupKeyOf(p))).map((p) => ({ key: groupKeyOf(p), name: p.name })), ...(keys.has(OTHER_GROUP) ? [{ key: OTHER_GROUP, name: OTHER_REPOSITORIES }] : [])];
 }
