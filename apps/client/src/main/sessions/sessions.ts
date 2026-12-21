@@ -589,9 +589,11 @@ export class Sessions {
   }
 
   private async setUpScript(id: number, script: string): Promise<boolean> {
-    if (this.closingSession(id)) return false;
-    this.changeSetup(id, runningScript);
-    const outcome = await this.runScript(id, script);
+    let outcome: ScriptOutcome = { state: 'stopped' };
+    if (!this.closingSession(id)) {
+      this.changeSetup(id, runningScript);
+      outcome = await this.runScript(id, script);
+    }
     if (this.shuttingDown || !this.store.has(id) || this.store.isDeleted(id)) return false;
     if (outcome.state === 'stopped' || this.closingSession(id)) {
       await this.archiving.get(id)?.catch(() => {});
@@ -615,7 +617,10 @@ export class Sessions {
     this.scripts.set(id, running);
     try {
       const outcome = await running.ended;
-      if (outcome.state === 'failed') this.scriptFailures.set(id, outcome.failure);
+      if (outcome.state === 'failed' && this.store.has(id) && !this.store.isDeleted(id)) {
+        this.scriptFailures.set(id, outcome.failure);
+        this.transcripts.add(id, { kind: 'error', message: outcome.failure });
+      }
       return outcome;
     } finally {
       if (this.scripts.get(id) === running) this.scripts.delete(id);
@@ -750,7 +755,7 @@ export class Sessions {
 
   private async prompt(id: number, text: string, newAttachments: NewAttachment[], { reopening = false, byParent = false } = {}): Promise<MessageDelivery> {
     await this.switched(id);
-    const queues = () => (byParent ? this.inRun(id) : (this.store.get(id).status === 'working' && !this.betweenRuns.has(id)) || this.isStuck(id));
+    const queues = () => (byParent ? this.inRun(id) || this.store.get(id).setup !== undefined : (this.store.get(id).status === 'working' && !this.betweenRuns.has(id)) || this.isStuck(id));
     if (reopening) this.assertCanReopen(id);
     else if (!queues()) this.assertCanReply(id);
     const attachments = newAttachments.length ? await this.options.attachments.store(id, newAttachments) : undefined;
@@ -824,10 +829,7 @@ export class Sessions {
             at: path,
           });
         });
-        if (project.worktreeScript) {
-          const outcome = await this.runScript(id, project.worktreeScript);
-          if (outcome.state === 'failed') this.transcripts.add(id, { kind: 'error', message: outcome.failure });
-        }
+        if (project.worktreeScript) await this.runScript(id, project.worktreeScript);
       }
     }
     if (session.mergeRequestState === 'open') await this.mergeRequests.lookUpState(id);
@@ -848,6 +850,8 @@ export class Sessions {
 
   async stop({ id }: { id: number }): Promise<void> {
     this.assertSetUp(id);
+    const script = this.scripts.get(id);
+    if (script) return script.stop('user');
     await this.transcripts.load(id);
     await this.switched(id);
     const run = this.runs.get(id);
@@ -1780,7 +1784,7 @@ export class Sessions {
   }
 
   private async stopAgent(id: number): Promise<void> {
-    await this.scripts.get(id)?.stop();
+    await this.scripts.get(id)?.stop('loom');
     this.backgroundGone(id);
     this.endRun(id);
     const agent = this.live.get(id);
@@ -1912,6 +1916,7 @@ export class Sessions {
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
+    await Promise.all([...this.scripts.values()].map((script) => script.stop('loom')));
     this.snoozes.shutdown();
     this.limitContinues.shutdown();
     for (const handle of this.idleStops.values()) this.options.clock.clearTimeout(handle);

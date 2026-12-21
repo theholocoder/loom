@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { startMain, tempMachine, until, waitFor, type MainHarness, type Machine } from './harness';
+import { processEnded, startMain, tempMachine, until, waitFor, type MainHarness, type Machine } from './harness';
+import { loomTool, parentMachine, startSession, toolOutputs, turnDone, withNestedSessions } from './nested-sessions';
 import type { EnvironmentStatus, Session, SessionSetup } from '../../src/shared/api';
 import { WORKTREE_SCRIPT_MAX } from '../../src/shared/worktree-script';
 
@@ -50,7 +51,7 @@ const waitingFor = (file: string) => `while [ ! -f "${file}" ]; do :; done`;
 
 const untilExists = (path: string) => until(() => existsSync(path));
 
-describe("a Project's worktree script", () => {
+describe.skipIf(process.platform === 'win32')("a Project's worktree script", () => {
   it('is a Project setting, empty by default, kept without its surrounding blank lines', async () => {
     const { main, project } = await withScript(undefined);
     expect(project).not.toHaveProperty('worktreeScript');
@@ -115,16 +116,19 @@ describe("a Project's worktree script", () => {
     expect(firstPrompt(machine)).toContain("the Project's worktree script");
     expect(firstPrompt(machine)).toContain('exit code 3');
     expect(firstPrompt(machine)).toContain('no lockfile');
-    expect((await waitFor(main.api, 'transcript', (items) => items.length > 0, { sessionId: started.id }))[0]).toMatchObject({ kind: 'user', text: 'Fix the login bug' });
+    const transcript = await waitFor(main.api, 'transcript', (items) => items.some((item) => item.kind === 'error'), { sessionId: started.id });
+    expect(transcript[0]).toMatchObject({ kind: 'user', text: 'Fix the login bug' });
+    expect(transcript.find((item) => item.kind === 'error')).toMatchObject({ message: expect.stringContaining('exit code 3') });
   });
 
-  it('is stopped once it runs out of time, and the agent starts, told so', async () => {
-    const { machine, main, project } = await withScript(`echo started > started.txt\n${waitingFor('never')}`);
+  it('is stopped once it runs out of time, with all it started, and the agent starts, told so', async () => {
+    const { machine, main, project } = await withScript(`/bin/sh -c 'echo $$ > child.txt; ${waitingFor('never')}' &\nwait`);
 
     const started = await main.api.invoke('sessions.start', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix it' });
     const path = `${machine.home}/loom/worktrees/billing-api/fix-it`;
-    await untilExists(join(path, 'started.txt'));
+    await until(() => existsSync(join(path, 'child.txt')) && readFileSync(join(path, 'child.txt'), 'utf8').endsWith('\n'));
     await main.elapse(10 * 60_000);
+    await processEnded(Number(readFileSync(join(path, 'child.txt'), 'utf8')));
 
     const [waiting] = await waitFor(main.api, 'sessions', session(started.id, (s) => !s.setup && s.status === 'waiting'));
     expect(waiting?.waitingReason).toBe('finished');
@@ -181,5 +185,47 @@ describe("a Project's worktree script", () => {
     expect(transcript.find((item) => item.kind === 'error')).toMatchObject({ message: expect.stringContaining('The worktree script failed with exit code 1.') });
     expect(prompts(machine).at(-1)).toContain("the Project's worktree script");
     expect(prompts(machine).at(-1)).toContain('One more thing');
+  });
+
+  it('is stopped by Stop, and the agent starts, told the user stopped it', async () => {
+    const { machine, main, project } = await withScript(`echo started > started.txt\n${waitingFor('never')}`);
+    const started = await main.api.invoke('sessions.start', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix it' });
+    await untilExists(join(`${machine.home}/loom/worktrees/billing-api/fix-it`, 'started.txt'));
+
+    await main.api.invoke('sessions.stop', { id: started.id });
+
+    await waitFor(main.api, 'sessions', session(started.id, (s) => !s.setup && s.status === 'waiting' && s.waitingReason === 'finished'));
+    expect(firstPrompt(machine)).toContain('You stopped the worktree script before it finished.');
+  });
+
+  it('is stopped by quitting Loom', async () => {
+    const { machine, main, project } = await withScript(`echo $$ > pid.txt\n${waitingFor('never')}`);
+    await main.api.invoke('sessions.start', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix it' });
+    const pidFile = join(`${machine.home}/loom/worktrees/billing-api/fix-it`, 'pid.txt');
+    await until(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').endsWith('\n'));
+
+    await main.close();
+
+    await processEnded(Number(readFileSync(pidFile, 'utf8')));
+    expect(machine.acpMessages().filter((m) => m.message.method === 'session/new')).toEqual([]);
+  });
+
+  it("holds a Parent session's message to a Nested session with its own worktree until the script ends and the agent starts", async () => {
+    const { machine, checkout } = parentMachine(
+      { prompt: 'Redesign the checkout', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart', branch: 'new' }), loomTool('send_message', { session: 2, message: 'Add the totals too.' }), 'Done.'] },
+      { 'Write the cart': [{ chunks: ['Cart written.'] }, { chunks: ['Totals added.'] }] },
+    );
+    const { main, project } = await withNestedSessions(machine, checkout);
+    await main.api.invoke('projects.edit', { id: project.id, worktreeScript: waitingFor('$LOOM_CHECKOUT.go') });
+
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Redesign the checkout' });
+    const [, sent] = toolOutputs(await turnDone(main, parent.id));
+    expect(JSON.parse(sent!.output)).toMatchObject({ id: 2, message: 'queued' });
+    writeFileSync(`${checkout}.go`, '');
+
+    await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Totals added.'), { sessionId: 2 });
+    const childPrompts = machine.acpMessages().filter((m) => m.message.method === 'session/prompt' && JSON.stringify(m.message.params).match(/Write the cart|Add the totals too/));
+    expect(childPrompts.map((m) => (JSON.stringify(m.message.params).includes('Add the totals too') ? 'totals' : 'cart'))).toEqual(['cart', 'totals']);
+    expect(machine.acpMessages().filter((m) => m.message.method === 'session/new' && m.message.params?.cwd !== checkout)).toHaveLength(1);
   });
 });
