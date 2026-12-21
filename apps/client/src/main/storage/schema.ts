@@ -22,6 +22,7 @@ export interface ProjectsTable {
   default_effort: string | null;
   default_branch: string | null;
   delegation_instructions: string | null;
+  worktree_script: string | null;
   trusted: number | null;
   created_at: number;
   removed_at: number | null;

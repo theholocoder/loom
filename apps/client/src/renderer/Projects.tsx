@@ -23,6 +23,7 @@ import { ErrorAlert, useAction } from './action';
 import { ConfirmDialog } from './ConfirmDialog';
 import { scrimKeepingFocus } from './modal-focus';
 import { DELEGATION_INSTRUCTIONS_EXAMPLE } from '../shared/nested-sessions';
+import { WORKTREE_SCRIPT_TIMEOUT_MINUTES, worktreeScriptError } from '../shared/worktree-script';
 import { NestedSessionsIcon, DelegationInstructionsSetting, TAKEN_AT_NEXT_START } from './NestedSessions';
 import { countText } from '../shared/counted';
 
@@ -447,6 +448,20 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
                 placeholder="git's own"
                 check={defaultBranchError}
                 save={(_, branch) => edit({ defaultBranch: defaultBranchOf(branch) || null }).then((p) => p.defaultBranch ?? '')}
+              />
+            </Setting>
+            <Setting
+              title="Worktree script"
+              description={`Runs in each worktree Loom creates for a Session, before its agent starts: with your $SHELL on Linux, macOS and WSL, with PowerShell on Windows. $LOOM_CHECKOUT is the checkout's folder. Stopped after ${WORKTREE_SCRIPT_TIMEOUT_MINUTES} minutes. If it fails, the agent starts anyway and is told why.`}
+              wide
+            >
+              <TextSetting
+                label="Worktree script"
+                stored={project.worktreeScript ?? ''}
+                multiline
+                placeholder="For example: pnpm install"
+                check={worktreeScriptError}
+                save={(_, script) => edit({ worktreeScript: script.trim() || null }).then((p) => p.worktreeScript ?? '')}
               />
             </Setting>
             <Setting title="Default working copy" description={`Where new Sessions in ${project.name} work, until another is picked.`}>

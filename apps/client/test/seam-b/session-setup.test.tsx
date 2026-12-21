@@ -163,6 +163,39 @@ describe('starting a Session from the New Session form', () => {
   });
 });
 
+describe("a Session whose worktree script fails", () => {
+  it('shows the step in red with what failed, and goes on setting up and starting its agent', async () => {
+    const main = renderStarting();
+    await send(startNewSession(), 'Add a loading state');
+    await screen.findByRole('region', { name: 'Setup' });
+
+    act(() =>
+      main.publish('sessions', [
+        {
+          ...settingUp,
+          workingCopy: { kind: 'worktree', path: '/wt/loading' },
+          setup: {
+            steps: [
+              { kind: 'fetch', state: 'done' },
+              { kind: 'worktree', state: 'done', branch: 'feature/loading' },
+              { kind: 'script', state: 'failed', error: 'The worktree script failed with exit code 3.\n\nDetails:\nno lockfile' },
+              { kind: 'agent', state: 'running' },
+            ],
+          },
+        },
+      ]),
+    );
+
+    expect(within(setupCard()).getByRole('heading').textContent).toBe('Setting up');
+    expect(stepLines()).toEqual([
+      ['done', 'Fetching origin'],
+      ['done', 'Creating worktree on feature/loading'],
+      ['failed', 'Running the worktree script: The worktree script failed with exit code 3.Detailsno lockfile'],
+      ['running', 'Starting OpenCode…'],
+    ]);
+  });
+});
+
 describe('a Session whose setup failed', () => {
   it('keeps only the issue it was started from at a glance until its worktree exists', async () => {
     const main = renderStarting();

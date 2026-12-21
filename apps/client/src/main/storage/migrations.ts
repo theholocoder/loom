@@ -514,4 +514,7 @@ export const migrations: Migration[] = [
   async (db) => {
     await db.schema.alterTable('checkouts').addColumn('no_git', 'integer', (c) => c.notNull().defaultTo(0)).execute();
   },
+  async (db) => {
+    await db.schema.alterTable('projects').addColumn('worktree_script', 'text').execute();
+  },
 ];

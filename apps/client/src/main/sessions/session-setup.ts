@@ -7,11 +7,12 @@ export const SETUP_FAILED = "This Session couldn't be set up: go back to the for
 
 export const NO_WORKTREE_YET = '';
 
-export function firstSetup(worktree: { branch?: string; fetches: boolean; namesBranch: boolean } | undefined): SessionSetup {
+export function firstSetup(worktree: { branch?: string; fetches: boolean; namesBranch: boolean; runsScript: boolean } | undefined): SessionSetup {
   const steps: SetupStep[] = [];
   if (worktree?.namesBranch) steps.push({ kind: 'name', state: 'running' });
   if (worktree?.fetches) steps.push({ kind: 'fetch', state: 'running' });
   if (worktree) steps.push({ kind: 'worktree', state: steps.some((step) => step.state === 'running') ? 'waiting' : 'running', ...(worktree.branch !== undefined && { branch: worktree.branch }) });
+  if (worktree?.runsScript) steps.push({ kind: 'script', state: 'waiting' });
   steps.push({ kind: 'agent', state: steps.length ? 'waiting' : 'running' });
   return { steps };
 }
@@ -38,6 +39,14 @@ export function named(setup: SessionSetup, branch: string): SessionSetup {
 
 function naming(setup: SessionSetup): boolean {
   return setup.steps.some((step) => step.kind === 'name' && step.state === 'running');
+}
+
+export function runningScript(setup: SessionSetup): SessionSetup {
+  return reached(setup, 'script');
+}
+
+export function scriptFailed(setup: SessionSetup, error: string): SessionSetup {
+  return { steps: setup.steps.map((step) => (step.kind === 'script' ? { ...step, state: 'failed', error } : step)) };
 }
 
 export function startingAgent(setup: SessionSetup): SessionSetup {

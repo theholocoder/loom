@@ -3,6 +3,7 @@ import { extname } from 'node:path';
 import { DEFAULT_BRANCH_PREFIX, WORKING_COPY_CHOICES, type AvatarImage, type Checkout, type ForgeStatus, type Issue, type ModelPick, type Project, type ProjectEdit, type RemovedProject, type RestorableProject, type WorkingCopyChoice } from '../../shared/api';
 import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf } from '../../shared/branches';
 import { checkDelegationInstructions } from '../../shared/nested-sessions';
+import { checkWorktreeScript } from '../../shared/worktree-script';
 import { AVATAR_IMAGE_MAX_BYTES, AVATAR_IMAGE_TYPES, avatarError, isProjectColor, nextProjectColor, projectColorOf, projectNameError } from '../../shared/projects';
 import { NATIVE_ENVIRONMENT_ID } from '../../shared/environment-ids';
 import { pathInEnvironment } from '../../shared/environment-paths';
@@ -35,7 +36,7 @@ export interface ProjectsOptions {
 const UNCHECKED: ForgeStatus = { state: 'unknown', checking: false };
 const NO_REMOTE = { state: 'no-remote' } as const;
 
-const PROJECT_COLUMNS = ['id', 'name', 'color', 'avatar', 'avatar_image_at', 'default_working_copy', 'on_dashboard', 'default_agent', 'default_model', 'default_effort', 'default_branch', 'delegation_instructions', 'branch_prefix', 'trusted'] as const;
+const PROJECT_COLUMNS = ['id', 'name', 'color', 'avatar', 'avatar_image_at', 'default_working_copy', 'on_dashboard', 'default_agent', 'default_model', 'default_effort', 'default_branch', 'delegation_instructions', 'worktree_script', 'branch_prefix', 'trusted'] as const;
 
 interface ProjectRow {
   id: number;
@@ -50,6 +51,7 @@ interface ProjectRow {
   default_effort: string | null;
   default_branch: string | null;
   delegation_instructions: string | null;
+  worktree_script: string | null;
   branch_prefix: string;
 }
 
@@ -68,6 +70,7 @@ function projectOf(row: ProjectRow, checkout: Project['checkout'], forge: ForgeS
     branchPrefix: row.branch_prefix,
     ...(row.default_branch !== null && { defaultBranch: row.default_branch }),
     ...(row.delegation_instructions !== null && { delegationInstructions: row.delegation_instructions }),
+    ...(row.worktree_script !== null && { worktreeScript: row.worktree_script }),
     checkout,
     forge,
   };
@@ -237,7 +240,7 @@ export class Projects {
     return { type: row.avatar_image_type, data: new Uint8Array(row.avatar_image) };
   }
 
-  async edit({ id, name, color, avatar, avatarImage, defaultAgent, defaultModel, defaultWorkingCopy, offDashboard, defaultBranch, delegationInstructions }: ProjectEdit): Promise<Project> {
+  async edit({ id, name, color, avatar, avatarImage, defaultAgent, defaultModel, defaultWorkingCopy, offDashboard, defaultBranch, delegationInstructions, worktreeScript }: ProjectEdit): Promise<Project> {
     const project = this.projects.get(id);
     if (!project) throw new Error(`unknown Project ${id}`);
     const change: Partial<ProjectRow> = {};
@@ -286,6 +289,7 @@ export class Projects {
       change.default_branch = branch || null;
     }
     if (delegationInstructions !== undefined) change.delegation_instructions = checkDelegationInstructions(delegationInstructions ?? '') || null;
+    if (worktreeScript !== undefined) change.worktree_script = checkWorktreeScript(worktreeScript ?? '') || null;
     if (Object.keys(change).length > 0 || removesImage) {
       await this.options.db
         .updateTable('projects')

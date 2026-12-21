@@ -84,10 +84,10 @@ export class FakeMain implements LoomApi {
       'projects.restorable': () => null,
       'projects.remove': () => ({ removed: true }),
       'projects.setBranchPrefix': ({ id }) => this.value('projects').find((p) => p.id === id)!,
-      'projects.edit': ({ id, name, color, avatar, avatarImage, defaultAgent, defaultModel, defaultWorkingCopy, offDashboard, defaultBranch, delegationInstructions }) => {
+      'projects.edit': ({ id, name, color, avatar, avatarImage, defaultAgent, defaultModel, defaultWorkingCopy, offDashboard, defaultBranch, delegationInstructions, worktreeScript }) => {
         const projects = this.value('projects').map((p) => {
           if (p.id !== id) return p;
-          const { avatar: _avatar, avatarImage: _image, defaultModel: _model, defaultWorkingCopy: _workingCopy, offDashboard: _off, defaultBranch: _branch, delegationInstructions: _instructions, ...rest } = p;
+          const { avatar: _avatar, avatarImage: _image, defaultModel: _model, defaultWorkingCopy: _workingCopy, offDashboard: _off, defaultBranch: _branch, delegationInstructions: _instructions, worktreeScript: _script, ...rest } = p;
           const nextImage = avatarImage === null ? undefined : p.avatarImage;
           const nextWorkingCopy = defaultWorkingCopy === undefined ? p.defaultWorkingCopy : defaultWorkingCopy;
           const nextOff = offDashboard === undefined ? p.offDashboard : offDashboard;
@@ -96,6 +96,7 @@ export class FakeMain implements LoomApi {
           const nextModel = defaultModel === undefined ? (otherAgent ? undefined : p.defaultModel) : (defaultModel ?? undefined);
           const nextBranch = defaultBranch === undefined ? p.defaultBranch : defaultBranch?.trim() || undefined;
           const nextInstructions = delegationInstructions === undefined ? p.delegationInstructions : delegationInstructions?.trim() || undefined;
+          const nextScript = worktreeScript === undefined ? p.worktreeScript : worktreeScript?.trim() || undefined;
           return {
             ...rest,
             ...(name !== undefined && { name: name.trim() }),
@@ -108,6 +109,7 @@ export class FakeMain implements LoomApi {
             ...(nextOff && { offDashboard: true as const }),
             ...(nextBranch && { defaultBranch: nextBranch }),
             ...(nextInstructions && { delegationInstructions: nextInstructions }),
+            ...(nextScript && { worktreeScript: nextScript }),
           };
         });
         this.publish('projects', projects);

@@ -13,7 +13,8 @@ import { feedbackPrompt } from './feedback-prompt';
 import { mergeRequestForge } from '../projects/merge-requests';
 import type { LoomDatabase } from '../storage/database';
 import { branchWhere, checkBranchName, commitWork, createWorktree, tryFetchOrigin, type Fetched, findWorktree, isWorkingTree, listBranches, listFiles, pathExists, removeWorktree, walkFiles, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
-import { failedSetup, firstSetup, named, NO_WORKTREE_YET, progressed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
+import { failedSetup, firstSetup, named, NO_WORKTREE_YET, progressed, runningScript, scriptFailed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
+import { runWorktreeScript, scriptFailureNote, type RunningScript, type ScriptOutcome } from './worktree-script';
 import { checkAnswer } from '../../shared/answers';
 import { goingOn, awaitedLimitReset } from '../../shared/going-on';
 import { classifyApproval, mayPush, type ApprovalContext, type ApprovalVerdict } from './approvals';
@@ -161,6 +162,8 @@ export class Sessions {
   private readonly deleting = new Map<number, Promise<unknown>>();
   private readonly nestedStarts = new Map<number, Set<Promise<unknown>>>();
   private readonly reopening = new Map<number, Promise<void>>();
+  private readonly scripts = new Map<number, RunningScript>();
+  private readonly scriptFailures = new Map<number, string>();
   private readonly archivedFrom: Map<number, WaitingReason>;
   private readonly removing = new Set<number>();
   private readonly asks: Map<number, Map<number, string>>;
@@ -462,7 +465,8 @@ export class Sessions {
       parentId,
       treeId: this.treeOfNestedSession(parentId),
     };
-    const setup = firstSetup(worktree && { branch, fetches: 'new' in worktree || worktree.existing.remote, namesBranch });
+    const script = worktree && project.worktreeScript;
+    const setup = firstSetup(worktree && { branch, fetches: 'new' in worktree || worktree.existing.remote, namesBranch, runsScript: !!script });
     let id: number;
     try {
       const session = await this.store.insert(stored);
@@ -485,7 +489,7 @@ export class Sessions {
     this.store.publish();
     const session = this.store.get(id);
     const names = byModel.title && namer ? this.nameSession(namer, id, projectId, text) : undefined;
-    return { session, ready: this.setUp(id, worktree, message, { awaited, names: namesBranch ? names : undefined }) };
+    return { session, ready: this.setUp(id, worktree, message, { awaited, names: namesBranch ? names : undefined, script }) };
   }
 
   private assertSetUp(id: number): void {
@@ -531,7 +535,7 @@ export class Sessions {
     return { ...worktree, new: chosen };
   }
 
-  private async setUp(id: number, worktree: NewWorktree['branch'] | undefined, message: Message, { awaited, names }: { awaited: boolean; names?: Promise<SessionNames> }): Promise<void> {
+  private async setUp(id: number, worktree: NewWorktree['branch'] | undefined, message: Message, { awaited, names, script }: { awaited: boolean; names?: Promise<SessionNames>; script?: string }): Promise<void> {
     const { projectId } = this.store.get(id);
     if (worktree) {
       try {
@@ -568,13 +572,54 @@ export class Sessions {
         throw error;
       }
     }
-    this.changeSetup(id, startingAgent);
     const { agent } = this.store.get(id);
     await this.options.adoptDefaultAgent(projectId, agent).catch((e: unknown) => console.error(`could not make ${agent} the default agent of Project ${projectId}:`, e));
     void this.git.lookUpBranch(id);
+    if (!script) return this.startAgent(id, message);
+    void this.setUpScript(id, script)
+      .then((goesOn) => goesOn && this.startAgent(id, message))
+      .catch((error: unknown) => console.error(`could not finish setting up Session ${id}:`, error));
+  }
+
+  private startAgent(id: number, message: Message): void {
+    this.changeSetup(id, startingAgent);
     void this.run(id, { ...message, text: this.agentTextOf(id, message) }).finally(() => {
       if (this.store.has(id) && !this.store.isDeleted(id)) this.store.update(id, { setup: undefined });
     });
+  }
+
+  private async setUpScript(id: number, script: string): Promise<boolean> {
+    if (this.closingSession(id)) return false;
+    this.changeSetup(id, runningScript);
+    const outcome = await this.runScript(id, script);
+    if (this.shuttingDown || !this.store.has(id) || this.store.isDeleted(id)) return false;
+    if (outcome.state === 'stopped' || this.closingSession(id)) {
+      await this.archiving.get(id)?.catch(() => {});
+      if (!this.store.has(id) || this.store.isDeleted(id)) return false;
+      this.store.update(id, { setup: undefined });
+      if (this.store.get(id).status === 'working') this.setStatus(id, { status: 'waiting', waitingReason: 'stopped' });
+      return false;
+    }
+    if (outcome.state === 'failed') this.changeSetup(id, (setup) => scriptFailed(setup, outcome.failure));
+    return true;
+  }
+
+  private closingSession(id: number): boolean {
+    return this.archiving.has(id) || this.deleting.has(id) || this.store.get(id).status === 'archived';
+  }
+
+  private async runScript(id: number, script: string): Promise<ScriptOutcome> {
+    const session = this.store.get(id);
+    const checkout = this.options.project(session.projectId)!.checkout.path;
+    const running = runWorktreeScript(this.environmentOf(session), { script, worktree: session.workingCopy.path, checkout }, this.options.clock);
+    this.scripts.set(id, running);
+    try {
+      const outcome = await running.ended;
+      if (outcome.state === 'failed') this.scriptFailures.set(id, outcome.failure);
+      return outcome;
+    } finally {
+      if (this.scripts.get(id) === running) this.scripts.delete(id);
+    }
   }
 
   private changeSetup(id: number, change: (setup: SessionSetup) => SessionSetup): void {
@@ -779,6 +824,10 @@ export class Sessions {
             at: path,
           });
         });
+        if (project.worktreeScript) {
+          const outcome = await this.runScript(id, project.worktreeScript);
+          if (outcome.state === 'failed') this.transcripts.add(id, { kind: 'error', message: outcome.failure });
+        }
       }
     }
     if (session.mergeRequestState === 'open') await this.mergeRequests.lookUpState(id);
@@ -1460,6 +1509,7 @@ export class Sessions {
   }
 
   private async forget(id: number): Promise<void> {
+    this.scriptFailures.delete(id);
     this.transcripts.forget(id);
     this.perSession.forget(id);
     this.subagents.forget(id);
@@ -1730,6 +1780,7 @@ export class Sessions {
   }
 
   private async stopAgent(id: number): Promise<void> {
+    await this.scripts.get(id)?.stop();
     this.backgroundGone(id);
     this.endRun(id);
     const agent = this.live.get(id);
@@ -2147,7 +2198,11 @@ export class Sessions {
 
   private agentTextOf(id: number, prompt: Parameters<typeof promptTextOf>[0]): string {
     const { parentId } = this.store.get(id);
-    return promptTextOf(prompt, parentId === undefined ? undefined : (this.store.find(parentId) ?? { id: parentId }));
+    const text = promptTextOf(prompt, parentId === undefined ? undefined : (this.store.find(parentId) ?? { id: parentId }));
+    const failure = this.scriptFailures.get(id);
+    if (failure === undefined) return text;
+    this.scriptFailures.delete(id);
+    return `${scriptFailureNote(failure)}\n\n${text}`;
   }
 
   private reportTurn(parentId: number, report: DelegationReport): boolean {
