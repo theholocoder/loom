@@ -937,6 +937,7 @@ export interface Settings extends Appearance, DateSettings {
   layout: LayoutSettings;
   inbox: InboxSettings;
   groupByProject: boolean;
+  showEssentials: boolean;
   lastSession?: number;
   diffView: DiffViewSettings;
   smartNames: SmartNamesSettings;

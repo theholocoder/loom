@@ -5,9 +5,9 @@ import { ErrorText } from './ErrorText';
 import { useApi } from './api';
 import { ErrorAlert } from './action';
 
-export function Setting({ title, description, wide, children }: { title: ReactNode; description?: ReactNode; wide?: boolean; children: ReactNode }) {
+export function Setting({ title, description, wide, glows, children }: { title: ReactNode; description?: ReactNode; wide?: boolean; glows?: boolean; children: ReactNode }) {
   return (
-    <div className={wide ? 'setting wide' : 'setting'}>
+    <div className={['setting', wide && 'wide', glows && 'glow'].filter(Boolean).join(' ')}>
       <div className="setting-text">
         <div className="setting-title">{title}</div>
         {description && <div className="setting-description">{description}</div>}

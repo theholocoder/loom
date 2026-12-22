@@ -29,6 +29,17 @@ describe("Loom's settings", () => {
     expect(settings.value.groupByProject).toBe(true);
   });
 
+  it('show Essentials until the user hides it, and only take on or off', async () => {
+    const settings = await settingsWith();
+    expect(settings.value.showEssentials).toBe(true);
+
+    await settings.run('settings.set', { showEssentials: false });
+    expect(settings.value.showEssentials).toBe(false);
+
+    await expect(settings.run('settings.set', { showEssentials: 'no' as never })).rejects.toThrow('Whether Essentials is shown');
+    expect(settings.value.showEssentials).toBe(false);
+  });
+
   it('keep the default agent the user picked over the first ready one adopted meanwhile', async () => {
     const settings = await settingsWith();
 
