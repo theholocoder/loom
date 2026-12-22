@@ -38,6 +38,7 @@ export interface UsageSyncOptions {
   onSessionUsage: (id: number, tokens: TokenCounts, cost: number | null) => void;
   onSubagentUsage: (id: number, subagentId: string, tokens: TokenCounts) => void;
   onStatus: (status: UsageStatus) => void;
+  onSubscriptionEnded: (agent: string, environmentId: string) => void;
 }
 
 interface Owner {
@@ -214,6 +215,7 @@ export class UsageSync {
     const latest = await db.selectFrom('agent_billing').select('plan').where('agent', '=', agent.name).where('environment_id', '=', environmentId).orderBy('since', 'desc').limit(1).executeTakeFirst();
     if (latest && latest.plan === plan) return;
     await db.insertInto('agent_billing').values({ agent: agent.name, environment_id: environmentId, since: this.options.clock.now(), plan }).execute();
+    if (latest?.plan && !plan) this.options.onSubscriptionEnded(agent.name, environmentId);
     this.counted();
   }
 

@@ -1,7 +1,7 @@
 import { UserError } from '../shared/errors';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import type { AgentRecovery, HelperModelSettings, AgentStatus, Checkout, CleanupNotice, Commands, NestedSessionAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, SubscriptionLimitReport, SubscriptionLimits, TopicParams, Topics, UsageStatus } from '../shared/api';
+import type { AgentRecovery, HelperModelSettings, AgentStatus, Checkout, CleanupNotice, Commands, NestedSessionAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { awaitsWorktree, helperModelOn, modelNameIn, usesGit, withoutGitDetails } from '../shared/api';
 import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
@@ -42,6 +42,7 @@ import type { SqliteDriver } from './storage/sqlite';
 import { Topic } from './topic';
 import { Updates, type Updater } from './updates';
 import { dashboard, pricedModels, type ListedModelName } from './usage/usage';
+import { KnownLimits } from './usage/known-limits';
 import { LimitsPoll } from './usage/limits-poll';
 import { UsageSync } from './usage/usage-sync';
 import { isWebLink } from '../shared/links';
@@ -450,15 +451,13 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     linkIssue: (id, issue) => sessionService.linkIssue({ id, issue }),
   });
   const usage = new Topic<UsageStatus>({ counting: false, revision: 0 });
-  const subscriptionLimits = new Topic<SubscriptionLimits[]>([]);
-  const reportLimits = (agent: string, environmentId: string, limits: SubscriptionLimitReport) =>
-    subscriptionLimits.set([...subscriptionLimits.value.filter((l) => l.agent !== agent || l.environmentId !== environmentId), { agent, environmentId, ...limits }]);
   const connectedCall = (id: string) => {
     const environment = environmentById(id);
     return environment?.status.state === 'connected' ? environment.request : undefined;
   };
   const myForge = new MyForge(() => [...environmentsById.values()].flatMap((environment) => (environment.status.state === 'connected' ? [{ id: environment.status.id, call: environment.request }] : [])));
   const usageAgents = agents.all().flatMap(({ name, adapter }) => (adapter.usage ? [{ name, usage: adapter.usage }] : []));
+  const knownLimits = await KnownLimits.load(db);
   const usageSync = await UsageSync.load({
     db,
     clock: options.clock,
@@ -486,6 +485,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     onSessionUsage: (id, tokens, cost) => sessionService.addUsage(id, tokens, cost),
     onSubagentUsage: (id, subagentId, tokens) => sessionService.addSubagentUsage(id, subagentId, tokens),
     onStatus: (status) => usage.set(status),
+    onSubscriptionEnded: (agent, environmentId) => knownLimits.forget(agent, environmentId),
   });
   usage.set(usageSync.status());
   const sessionService = await Sessions.load({
@@ -507,7 +507,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     linkNamedIssue: (id, issue) => sessionForge.linkNamedIssue(id, issue),
     onNews: (id, reason) => notifications.news(id, reason),
     usage: { covers: (agent, environmentId) => usageSync.covers(agent, environmentId), changed: (agent, environmentId) => void usageSync.sync(environmentId, agent) },
-    onLimits: reportLimits,
+    onLimits: (agent, environmentId, limits) => knownLimits.merge(agent, environmentId, limits),
     onCleanup: (notice) => cleanupNotice.set(notice),
     namer: namer({
       agents,
@@ -553,7 +553,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       }),
     environment: connectedCall,
     subscribed: (agent, environmentId) => usageSync.subscribed(agent, environmentId),
-    onLimits: reportLimits,
+    onLimits: (agent, environmentId, limits) => knownLimits.replace(agent, environmentId, limits),
   });
   limitsPoll.start();
 
@@ -607,7 +607,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     });
   };
 
-  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits, leftoverWorktrees, cleanupNotice, nestedSessionAction, agentRecovered };
+  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits: knownLimits.topic, leftoverWorktrees, cleanupNotice, nestedSessionAction, agentRecovered };
   const paramTopics: { [T in keyof TopicParams]: (params: TopicParams[T], listener: (value: Topics[T]) => void) => () => void } = {
     transcript: ({ sessionId }, listener) => sessionService.subscribeTranscript(sessionId, listener),
     panels: ({ sessionId }, listener) => panels.subscribe(sessionId, listener),
@@ -852,6 +852,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       await usageSync.stop();
       await Promise.all([...environmentsById.values()].map((e) => e.stop()));
       await sessionService.flush();
+      await knownLimits.flush();
       await db.destroy();
     },
   };

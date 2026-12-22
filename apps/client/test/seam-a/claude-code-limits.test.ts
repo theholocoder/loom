@@ -57,7 +57,7 @@ describe.skipIf(windows)("Claude Code's subscription limits", () => {
     ]);
   });
 
-  it('keep only the windows of the latest report, and ignore a report with none it can read', async () => {
+  it('keep a window the latest report leaves out, and ignore a report with none it can read', async () => {
     const { main, id } = await withClaudeCode([
       { chunks: ['Fixed.', rateLimited({ unifiedWindows: { five_hour: { utilization: 0.2, resetsAt: FIVE_HOUR_RESET }, seven_day_overage_included: { utilization: 0.5, resetsAt: WEEKLY_RESET } } })] },
       { chunks: ['Again.', rateLimited({ unifiedWindows: { five_hour: { utilization: 0.4, resetsAt: FIVE_HOUR_RESET } } })] },
@@ -69,7 +69,7 @@ describe.skipIf(windows)("Claude Code's subscription limits", () => {
     await waitFor(main.api, 'sessions', finished(id));
 
     expect(await waitFor(main.api, 'subscriptionLimits', () => true)).toEqual([
-      { agent: 'Claude Code', environmentId: 'native', fiveHour: { used: 0.4, resetsAt: FIVE_HOUR_RESET * 1000 } },
+      { agent: 'Claude Code', environmentId: 'native', fiveHour: { used: 0.4, resetsAt: FIVE_HOUR_RESET * 1000 }, fableWeekly: { used: 0.5, resetsAt: WEEKLY_RESET * 1000 } },
     ]);
   });
 });

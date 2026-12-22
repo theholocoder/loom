@@ -3,9 +3,10 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 import { LIMITS_POLL_MS } from '../../src/main/usage/limits-poll';
-import { startMain, tempDir, tempMachine, until, waitFor, type MainHarness } from './harness';
+import { startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness } from './harness';
 
 const windows = process.platform === 'win32';
+const MINUTE = 60_000;
 const NOW = Date.UTC(2026, 11, 4, 14, 10);
 const FIVE_HOUR_RESET = '2026-12-04T16:25:00+00:00';
 const WEEKLY_RESET = '2026-12-07T08:00:00+00:00';
@@ -19,7 +20,7 @@ afterEach(async () => {
 });
 
 async function usageEndpoint(token: string) {
-  const endpoint = { asked: 0, fiveHour: 19, weekly: 14, fable: 3.5, refusal: undefined as Record<string, string> | undefined };
+  const endpoint = { asked: 0, fiveHour: 19, weekly: 14, fable: 3.5 as number | undefined, refusal: undefined as Record<string, string> | undefined };
   const server = createServer((req, res) => {
     if (req.headers.authorization !== `Bearer ${token}`) {
       res.writeHead(401).end();
@@ -39,7 +40,7 @@ async function usageEndpoint(token: string) {
         limits: [
           { kind: 'session', group: 'session', percent: endpoint.fiveHour, resets_at: FIVE_HOUR_RESET, scope: null },
           { kind: 'weekly_all', group: 'weekly', percent: endpoint.weekly, resets_at: WEEKLY_RESET, scope: null },
-          { kind: 'weekly_scoped', group: 'weekly', percent: Math.round(endpoint.fable), percent_precise: endpoint.fable, resets_at: WEEKLY_RESET, scope: { model: { id: null, display_name: 'Fable' }, surface: null } },
+          ...(endpoint.fable === undefined ? [] : [{ kind: 'weekly_scoped', group: 'weekly', percent: Math.round(endpoint.fable), percent_precise: endpoint.fable, resets_at: WEEKLY_RESET, scope: { model: { id: null, display_name: 'Fable' }, surface: null } }]),
         ],
       }),
     );
@@ -49,9 +50,9 @@ async function usageEndpoint(token: string) {
   return { endpoint, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/oauth/usage` };
 }
 
-async function withClaudeCode(billing: { subscriptionType?: string }) {
+async function withClaudeCode(billing: { subscriptionType?: string }, turns: AcpTurn[] = [{ chunks: ['Fixed.'] }]) {
   const machine = tempMachine();
-  machine.installClaude({ version: '2.1.332', signedIn: true, billing, acp: { turns: [{ chunks: ['Fixed.'] }] } });
+  machine.installClaude({ version: '2.1.332', signedIn: true, billing, acp: { turns } });
   const { endpoint, url } = await usageEndpoint('sk-ant-oat-team');
   machine.signInClaudeAi('sk-ant-oat-team', url);
   const checkout = machine.gitRepo('billing-api');
@@ -63,12 +64,19 @@ async function withClaudeCode(billing: { subscriptionType?: string }) {
   await waitFor(first.api, 'sessions', finished(id));
   await first.close();
   endpoint.asked = 0;
-  const main = await startMain({ readUsage: true, machine, userDataDir, now: NOW });
+  const start = (now: number) => startMain({ readUsage: true, machine, userDataDir, now });
+  const main = await start(NOW);
   await waitFor(main.api, 'environments', ready);
-  return { main, id, endpoint };
+  const restart = async (running: MainHarness) => {
+    await running.close();
+    return start(running.clock.now() + MINUTE);
+  };
+  return { main, id, endpoint, machine, restart };
 }
 
-const MINUTE = 60_000;
+const reporting = (unifiedWindows: Record<string, unknown>): AcpTurn => ({
+  chunks: ['Fixed.', { update: { sessionUpdate: 'usage_update', used: 30000, size: 200000, _meta: { '_claude/rateLimit': { unifiedWindows } } } }],
+});
 
 async function elapsePolls(main: MainHarness, minutes: number): Promise<void> {
   for (let passed = 0; passed < minutes * MINUTE; passed += LIMITS_POLL_MS) await main.elapse(LIMITS_POLL_MS);
@@ -95,6 +103,63 @@ describe.skipIf(windows)("Claude Code's subscription limits, asked every ten min
     endpoint.fiveHour = 42;
     await main.elapse(LIMITS_POLL_MS);
     await waitFor(main.api, 'subscriptionLimits', (all) => all[0]?.fiveHour?.used === 0.42);
+  });
+
+  it("keep the Fable limit when a run on another model reports without it, until the endpoint's answer has none", async () => {
+    const withoutFable = reporting({ five_hour: { utilization: 0.25, resetsAt: Date.parse(FIVE_HOUR_RESET) / 1000 }, seven_day: { utilization: 0.15, resetsAt: Date.parse(WEEKLY_RESET) / 1000 } });
+    const { main, id, endpoint } = await withClaudeCode({ subscriptionType: 'team' }, [withoutFable, withoutFable]);
+    await waitFor(main.api, 'subscriptionLimits', (all) => all[0]?.fableWeekly?.used === 0.035);
+
+    await main.api.invoke('sessions.send', { id, prompt: 'Again' });
+    expect(await waitFor(main.api, 'subscriptionLimits', (all) => all[0]?.fiveHour?.used === 0.25)).toEqual([
+      { agent: 'Claude Code', environmentId: 'native', fiveHour: { used: 0.25, resetsAt: Date.parse(FIVE_HOUR_RESET) }, weekly: { used: 0.15, resetsAt: Date.parse(WEEKLY_RESET) }, fableWeekly: { used: 0.035, resetsAt: Date.parse(WEEKLY_RESET) } },
+    ]);
+
+    endpoint.fable = undefined;
+    await main.elapse(LIMITS_POLL_MS);
+    const [polled] = await waitFor(main.api, 'subscriptionLimits', (all) => all[0]?.fiveHour?.used === 0.19);
+    expect(polled).not.toHaveProperty('fableWeekly');
+  });
+
+  it('are shown as last known after a restart, until the endpoint answers again', async () => {
+    const { main, endpoint, restart } = await withClaudeCode({ subscriptionType: 'team' });
+    const known = await waitFor(main.api, 'subscriptionLimits', (all) => all[0]?.fableWeekly?.used === 0.035);
+
+    endpoint.refusal = {};
+    endpoint.asked = 0;
+    const restarted = await restart(main);
+    expect(await waitFor(restarted.api, 'subscriptionLimits', () => true)).toEqual(known);
+    await waitFor(restarted.api, 'environments', ready);
+    await until(() => endpoint.asked > 0);
+    expect(await waitFor(restarted.api, 'subscriptionLimits', () => true)).toEqual(known);
+
+    endpoint.refusal = undefined;
+    endpoint.fable = 50;
+    await elapsePolls(restarted, 20);
+    await waitFor(restarted.api, 'subscriptionLimits', (all) => all[0]?.fableWeekly?.used === 0.5);
+  });
+
+  it('are kept from the runs of a login that names no plan, across polls and a restart', async () => {
+    const { main, restart } = await withClaudeCode({}, [reporting({ seven_day_overage_included: { utilization: 0.5, resetsAt: Date.parse(WEEKLY_RESET) / 1000 } })]);
+    const reported = [{ agent: 'Claude Code', environmentId: 'native', fableWeekly: { used: 0.5, resetsAt: Date.parse(WEEKLY_RESET) } }];
+
+    await elapsePolls(main, 20);
+    expect(await waitFor(main.api, 'subscriptionLimits', () => true)).toEqual(reported);
+    const restarted = await restart(main);
+    await waitFor(restarted.api, 'environments', ready);
+    await elapsePolls(restarted, 20);
+    expect(await waitFor(restarted.api, 'subscriptionLimits', () => true)).toEqual(reported);
+  });
+
+  it('are forgotten once Claude Code is billed through the API', async () => {
+    const { main, machine, restart } = await withClaudeCode({ subscriptionType: 'team' });
+    await waitFor(main.api, 'subscriptionLimits', (all) => all.length > 0);
+
+    machine.installClaude({ version: '2.1.332', signedIn: true, billing: {}, acp: { turns: [] } });
+    const billedByApi = await restart(main);
+    await waitFor(billedByApi.api, 'subscriptionLimits', (all) => all.length === 0);
+    const again = await restart(billedByApi);
+    expect(await waitFor(again.api, 'subscriptionLimits', () => true)).toEqual([]);
   });
 
   it('are no longer asked once every Claude Code Session is archived', async () => {
