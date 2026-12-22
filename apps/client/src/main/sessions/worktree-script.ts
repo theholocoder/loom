@@ -1,16 +1,13 @@
-import type { AgentEnvironment } from '../agents/adapter';
 import type { Clock } from '../clock';
-import type { Channel, ChannelExit } from '../environments/channel';
 import { withDetails } from '../../shared/errors';
 import { WORKTREE_SCRIPT_TIMEOUT_MINUTES } from '../../shared/worktree-script';
+import { runShell, type ShellEnd, type ShellEnvironment, type ShellStopper } from './shell-command';
 
 export const WORKTREE_SCRIPT_TIMEOUT_MS = WORKTREE_SCRIPT_TIMEOUT_MINUTES * 60_000;
 
 const KEPT_OUTPUT_BYTES = 4_000;
 
 export type ScriptOutcome = { state: 'passed' } | { state: 'failed'; failure: string } | { state: 'stopped' };
-
-export type ScriptStopper = 'user' | 'loom';
 
 export interface WorktreeScriptRun {
   script: string;
@@ -20,53 +17,31 @@ export interface WorktreeScriptRun {
 
 export interface RunningScript {
   ended: Promise<ScriptOutcome>;
-  stop(by: ScriptStopper): Promise<void>;
+  stop(by: ShellStopper): Promise<void>;
 }
 
-export function runWorktreeScript(environment: Pick<AgentEnvironment, 'openChannel' | 'bridge'>, { script, worktree, checkout }: WorktreeScriptRun, clock: Clock): RunningScript {
-  let channel: Channel | undefined;
-  let stoppedBy: ScriptStopper | 'time limit' | undefined;
+export function runWorktreeScript(environment: ShellEnvironment, { script, worktree, checkout }: WorktreeScriptRun, clock: Clock): RunningScript {
   let output = Buffer.alloc(0);
   const keep = (chunk: Buffer) => {
     output = Buffer.concat([output, chunk]).subarray(-KEPT_OUTPUT_BYTES);
   };
-  const ended = (async (): Promise<ScriptOutcome> => {
-    try {
-      channel = await environment.openChannel({ ...shellRunning(script, environment.bridge?.()?.os), cwd: worktree, env: { LOOM_CHECKOUT: checkout } });
-    } catch (error) {
-      return { state: 'failed', failure: `The worktree script couldn't start: ${(error as Error).message}` };
-    }
-    const timer = clock.setTimeout(() => {
-      stoppedBy ??= 'time limit';
-      void channel!.kill().catch(() => {});
-    }, WORKTREE_SCRIPT_TIMEOUT_MS);
-    const exit = await new Promise<ChannelExit>((resolve) => {
-      channel!.listen({ onData: keep, onStderr: keep, onExit: resolve });
-      if (stoppedBy) void channel!.kill().catch(() => {});
-      void channel!.closeStdin().catch(() => {});
-    });
-    clock.clearTimeout(timer);
-    const printed = output.toString('utf8');
-    if (stoppedBy === 'loom') return { state: 'stopped' };
-    if (stoppedBy === 'user') return failed('You stopped the worktree script before it finished.', printed);
-    if (stoppedBy === 'time limit') return failed(`The worktree script didn't finish within ${WORKTREE_SCRIPT_TIMEOUT_MINUTES} minutes, so Loom stopped it.`, printed);
-    if (exit.error !== undefined) return failed(`The worktree script was cut short: ${exit.error}`, printed);
-    if (exit.exitCode !== 0) return failed(`The worktree script failed with exit code ${exit.exitCode}.`, printed);
-    return { state: 'passed' };
-  })();
-  return {
-    ended,
-    async stop(by) {
-      stoppedBy ??= by;
-      await channel?.kill().catch(() => {});
-      await ended;
-    },
-  };
+  const { ended, stop } = runShell(environment, { script, cwd: worktree, env: { LOOM_CHECKOUT: checkout }, timeoutMs: WORKTREE_SCRIPT_TIMEOUT_MS, onStdout: keep, onStderr: keep }, clock);
+  return { ended: ended.then((end) => outcomeOf(end, output.toString('utf8'))), stop };
 }
 
-function shellRunning(script: string, os: string | undefined): { command: string; args: string[] } {
-  if (os === 'windows') return { command: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script] };
-  return { command: 'sh', args: ['-c', 'exec "${SHELL:-sh}" -c "$1"', 'sh', script] };
+function outcomeOf(end: ShellEnd, printed: string): ScriptOutcome {
+  switch (end.kind) {
+    case 'not-started':
+      return { state: 'failed', failure: `The worktree script couldn't start: ${end.error}` };
+    case 'stopped':
+      return end.by === 'loom' ? { state: 'stopped' } : failed('You stopped the worktree script before it finished.', printed);
+    case 'timed-out':
+      return failed(`The worktree script didn't finish within ${WORKTREE_SCRIPT_TIMEOUT_MINUTES} minutes, so Loom stopped it.`, printed);
+    case 'cut-short':
+      return failed(`The worktree script was cut short: ${end.error}`, printed);
+    case 'exited':
+      return end.exitCode === 0 ? { state: 'passed' } : failed(`The worktree script failed with exit code ${end.exitCode}.`, printed);
+  }
 }
 
 function failed(why: string, output: string): ScriptOutcome {

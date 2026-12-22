@@ -7,9 +7,17 @@ import { splitDetails } from '../shared/errors';
 import { addToContextMenu, copyText } from './ContextMenu';
 import { useKeptState } from './drafts';
 import { Popover, stepIndex } from './Popover';
+import { shellQuoted, useCommandHistory } from './command-line';
 import { PromptEditor, type PromptHandle } from './PromptEditor';
+import type { KnownTokens } from './prompt-tokens';
 
 const MAX_SUGGESTED = 50;
+
+export interface CommandLine {
+  history: readonly string[];
+  held?: boolean;
+  run: (command: string) => Promise<boolean>;
+}
 
 export function Composer({
   agent,
@@ -44,6 +52,7 @@ export function Composer({
   onEscape,
   onDisabledWithFocus,
   draftKey,
+  commandLine,
 }: {
   agent: string;
   agentPicker?: ReactNode;
@@ -77,6 +86,7 @@ export function Composer({
   onEscape?: () => void;
   onDisabledWithFocus?: () => void;
   draftKey?: string;
+  commandLine?: CommandLine;
 }) {
   const id = useId();
   const [draft, setDraftState] = useKeptState(draftKey, 'text', '');
@@ -85,9 +95,16 @@ export function Composer({
     setDraftState(value);
     setCaret(at);
   };
+  const [commandMode, setCommandMode] = useKeptState(draftKey, 'commandMode', false);
+  const typingUserCommand = commandMode && !!commandLine;
+  const commandHistory = useCommandHistory(commandLine?.history ?? NO_HISTORY);
+  const leaveCommandMode = () => {
+    setCommandMode(false);
+    commandHistory.leave();
+  };
   useEffect(() => {
-    onDraftChange?.(draft);
-  }, [draft]);
+    onDraftChange?.(typingUserCommand ? '' : draft);
+  }, [draft, typingUserCommand]);
   const prompt = useRef<PromptHandle>(null);
   useEffect(() => {
     if (focusRequest) prompt.current?.focus();
@@ -108,6 +125,7 @@ export function Composer({
   useEffect(() => {
     if (clearedFor === clearKey) return;
     setClearedFor(clearKey);
+    leaveCommandMode();
     if (answeredFor.current !== undefined && answeredFor.current === clearedFor) answeredFor.current = undefined;
     else setDraft('');
   }, [clearKey]);
@@ -116,10 +134,10 @@ export function Composer({
   const latestFiles = useRef(files);
   latestFiles.current = files;
   const sendingFiles = useRef<AttachedFile[]>([]);
-  const attachable = canAttach && !disabled;
+  const attachable = canAttach && !disabled && !typingUserCommand;
   const attached = attachable ? files : NO_FILES;
   const [sending, setSending] = useState(false);
-  const canSend = !disabled && !held && !sending && (canSendEmpty || draft.trim() !== '' || attached.length > 0 || comments.length > 0);
+  const canSend = !disabled && !sending && (typingUserCommand ? !commandLine.held && draft.trim() !== '' : !held && (canSendEmpty || draft.trim() !== '' || attached.length > 0 || comments.length > 0));
   const picker = useRef<HTMLInputElement>(null);
   const api = useApi();
   const [refused, setRefused] = useState<string>();
@@ -153,22 +171,35 @@ export function Composer({
     setDraft(without(draft), without(draft.slice(0, caret)).length);
   };
 
-  const menu = useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes });
-  const typingCommand = !!commandTyped(draft, caret);
+  const menu = useMenu({ draft, caret, commands: typingUserCommand ? NO_COMMANDS : commands, loadFiles, loadSubagentTypes: typingUserCommand ? undefined : loadSubagentTypes });
+  const typingCommand = !typingUserCommand && !!commandTyped(draft, caret);
   useEffect(() => {
     if (typingCommand) refreshCommands?.();
   }, [typingCommand]);
   const completing = menu.open?.start;
-  const known = useMemo(() => ({ commands, subagents: menu.subagents.map(({ mention }) => mention), paths: menu.paths, attachments: attached.map(({ name }) => name), completing }), [commands, menu.subagents, menu.paths, attached, completing]);
-  const fullPlaceholder = withTips(placeholder, {
+  const known = useMemo(() => typingUserCommand ? NOTHING_KNOWN : ({ commands, subagents: menu.subagents.map(({ mention }) => mention), paths: menu.paths, attachments: attached.map(({ name }) => name), completing }), [typingUserCommand, commands, menu.subagents, menu.paths, attached, completing]);
+  const fullPlaceholder = typingUserCommand ? COMMAND_PLACEHOLDER : withTips(placeholder, {
+    userCommands: tips && !!commandLine,
     mentions: tips && !!loadFiles,
     commands: tips && commands.length > 0,
     diffComments: disabled ? 0 : comments.filter((c) => !isConversationComment(c)).length,
   });
 
+  const runUserCommand = async (run: CommandLine['run']) => {
+    const command = draft;
+    setSending(true);
+    setDraft('');
+    leaveCommandMode();
+    const started = await run(command).finally(() => setSending(false));
+    if (started) return;
+    setCommandMode(true);
+    setDraftState((typed) => typed || command);
+    setCaret(command.length);
+  };
   const send = async (event?: { preventDefault(): void }) => {
     event?.preventDefault();
     if (!canSend) return;
+    if (typingUserCommand) return runUserCommand(commandLine.run);
     const sent = { text: draft, files: attached, for: clearKey };
     setSending(true);
     setDraft('');
@@ -193,6 +224,29 @@ export function Composer({
       }
     }
   };
+  const inserted = (option: MenuOption) => {
+    if (!('mention' in option)) return `/${option.name}`;
+    return typingUserCommand && option.kind !== 'subagent' ? shellQuoted(option.path) : option.mention;
+  };
+  const switchesCommandMode = (event: KeyboardEvent): boolean => {
+    if (!commandLine || disabled) return false;
+    if (!typingUserCommand) {
+      if (event.key !== '!' || draft) return false;
+      setCommandMode(true);
+      return true;
+    }
+    if (event.key !== 'Escape' && !(event.key === 'Backspace' && !draft)) return false;
+    leaveCommandMode();
+    return true;
+  };
+  const recallsCommand = (event: KeyboardEvent): boolean => {
+    if (!typingUserCommand || event.shiftKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return false;
+    const older = event.key === 'ArrowUp';
+    if ((older ? draft.slice(0, caret) : draft.slice(caret)).includes('\n')) return false;
+    const command = commandHistory.recall(older ? 'older' : 'newer', draft);
+    if (command !== undefined) setDraft(command);
+    return true;
+  };
   const pick = (index: number) => {
     const open = menu.open;
     if (!open) return;
@@ -201,7 +255,7 @@ export function Composer({
     const quoted = open.kind === 'mention' ? (QUOTED_MENTION.exec(draft.slice(open.start))?.[0] ?? '') : '';
     const end = Math.max(caret, open.start + quoted.length);
     const rest = /^\S*\s?/.exec(draft.slice(end))![0];
-    prompt.current?.replace(open.start, end + rest.length, `${'mention' in option ? option.mention : `/${option.name}`} `);
+    prompt.current?.replace(open.start, end + rest.length, `${inserted(option)} `);
   };
   const onKeyDown = (event: KeyboardEvent) => {
     // Enter ends a word being composed by an input method; it doesn't send.
@@ -223,6 +277,10 @@ export function Composer({
     if (open && event.key === 'Escape') {
       event.preventDefault();
       menu.dismiss();
+      return;
+    }
+    if (switchesCommandMode(event) || recallsCommand(event)) {
+      event.preventDefault();
       return;
     }
     if (onEscape && event.key === 'Escape') {
@@ -287,7 +345,7 @@ export function Composer({
           {refused}
         </div>
       )}
-      <div className={`composer${dock ? ' docked' : ''}${dock ? ' answering' : ''}`} onDragOver={(event) => attachable && event.preventDefault()} onDrop={onDrop}>
+      <div className={`composer${dock ? ' docked' : ''}${dock ? ' answering' : ''}${typingUserCommand ? ' command-line' : ''}`} onDragOver={(event) => attachable && event.preventDefault()} onDrop={onDrop}>
         {dock}
         {menu.open && <MenuList id={listId} open={menu.open} optionId={optionId} onHover={menu.setActive} onPick={pick} />}
         {reply !== undefined && (
@@ -331,7 +389,7 @@ export function Composer({
         <div onContextMenu={onContextMenu}>
           <PromptEditor
             ref={prompt}
-            label="Prompt"
+            label={typingUserCommand ? 'Command' : 'Prompt'}
             controls={menu.open ? listId : undefined}
             activeDescendant={menu.open?.options.length ? optionId(menu.open.active) : undefined}
             placeholder={fullPlaceholder}
@@ -353,7 +411,7 @@ export function Composer({
           />
         </div>
         {!dock && <div className="ctoolbar">
-          {canAttach && (
+          {canAttach && !typingUserCommand && (
             <>
               <button className="icon-btn" type="button" title="Attach files or images" aria-label="Attach" disabled={disabled} onClick={() => picker.current?.click()}>
                 <Paperclip className="sm" />
@@ -388,8 +446,8 @@ export function Composer({
             </button>
           )}
           <button className="primary send" type="submit" disabled={!canSend}>
-            {queueing ? <ListPlus /> : <ArrowUp />}
-            {queueing ? 'Queue' : 'Send'}
+            {typingUserCommand ? <SquareTerminal /> : queueing ? <ListPlus /> : <ArrowUp />}
+            {typingUserCommand ? 'Run' : queueing ? 'Queue' : 'Send'}
           </button>
         </div>}
       </div>
@@ -397,8 +455,8 @@ export function Composer({
   );
 }
 
-function withTips(placeholder: string, { mentions, commands, diffComments }: { mentions: boolean; commands: boolean; diffComments: number }): string {
-  const keys = [mentions && '@ to mention a file or Subagent', commands && '/ for commands'].filter(Boolean).join(', ');
+function withTips(placeholder: string, { mentions, commands, userCommands, diffComments }: { mentions: boolean; commands: boolean; userCommands: boolean; diffComments: number }): string {
+  const keys = [mentions && '@ to mention a file or Subagent', commands && '/ for commands', userCommands && '! to run a command'].filter(Boolean).join(', ');
   const comments = diffComments && `Your ${diffComments} diff ${diffComments === 1 ? 'comment goes' : 'comments go'} with it.`;
   return [placeholder, keys && (comments ? `${keys}.` : keys), comments].filter(Boolean).join(' ');
 }
@@ -408,6 +466,9 @@ type LoadSubagentTypes = (fresh: boolean) => Promise<SubagentType[]>;
 const NO_SUBAGENTS: SubagentType[] = [];
 const NO_COMMANDS: AgentCommand[] = [];
 const NO_FILES: AttachedFile[] = [];
+const NO_HISTORY: string[] = [];
+const NOTHING_KNOWN: KnownTokens = { commands: [], subagents: [], paths: [], attachments: [] };
+const COMMAND_PLACEHOLDER = 'Run a command in the working copy… Esc to go back to your message';
 
 const QUOTED_MENTION = /^@"\S+ \(\S+\)"/;
 

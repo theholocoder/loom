@@ -12,7 +12,7 @@ import { settledItem, type Transcripts } from './transcripts';
 
 const HANDOVER_FILE = 'earlier-conversation.md';
 
-const COPIED = new Set<TranscriptItem['kind']>(['user', 'agent', 'thinking', 'tool', 'plan', 'compaction', 'question', 'trust', 'approval', 'error', 'interruption', 'model', 'html', 'forked']);
+const COPIED = new Set<TranscriptItem['kind']>(['user', 'agent', 'thinking', 'tool', 'plan', 'compaction', 'question', 'trust', 'approval', 'error', 'interruption', 'model', 'html', 'forked', 'user-command']);
 
 const SAID_OR_DONE = new Set<TranscriptItem['kind']>(['user', 'agent', 'tool']);
 
@@ -59,7 +59,7 @@ export class SessionForks {
   }
 
   async copyTo(id: number, { session, history }: ForkSource): Promise<void> {
-    const kept = history.filter((item) => COPIED.has(item.kind));
+    const kept = history.filter((item) => COPIED.has(item.kind) && !(item.kind === 'user-command' && !item.ended));
     const copied = await Promise.all(kept.map((item, at) => this.copyItem(session.id, id, item).then((copy) => ({ ...placedAt(copy, kept), id: at }) as TranscriptItem)));
     this.deps.transcripts.start(id, copied);
     this.deps.transcripts.add(id, { kind: 'forked', sessionId: session.id, title: session.title, length: history.length, ...(copied.length ? {} : { handedOver: true as const }) });
@@ -137,6 +137,11 @@ export class SessionForks {
 }
 
 function placedAt(item: TranscriptItem, kept: readonly TranscriptItem[]): TranscriptItem {
+  if (item.kind === 'user' && item.userCommands) return { ...item, userCommands: item.userCommands.map((itemId) => kept.findIndex((other) => other.id === itemId)) };
+  if (item.kind === 'user-command' && item.ended) {
+    const sent = kept.some((other) => other.kind === 'user' && other.userCommands?.includes(item.id));
+    return { ...item, ended: { ...item.ended, delivery: sent ? 'sent' : 'excluded' } };
+  }
   if (item.kind !== 'agent' || !item.endedRun) return item;
   const { at, lastItem } = item.endedRun;
   return { ...item, endedRun: { at, lastItem: kept.findLastIndex((other) => other.id <= lastItem) } };

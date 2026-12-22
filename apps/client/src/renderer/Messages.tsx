@@ -1,4 +1,4 @@
-import { CircleX, GitFork, Reply, ShieldCheck, ShieldOff, type LucideIcon } from 'lucide-react';
+import { CircleX, GitFork, Reply, ShieldCheck, ShieldOff, SquareTerminal, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { modelNameIn, type ModelChoice, type Session, type TranscriptItem } from '../shared/api';
 import { AgentAttachmentList, AttachmentList, InlineImages, type ImageSource, type ShownImage } from './Attachments';
@@ -13,7 +13,7 @@ import { FoldLine, ThinkingBlock } from './WorkCards';
 
 export function UserMessage({ sessionId, parentId, item, onFork, onOpenSession }: { sessionId: number; parentId?: number; item: Extract<TranscriptItem, { kind: 'user' }>; onFork?: () => void; onOpenSession?: (session: Session) => void }) {
   const notifications = item.notifications && <NotificationLabels notifications={item.notifications} onOpen={onOpenSession} />;
-  if (notifications && !item.text && !item.attachments) return <div data-item-id={item.id}>{notifications}</div>;
+  if (notifications && !item.text && !item.attachments && !item.userCommands) return <div data-item-id={item.id}>{notifications}</div>;
   return (
     <div className="msg user" data-item-id={item.id}>
       {item.byParent && parentId !== undefined && <SentByParentLabel parentId={parentId} onOpen={onOpenSession} />}
@@ -21,6 +21,7 @@ export function UserMessage({ sessionId, parentId, item, onFork, onOpenSession }
       <div className="bubble">
         {item.text && <Markdown text={item.text} flavour="user" />}
         {item.attachments && <AttachmentList sessionId={sessionId} attachments={item.attachments} />}
+        {item.userCommands && <UserCommandsCount count={item.userCommands.length} />}
       </div>
       <div className="msg-actions">
         <MessageTime at={item.at} />
@@ -28,6 +29,15 @@ export function UserMessage({ sessionId, parentId, item, onFork, onOpenSession }
         {onFork && <ForkAction onFork={onFork} />}
       </div>
     </div>
+  );
+}
+
+export function UserCommandsCount({ count }: { count: number }) {
+  return (
+    <span className="user-commands-count">
+      <SquareTerminal className="sm" aria-hidden />
+      {`With ${count} command ${count === 1 ? 'result' : 'results'}`}
+    </span>
   );
 }
 

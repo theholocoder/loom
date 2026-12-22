@@ -1,6 +1,6 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
-import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type AgentRun, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, canRunUserCommands, stopsBackgroundCommands, withUserCommandsRunning, type AgentConfig, type AgentRecovery, type AgentRun, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
 import { heldBackTogether, type HeldBack } from '../../shared/nested-sessions';
 import { issueBranch, namedByModel, suggestBranch } from '../../shared/branches';
 import { SessionForks, type GivenContext, type NativeFork } from './session-forks';
@@ -15,9 +15,10 @@ import { mergeRequestForge } from '../projects/merge-requests';
 import type { LoomDatabase } from '../storage/database';
 import { branchWhere, checkBranchName, commitWork, createWorktree, tryFetchOrigin, type Fetched, findWorktree, isWorkingTree, listBranches, listFiles, pathExists, removeWorktree, walkFiles, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
 import { failedSetup, firstSetup, named, NO_WORKTREE_YET, progressed, runningScript, scriptFailed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
+import { UserCommands } from './user-commands';
 import { runWorktreeScript, scriptFailureNote, type RunningScript, type ScriptOutcome } from './worktree-script';
 import { checkAnswer } from '../../shared/answers';
-import { goingOn, awaitedLimitReset, inRunOrAsking } from '../../shared/going-on';
+import { lastOfConversation, goingOn, awaitedLimitReset, inRunOrAsking } from '../../shared/going-on';
 import { classifyApproval, mayPush, type ApprovalContext, type ApprovalVerdict } from './approvals';
 import { checkAttachments, type Attachments } from './attachments';
 import { Subagents } from './subagents';
@@ -158,6 +159,7 @@ export class Sessions {
   private readonly forks: SessionForks;
   private readonly linkCalls: LinkCalls;
   private readonly runCards: RunCards;
+  private readonly userCommands: UserCommands;
   private readonly nestedSessionTools: NestedSessionTools;
   private readonly live: Map<number, AgentSession>;
   private readonly idleStops: Map<number, TimerHandle>;
@@ -195,7 +197,7 @@ export class Sessions {
     const perSession = (this.perSession = new PerSession(clock));
     const shuttingDown = () => this.shuttingDown;
     const environmentOf = (session: Pick<Session, 'projectId'>) => this.environmentOf(session);
-    const store = (this.store = new SessionStore(db, perSession, options.onChange));
+    const store = (this.store = new SessionStore(db, perSession, (sessions) => options.onChange(sessions.map(withUserCommandsRunning))));
     const transcripts = (this.transcripts = new Transcripts({ db, clock, perSession, store, onAsk: (id, ask) => this.treeAsks.changed(id, ask) }));
     this.treeAsks = new TreeAsks({ perSession, store, transcripts });
     this.subagents = new Subagents({ db, clock, write: (write) => store.write(write) });
@@ -244,6 +246,7 @@ export class Sessions {
     this.agentImages = new AgentImages({ perSession, store, transcripts, attachments: options.attachments, environmentOf, shuttingDown });
     this.forks = new SessionForks({ store, transcripts, attachments: options.attachments, agentImages: this.agentImages, forksOf: (session) => this.adapterOf(session).forks, inRun: inRunOrAsking });
     this.runCards = new RunCards({ perSession, store, transcripts });
+    this.userCommands = new UserCommands({ clock, perSession, store, transcripts, environmentOf, lastEnded: (id, end) => this.lastUserCommandEnded(id, end.kind === 'stopped') });
     this.linkCalls = new LinkCalls({ perSession, transcripts, link: (id, tool, named) => this.linkNamed(id, tool, named) });
     this.nestedSessionTools = new NestedSessionTools({
       sessions: () => store.values(),
@@ -401,7 +404,7 @@ export class Sessions {
   }
 
   list(): Session[] {
-    return this.store.list();
+    return this.store.list().map(withUserCommandsRunning);
   }
 
   async create(params: Commands['sessions.create']['params'], options: { title?: string; parentId?: number } = {}): Promise<Session> {
@@ -782,19 +785,23 @@ export class Sessions {
     if (reopening) this.assertCanReopen(id);
     else if (!queues()) this.assertCanReply(id);
     const attachments = newAttachments.length ? await this.options.attachments.store(id, newAttachments) : undefined;
-    const message = messageOf({ text, attachments, byParent: sentByParent(byParent) });
+    const held = byParent || isSlashCommand(text) ? [] : this.userCommands.held(id);
+    const message = messageOf({ text, attachments, userCommands: held.length ? held : undefined, byParent: sentByParent(byParent) });
     this.resetAutoPrompts(id);
     if (!byParent) this.nestedSessionInbox.resetTurns(id);
     if (reopening) {
       this.assertCanReopen(id);
       this.reply(id, message, { reopening });
+      this.userCommands.deliver(id, held, 'sent');
       return 'sent';
     }
     if (!queues()) {
       this.reply(id, message);
+      this.userCommands.deliver(id, held, 'sent');
       return 'sent';
     }
     const queued = this.queue.enqueue(id, message);
+    this.userCommands.deliver(id, held, 'sent');
     const run = this.runs.get(id);
     if (!byParent && this.isStuck(id) && run && run.interruption?.sendNow === undefined) this.interrupt(id, run, { sendNow: queued.id });
     return 'queued';
@@ -863,12 +870,60 @@ export class Sessions {
     this.sendNext(id, message);
   }
 
-  removeQueued({ id, queuedId }: { id: number; queuedId: number }): void {
-    this.queue.remove(id, queuedId);
+  async removeQueued({ id, queuedId }: { id: number; queuedId: number }): Promise<void> {
+    await this.transcripts.load(id);
+    const { userCommands = [] } = this.queue.remove(id, queuedId);
+    this.userCommands.deliver(id, userCommands, 'held');
   }
 
-  editQueued({ id, queuedId, text }: { id: number; queuedId: number; text: string }): void {
+  async editQueued({ id, queuedId, text }: { id: number; queuedId: number; text: string }): Promise<void> {
+    await this.transcripts.load(id);
     this.queue.edit(id, queuedId, text);
+    const { userCommands } = this.queue.queued(id, queuedId);
+    if (!userCommands || !isSlashCommand(text.trim())) return;
+    this.queue.dropUserCommands(id, queuedId);
+    this.userCommands.deliver(id, userCommands, 'held');
+  }
+
+  async runUserCommand({ id, command }: Commands['sessions.runUserCommand']['params']): Promise<void> {
+    if (typeof command !== 'string' || !command.trim()) throw new UserError('Type a command to run.');
+    this.assertSetUp(id);
+    await this.transcripts.load(id);
+    this.assertCanPrompt(id);
+    if (this.archiving.has(id)) throw new UserError('This Session is being archived.');
+    if (this.deleting.has(id)) throw new UserError('This Session is being deleted.');
+    if (this.shuttingDown) throw new UserError('Loom is quitting.');
+    if (this.scripts.has(id) || !canRunUserCommands(this.store.get(id))) throw new UserError(SETTING_UP);
+    this.snoozes.endSnooze(id);
+    this.userCommands.run(id, command.trim());
+  }
+
+  stopUserCommand({ id, itemId }: Commands['sessions.stopUserCommand']['params']): Promise<void> {
+    this.store.get(id);
+    return this.userCommands.stop(id, itemId);
+  }
+
+  async holdUserCommand({ id, itemId, held }: Commands['sessions.holdUserCommand']['params']): Promise<void> {
+    checkTrueOrFalse(held, 'Whether the result is held');
+    this.store.get(id);
+    await this.transcripts.load(id);
+    this.userCommands.hold(id, itemId, held);
+  }
+
+  async sendUserCommands({ id }: Commands['sessions.sendUserCommands']['params']): Promise<void> {
+    this.assertSetUp(id);
+    await this.transcripts.load(id);
+    this.assertCanPrompt(id);
+    if (!this.userCommands.held(id).length) throw new UserError('There is no result to send.');
+    await this.prompt(id, '', []);
+    this.nestedSessionInbox.tell(this.store.get(id), messageNotification(this.store.get(id), ''));
+  }
+
+  private lastUserCommandEnded(id: number, stopped: boolean): void {
+    const session = this.store.get(id);
+    if (withUserCommandsRunning(session) === session) return;
+    this.store.update(id, { unread: true, updatedAt: this.options.clock.now() });
+    if (!stopped) this.options.onNews?.(id, 'finished');
   }
 
   async stop({ id }: { id: number }): Promise<void> {
@@ -879,7 +934,12 @@ export class Sessions {
     await this.switched(id);
     const run = this.runs.get(id);
     if (run) return this.interrupt(id, run, {});
-    if (!stopsBackgroundCommands(this.store.get(id))) throw new UserError('The agent is not working on this Session.');
+    const stopsCommands = this.userCommands.isRunning(id);
+    if (stopsCommands) await this.userCommands.stopAll(id, 'user');
+    if (!stopsBackgroundCommands(this.store.get(id))) {
+      if (stopsCommands) return;
+      throw new UserError('The agent is not working on this Session.');
+    }
     this.transcripts.add(id, { kind: 'interruption', by: 'stop' });
     this.closeAgent(id, 'stop its Background commands');
     this.backgroundGone(id);
@@ -1109,7 +1169,7 @@ export class Sessions {
     await this.switched(id);
     const session = this.store.get(id);
     if (session.worktreeMissing) throw new UserError("This Session's worktree is missing; it can only be archived.");
-    const prompt = items.at(-2);
+    const [, prompt] = lastOfConversation(items);
     if (goingOn(session, items) !== 'retry' || prompt?.kind !== 'user') throw new UserError('There is nothing to retry: send a new prompt instead.');
     this.assertCanPrompt(id);
     const environment = this.environmentOf(session);
@@ -1125,7 +1185,7 @@ export class Sessions {
     const session = this.store.get(id);
     if (session.worktreeMissing) throw new UserError("This Session's worktree is missing; it can only be archived.");
     if (goingOn(session, items) !== 'continue') throw new UserError('There is nothing to continue: send a new prompt instead.');
-    const last = items.at(-1);
+    const [last] = lastOfConversation(items);
     const text =
       session.waitingReason === 'stopped' ? CONTINUE_AFTER_STOP_PROMPT : session.waitingReason === 'error' && last?.kind === 'error' ? continueAfterErrorPrompt(last.message) : CONTINUE_PROMPT;
     this.reply(id, { text });
@@ -1856,6 +1916,7 @@ export class Sessions {
 
   private async stopAgent(id: number): Promise<void> {
     await this.scripts.get(id)?.stop('loom');
+    await this.userCommands.stopAll(id, 'loom');
     this.backgroundGone(id);
     this.endRun(id);
     const agent = this.live.get(id);
@@ -1934,7 +1995,7 @@ export class Sessions {
 
   private isLeftWaiting(session: Session): boolean {
     const { id, status, snoozedUntil, mergeRequestState } = session;
-    if (status !== 'waiting' || inRunOrAsking(session) || snoozedUntil !== undefined || mergeRequestState === 'open' || awaitsWorktree(session)) return false;
+    if (status !== 'waiting' || inRunOrAsking(session) || snoozedUntil !== undefined || mergeRequestState === 'open' || awaitsWorktree(session) || this.userCommands.isRunning(id)) return false;
     return !this.archiving.has(id) && !this.deleting.has(id) && !this.reopening.has(id);
   }
 
@@ -2010,7 +2071,7 @@ export class Sessions {
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
-    await Promise.all([...this.scripts.values()].map((script) => script.stop('loom')));
+    await Promise.all([this.userCommands.shutdown(), ...[...this.scripts.values()].map((script) => script.stop('loom'))]);
     this.snoozes.shutdown();
     this.limitContinues.shutdown();
     for (const handle of this.idleStops.values()) this.options.clock.clearTimeout(handle);
@@ -2313,9 +2374,11 @@ export class Sessions {
     void this.run(id, { ...message, text: this.agentTextOf(id, prompt) });
   }
 
-  private agentTextOf(id: number, prompt: Parameters<typeof promptTextOf>[0]): string {
+  private agentTextOf(id: number, prompt: Parameters<typeof promptTextOf>[0] & Pick<Message, 'userCommands'>): string {
     const { parentId } = this.store.get(id);
-    const text = promptTextOf(prompt, parentId === undefined ? undefined : (this.store.find(parentId) ?? { id: parentId }));
+    const results = prompt.userCommands?.length ? this.userCommands.promptOf(id, prompt.userCommands) : '';
+    const said = promptTextOf(prompt, parentId === undefined ? undefined : (this.store.find(parentId) ?? { id: parentId }));
+    const text = [results, said].filter(Boolean).join('\n\n');
     const failure = this.scriptFailures.get(id);
     if (failure === undefined) return text;
     this.scriptFailures.delete(id);
@@ -2330,8 +2393,8 @@ export class Sessions {
   }
 
   private news(id: number, reason: WaitingReason): void {
-    this.options.onNews?.(id, reason);
     const session = this.store.get(id);
+    if (withUserCommandsRunning(session) === session) this.options.onNews?.(id, reason);
     this.nestedSessionInbox.tell(session, notificationOf(session, reason, this.transcripts.loaded(id)?.value ?? []));
   }
 

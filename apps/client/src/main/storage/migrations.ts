@@ -527,4 +527,7 @@ export const migrations: Migration[] = [
       .addPrimaryKeyConstraint('leftover_auto_merges_pk', ['project_id', 'number'])
       .execute();
   },
+  async (db) => {
+    await db.schema.alterTable('queued_messages').addColumn('user_commands', 'text').execute();
+  },
 ];

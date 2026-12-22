@@ -713,6 +713,7 @@ export interface Session {
   runningSubagents?: number;
   backgroundCommands?: number;
   backgroundOnly?: true;
+  runningUserCommands?: number;
   model?: string;
   effort?: string;
   primaryAgent?: string;
@@ -728,6 +729,16 @@ export interface Session {
   continuesAt?: number;
   createdAt: number;
   updatedAt: number;
+}
+
+export function canRunUserCommands({ status, setup, worktreeMissing }: Pick<Session, 'status' | 'setup' | 'worktreeMissing'>): boolean {
+  return status !== 'archived' && !worktreeMissing && !setup?.steps.some((step) => (step.kind === 'worktree' || step.kind === 'script') && (step.state === 'waiting' || step.state === 'running')) && !(setup && setupFailed(setup));
+}
+
+export function withUserCommandsRunning(session: Session): Session {
+  const { waitingReason, ...rest } = session;
+  const settled = session.status === 'waiting' && (waitingReason === 'finished' || waitingReason === 'stopped');
+  return session.runningUserCommands && settled ? { ...rest, status: 'working', backgroundOnly: true } : session;
 }
 
 export function stopsBackgroundCommands({ status, backgroundOnly, backgroundCommands, runningSubagents }: Session): boolean {
@@ -791,11 +802,12 @@ export interface QueuedMessage {
   id: number;
   text: string;
   attachments?: Attachment[];
+  userCommands?: number[];
   byParent?: true;
 }
 
-export function hasNothingToSend({ text, attachments }: Pick<QueuedMessage, 'text' | 'attachments'>): boolean {
-  return !text.trim() && !attachments?.length;
+export function hasNothingToSend({ text, attachments, userCommands }: Pick<QueuedMessage, 'text' | 'attachments' | 'userCommands'>): boolean {
+  return !text.trim() && !attachments?.length && !userCommands?.length;
 }
 
 export type NewAttachment = {
@@ -1142,8 +1154,37 @@ export interface ForkPoint {
   itemId: number;
 }
 
+export type UserCommandOutcome = { kind: 'exited'; exitCode: number } | { kind: 'failed'; error: string } | { kind: 'stopped' } | { kind: 'timed-out' } | { kind: 'quit' };
+
+export type UserCommandDelivery = 'held' | 'excluded' | 'sent';
+
+export interface UserCommandItem {
+  kind: 'user-command';
+  id: number;
+  command: string;
+  output: string;
+  ended?: { outcome: UserCommandOutcome; delivery: UserCommandDelivery };
+}
+
+export const USER_COMMAND_TIMEOUT_MINUTES = 10;
+
+export function userCommandOutcomeText(outcome: UserCommandOutcome): string {
+  switch (outcome.kind) {
+    case 'exited':
+      return `exit code ${outcome.exitCode}`;
+    case 'failed':
+      return `failed: ${outcome.error}`;
+    case 'stopped':
+      return 'stopped before it finished';
+    case 'timed-out':
+      return `stopped after ${USER_COMMAND_TIMEOUT_MINUTES} minutes`;
+    case 'quit':
+      return 'cut short: Loom quit';
+  }
+}
+
 export type TranscriptItem =
-  | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; byParent?: true; at?: number; notifications?: NestedSessionNotification[]; report?: DelegationReport }
+  | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; userCommands?: number[]; byParent?: true; at?: number; notifications?: NestedSessionNotification[]; report?: DelegationReport }
   | { kind: 'agent'; id: number; text: string; streaming: boolean; messageId?: string; model?: string; primaryAgent?: string; at?: number; endedRun?: { at: number; lastItem: number }; attachments?: AgentAttachment[] }
   | { kind: 'plan'; id: number; entries: PlanEntry[] }
   | { kind: 'compaction'; id: number; compactionId: string; status: CompactionStatus; manual?: true; before?: number; after?: number; summary?: string; error?: string }
@@ -1170,6 +1211,7 @@ export type TranscriptItem =
   | SessionAskItem
   | { kind: 'error'; id: number; message: string; betweenRuns?: true; limitResetsAt?: number }
   | { kind: 'interruption'; id: number; by: 'stop' | 'send-now' | 'quit' }
+  | UserCommandItem
   | { kind: 'model'; id: number; model?: string; effort?: string; primaryAgent?: string }
   | { kind: 'forked'; id: number; sessionId: number; title: string; length: number; handedOver?: true }
   | { kind: 'html'; id: number; title: string; key: string; source?: string; page?: string; error?: string }
@@ -1410,6 +1452,10 @@ export interface Commands {
   'sessions.files': { params: { id: number }; result: string[] };
   'sessions.skill': { params: { id: number; toolCallId: string }; result: SkillText };
   'sessions.stop': { params: { id: number }; result: void };
+  'sessions.runUserCommand': { params: { id: number; command: string }; result: void };
+  'sessions.stopUserCommand': { params: { id: number; itemId: number }; result: void };
+  'sessions.holdUserCommand': { params: { id: number; itemId: number; held: boolean }; result: void };
+  'sessions.sendUserCommands': { params: { id: number }; result: void };
   'sessions.stopSubagent': { params: { id: number; subagentId: string }; result: void };
   'sessions.removeQueued': { params: { id: number; queuedId: number }; result: void };
   'sessions.editQueued': { params: { id: number; queuedId: number; text: string }; result: void };

@@ -56,6 +56,7 @@ const COLUMNS = {
   runningSubagents: LIVE,
   backgroundCommands: LIVE,
   backgroundOnly: LIVE,
+  runningUserCommands: LIVE,
   model: (model) => ({ model: model ?? null }),
   effort: (effort) => ({ effort: effort ?? null }),
   primaryAgent: (primaryAgent) => ({ primary_agent: primaryAgent ?? null }),

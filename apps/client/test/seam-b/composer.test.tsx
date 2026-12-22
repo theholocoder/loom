@@ -511,13 +511,13 @@ describe('@ Subagents', () => {
 describe("the composer's placeholder", () => {
   it('tips @ for a file, and / once there are skills or commands, with no help line under the prompt', async () => {
     const { composer, prompt } = openSession(new FakeMain({ projects: [project], sessions: [finished] }));
-    expect(prompt.getAttribute('aria-placeholder')).toBe('Reply to OpenCode… @ to mention a file or Subagent');
+    expect(prompt.getAttribute('aria-placeholder')).toBe('Reply to OpenCode… @ to mention a file or Subagent, ! to run a command');
     expect(composer.queryByText(/Shift Enter|newline/)).toBeNull();
     cleanup();
 
     const commands: AgentCommand[] = [{ kind: 'skill', name: 'tdd' }];
     const withCommands = openSession(new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => commands }));
-    await waitFor(() => expect(withCommands.prompt.getAttribute('aria-placeholder')).toBe('Reply to OpenCode… @ to mention a file or Subagent, / for commands'));
+    await waitFor(() => expect(withCommands.prompt.getAttribute('aria-placeholder')).toBe('Reply to OpenCode… @ to mention a file or Subagent, / for commands, ! to run a command'));
   });
 
   it('tips them when starting a Session too', async () => {

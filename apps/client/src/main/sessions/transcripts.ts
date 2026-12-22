@@ -72,11 +72,10 @@ export class Transcript {
   }
 
   appendText(kind: StreamedKind, text: string, labels: () => Labels = () => ({}), messageId?: string): void {
-    const items = this.items;
-    const last = items.at(-1);
+    const last = this.lastOfRun();
     const named = kind === 'agent' && messageId !== undefined ? { messageId } : {};
     if (last?.kind === kind && last.streaming) {
-      this.topic.set([...items.slice(0, -1), { ...last, text: last.text + text, ...named }]);
+      this.topic.set(this.items.with(last.id, { ...last, text: last.text + text, ...named }));
       if (this.checkpointing === undefined) this.checkpointing = this.options.clock.setTimeout(() => this.checkpoint(), CHECKPOINT_MS);
     } else {
       this.endStreaming();
@@ -85,12 +84,11 @@ export class Transcript {
   }
 
   endStreaming(): void {
-    const items = this.items;
-    const last = items.at(-1);
+    const last = this.lastOfRun();
     if (!isStreamingText(last)) return;
     this.cancelCheckpoint();
     const ended = { ...last, streaming: false };
-    this.topic.set([...items.slice(0, -1), ended]);
+    this.topic.set(this.items.with(last.id, ended));
     this.save(ended);
   }
 
@@ -136,7 +134,7 @@ export class Transcript {
   checkpoint(): void {
     if (this.checkpointing === undefined) return;
     this.cancelCheckpoint();
-    const last = this.items.at(-1);
+    const last = this.lastOfRun();
     if (isStreamingText(last)) this.save(last);
   }
 
@@ -144,6 +142,10 @@ export class Transcript {
     if (this.checkpointing === undefined) return;
     this.options.clock.clearTimeout(this.checkpointing);
     this.checkpointing = undefined;
+  }
+
+  private lastOfRun(): TranscriptItem | undefined {
+    return this.items.findLast((item) => item.kind !== 'user-command');
   }
 
   private changed(item: TranscriptItem): void {
@@ -303,5 +305,6 @@ function isStreamingText(item: TranscriptItem | undefined): item is Extract<Tran
 
 function itemOf(row: Pick<EventsTable, 'seq' | 'kind' | 'data'>): TranscriptItem {
   const item = { ...(JSON.parse(row.data) as object), kind: row.kind, id: row.seq } as TranscriptItem;
+  if (item.kind === 'user-command' && !item.ended) return { ...item, ended: { outcome: { kind: 'quit' }, delivery: 'held' } };
   return item.kind === 'html' && !item.page ? { ...item, error: item.error ?? 'Loom quit before it had kept this page.' } : item;
 }

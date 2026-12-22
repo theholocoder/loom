@@ -1,10 +1,10 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
+import { APPROVAL_MODES, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, canRunUserCommands, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { DelegationFilterBar, nestedSessions, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type DelegationFilter } from './NestedSessions';
 import { delegationParts, needsYouOf, type DelegationPart } from './delegation-log';
 import { WAITING } from './status-looks';
-import { goingOn, awaitedLimitReset, inRunOrAsking } from '../shared/going-on';
+import { goingOn, awaitedLimitReset, inRunOrAsking, lastOfConversation } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, namedByModel, suggestBranch } from '../shared/branches';
 import { splitDetails, withDetails } from '../shared/errors';
 import { panelsIn } from '../shared/panels';
@@ -36,7 +36,8 @@ import { PageCard } from './PageCard';
 import { PlanCard, ToolCard, ToolRunCard, withRuns, type ToolRun } from './WorkCards';
 import { FullAccessMark } from './FullAccessMark';
 import { WorkingLine } from './WorkingLine';
-import { AgentMessage, TurnWorkFold, UserMessage } from './Messages';
+import { AgentMessage, TurnWorkFold, UserCommandsCount, UserMessage } from './Messages';
+import { UserCommandCard, type UserCommandActions } from './UserCommandCard';
 import { endedRunOf, foldWork, turnParts, turnsOf, type Said, type TurnPart, type TurnWork } from './turns';
 import { useConversationTail } from './conversation-tail';
 import { AgentOptions } from './AgentOptions';
@@ -879,7 +880,24 @@ export function SessionView({
   const openLink = (url: string) => void api.invoke('links.open', { url }).catch((e: unknown) => actionFailed((e as Error).message));
   const retry = () => runCommand(() => api.invoke('sessions.retry', { id: session.id }));
   const goOn = () => void runCommand(() => api.invoke('sessions.continue', { id: session.id }));
-  const offeredOn = (item: TranscriptItem) => (item === items.at(-1) ? going : undefined);
+  const offeredOn = (item: TranscriptItem) => (item === lastOfConversation(items)[0] ? going : undefined);
+  const runUserCommand = (command: string) =>
+    runCommand(async () => {
+      await api.invoke('sessions.runUserCommand', { id: session.id, command });
+      tail.backToLatest();
+    });
+  const userCommandsHistory = useMemo(() => items.flatMap((item) => (item.kind === 'user-command' ? [item.command] : [])).filter((command, at, all) => command !== all[at + 1]), [items]);
+  const takesUserCommands = session.status !== 'archived' && !session.worktreeMissing && setup !== 'failed';
+  const canRunNow = canRunUserCommands(session);
+  const userCommandActions: UserCommandActions | undefined = takesUserCommands
+    ? {
+        stop: (itemId) => void runCommand(() => api.invoke('sessions.stopUserCommand', { id: session.id, itemId })),
+        hold: (itemId, held) => void runCommand(() => api.invoke('sessions.holdUserCommand', { id: session.id, itemId, held })),
+        ...(!asked && { send: () => void runCommand(() => api.invoke('sessions.sendUserCommands', { id: session.id })) }),
+        ...(canRunNow && { runAgain: (command: string) => void runUserCommand(command) }),
+      }
+    : undefined;
+  const stopsUserCommands = working && !agentWorking && !!session.runningUserCommands;
   const atLimitReset: AtLimitReset | undefined = waitsOnLimit
     ? {
         label: going === 'retry' ? 'Retry when the limit resets' : 'Continue when the limit resets',
@@ -1048,6 +1066,8 @@ export function SessionView({
       item.id !== firstAsked?.id && <QuestionCard key={item.id} item={item} />
     ) : item.kind === 'approval' ? (
       <ApprovalCard key={item.id} item={item} onDecide={(decision, message) => api.invoke('sessions.approve', { id: session.id, itemId: item.id, decision, ...(message ? { message } : {}) })} />
+    ) : item.kind === 'user-command' ? (
+      <UserCommandCard key={item.id} item={item} actions={userCommandActions} />
     ) : item.kind === 'trust' ? (
       <TrustCard key={item.id} item={item} project={project?.name} onTrust={(trusted) => api.invoke('sessions.trust', { id: session.id, itemId: item.id, trusted })} />
     ) : item.kind === 'interruption' ? (
@@ -1228,8 +1248,9 @@ export function SessionView({
               </>
             }
             gauge={session.context && <ContextGauge context={session.context} />}
-            onStop={agentWorking || stopsBackgroundCommands(session) ? () => void runCommand(() => api.invoke('sessions.stop', { id: session.id })) : undefined}
-            stopLabel={agentWorking ? undefined : 'Stop the Background commands'}
+            onStop={agentWorking || stopsUserCommands || stopsBackgroundCommands(session) ? () => void runCommand(() => api.invoke('sessions.stop', { id: session.id })) : undefined}
+            commandLine={takesUserCommands ? { history: userCommandsHistory, held: !canRunNow, run: runUserCommand } : undefined}
+            stopLabel={agentWorking ? undefined : stopsUserCommands ? 'Stop the running commands' : 'Stop the Background commands'}
             queue={
               session.queue && session.status !== 'archived' ? (
                 <Queue
@@ -1495,6 +1516,7 @@ function Queue({
             <span className="grow ellipsis" title={message.text}>
               {message.text}
             </span>
+            {message.userCommands && <UserCommandsCount count={message.userCommands.length} />}
             {message.attachments && (
               <span className="row muted" title={message.attachments.map((a) => a.name).join('\n')} aria-label={`${message.attachments.length} attached`}>
                 <Paperclip className="sm" />
@@ -1528,7 +1550,7 @@ function Queue({
 function QueuedMessageEditor({ message, onSave, onCancel }: { message: QueuedMessage; onSave: (text: string) => Promise<void>; onCancel: () => void }) {
   const [text, setText] = useState(message.text);
   const [saving, setSaving] = useState(false);
-  const canSave = !saving && !hasNothingToSend({ text, attachments: message.attachments });
+  const canSave = !saving && !hasNothingToSend({ ...message, text });
   const save = async () => {
     if (!canSave) return;
     setSaving(true);
