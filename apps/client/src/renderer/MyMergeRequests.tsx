@@ -101,10 +101,9 @@ function Detail({ mergeRequest, sessions, onOpenSession }: { mergeRequest: MyMer
   const [tab, setTab] = useState<MergeRequestTab>('overview');
   const [actionError, setActionError] = useState<string>();
   const [generation, setGeneration] = useState(0);
-  const refresh = () => setGeneration((n) => n + 1);
   const { account, repository, number } = mergeRequest;
   const read = useRead(() => api.invoke('forge.mergeRequest', { account, repository, number }), [api, generation]);
-  useBranchRecheck(read, () => setGeneration((n) => n + 1));
+  const refresh = useBranchRecheck(read, () => setGeneration((n) => n + 1));
   const details = read.value;
   const forge = forgeName(account.kind);
   const ref = mergeRequestRef(account.kind, number);
@@ -148,7 +147,7 @@ function Detail({ mergeRequest, sessions, onOpenSession }: { mergeRequest: MyMer
           </div>
         ) : (
           <div role="tabpanel" id={`${ids}-overview`} aria-labelledby={`${ids}-tab-overview`}>
-            <MergeRequestOverview details={details} ci={details?.ci} forgeName={forge} onOpen={open} />
+            <MergeRequestOverview details={details} ci={details?.ci} forgeName={forge} ended={!!details && details.state !== 'open'} onOpen={open} />
           </div>
         )}
       </div>

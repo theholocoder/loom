@@ -1,5 +1,5 @@
-import { UserError } from '../../shared/errors';
-import type { ForgeKind, ForgeStatus, MergeRequestApproval, MergeRequestComment, MergeRequestDetails, MergeRequestReview, ReviewVerdict } from '../../shared/api';
+import { isExpected, UserError } from '../../shared/errors';
+import type { ForgeKind, ForgeStatus, ApprovalNeed, MergeRequestComment, MergeRequestDetails, MergeRequestReview, ReviewVerdict } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import { authorOf, ciOf, GITHUB_MERGEABLE, gitHubBranch, gitHubCi, gitHubState, gitLabCi, gitLabState, lineOf, timeOf, type GitHubAuthored, type GitHubContext, type GitHubMergeState, type GitLabMergeRequest } from './merge-request-activity';
 import { onGitLab, runJson, runJsonList, workingCopyOf, type GitLabPlace } from './forge-cli';
@@ -73,9 +73,9 @@ function branchOf({ conflicts, behind }: { conflicts?: boolean; behind?: boolean
   return conflicts === false ? 'mergeable' : 'unknown';
 }
 
-function gitHubApproval({ mergeStateStatus, reviewDecision }: GitHubPullRequest): MergeRequestApproval {
-  if (GITHUB_MERGEABLE.has(mergeStateStatus)) return { needs: 'nothing' };
-  return { needs: reviewDecision === 'REVIEW_REQUIRED' ? 'approval' : reviewDecision === 'CHANGES_REQUESTED' ? 'changes' : 'nothing' };
+function gitHubApproval({ mergeStateStatus, reviewDecision }: GitHubPullRequest): ApprovalNeed {
+  if (reviewDecision === 'REVIEW_REQUIRED' && !GITHUB_MERGEABLE.has(mergeStateStatus)) return { needs: 'approval' };
+  return { needs: reviewDecision === 'CHANGES_REQUESTED' && mergeStateStatus === 'BLOCKED' ? 'changes' : 'nothing' };
 }
 
 async function readGitHub(call: BridgeCall, host: string, repository: string, number: number): Promise<MergeRequestDetails> {
@@ -162,23 +162,29 @@ interface GitLabMergeChecks {
 
 const GITLAB_CHECKS_QUERY = 'query($path: ID!, $iid: String!) { project(fullPath: $path) { mergeRequest(iid: $iid) { mergeStatusEnum mergeabilityChecks { identifier status } } } }';
 
-/** Undefined on a GitLab too old to list its merge checks. */
 async function gitLabMergeChecks(run: (args: string[]) => Promise<unknown>, repository: string, number: number): Promise<GitLabMergeChecks | undefined> {
   try {
     const response = (await run(['api', 'graphql', '-f', `query=${GITLAB_CHECKS_QUERY}`, '-f', `path=${repository}`, '-f', `iid=${number}`])) as { data?: { project?: { mergeRequest?: GitLabMergeChecks | null } | null } | null };
     return response.data?.project?.mergeRequest ?? undefined;
-  } catch {
+  } catch (error) {
+    if (!isExpected(error)) console.error("could not read a Merge request's merge checks:", error);
     return undefined;
   }
 }
 
-function gitLabMergeState({ has_conflicts, detailed_merge_status: status }: GitLabView, checks: GitLabMergeChecks | undefined, { approvals_left: missing }: GitLabApprovals): Pick<MergeRequestDetails, 'branch' | 'approval'> {
-  const failed = (identifier: string) => !!checks?.mergeabilityChecks.some((check) => check.identifier === identifier && check.status === 'FAILED');
-  const checked = checks ? checks.mergeStatusEnum === 'CAN_BE_MERGED' : status === 'mergeable';
-  const conflicts = has_conflicts || failed('CONFLICT') || (checked ? false : undefined);
+/** GitLab before 17.10 says the CONFLICT check failed while it hasn't run it yet: only `mergeStatusEnum` tells the two apart. */
+function gitLabConflicts({ has_conflicts, detailed_merge_status }: GitLabView, checks: GitLabMergeChecks | undefined): boolean | undefined {
+  if (has_conflicts || checks?.mergeStatusEnum === 'CANNOT_BE_MERGED') return true;
+  if (!checks) return detailed_merge_status === 'mergeable' ? false : undefined;
+  const checking = checks.mergeabilityChecks.some(({ identifier, status }) => identifier === 'CONFLICT' && status === 'CHECKING');
+  return checks.mergeStatusEnum === 'CAN_BE_MERGED' && !checking ? false : undefined;
+}
+
+function gitLabMergeState(request: GitLabView, checks: GitLabMergeChecks | undefined, { approvals_left: missing }: GitLabApprovals): Pick<MergeRequestDetails, 'branch' | 'approval'> {
+  const fails = (status: string) => request.detailed_merge_status === status || !!checks?.mergeabilityChecks.some((check) => check.identifier === status.toUpperCase() && check.status === 'FAILED');
   return {
-    branch: branchOf({ conflicts, behind: status === 'need_rebase' || failed('NEED_REBASE') }),
-    approval: missing ? { needs: 'approval', missing } : { needs: status === 'requested_changes' || failed('REQUESTED_CHANGES') ? 'changes' : 'nothing' },
+    branch: branchOf({ conflicts: gitLabConflicts(request, checks), behind: fails('need_rebase') }),
+    approval: missing ? { needs: 'approval', missing } : { needs: fails('requested_changes') ? 'changes' : 'nothing' },
   };
 }
 

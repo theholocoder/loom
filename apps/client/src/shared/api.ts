@@ -377,7 +377,7 @@ export interface MergeRequestComment {
 
 export type BranchProblem = 'conflicts' | 'behind';
 
-export interface MergeRequestApproval {
+export interface ApprovalNeed {
   needs: 'nothing' | 'approval' | 'changes';
   missing?: number;
 }
@@ -400,7 +400,7 @@ export interface MergeRequestDetails extends ForgeLink {
   removed: number;
   ci: MergeRequestCi;
   branch: BranchProblem | 'mergeable' | 'unknown';
-  approval: MergeRequestApproval;
+  approval: ApprovalNeed;
   reviews: MergeRequestReview[];
   comments: MergeRequestComment[];
 }

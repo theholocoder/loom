@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { eventually, git, waitFor } from './harness';
-import type { TranscriptItem } from '../../src/shared/api';
+import type { ApprovalNeed, TranscriptItem } from '../../src/shared/api';
 import { GITHUB, GITLAB, pr, mr, machineOn, withSession, session, type MergeRequests } from './merge-requests';
 
 describe("the Merge request Panel's read of it", () => {
@@ -127,7 +127,7 @@ describe("the Merge request Panel's read of it", () => {
       removed: 2,
       ci: { status: 'passed', checks: [{ name: 'rspec', state: 'passed', url: 'https://ci/1' }] },
       branch: 'unknown',
-      approval: { needs: 'nothing' },
+      approval: { needs: 'changes' },
       reviews: [
         { author: 'erin', verdict: 'approved', body: '', url: mr(87), comments: [] },
         { author: 'grace', verdict: 'approved', body: '', url: mr(87), comments: [] },
@@ -207,6 +207,8 @@ describe('Whether the Forge would merge it', () => {
     ['glab', { conflicts: false, behind: true }, 'behind'],
     ['glab', { conflicts: false, behind: 'hidden' }, 'behind'],
     ['glab', {}, 'unknown'],
+    ['glab', { conflictCheck: 'FAILED' }, 'unknown'],
+    ['glab', { conflicts: false, conflictCheck: 'CHECKING' }, 'unknown'],
   ] as const)('reads how the branch stands from %s: %j', async (cli, fields, branch) => {
     expect((await read(cli, fields)).branch).toBe(branch);
   });
@@ -224,11 +226,13 @@ describe('Whether the Forge would merge it', () => {
     ['gh', { conflicts: false, behind: 'hidden', reviewDecision: 'REVIEW_REQUIRED' }, { needs: 'approval' }],
     ['gh', { conflicts: false, behind: 'hidden', reviewDecision: 'CHANGES_REQUESTED' }, { needs: 'changes' }],
     ['gh', { conflicts: false, reviewDecision: 'CHANGES_REQUESTED' }, { needs: 'nothing' }],
+    ['gh', { reviewDecision: 'CHANGES_REQUESTED' }, { needs: 'nothing' }],
+    ['glab', { conflicts: false, reviewers: ['erin'], requestedChanges: ['erin'] }, { needs: 'changes' }],
     ['gh', { conflicts: false, reviewDecision: 'APPROVED' }, { needs: 'nothing' }],
     ['glab', { conflicts: false, approvalsLeft: 2 }, { needs: 'approval', missing: 2 }],
     ['glab', { conflicts: false, approvalsLeft: 0 }, { needs: 'nothing' }],
     ['glab', { conflicts: false }, { needs: 'nothing' }],
-  ] as const)('reads what it needs from reviewers from %s: %j', async (cli, fields, approval) => {
+  ] satisfies ['gh' | 'glab', Partial<MergeRequests[number]>, ApprovalNeed][])('reads what it needs from reviewers from %s: %j', async (cli, fields, approval) => {
     expect((await read(cli, fields)).approval).toEqual(approval);
   });
 

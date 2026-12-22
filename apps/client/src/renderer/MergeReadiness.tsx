@@ -40,38 +40,49 @@ export function mergeBlockedBy(details: MergeRequestDetails, ref: string, forgeN
 }
 
 /** A Forge works out conflicts only once asked: the first read says it doesn't know, a later one does. */
-export function useBranchRecheck({ value, at }: ForgeReadState<MergeRequestDetails>, refresh: () => void): void {
-  const done = useRef<{ of?: string; count: number }>({ count: 0 });
-  const again = useRef(refresh);
-  again.current = refresh;
-  const of = value?.state === 'open' && value.branch === 'unknown' ? `${value.url}@${value.head ?? ''}` : undefined;
+export function useBranchRecheck({ value, loading }: ForgeReadState<MergeRequestDetails>, read: () => void): () => void {
+  const rechecks = useRef(0);
+  const again = useRef(read);
+  again.current = read;
+  const unknown = value?.state === 'open' && value.branch === 'unknown' ? `${value.url}@${value.head ?? ''}` : undefined;
   useEffect(() => {
-    if (!of) return;
-    if (done.current.of !== of) done.current = { of, count: 0 };
-    if (done.current.count >= MAX_RECHECKS) return;
+    rechecks.current = 0;
+  }, [unknown]);
+  useEffect(() => {
+    if (!unknown || loading || rechecks.current >= MAX_RECHECKS) return;
     const timer = setTimeout(() => {
-      done.current.count++;
+      rechecks.current++;
       again.current();
     }, RECHECK_MS);
     return () => clearTimeout(timer);
-  }, [of, at]);
+  }, [unknown, loading]);
+  return () => {
+    rechecks.current = 0;
+    read();
+  };
+}
+
+export interface AskAgent {
+  asked: boolean;
+  ask: (problem: BranchProblem) => void;
 }
 
 export function MergeReadiness({
   details,
   ci,
   forgeName,
+  ended,
   onOpen,
-  onAskAgent,
+  askAgent,
 }: {
   details: MergeRequestDetails | undefined;
   ci: MergeRequestCi | undefined;
   forgeName: string;
+  ended: boolean;
   onOpen: (url: string) => void;
-  onAskAgent?: (problem: BranchProblem) => Promise<void>;
+  askAgent?: AskAgent;
 }) {
   const id = useId();
-  const ended = !!details && details.state !== 'open';
   return (
     <section className="mr-sec" aria-labelledby={id}>
       <h3 id={id}>{ended ? 'Checks' : 'Ready to merge?'}</h3>
@@ -79,7 +90,7 @@ export function MergeReadiness({
       <ChecksRow ci={ci} forgeName={forgeName} onOpen={onOpen} />
       {details && !ended && (
         <>
-          <BranchRow key={`${details.url}@${details.head ?? ''}:${details.branch}`} details={details} onAskAgent={onAskAgent} />
+          <BranchRow details={details} askAgent={askAgent} />
           <ReviewsRow details={details} />
         </>
       )}
@@ -170,19 +181,14 @@ function CheckList({ checks, onOpen }: { checks: BabysitCheck[]; onOpen: (url: s
   );
 }
 
-function BranchRow({ details: { branch, targetBranch }, onAskAgent }: { details: MergeRequestDetails; onAskAgent?: (problem: BranchProblem) => Promise<void> }) {
-  const [asked, setAsked] = useState(false);
+function BranchRow({ details: { branch, targetBranch }, askAgent }: { details: MergeRequestDetails; askAgent?: AskAgent }) {
   if (branch === 'unknown') return <Row tone="neutral" name="Checking for conflicts…" />;
   if (branch === 'mergeable') return <Row tone="passed" name={`No conflicts with ${targetBranch}`} />;
-  const ask = () => {
-    setAsked(true);
-    onAskAgent?.(branch).catch(() => setAsked(false));
-  };
   return (
     <Row tone={branch === 'conflicts' ? 'failed' : 'attention'} name={branch === 'conflicts' ? `Conflicts with ${targetBranch}` : `Behind ${targetBranch}, rebase needed`}>
-      {onAskAgent && (
-        <button type="button" className="link status" disabled={asked} onClick={ask}>
-          {asked ? 'Asked the agent' : 'Ask the agent'}
+      {askAgent && (
+        <button type="button" className="link status" aria-disabled={askAgent.asked || undefined} onClick={() => !askAgent.asked && askAgent.ask(branch)}>
+          {askAgent.asked ? 'Asked the agent' : 'Ask the agent'}
         </button>
       )}
     </Row>

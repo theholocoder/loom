@@ -502,7 +502,10 @@ describe('Whether it is ready to merge', () => {
 
     refuse = false;
     fireEvent.click(await within(shown).findByRole('button', { name: 'Ask the agent' }));
-    expect((within(shown).getByRole('button', { name: 'Asked the agent' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(shown).getByRole('button', { name: 'Asked the agent' }));
+    fireEvent.click(within(shown).getByRole('tab', { name: 'Diff' }));
+    fireEvent.click(within(shown).getByRole('tab', { name: 'Overview' }));
+    fireEvent.click(within(shown).getByRole('button', { name: 'Asked the agent' }));
     await waitFor(() => expect(main.calls('sessions.requestRebase')).toEqual(Array(2).fill({ id: 1, problem: 'conflicts', target: 'main' })));
   });
 
@@ -511,6 +514,39 @@ describe('Whether it is ready to merge', () => {
     const { main } = await shows({ branch: 'unknown' });
     for (let i = 0; i < 6; i++) await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(main.calls('sessions.mergeRequest')).toHaveLength(4);
+  });
+
+  it('keeps reading it again after a failed read, and starts over on Refresh', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const main: FakeMain = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, {
+      'sessions.mergeRequest': () => {
+        if (main.calls('sessions.mergeRequest').length === 2) throw new Error('offline');
+        return details({ branch: 'unknown' });
+      },
+    });
+    const { shown } = await shows({}, main);
+    const wait = async () => {
+      for (let i = 0; i < 6; i++) await act(() => vi.advanceTimersByTimeAsync(5000));
+    };
+    await wait();
+    expect(main.calls('sessions.mergeRequest')).toHaveLength(4);
+    fireEvent.click(within(shown).getByRole('button', { name: 'Refresh the Merge request' }));
+    await wait();
+    expect(main.calls('sessions.mergeRequest')).toHaveLength(8);
+  });
+
+  it("reads it again once the agent's run ends", async () => {
+    const at = (status: 'working' | 'waiting') => session({ status, mergeRequest: { number: 12, url }, mergeRequestState: 'open', ...(status === 'working' && { waitingReason: undefined }) });
+    const main = new FakeMain({ projects: [gitlab], sessions: [at('working')] }, { 'sessions.mergeRequest': () => details() });
+    await shows({}, main);
+    expect(main.calls('sessions.mergeRequest')).toHaveLength(1);
+    act(() => main.publish('sessions', [at('waiting')]));
+    await waitFor(() => expect(main.calls('sessions.mergeRequest')).toHaveLength(2));
+  });
+
+  it("doesn't ask whether a merged one is ready while reading it", () => {
+    open(new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'merged' })] }, { 'sessions.mergeRequest': () => new Promise<MergeRequestDetails>(() => {}) }));
+    expect(within(panel()).queryByRole('heading', { name: 'Ready to merge?' })).toBeNull();
   });
 
   it('lists a draft as such, and only the checks once merged', async () => {

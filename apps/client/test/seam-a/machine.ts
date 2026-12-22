@@ -208,6 +208,7 @@ export interface ScriptedActivity {
   pipeline?: { id: number; projectId?: number; status: string; sha?: string; ref?: string; parents?: string[]; jobsUnreadable?: boolean; failedJobs?: { id: number; name: string; url: string }[]; jobs?: { id: number; name: string; status: string; url: string }[] };
   approvedBy?: string[];
   approvalsLeft?: number;
+  conflictCheck?: 'CHECKING' | 'FAILED';
   reviewDecision?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED';
   title?: string;
   draft?: boolean;

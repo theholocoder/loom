@@ -1,6 +1,6 @@
 import { Bot, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { codePlace, forgeName as forgeNameOf, mergeRequestRef, type AutoMergeHold, type BranchProblem, type MergeRequestCi, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
+import { codePlace, forgeName as forgeNameOf, mergeRequestRef, type AutoMergeHold, type MergeRequestCi, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { CopyText } from './copy';
 import { useApi } from './api';
@@ -11,7 +11,7 @@ import { usePanelRequest, usePanelState, type PanelState } from './panel-context
 import type { ReviewNotes } from './ReviewNotes';
 import { useMergeRequestRead, type ForgeReadState } from './forge-read';
 import { Markdown } from './Markdown';
-import { mergeBlockedBy, MergeReadiness, useBranchRecheck } from './MergeReadiness';
+import { mergeBlockedBy, MergeReadiness, useBranchRecheck, type AskAgent } from './MergeReadiness';
 import { Switch, type SwitchState } from './Switch';
 import { useNow } from './now';
 import { attempt } from './attempt';
@@ -59,12 +59,14 @@ export function MergeRequestPanel({
   const { mergeRequest } = session;
   const canAct = canActOnForge(session, project);
   const [generation, setGeneration] = useState(0);
-  const refresh = () => setGeneration((n) => n + 1);
+  const reload = () => setGeneration((n) => n + 1);
   const read = useMergeRequestRead('sessions.mergeRequest', session, generation);
-  useBranchRecheck(read, refresh);
+  const refresh = useBranchRecheck(read, reload);
+  useAfterRun(session, reload);
   const ids = useId();
   const toReviews = useRef(false);
   const [tab, setTab] = usePanelState<MergeRequestTab>('merge-request', TAB, 'overview');
+  const [rebasesAsked, setRebasesAsked] = usePanelState<string[]>('merge-request', 'rebases-asked', []);
   const onTab = (next: MergeRequestTab) => {
     setTab(next);
     if (next !== 'diff') onLeftDiff();
@@ -124,14 +126,18 @@ export function MergeRequestPanel({
   const watching = !session.babysitOff;
   const mergeable = canAct && state === 'open';
   const blockedBy = details ? mergeBlockedBy(details, ref, forgeName) : `Reading it from ${forgeName}…`;
-  const askToRebase = async (problem: BranchProblem) => {
-    onError(undefined);
-    try {
-      await api.invoke('sessions.requestRebase', { id: session.id, problem, target: details!.targetBranch });
-    } catch (error) {
-      onError((error as Error).message);
-      throw error;
-    }
+  const rebaseKey = `${details?.url}@${details?.head ?? ''}:${details?.branch}`;
+  const askAgent: AskAgent = {
+    asked: rebasesAsked.includes(rebaseKey),
+    ask: (problem) => {
+      setRebasesAsked([...rebasesAsked, rebaseKey]);
+      attempt(onError, () =>
+        api.invoke('sessions.requestRebase', { id: session.id, problem, target: details!.targetBranch }).catch((error: unknown) => {
+          setRebasesAsked(rebasesAsked);
+          throw error;
+        }),
+      );
+    },
   };
   const stateChip =
     state === 'merged' || state === 'closed' ? (
@@ -236,7 +242,7 @@ export function MergeRequestPanel({
           </div>
         ) : (
         <div role="tabpanel" id={`${ids}-overview`} aria-labelledby={`${ids}-tab-overview`}>
-        <MergeRequestOverview details={details} ci={ci} forgeName={forgeName} reviewsHeading={reviews} onOpen={openCheck} onAskAgent={canAct ? askToRebase : undefined} />
+        <MergeRequestOverview details={details} ci={ci} forgeName={forgeName} reviewsHeading={reviews} onOpen={openCheck} ended={state !== undefined && state !== 'open'} askAgent={canAct ? askAgent : undefined} />
         </div>
         )}
       </div>
@@ -384,6 +390,14 @@ export function MergeRequestBranches({ details }: { details: MergeRequestDetails
   );
 }
 
+function useAfterRun({ status }: Session, reload: () => void) {
+  const was = useRef(status);
+  useEffect(() => {
+    if (was.current === 'working' && status !== 'working') reload();
+    was.current = status;
+  }, [status]);
+}
+
 function SessionDiff({ session, generation, ...shown }: { session: Session; generation: number } & Omit<Parameters<typeof MergeRequestDiffView>[0], 'read'>) {
   const read = useMergeRequestRead('sessions.mergeRequestDiff', session, generation);
   return <MergeRequestDiffView read={read} {...shown} />;
@@ -442,19 +456,21 @@ export function MergeRequestOverview({
   forgeName,
   reviewsHeading,
   onOpen,
-  onAskAgent,
+  ended,
+  askAgent,
 }: {
   details: MergeRequestDetails | undefined;
   ci: MergeRequestCi | undefined;
   forgeName: string;
   reviewsHeading?: RefObject<HTMLHeadingElement | null>;
   onOpen: (url: string) => void;
-  onAskAgent?: (problem: BranchProblem) => Promise<void>;
+  ended: boolean;
+  askAgent?: AskAgent;
 }) {
   const ids = useId();
   return (
     <>
-    <MergeReadiness details={details} ci={ci} forgeName={forgeName} onOpen={onOpen} onAskAgent={onAskAgent} />
+    <MergeReadiness details={details} ci={ci} forgeName={forgeName} onOpen={onOpen} ended={ended} askAgent={askAgent} />
     <section className="mr-sec" aria-labelledby={`${ids}-reviews`}>
       <h3 id={`${ids}-reviews`} ref={reviewsHeading} tabIndex={-1}>
         Reviews and comments

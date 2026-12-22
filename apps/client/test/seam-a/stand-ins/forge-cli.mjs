@@ -178,10 +178,11 @@ if (args[0] === '--version') {
     process.stderr.write("Field 'mergeabilityChecks' doesn't exist on type 'MergeRequest'\n");
     process.exit(1);
   }
-  const { conflicts, behind } = (script.mergeRequests ?? []).find((m) => String(m.number) === fieldValue('iid'));
+  const { conflicts, behind, conflictCheck, requestedChanges } = (script.mergeRequests ?? []).find((m) => String(m.number) === fieldValue('iid'));
   const check = (identifier, failed) => ({ identifier, status: failed ? 'FAILED' : 'SUCCESS' });
   const mergeStatusEnum = conflicts === undefined ? 'UNCHECKED' : conflicts ? 'CANNOT_BE_MERGED' : 'CAN_BE_MERGED';
-  process.stdout.write(JSON.stringify({ data: { project: { mergeRequest: { mergeStatusEnum, mergeabilityChecks: [check('CONFLICT', conflicts), check('NEED_REBASE', behind)] } } } }));
+  const conflict = { identifier: 'CONFLICT', status: conflictCheck ?? (conflicts === undefined ? 'CHECKING' : conflicts ? 'FAILED' : 'SUCCESS') };
+  process.stdout.write(JSON.stringify({ data: { project: { mergeRequest: { mergeStatusEnum, mergeabilityChecks: [conflict, check('NEED_REBASE', behind), check('REQUESTED_CHANGES', requestedChanges?.length)] } } } }));
 } else if (args[0] === 'api' && args[1] === 'graphql') {
   const number = args.find((a) => a.startsWith('number=')).slice('number='.length);
   const found = (script.mergeRequests ?? []).find((m) => String(m.number) === number);
