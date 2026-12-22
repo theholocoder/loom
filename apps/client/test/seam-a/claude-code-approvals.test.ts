@@ -158,7 +158,7 @@ describe.skipIf(windows)("a Claude Code Session follows Loom's approval policy",
     const { main, id } = started;
 
     const [card] = approvals(started.items);
-    expect(card).toEqual({ kind: 'approval', id: 2, toolCallId: 'toolu_1', title: 'npm publish --access public', tool: 'Bash', detail: 'npm publish --access public', state: 'asked' });
+    expect(card).toEqual({ kind: 'approval', id: 2, toolCallId: 'toolu_1', title: 'npm publish --access public', tool: 'Bash', subject: 'command', detail: 'npm publish --access public', state: 'asked' });
     await expect(main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'always' })).rejects.toThrow("agent doesn't offer");
     await main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'once' });
     await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));

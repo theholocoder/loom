@@ -210,7 +210,7 @@ describe("how a Session's agent worked", () => {
     expect(live.slice(1)).toEqual([
       { kind: 'tool', id: 1, toolCallId: 'call_1', title: 'webfetch', status: 'failed' },
       { kind: 'thinking', at: expect.any(Number), id: 2, text: 'Still waiting', streaming: false },
-      { kind: 'error', id: 3, message: 'provider overloaded' },
+      { kind: 'error', id: 3, message: 'provider overloaded', subject: 'run' },
     ]);
   });
 
