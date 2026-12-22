@@ -237,12 +237,13 @@ describe.skipIf(windows)("a Claude Code Session's Subagents", () => {
     }
 
     const losses = [
-      { lost: "agent's process dies", error: 'the agent was killed', lose: (_main: MainHarness, agent: number) => process.kill(agent, 'SIGKILL') },
-      { lost: 'Environment restarts', error: 'Environment restarted', lose: (main: MainHarness) => main.bridge().kill() },
+      { lost: "agent's process dies", askedIn: 'after', error: 'the agent was killed', lose: (_main: MainHarness, agent: number) => process.kill(agent, 'SIGKILL') },
+      { lost: "agent's process dies during its run", askedIn: 'chunks', error: 'the agent was killed', lose: (_main: MainHarness, agent: number) => process.kill(agent, 'SIGKILL') },
+      { lost: 'Environment restarts', askedIn: 'after', error: 'Environment restarted', lose: (main: MainHarness) => main.bridge().kill() },
     ];
 
-    it.each(losses.flatMap((loss) => asks.map((ask) => ({ ...loss, ...ask }))))('has its $kind expire when the $lost, the Session Waiting on the error', async ({ kind, chunk, lose, error }) => {
-      const { machine, main, id, card } = await asking(kind, { after: [chunk] });
+    it.each(losses.flatMap((loss) => asks.map((ask) => ({ ...loss, ...ask }))))('has its $kind expire when the $lost, the Session Waiting on the error', async ({ kind, chunk, askedIn, lose, error }) => {
+      const { machine, main, id, card } = await asking(kind, { [askedIn]: [chunk] });
 
       lose(main, machine.claudeAcpMessages()[0]!.pid);
       await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'error'));
