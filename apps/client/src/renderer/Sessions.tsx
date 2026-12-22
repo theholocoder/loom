@@ -48,7 +48,7 @@ import { CommentNoteForm, Composer, joinedFiles, type SentDraft } from './Compos
 import { SubagentCard, SubagentView } from './Subagents';
 import { withNote, type PendingComment } from './diff-comments';
 import { useSessionMenu } from './SessionMenu';
-import { isFreeEscape } from './escape';
+import { isFreeEscape, isSessionCovered } from './escape';
 import { addToContextMenu, selectedText } from './ContextMenu';
 import { SESSION_DRAFT, sessionDraft, useDraft, useDraftKeeper, useForgetDraft, useKeptState, useOwnersHolding } from './drafts';
 import { ErrorAlert } from './action';
@@ -66,7 +66,8 @@ const draftFiles = (parts: DraftParts | undefined) => (parts?.get('files') as Se
 const draftChoices = (parts: DraftParts | undefined) => parts?.get('choices') as NewSessionChoices | undefined;
 
 function holdsPrompt(parts: DraftParts): boolean {
-  return draftText(parts).trim() !== '' || draftFiles(parts).length > 0;
+  const textAnswersQuestion = parts.get('clearedFor') !== undefined;
+  return (draftText(parts).trim() !== '' && !textAnswersQuestion) || draftFiles(parts).length > 0;
 }
 
 export interface NewSessionDraft {
@@ -741,7 +742,7 @@ export function SessionView({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const elsewhere = event.target instanceof Element && event.target.closest('[data-sessions-ask]');
-      if (!elsewhere && !document.querySelector('[aria-modal="true"], .popover')) latestQuestionKey.current(event);
+      if (!elsewhere && !isSessionCovered()) latestQuestionKey.current(event);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -1175,7 +1176,7 @@ export function SessionView({
             placeholder={situation ?? (session.status === 'archived' ? 'Reply to reopen this Session…' : `Reply to ${session.agent}…`)}
             tips={situation === undefined}
             disabled={composerDisabled}
-            held={noWorktree}
+            held={noWorktree || (session.waitingReason === 'question' && transcript === undefined)}
             dock={panel && { ref: panel.ref, label: 'Question', above: <QuestionHead panel={panel} />, below: panel.buttons }}
             clearKey={stepKey}
             clearKeyKnown={transcript !== undefined}
@@ -1578,7 +1579,7 @@ const ERROR_TITLES: Record<ErrorSubject, string> = {
   run: 'The run failed',
   start: "The run couldn't start",
   agent: 'The agent stopped',
-  environment: 'The run was cut short',
+  environment: 'The agent was cut off',
   'worktree-script': 'The worktree script failed',
   archive: "The Session couldn't be archived",
   'auto-merge': "Auto-merge didn't merge",

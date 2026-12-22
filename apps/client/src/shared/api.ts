@@ -992,7 +992,7 @@ export const APPROVAL_CATEGORIES: Record<ApprovalCategory, { label: string; scop
   writeElsewhere: { label: 'Files outside the working copy', scope: 'files outside the working copy', description: 'Writing or deleting files outside the working copy and the temp directory.', default: 'ask' },
   otherPush: {
     label: 'Force push, push another branch',
-    scope: 'force pushes and pushes to other branches',
+    scope: 'force pushes and pushes to other branches, the default branch aside',
     description: "Force pushes, pushes to other branches and deleting remote branches or tags. A push to the Project's default branch always asks.",
     default: 'ask',
   },

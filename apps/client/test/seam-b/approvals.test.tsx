@@ -77,7 +77,7 @@ describe('Approval requests', () => {
   it('Approve for this Session names the whole category', async () => {
     const { card, click, decisions } = openSession([forcePush]);
     expect(within(card()).getByRole('button', { name: 'Approve for this Session: Force push, push another branch' })).toBeTruthy();
-    expect(within(card()).getByText('“For this Session” approves every request on force pushes and pushes to other branches.')).toBeTruthy();
+    expect(within(card()).getByText('“For this Session” approves every request on force pushes and pushes to other branches, the default branch aside.')).toBeTruthy();
     await click(/^Approve for this Session/);
     expect(decisions()).toEqual([{ id: 7, itemId: 1, decision: 'session' }]);
   });
@@ -99,7 +99,7 @@ describe('Approval requests', () => {
       { ...forcePush, id: 6, subject: 'move', tool: 'move', detail: '/etc/hosts\n/tmp/hosts' },
       { ...forcePush, id: 7, tool: 'write', detail: '/etc/hosts' },
     ]);
-    const titles = ['Change this file?', 'Change these files?', 'Read this file?', 'Use github_create_issue?', 'Delete this file?', 'Move these files?', 'Allow this action?'];
+    const titles = ['Change this file?', 'Change these files?', 'Read this file?', 'Use github_create_issue?', 'Delete this file?', 'Move files?', 'Allow this action?'];
     titles.forEach((title, index) => expect(within(card(index)).getByText(title)).toBeTruthy());
   });
 

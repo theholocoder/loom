@@ -463,10 +463,12 @@ describe('opening another Session while a question waits', () => {
   it('keeps what is typed while the conversation is still loading', async () => {
     const main = new FakeMain({ projects: [project], sessions: [asking, other] });
     main.publish('transcript', [{ kind: 'user', id: 0, text: 'Add a button' }, questions], { sessionId: 7 });
+    const loading: Array<() => void> = [];
+    const load = () => act(() => loading.splice(0).forEach((deliver) => deliver()));
     const answeringLater: LoomApi = {
       pathOf: main.pathOf,
       invoke: main.invoke.bind(main),
-      subscribe: (topic, listener, ...params) => main.subscribe(topic, topic === 'transcript' ? (value) => queueMicrotask(() => listener(value)) : listener, ...params),
+      subscribe: (topic, listener, ...params) => main.subscribe(topic, topic === 'transcript' ? (value) => void loading.push(() => listener(value)) : listener, ...params),
     };
     render(
       <ApiProvider api={answeringLater}>
@@ -476,10 +478,29 @@ describe('opening another Session while a question waits', () => {
     const visit = (title: string) => act(async () => openFromSidebar(title));
     const prompt = () => screen.getByRole('textbox', { name: 'Prompt' });
     await visit(asking.title);
+    load();
     typeIn(prompt(), 'Green');
     await visit(other.title);
     await visit(asking.title);
+    expect(screen.queryByRole('group', { name: 'Question' })).toBeNull();
+    await act(async () => void fireEvent.keyDown(prompt(), { key: 'Enter' }));
+    load();
+    expect(screen.getByRole('group', { name: 'Question' })).toBeTruthy();
+    expect(main.calls('sessions.send')).toEqual([]);
     expect(promptText(prompt())).toBe('Green');
+  });
+
+  it.each(['answered', 'dismissed', 'expired'] as const)('marks no Draft for an answer half typed, nor sends it as a message, once the question is %s', async (state) => {
+    const { main, prompt } = open();
+    typeIn(prompt(), 'Gre');
+    openFromSidebar(other.title);
+    const marks = () => screen.queryAllByRole('img', { name: 'Draft' });
+    expect(marks()).toEqual([]);
+    settle(main, { state });
+    act(() => main.publish('sessions', [{ ...asking, waitingReason: 'finished' }, other]));
+    expect(marks()).toEqual([]);
+    openFromSidebar(asking.title);
+    expect(promptText(prompt())).toBe('');
   });
 
   it.each(['answered', 'dismissed', 'expired'] as const)('leaves nothing behind once the question is %s', async (state) => {

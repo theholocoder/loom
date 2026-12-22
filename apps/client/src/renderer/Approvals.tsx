@@ -29,7 +29,7 @@ function titleOf(item: ApprovalItem): string {
     case 'delete':
       return `Delete ${files}?`;
     case 'move':
-      return `Move ${files}?`;
+      return 'Move files?';
     case 'read':
       return `Read ${files}?`;
     case 'tool':
