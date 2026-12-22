@@ -116,6 +116,7 @@ func gitRepo(t *testing.T) string {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v\n%s", err, out)
 	}
+	git(t, dir, "config", "core.autocrlf", "false")
 	return dir
 }
 

@@ -117,7 +117,7 @@ describe('forking a message', () => {
     expect(context!.text).toContain('foxtrot');
     expect(context!.text).not.toContain('bravo');
     const path = fileURLToPath(file!.uri!);
-    expect(context!.text).toContain(path);
+    expect(context!.text).toContain(path.replaceAll('\\', '/'));
     const whole = readFileSync(path, 'utf8');
     expect(whole).toContain(long('bravo'));
     expect(whole).toContain(long('foxtrot'));
