@@ -304,7 +304,25 @@ describe('going on to the next question', () => {
     expect(step()).toBe('Sizes');
   });
 
-  it('sends nothing with the second click of a double click on Next', async () => {
+  it('goes on once with an Enter held down on Next', async () => {
+    const { panel, key } = openSession([questions]);
+    const primary = panel().querySelector('button.primary')!;
+    const held = (repeat: boolean) => fireEvent.keyDown(primary, { key: 'Enter', code: 'Enter', repeat });
+    expect(held(false)).toBe(true);
+    expect(held(true)).toBe(false);
+    await key(primary, 'Enter', { repeat: true });
+  });
+
+  it('confirms no default with a second Enter in a row', async () => {
+    const { step, key, choice, answers } = openSession([{ ...questions, fields: [fields[0]!, { ...fields[4]!, default: 'std' } as QuestionField] }]);
+    await key(document.body, '1');
+    await key(choice('Red'), 'Enter');
+    expect(step()).toBe('Shipping');
+    await key(document.activeElement!, 'Enter');
+    expect(answers()).toEqual([]);
+  });
+
+  it('goes on once with a double click on Next, sending nothing', async () => {
     const { panel, pick, answers } = openSession([{ ...questions, fields: [fields[0]!, fields[4]!] }]);
     await pick('Blue');
     const primary = () => panel().querySelector('button.primary')!;
@@ -314,6 +332,44 @@ describe('going on to the next question', () => {
     expect(answers()).toEqual([]);
     await act(async () => fireEvent.click(primary(), { detail: 1 }));
     expect(answers()).toHaveLength(1);
+  });
+});
+
+describe('text left in the field', () => {
+  const custom: QuestionField[] = [fields[0]!, fields[1]!];
+
+  it('never answers the question gone back to, after an answer that did not fit held the step', async () => {
+    const sizes: QuestionField[] = [{ ...fields[2]!, minItems: 2 } as QuestionField, fields[3]!];
+    const { prompt, step, pick, click, type, choice } = openSession([{ ...questions, fields: [...custom, ...sizes] }]);
+    await pick('Blue');
+    await click('Next');
+    await pick('Small', 'checkbox');
+    await type('XL');
+    expect(step()).toBe('Sizes');
+    typeIn(prompt(), 'XXL');
+    await click('Back');
+    expect(choice('Blue').checked).toBe(true);
+    expect(promptText(prompt())).toBe('');
+  });
+
+  it('never wins over a choice picked after main refused an answer', async () => {
+    const refuse = { 'sessions.answer': () => { throw new Error('Not now.'); } };
+    const { prompt, pick, click, type, answers } = openSession([{ ...questions, fields: custom }], refuse);
+    await type('Green');
+    typeIn(prompt(), 'Gre');
+    await pick('Blue');
+    expect(promptText(prompt())).toBe('');
+    await click('Answer');
+    expect(answers().at(-1)).toEqual({ id: 7, itemId: 1, answer: { q0: 'blue' } });
+  });
+
+  it('is kept when it was typed while main was refusing an answer', async () => {
+    let refuse!: (error: Error) => void;
+    const { prompt, type } = openSession([{ ...questions, fields: custom }], { 'sessions.answer': () => new Promise<void>((_, reject) => (refuse = reject)) });
+    await type('Green');
+    typeIn(prompt(), 'Greener');
+    await act(async () => refuse(new Error('Not now.')));
+    expect(promptText(prompt())).toBe('Greener');
   });
 });
 

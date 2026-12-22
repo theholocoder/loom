@@ -99,8 +99,8 @@ interface TypedAnswer {
 export function QuestionCardInPlace({ sessionId, item, label, from, onAnswer }: { sessionId: number; item: Question; label: string; from: ReactNode; onAnswer: (itemId: number, answer: Answer | null) => Promise<void> }) {
   const [typed, setTyped] = useDraftPart<TypedAnswer>(sessionDraft(sessionId), typedPart(item.id));
   const typedFor = (key: string | undefined) => (typed && typed.stepKey === key ? typed.text : '');
-  const settled = useMemo(() => [item], [item]);
-  useDropSettledQuestions(sessionId, settled);
+  const items = useMemo(() => [item], [item]);
+  useDropSettledQuestions(sessionId, items);
   const { panel, freeAnswer, stepKey, onTyped, onKeyDown } = useQuestionPanel(sessionId, item.state === 'asked' ? item : undefined, onAnswer, typedFor);
   if (!panel || stepKey === undefined) return <QuestionCard item={item} label={label} from={from} />;
   const text = typedFor(stepKey);
@@ -265,6 +265,7 @@ function answerByKey(event: KeyboardEvent, panel: HTMLElement, answered: boolean
   const { target } = event;
   if (!(target instanceof Element) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === 'Enter') {
+    if (event.repeat && target.matches('.ask-buttons button')) event.preventDefault();
     if (!panel.contains(target) || !target.matches('.ask-step input')) return;
     event.preventDefault();
     if (answered && !event.repeat && !event.shiftKey) panel.querySelector<HTMLButtonElement>('.ask-buttons .primary')?.click();
@@ -304,24 +305,33 @@ export function useQuestionPanel(
     if (!hasChoices(step)) return panel.querySelector<HTMLElement>('.ask-step input[type="number"], [role="textbox"], .ask-free-answer')?.focus();
     const elsewhere = focused && focused !== document.body && !panel.contains(focused);
     if (elsewhere || focused?.matches('button:enabled')) return;
-    (panel.querySelector<HTMLElement>('.ask-choice input:checked') ?? panel).focus();
+    const wentBack = flow.at < was.at;
+    ((wentBack && panel.querySelector<HTMLElement>('.ask-choice input:checked')) || panel).focus();
   }, [item?.id, flow.at]);
   if (!item) return { onTyped: () => {}, onKeyDown: () => {} };
   const last = flow.at + 1 >= steps.length;
 
-  const respond = (answer: Answer | null) => run(() => onAnswer(item.id, answer));
+  const respond = (answer: Answer | null, onRefused?: () => void) =>
+    run(async () => {
+      try {
+        await onAnswer(item.id, answer);
+      } catch (refusal) {
+        onRefused?.();
+        throw refusal;
+      }
+    });
   const showStep = (at: number, draft = flow.draft, fieldClears = flow.fieldClears) => {
     setError(undefined);
     keep({ at, draft, fieldClears });
   };
-  const leaveStep = (draft: Draft) => {
+  const leaveStep = (draft: Draft, { fromField = false } = {}) => {
     if (!last) return showStep(flow.at + 1, draft);
     keep({ ...flow, draft });
-    void respond(answerOf(item.fields, draft));
+    void respond(answerOf(item.fields, draft), fromField ? () => keep({ ...flow, draft, fieldClears: flow.fieldClears + 1 }) : undefined);
   };
   const edit = (values: Draft) => showStep(flow.at, { ...flow.draft, ...values });
   const replacesChoice = !!step?.free && step.main !== step.free && singleAnswer(step);
-  const pick = (values: Draft) => showStep(flow.at, { ...flow.draft, ...values }, replacesChoice ? flow.fieldClears + 1 : flow.fieldClears);
+  const pickOverField = (values: Draft) => showStep(flow.at, { ...flow.draft, ...values }, replacesChoice ? flow.fieldClears + 1 : flow.fieldClears);
 
   const problem = step && stepProblem(step, flow.draft);
   const stepKey = `${item.id}:${flow.at}:${flow.fieldClears}`;
@@ -342,7 +352,7 @@ export function useQuestionPanel(
             {note}
           </p>
         ))}
-        {step && <StepBody step={step} draft={flow.draft} disabled={busy} onEdit={edit} onPick={pick} />}
+        {step && <StepBody step={step} draft={flow.draft} disabled={busy} onEdit={edit} onPick={pickOverField} />}
       </>
     ),
     buttons: (
@@ -377,7 +387,7 @@ export function useQuestionPanel(
             type={takesTyped ? 'submit' : 'button'}
             disabled={busy || (!takesTyped && step && !canLeave(step, flow.draft))}
             onClick={(event) => {
-              const doubleClicked = last && event.detail > 1;
+              const doubleClicked = event.detail > 1;
               if (doubleClicked) event.preventDefault();
               else if (!takesTyped) leaveStep(flow.draft);
             }}
@@ -400,8 +410,8 @@ export function useQuestionPanel(
               return false;
             }
             const draft = { ...flow.draft, [free.key]: text, ...(replacesChoice ? { [step.main.key]: undefined } : {}) };
-            if (canLeave(step, draft)) leaveStep(draft);
-            else showStep(flow.at, draft);
+            if (canLeave(step, draft)) leaveStep(draft, { fromField: true });
+            else showStep(flow.at, draft, flow.fieldClears + 1);
             return true;
           },
         }
