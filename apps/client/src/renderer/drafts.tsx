@@ -50,7 +50,7 @@ class Drafts {
 const DraftsContext = createContext<Drafts | undefined>(undefined);
 const NO_DRAFTS = new Drafts();
 
-export const TEXT_ANSWERS = 'textAnswers';
+export const ANSWERED_STEP = 'answeredStep';
 
 export function DraftsProvider({ children }: { children: ReactNode }) {
   const [drafts] = useState(() => new Drafts());

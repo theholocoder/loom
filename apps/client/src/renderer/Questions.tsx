@@ -70,7 +70,7 @@ type TextField = Extract<QuestionField, { type: 'text' }>;
 export function QuestionCard({ item, label = 'Question', from }: { item: Question; label?: string; from?: ReactNode }) {
   const asked = item.state === 'asked';
   return (
-    <AskCard label={label} icon={<MessageCircleQuestionMark className="sm" />} title={item.message || 'Question'} asked={asked} state={QUESTION_STATES[item.state]} from={from}>
+    <AskCard label={label} icon={<MessageCircleQuestionMark className="sm" />} title={item.message || wordingOf(item, stepsOf(item.fields)[0], 0).title} asked={asked} state={QUESTION_STATES[item.state]} from={from}>
       <SubagentHint subagent={item.subagent} />
       {asked ? <p className="muted ask-hint">Answer below.</p> : item.answer && <AnswerSummary fields={item.fields} answer={item.answer} />}
     </AskCard>

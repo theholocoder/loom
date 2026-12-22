@@ -50,7 +50,7 @@ import { withNote, type PendingComment } from './diff-comments';
 import { useSessionMenu } from './SessionMenu';
 import { isFreeEscape, isSessionCovered } from './escape';
 import { addToContextMenu, selectedText } from './ContextMenu';
-import { SESSION_DRAFT, TEXT_ANSWERS, sessionDraft, useDraft, useDraftKeeper, useDraftPart, useForgetDraft, useKeptState, useOwnersHolding } from './drafts';
+import { SESSION_DRAFT, ANSWERED_STEP, sessionDraft, useDraft, useDraftKeeper, useDraftPart, useForgetDraft, useKeptState, useOwnersHolding } from './drafts';
 import { ErrorAlert } from './action';
 import { ForkedDivider, forkOriginOf, useSentFiles, type ForkOrigin, type MessageFork } from './Fork';
 import { forkableLength, forkedLength, type ForkableItem } from '../shared/fork';
@@ -66,7 +66,7 @@ const draftFiles = (parts: DraftParts | undefined) => (parts?.get('files') as Se
 const draftChoices = (parts: DraftParts | undefined) => parts?.get('choices') as NewSessionChoices | undefined;
 
 function holdsPrompt(parts: DraftParts): boolean {
-  const textAnswersQuestion = parts.get(TEXT_ANSWERS) !== undefined;
+  const textAnswersQuestion = parts.get(ANSWERED_STEP) !== undefined;
   return (draftText(parts).trim() !== '' && !textAnswersQuestion) || draftFiles(parts).length > 0;
 }
 
@@ -730,7 +730,7 @@ export function SessionView({
   const shownEfforts = agentConfig && agentConfig.model === shownModel ? agentConfig.efforts : effortsOf(sessionModels.listed, shownModel);
   const [hasTyped, setHasTyped] = useState(false);
   const typedText = useRef('');
-  const [typedForQuestion] = useDraftPart<string>(sessionDraft(session.id), TEXT_ANSWERS);
+  const [answeredStep] = useDraftPart<string>(sessionDraft(session.id), ANSWERED_STEP);
   useDropSettledQuestions(session.id, items);
   const { panel, freeAnswer, stepKey, onTyped, onKeyDown: onQuestionKey } = useQuestionPanel(
     session.id,
@@ -1177,7 +1177,7 @@ export function SessionView({
             placeholder={situation ?? (session.status === 'archived' ? 'Reply to reopen this Session…' : `Reply to ${session.agent}…`)}
             tips={situation === undefined}
             disabled={composerDisabled}
-            held={noWorktree || (transcript === undefined && typedForQuestion !== undefined)}
+            held={noWorktree || (transcript === undefined && answeredStep !== undefined)}
             dock={panel && { ref: panel.ref, label: 'Question', above: <QuestionHead panel={panel} />, below: panel.buttons }}
             clearKey={stepKey}
             clearKeyKnown={transcript !== undefined}

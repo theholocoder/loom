@@ -190,7 +190,7 @@ describe("the agent's questions", () => {
   it('keeps answered, dismissed and expired questions in the conversation, with nothing left to click', () => {
     openSession([
       { ...questions, state: 'answered', answer: { q0: 'blue', q1: ['s', 'm'] } },
-      { ...questions, id: 2, state: 'dismissed' },
+      { ...questions, id: 2, message: '', state: 'dismissed' },
       { ...questions, id: 3, state: 'expired' },
     ], {}, { ...asking, waitingReason: 'finished' });
     const chat = screen.getByRole('log', { name: 'Conversation' });
@@ -203,6 +203,7 @@ describe("the agent's questions", () => {
     expect(within(cards[0]!).getByText('Small, Medium')).toBeTruthy();
     expect(within(cards[1]!).getByText('Dismissed')).toBeTruthy();
     expect(within(cards[2]!).getByText('No longer asked')).toBeTruthy();
+    expect(within(cards[1]!).getByText('Which color should the button be?')).toBeTruthy();
     for (const card of cards) expect(within(card).queryAllByRole('button')).toEqual([]);
     expect(within(screen.getByRole('form', { name: 'Composer' })).queryByRole('group', { name: 'Question' })).toBeNull();
   });
@@ -523,6 +524,22 @@ describe('opening another Session while a question waits', () => {
     typeIn(prompt(), 'Now add tests');
     act(() => main.publish('sessions', [asking, other]));
     settle(main, { state: 'asked' });
+    expect(promptText(prompt())).toBe('');
+  });
+
+  it.each(['', 'Now'])('never takes text typed while the conversation loads, over the Draft "%s", as the answer to a question not seen yet', async (kept) => {
+    const { main, load, visit, prompt } = openSlowly();
+    act(() => main.publish('sessions', [{ ...asking, waitingReason: 'finished' }, other]));
+    settle(main, { state: 'expired' });
+    await visit(asking.title);
+    load();
+    typeIn(prompt(), kept);
+    await visit(other.title);
+    settle(main, { state: 'asked' });
+    act(() => main.publish('sessions', [asking, other]));
+    await visit(asking.title);
+    typeIn(prompt(), `${kept} also add tests`);
+    load();
     expect(promptText(prompt())).toBe('');
   });
 
