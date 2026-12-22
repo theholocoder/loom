@@ -120,7 +120,7 @@ The agent paused before an action that reaches beyond its **Session**'s own bran
 _Avoid_: Permission prompt, confirmation
 
 **Approval mode**:
-How a **Session** handles its agent's **Approval requests**, picked when it starts and kept for good: _Supervised_ asks the user what the approval settings don't allow; _Full access_ approves every request, a push to the default branch included. Settings picks which one new Sessions start in.
+How a **Session** handles its agent's **Approval requests**, picked when it starts and kept for good: _Supervised_ asks the user what the approval settings don't allow; _Full access_ approves every request, a push to the default branch included. Settings picks which one new Sessions start in. A Full access Session is marked in its composer and on its sidebar row; a Supervised one isn't.
 _Avoid_: Authorization mode, permission mode, yolo
 
 **Archived** (Session status):

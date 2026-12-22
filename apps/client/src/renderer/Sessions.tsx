@@ -20,7 +20,7 @@ import { SessionHeader, type HeaderPopover } from './SessionHeader';
 import { PanelArea, PanelDropStrips, usePanels } from './Panels';
 import { canRunTerminals } from './panel-kinds';
 import { SessionPanelProvider, useSessionPanelStore, type PanelRequests } from './panel-context';
-import { Select } from './Popover';
+import { Select, type SelectOption } from './Popover';
 import { AddProjectLabel, ProjectSelect, useAddProjectThenPick } from './AddProject';
 import { Switch } from './Switch';
 import { codeRightClicked } from './Markdown';
@@ -551,7 +551,8 @@ export function NewSession({
                 icon={approvalMode === 'full' ? <ShieldOff className="sm" /> : <ShieldCheck className="sm" />}
                 className={approvalMode === 'full' ? 'full-access' : undefined}
                 value={approvalMode}
-                options={(Object.keys(APPROVAL_MODES) as ApprovalMode[]).map((mode) => ({ value: mode, label: APPROVAL_MODES[mode].label }))}
+                options={APPROVAL_MODE_OPTIONS}
+                note="Can't be changed once the Session starts."
                 onChange={setApprovalMode}
               />
             </>
@@ -561,6 +562,11 @@ export function NewSession({
     </main>
   );
 }
+
+const APPROVAL_MODE_OPTIONS: SelectOption<ApprovalMode>[] = [
+  { value: 'supervised', ...APPROVAL_MODES.supervised, icon: <ShieldCheck className="sm" /> },
+  { value: 'full', ...APPROVAL_MODES.full, icon: <ShieldOff className="sm" />, className: 'full-access' },
+];
 
 function leftOff(parts: DraftParts | undefined, projectId: number | undefined, projects: Project[]): NewSessionChoices | undefined {
   const choices = draftChoices(parts);
@@ -1184,6 +1190,7 @@ export function SessionView({
             draftKey={sessionDraft(session.id)}
             queueing={agentWorking}
             tools={
+              <>
               <AgentOptions
                 agent={session.agent}
                 models={sessionModels.listed}
@@ -1204,6 +1211,13 @@ export function SessionView({
                 onModel={(model) => void runCommand(() => api.invoke('sessions.setModel', { id: session.id, model }))}
                 onEffort={(effort) => void runCommand(() => api.invoke('sessions.setModel', { id: session.id, effort }))}
               />
+              {session.fullAccess && (
+                <span className="full-access-mark" title={APPROVAL_MODES.full.description}>
+                  <ShieldOff className="sm" />
+                  <span>{APPROVAL_MODES.full.label}</span>
+                </span>
+              )}
+              </>
             }
             gauge={session.context && <ContextGauge context={session.context} />}
             onStop={agentWorking || stopsBackgroundCommands(session) ? () => void runCommand(() => api.invoke('sessions.stop', { id: session.id })) : undefined}
