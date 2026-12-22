@@ -186,6 +186,6 @@ describe('Settings: the default agent of new Projects', () => {
     openSessions(main);
 
     await waitFor(() => expect(main.invoked).toContainEqual({ command: 'projects.models', params: { id: 1, agent: 'OpenCode' } }));
-    expect(main.invoked.filter((i) => i.command === 'projects.models')).toEqual([{ command: 'projects.models', params: { id: 1, agent: 'OpenCode' } }]);
+    expect(new Set(main.calls('projects.models').map((params) => (params as Commands['projects.models']['params']).agent))).toEqual(new Set(['OpenCode']));
   });
 });

@@ -1,5 +1,5 @@
 import { withoutUndefined } from '../shared/objects';
-import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, Download, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
+import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, Download, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Star, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { agentWarning } from '../shared/agent-warnings';
 import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, type AgentState, type AgentStatus, type HelperModelSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
@@ -21,6 +21,7 @@ import { LeftoverWorktrees } from './LeftoverWorktrees';
 import { ModelPrices } from './ModelPrices';
 import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
 import { useAction } from './action';
+import { useToast } from './Toast';
 import { NESTED_SESSIONS_DESCRIPTION, DELEGATION_INSTRUCTIONS_EXAMPLE } from '../shared/nested-sessions';
 import { DelegationInstructionsSetting, TAKEN_AT_NEXT_START } from './NestedSessions';
 
@@ -48,6 +49,7 @@ interface SettingsSection {
   settings: SettingEntry[];
   Body?: ComponentType;
   page?: SettingsPage;
+  allOn?: string;
 }
 
 const pageOf = (section: SettingsSection): SettingsPage => section.page ?? section;
@@ -71,13 +73,18 @@ export function useAgentCheck() {
 export function Settings({ startAt }: { startAt?: string }) {
   useAgentCheck();
   const [query, setQuery] = useState('');
-  const shown = useMemo(() => matching(SECTIONS, query), [query]);
+  const api = useApi();
+  const toast = useToast();
+  const showEssentials = (useTopic('settings') ?? DEFAULT_SETTINGS).showEssentials;
   const searching = query.trim() !== '';
+  const sections = useMemo(() => (showEssentials && !searching ? [...ESSENTIALS, ...SECTIONS] : SECTIONS), [showEssentials, searching]);
+  const shown = useMemo(() => matching(sections, query), [sections, query]);
   const page = useRef<HTMLDivElement>(null);
-  const [current, setCurrent] = useState(startAt ?? pageOf(SECTIONS[0]!).id);
+  const [picked, setPicked] = useState(startAt);
+  const current = picked ?? pageOf(sections[0]!).id;
   const [goneTo, setGoneTo] = useState<string>();
   const onPage = searching ? shown : shown.filter(({ section }) => pageOf(section).id === current);
-  const firstCardOf = (id: string) => SECTIONS.find((section) => pageOf(section).id === id)!.id;
+  const firstCardOf = (id: string) => sections.find((section) => pageOf(section).id === id)!.id;
 
   useEffect(() => {
     if (!goneTo) return;
@@ -87,12 +94,24 @@ export function Settings({ startAt }: { startAt?: string }) {
   const go = (event: MouseEvent, id: string) => {
     event.preventDefault();
     setQuery('');
-    setCurrent(id);
+    setPicked(id);
     setGoneTo(firstCardOf(id));
+  };
+  const hideEssentials = () => {
+    setPicked(APPEARANCE_ID);
+    setGlowing(SHOW_ESSENTIALS);
+    api.invoke('settings.set', { showEssentials: false }).catch((error: unknown) => toast.show({ message: (error as Error).message, failed: true }));
   };
   useEffect(() => {
     if (page.current) page.current.scrollTop = 0;
   }, [query, current]);
+  const [glowing, setGlowing] = useState<string>();
+  useEffect(() => {
+    if (!glowing) return;
+    page.current?.querySelector<HTMLElement>('.setting.glow input')?.focus();
+    const timer = setTimeout(() => setGlowing(undefined), GLOWS_FOR_MS);
+    return () => clearTimeout(timer);
+  }, [glowing]);
   const clearOnEscape = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || !query) return;
     event.stopPropagation();
@@ -119,13 +138,21 @@ export function Settings({ startAt }: { startAt?: string }) {
           <Version />
         </aside>
         <div className="settings-sections" ref={page}>
+          {!searching && current === ESSENTIALS_PAGE.id && (
+            <div className="essentials-intro">
+              <p className="muted">The settings most people pick first. Each stays in its own section too.</p>
+              <button type="button" onClick={hideEssentials}>
+                Hide this page
+              </button>
+            </div>
+          )}
           {onPage.length === 0 ? (
             <div className="empty">
               <SearchX className="sm" />
               No setting matches “{query.trim()}”.
             </div>
           ) : (
-            onPage.map(({ section, settings }) => <Section key={section.id} section={section} settings={settings} />)
+            onPage.map(({ section, settings }) => <Section key={section.id} section={section} settings={settings} glowing={glowing} onGo={go} />)
           )}
         </div>
       </div>
@@ -146,9 +173,21 @@ function Version() {
   );
 }
 
+const GLOWS_FOR_MS = 3000;
+
 const anchorOf = (id: string) => `settings-${id}`;
 
-function Section({ section: { id, title, icon: Icon, description, Body }, settings }: { section: SettingsSection; settings: SettingEntry[] }) {
+function Section({
+  section: { id, title, icon: Icon, description, Body, allOn },
+  settings,
+  glowing,
+  onGo,
+}: {
+  section: SettingsSection;
+  settings: SettingEntry[];
+  glowing?: string;
+  onGo: (event: MouseEvent, pageId: string) => void;
+}) {
   const values = useTopic('settings');
   const shown = settings.filter(({ shownWhen }) => !shownWhen || (values && shownWhen(values)));
   return (
@@ -156,19 +195,29 @@ function Section({ section: { id, title, icon: Icon, description, Body }, settin
       <div className="card-head">
         <Icon className="sm" />
         <h2 id={`${anchorOf(id)}-title`}>{title}</h2>
+        {allOn && <AllSettingsLink pageId={allOn} onGo={onGo} />}
       </div>
       {description && <p className="muted section-description">{description}</p>}
       {shown.map((setting) => (
-        <SettingRow key={setting.title} setting={setting} />
+        <SettingRow key={setting.title} setting={setting} glows={setting.title === glowing} />
       ))}
       {Body && <Body />}
     </section>
   );
 }
 
-function SettingRow({ setting: { title, description, wide, Control } }: { setting: SettingEntry }) {
+function AllSettingsLink({ pageId, onGo }: { pageId: string; onGo: (event: MouseEvent, pageId: string) => void }) {
+  const first = SECTIONS.find((section) => pageOf(section).id === pageId)!;
   return (
-    <Setting title={title} description={description} wide={wide}>
+    <a className="all-settings" href={`#${anchorOf(first.id)}`} onClick={(event) => onGo(event, pageId)}>
+      All {pageOf(first).title} settings
+    </a>
+  );
+}
+
+function SettingRow({ setting: { title, description, wide, Control }, glows }: { setting: SettingEntry; glows: boolean }) {
+  return (
+    <Setting title={title} description={description} wide={wide} glows={glows}>
       <Control label={title} />
     </Setting>
   );
@@ -389,6 +438,7 @@ const AutoArchiveOn = onOffSetting((s) => s.autoArchive.on, (api, on) => api.inv
 const NestedSessionsOn = onOffSetting((s) => s.nestedSessions, (api, on) => api.invoke('settings.set', { nestedSessions: on }));
 const PreReleases = onOffSetting((s) => s.preReleases, (api, on) => api.invoke('settings.set', { preReleases: on }));
 const DeleteMergedBranches = onOffSetting((s) => s.deleteMergedBranches, (api, on) => api.invoke('settings.set', { deleteMergedBranches: on }));
+const ShowEssentials = onOffSetting((s) => s.showEssentials, (api, on) => api.invoke('settings.set', { showEssentials: on }));
 const GroupByProject = onOffSetting((s) => s.groupByProject, (api, on) => api.invoke('settings.set', { groupByProject: on }));
 
 function NotificationToggle({ label, kind }: { label: string; kind: NotificationKind }) {
@@ -648,11 +698,78 @@ function EnvironmentsTable() {
   );
 }
 
+const SHOW_ESSENTIALS = 'Show Essentials';
+
+const APPEARANCE_ID = 'appearance';
+
 const SESSIONS_PAGE: SettingsPage = { id: 'sessions', title: 'Sessions', icon: MessagesSquare };
 
 export const GIT_PAGE_ID = 'git';
 
 const GIT_PAGE: SettingsPage = { id: GIT_PAGE_ID, title: 'Git', icon: GitBranch };
+
+const DEFAULT_AGENT: SettingEntry = {
+  title: 'Default agent',
+  description: 'The agent new Projects start on, for their new Sessions. Each Project can pick another in its settings.',
+  keywords: 'opencode claude code project',
+  Control: DefaultAgent,
+};
+
+const APPROVAL_MODE: SettingEntry = {
+  title: 'New Sessions start in',
+  description: `${APPROVAL_MODES.supervised.label} follows the approval settings. ${APPROVAL_MODES.full.label} approves everything the agent asks, a push to the default branch included. Each Session picks its own in the New Session composer, for good.`,
+  keywords: 'approval mode default',
+  Control: ApprovalModeDefault,
+};
+
+const DELETE_MERGED_BRANCHES: SettingEntry = {
+  title: 'Delete branch when merged',
+  description:
+    "When Babysit sees a worktree Session's Merge request merged and archives the Session, its local branch goes too. A Session archived before then, or held back by unsaved work, keeps its branch. Reopening the Session brings the branch back from origin's, or, if that is gone too, asks whether to start fresh.",
+  keywords: 'merge request cleanup clean up local',
+  Control: DeleteMergedBranches,
+};
+
+const SINGLE_KEY_SHORTCUTS: SettingEntry = {
+  title: 'Single-key shortcuts',
+  description: `Loom’s own ${SINGLE_KEYS.join(', ')}, and any shortcut you give a key without Ctrl. Off, those keys run nothing.`,
+  keywords: 'letters bare',
+  Control: SingleKeyShortcuts,
+};
+
+const SMART_NAMES_SETTINGS: SettingEntry[] = [
+  {
+    title: 'Name new Sessions with a model',
+    description:
+      "When you send a new Session's first message, a model reads it and names the Session and, for a new worktree, its branch, such as feat/smart-branch-names. A branch you type or an issue's branch stays. If the model doesn't answer in time, Loom names them from the prompt.",
+    keywords: 'smart branch session title name naming slug',
+    Control: SmartNames.On,
+  },
+  {
+    title: 'Naming agent',
+    description: 'The agent that names new Sessions, whichever agent the Session runs on. It starts as the default agent.',
+    keywords: 'smart names branch opencode claude code',
+    Control: SmartNames.Agent,
+    shownWhen: (settings) => settings.smartNames.on,
+  },
+  {
+    title: 'Naming model',
+    description: "It runs as a conversation of its own, with every tool refused, while the Session sets up. Until you pick one, it's the agent's default model. A fast, cheap model keeps that wait short.",
+    keywords: 'smart names branch effort',
+    Control: SmartNames.Model,
+    shownWhen: (settings) => settings.smartNames.on,
+  },
+];
+
+const AGENTS_SECTION: SettingsSection = {
+  id: 'agents',
+  title: 'Agents',
+  icon: Bot,
+  description: 'The coding agents Loom runs, and the program it runs for each in each Environment.',
+  keywords: 'opencode claude code provider enable disable version authentication signed in binary path',
+  settings: [],
+  Body: AgentSettings,
+};
 
 const SECTIONS: SettingsSection[] = [
   {
@@ -661,12 +778,7 @@ const SECTIONS: SettingsSection[] = [
     icon: MessageSquarePlus,
     page: SESSIONS_PAGE,
     settings: [
-      {
-        title: 'Default agent',
-        description: 'The agent new Projects start on, for their new Sessions. Each Project can pick another in its settings.',
-        keywords: 'opencode claude code project',
-        Control: DefaultAgent,
-      },
+      DEFAULT_AGENT,
       {
         title: 'Auto-prompt new Sessions',
         description: `New feedback on a Session's Merge request goes straight to its agent, up to ${MAX_AUTO_PROMPTS} attempts in a row without a message from you. Each Session can change this from its Merge request, in the Glance strip.`,
@@ -680,29 +792,7 @@ const SECTIONS: SettingsSection[] = [
     title: 'Smart names',
     icon: WandSparkles,
     page: SESSIONS_PAGE,
-    settings: [
-      {
-        title: 'Name new Sessions with a model',
-        description:
-          "When you send a new Session's first message, a model reads it and names the Session and, for a new worktree, its branch, such as feat/smart-branch-names. A branch you type or an issue's branch stays. If the model doesn't answer in time, Loom names them from the prompt.",
-        keywords: 'smart branch session title name naming slug',
-        Control: SmartNames.On,
-      },
-      {
-        title: 'Naming agent',
-        description: 'The agent that names new Sessions, whichever agent the Session runs on. It starts as the default agent.',
-        keywords: 'smart names branch opencode claude code',
-        Control: SmartNames.Agent,
-        shownWhen: (settings) => settings.smartNames.on,
-      },
-      {
-        title: 'Naming model',
-        description: "It runs as a conversation of its own, with every tool refused, while the Session sets up. Until you pick one, it's the agent's default model. A fast, cheap model keeps that wait short.",
-        keywords: 'smart names branch effort',
-        Control: SmartNames.Model,
-        shownWhen: (settings) => settings.smartNames.on,
-      },
-    ],
+    settings: SMART_NAMES_SETTINGS,
   },
   {
     id: 'stuck',
@@ -741,7 +831,7 @@ const SECTIONS: SettingsSection[] = [
     ],
   },
   {
-    id: 'appearance',
+    id: APPEARANCE_ID,
     title: 'Appearance',
     icon: Palette,
     keywords: 'look',
@@ -785,6 +875,12 @@ const SECTIONS: SettingsSection[] = [
         keywords: 'sidebar separator section sort order',
         Control: GroupByProject,
       },
+      {
+        title: SHOW_ESSENTIALS,
+        description: 'The page Settings opens on, with the settings most people pick first. Each stays in its own section too.',
+        keywords: 'hide page tab',
+        Control: ShowEssentials,
+      },
     ],
   },
   {
@@ -807,15 +903,7 @@ const SECTIONS: SettingsSection[] = [
       },
     ],
   },
-  {
-    id: 'agents',
-    title: 'Agents',
-    icon: Bot,
-    description: 'The coding agents Loom runs, and the program it runs for each in each Environment.',
-    keywords: 'opencode claude code provider enable disable version authentication signed in binary path',
-    settings: [],
-    Body: AgentSettings,
-  },
+  AGENTS_SECTION,
   {
     id: 'notifications',
     title: 'Notifications',
@@ -834,12 +922,7 @@ const SECTIONS: SettingsSection[] = [
       'The agent reads, edits and runs commands in its working copy and the temp directory freely. For the rest, Ask pauses it with an Approval request. Rules match commands and paths on a best-effort basis: a guardrail, not a security boundary. Agents started from now on get the changes.',
     keywords: 'permissions',
     settings: [
-      {
-        title: 'New Sessions start in',
-        description: `${APPROVAL_MODES.supervised.label} follows the settings below. ${APPROVAL_MODES.full.label} approves everything the agent asks, a push to the default branch included. Each Session picks its own in the New Session composer, for good.`,
-        keywords: 'approval mode default',
-        Control: ApprovalModeDefault,
-      },
+      APPROVAL_MODE,
       ...(Object.keys(APPROVAL_CATEGORIES) as ApprovalCategory[]).map(
         (category): SettingEntry => ({
           title: APPROVAL_CATEGORIES[category].label,
@@ -876,13 +959,7 @@ const SECTIONS: SettingsSection[] = [
     icon: GitBranch,
     page: GIT_PAGE,
     settings: [
-      {
-        title: 'Delete branch when merged',
-        description:
-          "When Babysit sees a worktree Session's Merge request merged and archives the Session, its local branch goes too. A Session archived before then, or held back by unsaved work, keeps its branch. Reopening the Session brings the branch back from origin's, or, if that is gone too, asks whether to start fresh.",
-        keywords: 'merge request cleanup clean up local',
-        Control: DeleteMergedBranches,
-      },
+      DELETE_MERGED_BRANCHES,
     ],
   },
   {
@@ -952,12 +1029,7 @@ const SECTIONS: SettingsSection[] = [
       'Change an action’s shortcut, then press its new keys; Escape leaves it as it was. One with Ctrl runs even while you type, one without only outside text fields. A shortcut given to one action is taken from any other that had it. The keyboard shortcuts list, and the palette, show them as you have them.',
     keywords: 'keyboard shortcuts keys hotkeys remap',
     settings: [
-      {
-        title: 'Single-key shortcuts',
-        description: `Loom’s own ${SINGLE_KEYS.join(', ')}, and any shortcut you give a key without Ctrl. Off, those keys run nothing.`,
-        keywords: 'letters bare',
-        Control: SingleKeyShortcuts,
-      },
+      SINGLE_KEY_SHORTCUTS,
       ...REMAPPABLE_SHORTCUTS.map(
         (name): SettingEntry => ({
           title: SHORTCUTS[name].label,
@@ -1023,6 +1095,16 @@ const SECTIONS: SettingsSection[] = [
       },
     ],
   },
+];
+
+const ESSENTIALS_PAGE: SettingsPage = { id: 'essentials', title: 'Essentials', icon: Star };
+
+const ESSENTIALS: SettingsSection[] = [
+  { id: 'essentials-new-sessions', title: 'New Sessions', icon: MessageSquarePlus, page: ESSENTIALS_PAGE, allOn: 'sessions', settings: [DEFAULT_AGENT, ...SMART_NAMES_SETTINGS] },
+  { id: 'essentials-approvals', title: 'Approvals', icon: ShieldAlert, page: ESSENTIALS_PAGE, allOn: 'approvals', settings: [APPROVAL_MODE] },
+  { ...AGENTS_SECTION, id: 'essentials-agents', page: ESSENTIALS_PAGE },
+  { id: 'essentials-git', title: 'Git', icon: GitBranch, page: ESSENTIALS_PAGE, allOn: GIT_PAGE_ID, settings: [DELETE_MERGED_BRANCHES] },
+  { id: 'essentials-keybindings', title: 'Keybindings', icon: Keyboard, page: ESSENTIALS_PAGE, allOn: 'keybindings', settings: [SINGLE_KEY_SHORTCUTS] },
 ];
 
 function EnvironmentRow({ env }: { env: EnvironmentStatus }) {

@@ -4,7 +4,7 @@ import { Logo } from './Logo';
 import { anyAgentReady, EnvironmentCheck, useAgentCheck } from './Settings';
 import { SHORTCUTS } from './shortcuts';
 
-export function Welcome({ onAddProject }: { onAddProject: () => void }) {
+export function Welcome({ onAddProject, onOpenSettings }: { onAddProject: () => void; onOpenSettings: () => void }) {
   useAgentCheck();
   const ready = anyAgentReady(useTopic('environments'));
   return (
@@ -21,6 +21,9 @@ export function Welcome({ onAddProject }: { onAddProject: () => void }) {
         <h2>{ready ? 'A coding agent is ready' : 'Ready to run a coding agent?'}</h2>
         <EnvironmentCheck />
         <p className="muted">Settings has the full check, and Reload for tools installed since Loom started.</p>
+        <button className="link" type="button" onClick={onOpenSettings}>
+          Open Settings
+        </button>
       </section>
     </main>
   );

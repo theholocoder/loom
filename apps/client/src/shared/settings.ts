@@ -59,6 +59,7 @@ const SETTINGS = {
   layout: { default: DEFAULT_LAYOUT, read: readLayout },
   inbox: fields(DEFAULT_INBOX, { width: inboxWidth, open: trueOrFalse('Whether the Inbox is shown') }, { what: "The Inbox's settings", part: "part of the Inbox's settings" }),
   groupByProject: checked(false, trueOrFalse('Whether lists are grouped by Project')),
+  showEssentials: checked(true, trueOrFalse('Whether Essentials is shown')),
   lastSession: { default: undefined, read: (stored) => (Number.isSafeInteger(stored) ? (stored as number) : undefined) },
   keybindings: { default: DEFAULT_KEYBINDINGS, read: readKeybindings },
   diffView: whole(DEFAULT_DIFF_VIEW, eachPart(DEFAULT_DIFF_VIEW, trueOrFalse("Each part of the Changes view's layout"))),

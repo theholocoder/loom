@@ -425,7 +425,7 @@ function Workspace() {
             onFork={forking.fork}
           />
         ) : loadedProjects?.length === 0 ? (
-          <Welcome onAddProject={addProject} />
+          <Welcome onAddProject={addProject} onOpenSettings={() => openPage('settings')} />
         ) : reopening ? (
           <main className="main" aria-label="Session" />
         ) : (

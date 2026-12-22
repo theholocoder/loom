@@ -963,6 +963,14 @@ button.ready-row:hover { background: var(--hover); }
 .settings-section .card-head { position: sticky; top: -20px; z-index: 1; background: var(--panel); margin: -14px 0 10px; padding: 14px 0 6px; border-radius: 12px 12px 0 0; }
 .settings-section { padding-bottom: 4px; }
 .settings-section:focus { outline: none; }
+.essentials-intro { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.essentials-intro p { margin: 0; }
+.essentials-intro button { flex: none; }
+.settings-section .all-settings { margin-left: auto; color: var(--accent); font-size: 12.5px; text-decoration: none; }
+.settings-section .all-settings:hover { text-decoration: underline; }
+.settings-section .setting.glow { margin: 0 -10px; padding-inline: 10px; border-radius: 8px; box-shadow: 0 0 0 2px var(--accent), 0 0 18px var(--accent); animation: setting-glow 1s ease-in-out infinite alternate; }
+@keyframes setting-glow { from { box-shadow: 0 0 0 1px var(--accent), 0 0 4px var(--accent); } }
+@media (prefers-reduced-motion: reduce) { .settings-section .setting.glow { animation: none; } }
 .settings-section .card-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .section-description { margin: 0 0 4px; font-size: 12.5px; max-width: 72ch; }
 .leftover-worktrees { padding: 6px 0 10px; }
@@ -1059,6 +1067,8 @@ input.toggle:disabled { cursor: not-allowed; }
 .welcome h1 { display: flex; gap: 8px; align-items: center; font-size: 20px; margin: 0; }
 .welcome h1 .logo { width: 24px; height: 24px; }
 .welcome p { margin: 0; line-height: 1.5; }
+.welcome .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+.welcome .link:hover { text-decoration: underline; }
 .welcome h2 { font-size: 13px; font-weight: 650; margin: 18px 0 0; color: var(--muted); }
 .environment-check { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .environment-check .row { gap: 8px; flex-wrap: wrap; }
