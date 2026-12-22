@@ -91,6 +91,8 @@ const details: MergeRequestDetails = {
   added: 1,
   removed: 1,
   ci: { checks: [] },
+  branch: 'mergeable',
+  approval: { needs: 'nothing' },
   reviews: [],
   comments: [],
 };

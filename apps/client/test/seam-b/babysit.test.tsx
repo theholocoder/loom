@@ -240,7 +240,7 @@ describe("the Glance strip's Merge request", () => {
     open(main);
     expect(watch()!.getAttribute('aria-checked')).toBe('true');
     expect(watch()!.getAttribute('aria-description')).toBe('New reviews, failed checks and conflicts put the Session in the Inbox.');
-    expect(watch()!.textContent).toBe('BabysitNew reviews, failed checks and conflicts put the Session in the Inbox.');
+    expect(watch()!.textContent).toBe('BabysitWatching');
     fireEvent.click(watch()!);
     await waitFor(() => expect(main.calls('sessions.setBabysitting')).toEqual([{ id: 1, on: false }]));
 
@@ -269,6 +269,7 @@ describe("the Glance strip's Merge request", () => {
 
     act(() => main.publish('sessions', [session({ babysitOff: true })]));
     expect(autoPrompt()!.disabled).toBe(true);
+    expect(autoPrompt()!.textContent).toBe('Auto-promptNeeds Babysit');
     expect(autoPrompt()!.getAttribute('aria-description')).toBe('Auto-prompt needs Babysit on.');
   });
 
@@ -309,14 +310,15 @@ describe("the Glance strip's Merge request", () => {
   });
 
   it.each([
-    [undefined, 'Merges once everything is green.'],
-    [{ on: 'agent' }, "Waiting for the agent's run to end."],
-    [{ on: 'threads', count: 1 }, 'Waiting for 1 open thread.'],
-    [{ on: 'checks-pending', count: 2 }, 'Waiting for 2 checks.'],
-    [{ on: 'checks-missing' }, 'Waiting for checks on the latest commit.'],
-    [{ on: 'forge-merge' }, 'GitHub will merge it once it can.'],
-  ] as const)('says what Auto-merge is waiting for: %j', (autoMergeHold, hint) => {
+    [undefined, 'When green', 'Merges once everything is green.'],
+    [{ on: 'agent' }, 'Agent is running', "Waiting for the agent's run to end."],
+    [{ on: 'threads', count: 1 }, '1 open thread', 'Waiting for 1 open thread.'],
+    [{ on: 'checks-pending', count: 2 }, 'Waiting for 2 checks', 'Waiting for 2 checks.'],
+    [{ on: 'checks-missing' }, 'Waiting for checks', 'Waiting for checks on the latest commit.'],
+    [{ on: 'forge-merge' }, 'GitHub will merge', 'GitHub will merge it once it can.'],
+  ] as const)('says what Auto-merge is waiting for: %j', (autoMergeHold, status, hint) => {
     open(new FakeMain({ projects: [project], sessions: [session({ autoMerge: true, babysit: { stale: false, ...(autoMergeHold && { autoMergeHold }) } })] }));
+    expect(autoMerge()!.textContent).toBe(`Auto-merge${status}`);
     expect(autoMerge()!.getAttribute('aria-description')).toBe(hint);
   });
 

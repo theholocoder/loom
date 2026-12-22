@@ -11,11 +11,11 @@ export const mr = (number: number) => `https://gitlab.example.org/acme/loom/-/me
 
 export type MergeRequests = NonNullable<ForgeCliScript['mergeRequests']>;
 
-export function machineOn(cli: ForgeCli, origin: string, { turns = [], mergeRequests = [], branch = 'loom/fix-login' }: { turns?: AcpTurn[]; mergeRequests?: MergeRequests; branch?: string } = {}) {
+export function machineOn(cli: ForgeCli, origin: string, { turns = [], mergeRequests = [], branch = 'loom/fix-login', mergeChecksUnsupported }: { turns?: AcpTurn[]; mergeRequests?: MergeRequests; branch?: string; mergeChecksUnsupported?: boolean } = {}) {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
   const host = cli === 'gh' ? 'github.com' : 'gitlab.example.org';
-  const script: ForgeCliScript = { signedInHosts: [host], mergeRequests };
+  const script: ForgeCliScript = { signedInHosts: [host], mergeRequests, mergeChecksUnsupported };
   if (cli === 'glab') script.repoView = { stdout: { path_with_namespace: 'acme/loom', web_url: 'https://gitlab.example.org/acme/loom' } };
   machine.installForgeCli(cli, script);
   const { checkout } = machine.setUp(`${origin} ${branch}`, (m) => {

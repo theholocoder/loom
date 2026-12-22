@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { git, waitFor } from './harness';
-import type { TranscriptItem } from '../../src/shared/api';
-import { GITHUB, GITLAB, pr, mr, machineOn, withSession, session } from './merge-requests';
+import { eventually, git, waitFor } from './harness';
+import type { ApprovalNeed, TranscriptItem } from '../../src/shared/api';
+import { GITHUB, GITLAB, pr, mr, machineOn, withSession, session, type MergeRequests } from './merge-requests';
 
 describe("the Merge request Panel's read of it", () => {
   it('reads its state, branches, description, reviewers, commits, changes, checks and everyone\'s reviews and comments from GitHub', async () => {
@@ -60,6 +60,8 @@ describe("the Merge request Panel's read of it", () => {
           { name: 'lint', state: 'passed' },
         ],
       },
+      branch: 'unknown',
+      approval: { needs: 'nothing' },
       reviews: [
         {
           author: 'alice',
@@ -124,6 +126,8 @@ describe("the Merge request Panel's read of it", () => {
       added: 2,
       removed: 2,
       ci: { status: 'passed', checks: [{ name: 'rspec', state: 'passed', url: 'https://ci/1' }] },
+      branch: 'unknown',
+      approval: { needs: 'changes' },
       reviews: [
         { author: 'erin', verdict: 'approved', body: '', url: mr(87), comments: [] },
         { author: 'grace', verdict: 'approved', body: '', url: mr(87), comments: [] },
@@ -180,6 +184,65 @@ describe("the Merge request Panel's read of it", () => {
     await main.api.invoke('sessions.linkMergeRequest', { id, mergeRequest: '12' });
     forge([]);
     await expect(main.api.invoke('sessions.mergeRequest', { id })).rejects.toThrow('GitHub has no pull request #12 in theholocoder/loom.');
+  });
+});
+
+describe('Whether the Forge would merge it', () => {
+  const read = async (cli: 'gh' | 'glab', fields: Partial<MergeRequests[number]>, script: { mergeChecksUnsupported?: boolean } = {}) => {
+    const [origin, number, url] = cli === 'gh' ? ([GITHUB, 12, pr(12)] as const) : ([GITLAB, 87, mr(87)] as const);
+    const { machine, checkout } = machineOn(cli, origin, { ...script, mergeRequests: [{ number, url, branch: 'loom/fix-login', ...fields }] });
+    const { main, id } = await withSession(machine, checkout);
+    await waitFor(main.api, 'sessions', session(id, (s) => s.mergeRequest?.number === number));
+    const { branch, approval } = await main.api.invoke('sessions.mergeRequest', { id });
+    return { machine, main, id, branch, approval };
+  };
+
+  it.each([
+    ['gh', { conflicts: false }, 'mergeable'],
+    ['gh', { conflicts: true }, 'conflicts'],
+    ['gh', { conflicts: false, behind: true }, 'behind'],
+    ['gh', {}, 'unknown'],
+    ['glab', { conflicts: false }, 'mergeable'],
+    ['glab', { conflicts: true }, 'conflicts'],
+    ['glab', { conflicts: false, behind: true }, 'behind'],
+    ['glab', { conflicts: false, behind: 'hidden' }, 'behind'],
+    ['glab', {}, 'unknown'],
+    ['glab', { conflictCheck: 'FAILED' }, 'unknown'],
+    ['glab', { conflicts: false, conflictCheck: 'CHECKING' }, 'unknown'],
+  ] as const)('reads how the branch stands from %s: %j', async (cli, fields, branch) => {
+    expect((await read(cli, fields)).branch).toBe(branch);
+  });
+
+  it.each([
+    [{ conflicts: false }, 'mergeable'],
+    [{ conflicts: true }, 'conflicts'],
+    [{ conflicts: false, behind: true }, 'behind'],
+    [{ conflicts: false, behind: 'hidden' }, 'unknown'],
+  ] as const)("falls back to GitLab's merge status where it can't list its merge checks: %j", async (fields, branch) => {
+    expect((await read('glab', fields, { mergeChecksUnsupported: true })).branch).toBe(branch);
+  });
+
+  it.each([
+    ['gh', { conflicts: false, behind: 'hidden', reviewDecision: 'REVIEW_REQUIRED' }, { needs: 'approval' }],
+    ['gh', { conflicts: false, behind: 'hidden', reviewDecision: 'CHANGES_REQUESTED' }, { needs: 'changes' }],
+    ['gh', { conflicts: false, reviewDecision: 'CHANGES_REQUESTED' }, { needs: 'nothing' }],
+    ['gh', { reviewDecision: 'CHANGES_REQUESTED' }, { needs: 'nothing' }],
+    ['glab', { conflicts: false, reviewers: ['erin'], requestedChanges: ['erin'] }, { needs: 'changes' }],
+    ['gh', { conflicts: false, reviewDecision: 'APPROVED' }, { needs: 'nothing' }],
+    ['glab', { conflicts: false, approvalsLeft: 2 }, { needs: 'approval', missing: 2 }],
+    ['glab', { conflicts: false, approvalsLeft: 0 }, { needs: 'nothing' }],
+    ['glab', { conflicts: false }, { needs: 'nothing' }],
+  ] satisfies ['gh' | 'glab', Partial<MergeRequests[number]>, ApprovalNeed][])('reads what it needs from reviewers from %s: %j', async (cli, fields, approval) => {
+    expect((await read(cli, fields)).approval).toEqual(approval);
+  });
+
+  it('asks the agent to rebase it onto its target', async () => {
+    const { machine, main, id } = await read('gh', { conflicts: true });
+    await main.api.invoke('sessions.requestRebase', { id, problem: 'conflicts', target: 'main' });
+    await eventually(() => machine.acpMessages().filter((m) => m.message.method === 'session/prompt').length === 2 || undefined);
+    expect(machine.acpMessages().findLast((m) => m.message.method === 'session/prompt')!.message.params?.prompt).toEqual([
+      { type: 'text', text: `The Merge request has conflicts with its target branch \`main\`: fetch it, rebase the branch onto it resolving them, then push with \`git push --force-with-lease\`. It is ${pr(12)}.` },
+    ]);
   });
 });
 

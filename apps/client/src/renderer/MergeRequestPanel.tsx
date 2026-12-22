@@ -1,6 +1,6 @@
-import { Bot, ChevronRight, CircleCheck, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User } from 'lucide-react';
+import { Bot, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { ciErrorOf, readCiOf, codePlace, forgeName as forgeNameOf, mergeRequestRef, type AutoMergeHold, type BabysitCheck, type MergeRequestCi, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
+import { codePlace, forgeName as forgeNameOf, mergeRequestRef, type AutoMergeHold, type MergeRequestCi, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { CopyText } from './copy';
 import { useApi } from './api';
@@ -9,13 +9,14 @@ import type { DiffComments } from './Changes';
 import { MergeRequestDiffView } from './MergeRequestDiff';
 import { usePanelRequest, usePanelState, type PanelState } from './panel-context';
 import type { ReviewNotes } from './ReviewNotes';
-import { useMergeRequestRead } from './forge-read';
+import { useMergeRequestRead, type ForgeReadState } from './forge-read';
 import { Markdown } from './Markdown';
-import { Switch } from './Switch';
+import { mergeBlockedBy, MergeReadiness, useBranchRecheck, type AskAgent } from './MergeReadiness';
+import { Switch, type SwitchState } from './Switch';
 import { useNow } from './now';
 import { attempt } from './attempt';
 import { SquashAndMergeDialog } from './SquashAndMerge';
-import { Avatar, canActOnForge, CHECK_STATES, checksSummary, ENDED_LOOKS } from './MergeRequestLooks';
+import { Avatar, canActOnForge, ENDED_LOOKS } from './MergeRequestLooks';
 import { countText } from '../shared/counted';
 import { ErrorAlert } from './action';
 
@@ -58,12 +59,14 @@ export function MergeRequestPanel({
   const { mergeRequest } = session;
   const canAct = canActOnForge(session, project);
   const [generation, setGeneration] = useState(0);
-  const refresh = () => setGeneration((n) => n + 1);
+  const reload = () => setGeneration((n) => n + 1);
   const read = useMergeRequestRead('sessions.mergeRequest', session, generation);
-  const now = useNow();
+  const refresh = useBranchRecheck(read, reload);
+  useAfterRun(session, reload);
   const ids = useId();
   const toReviews = useRef(false);
   const [tab, setTab] = usePanelState<MergeRequestTab>('merge-request', TAB, 'overview');
+  const [rebasesAsked, setRebasesAsked] = usePanelState<string[]>('merge-request', 'rebases-asked', []);
   const onTab = (next: MergeRequestTab) => {
     setTab(next);
     if (next !== 'diff') onLeftDiff();
@@ -119,13 +122,23 @@ export function MergeRequestPanel({
   const live = session.babysit?.ci;
   const ci = live ?? details?.ci;
   const forgeName = forgeNameOf(project?.forge.kind);
-  const checkedAt = live ? session.babysit?.lastPollAt : read.at;
-  const dates = useDates();
-  const refreshHint = read.loading ? `Reading it from ${forgeName}…` : read.at === undefined ? 'Read it again from the Forge' : `Read ${dates.ago(read.at, now)} · Read it again from the Forge`;
   const watchable = session.status !== 'archived' && project?.forge.state === 'available' && state === 'open';
   const watching = !session.babysitOff;
   const mergeable = canAct && state === 'open';
-  const mergeBlockedBy = !details ? `Reading it from ${forgeName}…` : details.draft ? `${ref} is a draft: mark it ready on ${forgeName} first.` : !details.head ? `${forgeName} didn't say which commit ${ref} is at.` : undefined;
+  const blockedBy = details ? mergeBlockedBy(details, ref, forgeName) : `Reading it from ${forgeName}…`;
+  const rebaseKey = `${details?.url}@${details?.head ?? ''}:${details?.branch}`;
+  const askAgent: AskAgent = {
+    asked: rebasesAsked.includes(rebaseKey),
+    ask: (problem) => {
+      setRebasesAsked([...rebasesAsked, rebaseKey]);
+      attempt(onError, () =>
+        api.invoke('sessions.requestRebase', { id: session.id, problem, target: details!.targetBranch }).catch((error: unknown) => {
+          setRebasesAsked(rebasesAsked);
+          throw error;
+        }),
+      );
+    },
+  };
   const stateChip =
     state === 'merged' || state === 'closed' ? (
       <span className={`chip ${ENDED_LOOKS[state].tone}`}>
@@ -159,9 +172,7 @@ export function MergeRequestPanel({
                 Stale
               </span>
             )}
-            <button className="icon-btn sm refresh" type="button" title={refreshHint} aria-label="Refresh the Merge request" aria-busy={read.loading || undefined} disabled={read.loading} onClick={refresh}>
-              <RotateCw />
-            </button>
+            <RefreshMergeRequest read={read} forgeName={forgeName} onRefresh={refresh} />
           </div>
           <h2>{details ? details.title : `Merge request ${ref}`}</h2>
           {details && <MergeRequestFacts details={details} forgeName={forgeName} />}
@@ -186,7 +197,7 @@ export function MergeRequestPanel({
                 label="Babysit"
                 icon={<Eye className="sm" />}
                 on={watching}
-                hint={watching ? 'New reviews, failed checks and conflicts put the Session in the Inbox.' : `Babysit is off for ${ref}.`}
+                state={watching ? { status: 'Watching', hint: 'New reviews, failed checks and conflicts put the Session in the Inbox.' } : { status: 'Off', hint: `Babysit is off for ${ref}.` }}
                 onSwitch={(on) => attempt(onError, () => api.invoke('sessions.setBabysitting', { id: session.id, on }))}
               />
             )}
@@ -196,7 +207,13 @@ export function MergeRequestPanel({
                 icon={<Bot className="sm" />}
                 on={!!session.autoPrompt}
                 disabled={!watching}
-                hint={!watching ? 'Auto-prompt needs Babysit on.' : session.autoPrompt ? 'New feedback goes straight to the agent, up to 3 times in a row.' : 'New feedback waits for you.'}
+                state={
+                  !watching
+                    ? { status: 'Needs Babysit', hint: 'Auto-prompt needs Babysit on.' }
+                    : session.autoPrompt
+                      ? { status: 'Sends feedback', hint: 'New feedback goes straight to the agent, up to 3 times in a row.' }
+                      : { status: 'Off', hint: 'New feedback waits for you.' }
+                }
                 onSwitch={(on) => attempt(onError, () => api.invoke('sessions.setAutoPrompt', { id: session.id, on }))}
               />
             )}
@@ -206,7 +223,13 @@ export function MergeRequestPanel({
                 icon={<GitMerge className="sm" />}
                 on={!!session.autoMerge}
                 disabled={!watching}
-                hint={!watching ? 'Auto-merge needs Babysit on.' : session.autoMerge ? autoMergeHint(session.babysit?.autoMergeHold, forgeName) : `Turn on to squash and merge ${ref} once everything is green.`}
+                state={
+                  !watching
+                    ? { status: 'Needs Babysit', hint: 'Auto-merge needs Babysit on.' }
+                    : session.autoMerge
+                      ? autoMergeState(session.babysit?.autoMergeHold, forgeName)
+                      : { status: 'Off', hint: `Turn on to squash and merge ${ref} once everything is green.` }
+                }
                 onSwitch={(on) => attempt(onError, () => api.invoke('sessions.setAutoMerge', { id: session.id, on }))}
               />
             )}
@@ -219,13 +242,13 @@ export function MergeRequestPanel({
           </div>
         ) : (
         <div role="tabpanel" id={`${ids}-overview`} aria-labelledby={`${ids}-tab-overview`}>
-        <MergeRequestOverview details={details} ci={ci} checkedAt={checkedAt} forgeName={forgeName} reviewsHeading={reviews} onOpen={openCheck} />
+        <MergeRequestOverview details={details} ci={ci} forgeName={forgeName} reviewsHeading={reviews} onOpen={openCheck} ended={state !== undefined && state !== 'open'} askAgent={canAct ? askAgent : undefined} />
         </div>
         )}
       </div>
       <footer className="mr-foot">
         {mergeable && (
-          <button type="button" className="primary" disabled={!!mergeBlockedBy} title={mergeBlockedBy} onClick={() => setMerging(true)}>
+          <button type="button" className="primary" disabled={!!blockedBy} title={blockedBy} onClick={() => setMerging(true)}>
             <GitMerge className="sm" />
             Squash and merge
           </button>
@@ -266,38 +289,38 @@ export function MergeRequestPanel({
   );
 }
 
-function autoMergeHint(hold: AutoMergeHold | undefined, forgeName: string): string {
+function autoMergeState(hold: AutoMergeHold | undefined, forgeName: string): SwitchState {
   switch (hold?.on) {
     case undefined:
-      return 'Merges once everything is green.';
+      return { status: 'When green', hint: 'Merges once everything is green.' };
     case 'agent':
-      return "Waiting for the agent's run to end.";
+      return { status: 'Agent is running', hint: "Waiting for the agent's run to end.", held: true };
     case 'draft':
-      return 'Waiting for the draft to be marked ready.';
+      return { status: 'Still a draft', hint: 'Waiting for the draft to be marked ready.', held: true };
     case 'conflicts':
-      return 'Waiting for the conflicts to be resolved.';
+      return { status: 'Has conflicts', hint: 'Waiting for the conflicts to be resolved.', held: true };
     case 'behind':
-      return 'Waiting for the branch to be brought up to date.';
+      return { status: 'Branch is behind', hint: 'Waiting for the branch to be brought up to date.', held: true };
     case 'changes-requested':
-      return 'Waiting for the requested changes to be approved.';
+      return { status: 'Changes requested', hint: 'Waiting for the requested changes to be approved.', held: true };
     case 'threads':
-      return `Waiting for ${countText(hold.count, 'open thread')}.`;
+      return { status: countText(hold.count, 'open thread'), hint: `Waiting for ${countText(hold.count, 'open thread')}.`, held: true };
     case 'checks-pending':
-      return hold.count ? `Waiting for ${countText(hold.count, 'check')}.` : 'Waiting for the checks.';
+      return { status: hold.count ? `Waiting for ${countText(hold.count, 'check')}` : 'Waiting for checks', hint: hold.count ? `Waiting for ${countText(hold.count, 'check')}.` : 'Waiting for the checks.', held: true };
     case 'checks-failed':
-      return 'Waiting for every check to pass.';
+      return { status: 'Checks failed', hint: 'Waiting for every check to pass.', held: true };
     case 'checks-unreadable':
-      return "Waiting: Loom couldn't read the checks.";
+      return { status: "Can't read checks", hint: "Waiting: Loom couldn't read the checks.", held: true };
     case 'reviews-unreadable':
-      return "Waiting: Loom couldn't read the reviews.";
+      return { status: "Can't read reviews", hint: "Waiting: Loom couldn't read the reviews.", held: true };
     case 'checks-missing':
-      return 'Waiting for checks on the latest commit.';
+      return { status: 'Waiting for checks', hint: 'Waiting for checks on the latest commit.', held: true };
     case 'first-check':
-      return 'Waiting 2 minutes in case checks start.';
+      return { status: 'Waiting for checks', hint: 'Waiting 2 minutes in case checks start.', held: true };
     case 'forge-rules':
-      return `Waiting for ${forgeName} to allow the merge.`;
+      return { status: `Waiting for ${forgeName}`, hint: `Waiting for ${forgeName} to allow the merge.`, held: true };
     case 'forge-merge':
-      return `${forgeName} will merge it once it can.`;
+      return { status: `${forgeName} will merge`, hint: `${forgeName} will merge it once it can.` };
   }
 }
 
@@ -341,6 +364,17 @@ export function MergeRequestTabs({ ids, tab, details, onTab }: { ids: string; ta
   );
 }
 
+export function RefreshMergeRequest({ read, forgeName, onRefresh }: { read: ForgeReadState<MergeRequestDetails>; forgeName: string; onRefresh: () => void }) {
+  const now = useNow();
+  const dates = useDates();
+  const hint = read.loading ? `Reading it from ${forgeName}…` : read.at === undefined ? 'Not checked yet' : `Checked ${dates.exactly(read.at, Math.max(now, read.at))}`;
+  return (
+    <button className="icon-btn sm refresh" type="button" title={hint} aria-label="Refresh the Merge request" aria-busy={read.loading || undefined} disabled={read.loading} onClick={onRefresh}>
+      <RotateCw />
+    </button>
+  );
+}
+
 export function MergeRequestBranches({ details }: { details: MergeRequestDetails }) {
   return (
     <span className="row branches" title={`${details.sourceBranch} into ${details.targetBranch}`}>
@@ -354,6 +388,14 @@ export function MergeRequestBranches({ details }: { details: MergeRequestDetails
       </CopyText>
     </span>
   );
+}
+
+function useAfterRun({ status }: Session, reload: () => void) {
+  const was = useRef(status);
+  useEffect(() => {
+    if (was.current === 'working' && status !== 'working') reload();
+    was.current = status;
+  }, [status]);
 }
 
 function SessionDiff({ session, generation, ...shown }: { session: Session; generation: number } & Omit<Parameters<typeof MergeRequestDiffView>[0], 'read'>) {
@@ -411,42 +453,24 @@ export function MergeRequestFacts({ details, forgeName }: { details: MergeReques
 export function MergeRequestOverview({
   details,
   ci,
-  checkedAt,
   forgeName,
   reviewsHeading,
   onOpen,
+  ended,
+  askAgent,
 }: {
   details: MergeRequestDetails | undefined;
   ci: MergeRequestCi | undefined;
-  checkedAt: number | undefined;
   forgeName: string;
   reviewsHeading?: RefObject<HTMLHeadingElement | null>;
   onOpen: (url: string) => void;
+  ended: boolean;
+  askAgent?: AskAgent;
 }) {
   const ids = useId();
-  const dates = useDates();
-  const ciError = ciErrorOf(ci);
-  const { status: ciStatus, checks } = readCiOf(ci) ?? {};
-  const allPassed = !!checks?.length && checks.every((check) => check.state === 'passed');
   return (
     <>
-    <section className="mr-sec" aria-labelledby={`${ids}-checks`}>
-      <h3 id={`${ids}-checks`}>
-        Checks
-        {checks && checks.length > 0 && !allPassed && <span className="summary">{checksSummary(checks)}</span>}
-      </h3>
-      {ciError !== undefined && <ErrorAlert error={`Couldn't read the checks from ${forgeName}: ${ciError}`} />}
-      {checks?.length ? (
-        allPassed ? (
-          <PassedChecks checks={checks} onOpen={onOpen} />
-        ) : (
-          <CheckList checks={checks} onOpen={onOpen} />
-        )
-      ) : (
-        checks && <p className="muted">{ciStatus ? 'No checks listed.' : 'No CI checks.'}</p>
-      )}
-      {ci && checkedAt !== undefined && <p className="muted checked">{`Checked ${dates.time(checkedAt)}`}</p>}
-    </section>
+    <MergeReadiness details={details} ci={ci} forgeName={forgeName} onOpen={onOpen} ended={ended} askAgent={askAgent} />
     <section className="mr-sec" aria-labelledby={`${ids}-reviews`}>
       <h3 id={`${ids}-reviews`} ref={reviewsHeading} tabIndex={-1}>
         Reviews and comments
@@ -458,45 +482,6 @@ export function MergeRequestOverview({
       {details && (details.description.trim() ? <Markdown text={details.description} flavour="forge" /> : <p className="muted">No description.</p>)}
     </section>
     </>
-  );
-}
-
-function PassedChecks({ checks, onOpen }: { checks: BabysitCheck[]; onOpen: (url: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const listId = useId();
-  return (
-    <>
-      <button type="button" className="checks-passed" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
-        <CircleCheck />
-        <b>All checks passed</b>
-        <span className="muted">{countText(checks.length, 'check')}</span>
-        <ChevronRight className="sm chevron" />
-      </button>
-      <div id={listId} hidden={!open}>
-        {open && <CheckList checks={checks} onOpen={onOpen} />}
-      </div>
-    </>
-  );
-}
-
-function CheckList({ checks, onOpen }: { checks: BabysitCheck[]; onOpen: (url: string) => void }) {
-  return (
-    <ul className="checks">
-      {checks.map((check) => (
-        <li key={`${check.name}:${check.url ?? ''}`}>
-          {CHECK_STATES[check.state].icon}
-          <span className="name tech">{check.name}</span>
-          <span className="muted">{CHECK_STATES[check.state].label}</span>
-          {check.url ? (
-            <button type="button" className="link" aria-label={`Details of ${check.name}`} onClick={() => onOpen(check.url!)}>
-              Details
-            </button>
-          ) : (
-            <span />
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }
 

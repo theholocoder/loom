@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { type Project, type Session, type Settings } from '../../src/shared/api';
+import { Dates } from '../../src/shared/dates';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
@@ -187,4 +188,11 @@ describe('the date settings', () => {
     await waitFor(() => expect(pick('Clock').textContent).toBe('24-hour (14:05)'));
     expect(main.calls('settings.set')).toEqual([{ dateFormat: 'en-US' }, { hourCycle: '24h' }]);
   });
+});
+
+it('gives an exact time to the second, naming the day once it is past', () => {
+  const at = new Date(2026, 10, 10, 14, 32, 5).getTime();
+  const dates = new Dates('en-US', { dateFormat: 'en-US', hourCycle: '24h' });
+  expect(dates.exactly(at, at + HOUR)).toBe('at 14:32:05');
+  expect(dates.exactly(at, NOW)).toBe('on Nov 10 at 14:32:05');
 });

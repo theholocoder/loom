@@ -88,10 +88,22 @@ const GITHUB_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   }
 }`.replace(/\s*\n\s*/g, ' ');
 
-const GITHUB_MERGEABLE = new Set(['CLEAN', 'UNSTABLE', 'HAS_HOOKS']);
+export const GITHUB_MERGEABLE = new Set(['CLEAN', 'UNSTABLE', 'HAS_HOOKS']);
 
 /** What GitHub says only of a branch it doesn't need brought up to date: `BLOCKED` and `DRAFT` may be hiding a `BEHIND`. */
 const GITHUB_UP_TO_DATE = new Set(['CLEAN', 'UNSTABLE', 'HAS_HOOKS', 'DIRTY']);
+
+export interface GitHubMergeState {
+  mergeable: string;
+  mergeStateStatus: string;
+}
+
+export function gitHubBranch({ mergeable, mergeStateStatus }: GitHubMergeState): { conflicts?: boolean; behind?: boolean } {
+  return {
+    conflicts: mergeable === 'CONFLICTING' ? true : mergeable === 'MERGEABLE' ? false : undefined,
+    behind: mergeStateStatus === 'BEHIND' ? true : GITHUB_UP_TO_DATE.has(mergeStateStatus) ? false : undefined,
+  };
+}
 
 export interface GitHubAuthored {
   author: { login: string } | null;
@@ -176,8 +188,7 @@ async function readGitHub(call: BridgeCall, host: string, repository: string, nu
     feedback,
     approvals,
     ci: gitHubCi(commit?.oid ?? '', commit?.statusCheckRollup ?? undefined),
-    conflicts: pull.mergeable === 'CONFLICTING' ? true : pull.mergeable === 'MERGEABLE' ? false : undefined,
-    behind: pull.mergeStateStatus === 'BEHIND' ? true : GITHUB_UP_TO_DATE.has(pull.mergeStateStatus) ? false : undefined,
+    ...gitHubBranch(pull),
     target: pull.baseRefName,
     head: commit?.oid ?? '',
     merging: {

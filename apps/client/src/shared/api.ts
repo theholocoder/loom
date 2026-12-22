@@ -375,6 +375,13 @@ export interface MergeRequestComment {
   url: string;
 }
 
+export type BranchProblem = 'conflicts' | 'behind';
+
+export interface ApprovalNeed {
+  needs: 'nothing' | 'approval' | 'changes';
+  missing?: number;
+}
+
 export interface MergeRequestDetails extends ForgeLink {
   title: string;
   state: MergeRequestState;
@@ -392,6 +399,8 @@ export interface MergeRequestDetails extends ForgeLink {
   added: number;
   removed: number;
   ci: MergeRequestCi;
+  branch: BranchProblem | 'mergeable' | 'unknown';
+  approval: ApprovalNeed;
   reviews: MergeRequestReview[];
   comments: MergeRequestComment[];
 }
@@ -1402,6 +1411,7 @@ export interface Commands {
   'sessions.stopServers': { params: { id: number; keys: string[] }; result: void };
   'sessions.worktreeServers': { params: { id: number }; result: Server[] };
   'sessions.requestMergeRequest': { params: { id: number }; result: void };
+  'sessions.requestRebase': { params: { id: number; problem: BranchProblem; target: string }; result: void };
   'sessions.linkMergeRequest': { params: { id: number; mergeRequest: string }; result: void };
   'sessions.mergeRequest': { params: { id: number }; result: MergeRequestDetails };
   'sessions.mergeRequestDiff': { params: { id: number }; result: MergeRequestDiff };

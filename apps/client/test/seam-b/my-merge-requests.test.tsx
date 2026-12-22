@@ -56,6 +56,8 @@ const details: MergeRequestDetails = {
   added: 10,
   removed: 2,
   ci: { status: 'failed', checks: [{ name: 'test', state: 'failed' }] },
+  branch: 'mergeable',
+  approval: { needs: 'nothing' },
   reviews: [],
   comments: [],
 };
@@ -168,7 +170,7 @@ describe('My merge requests', () => {
 
     expect(await within(view).findByText('three')).toBeTruthy();
     expect(main.calls('forge.mergeRequest')).toEqual([{ account: github, repository: 'theholocoder/loom', number: 12 }]);
-    expect(within(view).getByRole('heading', { name: /Checks/ })).toBeTruthy();
+    expect(within(view).getByRole('heading', { name: 'Ready to merge?' })).toBeTruthy();
     fireEvent.click(within(view).getByRole('button', { name: 'Open on GitHub' }));
     await waitFor(() => expect(main.calls('links.open')).toContainEqual({ url: retries.url }));
     expect(within(view).queryByRole('button', { name: /Open Session/ })).toBeNull();
