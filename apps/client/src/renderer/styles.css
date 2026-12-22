@@ -269,10 +269,10 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .setup-key { color: var(--muted); font-size: 12.5px; }
 .setup-value { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .setup-note { grid-column: 2; font-size: 12.5px; }
-.setup .pick { border: 1px solid var(--line); background: var(--panel2); color: var(--text); max-width: 100%; }
-.setup .pick b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.setup button.pick:not(:disabled):hover { border-color: var(--muted); background: var(--hover); }
-.setup label.pick:focus-within { border-color: var(--accent); }
+.setup .pick, .schedule-form .pick { border: 1px solid var(--line); background: var(--panel2); color: var(--text); max-width: 100%; }
+.setup .pick b, .schedule-form .pick b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setup button.pick:not(:disabled):hover, .schedule-form button.pick:not(:disabled):hover { border-color: var(--muted); background: var(--hover); }
+.setup label.pick:focus-within, .schedule-form label.pick:focus-within { border-color: var(--accent); }
 .ctoolbar .pick { white-space: nowrap; }
 .ctoolbar .grow ~ .send { margin-left: auto; }
 .ctoolbar .send ~ .send { margin-left: 0; }
@@ -1226,11 +1226,13 @@ input.toggle:disabled { cursor: not-allowed; }
 .schedule-runs li { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .schedule-runs .link { background: none; border: 0; padding: 0; color: var(--text); cursor: pointer; font: inherit; }
 .schedule-runs .link:hover { text-decoration: underline; }
-.schedule-form { margin: 16px 0 0; }
-.schedule-field { width: 100%; box-sizing: border-box; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; outline: none; }
-.schedule-field:focus { border-color: var(--accent); }
-.schedule-time { width: auto; }
-textarea.schedule-field { resize: vertical; }
-.schedule-actions { max-width: 640px; }
+.schedule-form { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 16px; }
+.schedule-form textarea { min-height: 9em; }
+.schedule-name { width: 36ch; }
+.schedule-picks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; min-width: 0; }
+@container (max-width: 640px) {
+  .schedule-picks { justify-content: flex-start; }
+  .schedule-picks .seg button { padding-inline: 6px; }
+}
 .icon-btn:has(> .foot-alert) { position: relative; }
 .foot-alert { position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--err); }

@@ -1,4 +1,4 @@
-import { Bot, CalendarClock, CalendarPlus, CirclePlay, FolderTree, Pause, Pencil, Play, ShieldCheck, ShieldOff, Trash2, TriangleAlert } from 'lucide-react';
+import { Bot, CalendarClock, CalendarPlus, CirclePlay, FolderTree, Pause, Pencil, Play, ShieldCheck, ShieldOff, SquarePen, Trash2, TriangleAlert } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { APPROVAL_MODES, type ApprovalMode, type Project, type Session, type WorkingCopyKind } from '../shared/api';
 import type { Dates } from '../shared/dates';
@@ -15,6 +15,7 @@ import { effortsOf, effortTaken } from './ModelPicker';
 import { useNow } from './now';
 import { Select } from './Popover';
 import { StatusIcon } from './Sessions';
+import { Setting, SettingsCard } from './SettingControls';
 
 export const OpenScheduleContext = createContext<(id: number) => void>(() => {});
 
@@ -178,7 +179,7 @@ function ScheduleForm({ editing, projects, onDone }: { editing: Schedule | undef
   const [pickedAgent, setPickedAgent] = useState<string | undefined>(editing?.agent);
   const [pick, setPick] = useState<Pick<ScheduleDraft, 'model' | 'effort' | 'primaryAgent'> | undefined>(editing && { model: editing.model, effort: editing.effort, primaryAgent: editing.primaryAgent });
   const nameField = useRef<HTMLInputElement>(null);
-  const ids = { name: useId(), time: useId(), prompt: useId() };
+  const ids = { form: useId(), name: useId(), time: useId(), prompt: useId() };
   useEffect(() => nameField.current?.focus(), []);
 
   const project = projects.find((p) => p.id === projectId) ?? projects[0]!;
@@ -225,94 +226,89 @@ function ScheduleForm({ editing, projects, onDone }: { editing: Schedule | undef
       }}
     >
       <h1>{editing ? 'Edit Schedule' : 'New Schedule'}</h1>
-      <div className="setup schedule-form">
-        <label className="setup-key" htmlFor={ids.name}>
-          Name
-        </label>
-        <input ref={nameField} id={ids.name} className="schedule-field" value={name} placeholder="Daily summary" onChange={(event) => setName(event.target.value)} />
-        <span className="setup-key">Repeat</span>
-        <div className="setup-value">
-          <Segments label="Repeat" value={repeat} choices={REPEATS} onChange={pickRepeat} />
-          {repeat === 'chosen' && (
-            <span className="seg" role="group" aria-label="Days">
-              {WEEKDAYS.map((day) => (
-                <button key={day} type="button" className={days.includes(day) ? 'on' : undefined} aria-pressed={days.includes(day)} aria-label={DAY_NAMES[day]} onClick={() => toggleDay(day)}>
-                  {DAY_NAMES[day].slice(0, 3)}
-                </button>
-              ))}
-            </span>
-          )}
-        </div>
-        <label className="setup-key" htmlFor={ids.time}>
-          Time
-        </label>
-        <div className="setup-value">
-          <input id={ids.time} className="schedule-field schedule-time" type="time" value={time} onChange={(event) => setTime(event.target.value)} />
-        </div>
-        <span className="setup-key">Project</span>
-        <div className="setup-value">
-          <ProjectSelect icon={<FolderTree className="sm" />} projects={projects} value={project.id} onChange={pickProject} />
-        </div>
-        {!noGit && (
-          <>
-            <span className="setup-key">Working copy</span>
-            <div className="setup-value">
-              <Segments label="Working copy" value={workingCopy} choices={{ worktree: 'New worktree each run', checkout: 'Checkout' }} onChange={setPickedCopy} />
+      <div className="schedule-form">
+        <SettingsCard id={`${ids.form}-task`} icon={SquarePen} title="Task">
+          <Setting title={<label htmlFor={ids.name}>Name</label>} description="Each run's Session is named after it, with its date.">
+            <input ref={nameField} id={ids.name} className="text-setting schedule-name" value={name} placeholder="Daily summary" onChange={(event) => setName(event.target.value)} />
+          </Setting>
+          <Setting title={<label htmlFor={ids.prompt}>Prompt</label>} description="What each run is asked to do." wide>
+            <textarea id={ids.prompt} className="text-setting" value={prompt} placeholder="What each run does…" onChange={(event) => setPrompt(event.target.value)} />
+          </Setting>
+        </SettingsCard>
+        <SettingsCard id={`${ids.form}-when`} icon={CalendarClock} title="When">
+          <Setting title="Repeat">
+            <div className="schedule-picks">
+              <Segments label="Repeat" value={repeat} choices={REPEATS} onChange={pickRepeat} />
+              {repeat === 'chosen' && (
+                <span className="seg" role="group" aria-label="Days">
+                  {WEEKDAYS.map((day) => (
+                    <button key={day} type="button" className={days.includes(day) ? 'on' : undefined} aria-pressed={days.includes(day)} aria-label={DAY_NAMES[day]} onClick={() => toggleDay(day)}>
+                      {DAY_NAMES[day].slice(0, 3)}
+                    </button>
+                  ))}
+                </span>
+              )}
             </div>
-          </>
-        )}
-        <span className="setup-key">Agent</span>
-        <div className="setup-value">
-          {agents.length > 1 && agent !== undefined && (
-            <Select
-              variant="compact"
-              label="Agent"
-              icon={<Bot className="sm" />}
-              value={agent}
-              options={agents.map((value) => ({ value, label: value }))}
-              onChange={(picked) => {
-                setPickedAgent(picked);
-                setPick(undefined);
-              }}
-            />
+          </Setting>
+          <Setting title={<label htmlFor={ids.time}>Time</label>}>
+            <input id={ids.time} className="text-setting" type="time" value={time} onChange={(event) => setTime(event.target.value)} />
+          </Setting>
+        </SettingsCard>
+        <SettingsCard id={`${ids.form}-runs`} icon={Bot} title="Runs">
+          <Setting title="Project">
+            <ProjectSelect icon={<FolderTree className="sm" />} projects={projects} value={project.id} onChange={pickProject} />
+          </Setting>
+          {!noGit && (
+            <Setting title="Working copy">
+              <Segments label="Working copy" value={workingCopy} choices={{ worktree: 'New worktree each run', checkout: 'Checkout' }} onChange={setPickedCopy} />
+            </Setting>
           )}
-          <AgentOptions
-            agent={agent ?? 'the agent'}
-            models={models.listed}
-            model={model}
-            efforts={effortsOf(models.listed, model)}
-            effort={effort}
-            primaryAgent={{ offered: primaryAgents.offered, current: primaryAgent, onPick: (id) => change({ primaryAgent: id }), onDefault: () => change({ primaryAgent: undefined }) }}
-            onOpen={() => {
-              models.refresh();
-              primaryAgents.refresh();
-            }}
-            onModel={(picked) => change({ model: picked, effort: undefined })}
-            onEffort={(picked) => change({ effort: picked })}
-          />
-        </div>
-        <span className="setup-key">Approvals</span>
-        <div className="setup-value">
-          <Select<ApprovalMode>
-            variant="compact"
-            label="Approvals"
-            icon={approvalMode === 'full' ? <ShieldOff className="sm" /> : <ShieldCheck className="sm" />}
-            className={approvalMode === 'full' ? 'full-access' : undefined}
-            value={approvalMode}
-            options={(Object.keys(APPROVAL_MODES) as ApprovalMode[]).map((mode) => ({ value: mode, label: APPROVAL_MODES[mode].label }))}
-            onChange={setPickedMode}
-          />
-        </div>
-        <div className="setup-note muted" role="note">
-          {approvalMode === 'full' ? APPROVAL_MODES.full.description : 'A run that asks for an approval waits for you in the Inbox.'}
-        </div>
-        <label className="setup-key" htmlFor={ids.prompt}>
-          Prompt
-        </label>
-        <textarea id={ids.prompt} className="schedule-field" rows={6} value={prompt} placeholder="What each run does…" onChange={(event) => setPrompt(event.target.value)} />
+          <Setting title="Agent">
+            <div className="schedule-picks">
+              {agents.length > 1 && agent !== undefined && (
+                <Select
+                  variant="compact"
+                  label="Agent"
+                  icon={<Bot className="sm" />}
+                  value={agent}
+                  options={agents.map((value) => ({ value, label: value }))}
+                  onChange={(picked) => {
+                    setPickedAgent(picked);
+                    setPick(undefined);
+                  }}
+                />
+              )}
+              <AgentOptions
+                agent={agent ?? 'the agent'}
+                models={models.listed}
+                model={model}
+                efforts={effortsOf(models.listed, model)}
+                effort={effort}
+                primaryAgent={{ offered: primaryAgents.offered, current: primaryAgent, onPick: (id) => change({ primaryAgent: id }), onDefault: () => change({ primaryAgent: undefined }) }}
+                onOpen={() => {
+                  models.refresh();
+                  primaryAgents.refresh();
+                }}
+                onModel={(picked) => change({ model: picked, effort: undefined })}
+                onEffort={(picked) => change({ effort: picked })}
+              />
+            </div>
+          </Setting>
+          <Setting title="Approvals" description={<span role="note">{approvalMode === 'full' ? APPROVAL_MODES.full.description : 'A run that asks for an approval waits for you in the Inbox.'}</span>}>
+            <Select<ApprovalMode>
+              variant="compact"
+              label="Approvals"
+              icon={approvalMode === 'full' ? <ShieldOff className="sm" /> : <ShieldCheck className="sm" />}
+              className={approvalMode === 'full' ? 'full-access' : undefined}
+              value={approvalMode}
+              options={(Object.keys(APPROVAL_MODES) as ApprovalMode[]).map((mode) => ({ value: mode, label: APPROVAL_MODES[mode].label }))}
+              onChange={setPickedMode}
+            />
+          </Setting>
+        </SettingsCard>
       </div>
       <ErrorAlert error={error} />
-      <div className="row modal-actions schedule-actions">
+      <div className="row modal-actions">
         <button type="button" disabled={busy} onClick={onDone}>
           Cancel
         </button>
