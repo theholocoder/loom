@@ -555,7 +555,7 @@ button.search { border: 0; width: 100%; text-align: left; }
 .B-item .l2 .reason { display: inline-flex; flex: none; align-items: center; gap: 5px; }
 .B-item .l2 .reason-detail { min-width: 0; margin-left: -2px; }
 .B-item .l2 .reason-detail::before { content: '·'; margin-right: 6px; }
-.B-item .l2 .reason-detail.change-counts { flex: none; font-variant-numeric: tabular-nums; }
+.B-item .l2 .reason-detail.change-counts { font-variant-numeric: tabular-nums; }
 .B-item .l2 .add { color: var(--ok); } .B-item .l2 .del { color: var(--err); }
 .B-item.blocked { --blocked: var(--wait); box-shadow: inset 3px 0 0 var(--blocked); }
 .B-item:is(.blocked-error, .blocked-stuck) { --blocked: var(--err); }

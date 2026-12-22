@@ -160,6 +160,37 @@ describe('archiving the Session shown', () => {
     expect(current()).toBe('After');
   });
 
+  it.each([
+    ['Archive', 'Archive', 'sessions.archive', 'archived'],
+    ['Delete…', 'Delete', 'sessions.delete', undefined],
+  ] as const)('goes on from a Nested session shown that %s took before failing on its Parent session, but not from the Parent session', async (item, confirm, command, status) => {
+    const plan = session(1, 'Plan', { updatedAt: 900 });
+    const nested = session(2, 'Nested', { parentId: 1, treeId: 1, updatedAt: 800 });
+    const after = session(3, 'After', { updatedAt: 700 });
+    const main: FakeMain = renderApp([plan, nested, after], {
+      handlers: {
+        [command]: () => {
+          main.publish('sessions', [plan, ...(status ? [{ ...nested, status, waitingReason: undefined }] : []), after]);
+          throw new Error('The worktree is still there.');
+        },
+      },
+    });
+    const fail = async () => {
+      fireEvent.contextMenu(inbox().getByRole('button', { name: 'Plan' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: item }));
+      const dialog = within(await screen.findByRole('alertdialog'));
+      await act(async () => fireEvent.click(dialog.getByRole('button', { name: confirm })));
+    };
+    open('Nested');
+    await fail();
+    await waitFor(() => expect(current()).toBe('After'));
+
+    act(() => main.publish('sessions', [plan, nested, after]));
+    open('Plan');
+    await fail();
+    expect(current()).toBe('Plan');
+  });
+
   it('keeps the New Session form open when the Session behind it is archived and that is undone', async () => {
     renderApp(three);
     open('First');

@@ -3,7 +3,7 @@ import type { Session } from '../shared/api';
 
 type SelectAgain = () => void;
 
-type SessionLeft = () => SelectAgain | undefined;
+type SessionLeft = (outcome?: 'failed') => SelectAgain | undefined;
 
 export type LeavingSession = (id: number, withIt?: Session[]) => SessionLeft;
 
@@ -29,12 +29,14 @@ export function useLeavingSessionStore(selection: Selection): LeavingSession {
   return useRef<LeavingSession>((id, withIt = []) => {
     const before = latest.current.lists('before');
     const leaving = new Set([id, ...withIt.map((s) => s.id)]);
-    return () => {
+    return (outcome) => {
       const { selectedId, shownId, lists, replace } = latest.current;
       if (selectedId === undefined || !leaving.has(selectedId)) return undefined;
       const section = before.findIndex((list) => list.some((s) => s.id === selectedId));
       const order = before[section]?.map((s) => s.id) ?? [];
-      const left = (lists('after')[section] ?? []).filter((s) => !leaving.has(s.id));
+      const now = lists('after')[section] ?? [];
+      if (outcome === 'failed' && now.some((s) => s.id === selectedId)) return undefined;
+      const left = now.filter((s) => !leaving.has(s.id));
       const at = order.indexOf(selectedId);
       const nearest = [...order.slice(at + 1), ...order.slice(0, at).reverse()];
       replace(nearest.map((near) => left.find((s) => s.id === near)).find((s) => s !== undefined));

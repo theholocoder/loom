@@ -82,6 +82,7 @@ export function useArchive(): Archiver {
         try {
           result = await api.invoke('sessions.archive', { id, ...choice });
         } catch (e) {
+          left('failed');
           const shown = (await api.invoke('sessions.list').catch(() => [])).find((s) => s.id === id)?.archiving?.error;
           return shown ? undefined : setHeld({ ...held, error: (e as Error).message });
         } finally {

@@ -60,7 +60,7 @@ export function SnoozeMenu({ anchor, session, onClose, onError }: { anchor: RefO
   const snooze = (until: number) => {
     onClose();
     const left = leaving(session.id);
-    api.invoke('sessions.snooze', { id: session.id, until }).then(left).catch((e: unknown) => onError((e as Error).message));
+    api.invoke('sessions.snooze', { id: session.id, until }).then(() => left()).catch((e: unknown) => onError((e as Error).message));
   };
   const now = Date.now();
   return custom ? (

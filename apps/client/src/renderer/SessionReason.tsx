@@ -35,7 +35,7 @@ export function SessionReason({ session, withIcon }: { session: Session; withIco
       </span>
       {words && <span className={`reason-detail ellipsis${waitingReason === 'approval' ? ' tech' : ''}`}>{words}</span>}
       {diffStat && SHOWS_CHANGES.has(waitingReason) && (
-        <span className="reason-detail change-counts">
+        <span className="reason-detail change-counts ellipsis">
           {diffStat.files === 0 ? (
             'no changes'
           ) : (
