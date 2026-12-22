@@ -186,7 +186,7 @@ export function Composer({
     const sent = { text: draft, files: attached, for: clearKey };
     setSending(true);
     setDraft('');
-    setFiles([]);
+    if (attachable) setFiles([]);
     sendingFiles.current = sent.files;
     if (sent.for !== undefined) answeredFor.current = sent.for;
     let accepted = false;

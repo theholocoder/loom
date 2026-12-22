@@ -365,7 +365,7 @@ export function useQuestionPanel(
         )}
         <ErrorAlert error={error} />
         <div className="ask-buttons">
-          <button type="button" disabled={busy} onClick={() => void respond(null)}>
+          <button type="button" disabled={busy} onClick={(event) => event.detail < 2 && void respond(null)}>
             Dismiss
           </button>
           <div className="ask-recap" role={recap.length ? 'group' : undefined} aria-label={recap.length ? 'Your earlier answers' : undefined}>

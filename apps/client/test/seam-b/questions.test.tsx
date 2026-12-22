@@ -396,6 +396,14 @@ describe('choosing with the pointer', () => {
 });
 
 describe('two questions at once', () => {
+  it('dismisses one with a double click on Dismiss', async () => {
+    const { panel, answers } = openSession([questions]);
+    const dismiss = within(panel()).getByRole('button', { name: 'Dismiss' });
+    await act(async () => fireEvent.click(dismiss, { detail: 1 }));
+    await act(async () => fireEvent.click(dismiss, { detail: 2 }));
+    expect(answers()).toEqual([{ id: 7, itemId: 1, answer: null }]);
+  });
+
   it("keep one's refusal off the other", async () => {
     let refuse!: (error: Error) => void;
     const first: TranscriptItem = { ...questions, fields: [fields[0]!] };
@@ -407,6 +415,24 @@ describe('two questions at once', () => {
     await act(async () => refuse(new Error('The agent is no longer asking this question.')));
     expect(step()).toBe('Which size?');
     expect(within(panel()).queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('Attachments of a message being written', () => {
+  it('wait for the question to be answered in the field', async () => {
+    const notes: TranscriptItem = { ...questions, fields: [fields[1]!] };
+    const { main, composer, type } = openSession([], {}, { ...asking, waitingReason: 'finished' });
+    fireEvent.change(composer().querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'crash.log')] } });
+    const publish = (state: 'asked' | 'answered', waitingReason: Session['waitingReason']) =>
+      act(() => {
+        main.publish('transcript', [{ kind: 'user', id: 0, text: 'Add a button' }, { ...notes, state }], { sessionId: 7 });
+        main.publish('sessions', [{ ...asking, waitingReason }]);
+      });
+    publish('asked', 'question');
+    await type('Green');
+    expect(main.calls('sessions.answer')).toHaveLength(1);
+    publish('answered', 'finished');
+    expect(within(composer()).getByRole('list', { name: 'Attachments' }).textContent).toContain('crash.log');
   });
 });
 
@@ -541,6 +567,19 @@ describe('opening another Session while a question waits', () => {
     typeIn(prompt(), `${kept} also add tests`);
     load();
     expect(promptText(prompt())).toBe('');
+  });
+
+  it("shows only the answer of one's own when it was typed over a choice while the conversation loads", async () => {
+    const { load, visit, prompt } = openSlowly();
+    await visit(asking.title);
+    load();
+    fireEvent.click(screen.getByRole('radio', { name: 'Blue' }));
+    await visit(other.title);
+    await visit(asking.title);
+    typeIn(prompt(), 'Green');
+    load();
+    expect(promptText(prompt())).toBe('Green');
+    expect((screen.getByRole('radio', { name: 'Blue' }) as HTMLInputElement).checked).toBe(false);
   });
 
   it('never sends an answer half typed to a question settled meanwhile, while the conversation loads', async () => {

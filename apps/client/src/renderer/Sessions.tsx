@@ -738,6 +738,10 @@ export function SessionView({
     (itemId, answer) => api.invoke('sessions.answer', { id: session.id, itemId, answer }),
     () => (hasTyped ? typedText.current : ''),
   );
+  const loaded = transcript !== undefined;
+  useEffect(() => {
+    if (loaded && stepKey !== undefined && answeredStep === stepKey) onTyped(typedText.current);
+  }, [loaded]);
   const latestQuestionKey = useRef(onQuestionKey);
   latestQuestionKey.current = onQuestionKey;
   useEffect(() => {
