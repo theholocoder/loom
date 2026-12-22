@@ -58,7 +58,7 @@ describe('starting a Session from an issue', () => {
     );
     const pane = startNewSession();
 
-    fireEvent.click(within(pane).getByRole('button', { name: 'Issue' }));
+    fireEvent.click(within(pane).getByRole('button', { name: 'Link an issue…' }));
     await within(pane).findByRole('option', { name: '#7 Dark mode' });
     fireEvent.change(within(pane).getByRole('textbox', { name: 'Search issues' }), { target: { value: 'login' } });
     await waitFor(() => expect(within(pane).queryByRole('option', { name: '#7 Dark mode' })).toBeNull());
@@ -106,7 +106,7 @@ describe('starting a Session from an issue', () => {
   it('can be unlinked before starting, going back to the branch from the prompt', async () => {
     renderApp(new FakeMain({ projects: [project] }, { 'projects.issues': () => [loginBug] }));
     const pane = startNewSession();
-    fireEvent.click(within(pane).getByRole('button', { name: 'Issue' }));
+    fireEvent.click(within(pane).getByRole('button', { name: 'Link an issue…' }));
     fireEvent.click(await within(pane).findByRole('option', { name: '#31 Fix the login bug' }));
 
     fireEvent.click(within(pane).getByRole('button', { name: 'Unlink issue' }));
@@ -127,7 +127,7 @@ describe('starting a Session from an issue', () => {
     [{ state: 'error', error: 'boom' }, 'boom'],
   ] as const)('is off with a hint when the Forge is %o', (forge, hint) => {
     renderApp(new FakeMain({ projects: [{ ...project, forge: { ...forge, checking: false } }] }));
-    const button = within(startNewSession()).getByRole('button', { name: 'Issue' }) as HTMLButtonElement;
+    const button = within(startNewSession()).getByRole('button', { name: 'Link an issue…' }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(button.title).toContain(hint);
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toContain(hint);
@@ -136,12 +136,12 @@ describe('starting a Session from an issue', () => {
   it('is on for a GitLab glab resolved from the checkout, whose web host differs from the SSH one', () => {
     const forge = { state: 'available', checking: false, kind: 'gitlab', host: 'gitlab.axiocode.net', repository: 'axio/team/app', remote: 'git@gitlab-ssh.axiocode.net:axio/team/app.git' } as const;
     renderApp(new FakeMain({ projects: [{ ...project, forge }] }));
-    expect((within(startNewSession()).getByRole('button', { name: 'Issue' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(startNewSession()).getByRole('button', { name: 'Link an issue…' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("isn't shown before the Forge is checked", () => {
     renderApp(new FakeMain({ projects: [{ ...project, forge: { state: 'unknown', checking: true } }] }));
-    expect(within(startNewSession()).queryByRole('button', { name: 'Issue' })).toBeNull();
+    expect(within(startNewSession()).queryByRole('button', { name: 'Link an issue…' })).toBeNull();
   });
 });
 

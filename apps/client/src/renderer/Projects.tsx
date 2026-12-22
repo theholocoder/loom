@@ -586,8 +586,8 @@ function AvatarImagePicker({ project, edit }: { project: Project; edit: EditProj
 
 const WORKING_COPY_LABELS: Record<WorkingCopyChoice, string> = {
   worktree: 'New worktree',
-  existing: 'Existing worktree',
-  checkout: 'Stay on current branch',
+  existing: 'Existing branch',
+  checkout: 'Checkout',
 };
 
 function DefaultWorkingCopyPicker({ project, edit }: { project: Project; edit: EditProject }) {

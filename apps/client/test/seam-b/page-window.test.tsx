@@ -18,7 +18,7 @@ const project: Project = {
   defaultAgent: 'OpenCode',
   branchPrefix: 'loom',
   checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'no-remote', checking: false },
+  forge: { state: 'available', kind: 'github', checking: false },
 };
 const session = (id: number, title: string): Session => ({
   id,
@@ -136,7 +136,7 @@ describe('Projects, the Dashboard and Settings', () => {
   it('stay open when Esc closes a picker opened over them', () => {
     renderApp();
     fireEvent.click(pageButton('Projects'));
-    fireEvent.keyDown(document.activeElement!, { key: 'n', ctrlKey: true });
+    fireEvent.keyDown(document.activeElement!, { key: 'N', ctrlKey: true, shiftKey: true });
     const picker = screen.getByRole('dialog', { name: 'Pick a Project' });
     press('Escape', within(picker).getByRole('combobox'));
     expect(screen.queryByRole('dialog', { name: 'Pick a Project' })).toBeNull();
@@ -149,7 +149,6 @@ describe('Projects, the Dashboard and Settings', () => {
     projects.focus();
     fireEvent.click(projects);
     fireEvent.keyDown(document.activeElement!, { key: 'n', ctrlKey: true });
-    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter Projects' }), { key: 'Enter' });
     const newSession = screen.getByRole('main', { name: 'New Session' });
     expect(page('Projects')).toBeNull();
 

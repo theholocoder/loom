@@ -1,9 +1,16 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
+
+export const newSessionButton = () => within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: 'New Session' });
+export const moreWaysToStart = () => screen.getByRole('button', { name: 'More ways to start' });
+
+export const pickedProject = (pane: HTMLElement) => within(pane).getByRole('button', { name: 'Project' }).querySelector('b')?.textContent;
 
 export function startNewSession(): HTMLElement {
-  fireEvent.click(screen.getByRole('button', { name: 'New' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-  const filter = screen.queryByRole('combobox', { name: 'Filter Projects' });
-  if (filter) fireEvent.keyDown(filter, { key: 'Enter' });
+  fireEvent.click(newSessionButton());
   return screen.getByRole('main', { name: 'New Session' });
+}
+
+export function fromTheNewMenu(item: string): void {
+  fireEvent.click(moreWaysToStart());
+  fireEvent.click(screen.getByRole('menuitem', { name: item }));
 }

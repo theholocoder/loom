@@ -157,7 +157,7 @@ describe('forking a message', () => {
     const main = await openSource({ session: { ...source, workingCopy: { kind: 'checkout', path: loom.checkout.path }, branch: 'main' } });
     forkMessage('Now the logout');
 
-    expect(within(await form()).getAllByRole('radio').map((radio) => radio.textContent)).toEqual([expect.stringMatching(/^Stay on/)]);
+    expect(within(await form()).getAllByRole('radio').map((radio) => radio.textContent)).toEqual([expect.stringMatching(/^Checkout/)]);
     send();
 
     expect(await started(main)).toMatchObject({ workingCopy: 'checkout' });

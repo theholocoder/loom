@@ -6,6 +6,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { AgentStatus, EnvironmentStatus, ForgeStatus, Project } from '../../src/shared/api';
 import { wslEnvironmentId } from '../../src/shared/environment-ids';
 import { settingsPage } from './settings-page';
+import { fromTheNewMenu, moreWaysToStart } from './new-session';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -478,8 +479,7 @@ describe('Projects', () => {
 
     it('takes focus when opened from the New menu, and gives it to "Add a Project…" on Escape', async () => {
       renderApp(new FakeMain({ environments: [windowsNative, distro('Ubuntu')] }));
-      fireEvent.click(screen.getByRole('button', { name: 'New' }));
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Add a Project…' }));
+      fromTheNewMenu('Add a Project…');
 
       expect(document.activeElement).toBe(within(choice()).getByRole('button', { name: 'Choose the folder…' }));
       fireEvent.keyDown(choice(), { key: 'Escape' });
@@ -855,7 +855,7 @@ describe('the + menu', () => {
 
   function openMenu(main: FakeMain) {
     renderApp(main);
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(moreWaysToStart());
     return main;
   }
 
@@ -895,7 +895,7 @@ describe('the + menu', () => {
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
 
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.getByRole('button', { name: 'New' }).getAttribute('aria-expanded')).toBe('false');
+    expect(moreWaysToStart().getAttribute('aria-expanded')).toBe('false');
   });
 
   it('closes when clicking elsewhere', () => {

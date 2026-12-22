@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { AgentCommand, Attachment, Project, SendResult, Session, SubagentType } from '../../src/shared/api';
+import { startNewSession } from './new-session';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { promptText, selectIn, typeAtCaret, typeIn } from './prompt';
@@ -396,9 +397,7 @@ describe('attachments when starting a Session', () => {
   it('go with the first prompt', async () => {
     const main = new FakeMain({ projects: [project] }, { 'sessions.start': () => finished });
     renderApp(main);
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter Projects' }), { key: 'Enter' });
+    startNewSession();
     const composer = within(screen.getByRole('form', { name: 'Composer' }));
 
     fireEvent.change(composer.getByLabelText('Attach files or images'), { target: { files: [new File(['a,b\n'], 'rows.csv', { type: 'text/csv' })] } });
@@ -416,9 +415,7 @@ describe('@-mentions', () => {
   it("suggests, when starting a new worktree, the files of the branch it starts from", async () => {
     const main = new FakeMain({ projects: [project] }, { 'projects.files': () => ['README.md'], 'projects.branches': () => ({ defaultBase: { name: 'trunk', remote: true }, bases: [{ name: 'trunk', remote: true }], existing: [], worktrees: [] }) });
     renderApp(main);
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter Projects' }), { key: 'Enter' });
+    startNewSession();
     const composer = within(screen.getByRole('form', { name: 'Composer' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Branch from' }).textContent).toBe('origin/trunk'));
 
@@ -569,9 +566,7 @@ describe("the composer's placeholder", () => {
 
   it('tips them when starting a Session too', async () => {
     renderApp(new FakeMain({ projects: [project] }, { 'projects.commands': () => [{ kind: 'command', name: 'init' }] }));
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter Projects' }), { key: 'Enter' });
+    startNewSession();
     const prompt = within(screen.getByRole('main', { name: 'New Session' })).getByRole('textbox', { name: 'Prompt' });
     await waitFor(() => expect(prompt.getAttribute('aria-placeholder')).toBe('Tell OpenCode what to do… @ to mention a file or Subagent, / for commands'));
   });
@@ -781,9 +776,7 @@ describe('/ skills and commands', () => {
   it("lists the Project's commands and skills when starting a Session", async () => {
     const main = new FakeMain({ projects: [project] }, { 'projects.commands': () => checkoutCommands });
     renderApp(main);
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
-    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter Projects' }), { key: 'Enter' });
+    startNewSession();
     const composer = within(screen.getByRole('form', { name: 'Composer' }));
 
     type(composer.getByRole('textbox', { name: 'Prompt' }), '/');

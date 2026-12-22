@@ -47,7 +47,7 @@ const px = (value: string) => Number(value.replace('px', ''));
 
 describe.each([
   ['the approvals choice', 'Approvals', 'listbox', 'Approvals'],
-  ['the issue picker', 'Issue', 'dialog', 'Pick an issue'],
+  ['the issue picker', 'Link an issue…', 'dialog', 'Pick an issue'],
 ])('%s', (_, trigger, role, name) => {
   it('opens upward with its height capped when the trigger is near the bottom of the window', () => {
     triggerTop = 260;
@@ -111,7 +111,7 @@ describe('keyboard', () => {
 
   it('goes from the issue search into the list with ArrowDown and picks with Enter', async () => {
     const pane = renderNewSession();
-    fireEvent.click(within(pane).getByRole('button', { name: 'Issue' }));
+    fireEvent.click(within(pane).getByRole('button', { name: 'Link an issue…' }));
     const search = screen.getByRole('textbox', { name: 'Search issues' });
     expect(document.activeElement).toBe(search);
     await screen.findByRole('option', { name: '#1 Issue 1' });

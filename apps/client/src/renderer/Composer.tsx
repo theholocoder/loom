@@ -152,7 +152,8 @@ export function Composer({
   latestFiles.current = files;
   const sendingFiles = useRef<AttachedFile[]>([]);
   const attachable = canAttach && !disabled && !typingUserCommand;
-  const attached = attachable ? files : NO_FILES;
+  const listed = canAttach && !typingUserCommand ? files : NO_FILES;
+  const attached = disabled ? NO_FILES : listed;
   const [sending, setSending] = useState(false);
   const canSend = !disabled && !sending && (typingUserCommand ? !commandLine.held && draft.trim() !== '' : !held && (canSendEmpty || draft.trim() !== '' || attached.length > 0 || comments.length > 0));
   const picker = useRef<HTMLInputElement>(null);
@@ -397,10 +398,10 @@ export function Composer({
             ))}
           </ul>
         )}
-        {attached.length > 0 && (
-          <AttachmentGallery ids={attached.map(({ key }) => String(key))}>
+        {listed.length > 0 && (
+          <AttachmentGallery ids={listed.map(({ key }) => String(key))}>
             <ul className="attachments" aria-label="Attachments">
-              {attached.map((entry) => (
+              {listed.map((entry) => (
                 <AttachmentChip key={entry.key} id={String(entry.key)} name={entry.name} mimeType={entry.file.type} size={entry.file.size} content={entry.file instanceof File ? entry.file : (entry.file.preview ?? 'unavailable')}>
                   <button className="icon-btn sm" type="button" aria-label={`Remove ${entry.name}`} title="Remove" onClick={() => detach(entry.key)}>
                     <X className="sm" />

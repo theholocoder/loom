@@ -187,7 +187,7 @@ describe('the New Session form', () => {
   it('asks for no working copy nor issue in a Project without git', () => {
     const setup = form(new FakeMain({ projects: [plain] }));
 
-    expect(setup.queryByRole('radiogroup', { name: 'Working copy' })).toBeNull();
+    expect(setup.queryByRole('radiogroup', { name: 'Work in' })).toBeNull();
     expect(setup.queryByText('Issue')).toBeNull();
   });
 
@@ -206,7 +206,7 @@ describe('the New Session form', () => {
   it('offers only the checkout before the first commit', async () => {
     const setup = form(new FakeMain({ projects: [withGit] }, { 'projects.branches': () => ({ bases: [], existing: [], worktrees: [], checkoutBranch: 'main' }) }));
 
-    await waitFor(() => expect(setup.getAllByRole('radio').map((r) => r.textContent)).toEqual(['Stay on main']));
+    await waitFor(() => expect(setup.getAllByRole('radio').map((r) => r.textContent)).toEqual(['Checkout (main)']));
     expect(setup.getByRole('radio', { checked: true })).toBeTruthy();
   });
 });

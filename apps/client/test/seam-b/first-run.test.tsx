@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { AgentStatus, EnvironmentStatus, Project } from '../../src/shared/api';
+import { pickedProject } from './new-session';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -106,9 +107,8 @@ describe('with no Session selected', () => {
     const pane = screen.getByRole('main', { name: 'Session' });
     expect(within(pane).getByText('No Session selected.')).toBeTruthy();
     fireEvent.click(within(pane).getByRole('button', { name: 'New Session' }));
-    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter Projects' }), { key: 'Enter' });
 
-    expect(within(screen.getByRole('main', { name: 'New Session' })).getByRole('button', { name: 'Project' }).textContent).toBe('loom');
+    expect(pickedProject(screen.getByRole('main', { name: 'New Session' }))).toBe('loom');
   });
 });
 
@@ -138,7 +138,7 @@ describe('after adding a Project', () => {
 
     expect(screen.queryByRole('dialog', { name: 'Projects' })).toBeNull();
     const pane = screen.getByRole('main', { name: 'New Session' });
-    expect(within(pane).getByRole('button', { name: 'Project' }).textContent).toBe('loom');
+    expect(pickedProject(pane)).toBe('loom');
   });
 
   it('starts the Session in the Project just added, not the first', async () => {
@@ -149,7 +149,7 @@ describe('after adding a Project', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Start a Session' }));
 
-    expect(within(screen.getByRole('main', { name: 'New Session' })).getByRole('button', { name: 'Project' }).textContent).toBe('loom');
+    expect(pickedProject(screen.getByRole('main', { name: 'New Session' }))).toBe('loom');
   });
 
   it('says a restored Project was restored, and offers a Session in it too', async () => {
@@ -172,7 +172,7 @@ describe('after adding a Project', () => {
     expect(await within(page).findByText('Restored loom.')).toBeTruthy();
     fireEvent.click(within(page).getByRole('button', { name: 'Start a Session' }));
 
-    expect(within(screen.getByRole('main', { name: 'New Session' })).getByRole('button', { name: 'Project' }).textContent).toBe('loom');
+    expect(pickedProject(screen.getByRole('main', { name: 'New Session' }))).toBe('loom');
   });
 
   it('forgets the offer when leaving Projects', async () => {

@@ -1,10 +1,8 @@
 import { GitFork } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
 import { previewKind, type Attachment, type ExistingWorktree, type Session, type TranscriptItem } from '../shared/api';
 import type { ForkableItem } from '../shared/fork';
 import { useApi, useTopic } from './api';
 import type { AttachedFile, KeptFile } from './Composer';
-import { ConfirmDialog } from './ConfirmDialog';
 
 export interface ForkOrigin {
   sessionId: number;
@@ -44,32 +42,6 @@ export function useSentFiles(): (sessionId: number, attachments: Attachment[]) =
     const errors = kept.flatMap((result) => (result.status === 'rejected' ? [(result.reason as Error).message] : []));
     return { files, ...(errors.length && { error: errors.join('\n') }) };
   };
-}
-
-export function useForkMessage(holdsUnsentPrompt: () => boolean, open: (fork: MessageFork) => void): { fork: (fork: MessageFork) => void; dialog: ReactNode } {
-  const [asking, setAsking] = useState<MessageFork>();
-  const fork = (wanted: MessageFork) => (holdsUnsentPrompt() ? setAsking(wanted) : open(wanted));
-  const dialog = asking && (
-    <ConfirmDialog
-      id="replace-draft"
-      icon={<GitFork className="sm" />}
-      title="Replace your unsent prompt?"
-      text="The New Session form holds a prompt you haven't sent. Forking this message replaces it, with its files."
-      onCancel={() => setAsking(undefined)}
-    >
-      <button
-        type="button"
-        className="primary"
-        onClick={() => {
-          setAsking(undefined);
-          open(asking);
-        }}
-      >
-        Replace
-      </button>
-    </ConfirmDialog>
-  );
-  return { fork, dialog };
 }
 
 export function ForkedDivider({ item, onOpen }: { item: Extract<TranscriptItem, { kind: 'forked' }>; onOpen?: (session: Session) => void }) {
