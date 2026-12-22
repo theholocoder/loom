@@ -281,6 +281,53 @@ describe('attachment previews', () => {
     expect(document.activeElement).toBe(open);
   });
 
+  it('goes through the attachments that have a preview, by the arrows and the arrow keys, and stops at each end', async () => {
+    const { chips } = openSent(
+      [
+        { ...sent, name: 'first.png', hash: 'a'.repeat(64) },
+        { ...sent, name: 'archive.zip', mimeType: 'application/zip', hash: 'b'.repeat(64) },
+        { ...sent, name: 'crash.log', mimeType: 'text/plain', hash: 'c'.repeat(64) },
+        { ...sent, name: 'last.png', hash: 'd'.repeat(64) },
+      ],
+      () => new TextEncoder().encode('panic'),
+    );
+    const open = await chips.findByRole('button', { name: 'Open first.png' });
+    await chips.findByRole('button', { name: 'Open crash.log' });
+    await chips.findByRole('button', { name: 'Open last.png' });
+    const press = (key: string, modifiers = {}) => fireEvent.keyDown(document.activeElement!, { key, ...modifiers });
+    const shows = (name: string, position: string) => expect(within(screen.getByRole('dialog', { name })).getByText(position)).toBeTruthy();
+
+    fireEvent.click(open);
+    shows('first.png', '1 / 3');
+    press('ArrowLeft');
+    shows('first.png', '1 / 3');
+    press('ArrowRight', { altKey: true });
+    shows('first.png', '1 / 3');
+
+    press('ArrowRight');
+    shows('crash.log', '2 / 3');
+    fireEvent.click(screen.getByRole('button', { name: 'Next attachment' }));
+    shows('last.png', '3 / 3');
+    expect(screen.getByRole('button', { name: 'Next attachment' }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Next attachment' }));
+    shows('last.png', '3 / 3');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous attachment' }));
+    shows('crash.log', '2 / 3');
+
+    press('Escape');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(open);
+  });
+
+  it('has no arrows on an attachment alone in its message', async () => {
+    const { chips } = openSent([sent], () => new Uint8Array([1]));
+
+    fireEvent.click(await chips.findByRole('button', { name: 'Open screenshot.png' }));
+
+    expect(screen.queryByRole('button', { name: 'Next attachment' })).toBeNull();
+    expect(screen.queryByText('1 / 1')).toBeNull();
+  });
+
   it('opens the whole of a text file, and closes it by its button or a press beside it, not a selection ending there', async () => {
     const text = `${'line\n'.repeat(1000)}the end`;
     const { chips } = openSent([{ ...sent, name: 'crash.log', mimeType: 'text/plain', size: text.length }], () => new TextEncoder().encode(text));

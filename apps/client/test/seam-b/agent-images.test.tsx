@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
@@ -73,6 +73,36 @@ describe("the agent's images", () => {
     expect(await markdown.findByRole('img', { name: 'Preview of home.png' })).toBeTruthy();
     expect(markdown.getAllByRole('img')).toHaveLength(1);
     expect(markdown.getByText('Logo')).toBeTruthy();
+  });
+
+  it('counts an image once when it opens from the text, and goes on to the others of the answer', async () => {
+    const { conversation, chips } = opened([image('home.png', { inline: true }), image('cart.png')], { text: 'Now: ![Home](shots/home.png)' });
+    const markdown = within(conversation.getByText(/Now:/).closest('.md') as HTMLElement);
+    await chips().findByRole('button', { name: 'Open home.png' });
+    await chips().findByRole('button', { name: 'Open cart.png' });
+
+    fireEvent.click(await markdown.findByRole('button', { name: 'Open home.png' }));
+    expect(within(screen.getByRole('dialog', { name: 'home.png' })).getByText('1 / 2')).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+
+    expect(within(screen.getByRole('dialog', { name: 'cart.png' })).getByText('2 / 2')).toBeTruthy();
+  });
+
+  it('opens from the text even when its copy in the list could not be read', async () => {
+    let reads = 0;
+    const { conversation, chips } = opened([image('home.png', { inline: true })], {
+      text: 'Now: ![Home](shots/home.png)',
+      read: () => {
+        if (reads++ > 0) throw new Error('Loom no longer has "home.png".');
+        return new Uint8Array([1, 2, 3]);
+      },
+    });
+    const markdown = within(conversation.getByText(/Now:/).closest('.md') as HTMLElement);
+    expect(await chips().findByText('Image unavailable')).toBeTruthy();
+
+    fireEvent.click(await markdown.findByRole('button', { name: 'Open home.png' }));
+
+    expect(within(screen.getByRole('dialog', { name: 'home.png' })).getByRole('img', { name: 'home.png' })).toBeTruthy();
   });
 
   it('shows "Image unavailable" once its copy is gone', async () => {

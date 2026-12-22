@@ -2,7 +2,7 @@ import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, Folder, FolderGit2, 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { attachmentFileName, attachmentReference, bytesLabel, diffCommentRange, isConversationComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type LoomApi, type MessageComment, type NewAttachment, type SkillSource, type SubagentType } from '../shared/api';
 import { useApi } from './api';
-import { AttachmentChip } from './Attachments';
+import { AttachmentChip, AttachmentGallery } from './Attachments';
 import { splitDetails } from '../shared/errors';
 import { addToContextMenu, copyText } from './ContextMenu';
 import { ANSWERED_STEP, useKeptState } from './drafts';
@@ -398,15 +398,17 @@ export function Composer({
           </ul>
         )}
         {attached.length > 0 && (
-          <ul className="attachments" aria-label="Attachments">
-            {attached.map((entry) => (
-              <AttachmentChip key={entry.key} name={entry.name} mimeType={entry.file.type} size={entry.file.size} content={entry.file instanceof File ? entry.file : (entry.file.preview ?? 'unavailable')}>
-                <button className="icon-btn sm" type="button" aria-label={`Remove ${entry.name}`} title="Remove" onClick={() => detach(entry.key)}>
-                  <X className="sm" />
-                </button>
-              </AttachmentChip>
-            ))}
-          </ul>
+          <AttachmentGallery ids={attached.map(({ key }) => String(key))}>
+            <ul className="attachments" aria-label="Attachments">
+              {attached.map((entry) => (
+                <AttachmentChip key={entry.key} id={String(entry.key)} name={entry.name} mimeType={entry.file.type} size={entry.file.size} content={entry.file instanceof File ? entry.file : (entry.file.preview ?? 'unavailable')}>
+                  <button className="icon-btn sm" type="button" aria-label={`Remove ${entry.name}`} title="Remove" onClick={() => detach(entry.key)}>
+                    <X className="sm" />
+                  </button>
+                </AttachmentChip>
+              ))}
+            </ul>
+          </AttachmentGallery>
         )}
         <div onContextMenu={onContextMenu}>
           <PromptEditor
