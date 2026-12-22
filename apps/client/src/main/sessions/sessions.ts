@@ -1068,9 +1068,10 @@ export class Sessions {
       asked.delete(seq);
       this.transcripts.replace(id, { ...item, state: 'expired' });
     }
+    if (asked.size === 0) this.asks.delete(id);
+    if (this.isOnLastRunsError(id)) return;
     if (asked.size > 0) return this.showLatestAsk(id);
-    this.asks.delete(id);
-    if (this.store.get(id).status === 'waiting' && !this.isOnLastRunsError(id)) this.setStatus(id, { status: 'working' });
+    if (this.store.get(id).status === 'waiting') this.setStatus(id, { status: 'working' });
   }
 
   private isOnLastRunsError(id: number): boolean {
@@ -2471,7 +2472,10 @@ export class Sessions {
   private showLatestAsk(id: number): void {
     const latest = [...(this.asks.get(id)?.keys() ?? [])].at(-1);
     const card = latest === undefined ? undefined : this.transcripts.of(id).value[latest];
-    if (card?.kind === 'question' || card?.kind === 'trust' || card?.kind === 'approval') this.store.update(id, askedBy(card));
+    if (card?.kind === 'question' || card?.kind === 'trust' || card?.kind === 'approval') {
+      this.limitContinues.clear(id);
+      this.store.update(id, { ...askedBy(card), error: undefined, continuesAt: undefined });
+    }
   }
 
   diff(id: number, scope: DiffScope = 'all'): Promise<DiffSummary> {
