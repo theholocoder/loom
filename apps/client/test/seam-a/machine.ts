@@ -107,6 +107,7 @@ export interface AcpTurn {
     | { notify: { method: string; params: Record<string, unknown> } }
     | { permission: PermissionToolCall; from?: string }
     | { elicit: { message: string; requestedSchema: Record<string, unknown>; toolCallId?: string }; from?: string }
+    | { loomTool: { name: string; arguments?: Record<string, unknown> } }
   >;
   hold?: string;
   settling?: string;

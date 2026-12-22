@@ -212,6 +212,13 @@ function acp() {
     if (method === 'opencode/session/child_update' && filled.childSessionId) children.set(filled.childSessionId, filled);
     send({ method, params: filled });
   };
+  const useLoomTool = async (tool) => {
+    const toolCallId = `call_loom_${++loomToolCalls}`;
+    const report = (update) => tool.unreported || send({ method: 'session/update', params: { sessionId, update: { toolCallId, ...update } } });
+    report({ sessionUpdate: 'tool_call', title: `loom_${tool.name}`, kind: 'other', status: 'pending', rawInput: tool.arguments ?? {} });
+    const answer = await callLoomTool(mcpServers, tool);
+    report({ sessionUpdate: 'tool_call_update', status: answer.isError ? 'failed' : 'completed', content: [{ type: 'content', content: { type: 'text', text: answer.text } }] });
+  };
   const play = async (chunks, current) => {
     for (const chunk of chunks) {
       if (current?.cancelled) break;
@@ -225,6 +232,7 @@ function acp() {
       if (chunk.update) send({ method: 'session/update', params: { sessionId, update: chunk.update } });
       if (chunk.permission) await askPermission(chunk.permission, chunk.from);
       if (chunk.elicit) await elicit(chunk.elicit, chunk.from);
+      if (chunk.loomTool) await useLoomTool(chunk.loomTool);
     }
   };
   /**
@@ -349,13 +357,7 @@ function acp() {
           if (text.elicit) await elicit(text.elicit, text.from);
           if (text.permission && !(await askPermission(text.permission, text.from, text.options))) rejected = true;
           if (text.update) send({ method: 'session/update', params: { sessionId, update: text.update } });
-          if (text.loomTool) {
-            const toolCallId = `call_loom_${++loomToolCalls}`;
-            const report = (update) => text.loomTool.unreported || send({ method: 'session/update', params: { sessionId, update: { toolCallId, ...update } } });
-            report({ sessionUpdate: 'tool_call', title: `loom_${text.loomTool.name}`, kind: 'other', status: 'pending', rawInput: text.loomTool.arguments ?? {} });
-            const answer = await callLoomTool(mcpServers, text.loomTool);
-            report({ sessionUpdate: 'tool_call_update', status: answer.isError ? 'failed' : 'completed', content: [{ type: 'content', content: { type: 'text', text: answer.text } }] });
-          }
+          if (text.loomTool) await useLoomTool(text.loomTool);
           if (text.notify) notifyOf(text.notify);
           if (text.switchMode) {
             selection = { ...selection, mode: text.switchMode };
