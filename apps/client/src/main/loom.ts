@@ -24,6 +24,7 @@ import { Projects } from './projects/projects';
 import { MyForge } from './projects/my-forge';
 import { Attachments } from './sessions/attachments';
 import { Babysit } from './sessions/babysit';
+import { Schedules } from './sessions/schedules';
 import { searchConversations } from './sessions/conversation-search';
 import { namer } from './sessions/smart-names';
 import { Notifications, type DesktopNotification } from './notifications';
@@ -46,7 +47,8 @@ import { KnownLimits } from './usage/known-limits';
 import { LimitsPoll } from './usage/limits-poll';
 import { UsageSync } from './usage/usage-sync';
 import { isWebLink } from '../shared/links';
-import { ownLocale } from '../shared/dates';
+import { Dates, dateSettingsOf, ownLocale } from '../shared/dates';
+import type { Schedule } from '../shared/schedules';
 
 export interface LoomOptions {
   userDataDir: string;
@@ -158,6 +160,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const environments = new Topic<EnvironmentStatus[]>([]);
   let babysit: Babysit | undefined;
   let limitsPoll: LimitsPoll | undefined;
+  let schedules: Schedules | undefined;
   const environmentsById = new Map<string, Environment>();
   const environmentById = (id: string | undefined) => (id === undefined ? undefined : environmentsById.get(id));
   const usageReads = new Map<string, Promise<void>>();
@@ -177,6 +180,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
         inBackground(projectService.checkCheckouts(status.id).catch(() => {}).then(() => babysit?.pollAll()));
         inBackground(sessionService.lookUpBranches(status.id));
         sessionService.continueDueAtLimitResets(status.id);
+        schedules?.checkAll();
         refreshLeftovers();
         inBackground(sessionService.archiveLeftWaiting());
         const reading = usageSync.sync(status.id);
@@ -407,6 +411,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const sessions = new Topic<Session[]>([]);
   const publishSessions = (list: Session[]) => sessions.set(list.map((session) => (hasGit(session) ? session : withoutGitDetails(session))));
   const leftoverWorktrees = new Topic<LeftoverWorktree[]>([]);
+  const scheduleList = new Topic<Schedule[]>([]);
   const cleanupNotice = new Topic<CleanupNotice | null>(null);
   const nestedSessionAction = new Topic<NestedSessionAction | null>(null);
   const agentRecovered = new Topic<AgentRecovery | null>(null);
@@ -566,6 +571,24 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   });
   const babysitter = babysit;
 
+  const scheduler = await Schedules.load({
+    db,
+    clock: options.clock,
+    project: (id) => projectService.get(id),
+    environment: (projectId) => {
+      const environment = environmentById(environmentIdOf(projectId));
+      return environment && { label: environment.status.label, connected: environment.status.state === 'connected' };
+    },
+    environmentAnswers: async (projectId) => (await environmentById(environmentIdOf(projectId))?.answers()) ?? false,
+    checkAgent: (agent) => void agents.get(agent),
+    sessions: sessionService,
+    limits: (agent, projectId) => knownLimits.topic.value.find((known) => known.agent === agent && known.environmentId === environmentIdOf(projectId)),
+    models: listModels,
+    dates: () => new Dates(options.systemLocale || ownLocale(), dateSettingsOf(settingsService.value)),
+    onChange: (list) => scheduleList.set(list),
+  });
+  schedules = scheduler;
+
   const servers = new Servers({
     clock: options.clock,
     sessions: () => sessionService.list(),
@@ -607,7 +630,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     });
   };
 
-  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits: knownLimits.topic, leftoverWorktrees, cleanupNotice, nestedSessionAction, agentRecovered };
+  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits: knownLimits.topic, leftoverWorktrees, schedules: scheduleList, cleanupNotice, nestedSessionAction, agentRecovered };
   const paramTopics: { [T in keyof TopicParams]: (params: TopicParams[T], listener: (value: Topics[T]) => void) => () => void } = {
     transcript: ({ sessionId }, listener) => sessionService.subscribeTranscript(sessionId, listener),
     agentRun: ({ sessionId }, listener) => sessionService.subscribeAgentRun(sessionId, listener),
@@ -654,7 +677,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       return projectService.restorable(params);
     },
     'projects.remove': async ({ id, discard }) => {
-      return sessionService.removeProject(id, discard ?? false, () => projectService.remove(id));
+      return sessionService.removeProject(id, discard ?? false, async () => {
+        await projectService.remove(id);
+        await scheduler.projectRemoved(id);
+      });
     },
     'projects.setBranchPrefix': ({ id, branchPrefix }) => projectService.setBranchPrefix(id, branchPrefix),
     'projects.edit': (params) => projectService.edit(params),
@@ -811,6 +837,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'update.restart': () => updates.restart(),
     'about.dismissUpdated': () => about.dismissUpdated(),
     'feedback.send': (feedback) => sendFeedback(options, feedback),
+    'schedules.create': (params) => scheduler.create(params),
+    'schedules.edit': (params) => scheduler.edit(params),
+    'schedules.setPaused': (params) => scheduler.setPaused(params),
+    'schedules.runNow': (params) => scheduler.runNow(params),
+    'schedules.delete': (params) => scheduler.delete(params),
     'worktrees.findLeftovers': () => findLeftovers(),
     'worktrees.removeLeftover': async (params) => {
       const result = await sessionService.removeLeftover(params);
@@ -843,6 +874,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       unwatchFirstReady();
       await adoptingDefaultAgent;
       updates.stop();
+      await scheduler.stop();
       await babysitter.stop();
       await terminals.closeAll();
       sessionForge.stop();

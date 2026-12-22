@@ -220,6 +220,10 @@ _Avoid_: Quota, rate limit, plan usage
 A **Session** set to go on by itself once the **Subscription limit** that refused its run resets. Claude Code says when, with the error the run ends on; the user picks it on that error, and the Session's Continue (or Retry, for a run refused before any work) is sent 30 seconds after that time, once its **Environment** is running: at the next start if the **Client** was closed then. It is per Session: a **Parent session** and each of its **Nested sessions** are set apart. Anything that changes its status (a message from the user, archiving) cancels it, as does cancelling it by hand.
 _Avoid_: Auto-continue, scheduled prompt
 
+**Schedule**:
+What starts a new **Session** with the same prompt each time it comes due: every day, every working day or on chosen weekdays, at one time of day in the machine's current time zone. The user gives it a name and a prompt, and picks its **Project**, working copy (a new worktree or the checkout), **Agent**, model, **Effort**, **Primary agent** and **Approval mode**, which it keeps when the Project's defaults change; a model that no longer exists gives way to the Project's default, and the run says so. Each start is a *run* of the Schedule: a Session like any other, named after the Schedule and the date rather than by **Smart names**, with a mark that opens the Schedule. Runs start only while the **Client** is open and the **Environment** is running: any number missed make one late run once both are. A run is skipped while the Schedule's previous one is **Working**, and held until the reset when a **Subscription limit** that applies to it is used up. While paused, a Schedule drops the runs that come due; _Run now_ starts one more, paused or not, without moving the next. Only the user makes and changes Schedules. Deleting one keeps its Sessions; removing its Project deletes it.
+_Avoid_: Planned Session, scheduled prompt, routine, recurring task, cron job
+
 **Session details**:
 What rarely changes about a **Session** (its **Project**, **Environment**, working copy, branch, agent and model), shown on demand rather than kept on screen.
 _Avoid_: Session info
@@ -275,6 +279,7 @@ _Avoid_: Locale (for the setting), date language
 - A **Session** runs on exactly one agent, chosen when the Session is created; it cannot change afterwards
 - A **Session** is in exactly one status: **Working**, **Waiting** or **Archived**; only a **Waiting** one can be **Snoozed**
 - A **Removed** Project's Sessions are all **Archived**, and stay its Sessions
+- A **Schedule** belongs to exactly one **Project** and starts many **Sessions**; a **Session** comes from at most one **Schedule**
 
 ## Flagged ambiguities
 

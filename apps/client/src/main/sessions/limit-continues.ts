@@ -1,13 +1,12 @@
-import type { Clock, TimerHandle } from '../clock';
+import type { Clock } from '../clock';
+import { WakeTimers } from '../wake-timers';
 import type { PerSession } from './per-session';
 import type { SessionStore } from './session-store';
-
-const MAX_TIMER_MS = 2 ** 31 - 1;
 
 export const LIMIT_RESET_MARGIN_MS = 30_000;
 
 export class LimitContinues {
-  private readonly timers: Map<number, TimerHandle>;
+  private readonly wakes: WakeTimers;
   private readonly continuing = new Set<number>();
 
   constructor(
@@ -19,7 +18,7 @@ export class LimitContinues {
       continueNow: (id: number) => Promise<void>;
     },
   ) {
-    this.timers = deps.perSession.timers();
+    this.wakes = new WakeTimers(deps.clock, deps.perSession.timers());
   }
 
   start(): void {
@@ -37,9 +36,7 @@ export class LimitContinues {
   }
 
   clear(id: number): void {
-    const handle = this.timers.get(id);
-    if (handle !== undefined) this.deps.clock.clearTimeout(handle);
-    this.timers.delete(id);
+    this.wakes.clear(id);
   }
 
   continueDue(sessionIds: number[]): void {
@@ -51,26 +48,15 @@ export class LimitContinues {
   }
 
   shutdown(): void {
-    for (const handle of this.timers.values()) this.deps.clock.clearTimeout(handle);
-    this.timers.clear();
+    this.wakes.clearAll();
   }
 
   private watch(id: number): void {
     this.clear(id);
     const at = this.deps.store.find(id)?.continuesAt;
     if (at === undefined || this.deps.shuttingDown()) return;
-    const left = at - this.deps.clock.now();
-    if (left <= 0) {
-      this.continueNow(id);
-      return;
-    }
-    this.timers.set(
-      id,
-      this.deps.clock.setTimeout(() => {
-        this.timers.delete(id);
-        this.watch(id);
-      }, Math.min(left, MAX_TIMER_MS)),
-    );
+    if (at <= this.deps.clock.now()) this.continueNow(id);
+    else this.wakes.checkBy(id, at, () => this.watch(id));
   }
 
   private continueNow(id: number): void {

@@ -1,4 +1,4 @@
-import { ArchiveRestore, ChartColumn, CircleCheckBig, CircleX, Folder, FolderGit2, FolderOpen, GitBranch, Image as ImageIcon, LoaderCircle, MessageSquarePlus, Palette, Search, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { ArchiveRestore, ChartColumn, CircleCheckBig, CircleX, Folder, FolderGit2, FolderOpen, GitBranch, Image as ImageIcon, LoaderCircle, MessageSquarePlus, Palette, Search, Trash2, TriangleAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FORGE_CLI, GLAB_MIN_VERSION, WORKING_COPY_CHOICES, type Commands, type EnvironmentStatus, type ForgeStatus, type ModelPick, type Project, type ProjectEdit, type RestorableProject, type UnsavedSession, type WorkingCopyChoice } from '../shared/api';
@@ -17,7 +17,7 @@ import { ForgeMark } from './ForgeMark';
 import { ProjectAvatar, projectColor } from './ProjectAvatar';
 import { Select } from './Popover';
 import { filterProjects } from './ProjectPicker';
-import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
+import { SaveFeedback, Setting, SettingsCard, TextSetting, useSaving } from './SettingControls';
 import { SHORTCUTS } from './shortcuts';
 import { ErrorAlert, useAction } from './action';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -531,18 +531,6 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
   );
 }
 
-function SettingsCard({ id, icon: Icon, title, children }: { id: string; icon: LucideIcon; title: string; children: ReactNode }) {
-  return (
-    <section className="card settings-section" aria-labelledby={`${id}-title`}>
-      <div className="card-head">
-        <Icon className="sm" />
-        <h2 id={`${id}-title`}>{title}</h2>
-      </div>
-      {children}
-    </section>
-  );
-}
-
 type EditProject = (change: Omit<ProjectEdit, 'id'>) => Promise<Project>;
 
 function ProjectColorPicker({ color, edit }: { color: ProjectColor; edit: EditProject }) {
@@ -705,6 +693,7 @@ function RemoveProject({ project }: { project: Project }) {
   };
   const open = sessions.filter((s) => s.status !== 'archived').length;
   const count = countText(sessions.length, 'Session');
+  const schedules = (useTopic('schedules') ?? []).filter((s) => s.projectId === project.id).length;
   const unsaved = step?.unsaved;
   return (
     <>
@@ -738,6 +727,7 @@ function RemoveProject({ project }: { project: Project }) {
                     Its {count} {open > 0 && `(${open} still Working or Waiting, which are archived first) `}stay in the Archive, read-only.{' '}
                   </>
                 )}
+                {schedules > 0 && `Its ${countText(schedules, 'Schedule')} ${schedules === 1 ? 'is' : 'are'} deleted. `}
                 Adding it again offers to restore it.
               </p>
             )}

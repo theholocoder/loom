@@ -93,6 +93,19 @@ export interface SessionsOptions {
   onAgentRecovered?: (recovery: AgentRecovery) => void;
 }
 
+export interface ModelGone {
+  model: string;
+  used?: string;
+}
+
+interface StartOptions {
+  title?: string;
+  parentId?: number;
+  scheduleId?: number;
+  modelGone?: ModelGone;
+  awaited?: boolean;
+}
+
 export interface SessionEnvironment extends AgentEnvironment, GitEnvironment, RecoveringEnvironment {
   connected(): boolean;
   ready(): Promise<void>;
@@ -415,7 +428,7 @@ export class Sessions {
     return this.store.find(session.id) ?? session;
   }
 
-  async start(params: Commands['sessions.create']['params'], { title, parentId, awaited = false }: { title?: string; parentId?: number; awaited?: boolean } = {}): Promise<{ session: Session; ready: Promise<void> }> {
+  async start(params: Commands['sessions.create']['params'], { title, parentId, scheduleId, modelGone, awaited = false }: StartOptions = {}): Promise<{ session: Session; ready: Promise<void> }> {
     const { projectId, workingCopy, issue } = params;
     const project = this.options.project(projectId);
     if (!project) throw new Error(`unknown Project ${projectId}`);
@@ -486,6 +499,7 @@ export class Sessions {
       fullAccess: (params.approvalMode ?? this.options.approvalModeDefault()) === 'full' || undefined,
       parentId,
       treeId: this.treeOfNestedSession(parentId),
+      scheduleId,
     };
     const script = worktree && project.worktreeScript;
     const setup = firstSetup(worktree && { branch, fetches: 'new' in worktree ? copyOf === undefined : worktree.existing.remote, namesBranch, runsScript: !!script });
@@ -508,11 +522,16 @@ export class Sessions {
       throw new Error(`Loom could not keep the ${forked ? 'forked conversation' : 'attachments'}: ${(error as Error).message}`, { cause: error });
     }
     const message = messageOf({ text, attachments, byParent: sentByParent(parentId !== undefined) });
+    if (modelGone) this.transcripts.add(id, { kind: 'model-gone', ...modelGone });
     this.transcripts.add(id, { kind: 'user', ...message });
     this.store.publish();
     const session = this.store.get(id);
     const names = byModel.title && namer ? this.nameSession(namer, id, projectId, text) : undefined;
     return { session, ready: this.setUp(id, worktree, message, { awaited, names: namesBranch ? names : undefined, script }) };
+  }
+
+  scheduleDeleted(scheduleId: number): void {
+    for (const session of this.list()) if (session.scheduleId === scheduleId) this.store.update(session.id, { scheduleId: undefined });
   }
 
   private assertSetUp(id: number): void {

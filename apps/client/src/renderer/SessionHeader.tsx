@@ -28,6 +28,7 @@ import { IssueSearch } from './IssuePicker';
 import { Popover } from './Popover';
 import { projectColor } from './ProjectAvatar';
 import { attempt } from './attempt';
+import { ScheduleChip } from './Schedules';
 import { openable, SessionDetails } from './SessionDetails';
 import { RenameSession, type SessionMenu } from './SessionMenu';
 import { SnoozeMenu } from './Snooze';
@@ -202,8 +203,9 @@ export function SessionHeader({
         {children}
       </div>
       {noWorktree ? (
-        session.issue && (
+        (session.issue || session.scheduleId !== undefined) && (
           <div className="glance" role="group" aria-label="Session at a glance" onContextMenu={menu.onContextMenu}>
+            <ScheduleChip session={session} />
             <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
           </div>
         )
@@ -225,6 +227,7 @@ export function SessionHeader({
               </button>
             </span>
           )}
+          <ScheduleChip session={session} />
           {hasGit && <ChangesChip stat={session.diffStat} onClick={onShowChanges} />}
           <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
           <MergeRequestChip session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />

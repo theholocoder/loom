@@ -1,3 +1,4 @@
+import type { EnvironmentStatus, Project } from '../shared/api';
 import { useTopic } from './api';
 import type { SelectOption } from './Popover';
 
@@ -9,4 +10,15 @@ export function useAgentOptions(environmentId: string | undefined, picked: strin
   const reported = environments.filter((e) => environmentId === undefined || e.id === environmentId).flatMap((e) => (e.agents ?? []).map((a) => a.name)).filter((name) => !off.includes(name));
   const names = [...new Set(picked === undefined ? reported : [picked, ...reported])];
   return [...(picked === undefined ? [{ value: FIRST_READY, label: 'The first agent found ready' }] : []), ...names.map((name) => ({ value: name, label: off.includes(name) ? `${name} (off)` : name }))];
+}
+
+export function readyAgentsOf(environments: readonly EnvironmentStatus[] | undefined, project: Project | undefined, agentsOff: readonly string[]): string[] {
+  const agents = environments?.find((e) => e.id === project?.checkout.environmentId)?.agents ?? [];
+  return agents.filter((a) => a.state === 'ready' && !agentsOff.includes(a.name)).map((a) => a.name);
+}
+
+export function agentAmong(ready: string[], picked: string | undefined, defaultAgent: string | undefined): string | undefined {
+  if (picked !== undefined && ready.includes(picked)) return picked;
+  if (defaultAgent !== undefined && (ready.length === 0 || ready.includes(defaultAgent))) return defaultAgent;
+  return ready[0];
 }
