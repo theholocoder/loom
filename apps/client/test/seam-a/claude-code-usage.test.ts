@@ -70,8 +70,8 @@ describe.skipIf(windows)("usage from Claude Code's transcripts", () => {
     expect(dashboard.cost).toEqual({ reported: 0, estimated: sonnet + haiku, apiEquivalent: 0, unknownTokens: 0 });
     expect(dashboard.plans).toEqual([]);
     expect(dashboard.perModel).toEqual([
-      { model: 'claude-sonnet-5-5', tokens: 3990, cost: { reported: 0, estimated: sonnet, apiEquivalent: 0, unknownTokens: 0 } },
-      { model: 'claude-haiku-5-5', tokens: 550, cost: { reported: 0, estimated: haiku, apiEquivalent: 0, unknownTokens: 0 } },
+      { model: 'claude-sonnet-5-5', name: 'Sonnet 5.5', tokens: 3990, cost: { reported: 0, estimated: sonnet, apiEquivalent: 0, unknownTokens: 0 } },
+      { model: 'claude-haiku-5-5', name: 'Haiku 5.5', tokens: 550, cost: { reported: 0, estimated: haiku, apiEquivalent: 0, unknownTokens: 0 } },
     ]);
     expect(dashboard.topSessions).toMatchObject([{ sessionId: id, tokens: 4540, cost: { estimated: sonnet + haiku } }]);
     expect(dashboard.perPlace.map((p) => p.key)).toEqual([`project:${project.id}`]);
@@ -190,6 +190,57 @@ describe('usage kept from before cost could be unknown', () => {
   });
 });
 
+describe.skipIf(windows)('naming the models used', () => {
+  it('names a Claude model no agent lists from its id, on the dashboard and in Model prices', async () => {
+    const { machine, checkout } = claudeMachine([{ chunks: ['Done.'], tokens: { inputTokens: 100, outputTokens: 10 } }]);
+    const at = Date.now() - 60_000;
+    machine.useClaudeCodeOutsideLoom('opus', { inputTokens: 4000, outputTokens: 0 }, 'claude-opus-5-6', { at, directory: checkout });
+    machine.useClaudeCodeOutsideLoom('dated', { inputTokens: 3000, outputTokens: 0 }, 'claude-haiku-4-5-20251001', { at, directory: checkout });
+    machine.useClaudeCodeOutsideLoom('major', { inputTokens: 2000, outputTokens: 0 }, 'claude-fable-5', { at, directory: checkout });
+    machine.useClaudeCodeOutsideLoom('other', { inputTokens: 1000, outputTokens: 0 }, 'glm-5p3', { at, directory: checkout });
+    const { main, project } = await start(machine, checkout);
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the login bug' });
+    await waiting(main, id);
+
+    const dashboard = await settled(main);
+
+    expect(dashboard.perModel.map(({ model, name }) => [model, name])).toEqual([
+      ['claude-opus-5-6', 'Opus 5.6'],
+      ['claude-haiku-4-5-20251001', 'Haiku 4.5'],
+      ['claude-fable-5', 'Fable 5'],
+      ['glm-5p3', undefined],
+      ['claude-sonnet-5-5', 'Sonnet 5.5'],
+    ]);
+    expect(dashboard.topSessions).toMatchObject([{ model: 'claude-sonnet-5-5', modelName: 'Sonnet 5.5' }]);
+    expect((await main.api.invoke('usage.models')).map(({ model, name }) => [model, name])).toEqual([
+      ['claude-fable-5', 'Fable 5'],
+      ['claude-haiku-4-5', 'Haiku 4.5'],
+      ['claude-opus-5-6', 'Opus 5.6'],
+      ['claude-sonnet-5-5', 'Sonnet 5.5'],
+      ['glm-5p3', undefined],
+    ]);
+  });
+
+  it('doesn’t name an agent’s model after another agent’s with the same id', async () => {
+    const { machine, checkout } = claudeMachine([{ chunks: ['Done.'], tokens: { inputTokens: 100, outputTokens: 10 } }]);
+    const userDataDir = tempDir('loom-model-names-');
+    await (await openDatabase(userDataDir, { migrations })).destroy();
+    const db = new Database(join(userDataDir, 'loom.db'));
+    const today = new Date();
+    const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    db.prepare("insert into outside_usage (agent, environment_id, directory, day, model, input_tokens, output_tokens, cost) values ('OpenCode', 'native', '/home/dev', ?, 'default', 5000, 0, 0)").run(day);
+    db.close();
+    const { main, project } = await start(machine, checkout, { userDataDir });
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the login bug' });
+    await waiting(main, id);
+
+    const { perModel } = await settled(main);
+
+    expect(perModel.map(({ model, name }) => [model, name])).toContainEqual(['default', undefined]);
+    expect((await main.api.invoke('usage.models')).find(({ model }) => model === 'default')).toEqual({ model: 'default' });
+  });
+});
+
 describe.skipIf(windows)('pricing what Claude Code reports no cost for', () => {
   it('prices usage on a subscription as API-equivalent, out of the cost', async () => {
     const { machine, checkout } = claudeMachine([{ chunks: ['I left the migration for you to run.'], tokens: { inputTokens: 100, outputTokens: 10 } }], { subscriptionType: 'max' });
@@ -244,8 +295,8 @@ describe.skipIf(windows)('pricing what Claude Code reports no cost for', () => {
     const models = await main.api.invoke('usage.models');
     expect(models).toHaveLength(2);
     expect(models).toEqual(expect.arrayContaining([
-      { model: 'claude-opus-5-6', builtIn: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } },
-      { model: 'claude-sonnet-5-6', builtIn: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 } },
+      { model: 'claude-opus-5-6', name: 'Opus 5.6', builtIn: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } },
+      { model: 'claude-sonnet-5-6', name: 'Sonnet 5.6', builtIn: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 } },
     ]));
   });
 
@@ -258,8 +309,8 @@ describe.skipIf(windows)('pricing what Claude Code reports no cost for', () => {
     const before = await settled(main);
     expect(before.cost).toEqual({ reported: 0, estimated: (1000 * 2 + 100 * 10) / 1e6, apiEquivalent: 0, unknownTokens: 400 });
     expect(await main.api.invoke('usage.models')).toEqual([
-      { model: 'claude-sonnet-5-5', builtIn: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 } },
-      { model: 'claude-unreleased-9' },
+      { model: 'claude-sonnet-5-5', name: 'Sonnet 5.5', builtIn: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 } },
+      { model: 'claude-unreleased-9', name: 'Unreleased 9' },
     ]);
 
     const { revision } = await waitFor(main.api, 'usage', (u) => !u.counting);

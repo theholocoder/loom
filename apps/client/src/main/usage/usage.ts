@@ -65,7 +65,9 @@ export function outcomeOf({ status, mergeRequestState }: { status: SessionStatus
   return 'open';
 }
 
-export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: number, knownModelName: (model: string) => string | undefined, ownPrices: Readonly<Record<string, ModelPrice>>): Promise<UsageDashboard> {
+export type ListedModelName = (agent: string, model: string) => string | undefined;
+
+export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: number, listedModelName: ListedModelName, ownPrices: Readonly<Record<string, ModelPrice>>): Promise<UsageDashboard> {
   if (!USAGE_RANGES.includes(days)) throw new Error(`The dashboard covers ${USAGE_RANGES.join(', ')} days, not ${String(days)}.`);
   const first = new Date(now);
   first.setHours(0, 0, 0, 0);
@@ -150,8 +152,10 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
   const projectNames = new Map<number, { name: string; day: string }>();
   const perModel = new Map<string, number>();
   const namedByModel = new Map<string, { name: string; day: string }>();
+  const listedNames = new Map<string, string>();
+  const nameOf = (models: string[]) => firstDefined(models, (m) => namedByModel.get(m)?.name) ?? firstDefined(models, (m) => listedNames.get(m)) ?? firstDefined(models, claudeModelName);
   const perSession = new Map<number, { tokens: number; cost: UsageCost; projectId: number; byModel: Map<string, number> }>();
-  const count = (b: { day: string; model: string; cost: number | null } & TokenColumns, place: string, bucketCost: UsageCost) => {
+  const count = (b: { day: string; model: string; cost: number | null } & TokenColumns, place: string, bucketCost: UsageCost, agent: string | undefined) => {
     const tokens = b.input_tokens + b.output_tokens + b.cache_read_tokens + b.cache_write_tokens + b.reasoning_tokens;
     mix.input += b.input_tokens;
     mix.output += b.output_tokens;
@@ -165,6 +169,8 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
     day.byPlace[place] = (day.byPlace[place] ?? 0) + tokens;
     add(perPlace, place, tokens);
     add(perModel, b.model, tokens);
+    const listed = agent === undefined ? undefined : listedModelName(agent, b.model);
+    if (listed !== undefined) listedNames.set(b.model, listed);
     return tokens;
   };
   const byId = new Map(sessions.map((s) => [s.id, s]));
@@ -172,7 +178,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
     const session = byId.get(b.session_id);
     const ranBy = session ? { agent: session.agent, environmentId: environmentOf(b.project_id) } : ranByConversation.get(b.session_id);
     const bucketCost = costOfBucket(b, ranBy);
-    const tokens = count(b, projectKey(b.project_id), bucketCost);
+    const tokens = count(b, projectKey(b.project_id), bucketCost, ranBy?.agent);
     const named = projectNames.get(b.project_id);
     if (!named || named.day < b.day) projectNames.set(b.project_id, { name: b.project_name, day: b.day });
     const modelNamed = namedByModel.get(b.model);
@@ -213,7 +219,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
         issue: row ? linkOf(row.issue_number, row.issue_url) : undefined,
         mergeRequest: row ? linkOf(row.merge_request_number, row.merge_request_url) : undefined,
         model,
-        modelName: namedByModel.get(model)?.name,
+        modelName: nameOf([model]),
         tokens: usage.tokens,
         cost: usage.cost,
         workingMs: workingMs.get(sessionId) ?? 0,
@@ -239,7 +245,7 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
     const folder = folderKey(b.environment_id, b.folder);
     const place = b.projectId !== undefined ? projectKey(b.projectId) : folders.has(folder) ? folder : OTHER_FOLDERS;
     if (place === folder) folderPaths.set(folder, b.folder);
-    count(b, place, costOfBucket(b, { agent: b.agent, environmentId: b.environment_id }));
+    count(b, place, costOfBucket(b, { agent: b.agent, environmentId: b.environment_id }), b.agent);
   }
   const colorsTaken = new Set<ProjectColor>();
   const ranked = byTokens(perPlace).filter(({ tokens }) => tokens > 0);
@@ -270,10 +276,9 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
     perPlace: places,
     perModel: sameModels(perModel).map(({ models, tokens }) => {
       const model = models[0]!;
-      const name = models.map((m) => namedByModel.get(m)?.name).find((n) => n !== undefined) ?? models.map(knownModelName).find((n) => n !== undefined);
       const modelCost = noCost();
       for (const m of models) addCost(modelCost, perModelCost.get(m)!);
-      return withoutUndefined({ model, name, tokens, cost: modelCost });
+      return withoutUndefined({ model, name: nameOf(models), tokens, cost: modelCost });
     }),
     mix,
     cacheHitRate: prompt > 0 ? mix.cacheRead / prompt : undefined,
@@ -282,22 +287,28 @@ export async function dashboard(db: Kysely<Schema>, days: UsageRange, now: numbe
   });
 }
 
-export async function pricedModels(db: Kysely<Schema>, knownModelName: (model: string) => string | undefined, ownPrices: Readonly<Record<string, ModelPrice>>): Promise<PricedModel[]> {
+export async function pricedModels(db: Kysely<Schema>, listedModelName: ListedModelName, ownPrices: Readonly<Record<string, ModelPrice>>): Promise<PricedModel[]> {
   const [sessionModels, outsideModels] = await Promise.all([
-    db.selectFrom('usage_buckets').select(['model', 'model_name']).distinct().execute(),
-    db.selectFrom('outside_usage').select('model').distinct().execute(),
+    db
+      .selectFrom('usage_buckets')
+      .leftJoin('sessions', 'sessions.id', 'usage_buckets.session_id')
+      .leftJoin('agent_conversations', 'agent_conversations.session_id', 'usage_buckets.session_id')
+      .select((eb) => ['usage_buckets.model', 'usage_buckets.model_name', eb.fn.coalesce('sessions.agent', 'agent_conversations.agent').as('agent')])
+      .distinct()
+      .execute(),
+    db.selectFrom('outside_usage').select(['model', 'agent']).distinct().execute(),
   ]);
   const names = new Map<string, string | undefined>();
   for (const { model, model_name } of sessionModels) if (model_name !== null) names.set(modelKey(model), model_name);
   const models = new Map<string, string | undefined>();
-  for (const { model } of [...sessionModels, ...outsideModels]) {
+  for (const { model, agent } of [...sessionModels, ...outsideModels]) {
     const key = modelKey(model);
-    models.set(key, models.get(key) ?? names.get(key) ?? knownModelName(model));
+    models.set(key, models.get(key) ?? names.get(key) ?? (agent === null ? undefined : listedModelName(agent, model)));
   }
   for (const key of Object.keys(ownPrices)) if (!models.has(key)) models.set(key, undefined);
   return [...models.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([model, name]) => withoutUndefined({ model, name, builtIn: builtInPrice(model), own: ownPrices[model] }));
+    .map(([model, name]) => withoutUndefined({ model, name: name ?? claudeModelName(model), builtIn: builtInPrice(model), own: ownPrices[model] }));
 }
 
 const MAX_FOLDERS = 5;
@@ -350,6 +361,16 @@ function sameModels(perModel: Map<string, number>): Array<{ models: string[]; to
     group.tokens += tokens;
   }
   return [...groups.values()].sort((a, b) => b.tokens - a.tokens || a.models[0]!.localeCompare(b.models[0]!));
+}
+
+function firstDefined<T, R>(items: readonly T[], find: (item: T) => R | undefined): R | undefined {
+  return items.map((item) => find(item)).find((found) => found !== undefined);
+}
+
+function claudeModelName(model: string): string | undefined {
+  const [, family, major, minor] = /^claude-([a-z]+)-(\d+)(?:-(\d+))?$/.exec(modelKey(model)) ?? [];
+  if (!family) return undefined;
+  return `${family[0]!.toUpperCase()}${family.slice(1)} ${[major, minor].filter(Boolean).join('.')}`;
 }
 
 function noCost(): UsageCost {

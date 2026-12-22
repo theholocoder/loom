@@ -41,7 +41,7 @@ import { listSnapshots, restoreLatestSnapshot } from './storage/snapshots';
 import type { SqliteDriver } from './storage/sqlite';
 import { Topic } from './topic';
 import { Updates, type Updater } from './updates';
-import { dashboard, pricedModels } from './usage/usage';
+import { dashboard, pricedModels, type ListedModelName } from './usage/usage';
 import { LimitsPoll } from './usage/limits-poll';
 import { UsageSync } from './usage/usage-sync';
 import { isWebLink } from '../shared/links';
@@ -416,6 +416,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const openSession = new Topic<OpenSessionRequest | null>(null);
   let showing: number | null = null;
   const sessionOf = (id: number) => sessionService.list().find((s) => s.id === id);
+  const listedModelName: ListedModelName = (agent, model) =>
+    modelNameIn(
+      sessionService.list().flatMap((s) => (s.agent === agent ? (s.agentConfig?.models ?? []) : [])),
+      model,
+    );
   const projectName = (id: number) => projectService.get(id)?.name ?? `Project ${id}`;
   const notifications = new Notifications({
     settings: () => settingsService.value.notifications,
@@ -788,13 +793,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.approve': (params) => sessionService.approve(params),
     'usage.dashboard': async ({ days }) => {
       await sessionService.flush();
-      const models = sessionService.list().flatMap((s) => s.agentConfig?.models ?? []);
-      return dashboard(db, days, options.clock.now(), (model) => modelNameIn(models, model), settingsService.value.modelPrices);
+      return dashboard(db, days, options.clock.now(), listedModelName, settingsService.value.modelPrices);
     },
     'usage.models': async () => {
       await sessionService.flush();
-      const models = sessionService.list().flatMap((s) => s.agentConfig?.models ?? []);
-      return pricedModels(db, (model) => modelNameIn(models, model), settingsService.value.modelPrices);
+      return pricedModels(db, listedModelName, settingsService.value.modelPrices);
     },
     'usage.read': () => {
       for (const id of environmentsById.keys()) void usageSync.sync(id);
