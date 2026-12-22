@@ -9,7 +9,6 @@ import { useDates } from './dates';
 import { contextPercent } from './ModelPicker';
 import { useNow } from './now';
 import { Popover } from './Popover';
-import { ContextBar, workingMs } from './SessionDetails';
 
 const USAGE_MAX_HEIGHT = 520;
 
@@ -216,4 +215,25 @@ function LimitMeter({ standing, decorative }: { standing: LimitStanding; decorat
 function paceClass(standing: LimitStanding): string {
   if (standing.left < 0.1) return 'limit-out';
   return standing.runsOutAt === undefined ? '' : 'limit-hot';
+}
+
+const wholeNumber = new Intl.NumberFormat('en');
+
+function ContextBar({ used, size }: { used: number; size: number }) {
+  const percent = contextPercent({ used, size });
+  return (
+    <span className="context">
+      <span>
+        {formatTokens(used)} / {formatTokens(size)} <span className="muted">({percent}%)</span>
+      </span>
+      <span className="bar" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} title={`${wholeNumber.format(used)} of ${wholeNumber.format(size)} tokens`}>
+        <span style={{ width: `${percent}%` }} />
+      </span>
+    </span>
+  );
+}
+
+function workingMs(session: Session, now: number): number {
+  const since = session.status === 'working' ? session.usage?.workingSince : undefined;
+  return (session.usage?.workingMs ?? 0) + (since === undefined ? 0 : Math.max(0, now - since));
 }

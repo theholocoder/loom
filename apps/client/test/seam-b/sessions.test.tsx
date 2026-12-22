@@ -541,10 +541,9 @@ describe('a Session', () => {
     expect(header().textContent).not.toContain('loom/login');
     expect(within(glance()).getByText('loom/login')).toBeTruthy();
     expect(within(header()).queryByText('acme/billing-api')).toBeNull();
-    const where = within(info()).getByRole('region', { name: 'Where' });
-    expect(within(where).getByText('acme/billing-api')).toBeTruthy();
-    expect(within(where).getByText('worktree')).toBeTruthy();
-    expect(within(where).getByText('/home/dev/loom/worktrees/billing-api/login')).toBeTruthy();
+    expect(within(info()).getByText(/acme\/billing-api/)).toBeTruthy();
+    expect(within(info()).getByText('Worktree')).toBeTruthy();
+    expect(within(info()).getByTitle('/home/dev/loom/worktrees/billing-api/login')).toBeTruthy();
 
     act(() => main.publish('sessions', [{ ...inWorktree, branch: 'loom/login-v2' }]));
     expect(within(glance()).getByText('loom/login-v2')).toBeTruthy();
@@ -569,7 +568,7 @@ describe('a Session', () => {
     const archived: Session = { ...inWorktree, status: 'archived', waitingReason: undefined };
     open(renderApp(new FakeMain({ projects: [project], sessions: [archived] })), archived);
 
-    const where = within(within(info()).getByRole('region', { name: 'Where' }));
+    const where = within(info());
     expect(where.getByText(/Removed on archiving/)).toBeTruthy();
     expect(where.queryByRole('button', { name: 'Open in editor' })).toBeNull();
   });

@@ -11,6 +11,7 @@ const DOCKER_STOP_TIMEOUT_MS = 60_000;
 const LISTENERS_TIMEOUT_MS = 10_000;
 const LISTENER_STOP_TIMEOUT_MS = 30_000;
 const COMPOSE_WORKING_DIR = 'com.docker.compose.project.working_dir';
+const COMPOSE_SERVICE = 'com.docker.compose.service';
 
 export interface ServersOptions {
   clock: Clock;
@@ -24,6 +25,7 @@ export interface ServersOptions {
 interface FoundContainer {
   id: string;
   name: string;
+  service?: string;
   image: string;
   ports: number[];
   startedAt?: number;
@@ -201,7 +203,7 @@ export class Servers {
 }
 
 function containerServer(c: FoundContainer): Server {
-  return { kind: 'container', key: containerKey(c), id: c.id, name: c.name, image: c.image, ports: c.ports, ...withStartedAt(c.startedAt) };
+  return { kind: 'container', key: containerKey(c), id: c.id, name: c.name, ...(c.service ? { service: c.service } : {}), image: c.image, ports: c.ports, ...withStartedAt(c.startedAt) };
 }
 
 function localServer(l: FoundListener): Server {
@@ -249,6 +251,7 @@ function foundContainer(inspect: DockerInspect): FoundContainer {
   return {
     id: inspect.Id,
     name: inspect.Name.replace(/^\//, ''),
+    service: inspect.Config?.Labels?.[COMPOSE_SERVICE],
     image: inspect.Config?.Image ?? '',
     ports: [...new Set(ports)].sort((a, b) => a - b),
     ...withStartedAt(Number.isNaN(startedAt) ? undefined : startedAt),

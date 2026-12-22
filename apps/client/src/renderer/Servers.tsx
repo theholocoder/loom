@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import type { LoomApi, Server, Session } from '../shared/api';
 import { useApi, useTopic } from './api';
 import { formatDuration } from './Dashboard';
+import { DetailsRow } from './DetailsRow';
 import { useNow } from './now';
 import { Popover } from './Popover';
 import { attempt } from './attempt';
@@ -25,10 +26,6 @@ export function ServersChip({ session, servers, open, onToggle, onError }: { ses
       </button>
       {open && (
         <Popover anchor={trigger} role="dialog" label="Servers" className="details" onClose={onToggle}>
-          <h4 tabIndex={-1} data-autofocus>
-            <ServerIcon className="sm" />
-            Servers
-          </h4>
           <ServersGroup session={session} servers={servers} onError={onError} />
         </Popover>
       )}
@@ -36,7 +33,7 @@ export function ServersChip({ session, servers, open, onToggle, onError }: { ses
   );
 }
 
-export function ServersGroup({ session, servers, onError }: { session: Session; servers: Server[]; onError: (message: string | undefined) => void }) {
+function ServersGroup({ session, servers, onError }: { session: Session; servers: Server[]; onError: (message: string | undefined) => void }) {
   const api = useApi();
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   const stop = (keys: string[]) => {
@@ -55,64 +52,66 @@ export function ServersGroup({ session, servers, onError }: { session: Session; 
   const openPort = (port: number) => attempt(onError, () => api.invoke('links.open', { url: `http://localhost:${port}` }));
   return (
     <section className="details-group" aria-label="Servers">
-      <dl>
-        <div className="fact">
-          <dt>Servers</dt>
-          <dd>
-            <span className="value">{servers.length} running</span>
-            {servers.length > 1 && (
-              <span className="fact-actions">
-                <button className="sm" type="button" disabled={servers.every((s) => stopping.has(s.key))} onClick={() => stop(servers.map((s) => s.key))}>
-                  Stop all
-                </button>
-              </span>
-            )}
-          </dd>
-        </div>
+      <div className="servers-head">
+        <h4 tabIndex={-1} data-autofocus>
+          <ServerIcon className="sm" />
+          Servers
+        </h4>
+        <span className="muted">{servers.length} running</span>
+        {servers.length > 1 && (
+          <button className="sm" type="button" disabled={servers.every((s) => stopping.has(s.key))} onClick={() => stop(servers.map((s) => s.key))}>
+            Stop all
+          </button>
+        )}
+      </div>
+      <ul className="details-list">
         {servers.map((server) => (
-          <ServerRow key={server.key} server={server} now={now} stopping={stopping.has(server.key)} onStop={() => stop([server.key])} onOpenPort={openPort} />
+          <ServerRow key={server.key} server={server} name={shortName(server, servers)} now={now} stopping={stopping.has(server.key)} onStop={() => stop([server.key])} onOpenPort={openPort} />
         ))}
-      </dl>
+      </ul>
     </section>
   );
 }
 
 const UPTIME_TICK_MS = 15_000;
 
-function lookOf(server: Server) {
-  return server.kind === 'container'
-    ? { label: 'Container', Icon: Container, what: server.image, detail: server.image }
-    : { label: 'Local server', Icon: ServerIcon, what: `pid ${server.pid}`, detail: server.command };
+function shortName(server: Server, servers: Server[]): string {
+  if (server.kind !== 'container' || !server.service) return server.name;
+  const replicas = servers.filter((s) => s.kind === 'container' && s.service === server.service);
+  return replicas.length > 1 ? server.name : server.service;
 }
 
-function ServerRow({ server, now, stopping, onStop, onOpenPort }: { server: Server; now: number; stopping: boolean; onStop: () => void; onOpenPort: (port: number) => void }) {
-  const { label, Icon, what, detail } = lookOf(server);
+function lookOf(server: Server) {
+  return server.kind === 'container'
+    ? { Icon: Container, what: 'Container', detail: `${server.name}\n${server.image}` }
+    : { Icon: ServerIcon, what: `Local server · pid ${server.pid}`, detail: server.command };
+}
+
+function ServerRow({ server, name, now, stopping, onStop, onOpenPort }: { server: Server; name: string; now: number; stopping: boolean; onStop: () => void; onOpenPort: (port: number) => void }) {
+  const { Icon, what, detail } = lookOf(server);
   const facts = server.startedAt === undefined ? what : `${what} · up ${formatDuration(Math.max(0, now - server.startedAt))}`;
   return (
-    <div className="fact server">
-      <dt className="server-kind">
-        <Icon className="sm" />
-        {label}
-      </dt>
-      <dd>
-        <span className="value">
-          <span className="tech server-name" title={detail}>
-            {server.name}
-          </span>
-          {server.ports.map((port) => (
-            <button key={port} type="button" className="port tech" title={`Open localhost:${port}`} onClick={() => onOpenPort(port)}>
-              :{port}
-            </button>
-          ))}
-          <span className="muted">{facts}</span>
+    <DetailsRow
+      label={name}
+      Icon={Icon}
+      title={
+        <span className="ellipsis" title={detail}>
+          {name}
         </span>
-        <span className="fact-actions">
-          <button className="icon-btn sm" type="button" title={`Stop ${server.name}`} aria-label={`Stop ${server.name}`} disabled={stopping} onClick={onStop}>
-            <CircleStop />
+      }
+      facts={facts}
+    >
+      <div className="server-ports">
+        {server.ports.map((port) => (
+          <button key={port} type="button" className="port tech" title={`Open localhost:${port}`} onClick={() => onOpenPort(port)}>
+            :{port}
           </button>
-        </span>
-      </dd>
-    </div>
+        ))}
+      </div>
+      <button className="icon-btn sm" type="button" title={`Stop ${name}`} aria-label={`Stop ${name}`} disabled={stopping} onClick={onStop}>
+        <CircleStop />
+      </button>
+    </DetailsRow>
   );
 }
 
