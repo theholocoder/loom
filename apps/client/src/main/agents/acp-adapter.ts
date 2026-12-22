@@ -225,7 +225,7 @@ export class AcpAdapter implements AgentAdapter {
     const { subagents } = profile;
     const context: UpdateContext = { calls: new Map(), workingCopy, profile };
     let prompting = false;
-    let background: { quiet?: TimerHandle } | undefined;
+    let background: { state: 'expected' | 'working'; quiet?: TimerHandle } | undefined;
     const running = new Set<string>();
     const clock = this.clock;
     const quietLater = () => {
@@ -235,18 +235,21 @@ export class AcpAdapter implements AgentAdapter {
       if (running.size > 0 || asked.size > 0) return;
       background.quiet = clock.setTimeout(() => endBackground(), BACKGROUND_RUN_QUIET_MS);
     };
-    const startBackground = () => {
-      if (background || prompting) return;
-      background = {};
-      onEvent({ type: 'run-started', background: true });
+    const startBackground = (state: 'expected' | 'working') => {
+      if (prompting || (background && (background.state === 'working' || state === 'expected'))) return;
+      background = { ...background, state };
+      onEvent({ type: 'run-started', background: state });
       quietLater();
+    };
+    const mainAgentActs = () => {
+      if (background) startBackground('working');
     };
     const endBackground = ({ settle = true } = {}) => {
       if (!background) return;
       if (background.quiet !== undefined) clock.clearTimeout(background.quiet);
       background = undefined;
       running.clear();
-      if (settle) onEvent({ type: 'run-settled' });
+      if (settle) onEvent({ type: 'run-settled', background: true });
     };
     const children = new Map<string, Child>();
     const unlinked = new Map<string, Array<{ toolCallId: string; input: SubagentInput }>>();
@@ -297,6 +300,7 @@ export class AcpAdapter implements AgentAdapter {
     };
     const launched = (child: Child, toolCallId: string) => {
       if (child.toolCallId !== undefined) return;
+      if (child.parentId === undefined) mainAgentActs();
       child.toolCallId = toolCallId;
       child.drawnCardId = toolCallId;
       reportChild(child);
@@ -325,7 +329,7 @@ export class AcpAdapter implements AgentAdapter {
           return;
         }
         const ended = status !== 'running';
-        if (ended && child.parentId === undefined && child.status === 'running') startBackground();
+        if (ended && child.parentId === undefined && child.status === 'running') startBackground('expected');
         const wasRunning = child.status === 'running';
         child.status = status;
         const tokens = tokensOf(news.usage);
@@ -377,7 +381,7 @@ export class AcpAdapter implements AgentAdapter {
         if (forSession !== sessionId || replaying) return;
         if (update.sessionUpdate === 'config_option_update') return configured((update as { configOptions?: unknown }).configOptions);
         const doing = subagents !== undefined && BACKGROUND_WORK.has(update.sessionUpdate);
-        if (doing) startBackground();
+        if (doing) startBackground('working');
         report(update);
         if (doing) quietLater();
       },
@@ -386,6 +390,7 @@ export class AcpAdapter implements AgentAdapter {
           const request = params as PermissionRequest;
           const asker = askerOf(request.sessionId, subagents?.permissionAsker?.(request.toolCall));
           if (asker === null) return Promise.resolve({ outcome: { outcome: 'cancelled' } });
+          if (asker === undefined) mainAgentActs();
           const call = asker === undefined || !request.toolCall || !subagents?.ownCall ? request.toolCall : subagents.ownCall(request.toolCall, asker, children.get(asker)?.title);
           const action = approvalActionOf(call ?? {}, profile, request.options);
           return ask<PermissionResponse>(
@@ -401,6 +406,7 @@ export class AcpAdapter implements AgentAdapter {
         if (asker === null) return Promise.resolve({ action: 'cancel' });
         const fields = request.mode === 'form' ? fieldsOf(request.requestedSchema) : undefined;
         if (!fields) return Promise.resolve({ action: 'cancel' });
+        if (asker === undefined) mainAgentActs();
         const title = asker ? children.get(asker)?.title : undefined;
         const message = typeof request.message === 'string' ? (subagents?.ownMessage ? subagents.ownMessage(request.message, title) : request.message) : '';
         return ask<ElicitationResponse>(

@@ -11,7 +11,7 @@ export interface AgentEnvironment {
 }
 
 export type AgentEvent =
-  | { type: 'run-started'; background?: true }
+  | { type: 'run-started'; background?: 'expected' | 'working' }
   | { type: 'text-delta'; text: string; messageId?: string }
   | { type: 'thinking-delta'; text: string }
   | { type: 'image'; image: AgentImage }
@@ -31,7 +31,7 @@ export type AgentEvent =
   | { type: 'turn-usage'; tokens: TokenCounts }
   | { type: 'subagent-usage'; subagentId: string; tokens: TokenCounts }
   | { type: 'background-commands'; running: number }
-  | { type: 'run-settled' }
+  | { type: 'run-settled'; background?: true }
   | { type: 'run-failed'; error: string; limitResetsAt?: number }
   | { type: 'closed'; error?: string };
 
