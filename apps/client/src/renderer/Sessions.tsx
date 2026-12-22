@@ -1181,10 +1181,10 @@ export function SessionView({
             placeholder={situation ?? (session.status === 'archived' ? 'Reply to reopen this Session…' : `Reply to ${session.agent}…`)}
             tips={situation === undefined}
             disabled={composerDisabled}
-            held={noWorktree || (transcript === undefined && answeredStep !== undefined)}
+            held={noWorktree || (!loaded && answeredStep !== undefined)}
             dock={panel && { ref: panel.ref, label: 'Question', above: <QuestionHead panel={panel} />, below: panel.buttons }}
             clearKey={stepKey}
-            clearKeyKnown={transcript !== undefined}
+            clearKeyKnown={loaded}
             onDraftChange={(draft) => {
               typedText.current = draft;
               setHasTyped(draft.trim() !== '');

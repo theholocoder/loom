@@ -337,7 +337,8 @@ export function useQuestionPanel(
   const problem = step && stepProblem(step, flow.draft);
   const stepKey = `${item.id}:${flow.at}:${flow.fieldClears}`;
   const takesTyped = !!step?.free && !busy && typedFor(stepKey).trim() !== '';
-  const withTyped = (): Draft => (takesTyped && step?.free ? { ...flow.draft, [step.free.key]: typedFor(stepKey).trim() } : flow.draft);
+  const goBackTo = (at: number) =>
+    takesTyped && step?.free ? showStep(at, { ...flow.draft, [step.free.key]: typedFor(stepKey).trim() }, flow.fieldClears + 1) : showStep(at);
   const { title, notes } = wordingOf(item, step, flow.at);
   const answered = steps.filter((each) => isAnswered(each, flow.draft) || (each === step && takesTyped)).length;
   const sendLabel = steps.length < 2 ? 'Answer' : answered === 0 ? 'Send no answers' : `Send ${answered} ${answered === 1 ? 'answer' : 'answers'}`;
@@ -372,14 +373,14 @@ export function useQuestionPanel(
             {recap.map(({ at, name, answer }) => (
               <span key={at} className="ask-recap-answer">
                 <span className="muted">{`${name}: `}</span>
-                <button type="button" className="link" aria-label={`Change ${name}: ${answer}`} title={answer} disabled={busy} onClick={() => showStep(at, withTyped())}>
+                <button type="button" className="link" aria-label={`Change ${name}: ${answer}`} title={answer} disabled={busy} onClick={() => goBackTo(at)}>
                   {answer}
                 </button>
               </span>
             ))}
           </div>
           {flow.at > 0 && (
-            <button type="button" disabled={busy} onClick={() => showStep(flow.at - 1, withTyped())}>
+            <button type="button" disabled={busy} onClick={() => goBackTo(flow.at - 1)}>
               Back
             </button>
           )}

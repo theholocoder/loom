@@ -511,6 +511,22 @@ describe("Nested sessions' questions and Approval requests in the conversation o
     expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: currencyOrOwn.id, answer: { q0: 'usd' } }]);
   });
 
+  it('keep an answer typed before going back once, so removing it leaves nothing to send', async () => {
+    const twoNotes: QuestionItem = { ...name, fields: [{ key: 'q0', type: 'text', title: 'Name', required: false }, { key: 'q1', type: 'text', title: 'Notes', required: false }] };
+    const main = showAsks([{ session: payment, ask: twoNotes }]);
+    const card = within(conversation().getByRole('group', { name: 'Question from Payment' }));
+    const click = (button: string) => act(async () => fireEvent.click(card.getByRole('button', { name: button })));
+    await click('Next');
+    fireEvent.change(card.getByRole('textbox', { name: 'Your answer' }), { target: { value: 'draft note' } });
+    await click('Back');
+    await click('Next');
+    expect(card.getByText('draft note')).toBeTruthy();
+    expect((card.getByRole('textbox', { name: 'Your answer' }) as HTMLInputElement).value).toBe('');
+    await click('Remove your answer');
+    await click('Send no answers');
+    expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: twoNotes.id, answer: {} }]);
+  });
+
   it('show them answered once they are, with nothing left to decide', () => {
     showAsks([
       { session: payment, ask: { ...currency, state: 'answered', answer: { q0: 'eur' } } },
