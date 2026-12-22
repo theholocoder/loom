@@ -4,8 +4,8 @@
 // policy, for whole command families such as every `git push`; this tells
 // apart what Loom allows of them. A guardrail on a best-effort basis, not a
 // security boundary: commands are read as words, not run or fully parsed.
-import type { ApprovalCategory } from '../../shared/api';
-import { within } from '../../shared/paths';
+import type { ApprovalCategory, ApprovalActionKind } from '../../shared/api';
+import { samePath, within } from '../../shared/paths';
 import type { ApprovalAction } from '../agents/adapter';
 
 export interface ApprovalContext {
@@ -30,8 +30,28 @@ export function classifyApproval(action: ApprovalAction, context: ApprovalContex
   if (action.command !== undefined) return classifyCommand(action.command, action.cwd ?? context.workingCopy, context);
   const outside = action.paths.some((path) => isOutside(path, context));
   if (!outside) return [{}];
-  if (READ_KINDS.has(action.toolKind ?? '') || READ_TOOLS.has(action.tool)) return [{ allowed: true }];
+  if (onlyReads(action)) return [{ allowed: true }];
   return [{ category: 'writeElsewhere' }];
+}
+
+export function actionKindOf(action: ApprovalAction): ApprovalActionKind {
+  if (action.extension) return 'tool';
+  if (action.command !== undefined) return 'command';
+  if (!action.paths.length) return 'tool';
+  if (action.toolKind === 'read' || action.tool === 'read') return 'read';
+  if (action.toolKind === 'delete' || action.toolKind === 'move') return action.toolKind;
+  return onlyReads(action) ? 'tool' : 'change';
+}
+
+function onlyReads({ toolKind = '', tool }: ApprovalAction): boolean {
+  return READ_KINDS.has(toolKind) || READ_TOOLS.has(tool);
+}
+
+export function folderToShow({ cwd }: ApprovalAction, workingCopy: string): string | undefined {
+  if (!cwd?.trim()) return undefined;
+  const isRooted = /^(?:[/\\~]|[A-Za-z]:[/\\])/.test(cwd);
+  const folder = isRooted ? cwd : normalize(`${workingCopy}/${cwd}`);
+  return samePath(normalize(folder), normalize(workingCopy)) ? undefined : folder;
 }
 
 const READ_KINDS = new Set(['read', 'search']);

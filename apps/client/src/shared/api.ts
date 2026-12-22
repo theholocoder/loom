@@ -985,18 +985,19 @@ export function isApprovalMode(value: unknown): value is ApprovalMode {
 
 export type ApprovalPolicy = Record<ApprovalCategory, ApprovalSetting>;
 
-export const APPROVAL_CATEGORIES: Record<ApprovalCategory, { label: string; description: string; default: ApprovalSetting }> = {
-  ownPush: { label: "Push the Session's own branch", description: 'A plain push of the branch the working copy has checked out.', default: 'allow' },
-  ownMergeRequest: { label: "Open or update the Session's own Merge request", description: 'gh pr create or edit, glab mr create or update.', default: 'allow' },
-  mcp: { label: 'MCP and extension tools', description: "Tools from your MCP servers and your agent's plugins.", default: 'allow' },
-  writeElsewhere: { label: 'Files outside the working copy', description: 'Writing or deleting files outside the working copy and the temp directory.', default: 'ask' },
+export const APPROVAL_CATEGORIES: Record<ApprovalCategory, { label: string; scope: string; description: string; default: ApprovalSetting }> = {
+  ownPush: { label: "Push the Session's own branch", scope: "pushes to the Session's own branch", description: 'A plain push of the branch the working copy has checked out.', default: 'allow' },
+  ownMergeRequest: { label: "Open or update the Session's own Merge request", scope: "the Session's own Merge request", description: 'gh pr create or edit, glab mr create or update.', default: 'allow' },
+  mcp: { label: 'MCP and extension tools', scope: 'MCP and extension tools', description: "Tools from your MCP servers and your agent's plugins.", default: 'allow' },
+  writeElsewhere: { label: 'Files outside the working copy', scope: 'files outside the working copy', description: 'Writing or deleting files outside the working copy and the temp directory.', default: 'ask' },
   otherPush: {
     label: 'Force push, push another branch',
+    scope: 'force pushes and pushes to other branches, the default branch aside',
     description: "Force pushes, pushes to other branches and deleting remote branches or tags. A push to the Project's default branch always asks.",
     default: 'ask',
   },
-  forge: { label: 'Other Forge changes', description: 'gh and glab actions that change the Forge: merging or closing, comments, issues, releases.', default: 'ask' },
-  system: { label: 'sudo and global installs', description: 'sudo, and installing packages or tools for the whole machine.', default: 'ask' },
+  forge: { label: 'Other Forge changes', scope: 'other Forge changes', description: 'gh and glab actions that change the Forge: merging or closing, comments, issues, releases.', default: 'ask' },
+  system: { label: 'sudo and global installs', scope: 'sudo and global installs', description: 'sudo, and installing packages or tools for the whole machine.', default: 'ask' },
 };
 
 export const DEFAULT_APPROVALS = Object.fromEntries(Object.entries(APPROVAL_CATEGORIES).map(([category, { default: setting }]) => [category, setting])) as ApprovalPolicy;
@@ -1118,13 +1119,17 @@ export interface DelegationReport {
 
 export type QuestionItem = { kind: 'question'; id: number; message: string; fields: QuestionField[]; state: QuestionState; answer?: Answer; subagent?: AskingSubagent };
 
+export type ApprovalActionKind = 'command' | 'change' | 'delete' | 'move' | 'read' | 'tool';
+
 export type ApprovalItem = {
   kind: 'approval';
   id: number;
   toolCallId?: string;
   title: string;
   tool: string;
+  actionKind?: ApprovalActionKind;
   detail: string;
+  folder?: string;
   category?: ApprovalCategory;
   defaultBranch?: string;
   always?: true;
@@ -1134,6 +1139,8 @@ export type ApprovalItem = {
 };
 
 export type Ask = QuestionItem | ApprovalItem;
+
+export type ErrorSource = 'run' | 'start' | 'agent' | 'environment' | 'worktree-script' | 'archive' | 'auto-merge';
 
 export type SessionAskItem = { kind: 'session-ask'; id: number; sessionId: number; title: string; ask: Ask };
 
@@ -1168,7 +1175,7 @@ export type TranscriptItem =
   | { kind: 'trust'; id: number; message: string; state: TrustState }
   | ApprovalItem
   | SessionAskItem
-  | { kind: 'error'; id: number; message: string; betweenRuns?: true; limitResetsAt?: number }
+  | { kind: 'error'; id: number; message: string; source?: ErrorSource; betweenRuns?: true; limitResetsAt?: number }
   | { kind: 'interruption'; id: number; by: 'stop' | 'send-now' | 'quit' }
   | { kind: 'model'; id: number; model?: string; effort?: string; primaryAgent?: string }
   | { kind: 'forked'; id: number; sessionId: number; title: string; length: number; handedOver?: true }

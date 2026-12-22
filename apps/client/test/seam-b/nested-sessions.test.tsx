@@ -468,7 +468,11 @@ describe("Nested sessions' questions and Approval requests in the conversation o
       fireEvent.pointerDown(card.getByRole('radio', { name: 'Euros' }));
       fireEvent.click(card.getByRole('radio', { name: 'Euros' }));
     });
-    expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: currency.id, answer: { q0: 'eur' } }]);
+    expect(main.calls('sessions.answer')).toEqual([]);
+    await act(async () => fireEvent.keyDown(card.getByRole('radio', { name: 'Euros' }), { key: '2', code: 'Digit2' }));
+    expect((card.getByRole('radio', { name: 'Dollars' }) as HTMLInputElement).checked).toBe(true);
+    await act(async () => fireEvent.click(card.getByRole('button', { name: 'Answer' })));
+    expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: currency.id, answer: { q0: 'usd' } }]);
   });
 
   it('take a written answer in the card itself, sent with Enter or Answer', async () => {
@@ -481,6 +485,46 @@ describe("Nested sessions' questions and Approval requests in the conversation o
       expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: name.id, answer: { q0: 'Payment step' } }]);
       cleanup();
     }
+  });
+
+  it("drops what was typed in the card once its question got another answer or went on in the Session's own conversation", async () => {
+    const currencyOrOwn: QuestionItem = {
+      ...currency,
+      fields: [
+        { key: 'q0', type: 'select', title: 'Currency', required: false, options: [{ value: 'eur', label: 'Euros' }, { value: 'usd', label: 'Dollars' }] },
+        { key: 'q0_custom', type: 'text', title: 'Currency (other)', required: false },
+      ],
+    };
+    const main = showAsks([{ session: payment, ask: currencyOrOwn }]);
+    act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Pay' }, currencyOrOwn], { sessionId: payment.id }));
+    const card = () => within(conversation().getByRole('group', { name: 'Question from Payment' }));
+    const field = () => card().getByRole('textbox', { name: 'Your answer' }) as HTMLInputElement;
+    fireEvent.change(field(), { target: { value: 'Yen' } });
+    openFromSidebar('Payment');
+    openFromSidebar(root.title);
+    expect(field().value).toBe('Yen');
+    openFromSidebar('Payment');
+    await act(async () => fireEvent.click(within(screen.getByRole('form', { name: 'Composer' })).getByRole('radio', { name: 'Dollars' })));
+    openFromSidebar(root.title);
+    expect(field().value).toBe('');
+    await act(async () => fireEvent.click(card().getByRole('button', { name: 'Answer' })));
+    expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: currencyOrOwn.id, answer: { q0: 'usd' } }]);
+  });
+
+  it('keep an answer typed before going back once, so removing it leaves nothing to send', async () => {
+    const twoNotes: QuestionItem = { ...name, fields: [{ key: 'q0', type: 'text', title: 'Name', required: false }, { key: 'q1', type: 'text', title: 'Notes', required: false }] };
+    const main = showAsks([{ session: payment, ask: twoNotes }]);
+    const card = within(conversation().getByRole('group', { name: 'Question from Payment' }));
+    const click = (button: string) => act(async () => fireEvent.click(card.getByRole('button', { name: button })));
+    await click('Next');
+    fireEvent.change(card.getByRole('textbox', { name: 'Your answer' }), { target: { value: 'draft note' } });
+    await click('Back');
+    await click('Next');
+    expect(card.getByText('draft note')).toBeTruthy();
+    expect((card.getByRole('textbox', { name: 'Your answer' }) as HTMLInputElement).value).toBe('');
+    await click('Remove your answer');
+    await click('Send no answers');
+    expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: twoNotes.id, answer: {} }]);
   });
 
   it('show them answered once they are, with nothing left to decide', () => {

@@ -5,11 +5,18 @@ import { useApi } from './api';
 import { AttachmentChip } from './Attachments';
 import { splitDetails } from '../shared/errors';
 import { addToContextMenu, copyText } from './ContextMenu';
-import { useKeptState } from './drafts';
+import { ANSWERED_STEP, useKeptState } from './drafts';
 import { Popover, stepIndex } from './Popover';
 import { PromptEditor, type PromptHandle } from './PromptEditor';
 
 const MAX_SUGGESTED = 50;
+
+export interface ComposerDock {
+  ref: (root: HTMLElement | null) => void;
+  label: string;
+  above: ReactNode;
+  below: ReactNode;
+}
 
 export function Composer({
   agent,
@@ -26,6 +33,7 @@ export function Composer({
   canAttach = true,
   dock,
   clearKey,
+  clearKeyKnown = true,
   queueing = false,
   onStop,
   stopLabel,
@@ -57,8 +65,9 @@ export function Composer({
   canSendEmpty?: boolean;
   held?: boolean;
   canAttach?: boolean;
-  dock?: ReactNode;
+  dock?: ComposerDock;
   clearKey?: string;
+  clearKeyKnown?: boolean;
   queueing?: boolean;
   onStop?: () => void;
   stopLabel?: string;
@@ -101,16 +110,21 @@ export function Composer({
     focused.current = false;
     handOnFocus.current?.();
   }, [disabled]);
-  const [clearedFor, setClearedFor] = useKeptState(draftKey, 'clearedFor', clearKey);
+  const [clearedFor, setClearedFor] = useKeptState(draftKey, ANSWERED_STEP, clearKey);
   const answeredFor = useRef<string>(undefined);
   const latestClearKey = useRef(clearKey);
   latestClearKey.current = clearKey;
+  const keptText = useRef<string | undefined>(draft);
   useEffect(() => {
-    if (clearedFor === clearKey) return;
+    if (!clearKeyKnown) return;
+    const kept = keptText.current;
+    keptText.current = undefined;
+    if (clearedFor === undefined && clearKey === undefined) return;
     setClearedFor(clearKey);
+    if (clearedFor === clearKey) return;
     if (answeredFor.current !== undefined && answeredFor.current === clearedFor) answeredFor.current = undefined;
-    else setDraft('');
-  }, [clearKey]);
+    else setDraft(clearKey === undefined && kept !== undefined && draft.startsWith(kept) ? draft.slice(kept.length) : '');
+  }, [clearKey, clearKeyKnown]);
   const [files, setFiles] = useKeptState<AttachedFile[]>(draftKey, 'files', []);
   const nextKey = useRef(files.reduce((next, { key }) => Math.max(next, key + 1), 0));
   const latestFiles = useRef(files);
@@ -172,7 +186,7 @@ export function Composer({
     const sent = { text: draft, files: attached, for: clearKey };
     setSending(true);
     setDraft('');
-    setFiles([]);
+    if (attachable) setFiles([]);
     sendingFiles.current = sent.files;
     if (sent.for !== undefined) answeredFor.current = sent.for;
     let accepted = false;
@@ -287,8 +301,14 @@ export function Composer({
           {refused}
         </div>
       )}
-      <div className={`composer${dock ? ' docked' : ''}${dock ? ' answering' : ''}`} onDragOver={(event) => attachable && event.preventDefault()} onDrop={onDrop}>
-        {dock}
+      <div
+        ref={dock?.ref}
+        className={dock ? 'composer docked answering' : 'composer'}
+        {...(dock && { role: 'group', 'aria-label': dock.label, tabIndex: -1, 'data-asked': true })}
+        onDragOver={(event) => attachable && event.preventDefault()}
+        onDrop={onDrop}
+      >
+        {dock?.above}
         {menu.open && <MenuList id={listId} open={menu.open} optionId={optionId} onHover={menu.setActive} onPick={pick} />}
         {reply !== undefined && (
           <ul className="attachments" aria-label="Reply">
@@ -352,6 +372,7 @@ export function Composer({
             }}
           />
         </div>
+        {dock?.below}
         {!dock && <div className="ctoolbar">
           {canAttach && (
             <>

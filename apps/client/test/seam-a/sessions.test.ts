@@ -101,7 +101,7 @@ describe('a checkout Session', () => {
     expect(await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'error'), { sessionId: id })).toEqual([
       { kind: 'user', at: expect.any(Number), id: expect.any(Number), text: 'Fix it' },
       { kind: 'agent', at: expect.any(Number), id: expect.any(Number), text: 'Let me', streaming: false },
-      { kind: 'error', id: expect.any(Number), message: 'Insufficient credits: add more at https://example.com/billing' },
+      { kind: 'error', id: expect.any(Number), message: 'Insufficient credits: add more at https://example.com/billing', source: 'run' },
     ]);
   });
 
@@ -518,7 +518,7 @@ describe("a Session's transcript", () => {
       { kind: 'user', at: expect.any(Number), id: expect.any(Number), text: 'Say hello' },
       { kind: 'agent', at: expect.any(Number), id: expect.any(Number), text: 'Hello, world', streaming: false, endedRun: { at: expect.any(Number), lastItem: expect.any(Number) } },
       { kind: 'user', at: expect.any(Number), id: expect.any(Number), text: 'Again' },
-      { kind: 'error', id: expect.any(Number), message: 'provider overloaded' },
+      { kind: 'error', id: expect.any(Number), message: 'provider overloaded', source: 'run' },
     ]);
   });
 });

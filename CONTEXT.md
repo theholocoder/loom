@@ -116,7 +116,7 @@ _Avoid_: Upload
 An **Attachment**'s name in brackets in a message's text, `[image.png]`, saying which Attachment a sentence means. The agent gets the Attachment right after its first Reference; an Attachment with none comes after the whole text. Removing an Attachment from the composer removes its References too.
 
 **Approval request**:
-The agent paused before an action that reaches beyond its **Session**'s own branch and working copy, until the user approves or denies it. A guardrail against mistakes, not a security boundary. Only the agent's actions ask: one the user starts in Loom themselves, such as squashing and merging the **Merge request** from its **Panel**, is confirmed in its own dialog instead, and turning **Auto-merge** on is the confirmation of the merge it leads to.
+The agent paused before an action that reaches beyond its **Session**'s own branch and working copy, until the user approves or denies it. A guardrail against mistakes, not a security boundary. Only the agent's actions ask: one the user starts in Loom themselves, such as squashing and merging the **Merge request** from its **Panel**, is confirmed in its own dialog instead, and turning **Auto-merge** on is the confirmation of the merge it leads to. It shows the folder a command runs in when that isn't the working copy. Approving one for the Session approves every later request of its category in that Session, except a push to the default branch, which always asks; the request says which category.
 _Avoid_: Permission prompt, confirmation
 
 **Approval mode**:
@@ -143,7 +143,7 @@ The Client's list of a user's **Waiting** Sessions, one list whatever their **Pr
 _Avoid_: Queue, notifications
 
 **Draft**:
-A prompt the user typed, or **Attachments** they added, in a composer and hasn't sent. Each **Session** keeps its own, and so does the New Session form: one at a time, with its picks: Project, working copy, branch, Issue, Agent, model, **Effort** and **Approval mode**. Forking a message fills that form, so Loom asks before it replaces a Draft there (**Fork**). A Session left with a Draft shows a pencil in the sidebar, as does a folded **Session tree** holding one. The New Session form's Draft is listed at the top of the sidebar, above the **Inbox**, and a click opens the form as the user left it; its Discard button, or Cancel on the form, throws it away. Emptying the composer or sending its message ends a Draft. A Draft lives only while the **Client** runs, and never counts in the Inbox: it isn't **Waiting**.
+A prompt the user typed, or **Attachments** they added, in a composer and hasn't sent. Each **Session** keeps its own, and so does the New Session form: one at a time, with its picks: Project, working copy, branch, Issue, Agent, model, **Effort** and **Approval mode**. Forking a message fills that form, so Loom asks before it replaces a Draft there (**Fork**). A Session left with a Draft shows a pencil in the sidebar, as does a folded **Session tree** holding one. The New Session form's Draft is listed at the top of the sidebar, above the **Inbox**, and a click opens the form as the user left it; its Discard button, or Cancel on the form, throws it away. Emptying the composer or sending its message ends a Draft. A Draft lives only while the **Client** runs, and never counts in the Inbox: it isn't **Waiting**. The answers given so far to an agent's question are kept the same way, with the step reached, until it is answered, dismissed or no longer asked; they show no pencil, nor does an answer half typed.
 _Avoid_: Unsent message
 
 **Notification**:
@@ -256,7 +256,7 @@ A shell in a **Panel**, run by the **Session**'s **Environment** in its working 
 _Avoid_: Console, shell (for the Panel's tab)
 
 **Keybindings**:
-The user's keyboard shortcuts, set in Settings: Loom's own until remapped, each action's shortcut changed or taken off, and the single-key ones (`j k r d u e`, and any shortcut without Ctrl) turned off at once. A shortcut given to one action is taken from any other that had it. The palette and the Ctrl+? list show the user's. The composer's Enter and Shift+Enter, and Ctrl+1…9, are fixed.
+The user's keyboard shortcuts, set in Settings: Loom's own until remapped, each action's shortcut changed or taken off, and the single-key ones (`j k r d u e`, and any shortcut without Ctrl) turned off at once. A shortcut given to one action is taken from any other that had it. The palette and the Ctrl+? list show the user's. The composer's Enter and Shift+Enter, Ctrl+1…9, and the digits that select a question's choices are fixed.
 _Avoid_: Hotkeys, key map
 
 **Essentials**:
