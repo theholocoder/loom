@@ -28,7 +28,7 @@ import { AutoArchivedCard, useArchive, useRemovedProject } from './Archive';
 import { useReopen } from './Reopen';
 import { useToast } from './Toast';
 import { useDelete } from './Delete';
-import { QuestionCard, TrustCard, useQuestionPanel } from './Questions';
+import { QuestionHead, QuestionCard, TrustCard, useDropSettledQuestions, useQuestionPanel } from './Questions';
 import { ApprovalCard } from './Approvals';
 import { ENDED, FeedbackCard, FeedbackInfoCard, MergeRequestEndedCard } from './FeedbackCards';
 import { CompactionDivider } from './Compaction';
@@ -50,15 +50,13 @@ import { withNote, type PendingComment } from './diff-comments';
 import { useSessionMenu } from './SessionMenu';
 import { isFreeEscape } from './escape';
 import { addToContextMenu, selectedText } from './ContextMenu';
-import { useDraft, useDraftKeeper, useForgetDraft, useKeptState, useOwnersHolding } from './drafts';
+import { SESSION_DRAFT, sessionDraft, useDraft, useDraftKeeper, useForgetDraft, useKeptState, useOwnersHolding } from './drafts';
 import { ErrorAlert } from './action';
 import { ForkedDivider, forkOriginOf, useSentFiles, type ForkOrigin, type MessageFork } from './Fork';
 import { forkableLength, forkedLength, type ForkableItem } from '../shared/fork';
 
 const NEW_SESSION_DRAFT = 'new-session';
-const SESSION_DRAFT = 'session:';
 const SETUP_DRAFT = 'setup:';
-const sessionDraft = (id: number) => `${SESSION_DRAFT}${id}`;
 const setupDraft = (id: number) => `${SETUP_DRAFT}${id}`;
 const idOfDraft = (prefix: string, owner: string) => (owner.startsWith(prefix) ? Number(owner.slice(prefix.length)) : undefined);
 
@@ -663,7 +661,8 @@ export function SessionView({
   onFork?: (fork: MessageFork) => void;
 }) {
   const api = useApi();
-  const items = useTopic('transcript', { sessionId: session.id }) ?? [];
+  const transcript = useTopic('transcript', { sessionId: session.id });
+  const items = transcript ?? NO_ITEMS;
   const subagents = useTopic('subagents', { sessionId: session.id }) ?? [];
   const [viewing, setViewing] = useState<string>();
   useEffect(() => setViewing(undefined), [session.id]);
@@ -701,7 +700,7 @@ export function SessionView({
   const focusAsked = () => {
     const main = conversation.current?.closest('main');
     const own = (selector: string) => [...(main?.querySelectorAll<HTMLElement>(selector) ?? [])].find((element) => !element.closest('[data-sessions-ask]'));
-    const asked = own('.ask-panel[data-asked]') ?? own('[data-asked]');
+    const asked = own('.composer[data-asked]') ?? own('[data-asked]');
     if (asked) asked.focus();
     else focusConversation();
   };
@@ -729,11 +728,25 @@ export function SessionView({
   const shownModel = session.model ?? agentConfig?.model;
   const shownEfforts = agentConfig && agentConfig.model === shownModel ? agentConfig.efforts : effortsOf(sessionModels.listed, shownModel);
   const [hasTyped, setHasTyped] = useState(false);
-  const { panel, freeAnswer, stepKey } = useQuestionPanel(
+  const typedText = useRef('');
+  useDropSettledQuestions(session.id, items);
+  const { panel, freeAnswer, stepKey, onTyped, onKeyDown: onQuestionKey } = useQuestionPanel(
+    session.id,
     firstAsked?.kind === 'question' ? firstAsked : undefined,
     (itemId, answer) => api.invoke('sessions.answer', { id: session.id, itemId, answer }),
     hasTyped,
+    () => typedText.current,
   );
+  const latestQuestionKey = useRef(onQuestionKey);
+  latestQuestionKey.current = onQuestionKey;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const elsewhere = event.target instanceof Element && event.target.closest('[data-sessions-ask]');
+      if (!elsewhere && !document.querySelector('[aria-modal="true"], .popover')) latestQuestionKey.current(event);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     if (!command) return;
@@ -1088,7 +1101,7 @@ export function SessionView({
     ) : (
       <ErrorCard
         key={item.id}
-        message={item.message}
+        error={item}
         onRetry={offeredOn(item) === 'retry' ? retry : undefined}
         onContinue={offeredOn(item) === 'continue' ? goOn : undefined}
         atLimitReset={offeredOn(item) ? atLimitReset : undefined}
@@ -1164,9 +1177,14 @@ export function SessionView({
             tips={situation === undefined}
             disabled={composerDisabled}
             held={noWorktree}
-            dock={panel}
+            dock={panel && { ref: panel.ref, label: 'Question', above: <QuestionHead panel={panel} />, below: panel.buttons }}
             clearKey={stepKey}
-            onDraftChange={(draft) => setHasTyped(draft.trim() !== '')}
+            clearKeyKnown={transcript !== undefined}
+            onDraftChange={(draft) => {
+              typedText.current = draft;
+              setHasTyped(draft.trim() !== '');
+              onTyped(draft);
+            }}
             focusRequest={replyRequest + replyFocus}
             onSend={send}
             canAttach={!freeAnswer}
@@ -1329,6 +1347,7 @@ function SetupStepLine({ step, agent }: { step: SetupStep; agent: string }) {
   );
 }
 
+const NO_ITEMS: TranscriptItem[] = [];
 const TURNS_BEFORE_FORK = 3;
 
 function ConversationSoFar({ fork, environmentRunning }: { fork: ForkOrigin; environmentRunning: boolean }) {
@@ -1595,6 +1614,9 @@ function ErrorCard({ error, onRetry, onContinue, atLimitReset }: { error: ShownE
           )}
           {atLimitReset && <ContinueAtLimitReset {...atLimitReset} />}
         </div>
+        <div className="tool-body muted" role="alert">
+          <ErrorText text={error.message} />
+        </div>
       </div>
     </div>
   );
@@ -1614,9 +1636,6 @@ function ContinueAtLimitReset({ label, continuesAt, schedule, cancel }: AtLimitR
   return (
     <>
       <span className="chip" role="status" aria-label="Continue scheduled" title={dates.full(continuesAt)}>
-        <div className="tool-body muted" role="alert">
-          <ErrorText text={error.message} />
-        </div>
         <AlarmClock className="sm" />
         Continues {dates.upcoming(continuesAt, now)}
       </span>

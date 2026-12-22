@@ -62,7 +62,9 @@ describe('Approval requests', () => {
   it('shows the exact command and its category, and Approve once decides it', async () => {
     const { card, click, decisions } = openSession([forcePush]);
     expect(within(card()).getByText('git push --force origin HEAD', { selector: 'pre' })).toBeTruthy();
-    expect(within(card()).getByText('The agent is asking you')).toBeTruthy();
+    expect(within(card()).getByText('Run this command?')).toBeTruthy();
+    expect(within(card()).getByText('Force push, push another branch')).toBeTruthy();
+    expect(within(card()).queryByText('shell')).toBeNull();
     const composer = within(screen.getByRole('form', { name: 'Composer' }));
     expect(composer.getByRole('textbox', { name: 'Prompt' }).getAttribute('aria-placeholder')).toBe('Approve or deny the request above to go on.');
     typeIn(composer.getByRole('textbox', { name: 'Prompt' }), 'Go on');
@@ -75,8 +77,28 @@ describe('Approval requests', () => {
   it('Approve for this Session names the whole category', async () => {
     const { card, click, decisions } = openSession([forcePush]);
     expect(within(card()).getByRole('button', { name: 'Approve for this Session: Force push, push another branch' })).toBeTruthy();
+    expect(within(card()).getByText('“For this Session” approves every request on force pushes and pushes to other branches.')).toBeTruthy();
     await click(/^Approve for this Session/);
     expect(decisions()).toEqual([{ id: 7, itemId: 1, decision: 'session' }]);
+  });
+
+  it('shows the folder a command runs in, when it was kept', () => {
+    const { card } = openSession([{ ...forcePush, subject: 'command', folder: '/tmp' }, { ...forcePush, id: 2 }]);
+    expect(within(card(0)).getByText('in /tmp')).toBeTruthy();
+    expect(within(card(1)).queryByText(/^in /)).toBeNull();
+    expect(within(card(1)).getByText('Run this command?')).toBeTruthy();
+  });
+
+  it('asks a question that fits what the agent is about to do', () => {
+    const { card } = openSession([
+      { ...forcePush, subject: 'change', tool: 'write', detail: '/etc/hosts' },
+      { ...forcePush, id: 2, subject: 'change', tool: 'edit', detail: '/etc/hosts\n/etc/fstab' },
+      { ...forcePush, id: 3, subject: 'read', tool: 'read', detail: '.env' },
+      { ...forcePush, id: 4, subject: 'tool', tool: 'github_create_issue', detail: 'github_create_issue' },
+      { ...forcePush, id: 5, tool: 'write', detail: '/etc/hosts' },
+    ]);
+    const titles = ['Change this file?', 'Change these files?', 'Read this file?', 'Use github_create_issue?', 'Allow this action?'];
+    titles.forEach((title, index) => expect(within(card(index)).getByText(title)).toBeTruthy());
   });
 
   it('Deny sends the optional message to the agent', async () => {

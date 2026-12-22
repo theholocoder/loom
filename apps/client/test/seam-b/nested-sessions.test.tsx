@@ -468,7 +468,11 @@ describe("Nested sessions' questions and Approval requests in the conversation o
       fireEvent.pointerDown(card.getByRole('radio', { name: 'Euros' }));
       fireEvent.click(card.getByRole('radio', { name: 'Euros' }));
     });
-    expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: currency.id, answer: { q0: 'eur' } }]);
+    expect(main.calls('sessions.answer')).toEqual([]);
+    await act(async () => fireEvent.keyDown(card.getByRole('radio', { name: 'Euros' }), { key: '2', code: 'Digit2' }));
+    expect((card.getByRole('radio', { name: 'Dollars' }) as HTMLInputElement).checked).toBe(true);
+    await act(async () => fireEvent.click(card.getByRole('button', { name: 'Answer' })));
+    expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: currency.id, answer: { q0: 'usd' } }]);
   });
 
   it('take a written answer in the card itself, sent with Enter or Answer', async () => {

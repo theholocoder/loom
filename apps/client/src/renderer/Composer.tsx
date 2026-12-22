@@ -11,6 +11,13 @@ import { PromptEditor, type PromptHandle } from './PromptEditor';
 
 const MAX_SUGGESTED = 50;
 
+export interface ComposerDock {
+  ref: (root: HTMLElement | null) => void;
+  label: string;
+  above: ReactNode;
+  below: ReactNode;
+}
+
 export function Composer({
   agent,
   agentPicker,
@@ -26,6 +33,7 @@ export function Composer({
   canAttach = true,
   dock,
   clearKey,
+  clearKeyKnown = true,
   queueing = false,
   onStop,
   stopLabel,
@@ -57,8 +65,9 @@ export function Composer({
   canSendEmpty?: boolean;
   held?: boolean;
   canAttach?: boolean;
-  dock?: ReactNode;
+  dock?: ComposerDock;
   clearKey?: string;
+  clearKeyKnown?: boolean;
   queueing?: boolean;
   onStop?: () => void;
   stopLabel?: string;
@@ -106,11 +115,11 @@ export function Composer({
   const latestClearKey = useRef(clearKey);
   latestClearKey.current = clearKey;
   useEffect(() => {
-    if (clearedFor === clearKey) return;
+    if (!clearKeyKnown || clearedFor === clearKey) return;
     setClearedFor(clearKey);
     if (answeredFor.current !== undefined && answeredFor.current === clearedFor) answeredFor.current = undefined;
     else setDraft('');
-  }, [clearKey]);
+  }, [clearKey, clearKeyKnown]);
   const [files, setFiles] = useKeptState<AttachedFile[]>(draftKey, 'files', []);
   const nextKey = useRef(files.reduce((next, { key }) => Math.max(next, key + 1), 0));
   const latestFiles = useRef(files);
@@ -287,8 +296,14 @@ export function Composer({
           {refused}
         </div>
       )}
-      <div className={`composer${dock ? ' docked' : ''}${dock ? ' answering' : ''}`} onDragOver={(event) => attachable && event.preventDefault()} onDrop={onDrop}>
-        {dock}
+      <div
+        ref={dock?.ref}
+        className={dock ? 'composer docked answering' : 'composer'}
+        {...(dock && { role: 'group', 'aria-label': dock.label, tabIndex: -1, 'data-asked': true })}
+        onDragOver={(event) => attachable && event.preventDefault()}
+        onDrop={onDrop}
+      >
+        {dock?.above}
         {menu.open && <MenuList id={listId} open={menu.open} optionId={optionId} onHover={menu.setActive} onPick={pick} />}
         {reply !== undefined && (
           <ul className="attachments" aria-label="Reply">
@@ -352,6 +367,7 @@ export function Composer({
             }}
           />
         </div>
+        {dock?.below}
         {!dock && <div className="ctoolbar">
           {canAttach && (
             <>

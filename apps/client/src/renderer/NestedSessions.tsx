@@ -192,7 +192,7 @@ export function SessionAskCard({ item, onOpen }: { item: SessionAskItem; onOpen?
       />
     );
   }
-  return <QuestionCardInPlace item={ask} label={`Question from ${name}`} from={from} onAnswer={(itemId, answer) => api.invoke('sessions.answer', { id: sessionId, itemId, answer })} />;
+  return <QuestionCardInPlace sessionId={sessionId} item={ask} label={`Question from ${name}`} from={from} onAnswer={(itemId, answer) => api.invoke('sessions.answer', { id: sessionId, itemId, answer })} />;
 }
 
 export type DelegationFilter = 'all' | 'needs';

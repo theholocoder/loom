@@ -2,6 +2,9 @@ import { createContext, useContext, useMemo, useRef, useState, useSyncExternalSt
 
 type Parts = ReadonlyMap<string, unknown>;
 
+export const SESSION_DRAFT = 'session:';
+export const sessionDraft = (id: number) => `${SESSION_DRAFT}${id}`;
+
 class Drafts {
   private readonly owners = new Map<string, Parts>();
   private readonly listeners = new Set<() => void>();
@@ -16,6 +19,11 @@ class Drafts {
 
   setPart(owner: string, part: string, value: unknown): void {
     this.replace(owner, new Map(this.owners.get(owner)).set(part, value));
+  }
+
+  dropPart(owner: string, part: string): void {
+    const parts = new Map(this.owners.get(owner));
+    if (parts.delete(part)) this.replace(owner, parts);
   }
 
   replace(owner: string, parts: Parts): void {
@@ -65,6 +73,17 @@ export function useKeptState<T>(owner: string | undefined, part: string, initial
     setValue(now);
   };
   return [value, set];
+}
+
+export function useDraftPart<T>(owner: string, part: string): [T | undefined, (value: T | undefined) => void] {
+  const drafts = useContext(DraftsContext) ?? NO_DRAFTS;
+  const value = useSyncExternalStore(drafts.subscribe, () => drafts.get(owner)?.get(part) as T | undefined);
+  return [value, (next) => (next === undefined ? drafts.dropPart(owner, part) : drafts.setPart(owner, part, next))];
+}
+
+export function useDropDraftPart(): (owner: string, part: string) => void {
+  const drafts = useContext(DraftsContext);
+  return (owner, part) => drafts?.dropPart(owner, part);
 }
 
 export function useForgetDraft(): (owner: string) => void {
