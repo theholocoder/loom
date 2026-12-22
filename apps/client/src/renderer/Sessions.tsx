@@ -99,7 +99,7 @@ export function useNewSessionDraft(): { held: () => { choices?: NewSessionChoice
   };
 }
 
-export function useForkDraft(): (fork: MessageFork) => Promise<NewSessionRestore> {
+export function useForkDraft(): (fork: MessageFork) => Promise<{ restore: NewSessionRestore; fill: () => void }> {
   const drafts = useDraftKeeper();
   const sentFiles = useSentFiles();
   return async (fork) => {
@@ -115,8 +115,7 @@ export function useForkDraft(): (fork: MessageFork) => Promise<NewSessionRestore
       ...(session.primaryAgent && { primaryAgent: { agent: session.agent, id: session.primaryAgent } }),
       ...(session.issue && { issue: { ...session.issue, title: session.title.replace(/^#\d+\s+/, ''), body: '' } }),
     };
-    drafts.keep(NEW_SESSION_DRAFT, { text, caret: text.length, files, choices });
-    return { choices, error };
+    return { restore: { choices, error }, fill: () => drafts.keep(NEW_SESSION_DRAFT, { text, caret: text.length, files, choices }) };
   };
 }
 

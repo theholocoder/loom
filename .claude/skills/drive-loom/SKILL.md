@@ -16,7 +16,7 @@ description: Drive the real Loom app headless in a sandbox (seeded repos, script
 3. **Drive** it by posting the body of an async function:
    ```bash
    curl -s --data-binary @- http://127.0.0.1:7788/run <<'JS'
-   await window.getByRole('button', { name: 'New' }).click();
+   await window.getByRole('button', { name: 'More ways to start' }).click();
    return { shot: await shot('new-menu'), aria: await window.locator('body').ariaSnapshot() };
    JS
    ```

@@ -171,6 +171,16 @@ test('the composer pickers open inside the window, themed', async () => {
   expect(await card.boundingBox()).toEqual(steady);
   await window.keyboard.press('Backspace');
 
+  const size = await window.evaluate(() => ({ width: globalThis.innerWidth, height: globalThis.innerHeight }));
+  await window.setViewportSize({ width: 720, height: 480 });
+  await pane.getByLabel('Attach files or images').setInputFiles(['a', 'b', 'c'].map((name) => ({ name: `${name}.txt`, mimeType: 'text/plain', buffer: Buffer.from(name) })));
+  for (let line = 0; line < 14; line++) await window.keyboard.press('Shift+Enter');
+  const send = (await pane.getByRole('button', { name: 'Send' }).boundingBox())!;
+  expect(send.y + send.height).toBeLessThanOrEqual(480);
+  await pane.getByRole('button', { name: 'Discard draft' }).click();
+  await window.setViewportSize(size);
+  await window.getByRole('complementary', { name: 'Inbox' }).getByRole('button', { name: 'New Session', exact: true }).click();
+
   await pane.getByRole('button', { name: 'Approvals' }).click();
   const listbox = window.getByRole('listbox', { name: 'Approvals' });
   await expect(listbox).toBeVisible();

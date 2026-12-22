@@ -203,8 +203,12 @@ function Workspace() {
   const draft = useNewSessionDraft();
   const replacing = useReplaceDraft();
   const draftFork = useForkDraft();
-  const forkMessage = (fork: MessageFork) => {
-    const open = () => void draftFork(fork).then((restore) => openNewSession({ projectId: fork.session.projectId, restore }));
+  const forkMessage = async (fork: MessageFork) => {
+    const { restore, fill } = await draftFork(fork);
+    const open = () => {
+      fill();
+      openNewSession({ projectId: fork.session.projectId, restore });
+    };
     if (draft.held()) replacing.ask('Forking this message', open);
     else open();
   };
@@ -233,15 +237,16 @@ function Workspace() {
       draft.putBack(parts);
       if (inForm || view === 'new-session') openNewSession({ projectId: currentProject });
     };
-    if (draft.held()) replacing.ask('Bringing back the one you discarded', putBack);
+    if (draft.held()) replacing.ask('Bringing back the one you discarded', putBack, () => offerDraftBack(parts, inForm));
     else putBack();
   };
+  const offerDraftBack = (parts: ReadonlyMap<string, unknown>, inForm: boolean) => toast.show({ message: 'Draft discarded', undo: async () => latest.current.putDraftBack(parts, inForm) });
   const discardNewSessionDraft = () => {
     const held = draft.held();
     const discarded = draft.take();
     const inForm = view === 'new-session' && !page;
     if (view === 'new-session') leaveNewSession();
-    if (held && discarded) toast.show({ message: 'Draft discarded', undo: async () => latest.current.putDraftBack(discarded, inForm) });
+    if (held && discarded) offerDraftBack(discarded, inForm);
   };
   const openAddProject: AddProject = (onAdded) => {
     openPage('projects');
@@ -466,7 +471,7 @@ function Workspace() {
             onRetryableChange={setRetryable}
             onOpenSession={select}
             onBackToForm={(projectId, restore) => openNewSession({ projectId, restore })}
-            onFork={forkMessage}
+            onFork={(fork) => void forkMessage(fork)}
           />
         ) : loadedProjects?.length === 0 ? (
           <Welcome onAddProject={addProject} onOpenSettings={() => openPage('settings')} />
@@ -499,6 +504,7 @@ function Workspace() {
             }}
             onPick={(project) => {
               setPickingForIssue(undefined);
+              pickingForIssue.returnFocus?.focus();
               startNewSession({ projectId: project.id, fromIssue: true });
             }}
           />

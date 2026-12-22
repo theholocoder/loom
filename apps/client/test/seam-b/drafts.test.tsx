@@ -267,6 +267,26 @@ describe("discarding New Session's draft", () => {
     expect(promptText(prompt())).toBe('Add dark mode');
   });
 
+  it('can still be undone after refusing to replace the prompt typed since, which gets the focus back', async () => {
+    renderApp();
+    startNewSession();
+    type('Add dark mode');
+    discard();
+    startNewSession();
+    type('Something newer');
+    undo();
+    await waitFor(() => expect(replacing()).toBeTruthy());
+    expect(fireEvent.keyDown(document.activeElement!, { key: 'Escape' })).toBe(false);
+    expect(replacing()).toBeNull();
+    expect(promptText(prompt())).toBe('Something newer');
+    expect(document.activeElement).toBe(prompt());
+
+    undo();
+    await waitFor(() => expect(replacing()).toBeTruthy());
+    answer('Replace');
+    expect(promptText(prompt())).toBe('Add dark mode');
+  });
+
   it('fills the empty form opened since, on Undo', async () => {
     renderApp();
     startNewSession();

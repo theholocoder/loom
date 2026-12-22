@@ -99,7 +99,7 @@ describe('forking a message', () => {
   });
 
   it("starts on the effort the source's agent runs at when the user picked none", async () => {
-    const main = await openSource({ session: { ...source, agentConfig: { model: 'haiku', effort: 'high', models: [{ id: 'haiku', name: 'Haiku' }], efforts: ['high'] } } });
+    const main = await openSource({ session: { ...source, agentConfig: { model: 'haiku', effort: 'high', models: [{ id: 'haiku', name: 'Haiku' }], efforts: ['high'] } }, handlers: { 'projects.models': () => [{ id: 'haiku', name: 'Haiku', efforts: ['high'] }] } });
     forkMessage('Now the logout');
     await form();
     send();
@@ -203,13 +203,24 @@ describe('forking a message', () => {
     await screen.findByText('Now the logout');
 
     forkMessage('Now the logout');
-    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Replace your unsent prompt?' })).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Replace your unsent prompt?' })).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('main', { name: 'New Session' })).toBeNull();
 
     forkMessage('Now the logout');
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Replace' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Replace' }));
     await form();
     expect(promptText(prompt())).toBe('Now the logout');
+  });
+
+  it('asks too when the prompt was typed while the files of the message were loading', async () => {
+    let load: (path: string) => void = () => {};
+    await openSource({ handlers: { 'sessions.attachmentPath': () => new Promise<string>((resolve) => (load = resolve)) } });
+    forkMessage('Fix the login bug');
+    startNewSession();
+    typeIn(prompt(), 'Something else');
+    load('/kept/notes.txt');
+    fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Replace your unsent prompt?' })).getByRole('button', { name: 'Cancel' }));
+    expect(promptText(prompt())).toBe('Something else');
   });
 
   it('is offered on finished turns only', async () => {

@@ -195,7 +195,7 @@ export function Composer({
     if (typingCommand) refreshCommands?.();
   }, [typingCommand]);
   const completing = menu.open?.start;
-  const known = useMemo(() => typingUserCommand ? NOTHING_KNOWN : ({ commands, subagents: menu.subagents.map(({ mention }) => mention), paths: menu.paths, attachments: attached.map(({ name }) => name), completing }), [typingUserCommand, commands, menu.subagents, menu.paths, attached, completing]);
+  const known = useMemo(() => typingUserCommand ? NOTHING_KNOWN : ({ commands, subagents: menu.subagents.map(({ mention }) => mention), paths: menu.paths, attachments: listed.map(({ name }) => name), completing }), [typingUserCommand, commands, menu.subagents, menu.paths, listed, completing]);
   const fullPlaceholder = typingUserCommand ? COMMAND_PLACEHOLDER : withTips(placeholder, {
     userCommands: tips && !!commandLine,
     mentions: tips && !!loadFiles,
