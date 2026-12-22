@@ -734,8 +734,7 @@ export function SessionView({
     session.id,
     firstAsked?.kind === 'question' ? firstAsked : undefined,
     (itemId, answer) => api.invoke('sessions.answer', { id: session.id, itemId, answer }),
-    hasTyped,
-    () => typedText.current,
+    () => (hasTyped ? typedText.current : ''),
   );
   const latestQuestionKey = useRef(onQuestionKey);
   latestQuestionKey.current = onQuestionKey;
@@ -1588,7 +1587,7 @@ const ERROR_TITLES: Record<ErrorSubject, string> = {
 const PROVIDER_REFUSAL = /provider error|provider overloaded|rate.?limit|insufficient credits|quota exceeded|\b429\b/i;
 
 function errorTitle({ message, subject, limitResetsAt }: ShownError): string {
-  if (limitResetsAt !== undefined) return 'The usage limit was reached';
+  if (limitResetsAt !== undefined) return 'The Subscription limit was reached';
   if ((subject === undefined || subject === 'run') && PROVIDER_REFUSAL.test(message)) return 'The model provider refused the run';
   return subject ? ERROR_TITLES[subject] : 'Something went wrong';
 }

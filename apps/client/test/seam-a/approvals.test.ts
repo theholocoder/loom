@@ -92,6 +92,16 @@ describe('Approval requests', () => {
     await expect(main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'once' })).rejects.toThrow('no longer asking');
   });
 
+  it('tells deleting and moving a file from changing it', async () => {
+    const on = (kind: string, toolCallId: string): { permission: PermissionToolCall } => ({ permission: { toolCallId, name: 'patch', title: kind, kind, locations: [{ path: '/home/elsewhere/a.txt' }], rawInput: {} } });
+    const setup = machineWith([{ chunks: [on('delete', 'call_1'), on('move', 'call_2'), 'Done.'] }]);
+    const { main, id, items } = await startSession(setup, 'worktree');
+    expect(approvals(items)[0]).toMatchObject({ subject: 'delete' });
+    await main.api.invoke('sessions.approve', { id, itemId: approvals(items)[0]!.id, decision: 'once' });
+    const later = await waitFor(main.api, 'transcript', (list) => approvals(list).length === 2, { sessionId: id });
+    expect(approvals(later)[1]).toMatchObject({ subject: 'move' });
+  });
+
   it('keeps the folder a command runs in, unless it is the working copy', async () => {
     const setup = machineWith((checkout) => [{ chunks: [shell('rm -rf ../build-cache', `${checkout}/`, 'call_1'), shell('rm -rf ../build-cache', '/opt', 'call_2'), 'Done.'] }]);
     const { main, id, items } = await startSession(setup, 'checkout');

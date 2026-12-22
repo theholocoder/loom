@@ -95,9 +95,11 @@ describe('Approval requests', () => {
       { ...forcePush, id: 2, subject: 'change', tool: 'edit', detail: '/etc/hosts\n/etc/fstab' },
       { ...forcePush, id: 3, subject: 'read', tool: 'read', detail: '.env' },
       { ...forcePush, id: 4, subject: 'tool', tool: 'github_create_issue', detail: 'github_create_issue' },
-      { ...forcePush, id: 5, tool: 'write', detail: '/etc/hosts' },
+      { ...forcePush, id: 5, subject: 'delete', tool: 'delete', detail: '/etc/hosts' },
+      { ...forcePush, id: 6, subject: 'move', tool: 'move', detail: '/etc/hosts\n/tmp/hosts' },
+      { ...forcePush, id: 7, tool: 'write', detail: '/etc/hosts' },
     ]);
-    const titles = ['Change this file?', 'Change these files?', 'Read this file?', 'Use github_create_issue?', 'Allow this action?'];
+    const titles = ['Change this file?', 'Change these files?', 'Read this file?', 'Use github_create_issue?', 'Delete this file?', 'Move these files?', 'Allow this action?'];
     titles.forEach((title, index) => expect(within(card(index)).getByText(title)).toBeTruthy());
   });
 

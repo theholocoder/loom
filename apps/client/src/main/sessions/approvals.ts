@@ -30,7 +30,7 @@ export function classifyApproval(action: ApprovalAction, context: ApprovalContex
   if (action.command !== undefined) return classifyCommand(action.command, action.cwd ?? context.workingCopy, context);
   const outside = action.paths.some((path) => isOutside(path, context));
   if (!outside) return [{}];
-  if (READ_KINDS.has(action.toolKind ?? '') || READ_TOOLS.has(action.tool)) return [{ allowed: true }];
+  if (onlyReads(action)) return [{ allowed: true }];
   return [{ category: 'writeElsewhere' }];
 }
 
@@ -38,7 +38,12 @@ export function approvalSubject(action: ApprovalAction): ApprovalSubject {
   if (action.command !== undefined) return 'command';
   if (action.extension || !action.paths.length) return 'tool';
   if (action.toolKind === 'read' || action.tool === 'read') return 'read';
-  return READ_KINDS.has(action.toolKind ?? '') || READ_TOOLS.has(action.tool) ? 'tool' : 'change';
+  if (action.toolKind === 'delete' || action.toolKind === 'move') return action.toolKind;
+  return onlyReads(action) ? 'tool' : 'change';
+}
+
+function onlyReads({ toolKind = '', tool }: ApprovalAction): boolean {
+  return READ_KINDS.has(toolKind) || READ_TOOLS.has(tool);
 }
 
 export function folderToShow({ cwd }: ApprovalAction, workingCopy: string): string | undefined {

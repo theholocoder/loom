@@ -26,6 +26,10 @@ function titleOf(item: ApprovalItem): string {
       return 'Run this command?';
     case 'change':
       return `Change ${files}?`;
+    case 'delete':
+      return `Delete ${files}?`;
+    case 'move':
+      return `Move ${files}?`;
     case 'read':
       return `Read ${files}?`;
     case 'tool':

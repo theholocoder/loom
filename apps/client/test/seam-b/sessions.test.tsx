@@ -1007,7 +1007,7 @@ describe('a Session', () => {
 
   it.each([
     [{ message: 'Provider error: rate limit exceeded (429). Try again later.', subject: 'run' }, 'The model provider refused the run'],
-    [{ message: 'Session limit reached', subject: 'run', limitResetsAt: 1 }, 'The usage limit was reached'],
+    [{ message: 'Session limit reached', subject: 'run', limitResetsAt: 1 }, 'The Subscription limit was reached'],
     [{ message: 'Internal error', subject: 'run' }, 'The run failed'],
     [{ message: 'pnpm install exited with 1', subject: 'worktree-script' }, 'The worktree script failed'],
     [{ message: 'Kept from an earlier Loom' }, 'Something went wrong'],

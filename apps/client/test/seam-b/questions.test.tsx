@@ -280,6 +280,43 @@ describe('choosing with the keyboard', () => {
   });
 });
 
+describe('going on to the next question', () => {
+  const chosen = (panel: HTMLElement) => within(panel).queryAllByRole('radio').concat(within(panel).queryAllByRole('checkbox')).filter((input) => (input as HTMLInputElement).checked);
+
+  it("takes digits as choices again after an answer of one's own", async () => {
+    const { panel, prompt, step, type, key, choice } = openSession([questions]);
+    prompt().focus();
+    await type('Green');
+    expect(step()).toBe('Sizes');
+    expect(document.activeElement).toBe(panel());
+    await key(document.activeElement!, '2');
+    expect(choice('Medium', 'checkbox').checked).toBe(true);
+    expect(chosen(panel())).toHaveLength(1);
+  });
+
+  it('lets Enter confirm a choice made before, on going back to it', async () => {
+    const { step, pick, click, key, choice } = openSession([questions]);
+    await pick('Blue');
+    await click('Next');
+    await click('Back');
+    expect(document.activeElement).toBe(choice('Blue'));
+    await key(choice('Blue'), 'Enter');
+    expect(step()).toBe('Sizes');
+  });
+
+  it('sends nothing with the second click of a double click on Next', async () => {
+    const { panel, pick, answers } = openSession([{ ...questions, fields: [fields[0]!, fields[4]!] }]);
+    await pick('Blue');
+    const primary = () => panel().querySelector('button.primary')!;
+    await act(async () => fireEvent.click(primary(), { detail: 1 }));
+    await act(async () => fireEvent.click(primary(), { detail: 2 }));
+    expect(primary().textContent).toBe('Send 1 answer');
+    expect(answers()).toEqual([]);
+    await act(async () => fireEvent.click(primary(), { detail: 1 }));
+    expect(answers()).toHaveLength(1);
+  });
+});
+
 describe('choosing with the pointer', () => {
   it('only selects, on the last question too: one click never sends the answer', async () => {
     const one: TranscriptItem = { ...questions, message: 'Which color should the button be?', fields: [fields[0]!, fields[1]!] };

@@ -1119,7 +1119,7 @@ export interface DelegationReport {
 
 export type QuestionItem = { kind: 'question'; id: number; message: string; fields: QuestionField[]; state: QuestionState; answer?: Answer; subagent?: AskingSubagent };
 
-export type ApprovalSubject = 'command' | 'change' | 'read' | 'tool';
+export type ApprovalSubject = 'command' | 'change' | 'delete' | 'move' | 'read' | 'tool';
 
 export type ApprovalItem = {
   kind: 'approval';
