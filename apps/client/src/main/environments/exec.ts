@@ -25,6 +25,10 @@ export function isNotFound(error: unknown): boolean {
   return error instanceof BridgeRequestError && error.code === 'not_found';
 }
 
+export function isTimeout(error: unknown): boolean {
+  return error instanceof BridgeRequestError && error.code === 'timeout';
+}
+
 export function isDatabaseUnlockable(error: unknown): boolean {
   return error instanceof BridgeRequestError && error.code === 'database_unlockable';
 }

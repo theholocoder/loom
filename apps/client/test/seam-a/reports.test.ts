@@ -3,7 +3,9 @@ import { answer } from '../../src/main/answer';
 import { AcpConnection } from '../../src/main/agents/acp';
 import type { Channel, ChannelExit, ChannelListener } from '../../src/main/environments/channel';
 import { BridgeRequestError } from '../../src/main/environments/bridge-connection';
+import { exec, type BridgeCall } from '../../src/main/environments/exec';
 import { commandFailure } from '../../src/main/environments/failures';
+import { runForgeCli } from '../../src/main/projects/forge-cli';
 import { connect } from '../../src/renderer/connect';
 import type { CommandName, LoomApi } from '../../src/shared/api';
 import { isExpected, UserError } from '../../src/shared/errors';
@@ -101,8 +103,37 @@ describe("what git or a Forge's CLI failing says about Loom", () => {
     expect(isExpected(error)).toBe(true);
   });
 
+  it.each(['dial tcp: lookup\n  gitlab.example.org: no such host', 'net/http: TLS\n  handshake timeout'])('is expected when the CLI broke the reason over two lines: %j', (reason) => {
+    expect(failure(`Get "https://gitlab.example.org/api/v4/user": ${reason}`)).toBeInstanceOf(UserError);
+  });
+
   it("is unexpected when it doesn't", () => {
     expect(isExpected(failure('panic: runtime error'))).toBe(false);
+  });
+});
+
+describe('a command that times out', () => {
+  const rejecting =
+    (error: Error): BridgeCall =>
+    () =>
+      Promise.reject(error);
+  const rejection = (running: Promise<unknown>) => running.catch((e: unknown) => e as Error);
+
+  it("is expected of a Forge's CLI, saying which Forge didn't answer but not that nothing was done", async () => {
+    const timedOut = rejecting(new BridgeRequestError('timeout', 'glab did not finish within 1m0s'));
+
+    const error = await rejection(runForgeCli(timedOut, 'gitlab', ['mr', 'merge', '7'], 60_000));
+
+    expect(error).toMatchObject({ message: "GitLab didn't answer in time: Loom stopped `glab mr merge` after 60 seconds" });
+    expect(logged('sessions.squashAndMerge failed:', error)).toBeNull();
+  });
+
+  it("is still reported of git, as are a Forge CLI's other bridge errors", async () => {
+    const git = await rejection(exec(rejecting(new BridgeRequestError('timeout', 'git did not finish within 10s')), 'git', ['fetch'], 10_000));
+    const broken = await rejection(runForgeCli(rejecting(new BridgeRequestError('exec_failed', 'permission denied')), 'github', ['pr', 'list'], 20_000));
+
+    expect(logged('could not fetch:', git)).not.toBeNull();
+    expect(logged('could not list Merge requests:', broken)).not.toBeNull();
   });
 });
 
