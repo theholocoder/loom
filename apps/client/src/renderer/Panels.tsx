@@ -42,7 +42,7 @@ import {
 } from '../shared/panels';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
-import { addToContextMenu, MenuButtonMenu, type ContextMenuSection } from './ContextMenu';
+import { addToContextMenu, MenuButton, type ContextMenuSection } from './ContextMenu';
 import { PANELS, usePanelOffering, type PanelBadge, type PanelOffering } from './panel-kinds';
 import { useSessionPanels } from './panel-context';
 import { Popover } from './Popover';
@@ -682,7 +682,7 @@ function PanelStackView({
             <Maximize2 />
           </button>
         )}
-        {state.shown && <PanelMenu label={tab(state.shown).label} sections={menuFor(state.shown)} />}
+        {state.shown && <MenuButton className="icon-btn sm" title={`${tab(state.shown).label}: more`} label={`More for ${tab(state.shown).label}`} sections={menuFor(state.shown)} />}
         {corner && (
           <button className="icon-btn sm" type="button" title={`Hide the ${areaLabel}`} aria-label={`Hide the ${areaLabel}`} aria-controls={areaId} onClick={() => control.toggleArea(area)}>
             <X />
@@ -909,19 +909,6 @@ function OverflowMenu({ hidden, tabOf, onShow }: { hidden: PanelId[]; tabOf: (pa
           })}
         </Popover>
       )}
-    </>
-  );
-}
-
-function PanelMenu({ label, sections }: { label: string; sections: ContextMenuSection[] }) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  return (
-    <>
-      <button ref={trigger} className="icon-btn sm" type="button" title={`${label}: more`} aria-label={`More for ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Ellipsis />
-      </button>
-      {open && <MenuButtonMenu anchor={trigger} label={`More for ${label}`} sections={sections} onClose={() => setOpen(false)} />}
     </>
   );
 }

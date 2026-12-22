@@ -1,17 +1,20 @@
 import { Bot, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { codePlace, forgeName as forgeNameOf, mergeRequestRef, type AutoMergeHold, type MergeRequestCi, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
+import { codePlace, forgeName as forgeNameOf, mergeRequestRef, type AutoMergeHold, type MergeRequestCi, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewThread, type ReviewVerdict, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { CopyText } from './copy';
-import { useApi } from './api';
+import { useApi, useTopic } from './api';
 import { useDates } from './dates';
-import type { DiffComments } from './Changes';
-import { MergeRequestDiffView } from './MergeRequestDiff';
+import { DiffViewToggles, useDiffView, type DiffComments } from './Changes';
+import { MenuButton } from './ContextMenu';
+import { MergeRequestDiffView, type DiffLayout } from './MergeRequestDiff';
 import { usePanelRequest, usePanelState, type PanelState } from './panel-context';
 import type { ReviewNotes } from './ReviewNotes';
 import { useMergeRequestRead, type ForgeReadState } from './forge-read';
 import { Markdown } from './Markdown';
-import { mergeBlockedBy, MergeReadiness, useBranchRecheck, type AskAgent } from './MergeReadiness';
+import { MergeReadiness, useBranchRecheck } from './MergeReadiness';
+import { mergeBlockedBy, redProblems } from './merge-problems';
+import { useAskAgent, type AskAgent } from './ask-agent';
 import { Switch, type SwitchState } from './Switch';
 import { useNow } from './now';
 import { attempt } from './attempt';
@@ -42,6 +45,7 @@ export function MergeRequestPanel({
   project,
   comments,
   reviewNotes,
+  onReview,
   onLeftDiff,
   onError,
 }: {
@@ -49,6 +53,7 @@ export function MergeRequestPanel({
   project: Project | undefined;
   comments?: DiffComments;
   reviewNotes?: ReviewNotes;
+  onReview?: () => void;
   onLeftDiff: () => void;
   onError: (message: string | undefined) => void;
 }) {
@@ -74,7 +79,15 @@ export function MergeRequestPanel({
   const ids = useId();
   const toReviews = useRef(false);
   const [tab, setTab] = usePanelState<MergeRequestTab>('merge-request', TAB, 'overview');
-  const [rebasesAsked, setRebasesAsked] = usePanelState<string[]>('merge-request', 'rebases-asked', []);
+  const [filesOpen, setFilesOpen] = usePanelState('merge-request', 'files-open', false);
+  const [diffView, changeDiffView] = useDiffView(useTopic('settings')?.diffView);
+  const diffLayout: DiffLayout = {
+    view: { ...diffView, fileList: filesOpen },
+    onChange: ({ fileList, ...kept }) => {
+      if (fileList !== undefined) setFilesOpen(fileList);
+      if (Object.keys(kept).length) changeDiffView(kept);
+    },
+  };
   const onTab = (next: MergeRequestTab) => {
     setTab(next);
     if (next !== 'diff') onLeftDiff();
@@ -92,6 +105,9 @@ export function MergeRequestPanel({
     reviews.current?.scrollIntoView?.({ block: 'start' });
     if (read.value) toReviews.current = false;
   }, [reviewsAsked, read.value, tab]);
+  const live = session.babysit?.ci;
+  const ci = live ?? read.value?.ci;
+  const askAgent = useAskAgent({ session, details: read.value, ci, forge: project?.forge.kind, onError });
   const ask = () => attempt(onError, () => api.invoke('sessions.requestMergeRequest', { id: session.id }));
   const openCheck = (url: string) => attempt(onError, () => api.invoke('links.open', { url }));
   const linkForm = canAct && linking && <LinkMergeRequestForm session={session} onLinked={() => setLinking(false)} onCancel={() => setLinking(false)} />;
@@ -127,8 +143,6 @@ export function MergeRequestPanel({
   const ref = mergeRequestRef(project?.forge.kind, mergeRequest.number);
   const details = read.value;
   const state = details?.state ?? session.mergeRequestState;
-  const live = session.babysit?.ci;
-  const ci = live ?? details?.ci;
   const forgeName = forgeNameOf(project?.forge.kind);
   const watchable = session.status !== 'archived' && project?.forge.state === 'available' && state === 'open';
   const watching = !session.babysitOff;
@@ -137,19 +151,10 @@ export function MergeRequestPanel({
   const polledSince = (at: number) => watching && (session.babysit?.lastPollAt ?? 0) > at;
   const queued = squashMerge?.state === 'queued' && squashMerge.head === details?.head && !polledSince(squashMerge.at);
   const blockedBy = details ? mergeBlockedBy(details, ref, forgeName) : `Reading it from ${forgeName}…`;
-  const rebaseKey = `${details?.url}@${details?.head ?? ''}:${details?.branch}`;
-  const askAgent: AskAgent = {
-    asked: rebasesAsked.includes(rebaseKey),
-    ask: (problem) => {
-      setRebasesAsked([...rebasesAsked, rebaseKey]);
-      attempt(onError, () =>
-        api.invoke('sessions.requestRebase', { id: session.id, problem, target: details!.targetBranch }).catch((error: unknown) => {
-          setRebasesAsked(rebasesAsked);
-          throw error;
-        }),
-      );
-    },
-  };
+  const onDiff = tab === 'diff';
+  const problems = mergeable && details ? redProblems(details, ci) : [];
+  const unasked = problems.filter((problem) => !askAgent.asked(problem));
+  const compact = canAct && (onDiff || problems.length > 0);
   const stateChip =
     state === 'merged' || state === 'closed' ? (
       <span className={`chip ${ENDED_LOOKS[state].tone}`}>
@@ -170,24 +175,73 @@ export function MergeRequestPanel({
       )
     );
 
+  const staleChip = session.babysit?.stale && (
+    <span className="chip stale" title="Loom couldn't reach the Forge on its last check: this may be out of date.">
+      Stale
+    </span>
+  );
+  const title = details ? details.title : `Merge request ${ref}`;
+  const refreshButton = <RefreshMergeRequest read={read} forgeName={forgeName} onRefresh={refresh} />;
+  const openOnForge = () => attempt(onError, () => api.invoke('links.open', { url: mergeRequest.url }));
+  const openButton = (
+    <button key="open" type="button" onClick={openOnForge}>
+      <ExternalLink className="sm" />
+      Open on {forgeName}
+    </button>
+  );
+  const fixButton = problems.length > 0 && (
+    <button key="fix" type="button" className={unasked.length ? 'primary' : undefined} aria-disabled={!unasked.length || undefined} onClick={() => unasked.length > 0 && askAgent.ask(unasked)}>
+      <Bot className="sm" />
+      {unasked.length ? `Fix ${countText(unasked.length, 'problem')}${onDiff ? '' : ' with the agent'}` : 'Asked the agent'}
+    </button>
+  );
+  const mergeButton = mergeable && (
+    <button key="merge" type="button" className={problems.length ? undefined : 'primary'} disabled={merging || !!blockedBy} title={blockedBy} onClick={() => setConfirming(true)}>
+      <GitMerge className="sm" />
+      {merging ? 'Merging…' : !problems.length ? 'Squash and merge' : onDiff ? 'Merge…' : 'Squash and merge anyway…'}
+    </button>
+  );
+  const moreButton = compact && (
+    <MenuButton
+      key="more"
+      title="More actions"
+      label="More Merge request actions"
+      menuLabel="Merge request actions"
+      sections={[[
+        ...(mergeable ? [{ label: `Open on ${forgeName}`, icon: ExternalLink, run: openOnForge }] : []),
+        { label: 'Update Merge request', icon: GitPullRequest, run: ask },
+        { label: 'Link Merge request…', icon: Link, run: () => setLinking(true) },
+      ]]}
+    />
+  );
+
   return (
     <div className="mr-panel">
-      <div className={tab === 'diff' ? 'mr-scroll on-diff' : 'mr-scroll'}>
-        <header className="mr-head">
-          <div className="mr-meta">
-            {stateChip}
-            <span className="tech">{ref}</span>
-            {details && <MergeRequestBranches details={details} />}
-            {session.babysit?.stale && (
-              <span className="chip stale" title="Loom couldn't reach the Forge on its last check: this may be out of date.">
-                Stale
-              </span>
-            )}
-            <RefreshMergeRequest read={read} forgeName={forgeName} onRefresh={refresh} />
-          </div>
-          <h2>{details ? details.title : `Merge request ${ref}`}</h2>
-          {details && <MergeRequestFacts details={details} forgeName={forgeName} />}
-          {read.loading && !details && (
+      <div className={onDiff ? 'mr-scroll on-diff' : 'mr-scroll'}>
+        <header className={onDiff ? 'mr-head one-line' : 'mr-head'}>
+          {onDiff ? (
+            <div className="mr-line">
+              {stateChip}
+              <span className="tech muted">{ref}</span>
+              <h2 title={title}>{title}</h2>
+              {staleChip}
+              {details && <MergeRequestCounts details={details} forgeName={forgeName} />}
+              {refreshButton}
+            </div>
+          ) : (
+            <>
+              <div className="mr-meta">
+                {stateChip}
+                <span className="tech">{ref}</span>
+                {details && <MergeRequestBranches details={details} />}
+                {staleChip}
+                {refreshButton}
+              </div>
+              <h2>{title}</h2>
+              {details && <MergeRequestFacts details={details} forgeName={forgeName} />}
+            </>
+          )}
+          {!onDiff && read.loading && !details && (
             <p className="muted" role="status">
               Reading it from {forgeName}…
             </p>
@@ -201,7 +255,7 @@ export function MergeRequestPanel({
             </ErrorAlert>
           )}
         </header>
-        {(watchable || canAct) && (
+        {!onDiff && (watchable || canAct) && (
           <div className="switches">
             {watchable && (
               <Switch
@@ -246,35 +300,40 @@ export function MergeRequestPanel({
             )}
           </div>
         )}
-        <MergeRequestTabs ids={ids} tab={tab} details={details} onTab={onTab} />
-        {tab === 'diff' ? (
+        <div className="mr-tabs-bar">
+          <MergeRequestTabs ids={ids} tab={tab} details={details} onTab={onTab} />
+          {onDiff && (
+            <div className="mr-diff-tools" role="toolbar" aria-label="Merge request diff">
+              <DiffViewToggles view={diffLayout.view} onChange={diffLayout.onChange} />
+              {onReview && (
+                <button type="button" title="Review mode: give the diff the main area" onClick={onReview}>
+                  <Eye className="sm" />
+                  Review
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        {onDiff ? (
           <div className="mr-tab-view" role="tabpanel" id={`${ids}-diff`} aria-labelledby={`${ids}-tab-diff`}>
-            <SessionDiff session={session} forge={project?.forge.kind} generation={generation} comments={comments} reviews={reviewNotes} onRefresh={refresh} />
+            <SessionDiff session={session} forge={project?.forge.kind} generation={generation} comments={comments} reviews={reviewNotes} layout={diffLayout} onRefresh={refresh} />
           </div>
         ) : (
         <div role="tabpanel" id={`${ids}-overview`} aria-labelledby={`${ids}-tab-overview`}>
-        <MergeRequestOverview details={details} ci={ci} forgeName={forgeName} reviewsHeading={reviews} onOpen={openCheck} ended={state !== undefined && state !== 'open'} askAgent={canAct ? askAgent : undefined} />
+        <MergeRequestOverview details={details} ci={ci} forgeName={forgeName} reviewsHeading={reviews} onOpen={openCheck} ended={state !== undefined && state !== 'open'} askAgent={canAct ? askAgent : undefined} threads={reviewNotes?.threads} />
         </div>
         )}
       </div>
       <footer className="mr-foot">
-        {mergeable && (
-          <button type="button" className="primary" disabled={merging || !!blockedBy} title={blockedBy} onClick={() => setConfirming(true)}>
-            <GitMerge className="sm" />
-            {merging ? 'Merging…' : 'Squash and merge'}
-          </button>
-        )}
-        <button type="button" onClick={() => attempt(onError, () => api.invoke('links.open', { url: mergeRequest.url }))}>
-          <ExternalLink className="sm" />
-          Open on {forgeName}
-        </button>
-        {canAct && (
+        {fixButton}
+        {onDiff ? [mergeButton || openButton, moreButton] : [moreButton, mergeButton, !compact && openButton]}
+        {!compact && canAct && (
           <button type="button" onClick={ask}>
             <GitPullRequest className="sm" />
             Update Merge request
           </button>
         )}
-        {linkButton}
+        {!compact && linkButton}
         {(queued || session.babysit?.forgeMerges) && state === 'open' && (
           <p className="muted queued" role="status">
             {`${forgeName} will merge ${ref} once it can.`}
@@ -422,7 +481,6 @@ function SessionDiff({ session, generation, ...shown }: { session: Session; gene
 }
 
 export function MergeRequestFacts({ details, forgeName }: { details: MergeRequestDetails; forgeName: string }) {
-  const more = details.moreFiles ? '+' : '';
   return (
     <div className="mr-meta">
       <span className="row">
@@ -449,22 +507,29 @@ export function MergeRequestFacts({ details, forgeName }: { details: MergeReques
           </CopyText>
         )}
       </span>
-      <span
-        className="diff-stat"
-        title={details.moreFiles ? `${forgeName} listed only the first ${details.files} files: there are more, and more lines changed.` : undefined}
-        aria-label={`${countText(details.files, 'file', details.moreFiles)}, ${details.added}${more} added, ${details.removed}${more} removed`}
-      >
-        <span className="files">{countText(details.files, 'file', details.moreFiles)}</span>
-        <span className="add">
-          +{details.added}
-          {more}
-        </span>
-        <span className="del">
-          −{details.removed}
-          {more}
-        </span>
-      </span>
+      <MergeRequestCounts details={details} forgeName={forgeName} withFiles />
     </div>
+  );
+}
+
+function MergeRequestCounts({ details, forgeName, withFiles }: { details: MergeRequestDetails; forgeName: string; withFiles?: boolean }) {
+  const more = details.moreFiles ? '+' : '';
+  return (
+    <span
+      className="diff-stat"
+      title={details.moreFiles ? `${forgeName} listed only the first ${details.files} files: there are more, and more lines changed.` : undefined}
+      aria-label={`${countText(details.files, 'file', details.moreFiles)}, ${details.added}${more} added, ${details.removed}${more} removed`}
+    >
+      {withFiles && <span className="files">{countText(details.files, 'file', details.moreFiles)}</span>}
+      <span className="add">
+        +{details.added}
+        {more}
+      </span>
+      <span className="del">
+        −{details.removed}
+        {more}
+      </span>
+    </span>
   );
 }
 
@@ -476,6 +541,7 @@ export function MergeRequestOverview({
   onOpen,
   ended,
   askAgent,
+  threads,
 }: {
   details: MergeRequestDetails | undefined;
   ci: MergeRequestCi | undefined;
@@ -484,11 +550,12 @@ export function MergeRequestOverview({
   onOpen: (url: string) => void;
   ended: boolean;
   askAgent?: AskAgent;
+  threads?: ReviewThread[];
 }) {
   const ids = useId();
   return (
     <>
-    <MergeReadiness details={details} ci={ci} forgeName={forgeName} onOpen={onOpen} ended={ended} askAgent={askAgent} />
+    <MergeReadiness details={details} ci={ci} forgeName={forgeName} onOpen={onOpen} ended={ended} askAgent={askAgent} threads={threads} />
     <section className="mr-sec" aria-labelledby={`${ids}-reviews`}>
       <h3 id={`${ids}-reviews`} ref={reviewsHeading} tabIndex={-1}>
         Reviews and comments

@@ -1,6 +1,6 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
-import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type AgentRun, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type AgentRun, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type FeedbackItem, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
 import { heldBackTogether, type HeldBack } from '../../shared/nested-sessions';
 import { issueBranch, namedByModel, suggestBranch } from '../../shared/branches';
 import { SessionForks, type GivenContext, type NativeFork } from './session-forks';
@@ -10,7 +10,7 @@ import type { Clock, TimerHandle } from '../clock';
 import { exec } from '../environments/exec';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
 import type { FeedbackDelivery } from './babysit';
-import { feedbackPrompt, rebasePrompt } from './feedback-prompt';
+import { feedbackPrompt } from './feedback-prompt';
 import { mergeRequestForge } from '../projects/merge-requests';
 import type { LoomDatabase } from '../storage/database';
 import { branchWhere, checkBranchName, commitWork, createWorktree, tryFetchOrigin, type Fetched, findWorktree, isWorkingTree, listBranches, listFiles, pathExists, removeWorktree, walkFiles, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
@@ -1168,14 +1168,6 @@ export class Sessions {
     await this.send({ id, prompt: mergeRequestPrompt(FORGE_CLI[kind]) });
   }
 
-  async requestRebase({ id, problem, target }: Commands['sessions.requestRebase']['params']): Promise<void> {
-    const { mergeRequest } = this.store.get(id);
-    if (!mergeRequest) throw new UserError('This Session has no Merge request.');
-    if (problem !== 'conflicts' && problem !== 'behind') throw new Error('A rebase is for conflicts, or for a branch that is behind.');
-    if (typeof target !== 'string' || !target) throw new Error('A rebase needs a target branch.');
-    await this.send({ id, prompt: rebasePrompt(mergeRequest.url, { kind: problem, target }) });
-  }
-
   linkMergeRequest(params: { id: number; mergeRequest: string }): Promise<void> {
     return this.mergeRequests.link(params);
   }
@@ -1772,6 +1764,10 @@ export class Sessions {
       this.setStatus(id, { status: 'waiting', waitingReason: 'feedback' });
     }
     return true;
+  }
+
+  async sendProblems(id: number, problems: { url: string; items: FeedbackItem[] }): Promise<void> {
+    await this.send({ id, prompt: feedbackPrompt(problems, this.forgeCli(id)) });
   }
 
   async sendFeedback({ id, itemId }: { id: number; itemId: number }): Promise<void> {

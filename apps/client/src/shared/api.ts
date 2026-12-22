@@ -314,6 +314,10 @@ export function readCiOf(ci: MergeRequestCi | undefined): ReadCi | undefined {
   return ci && !('error' in ci) ? ci : undefined;
 }
 
+export function failedChecks(ci: MergeRequestCi | undefined): BabysitCheck[] {
+  return readCiOf(ci)?.checks.filter((check) => check.state === 'failed') ?? [];
+}
+
 export function ciErrorOf(ci: MergeRequestCi | undefined): string | undefined {
   return ci && 'error' in ci ? ci.error : undefined;
 }
@@ -325,6 +329,7 @@ export interface BabysitStatus {
   reviews?: ReviewCount;
   forgeMerges?: boolean;
   autoMergeHold?: AutoMergeHold;
+  olderReviewUrls?: string[];
 }
 
 export type AutoMergeHold =
@@ -376,6 +381,10 @@ export interface MergeRequestComment {
 }
 
 export type BranchProblem = 'conflicts' | 'behind';
+
+export const MERGE_REQUEST_PROBLEMS = ['checks', 'conflicts', 'behind', 'reviews', 'older-reviews'] as const;
+
+export type MergeRequestProblem = (typeof MERGE_REQUEST_PROBLEMS)[number];
 
 export interface ApprovalNeed {
   needs: 'nothing' | 'approval' | 'changes';
@@ -1430,7 +1439,7 @@ export interface Commands {
   'sessions.stopServers': { params: { id: number; keys: string[] }; result: void };
   'sessions.worktreeServers': { params: { id: number }; result: Server[] };
   'sessions.requestMergeRequest': { params: { id: number }; result: void };
-  'sessions.requestRebase': { params: { id: number; problem: BranchProblem; target: string }; result: void };
+  'sessions.fixMergeRequest': { params: { id: number; problems: MergeRequestProblem[] }; result: void };
   'sessions.linkMergeRequest': { params: { id: number; mergeRequest: string }; result: void };
   'sessions.mergeRequest': { params: { id: number }; result: MergeRequestDetails };
   'sessions.mergeRequestDiff': { params: { id: number }; result: MergeRequestDiff };

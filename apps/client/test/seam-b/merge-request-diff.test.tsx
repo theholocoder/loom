@@ -123,9 +123,35 @@ describe("the Merge request Panel's Diff tab", () => {
     expect((await within(file).findByTestId('patch-diff')).textContent).toBe(patchOf(currency, 'new'));
     expect(within(file).queryByRole('button', { name: `Open ${currency} in the editor` })).toBeNull();
     expect(within(within(tab).getByRole('region', { name: 'logo.png' })).getByRole('button', { name: 'logo.png' }).getAttribute('aria-expanded')).toBe('false');
+    expect(within(tab).queryByRole('navigation', { name: 'Changed files' })).toBeNull();
+    fireEvent.click(within(tab).getByRole('button', { name: /2 files/ }));
     expect(within(tab).getByRole('navigation', { name: 'Changed files' })).toBeTruthy();
-    expect(within(tab).getByRole('button', { name: 'Side by side' })).toBeTruthy();
+    expect(main.calls('settings.set')).toEqual([]);
+    expect(within(screen.getByRole('toolbar', { name: 'Merge request diff' })).getByRole('button', { name: 'Side by side' })).toBeTruthy();
     expect(reads(main)).toEqual([{ command: 'sessions.mergeRequestDiff', params: { id: session.id } }]);
+  });
+
+  it('gives the diff its room: a one-line header, no Babysit stepper and a one-row footer, all back on the Overview', async () => {
+    renderApp();
+    await screen.findByRole('heading', { name: details.title });
+    const area = within(sideArea()!);
+    expect(area.getByRole('switch', { name: 'Babysit' })).toBeTruthy();
+    await showDiff();
+    expect(area.queryByRole('switch', { name: 'Babysit' })).toBeNull();
+    expect(sideArea()!.querySelector('.mr-head')!.textContent).toBe('Open#40Show invoices in their currency+2−1');
+    expect([...sideArea()!.querySelectorAll('.mr-foot button')].map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(['Squash and merge', 'More Merge request actions']);
+    fireEvent.click(area.getByRole('tab', { name: 'Overview' }));
+    expect(area.getByRole('switch', { name: 'Babysit' })).toBeTruthy();
+    expect(area.getByRole('button', { name: 'Update Merge request' })).toBeTruthy();
+  });
+
+  it('opens Review mode from its Review button, gone while there', async () => {
+    renderApp();
+    await showDiff();
+    fireEvent.click(within(sideArea()!).getByRole('button', { name: 'Review' }));
+    expect(within(reviewArea()!).queryByRole('button', { name: 'Review' })).toBeNull();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(within(sideArea()!).getByRole('button', { name: 'Review' })).toBeTruthy();
   });
 
   it('is read again on the Panel’s refresh, showing the new diff', async () => {
