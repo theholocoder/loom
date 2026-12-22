@@ -368,7 +368,7 @@ function FileTree({ files, searching, threads, onPick }: { files: DiffFile[]; se
           </button>
         </li>
       ) : (
-        <li key={node.path}>
+        <li key={`${node.chain[0]}/`}>
           <button type="button" className="diff-tree-row folder" style={{ paddingLeft: 10 + depth * 14 }} title={node.path} aria-label={node.name} aria-expanded={!isClosed(node)} disabled={searching} onClick={() => toggle(node)}>
             {isClosed(node) ? <ChevronRight /> : <ChevronDown />}
             <Folder />
@@ -399,20 +399,24 @@ function ShortenedPath({ path, oldPath }: { path: string; oldPath?: string }) {
   const old = oldPath ? splitPath(oldPath) : undefined;
   const besideOldName = now.name.length + ARROW.length;
   const besideFolders = old ? besideOldName + old.name.length : now.name.length;
-  const allFolders = now.folders.length + (old?.folders.length ?? 0);
-  const folders = (text: string) => text && <span className="path-folders" style={roomFor(besideFolders, text.length / allFolders)}>{text}</span>;
+  const folders = (text: string, otherFolders = '') =>
+    text && (
+      <span className="path-folders" style={roomFor(text, besideFolders, otherFolders.length)}>
+        {text}
+      </span>
+    );
   return (
     <>
       {old && (
         <>
-          {folders(old.folders)}
-          <span className="path-old-name" style={roomFor(besideOldName)}>
+          {folders(old.folders, now.folders)}
+          <span className="path-old-name" style={roomFor(old.name, besideOldName)}>
             {old.name}
           </span>
           <span className="path-arrow">{ARROW}</span>
         </>
       )}
-      {folders(now.folders)}
+      {folders(now.folders, old?.folders)}
       <span className="path-name">
         {now.folders && <span className="path-slash">/</span>}
         {now.folders ? now.name.slice(1) : now.name}
@@ -421,8 +425,8 @@ function ShortenedPath({ path, oldPath }: { path: string; oldPath?: string }) {
   );
 }
 
-function roomFor(beside: number, share = 1): React.CSSProperties {
-  return { '--beside': beside, '--share': share } as React.CSSProperties;
+function roomFor(text: string, beside: number, otherFolders = 0): React.CSSProperties {
+  return { '--length': text.length, '--beside': beside, '--other-folders': otherFolders } as React.CSSProperties;
 }
 
 function ThreadCount({ count }: { count: number }) {

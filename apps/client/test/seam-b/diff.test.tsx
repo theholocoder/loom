@@ -619,14 +619,16 @@ describe('the tree of changed files', () => {
     expect(names()).toEqual(['a/c', 'two.ts']);
   });
 
-  it('keeps folders folded across a refresh, also when it merges or splits their row', async () => {
+  it('keeps folders folded and the focus across a refresh, also when it merges or splits their row', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const refresh = await open(changed('a/b/one.ts'), changed('a/c/two.ts'), changed('x/y/three.ts'));
       fireEvent.click(folder('a'));
       fireEvent.click(folder('x/y'));
+      folder('a').focus();
       await refresh(changed('a/b/one.ts'), changed('x/y/three.ts'), changed('x/four.ts'));
       expect(names()).toEqual(['a/b', 'x', 'y', 'four.ts']);
+      expect(document.activeElement).toBe(folder('a/b'));
 
       fireEvent.click(folder('a/b'));
       expect(folder('a/b').getAttribute('aria-expanded')).toBe('true');
