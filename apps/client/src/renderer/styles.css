@@ -780,7 +780,8 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .details-title .tech, .details-note { font-weight: 400; }
 .details-note { color: var(--muted); font-size: 12px; }
 .details-path { display: flex; min-width: 0; }
-.details-folder { flex-shrink: 1000; color: var(--muted); }
+.details-folder { color: var(--muted); }
+.details-folder + .ellipsis { flex: none; max-width: 100%; }
 .details-gauge { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; width: 88px; flex: none; }
 .details-gauge .meter, .details-gauge .limit-meter { width: 100%; }
 .server-ports { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 50%; }
