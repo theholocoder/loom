@@ -648,14 +648,14 @@ function NewMenu({ onNewSession, onAddProject }: { onNewSession: (trigger: HTMLE
 }
 
 function PageNav({ rail, page, onPage, onFeedback }: { rail: boolean; page: Page | undefined; onPage: (page: Page) => void; onFeedback: (returnFocus: HTMLElement) => void }) {
-  const stopped = (useTopic('schedules') ?? []).some(couldNotStart);
+  const someCouldNotStart = (useTopic('schedules') ?? []).some(couldNotStart);
   return (
     <nav className={rail ? 'rail-foot' : 'side-foot'}>
       <FootButton label="Settings" icon={SettingsIcon} current={page === 'settings'} onClick={() => onPage('settings')} />
       <FootButton label="Projects" icon={FolderGit2} current={page === 'projects'} onClick={() => onPage('projects')} />
       <FootButton label="My merge requests" icon={GitPullRequest} current={page === 'merge-requests'} onClick={() => onPage('merge-requests')} />
       <FootButton label="My issues" icon={CircleDot} current={page === 'issues'} onClick={() => onPage('issues')} />
-      <FootButton label="Schedules" icon={CalendarClock} current={page === 'schedules'} alert={stopped ? 'A Schedule could not start its Session' : undefined} onClick={() => onPage('schedules')} />
+      <FootButton label="Schedules" icon={CalendarClock} current={page === 'schedules'} alert={someCouldNotStart ? 'A Schedule could not start its Session' : undefined} onClick={() => onPage('schedules')} />
       <FootButton label="Send feedback" icon={MessageSquareText} current={false} onClick={(event) => onFeedback(event.currentTarget)} />
       <span className="grow" />
       <UpdateNotice labelled={!rail} />

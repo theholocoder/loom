@@ -134,6 +134,11 @@ export type SubscriptionLimitKey = (typeof SUBSCRIPTION_LIMIT_KEYS)[number];
 export type UsageChipLimit = 'auto' | SubscriptionLimitKey;
 export const isUsageChipLimit = (value: unknown): value is UsageChipLimit => value === 'auto' || SUBSCRIPTION_LIMIT_KEYS.includes(value as SubscriptionLimitKey);
 
+export function limitsOn(model: string | undefined, { fiveHour, weekly, fableWeekly }: SubscriptionLimitReport): SubscriptionLimit[] {
+  const onFable = model !== undefined && /fable/i.test(model);
+  return [fiveHour, weekly, onFable ? fableWeekly : undefined].filter((limit) => limit !== undefined);
+}
+
 export interface SubscriptionLimits extends SubscriptionLimitReport {
   agent: string;
   environmentId: string;

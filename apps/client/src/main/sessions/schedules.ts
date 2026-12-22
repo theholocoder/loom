@@ -1,10 +1,11 @@
-import { isApprovalMode, type AgentPick, type Commands, type ModelChoice, type Project, type Session, type SubscriptionLimitReport } from '../../shared/api';
+import { isApprovalMode, limitsOn, type AgentPick, type Commands, type ModelChoice, type Project, type Session, type SubscriptionLimitReport } from '../../shared/api';
 import { slugOf } from '../../shared/branches';
 import type { Dates } from '../../shared/dates';
 import { UserError } from '../../shared/errors';
 import { withoutUndefined } from '../../shared/objects';
-import { clockTimeOf, nextOccurrence, WEEKDAYS, type Schedule, type ScheduleDraft, type ScheduleResult, type Weekday } from '../../shared/schedules';
-import type { Clock } from '../clock';
+import { HOUR } from '../../shared/dates';
+import { clockTimeOf, nextOccurrence, sameDays, WEEKDAYS, type Schedule, type ScheduleDraft, type ScheduleResult, type Weekday } from '../../shared/schedules';
+import { redetectTimeZone, type Clock } from '../clock';
 import type { LoomDatabase } from '../storage/database';
 import type { SchedulesTable } from '../storage/schema';
 import { dayOf } from '../usage/usage';
@@ -13,20 +14,29 @@ import { LIMIT_RESET_MARGIN_MS } from './limit-continues';
 import { checkPick, promptText } from './session-inputs';
 import type { ModelGone, Sessions } from './sessions';
 
-/** A timer stands still while the machine sleeps, and the time zone may change: a Schedule looks at the clock at least this often. */
+/** A timer stands still while the machine sleeps, and nothing says when the time zone changes. */
 export const SCHEDULE_CHECK_MS = 60_000;
+
+const CLOCK_SET_BACK_MS = HOUR;
 
 interface SchedulesOptions {
   db: LoomDatabase;
   clock: Clock;
   project: (id: number) => Project | undefined;
   environment: (projectId: number) => { label: string; connected: boolean } | undefined;
+  environmentAnswers: (projectId: number) => Promise<boolean>;
   checkAgent: (agent: string) => void;
   sessions: Pick<Sessions, 'list' | 'start' | 'scheduleDeleted'>;
   limits: (agent: string, projectId: number) => SubscriptionLimitReport | undefined;
   models: (projectId: number, agent: string) => Promise<ModelChoice[]>;
   dates: () => Dates;
   onChange: (schedules: Schedule[]) => void;
+}
+
+interface OfferedPick {
+  pick: Pick<AgentPick, 'model' | 'effort'>;
+  modelGone?: ModelGone;
+  modelName?: string;
 }
 
 interface SavedSchedule extends ScheduleDraft {
@@ -39,6 +49,9 @@ interface SavedSchedule extends ScheduleDraft {
 export class Schedules {
   private readonly saved = new Map<number, SavedSchedule>();
   private readonly starting = new Map<number, Promise<unknown>>();
+  private readonly unanswered = new Set<number>();
+  private readonly startingSessions = new Set<Promise<Session>>();
+  private readonly modelNames = new Map<number, string | undefined>();
   private readonly wakes: WakeTimers;
   private saving: Promise<unknown> = Promise.resolve();
   private stopped = false;
@@ -70,7 +83,8 @@ export class Schedules {
   async edit({ id, ...draft }: Commands['schedules.edit']['params']): Promise<Schedule> {
     const was = this.get(id);
     const checked = this.checkDraft(draft);
-    const sameTimes = was.time === checked.time && was.days.join() === checked.days.join();
+    const sameTimes = was.time === checked.time && sameDays(was.days, checked.days);
+    this.modelNames.delete(id);
     await this.save({ ...checked, id, paused: was.paused, lastResult: was.lastResult, handledThrough: sameTimes ? was.handledThrough : this.options.clock.now() });
     return this.changed(id);
   }
@@ -84,17 +98,18 @@ export class Schedules {
 
   async runNow({ id }: Commands['schedules.runNow']['params']): Promise<Session> {
     const schedule = this.get(id);
-    if (this.isRunning(id)) throw new UserError(`${schedule.name} is already running.`);
+    if (this.starting.has(id) || this.runsOf(id).some((s) => s.status === 'working')) throw new UserError(`${schedule.name} is already running.`);
     const environment = this.options.environment(schedule.projectId);
     if (!environment?.connected) throw new UserError(`${environment?.label ?? 'Its Environment'} is not connected.`);
-    return this.start(schedule);
+    return this.track(id, this.offeredPick(schedule).then((offered) => this.startSession(schedule, offered)));
   }
 
   async delete({ id }: Commands['schedules.delete']['params']): Promise<void> {
     this.get(id);
-    await this.starting.get(id)?.catch(() => {});
     this.wakes.clear(id);
     this.saved.delete(id);
+    this.modelNames.delete(id);
+    await this.starting.get(id)?.catch(() => {});
     this.options.sessions.scheduleDeleted(id);
     this.publish();
     await this.write(() => this.options.db.deleteFrom('schedules').where('id', '=', id).execute());
@@ -107,95 +122,136 @@ export class Schedules {
   async stop(): Promise<void> {
     this.stopped = true;
     this.wakes.clearAll();
-    await Promise.allSettled(this.starting.values());
+    await Promise.allSettled(this.startingSessions);
     await this.saving;
   }
 
   private check(id: number): void {
     this.wakes.clear(id);
-    const schedule = this.saved.get(id);
-    if (!schedule || schedule.paused || this.stopped) return;
+    redetectTimeZone();
     const now = this.options.clock.now();
+    const found = this.saved.get(id);
+    if (found && found.handledThrough - now > CLOCK_SET_BACK_MS) this.keep({ ...found, handledThrough: now });
+    const schedule = this.saved.get(id);
+    if (!schedule || schedule.paused || this.stopped || this.starting.has(id)) return;
     const dueAt = nextOccurrence(schedule, schedule.handledThrough);
     const startsAt = dueAt > now ? dueAt : this.heldUntil(schedule);
-    if (startsAt !== undefined) {
-      this.wakes.checkBy(id, startsAt, () => {
-        this.check(id);
-        this.publish();
-      });
-      return;
-    }
+    if (startsAt !== undefined) return this.checkBy(id, startsAt);
     if (!this.options.environment(schedule.projectId)?.connected) return;
-    if (this.isRunning(id)) {
+    if (this.runsOf(id)[0]?.status === 'working') {
       this.keep({ ...schedule, handledThrough: now, lastResult: { kind: 'skipped', at: dueAt } });
-      this.check(id);
-      return;
+      return this.check(id);
     }
-    this.start({ ...schedule, handledThrough: now }).catch((error: unknown) => console.error(`Schedule ${id} could not start a Session:`, error));
-    this.check(id);
+    this.track(id, this.startDue(schedule)).catch((error: unknown) => console.error(`Schedule ${id} could not start a Session:`, error));
   }
 
-  private start(schedule: SavedSchedule): Promise<Session> {
-    this.saved.set(schedule.id, schedule);
-    const starting = this.startSession(schedule).finally(() => {
-      this.starting.delete(schedule.id);
+  private checkBy(id: number, at: number): void {
+    this.wakes.checkBy(id, at, () => {
+      this.check(id);
       this.publish();
     });
-    this.starting.set(schedule.id, starting);
+  }
+
+  private track<T>(id: number, starting: Promise<T>): Promise<T> {
+    const tracked = starting.finally(() => {
+      this.starting.delete(id);
+      if (this.unanswered.delete(id) && !this.stopped) this.checkBy(id, this.options.clock.now() + SCHEDULE_CHECK_MS);
+      else this.check(id);
+      this.publish();
+    });
+    this.starting.set(id, tracked);
+    return tracked;
+  }
+
+  private async startDue(schedule: SavedSchedule): Promise<void> {
+    const { id, projectId } = schedule;
+    if (!(await this.options.environmentAnswers(projectId))) {
+      this.unanswered.add(id);
+      return;
+    }
+    const offered = await this.offeredPick(schedule);
+    this.modelNames.set(id, offered.modelName);
+    const changedMeanwhile = this.saved.get(id) !== schedule;
+    if (changedMeanwhile || this.stopped || this.heldUntil(schedule) !== undefined) return;
+    const started = { ...schedule, handledThrough: this.options.clock.now() };
+    this.saved.set(id, started);
+    await this.startSession(started, offered);
+  }
+
+  private startSession(schedule: SavedSchedule, offered: OfferedPick): Promise<Session> {
+    const starting = this.insertSession(schedule, offered).finally(() => this.startingSessions.delete(starting));
+    this.startingSessions.add(starting);
     return starting;
   }
 
-  private async startSession({ id, name, prompt, projectId, workingCopy, agent, primaryAgent, approvalMode, ...saved }: SavedSchedule): Promise<Session> {
+  private async insertSession({ id, name, prompt, projectId, workingCopy, agent, primaryAgent, approvalMode }: SavedSchedule, { pick, modelGone }: OfferedPick): Promise<Session> {
     const at = this.options.clock.now();
-    const failed = (error: unknown, sessionId?: number) => this.finished(id, withoutUndefined({ kind: 'failed' as const, at, error: (error as Error).message, sessionId }));
+    const failed = (error: unknown, sessionId?: number) => this.setResult(id, withoutUndefined({ kind: 'failed' as const, at, error: (error as Error).message, sessionId }));
     try {
-      const { modelGone, ...pick } = await this.offeredPick({ projectId, agent, model: saved.model, effort: saved.effort });
       const project = this.options.project(projectId);
       const branch = workingCopy === 'worktree' && project ? `${project.branchPrefix}/${slugOf(name)}-${dayOf(at)}` : undefined;
       const { session, ready } = await this.options.sessions.start(
         withoutUndefined({ projectId, workingCopy, branch, prompt, agent, ...pick, primaryAgent, approvalMode }),
         { title: `${name}, ${this.options.dates().day(at, at)}`, scheduleId: id, modelGone },
       );
-      this.finished(id, { kind: 'started', at, sessionId: session.id });
-      ready.catch((error: unknown) => failed(error, session.id));
+      this.setResult(id, { kind: 'started', at, sessionId: session.id });
+      void ready.then(
+        () => this.saveOnceSetUp(id),
+        (error: unknown) => {
+          if (this.stopped) return;
+          failed(error, session.id);
+          this.saveOnceSetUp(id);
+        },
+      );
       return session;
     } catch (error) {
       failed(error);
+      this.saveOnceSetUp(id);
       throw error;
     }
   }
 
-  private async offeredPick({ projectId, agent, model, effort }: { projectId: number; agent: string; model?: string; effort?: string }): Promise<Pick<AgentPick, 'model' | 'effort'> & { modelGone?: ModelGone }> {
-    if (model === undefined) return { effort };
-    const offered = await this.options.models(projectId, agent).catch(() => undefined);
-    const takes = (id: string, wanted: string | undefined) => {
-      const efforts = offered?.find((m) => m.id === id)?.efforts;
-      return wanted === undefined || !efforts || efforts.includes(wanted) ? wanted : undefined;
-    };
-    if (!offered || offered.some((m) => m.id === model)) return { model, effort: takes(model, effort) };
-    const project = this.options.project(projectId);
-    const fallback = project?.defaultAgent === agent ? project.defaultModel : undefined;
-    const used = offered.find((m) => m.id === fallback?.model);
-    if (!used) return { modelGone: { model } };
-    return { model: used.id, effort: takes(used.id, fallback?.effort), modelGone: { model, used: used.name } };
-  }
-
-  private finished(id: number, lastResult: ScheduleResult): void {
+  private setResult(id: number, lastResult: ScheduleResult): void {
     const schedule = this.saved.get(id);
     if (!schedule) return;
-    this.keep({ ...schedule, lastResult });
+    this.saved.set(id, { ...schedule, lastResult });
     this.publish();
   }
 
-  private isRunning(id: number): boolean {
-    return this.starting.has(id) || this.options.sessions.list().some((s) => s.scheduleId === id && s.status === 'working');
+  private saveOnceSetUp(id: number): void {
+    const schedule = this.saved.get(id);
+    if (schedule) this.keep(schedule);
   }
 
-  private heldUntil({ agent, projectId, model }: SavedSchedule): number | undefined {
-    const { fableWeekly, ...every } = this.options.limits(agent, projectId) ?? {};
-    const limits = [every.fiveHour, every.weekly, ...(/fable/i.test(model ?? '') ? [fableWeekly] : [])];
-    const resets = limits.flatMap((limit) => (limit && limit.used >= 1 ? [limit.resetsAt + LIMIT_RESET_MARGIN_MS] : [])).filter((resetsAt) => resetsAt > this.options.clock.now());
-    return resets.length ? Math.max(...resets) : undefined;
+  private async offeredPick({ projectId, agent, model, effort }: SavedSchedule): Promise<OfferedPick> {
+    const offered = await this.options.models(projectId, agent).catch(() => undefined);
+    const modelNamed = (id: string | undefined) => offered?.find((m) => (id === undefined ? m.default : m.id === id));
+    const nameOf = (id: string | undefined) => {
+      const found = modelNamed(id);
+      return found ? `${found.id} ${found.name}` : id;
+    };
+    const takes = (id: string, wanted: string | undefined) => {
+      const efforts = modelNamed(id)?.efforts;
+      return wanted === undefined || !efforts || efforts.includes(wanted) ? wanted : undefined;
+    };
+    if (model === undefined) return { pick: { effort }, modelName: nameOf(undefined) };
+    if (!offered || modelNamed(model)) return { pick: { model, effort: takes(model, effort) }, modelName: nameOf(model) };
+    const project = this.options.project(projectId);
+    const fallback = project?.defaultAgent === agent ? project.defaultModel : undefined;
+    const used = fallback?.model === undefined ? undefined : modelNamed(fallback.model);
+    if (!used) return { pick: {}, modelGone: { model }, modelName: nameOf(undefined) };
+    return { pick: { model: used.id, effort: takes(used.id, fallback?.effort) }, modelGone: { model, used: used.name }, modelName: nameOf(used.id) };
+  }
+
+  private runsOf(id: number): Session[] {
+    return this.options.sessions.list().filter((s) => s.scheduleId === id);
+  }
+
+  private heldUntil({ id, agent, projectId, model }: Pick<SavedSchedule, 'id' | 'agent' | 'projectId' | 'model'>): number | undefined {
+    const limits = limitsOn(this.modelNames.get(id) ?? model, this.options.limits(agent, projectId) ?? {});
+    const resets = limits.filter((limit) => limit.used >= 1).map((limit) => limit.resetsAt + LIMIT_RESET_MARGIN_MS);
+    const latest = Math.max(...resets);
+    return latest > this.options.clock.now() ? latest : undefined;
   }
 
   private get(id: number): SavedSchedule {
@@ -227,7 +283,7 @@ export class Schedules {
   private shown({ handledThrough, ...schedule }: SavedSchedule): Schedule {
     if (schedule.paused) return schedule;
     const nextRunAt = nextOccurrence(schedule, handledThrough);
-    const heldUntil = nextRunAt <= this.options.clock.now() ? this.heldUntil({ ...schedule, handledThrough }) : undefined;
+    const heldUntil = nextRunAt <= this.options.clock.now() ? this.heldUntil(schedule) : undefined;
     return withoutUndefined({ ...schedule, nextRunAt, heldUntil });
   }
 

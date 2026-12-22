@@ -1,4 +1,4 @@
-import { Bot, CalendarClock, CalendarPlus, CirclePlay, FolderTree, Pause, Pencil, Play, RefreshCwOff, ShieldCheck, ShieldOff, Trash2, TriangleAlert } from 'lucide-react';
+import { Bot, CalendarClock, CalendarPlus, CirclePlay, FolderTree, Pause, Pencil, Play, ShieldCheck, ShieldOff, Trash2, TriangleAlert } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { APPROVAL_MODES, type ApprovalMode, type Project, type Session, type WorkingCopyKind } from '../shared/api';
 import type { Dates } from '../shared/dates';
@@ -92,7 +92,7 @@ function ScheduleRow({ schedule, project, shown, onOpenSession, onEdit }: { sche
           {name}
         </h3>
         <span className="grow" />
-        <button type="button" className="sm" disabled={busy || running} title={running ? 'Its last run is still Working' : 'Start a Session now, on top of the planned runs'} onClick={() => run(() => api.invoke('schedules.runNow', { id }))}>
+        <button type="button" className="sm" disabled={busy || running} title={running ? 'Its last run is still Working' : 'Start a Session now, on top of the scheduled ones'} onClick={() => run(() => api.invoke('schedules.runNow', { id }))}>
           <CirclePlay className="sm" />
           Run now
         </button>
@@ -348,16 +348,5 @@ export function ScheduleChip({ session }: { session: Session }): ReactNode {
         <span className="ellipsis">{schedule.name}</span>
       </button>
     </span>
-  );
-}
-
-export function ModelGoneNote({ model, used }: { model: string; used?: string }) {
-  return (
-    <div className="interruption" role="note">
-      <RefreshCwOff className="sm" />
-      <span>
-        {model} is no longer offered, so this run uses {used ? `the Project's default, ${used}` : "the agent's default model"}.
-      </span>
-    </div>
   );
 }

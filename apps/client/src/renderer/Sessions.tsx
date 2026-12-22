@@ -41,13 +41,12 @@ import { endedRunOf, foldWork, turnParts, turnsOf, type Said, type TurnPart, typ
 import { useConversationTail } from './conversation-tail';
 import { AgentOptions } from './AgentOptions';
 import { agentAmong, readyAgentsOf } from './agents';
-import { ModelGoneNote } from './Schedules';
 import { primaryAgentOf, useAgentCommands, useCheckoutModels, useCheckoutPrimaryAgents, useSessionModels, useSessionPrimaryAgents } from './checkout';
 import { isSnoozed } from './Snooze';
 import { withDays } from './MessageTimes';
 import { useConversationFoot } from './conversation-foot';
 import { useNow } from './now';
-import { ContextGauge, effortsOf, effortTaken, listedModels, ModelMarker } from './ModelPicker';
+import { ContextGauge, effortsOf, effortTaken, listedModels, ModelGoneNote, ModelMarker } from './ModelPicker';
 import { CommentNoteForm, Composer, joinedFiles, type SentDraft } from './Composer';
 import { SubagentCard, SubagentView } from './Subagents';
 import { withNote, type PendingComment } from './diff-comments';

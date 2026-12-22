@@ -579,6 +579,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       const environment = environmentById(environmentIdOf(projectId));
       return environment && { label: environment.status.label, connected: environment.status.state === 'connected' };
     },
+    environmentAnswers: async (projectId) => (await environmentById(environmentIdOf(projectId))?.answers()) ?? false,
     checkAgent: (agent) => void agents.get(agent),
     sessions: sessionService,
     limits: (agent, projectId) => knownLimits.topic.value.find((known) => known.agent === agent && known.environmentId === environmentIdOf(projectId)),

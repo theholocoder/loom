@@ -1,9 +1,9 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 import type { Schedule, ScheduleDraft } from '../../src/shared/schedules';
-import { realBridgePath, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
+import { git, realBridgePath, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness } from './harness';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -12,6 +12,7 @@ const TUESDAY_4PM = at(22, 16);
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
+const claudeReady = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready';
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const runsOf = (sessions: Session[], id: number) => sessions.filter((s) => s.scheduleId === id);
 const finishedRuns = (id: number, count: number) => (sessions: Session[]) => runsOf(sessions, id).filter((s) => s.status === 'waiting').length === count;
@@ -62,6 +63,7 @@ describe('a Schedule', () => {
     expect(items[0]).toMatchObject({ kind: 'user', text: 'Sum up the day' });
     expect(await published(main, id)).toMatchObject({ nextRunAt: at(23, 17), lastResult: { kind: 'started', at: at(22, 17), sessionId: sessions[0]!.id } });
   });
+
   it('keeps the time of day it was given when the machine changes time zone or its clock changes', async () => {
     const zone = process.env.TZ;
     onTestFinished(() => {
@@ -135,6 +137,98 @@ describe('a Schedule', () => {
     await waitFor(main.api, 'sessions', finishedRuns(id, 1));
     await main.elapse(DAY);
     await waitFor(main.api, 'sessions', finishedRuns(id, 2));
+  });
+
+  it('starts late when the machine was asleep at that time', async () => {
+    const { main, project } = await withProject();
+    const { id } = await main.api.invoke('schedules.create', summary(project.id));
+
+    main.clock.jumpTo(at(22, 20));
+    await main.elapse(60_000);
+
+    await waitFor(main.api, 'sessions', finishedRuns(id, 1));
+  });
+
+  it('goes on at its time once a clock set far ahead is put right', async () => {
+    const { main, project } = await withProject();
+    const { id } = await main.api.invoke('schedules.create', summary(project.id));
+    main.clock.jumpTo(at(22, 16) + 40 * DAY);
+    await main.elapse(60_000);
+    await waitFor(main.api, 'sessions', finishedRuns(id, 1));
+
+    main.clock.jumpTo(at(23, 16));
+    await main.elapse(HOUR);
+
+    await waitFor(main.api, 'sessions', finishedRuns(id, 2));
+  });
+
+  it('starts while an earlier run the user went on with is Working, once the last one is Waiting', async () => {
+    const { main, machine, project } = await withProject({ turns: [{ chunks: ['Done.'] }, { hold: 'more', chunks: ['More.'] }] });
+    const { id } = await main.api.invoke('schedules.create', summary(project.id, { time: '16:05' }));
+    const first = await main.api.invoke('schedules.runNow', { id });
+    await waitFor(main.api, 'sessions', finishedRuns(id, 1));
+    await main.api.invoke('schedules.runNow', { id });
+    await waitFor(main.api, 'sessions', finishedRuns(id, 2));
+    await main.api.invoke('sessions.send', { id: first.id, prompt: 'Go on' });
+    await waitFor(main.api, 'sessions', (list) => list.some((s) => s.id === first.id && s.status === 'working'));
+
+    await main.elapse(5 * 60_000);
+
+    await waitFor(main.api, 'sessions', (list) => runsOf(list, id).length === 3);
+    machine.release('more');
+    await waitFor(main.api, 'sessions', finishedRuns(id, 3));
+  });
+
+  it.skipIf(process.platform === 'win32')('starts again at the next start when Loom quit before its worktree was made', async () => {
+    const userDataDir = tempDir('loom-schedules-');
+    const { main, machine, project } = await withProject({ userDataDir });
+    const marker = join(tempDir('loom-hook-'), 'fetching');
+    const slow = join(tempDir('loom-hook-'), 'upload-pack');
+    writeFileSync(slow, `#!/bin/sh\n/usr/bin/touch '${marker}'\n/usr/bin/sleep 5\nexec git upload-pack "$@"\n`, { mode: 0o755 });
+    git(project.checkout.path, 'config', 'remote.origin.uploadpack', slow);
+    const { id } = await main.api.invoke('schedules.create', summary(project.id, { workingCopy: 'worktree' }));
+    await main.elapse(HOUR);
+    await until(() => existsSync(marker));
+    await main.close();
+    git(project.checkout.path, 'config', '--unset', 'remote.origin.uploadpack');
+
+    const later = await startMain({ machine, userDataDir, now: at(22, 18), pingIntervalMs: HOUR });
+
+    const sessions = await waitFor(later.api, 'sessions', finishedRuns(id, 1));
+    expect(sessions).toHaveLength(1);
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps its run for when its Environment is back, if it stopped answering without Loom knowing yet', async () => {
+    const { main, project } = await withProject();
+    const { id } = await main.api.invoke('schedules.create', summary(project.id));
+    const bridge = main.bridge();
+    bridge.kill('SIGSTOP');
+    onTestFinished(() => void bridge.kill('SIGKILL'));
+
+    main.clock.jumpTo(at(22, 17));
+    main.clock.advance(60_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    main.clock.advance(20_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(await main.api.invoke('sessions.list')).toEqual([]);
+    bridge.kill('SIGKILL');
+    await waitFor(main.api, 'environments', (envs) => envs.find((e) => e.id === 'native')?.state !== 'connected');
+    main.clock.advance(1_000);
+
+    await waitFor(main.api, 'sessions', finishedRuns(id, 1));
+  });
+
+  it("stays paused, and keeps its own choices when the Project's defaults change, across a restart", async () => {
+    const userDataDir = tempDir('loom-schedules-');
+    const { main, machine, project } = await withProject({ userDataDir });
+    const { id } = await main.api.invoke('schedules.create', summary(project.id, { model: 'opencode/pulse-free' }));
+    await main.api.invoke('schedules.setPaused', { id, paused: true });
+    await main.api.invoke('projects.edit', { id: project.id, defaultAgent: 'Claude Code', defaultWorkingCopy: 'worktree' });
+    await main.close();
+
+    const later = await startMain({ machine, userDataDir, now: at(24, 9), pingIntervalMs: HOUR });
+
+    expect(await published(later, id)).toEqual({ ...summary(project.id, { model: 'opencode/pulse-free' }), days: [1, 2, 3, 4, 5, 6, 0], id, paused: true });
   });
 
   it('drops the runs that come due while paused, and waits for the next one once resumed', async () => {
@@ -274,7 +368,7 @@ describe.skipIf(process.platform === 'win32')('a Schedule whose Subscription lim
       acp: { turns: [{ chunks: ['Fixed.', { update: { sessionUpdate: 'usage_update', used: 1, size: 200_000, _meta: { '_claude/rateLimit': { status: 'allowed', unifiedWindows: { five_hour: usage.fiveHour } } } } }] }, { chunks: ['Done.'] }] },
     });
     const main = await startMain({ machine, now: TUESDAY_4PM, pingIntervalMs: HOUR });
-    await waitFor(main.api, 'environments', (envs) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready');
+    await waitFor(main.api, 'environments', claudeReady);
     const project = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
     await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the total' });
     await waitFor(main.api, 'subscriptionLimits', (all) => all[0]?.fiveHour?.used === 1);
@@ -288,5 +382,29 @@ describe.skipIf(process.platform === 'win32')('a Schedule whose Subscription lim
     await main.elapse(30_000);
     await waitFor(main.api, 'sessions', finishedRuns(id, 1));
     expect(await published(main, id)).not.toHaveProperty('heldUntil');
+  });
+
+  it("holds a run on the agent's default model when that is Fable and its own limit is used up", async () => {
+    const resetsAt = at(24, 8);
+    const machine = tempMachine();
+    machine.installClaude({
+      version: '2.1.332',
+      signedIn: true,
+      acp: {
+        models: [{ value: 'claude-fable-5', name: 'Fable 5' }],
+        turns: [{ chunks: ['Fixed.', { update: { sessionUpdate: 'usage_update', used: 1, size: 200_000, _meta: { '_claude/rateLimit': { status: 'allowed', unifiedWindows: { seven_day_overage_included: { utilization: 1, resetsAt: resetsAt / 1000 } } } } } }] }],
+      },
+    });
+    const main = await startMain({ machine, now: TUESDAY_4PM, pingIntervalMs: HOUR });
+    await waitFor(main.api, 'environments', claudeReady);
+    const project = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
+    await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the total' });
+    await waitFor(main.api, 'subscriptionLimits', (all) => all[0]?.fableWeekly?.used === 1);
+    const { id } = await main.api.invoke('schedules.create', summary(project.id, { agent: 'Claude Code' }));
+
+    await main.elapse(HOUR);
+
+    await waitFor(main.api, 'schedules', (list) => scheduleOf(list, id).heldUntil === resetsAt + 30_000);
+    expect(runsOf(await main.api.invoke('sessions.list'), id)).toEqual([]);
   });
 });
