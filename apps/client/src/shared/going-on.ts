@@ -23,6 +23,7 @@ export const PARTWAY: Record<TranscriptItem['kind'], boolean> = {
   'issue-refused': false,
   'merge-request-ended': false,
   'auto-archived': false,
+  'model-gone': false,
   'notifications-paused': false,
   'session-ask': false,
   feedback: false,

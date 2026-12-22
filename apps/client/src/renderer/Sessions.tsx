@@ -1,6 +1,6 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, canRunUserCommands, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
+import { APPROVAL_MODES, type ErrorSource, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, canRunUserCommands, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { DelegationFilterBar, nestedSessions, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type DelegationFilter } from './NestedSessions';
 import { delegationParts, needsYouOf, type DelegationPart } from './delegation-log';
 import { WAITING } from './status-looks';
@@ -28,7 +28,7 @@ import { AutoArchivedCard, useArchive, useRemovedProject } from './Archive';
 import { useReopen } from './Reopen';
 import { useToast } from './Toast';
 import { useDelete } from './Delete';
-import { QuestionCard, TrustCard, useQuestionPanel } from './Questions';
+import { QuestionHead, QuestionCard, TrustCard, useDropSettledQuestions, useQuestionPanel } from './Questions';
 import { ApprovalCard } from './Approvals';
 import { ENDED, FeedbackCard, FeedbackInfoCard, MergeRequestEndedCard } from './FeedbackCards';
 import { CompactionDivider } from './Compaction';
@@ -41,27 +41,26 @@ import { UserCommandCard, type UserCommandActions } from './UserCommandCard';
 import { endedRunOf, foldWork, turnParts, turnsOf, type Said, type TurnPart, type TurnWork } from './turns';
 import { useConversationTail } from './conversation-tail';
 import { AgentOptions } from './AgentOptions';
+import { agentAmong, readyAgentsOf } from './agents';
 import { primaryAgentOf, useAgentCommands, useCheckoutModels, useCheckoutPrimaryAgents, useSessionModels, useSessionPrimaryAgents } from './checkout';
 import { isSnoozed } from './Snooze';
 import { withDays } from './MessageTimes';
 import { useConversationFoot } from './conversation-foot';
 import { useNow } from './now';
-import { ContextGauge, effortsOf, effortTaken, listedModels, ModelMarker } from './ModelPicker';
+import { ContextGauge, effortsOf, effortTaken, listedModels, ModelGoneNote, ModelMarker } from './ModelPicker';
 import { CommentNoteForm, Composer, joinedFiles, type SentDraft } from './Composer';
 import { SubagentCard, SubagentView } from './Subagents';
 import { withNote, type PendingComment } from './diff-comments';
 import { useSessionMenu } from './SessionMenu';
-import { isFreeEscape } from './escape';
+import { isFreeEscape, isSessionCovered } from './escape';
 import { addToContextMenu, selectedText } from './ContextMenu';
-import { useDraft, useDraftKeeper, useForgetDraft, useKeptState, useOwnersHolding } from './drafts';
+import { SESSION_DRAFT, ANSWERED_STEP, sessionDraft, useDraft, useDraftKeeper, useDraftPart, useForgetDraft, useKeptState, useOwnersHolding } from './drafts';
 import { ErrorAlert } from './action';
 import { ForkedDivider, forkOriginOf, useSentFiles, type ForkOrigin, type MessageFork } from './Fork';
 import { forkableLength, forkedLength, type ForkableItem } from '../shared/fork';
 
 const NEW_SESSION_DRAFT = 'new-session';
-const SESSION_DRAFT = 'session:';
 const SETUP_DRAFT = 'setup:';
-const sessionDraft = (id: number) => `${SESSION_DRAFT}${id}`;
 const setupDraft = (id: number) => `${SETUP_DRAFT}${id}`;
 const idOfDraft = (prefix: string, owner: string) => (owner.startsWith(prefix) ? Number(owner.slice(prefix.length)) : undefined);
 
@@ -71,7 +70,8 @@ const draftFiles = (parts: DraftParts | undefined) => (parts?.get('files') as Se
 const draftChoices = (parts: DraftParts | undefined) => parts?.get('choices') as NewSessionChoices | undefined;
 
 function holdsPrompt(parts: DraftParts): boolean {
-  return draftText(parts).trim() !== '' || draftFiles(parts).length > 0;
+  const textAnswersQuestion = parts.get(ANSWERED_STEP) !== undefined;
+  return (draftText(parts).trim() !== '' && !textAnswersQuestion) || draftFiles(parts).length > 0;
 }
 
 export interface NewSessionDraft {
@@ -184,6 +184,11 @@ export interface NewSessionChoices {
   approvalMode?: ApprovalMode;
 }
 
+function choicesOf(session: Session): NewSessionChoices {
+  const { projectId, workingCopy, agent, model, effort, primaryAgent, fullAccess } = session;
+  return { projectId, workingCopy: workingCopy.kind, agent, model, effort, ...(primaryAgent && { primaryAgent: { agent, id: primaryAgent } }), approvalMode: fullAccess ? 'full' : 'supervised' };
+}
+
 export interface NewSessionRestore {
   choices?: NewSessionChoices;
   error?: string;
@@ -229,12 +234,6 @@ function filesRef(choice: FormWorkingCopy, { existing, base }: { existing?: Exis
   if (choice === 'existing' && existing && 'branch' in existing) return { ref: branchName(existing.branch) };
   if ((choice === 'existing' || choice === 'copy') && existing && 'worktree' in existing && existing.worktree.branch) return { ref: existing.worktree.branch };
   return {};
-}
-
-function agentAmong(ready: string[], picked: string | undefined, defaultAgent: string | undefined): string | undefined {
-  if (picked !== undefined && ready.includes(picked)) return picked;
-  if (defaultAgent !== undefined && (ready.length === 0 || ready.includes(defaultAgent))) return defaultAgent;
-  return ready[0];
 }
 
 export function NewSession({
@@ -291,7 +290,7 @@ export function NewSession({
   const environments = useTopic('environments');
   const settings = useTopic('settings');
   const agentsOff = settings?.agentsOff ?? [];
-  const readyAgents = (environments?.find((e) => e.id === chosen?.checkout.environmentId)?.agents ?? []).filter((a) => a.state === 'ready' && !agentsOff.includes(a.name)).map((a) => a.name);
+  const readyAgents = readyAgentsOf(environments, chosen, agentsOff);
   const [pickedAgent, setPickedAgent] = useState<string | undefined>(restored?.agent);
   const agent = agentAmong(readyAgents, pickedAgent, agentsOff.includes(chosen?.defaultAgent ?? '') ? undefined : chosen?.defaultAgent);
   const agentName = agent ?? 'the agent';
@@ -681,7 +680,8 @@ export function SessionView({
   onFork?: (fork: MessageFork) => void;
 }) {
   const api = useApi();
-  const items = useTopic('transcript', { sessionId: session.id }) ?? [];
+  const transcript = useTopic('transcript', { sessionId: session.id });
+  const items = transcript ?? NO_ITEMS;
   const subagents = useTopic('subagents', { sessionId: session.id }) ?? [];
   const [viewing, setViewing] = useState<string>();
   useEffect(() => setViewing(undefined), [session.id]);
@@ -719,7 +719,7 @@ export function SessionView({
   const focusAsked = () => {
     const main = conversation.current?.closest('main');
     const own = (selector: string) => [...(main?.querySelectorAll<HTMLElement>(selector) ?? [])].find((element) => !element.closest('[data-sessions-ask]'));
-    const asked = own('.ask-panel[data-asked]') ?? own('[data-asked]');
+    const asked = own('.composer[data-asked]') ?? own('[data-asked]');
     if (asked) asked.focus();
     else focusConversation();
   };
@@ -748,11 +748,29 @@ export function SessionView({
   const shownModel = session.model ?? agentConfig?.model;
   const shownEfforts = agentConfig && agentConfig.model === shownModel ? agentConfig.efforts : effortsOf(sessionModels.listed, shownModel);
   const [hasTyped, setHasTyped] = useState(false);
-  const { panel, freeAnswer, stepKey } = useQuestionPanel(
+  const typedText = useRef('');
+  const [answeredStep] = useDraftPart<string>(sessionDraft(session.id), ANSWERED_STEP);
+  useDropSettledQuestions(session.id, items);
+  const { panel, freeAnswer, stepKey, onTyped, onKeyDown: onQuestionKey } = useQuestionPanel(
+    session.id,
     firstAsked?.kind === 'question' ? firstAsked : undefined,
     (itemId, answer) => api.invoke('sessions.answer', { id: session.id, itemId, answer }),
-    hasTyped,
+    () => (hasTyped ? typedText.current : ''),
   );
+  const loaded = transcript !== undefined;
+  useEffect(() => {
+    if (loaded && stepKey !== undefined && answeredStep === stepKey) onTyped(typedText.current);
+  }, [loaded]);
+  const latestQuestionKey = useRef(onQuestionKey);
+  latestQuestionKey.current = onQuestionKey;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const elsewhere = event.target instanceof Element && event.target.closest('[data-sessions-ask]');
+      if (!elsewhere && !isSessionCovered()) latestQuestionKey.current(event);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     if (!command) return;
@@ -842,16 +860,17 @@ export function SessionView({
   };
   const backToForm = async () => {
     const failure = session.setup?.steps.find((step) => step.state === 'failed')?.error;
+    const startedWith = items.find((item) => item.kind === 'user')?.text ?? '';
     const { sent, followUp } = await discardSetup();
     const typed = drafts.take(NEW_SESSION_DRAFT);
     const drafted = [sent, followUp, typed];
-    const text = drafted
-      .map(draftText)
+    const neverTyped = sent ? '' : startedWith;
+    const text = [neverTyped, ...drafted.map(draftText)]
       .filter(Boolean)
       .join('\n');
     const files = joinedFiles(...drafted.map(draftFiles));
     drafts.keep(NEW_SESSION_DRAFT, { text, caret: text.length, files });
-    onBackToForm?.(session.projectId, { choices: draftChoices(sent), error: failure });
+    onBackToForm?.(session.projectId, { choices: draftChoices(sent) ?? choicesOf(session), error: failure });
   };
 
   const composerSituation = (): string | undefined => {
@@ -1117,6 +1136,8 @@ export function SessionView({
       />
     ) : item.kind === 'auto-archived' ? (
       <AutoArchivedCard key={item.id} days={item.days} />
+    ) : item.kind === 'model-gone' ? (
+      <ModelGoneNote key={item.id} model={item.model} used={item.used} />
     ) : item.kind === 'notifications-paused' ? (
       <NotificationsPaused key={item.id} turns={item.turns} />
     ) : item.kind === 'session-ask' ? (
@@ -1126,7 +1147,7 @@ export function SessionView({
     ) : (
       <ErrorCard
         key={item.id}
-        message={item.message}
+        error={item}
         onRetry={offeredOn(item) === 'retry' ? retry : undefined}
         onContinue={offeredOn(item) === 'continue' ? goOn : undefined}
         atLimitReset={offeredOn(item) ? atLimitReset : undefined}
@@ -1179,7 +1200,7 @@ export function SessionView({
           <div ref={foot.attach} className="chat" role="log" aria-label="Conversation" tabIndex={-1} onPointerDown={(e) => delete e.currentTarget.dataset.keyboardFocus} onContextMenu={commentOnConversation}>
             {tail.hasEarlier && delegationFilter === 'all' && <EarlierTurns conversation={conversation} showingFrom={tail.shown[0]?.id} onShow={tail.showEarlier} />}
             {delegationFilter === 'needs' ? needsYouParts() : withDays(conversationParts, shownAt, (part, at, parts) => showShown(part, at === parts.length - 1))}
-            {unshownError && <ErrorCard message={unshownError} />}
+            {unshownError && <ErrorCard error={{ message: unshownError }} />}
             {session.setup && <SetupCard session={session} onBack={backToForm} onDiscard={async () => void (await discardSetup())} />}
             {starting && environment && (
               <div className="tools">
@@ -1202,10 +1223,15 @@ export function SessionView({
             placeholder={situation ?? (session.status === 'archived' ? 'Reply to reopen this Session…' : `Reply to ${session.agent}…`)}
             tips={situation === undefined}
             disabled={composerDisabled}
-            held={noWorktree}
-            dock={panel}
+            held={noWorktree || (!loaded && answeredStep !== undefined)}
+            dock={panel && { ref: panel.ref, label: 'Question', above: <QuestionHead panel={panel} />, below: panel.buttons }}
             clearKey={stepKey}
-            onDraftChange={(draft) => setHasTyped(draft.trim() !== '')}
+            clearKeyKnown={loaded}
+            onDraftChange={(draft) => {
+              typedText.current = draft;
+              setHasTyped(draft.trim() !== '');
+              onTyped(draft);
+            }}
             focusRequest={replyRequest + replyFocus}
             onSend={send}
             canAttach={!freeAnswer}
@@ -1249,7 +1275,7 @@ export function SessionView({
             }
             gauge={session.context && <ContextGauge context={session.context} />}
             onStop={agentWorking || stopsUserCommands || stopsBackgroundCommands(session) ? () => void runCommand(() => api.invoke('sessions.stop', { id: session.id })) : undefined}
-            commandLine={takesUserCommands ? { history: userCommandsHistory, held: !canRunNow, powerShell: environment?.bridge?.os === 'windows', run: runUserCommand } : undefined}
+            commandLine={takesUserCommands && !freeAnswer ? { history: userCommandsHistory, held: !canRunNow, powerShell: environment?.bridge?.os === 'windows', run: runUserCommand } : undefined}
             stopLabel={agentWorking ? undefined : stopsUserCommands ? 'Stop the running commands' : 'Stop the Background commands'}
             queue={
               session.queue && session.status !== 'archived' ? (
@@ -1372,6 +1398,7 @@ function SetupStepLine({ step, agent }: { step: SetupStep; agent: string }) {
   );
 }
 
+const NO_ITEMS: TranscriptItem[] = [];
 const TURNS_BEFORE_FORK = 3;
 
 function ConversationSoFar({ fork, environmentRunning }: { fork: ForkOrigin; environmentRunning: boolean }) {
@@ -1405,7 +1432,7 @@ function ConversationSoFar({ fork, environmentRunning }: { fork: ForkOrigin; env
       case 'forked':
         return <ForkedDivider key={part.id} item={part} />;
       case 'error':
-        return <ErrorCard key={part.id} message={part.message} />;
+        return <ErrorCard key={part.id} error={part} />;
       default:
         return null;
     }
@@ -1598,16 +1625,33 @@ interface AtLimitReset {
   cancel: () => void;
 }
 
-function ErrorCard({ message, onRetry, onContinue, atLimitReset }: { message: string; onRetry?: () => void; onContinue?: () => void; atLimitReset?: AtLimitReset }) {
+type ShownError = Pick<Extract<TranscriptItem, { kind: 'error' }>, 'message' | 'source' | 'limitResetsAt'>;
+
+const ERROR_TITLES: Record<ErrorSource, string> = {
+  run: 'The run failed',
+  start: "The run couldn't start",
+  agent: 'The agent stopped',
+  environment: 'The agent was cut off',
+  'worktree-script': 'The worktree script failed',
+  archive: "The Session couldn't be archived",
+  'auto-merge': "Auto-merge didn't merge",
+};
+
+const PROVIDER_REFUSAL = /provider error|provider overloaded|rate.?limit|insufficient credits|quota exceeded|\b429\b/i;
+
+function errorTitle({ message, source, limitResetsAt }: ShownError): string {
+  if (limitResetsAt !== undefined) return 'The Subscription limit was reached';
+  if ((source === undefined || source === 'run') && PROVIDER_REFUSAL.test(message)) return 'The model provider refused the run';
+  return source ? ERROR_TITLES[source] : 'Something went wrong';
+}
+
+function ErrorCard({ error, onRetry, onContinue, atLimitReset }: { error: ShownError; onRetry?: () => void; onContinue?: () => void; atLimitReset?: AtLimitReset }) {
   return (
     <div className="tools">
       <div className="tool failed">
         <div className="tool-head">
           <OctagonX className="sm" />
-          <span className="name">error</span>
-          <div className="grow" role="alert">
-            <ErrorText text={message} />
-          </div>
+          <span className="name grow">{errorTitle(error)}</span>
           {onRetry && (
             <button type="button" onClick={onRetry}>
               <RotateCw className="sm" />
@@ -1621,6 +1665,9 @@ function ErrorCard({ message, onRetry, onContinue, atLimitReset }: { message: st
             </button>
           )}
           {atLimitReset && <ContinueAtLimitReset {...atLimitReset} />}
+        </div>
+        <div className="tool-body muted" role="alert">
+          <ErrorText text={error.message} />
         </div>
       </div>
     </div>

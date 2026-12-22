@@ -46,6 +46,12 @@ export class ManualClock implements Clock {
     return times.length ? Math.min(...times) : undefined;
   }
 
+  jumpTo(time: number): void {
+    const moved = time - this.time;
+    this.time = time;
+    for (const timer of this.timers.values()) timer.at += moved;
+  }
+
   advance(ms: number): void {
     const end = this.time + ms;
     for (;;) {

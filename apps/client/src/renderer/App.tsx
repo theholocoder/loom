@@ -5,6 +5,7 @@ import {
   ArchiveRestore,
   ArrowLeftToLine,
   ArrowRightToLine,
+  CalendarClock,
   ChartColumn,
   CircleCheckBig,
   CircleDot,
@@ -59,6 +60,7 @@ import { MyIssues } from './MyIssues';
 import { MyMergeRequests } from './MyMergeRequests';
 import { ProjectPicker } from './ProjectPicker';
 import { Dashboard } from './Dashboard';
+import { couldNotStart, OpenScheduleContext, Schedules } from './Schedules';
 import { Projects, useProjectAdder } from './Projects';
 import { DraftsProvider } from './drafts';
 import { NewSession, SessionView, useForgetNewSessionDraft, useForkDraft, useHoldsNewSessionPrompt, useSetupDraftsCleanup, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
@@ -104,6 +106,7 @@ export function App({ systemLocale }: { systemLocale?: string } = {}) {
 interface OpenPage {
   name: Page;
   settingsPage?: string;
+  scheduleId?: number;
   returnFocus: HTMLElement | null;
 }
 
@@ -161,6 +164,7 @@ function Workspace() {
   const behind = view === 'session' ? selected : undefined;
   const shown = page ? undefined : behind;
   const openPage = (name: Page, settingsPage?: string) => setPage((open) => ({ name, settingsPage, returnFocus: open ? open.returnFocus : focusedElement() }));
+  const openSchedule = (scheduleId: number) => setPage((open) => ({ name: 'schedules', scheduleId, returnFocus: open ? open.returnFocus : focusedElement() }));
   useLeftoverNotice(() => openPage('settings', GIT_PAGE_ID));
   const closePage = () => {
     if (page?.returnFocus?.isConnected) page.returnFocus.focus();
@@ -329,6 +333,7 @@ function Workspace() {
 
   return (
     <NewSessionContext.Provider value={startNewSessionOn}>
+      <OpenScheduleContext.Provider value={openSchedule}>
       <AddProjectContext.Provider value={openAddProject}>
       <SquashMergesProvider value={squashMerges}>
       <WindowLayoutProvider value={layout}>
@@ -442,7 +447,7 @@ function Workspace() {
         </div>
         {page && (
           <PageWindow page={page.name} onClose={closePage}>
-            {page.name === 'settings' ? <Settings key={page.settingsPage} startAt={page.settingsPage} /> : page.name === 'dashboard' ? <Dashboard onOpenSession={select} /> : page.name === 'merge-requests' ? <MyMergeRequests onOpenSession={select} /> : page.name === 'issues' ? <MyIssues onOpenSession={select} onStartSession={(project, issue) => openNewSession({ projectId: project.id, restore: { choices: { projectId: project.id, issue } } })} /> : <Projects adder={adder} onStartSession={(project) => startNewSession(project)} />}
+            {page.name === 'settings' ? <Settings key={page.settingsPage} startAt={page.settingsPage} /> : page.name === 'dashboard' ? <Dashboard onOpenSession={select} /> : page.name === 'schedules' ? <Schedules shownId={page.scheduleId} onOpenSession={select} /> : page.name === 'merge-requests' ? <MyMergeRequests onOpenSession={select} /> : page.name === 'issues' ? <MyIssues onOpenSession={select} onStartSession={(project, issue) => openNewSession({ projectId: project.id, restore: { choices: { projectId: project.id, issue } } })} /> : <Projects adder={adder} onStartSession={(project) => startNewSession(project)} />}
           </PageWindow>
         )}
         {picking && (
@@ -492,6 +497,7 @@ function Workspace() {
       </WindowLayoutProvider>
       </SquashMergesProvider>
       </AddProjectContext.Provider>
+      </OpenScheduleContext.Provider>
     </NewSessionContext.Provider>
   );
 }
@@ -585,6 +591,7 @@ function paletteActions(app: {
     { label: `Theme: ${MATCH_SYSTEM_LABEL}`, icon: Palette, run: () => app.setTheme('system') },
     ...(Object.keys(THEMES) as Theme[]).map((theme) => ({ label: `Theme: ${THEMES[theme].label}`, icon: Palette, run: () => app.setTheme(theme) })),
     { label: 'Open Projects', icon: FolderGit2, run: () => app.openPage('projects') },
+    { label: 'Open Schedules', icon: CalendarClock, run: () => app.openPage('schedules') },
     { label: 'Open Dashboard', icon: ChartColumn, run: () => app.openPage('dashboard') },
     shortcutAction('settings', SettingsIcon, () => app.openPage('settings')),
     shortcutAction('help', Keyboard, app.showHelp),
@@ -641,12 +648,14 @@ function NewMenu({ onNewSession, onAddProject }: { onNewSession: (trigger: HTMLE
 }
 
 function PageNav({ rail, page, onPage, onFeedback }: { rail: boolean; page: Page | undefined; onPage: (page: Page) => void; onFeedback: (returnFocus: HTMLElement) => void }) {
+  const someCouldNotStart = (useTopic('schedules') ?? []).some(couldNotStart);
   return (
     <nav className={rail ? 'rail-foot' : 'side-foot'}>
       <FootButton label="Settings" icon={SettingsIcon} current={page === 'settings'} onClick={() => onPage('settings')} />
       <FootButton label="Projects" icon={FolderGit2} current={page === 'projects'} onClick={() => onPage('projects')} />
       <FootButton label="My merge requests" icon={GitPullRequest} current={page === 'merge-requests'} onClick={() => onPage('merge-requests')} />
       <FootButton label="My issues" icon={CircleDot} current={page === 'issues'} onClick={() => onPage('issues')} />
+      <FootButton label="Schedules" icon={CalendarClock} current={page === 'schedules'} alert={someCouldNotStart ? 'A Schedule could not start its Session' : undefined} onClick={() => onPage('schedules')} />
       <FootButton label="Send feedback" icon={MessageSquareText} current={false} onClick={(event) => onFeedback(event.currentTarget)} />
       <span className="grow" />
       <UpdateNotice labelled={!rail} />
@@ -702,10 +711,11 @@ function RestartToUpdate({ version, labelled }: { version: string; labelled: boo
   );
 }
 
-function FootButton({ label, icon: Icon, current, onClick }: { label: string; icon: LucideIcon; current: boolean; onClick: (event: MouseEvent<HTMLButtonElement>) => void }) {
+function FootButton({ label, icon: Icon, current, alert, onClick }: { label: string; icon: LucideIcon; current: boolean; alert?: string; onClick: (event: MouseEvent<HTMLButtonElement>) => void }) {
   return (
-    <button className="icon-btn" type="button" title={label} aria-label={label} aria-haspopup="dialog" aria-current={current ? 'page' : undefined} onClick={onClick}>
+    <button className="icon-btn" type="button" title={alert ? `${label}: ${alert}` : label} aria-label={label} aria-description={alert} aria-haspopup="dialog" aria-current={current ? 'page' : undefined} onClick={onClick}>
       <Icon />
+      {alert && <span className="foot-alert" aria-hidden />}
     </button>
   );
 }

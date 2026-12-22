@@ -1,10 +1,10 @@
 import { GitMerge, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ciErrorOf, mergeRequestRef, readCiOf, squashTitle, type ForgeKind, type MergeRequestCi, type MergeRequestDetails } from '../shared/api';
+import { ciErrorOf, failedChecks, mergeRequestRef, squashTitle, type ForgeKind, type MergeRequestCi, type MergeRequestDetails } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { countText } from '../shared/counted';
-import { changesRequestedBy } from './MergeReadiness';
+import { changesRequestedBy } from './merge-problems';
 
 export function SquashAndMergeDialog({
   kind,
@@ -26,7 +26,7 @@ export function SquashAndMergeDialog({
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
   const ref = mergeRequestRef(kind, details.number);
-  const failing = readCiOf(ci)?.checks.filter((check) => check.state === 'failed').map((check) => check.name) ?? [];
+  const failing = failedChecks(ci).map((check) => check.name);
   const askingForChanges = changesRequestedBy(details.reviews);
   const warnings: { about: string; text: ReactNode }[] = [];
   if (ciErrorOf(ci) !== undefined) warnings.push({ about: 'unreadable', text: "Loom couldn't read the CI checks." });
@@ -67,9 +67,9 @@ export function SquashAndMergeDialog({
           <button ref={cancel} type="button" onClick={onCancel}>
             Cancel
           </button>
-          <button type="button" className="primary" disabled={!title.trim()} onClick={() => onConfirm(title)}>
+          <button type="button" className={warnings.length ? undefined : 'primary'} disabled={!title.trim()} onClick={() => onConfirm(title)}>
             <GitMerge className="sm" />
-            Squash and merge
+            {warnings.length ? 'Merge anyway' : 'Squash and merge'}
           </button>
         </div>
       </div>

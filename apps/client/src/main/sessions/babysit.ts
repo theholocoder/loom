@@ -1,5 +1,5 @@
 import { UserError } from '../../shared/errors';
-import { forgeName, mergeRequestRef, readCiOf, squashTitle, type AutoMergeHold, type BabysitCheck, type BabysitCi, type BabysitStatus, type EndedMergeRequestState, type FeedbackInfo, type FeedbackItem, type MergeRequestCi, type MergeRequestState, type Project, type ReviewCount, type ReviewThread, type Session } from '../../shared/api';
+import { forgeName, MERGE_REQUEST_PROBLEMS, mergeRequestRef, readCiOf, squashTitle, type AutoMergeHold, type BabysitCheck, type BabysitCi, type BabysitStatus, type EndedMergeRequestState, type FeedbackInfo, type FeedbackItem, type Commands, type MergeRequestCi, type MergeRequestProblem, type MergeRequestState, type Project, type ReviewCount, type ReviewThread, type Session } from '../../shared/api';
 import type { Clock, TimerHandle } from '../clock';
 import { isTimeout } from '../environments/exec';
 import { ciOf, readMergeRequestActivity, type MergeRequestActivity } from '../projects/merge-request-activity';
@@ -22,6 +22,7 @@ export interface BabysitSessions {
   list(): Session[];
   setBabysit(id: number, status: BabysitStatus | undefined): void;
   setMergeRequestState(id: number, state: MergeRequestState): void;
+  sendProblems(id: number, problems: { url: string; items: FeedbackItem[] }): Promise<void>;
   deliverFeedback(id: number, delivery: FeedbackDelivery): Promise<boolean>;
   endMergeRequest(id: number, state: EndedMergeRequestState, head?: string): Promise<boolean>;
   autoMergeFailed(id: number, message: string, options: { turnOff: boolean }): Promise<void>;
@@ -40,7 +41,9 @@ interface BabysitRecord {
   url: string;
   baselined: boolean;
   seen: string[];
+  olderReviews?: { key: string; url: string }[];
   ciReported?: string;
+  sentFailures?: { head: string; runs: string[] };
   conflictsReported: boolean;
   behindReportedAt?: string;
   pending: FeedbackItem[];
@@ -73,6 +76,8 @@ export class Babysit {
   private readonly quietEnds = new Map<number, TimerHandle>();
   private readonly threadTopics = new Map<number, Topic<ReviewThread[]>>();
   private readonly polling = new Set<string>();
+  private readonly takenIn = new WeakMap<BabysitRecord, MergeRequestActivity>();
+  private readonly fixing = new Map<number, Promise<void>>();
   private readonly flushing = new Map<number, Promise<boolean>>();
   private readonly off = new Set<number>();
   private readonly noLongerOpen = new Set<number>();
@@ -199,6 +204,80 @@ export class Babysit {
     this.options.sessions.setBabysit(id, statusOf(record));
     this.save(id, record);
     void this.disarm(id, record);
+  }
+
+  fixProblems({ id, problems }: Commands['sessions.fixMergeRequest']['params']): Promise<void> {
+    if (!Array.isArray(problems) || !problems.length || !problems.every((problem) => MERGE_REQUEST_PROBLEMS.includes(problem))) throw new Error('Fixing a Merge request needs the problems to fix.');
+    const earlier = this.fixing.get(id) ?? Promise.resolve();
+    const fixed = earlier.catch(() => {}).then(() => this.askToFix(id, problems));
+    const settled = fixed.catch(() => {}).finally(() => {
+      if (this.fixing.get(id) === settled) this.fixing.delete(id);
+    });
+    this.fixing.set(id, settled);
+    return fixed;
+  }
+
+  private async askToFix(id: number, problems: MergeRequestProblem[]): Promise<void> {
+    const session = this.options.sessions.list().find((s) => s.id === id);
+    const record = this.records.get(id);
+    if (!session || !record || session.mergeRequestState !== 'open') throw new UserError('This Session has no open Merge request.');
+    const ref = this.refOf(session.projectId, record.number);
+    const activity = await this.readLatest(session, record);
+    if (this.stopped || this.records.get(id) !== record) throw new UserError("This Session's Merge request changed meanwhile. Try again.");
+    if (activity.state !== 'open') {
+      this.pollNow(id);
+      throw new UserError(`${ref} is ${activity.state}.`);
+    }
+    if (problems.includes('checks') && 'error' in activity.ci) throw new UserError(`Loom couldn't read the checks of ${ref}: ${activity.ci.error}`);
+    if (problems.includes('reviews') && activity.merging.changesRequested === undefined) throw new UserError(`Loom couldn't read the reviews of ${ref}. Try again.`);
+    if (this.polling.has(`${id}:${record.url}`)) this.pollAgain.add(id);
+    this.takeIn(id, record, activity);
+    this.decideAgain(id);
+    const older = record.olderReviews ?? [];
+    const items = problemItems(problems, activity, new Set(older.map(({ key }) => key)));
+    if (!items.length) {
+      this.publish(id, record);
+      throw new UserError(`${ref} has none of these problems any more.`);
+    }
+    const urls = new Set(items.flatMap((item) => ('url' in item ? [item.url] : [])));
+    const held = record.pending.filter((item) => items.some((sent) => sameFeedback(sent, item)));
+    const { sentFailures, conflictsReported, behindReportedAt } = record;
+    record.pending = record.pending.filter((item) => !held.includes(item));
+    record.olderReviews = older.filter(({ url }) => !urls.has(url));
+    const sends = (kind: FeedbackItem['kind']) => items.some((item) => item.kind === kind);
+    if (sends('ci-failed') && !('error' in activity.ci)) record.sentFailures = { head: activity.head, runs: activity.ci.failing.map(({ run }) => run) };
+    if (sends('conflicts')) record.conflictsReported = true;
+    if (sends('behind')) record.behindReportedAt = activity.head;
+    this.publish(id, record);
+    try {
+      await this.options.sessions.sendProblems(id, { url: record.url, items });
+    } catch (error) {
+      if (this.records.get(id) === record) {
+        record.pending.unshift(...held);
+        Object.assign(record, { olderReviews: older, sentFailures, conflictsReported, behindReportedAt });
+        if (record.pending.length) {
+          record.quietUntil ??= this.options.clock.now();
+          if (!this.off.has(id)) this.armQuietEnd(id, record);
+        }
+        this.publish(id, record);
+      }
+      throw error;
+    }
+  }
+
+  private async readLatest(session: Session, record: BabysitRecord): Promise<MergeRequestActivity> {
+    for (;;) {
+      const before = this.takenIn.get(record);
+      const activity = await this.read(session, record, { forMerging: true });
+      await this.flushing.get(session.id)?.catch(() => {});
+      if (this.takenIn.get(record) === before) return activity;
+    }
+  }
+
+  private publish(id: number, record: BabysitRecord): void {
+    this.publishThreads(id);
+    if (!this.off.has(id)) this.options.sessions.setBabysit(id, statusOf(record));
+    this.save(id, record);
   }
 
   pollAll(): void {
@@ -438,6 +517,7 @@ export class Babysit {
   }
 
   private takeIn(id: number, record: BabysitRecord, activity: MergeRequestActivity): void {
+    this.takenIn.set(record, activity);
     const now = this.options.clock.now();
     const baseline = !record.baselined;
     const seen = new Set(record.seen);
@@ -445,10 +525,14 @@ export class Babysit {
     const info: FeedbackInfo[] = baseline ? [] : activity.approvals.filter(({ key }) => !seen.has(key)).map(({ author, url }) => ({ event: 'approved', author, url }));
 
     const ci = 'error' in activity.ci ? undefined : activity.ci;
-    if (ci && (ci.status === 'failed' || ci.status === 'passed') && ci.key !== record.ciReported) {
+    const ciNewlyEnded = !!ci && (ci.status === 'failed' || ci.status === 'passed') && ci.key !== record.ciReported;
+    if (ciNewlyEnded) {
       record.ciReported = ci.key;
-      if (ci.status === 'failed') fresh.push({ kind: 'ci-failed', checks: ci.failing });
-      else if (!baseline) info.push({ event: 'ci-passed', url: record.url });
+      const sent = record.sentFailures?.head === activity.head ? record.sentFailures.runs : [];
+      const unsent = ci.failing.filter(({ run }) => !sent.includes(run));
+      const allSent = ci.failing.length > 0 && !unsent.length;
+      if (ci.status === 'failed' && !allSent) fresh.push({ kind: 'ci-failed', checks: unsent.map(({ check }) => check) });
+      else if (ci.status === 'passed' && !baseline) info.push({ event: 'ci-passed', url: record.url });
     }
     if (activity.conflicts === true && !record.conflictsReported) {
       record.conflictsReported = true;
@@ -466,11 +550,10 @@ export class Babysit {
     }
 
     // What has stopped being true by the time it would be told isn't worth waking anyone for.
-    const replacedCi = fresh.some((item) => item.kind === 'ci-failed');
     record.pending = record.pending.filter((item) => {
       if (item.kind === 'conflicts') return activity.conflicts !== false;
       if (item.kind === 'behind') return mayBeBehind;
-      return item.kind !== 'ci-failed' || ((!ci || ci.status === 'failed') && !replacedCi);
+      return item.kind !== 'ci-failed' || ((!ci || ci.status === 'failed') && !ciNewlyEnded);
     });
     record.pending.push(...fresh);
     if (!record.pending.length) record.quietUntil = undefined;
@@ -479,6 +562,9 @@ export class Babysit {
       this.armQuietEnd(id, record);
     }
     record.info.push(...info);
+    const known = new Set(activity.feedback.map(({ key }) => key));
+    const older = baseline ? known : new Set(record.olderReviews?.map(({ key }) => key));
+    record.olderReviews = activity.unresolved.flatMap(({ key, item }) => (older.has(key) && known.has(key) && 'url' in item ? [{ key, url: item.url }] : []));
     record.seen = [...activity.feedback, ...activity.approvals].map(({ key }) => key);
     record.baselined = true;
     record.lastCi = ciOf(activity.ci);
@@ -628,6 +714,22 @@ function newRecord({ number, url }: { number: number; url: string }): BabysitRec
   return { number, url, baselined: false, seen: [], conflictsReported: false, pending: [], info: [], stale: false, merge: { checksSeen: false } };
 }
 
+function problemItems(problems: MergeRequestProblem[], { ci, conflicts, behind, target, unresolved }: MergeRequestActivity, older: Set<string>): FeedbackItem[] {
+  const wants = (problem: MergeRequestProblem) => problems.includes(problem);
+  const failed = 'error' in ci ? [] : ci.failing.map(({ check }) => check);
+  const reviews = unresolved.filter(({ key, commentOnly }) => (wants('reviews') && !commentOnly) || (wants('older-reviews') && older.has(key)));
+  return [
+    ...(wants('checks') && failed.length ? [{ kind: 'ci-failed' as const, checks: failed }] : []),
+    ...(wants('conflicts') && conflicts !== false ? [{ kind: 'conflicts' as const, target }] : []),
+    ...(wants('behind') && behind !== false ? [{ kind: 'behind' as const, target }] : []),
+    ...reviews.map(({ item }) => item),
+  ];
+}
+
+function sameFeedback(a: FeedbackItem, b: FeedbackItem): boolean {
+  return a.kind === b.kind && ('url' in a ? a.url : undefined) === ('url' in b ? b.url : undefined);
+}
+
 function leftoverKey(projectId: number, number: number): string {
   return `${projectId}:${number}`;
 }
@@ -644,6 +746,6 @@ function recordOf({ ci, checks, merge, ...saved }: SavedRecord): BabysitRecord {
   return { ...record, lastCi: { ...(ci ? { status: ci } : {}), checks: checks ?? [] } };
 }
 
-function statusOf({ lastCi, reviews, lastPollAt, stale, forgeMerges, autoMergeHold }: BabysitRecord): BabysitStatus {
-  return { stale, ...(lastCi ? { ci: lastCi } : {}), ...(reviews ? { reviews } : {}), ...(lastPollAt !== undefined ? { lastPollAt } : {}), ...(forgeMerges ? { forgeMerges } : {}), ...(autoMergeHold ? { autoMergeHold } : {}) };
+function statusOf({ lastCi, reviews, olderReviews, lastPollAt, stale, forgeMerges, autoMergeHold }: BabysitRecord): BabysitStatus {
+  return { stale, ...(lastCi ? { ci: lastCi } : {}), ...(reviews ? { reviews } : {}), ...(olderReviews?.length ? { olderReviewUrls: olderReviews.map(({ url }) => url) } : {}), ...(lastPollAt !== undefined ? { lastPollAt } : {}), ...(forgeMerges ? { forgeMerges } : {}), ...(autoMergeHold ? { autoMergeHold } : {}) };
 }

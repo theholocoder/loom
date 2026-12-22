@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { forgeName as forgeNameOf, type DiffFile, type ForgeKind, type MergeRequestDiff } from '../shared/api';
+import { forgeName as forgeNameOf, type DiffFile, type DiffViewSettings, type ForgeKind, type MergeRequestDiff } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useTopic } from './api';
 import { useTheme } from './appearance';
@@ -7,22 +7,30 @@ import { DiffFiles, DiffViewToggles, useDiffView, useWide, WIDE_CHANGES_PX, type
 import type { ForgeReadState } from './forge-read';
 import type { ReviewNotes } from './ReviewNotes';
 
+export interface DiffLayout {
+  view: DiffViewSettings;
+  onChange: (change: Partial<DiffViewSettings>) => void;
+}
+
 export function MergeRequestDiffView({
   read,
   forge,
   comments,
   reviews,
+  layout,
   onRefresh,
 }: {
   read: ForgeReadState<MergeRequestDiff>;
   forge: ForgeKind | undefined;
   comments?: DiffComments;
   reviews?: ReviewNotes;
+  layout?: DiffLayout;
   onRefresh: () => void;
 }) {
   const settings = useTopic('settings');
   const theme = useTheme();
-  const [view, changeView] = useDiffView(settings?.diffView);
+  const [ownView, changeOwnView] = useDiffView(settings?.diffView);
+  const { view, onChange: changeView } = layout ?? { view: ownView, onChange: changeOwnView };
   const root = useRef<HTMLDivElement>(null);
   const wide = useWide(root, WIDE_CHANGES_PX);
   const forgeName = forgeNameOf(forge);
@@ -30,11 +38,13 @@ export function MergeRequestDiffView({
   const byPath = new Map(diff?.files.map((file) => [file.path, file]));
   return (
     <div className="changes mr-diff" ref={root}>
-      <div className="changes-bar" role="toolbar" aria-label="Merge request diff">
-        {diff?.moreFiles && <span className="muted more-files">{`${forgeName} listed only the first ${diff.files.length} files.`}</span>}
-        <span className="grow" />
-        <DiffViewToggles view={view} onChange={changeView} />
-      </div>
+      {(!layout || diff?.moreFiles) && (
+        <div className="changes-bar" role={layout ? undefined : 'toolbar'} aria-label={layout ? undefined : 'Merge request diff'}>
+          {diff?.moreFiles && <span className="muted more-files">{`${forgeName} listed only the first ${diff.files.length} files.`}</span>}
+          <span className="grow" />
+          {!layout && <DiffViewToggles view={view} onChange={changeView} />}
+        </div>
+      )}
       {read.error && (
         <div className="err mr-diff-error" role="alert">
           <ErrorText text={`Couldn't read the diff from ${forgeName}: ${read.error}`}>

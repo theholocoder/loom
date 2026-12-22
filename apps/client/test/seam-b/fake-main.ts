@@ -31,7 +31,7 @@ export const HIDDEN_PANELS: SessionPanels = { side: { panels: ['changes'], shown
 
 type Handlers = { [C in CommandName]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> };
 
-type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice' | 'nestedSessionAction' | 'agentRecovered'>;
+type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice' | 'nestedSessionAction' | 'agentRecovered' | 'schedules'>;
 
 const EMPTY: { [T in TopicName]: Topics[T] } = {
   environments: [],
@@ -59,6 +59,7 @@ const EMPTY: { [T in TopicName]: Topics[T] } = {
   cleanupNotice: null,
   nestedSessionAction: null,
   agentRecovered: null,
+  schedules: [],
 };
 
 export class FakeMain implements LoomApi {
@@ -186,7 +187,7 @@ export class FakeMain implements LoomApi {
       'sessions.stopServers': () => {},
       'sessions.worktreeServers': () => [],
       'sessions.requestMergeRequest': () => {},
-      'sessions.requestRebase': () => {},
+      'sessions.fixMergeRequest': () => {},
       'sessions.linkMergeRequest': () => {},
       'sessions.mergeRequest': () => {
         throw new Error('sessions.mergeRequest is not scripted');
@@ -245,6 +246,13 @@ export class FakeMain implements LoomApi {
       'feedback.send': () => {},
       'worktrees.findLeftovers': () => this.value('leftoverWorktrees'),
       'worktrees.removeLeftover': () => ({ removed: true }),
+      'schedules.create': (draft) => ({ ...draft, id: 1, paused: false }),
+      'schedules.edit': (schedule) => ({ ...schedule, paused: false }),
+      'schedules.setPaused': () => {},
+      'schedules.runNow': () => {
+        throw new Error('schedules.runNow is not scripted');
+      },
+      'schedules.delete': () => {},
       ...handlers,
     };
   }

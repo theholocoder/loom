@@ -1,9 +1,21 @@
-import { Check } from 'lucide-react';
+import { Check, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { LoomApi } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi } from './api';
 import { ErrorAlert } from './action';
+
+export function SettingsCard({ id, icon: Icon, title, children }: { id: string; icon: LucideIcon; title: string; children: ReactNode }) {
+  return (
+    <section className="card settings-section" aria-labelledby={`${id}-title`}>
+      <div className="card-head">
+        <Icon className="sm" />
+        <h2 id={`${id}-title`}>{title}</h2>
+      </div>
+      {children}
+    </section>
+  );
+}
 
 export function Setting({ title, description, wide, glows, children }: { title: ReactNode; description?: ReactNode; wide?: boolean; glows?: boolean; children: ReactNode }) {
   return (

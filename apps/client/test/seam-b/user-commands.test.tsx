@@ -163,6 +163,16 @@ describe("the composer's command line", () => {
     expect(composer.queryByRole('textbox', { name: 'Command' })).toBeNull();
   });
 
+  it('leaves the answer to a question as typed, even one starting with !', () => {
+    const { composer } = open({ ...finished, waitingReason: 'question' }, [
+      { kind: 'question', id: 0, message: 'Which pattern should be ignored?', state: 'asked', fields: [{ key: 'q0', type: 'text', title: 'Pattern', required: false }] },
+    ]);
+
+    press(composer.getByRole('textbox', { name: 'Prompt' }), '!');
+
+    expect(composer.queryByRole('textbox', { name: 'Command' })).toBeNull();
+  });
+
   it('quotes a path for the shell that runs it', () => {
     expect(shellQuoted("it's.md", { powerShell: false })).toBe("'it'\\''s.md'");
     expect(shellQuoted("it's.md", { powerShell: true })).toBe("'it''s.md'");

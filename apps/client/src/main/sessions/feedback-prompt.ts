@@ -27,10 +27,6 @@ const FORCE_PUSH = '`git push --force-with-lease`';
 
 type BranchItem = Extract<FeedbackItem, { kind: 'conflicts' | 'behind' }>;
 
-export function rebasePrompt(url: string, item: BranchItem): string {
-  return `${rebaseText(item)} It is ${url}.`;
-}
-
 function rebaseText(item: BranchItem): string {
   return item.kind === 'conflicts'
     ? `The Merge request has conflicts with ${targetOf(item)}: fetch it, rebase the branch onto it resolving them, then push with ${FORCE_PUSH}.`

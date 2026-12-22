@@ -6,6 +6,7 @@ import { UserError, withDetails } from '../../shared/errors';
 import type { ExecResult } from './exec';
 
 const NOT_A_REPOSITORY = "it isn't in a git repository";
+const MERGE_CONFLICTS = 'there are merge conflicts to resolve';
 
 type Explainer = (output: string, cli: string) => string | undefined;
 
@@ -24,7 +25,7 @@ const EXPLAINERS: Explainer[] = [
   (out) => quoted(/Unable to create '([^']+\.lock)': File exists/.exec(out), (lock) => `another git command is running there, or one stopped and left ${lock} behind; wait for it, or delete that file`),
   (out) => (/contains modified or untracked files, use --force/.test(out) ? 'it has changes that would be lost' : undefined),
   (out) => (/would be overwritten by (?:checkout|merge)/.test(out) ? 'your local changes would be overwritten' : undefined),
-  (out) => (/\bCONFLICT\b|Merge conflict|fix conflicts/.test(out) ? 'there are merge conflicts to resolve' : undefined),
+  (out) => (/\bCONFLICT\b|Merge conflict|fix conflicts/.test(out) ? MERGE_CONFLICTS : undefined),
   (out) => (/Please tell me who you are|unable to auto-detect email address/.test(out) ? "git doesn't know who you are: set your user.name and user.email" : undefined),
   (out) => (/nothing to commit/.test(out) ? "there's nothing to commit" : undefined),
   (out) => quoted(/Could not resolve host(?:name)?:? '?([^\s':]+)/i.exec(out) ?? /dial tcp: lookup ([^\s:]+)/.exec(out), (host) => `couldn't reach ${host}: check your network connection`),
@@ -35,6 +36,7 @@ const EXPLAINERS: Explainer[] = [
   (out) => (/Authentication failed|could not read Username|terminal prompts disabled/i.test(out) ? "the server didn't accept your credentials" : undefined),
   (out) => (/Repository not found|does not appear to be a git repository/i.test(out) ? "the repository wasn't found, or you don't have access to it" : undefined),
   // The Forge CLIs only: git would say these of other things (a hook's "command not found", say).
+  (out, cli) => (cli !== 'git' && /merge conflicts|merge commit cannot be cleanly created/i.test(out) ? MERGE_CONFLICTS : undefined),
   (out, cli) => (cli !== 'git' && /\b401\b|not logged in|auth login|unauthorized|no token/i.test(out) ? `${cli} isn't signed in: run \`${cli} auth login\`` : undefined),
   (out, cli) => (cli !== 'git' && /rate limit/i.test(out) ? 'the Forge API rate limit is used up: try again in a while' : undefined),
   (out, cli) => (cli !== 'git' && /\b403\b|Forbidden/i.test(out) ? "you don't have permission to do that" : undefined),

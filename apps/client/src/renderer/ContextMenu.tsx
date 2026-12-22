@@ -1,4 +1,4 @@
-import { Copy, type LucideIcon } from 'lucide-react';
+import { Copy, Ellipsis, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Popover } from './Popover';
@@ -106,6 +106,19 @@ export function MenuButtonMenu({ anchor, label, sections, onClose }: { anchor: R
   };
   if (item?.open) return <>{item.open(anchor, close)}</>;
   return <MenuItems anchor={anchor} label={label} sections={sections.filter((section) => section.length > 0)} onPick={setItem} onClose={close} maxHeight={MENU_MAX_HEIGHT} />;
+}
+
+export function MenuButton({ title, label, menuLabel = label, className, sections }: { title: string; label: string; menuLabel?: string; className?: string; sections: ContextMenuSection[] }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button ref={trigger} className={className} type="button" title={title} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Ellipsis className={className ? undefined : 'sm'} />
+      </button>
+      {open && <MenuButtonMenu anchor={trigger} label={menuLabel} sections={sections} onClose={() => setOpen(false)} />}
+    </>
+  );
 }
 
 const MENU_MAX_HEIGHT = 520;

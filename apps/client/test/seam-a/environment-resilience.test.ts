@@ -99,7 +99,7 @@ describe('the Sessions of a bridge that dies', () => {
     expect(await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'error'), { sessionId: id })).toEqual([
       { kind: 'user', at: expect.any(Number), id: expect.any(Number), text: 'Go' },
       { kind: 'agent', at: expect.any(Number), id: expect.any(Number), text: 'Working on it', streaming: false },
-      { kind: 'error', id: expect.any(Number), message: 'Environment restarted' },
+      { kind: 'error', id: expect.any(Number), message: 'Environment restarted', source: 'environment' },
     ]);
   });
 
@@ -179,7 +179,7 @@ describe('a native bridge that fails to start', () => {
     expect(failed).toMatchObject({ waitingReason: 'error', error: expect.stringMatching(/^Native could not start: /) });
     expect(await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'error'), { sessionId: id })).toEqual([
       { kind: 'user', at: expect.any(Number), id: expect.any(Number), text: 'Fix it' },
-      { kind: 'error', id: expect.any(Number), message: failed.error },
+      { kind: 'error', id: expect.any(Number), message: failed.error, source: 'start' },
     ]);
 
     main.setBridgePath(realBridgePath);

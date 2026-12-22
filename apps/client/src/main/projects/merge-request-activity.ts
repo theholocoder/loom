@@ -10,6 +10,10 @@ export interface KeyedFeedback {
   item: FeedbackItem;
 }
 
+export interface UnresolvedFeedback extends KeyedFeedback {
+  commentOnly?: boolean;
+}
+
 export interface MergeRequestApproval {
   key: string;
   author: string;
@@ -18,12 +22,18 @@ export interface MergeRequestApproval {
 
 export interface CiRun extends ReadCi {
   key?: string;
-  failing: FeedbackCheck[];
+  failing: FailedRun[];
+}
+
+export interface FailedRun {
+  run: string;
+  check: FeedbackCheck;
 }
 
 export interface MergeRequestActivity {
   state: MergeRequestState;
   feedback: KeyedFeedback[];
+  unresolved: UnresolvedFeedback[];
   approvals: MergeRequestApproval[];
   ci: CiRun | UnreadableCi;
   /** Absent while the Forge hasn't worked it out. */
@@ -165,19 +175,12 @@ async function readGitHub(call: BridgeCall, host: string, repository: string, nu
   const others = <T extends GitHubAuthored>(list: T[]) => list.filter((entry) => entry.author?.login.toLowerCase() !== own);
 
   const reviews = others(pull.reviews.nodes);
-  const feedback: KeyedFeedback[] = reviews.flatMap((review) => {
-    if (review.state !== 'CHANGES_REQUESTED' && review.state !== 'COMMENTED') return [];
-    const comments = review.comments.nodes.map((c) => ({ path: c.path, ...lineOf(c.line ?? c.originalLine), excerpt: excerptOf(c.body), url: c.url }));
-    if (review.state === 'COMMENTED' && !review.body.trim() && !comments.length) return [];
-    return [{ key: `review:${review.databaseId}`, item: { kind: 'review', author: authorOf(review), verdict: review.state === 'CHANGES_REQUESTED' ? 'changes-requested' : 'commented', excerpt: excerptOf(review.body), url: review.url, comments } }];
-  });
+  const feedback: KeyedFeedback[] = reviews.flatMap((review) => gitHubReview(review) ?? []);
   for (const comment of others(pull.comments.nodes)) feedback.push({ key: `comment:${comment.databaseId}`, item: { kind: 'comment', author: authorOf(comment), excerpt: excerptOf(comment.body), url: comment.url } });
 
   const approvals = reviews.filter((r) => r.state === 'APPROVED').map((r) => ({ key: `review:${r.databaseId}`, author: authorOf(r), url: r.url }));
   const commit = pull.commits.nodes[0]?.commit;
-  const verdicts = new Map<string, string>();
-  for (const review of reviews) if (review.state !== 'COMMENTED' && review.state !== 'PENDING') verdicts.set(authorOf(review), review.state);
-  const changesRequested = [...verdicts.values()].includes('CHANGES_REQUESTED');
+  const changesRequested = lastVerdicts(reviews).some((review) => review.state === 'CHANGES_REQUESTED');
   return {
     reviews: {
       reviews: approvals.length + feedback.filter(({ item }) => item.kind === 'review').length,
@@ -186,6 +189,7 @@ async function readGitHub(call: BridgeCall, host: string, repository: string, nu
     },
     state: gitHubState(pull.state),
     feedback,
+    unresolved: gitHubUnresolved(pull.reviews.nodes, reviews, pull.reviewThreads.nodes),
     approvals,
     ci: gitHubCi(commit?.oid ?? '', commit?.statusCheckRollup ?? undefined),
     ...gitHubBranch(pull),
@@ -222,6 +226,37 @@ async function readGitHub(call: BridgeCall, host: string, repository: string, nu
   };
 }
 
+function gitHubReview(review: GitHubReview): KeyedFeedback | undefined {
+  if (review.state !== 'CHANGES_REQUESTED' && review.state !== 'COMMENTED') return undefined;
+  const comments = review.comments.nodes.map((c) => ({ path: c.path, ...lineOf(c.line ?? c.originalLine), excerpt: excerptOf(c.body), url: c.url }));
+  if (review.state === 'COMMENTED' && !review.body.trim() && !comments.length) return undefined;
+  return { key: `review:${review.databaseId}`, item: { kind: 'review', author: authorOf(review), verdict: review.state === 'CHANGES_REQUESTED' ? 'changes-requested' : 'commented', excerpt: excerptOf(review.body), url: review.url, comments } };
+}
+
+function lastVerdicts(reviews: GitHubReview[]): GitHubReview[] {
+  const last = new Map<string, GitHubReview>();
+  for (const review of reviews) if (review.state !== 'COMMENTED' && review.state !== 'PENDING') last.set(authorOf(review), review);
+  return [...last.values()];
+}
+
+function gitHubUnresolved(all: GitHubReview[], byOthers: GitHubReview[], threads: GitHubThread[]): UnresolvedFeedback[] {
+  const urlsOf = (resolved: boolean) => new Set(threads.filter((thread) => thread.isResolved === resolved).flatMap((thread) => thread.comments.nodes.map((c) => c.url)));
+  const open = urlsOf(false);
+  const resolved = urlsOf(true);
+  const verdicts = lastVerdicts(all);
+  const standing = new Set(verdicts.filter((review) => review.state === 'CHANGES_REQUESTED'));
+  const settledSince = (review: GitHubReview) => verdicts.some((verdict) => verdict.state !== 'CHANGES_REQUESTED' && authorOf(verdict) === authorOf(review) && all.indexOf(verdict) > all.indexOf(review));
+  return all.flatMap((review) => {
+    if (review.state === 'COMMENTED' && byOthers.includes(review) && !review.comments.nodes.length && !settledSince(review)) {
+      const said = gitHubReview(review);
+      return said ? [{ ...said, commentOnly: true }] : [];
+    }
+    const hasOpenThread = byOthers.includes(review) && review.comments.nodes.some((c) => open.has(c.url));
+    if (!standing.has(review) && !hasOpenThread) return [];
+    return gitHubReview({ ...review, comments: { nodes: review.comments.nodes.filter((c) => !resolved.has(c.url)) } }) ?? [];
+  });
+}
+
 const GITHUB_FAILED = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED', 'ERROR']);
 const GITHUB_PASSED = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 
@@ -239,11 +274,11 @@ export function gitHubCi(oid: string, rollup: { state: string; contexts: { nodes
       : { run: `${c.context}@${c.createdAt}`, name: c.context, url: c.targetUrl, result: c.state === 'PENDING' || c.state === 'EXPECTED' ? undefined : c.state },
   );
   const checks = results.map((r) => listedCheck(r.name, gitHubCheckState(r.result), r.url));
-  if (rollup.state === 'PENDING' || rollup.state === 'EXPECTED') return { status: 'pending', failing: [], checks };
+  const failing = results.filter((r) => r.result !== undefined && GITHUB_FAILED.has(r.result)).map(failedRun);
+  if (rollup.state === 'PENDING' || rollup.state === 'EXPECTED') return { status: 'pending', failing, checks };
   if (!results.length) return { failing: [], checks };
-  if (results.some((r) => r.result === undefined)) return { status: 'pending', failing: [], checks };
-  const failing = results.filter((r) => GITHUB_FAILED.has(r.result!));
-  if (failing.length) return { status: 'failed', key: `failed:${oid}:${failing.map((r) => r.run).sort().join(',')}`, failing: failing.map(checkOf), checks };
+  if (results.some((r) => r.result === undefined)) return { status: 'pending', failing, checks };
+  if (failing.length) return { status: 'failed', key: `failed:${oid}:${failing.map((r) => r.run).sort().join(',')}`, failing, checks };
   return rollup.state === 'SUCCESS' && results.every((r) => GITHUB_PASSED.has(r.result!)) ? { status: 'passed', key: `passed:${oid}`, failing: [], checks } : { failing: [], checks };
 }
 
@@ -302,13 +337,13 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
   const url = request.web_url;
   const byOthers = (note: GitLabNote) => !note.system && note.author.username.toLowerCase() !== own;
 
-  const feedback: KeyedFeedback[] = notes
-    .filter(byOthers)
-    .reverse()
-    .map((note) => {
-      const path = note.position?.new_path ?? note.position?.old_path;
-      return { key: `note:${note.id}`, item: { kind: 'comment', author: note.author.username, ...(path ? { path } : {}), ...lineOf(note.position?.new_line ?? note.position?.old_line), excerpt: excerptOf(note.body), url: `${url}#note_${note.id}` } };
-    });
+  const feedbackOf = (note: GitLabNote): KeyedFeedback => {
+    const path = note.position?.new_path ?? note.position?.old_path;
+    return { key: `note:${note.id}`, item: { kind: 'comment', author: note.author.username, ...(path ? { path } : {}), ...lineOf(note.position?.new_line ?? note.position?.old_line), excerpt: excerptOf(note.body), url: `${url}#note_${note.id}` } };
+  };
+  const feedback = notes.filter(byOthers).reverse().map(feedbackOf);
+  const openDiscussions = discussions.filter(({ notes }) => notes.some((note) => note.resolvable && !note.resolved) && notes.some(byOthers));
+  const requestingChanges = (reviewers ?? []).filter(({ state }) => state === 'requested_changes');
 
   const ci = await gitLabCi(run, project, request.head_pipeline ?? undefined);
   const ciOfHead = !forMerging || (await isPipelineOf(run, project, request));
@@ -316,10 +351,14 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
   return {
     state: gitLabState(request.state),
     feedback,
+    unresolved: [
+      ...requestingChanges.map(({ user: { username } }): KeyedFeedback => ({ key: `requested-changes:${username}`, item: { kind: 'review', author: username, verdict: 'changes-requested', excerpt: '', url, comments: [] } })),
+      ...openDiscussions.flatMap((discussion) => discussion.notes.filter(byOthers).map(feedbackOf)),
+    ],
     reviews: { reviews: approved.length, comments: feedback.length, changesRequested: false },
     approvals: approved.map(({ user: u }) => ({ key: `approval:${u.username}`, author: u.username, url })),
     ci,
-    conflicts: request.has_conflicts,
+    conflicts: request.has_conflicts || !GITLAB_CHECKING.has(request.detailed_merge_status ?? '') ? request.has_conflicts : undefined,
     behind: request.detailed_merge_status === 'need_rebase' ? true : GITLAB_UP_TO_DATE.has(request.detailed_merge_status ?? '') ? false : undefined,
     target: request.target_branch,
     head: request.sha ?? '',
@@ -327,8 +366,8 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
       title: request.title,
       description: request.description ?? '',
       draft: !!(request.draft ?? request.work_in_progress),
-      changesRequested: reviewers?.some(({ state }) => state === 'requested_changes'),
-      openThreads: discussions.filter(({ notes }) => notes.some((note) => note.resolvable) && notes.some((note) => note.resolvable && !note.resolved) && notes.some(byOthers)).length,
+      changesRequested: reviewers && requestingChanges.length > 0,
+      openThreads: openDiscussions.length,
       ciOfHead,
       allowed: request.detailed_merge_status === 'mergeable',
       forgeCanMergeLater: ciOfHead && GITLAB_ACTIVE.has(request.head_pipeline?.status ?? '') && GITLAB_WAITS_ONLY_FOR_CI.has(request.detailed_merge_status ?? ''),
@@ -357,9 +396,16 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
 /** What GitLab says only of a branch it doesn't need rebased: a conflict is checked for before it. */
 const GITLAB_UP_TO_DATE = new Set(['mergeable', 'conflict']);
 
-async function gitLabReviewers(run: (args: string[]) => Promise<unknown>, path: string): Promise<{ state?: string }[] | undefined> {
+const GITLAB_CHECKING = new Set(['unchecked', 'checking', 'preparing']);
+
+interface GitLabReviewer {
+  user: { username: string };
+  state?: string;
+}
+
+async function gitLabReviewers(run: (args: string[]) => Promise<unknown>, path: string): Promise<GitLabReviewer[] | undefined> {
   try {
-    return (await run(['api', path])) as { state?: string }[];
+    return (await run(['api', path])) as GitLabReviewer[];
   } catch {
     return undefined;
   }
@@ -398,12 +444,12 @@ async function readGitLabCi(run: (args: string[]) => Promise<unknown>, project: 
   const pipelineProject = pipeline.project_id === undefined ? project : `projects/${pipeline.project_id}`;
   const all = (await run(['api', `${pipelineProject}/pipelines/${pipeline.id}/jobs?per_page=100`])) as { id: number; name: string; status: string; web_url: string }[];
   const checks = all.map((job) => listedCheck(job.name, gitLabCheckState(job.status), job.web_url));
-  if (GITLAB_PENDING.has(pipeline.status)) return { status: 'pending', failing: [], checks };
-  if (pipeline.status === 'success') return { status: 'passed', key: `passed:${pipeline.id}`, failing: [], checks };
-  if (pipeline.status !== 'failed') return { failing: [], checks };
-  const jobs = all.filter((job) => job.status === 'failed');
+  const failing = all.filter((job) => job.status === 'failed').map((job) => failedRun({ run: `${job.id}`, name: job.name, url: job.web_url }));
+  if (GITLAB_PENDING.has(pipeline.status)) return { status: 'pending', failing, checks };
+  if (pipeline.status === 'success') return { status: 'passed', key: `passed:${pipeline.id}`, failing, checks };
+  if (pipeline.status !== 'failed') return { failing, checks };
   // A retried job keeps its pipeline but not its id: failing again is news.
-  return { status: 'failed', key: `failed:${pipeline.id}:${jobs.map((job) => job.id).sort((a, b) => a - b).join(',')}`, failing: jobs.map((job) => ({ name: job.name, url: job.web_url })), checks };
+  return { status: 'failed', key: `failed:${pipeline.id}:${failing.map(({ run }) => Number(run)).sort((a, b) => a - b).join(',')}`, failing, checks };
 }
 
 function gitLabCheckState(status: string): BabysitCheckState {
@@ -433,8 +479,8 @@ export function listedCheck(name: string, state: BabysitCheckState, url: string 
   return { name, state, ...(url ? { url } : {}) };
 }
 
-function checkOf({ name, url }: { name: string; url: string | null }): FeedbackCheck {
-  return { name, ...(url ? { url } : {}) };
+function failedRun({ run, name, url }: { run: string; name: string; url: string | null }): FailedRun {
+  return { run, check: { name, ...(url ? { url } : {}) } };
 }
 
 /** The line a GitHub review comment is on, as its hunk's last line holds it, without its diff marker. */

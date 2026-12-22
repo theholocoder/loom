@@ -1,4 +1,4 @@
-import { Brain, Cpu, Gauge } from 'lucide-react';
+import { Brain, Cpu, Gauge, RefreshCwOff } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_EFFORT, modelNameIn, type ContextUsage, type ModelChoice, type TranscriptItem } from '../shared/api';
 import { useApi } from './api';
@@ -132,6 +132,17 @@ export function ModelMarker({ item, models }: { item: Extract<TranscriptItem, { 
       <Cpu className="sm" />
       <span>
         {parts.flatMap((part, i) => (i ? [', ', part] : [part]))} from the next prompt
+      </span>
+    </div>
+  );
+}
+
+export function ModelGoneNote({ model, used }: { model: string; used?: string }) {
+  return (
+    <div className="interruption" role="note">
+      <RefreshCwOff className="sm" />
+      <span>
+        {model} is no longer offered, so this run uses {used ? `the Project's default, ${used}` : "the agent's default model"}.
       </span>
     </div>
   );

@@ -340,6 +340,13 @@ export class Environment {
     if (this.connection === connection) this.update({ shellEnvironment: source });
   }
 
+  answers(): Promise<boolean> {
+    return this.request('ping', PING_TIMEOUT_MS).then(
+      () => true,
+      () => false,
+    );
+  }
+
   async stop(): Promise<void> {
     this.stopped = true;
     this.cancelPing();

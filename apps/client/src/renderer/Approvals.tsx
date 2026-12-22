@@ -1,10 +1,8 @@
 import { ShieldAlert } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
-import { APPROVAL_CATEGORIES, type ApprovalDecision, type ApprovalState, type TranscriptItem } from '../shared/api';
+import { useId, useState, type ReactNode } from 'react';
+import { APPROVAL_CATEGORIES, type ApprovalDecision, type ApprovalItem, type ApprovalState, type ApprovalActionKind } from '../shared/api';
 import { AskCard, SubagentHint } from './Questions';
 import { ErrorAlert, useAction } from './action';
-
-type Approval = Extract<TranscriptItem, { kind: 'approval' }>;
 
 const STATES: Record<ApprovalState, string | undefined> = {
   asked: undefined,
@@ -15,17 +13,48 @@ const STATES: Record<ApprovalState, string | undefined> = {
   expired: 'No longer asked',
 };
 
-export function ApprovalCard({ item, label = 'Approval request', from, onDecide }: { item: Approval; label?: string; from?: ReactNode; onDecide: (decision: ApprovalDecision, message?: string) => Promise<void> }) {
+const SHELL_TOOLS = new Set(['shell', 'bash', 'execute']);
+
+function actionKindOf(item: ApprovalItem): ApprovalActionKind | undefined {
+  return item.actionKind ?? (SHELL_TOOLS.has(item.tool.toLowerCase()) ? 'command' : undefined);
+}
+
+function titleOf(item: ApprovalItem, actionKind: ApprovalActionKind | undefined): string {
+  const files = item.detail.includes('\n') ? 'these files' : 'this file';
+  switch (actionKind) {
+    case 'command':
+      return 'Run this command?';
+    case 'change':
+      return `Change ${files}?`;
+    case 'delete':
+      return `Delete ${files}?`;
+    case 'move':
+      return 'Move files?';
+    case 'read':
+      return `Read ${files}?`;
+    case 'tool':
+      return `Use ${item.tool}?`;
+    default:
+      return 'Allow this action?';
+  }
+}
+
+export function ApprovalCard({ item, label = 'Approval request', from, onDecide }: { item: ApprovalItem; label?: string; from?: ReactNode; onDecide: (decision: ApprovalDecision, message?: string) => Promise<void> }) {
   const asked = item.state === 'asked';
   const { busy, error, run } = useAction();
   const [message, setMessage] = useState('');
   const category = item.category ? APPROVAL_CATEGORIES[item.category] : undefined;
+  const scopeId = useId();
+  const actionKind = actionKindOf(item);
+  const forSession = category && !item.defaultBranch ? category : undefined;
   const decide = (decision: ApprovalDecision) => run(() => onDecide(decision, decision === 'deny' && message.trim() ? message.trim() : undefined));
   return (
-    <AskCard label={label} icon={<ShieldAlert className="sm" />} name={item.tool} asked={asked} state={STATES[item.state]} from={from}>
+    <AskCard label={label} icon={<ShieldAlert className="sm" />} title={titleOf(item, actionKind)} asked={asked} state={STATES[item.state]} chip={category?.label} from={from}>
       <SubagentHint subagent={item.subagent} />
-      <pre className="tech approval-detail">{item.detail}</pre>
-      {category && <p className="muted ask-hint">{category.label}</p>}
+      <div className="tech approval-detail">
+        {item.folder && <p className="approval-folder">{`in ${item.folder}`}</p>}
+        <pre className={actionKind === 'command' ? 'approval-command' : undefined}>{item.detail}</pre>
+      </div>
       {item.defaultBranch && asked && <p className="muted ask-hint">{`A push to ${item.defaultBranch}, the default branch, always asks.`}</p>}
       {!asked && item.message && <p className="ask-hint">{`Told the agent: ${item.message}`}</p>}
       {asked && (
@@ -35,8 +64,8 @@ export function ApprovalCard({ item, label = 'Approval request', from, onDecide 
             <button className="primary" type="button" disabled={busy} onClick={() => void decide('once')}>
               Approve once
             </button>
-            {category && !item.defaultBranch && (
-              <button type="button" aria-label={`Approve for this Session: ${category.label}`} title={`Approve every “${category.label}” request for the rest of this Session`} disabled={busy} onClick={() => void decide('session')}>
+            {forSession && (
+              <button type="button" aria-label={`Approve for this Session: ${forSession.label}`} aria-describedby={scopeId} disabled={busy} onClick={() => void decide('session')}>
                 Approve for this Session
               </button>
             )}
@@ -46,6 +75,11 @@ export function ApprovalCard({ item, label = 'Approval request', from, onDecide 
               </button>
             )}
           </div>
+          {forSession && (
+            <p className="muted ask-hint" id={scopeId}>
+              {`“For this Session” approves every request on ${forSession.scope}.`}
+            </p>
+          )}
           <div className="approval-deny">
             <input
               className="approval-message"

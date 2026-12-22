@@ -528,6 +528,27 @@ export const migrations: Migration[] = [
       .execute();
   },
   async (db) => {
+    await db.schema
+      .createTable('schedules')
+      .addColumn('id', 'integer', (c) => c.primaryKey())
+      .addColumn('project_id', 'integer', (c) => c.notNull())
+      .addColumn('name', 'text', (c) => c.notNull())
+      .addColumn('prompt', 'text', (c) => c.notNull())
+      .addColumn('working_copy', 'text', (c) => c.notNull())
+      .addColumn('agent', 'text', (c) => c.notNull())
+      .addColumn('model', 'text')
+      .addColumn('effort', 'text')
+      .addColumn('primary_agent', 'text')
+      .addColumn('approval_mode', 'text', (c) => c.notNull())
+      .addColumn('days', 'text', (c) => c.notNull())
+      .addColumn('time', 'text', (c) => c.notNull())
+      .addColumn('paused', 'integer', (c) => c.notNull())
+      .addColumn('handled_through', 'integer', (c) => c.notNull())
+      .addColumn('last_result', 'text')
+      .execute();
+    await db.schema.alterTable('sessions').addColumn('schedule_id', 'integer').execute();
+  },
+  async (db) => {
     await db.schema.alterTable('queued_messages').addColumn('user_commands', 'text').execute();
   },
 ];

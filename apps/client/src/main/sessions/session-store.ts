@@ -45,6 +45,7 @@ const COLUMNS = {
   fullAccess: (full) => ({ approval_mode: full ? 'full' : 'supervised' }),
   parentId: (parentId) => ({ parent_id: parentId ?? null }),
   treeId: (treeId) => ({ tree_id: treeId ?? null }),
+  scheduleId: (scheduleId) => ({ schedule_id: scheduleId ?? null }),
   status: (status) => ({ status }),
   setup: LIVE,
   worktreeMissing: LIVE,
@@ -223,6 +224,7 @@ export function fromRow(row: Row & { id: number }): Session {
     fullAccess: row.approval_mode === 'full' || undefined,
     parentId: row.parent_id ?? undefined,
     treeId: row.tree_id ?? undefined,
+    scheduleId: row.schedule_id ?? undefined,
   });
 }
 

@@ -2,10 +2,10 @@ import { X } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useWindowLayout } from './WindowLayout';
 
-export type Page = 'projects' | 'merge-requests' | 'issues' | 'dashboard' | 'settings';
+export type Page = 'projects' | 'merge-requests' | 'issues' | 'schedules' | 'dashboard' | 'settings';
 
-const PAGE_TITLES: Record<Page, string> = { projects: 'Projects', 'merge-requests': 'My merge requests', issues: 'My issues', dashboard: 'Dashboard', settings: 'Settings' };
-const COMPACT: ReadonlySet<Page> = new Set(['projects', 'settings']);
+const PAGE_TITLES: Record<Page, string> = { projects: 'Projects', 'merge-requests': 'My merge requests', issues: 'My issues', schedules: 'Schedules', dashboard: 'Dashboard', settings: 'Settings' };
+const COMPACT: ReadonlySet<Page> = new Set(['projects', 'schedules', 'settings']);
 
 export const PAGE_WINDOW_CLASS = 'page-window';
 

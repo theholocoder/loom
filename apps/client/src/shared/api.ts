@@ -2,6 +2,7 @@ import type { Appearance } from './appearance';
 import type { DateSettings } from './dates';
 import type { LayoutSettings, PanelArea, PanelDimension, PanelKind, PanelStack, SessionPanels } from './panels';
 import type { ProjectColor } from './projects';
+import type { Schedule, ScheduleDraft } from './schedules';
 import type { SettingsChange } from './settings';
 import type { KeybindingSettings, Shortcut, ShortcutName } from './shortcuts';
 import type { InboxSettings } from './window';
@@ -132,6 +133,11 @@ export const SUBSCRIPTION_LIMIT_KEYS = ['fiveHour', 'weekly', 'fableWeekly'] as 
 export type SubscriptionLimitKey = (typeof SUBSCRIPTION_LIMIT_KEYS)[number];
 export type UsageChipLimit = 'auto' | SubscriptionLimitKey;
 export const isUsageChipLimit = (value: unknown): value is UsageChipLimit => value === 'auto' || SUBSCRIPTION_LIMIT_KEYS.includes(value as SubscriptionLimitKey);
+
+export function limitsOn(model: string | undefined, { fiveHour, weekly, fableWeekly }: SubscriptionLimitReport): SubscriptionLimit[] {
+  const onFable = model !== undefined && /fable/i.test(model);
+  return [fiveHour, weekly, onFable ? fableWeekly : undefined].filter((limit) => limit !== undefined);
+}
 
 export interface SubscriptionLimits extends SubscriptionLimitReport {
   agent: string;
@@ -314,6 +320,10 @@ export function readCiOf(ci: MergeRequestCi | undefined): ReadCi | undefined {
   return ci && !('error' in ci) ? ci : undefined;
 }
 
+export function failedChecks(ci: MergeRequestCi | undefined): BabysitCheck[] {
+  return readCiOf(ci)?.checks.filter((check) => check.state === 'failed') ?? [];
+}
+
 export function ciErrorOf(ci: MergeRequestCi | undefined): string | undefined {
   return ci && 'error' in ci ? ci.error : undefined;
 }
@@ -325,6 +335,7 @@ export interface BabysitStatus {
   reviews?: ReviewCount;
   forgeMerges?: boolean;
   autoMergeHold?: AutoMergeHold;
+  olderReviewUrls?: string[];
 }
 
 export type AutoMergeHold =
@@ -376,6 +387,10 @@ export interface MergeRequestComment {
 }
 
 export type BranchProblem = 'conflicts' | 'behind';
+
+export const MERGE_REQUEST_PROBLEMS = ['checks', 'conflicts', 'behind', 'reviews', 'older-reviews'] as const;
+
+export type MergeRequestProblem = (typeof MERGE_REQUEST_PROBLEMS)[number];
 
 export interface ApprovalNeed {
   needs: 'nothing' | 'approval' | 'changes';
@@ -702,6 +717,7 @@ export interface Session {
   fullAccess?: boolean;
   parentId?: number;
   treeId?: number;
+  scheduleId?: number;
   status: SessionStatus;
   setup?: SessionSetup;
   worktreeMissing?: boolean;
@@ -997,18 +1013,19 @@ export function isApprovalMode(value: unknown): value is ApprovalMode {
 
 export type ApprovalPolicy = Record<ApprovalCategory, ApprovalSetting>;
 
-export const APPROVAL_CATEGORIES: Record<ApprovalCategory, { label: string; description: string; default: ApprovalSetting }> = {
-  ownPush: { label: "Push the Session's own branch", description: 'A plain push of the branch the working copy has checked out.', default: 'allow' },
-  ownMergeRequest: { label: "Open or update the Session's own Merge request", description: 'gh pr create or edit, glab mr create or update.', default: 'allow' },
-  mcp: { label: 'MCP and extension tools', description: "Tools from your MCP servers and your agent's plugins.", default: 'allow' },
-  writeElsewhere: { label: 'Files outside the working copy', description: 'Writing or deleting files outside the working copy and the temp directory.', default: 'ask' },
+export const APPROVAL_CATEGORIES: Record<ApprovalCategory, { label: string; scope: string; description: string; default: ApprovalSetting }> = {
+  ownPush: { label: "Push the Session's own branch", scope: "pushes to the Session's own branch", description: 'A plain push of the branch the working copy has checked out.', default: 'allow' },
+  ownMergeRequest: { label: "Open or update the Session's own Merge request", scope: "the Session's own Merge request", description: 'gh pr create or edit, glab mr create or update.', default: 'allow' },
+  mcp: { label: 'MCP and extension tools', scope: 'MCP and extension tools', description: "Tools from your MCP servers and your agent's plugins.", default: 'allow' },
+  writeElsewhere: { label: 'Files outside the working copy', scope: 'files outside the working copy', description: 'Writing or deleting files outside the working copy and the temp directory.', default: 'ask' },
   otherPush: {
     label: 'Force push, push another branch',
+    scope: 'force pushes and pushes to other branches, the default branch aside',
     description: "Force pushes, pushes to other branches and deleting remote branches or tags. A push to the Project's default branch always asks.",
     default: 'ask',
   },
-  forge: { label: 'Other Forge changes', description: 'gh and glab actions that change the Forge: merging or closing, comments, issues, releases.', default: 'ask' },
-  system: { label: 'sudo and global installs', description: 'sudo, and installing packages or tools for the whole machine.', default: 'ask' },
+  forge: { label: 'Other Forge changes', scope: 'other Forge changes', description: 'gh and glab actions that change the Forge: merging or closing, comments, issues, releases.', default: 'ask' },
+  system: { label: 'sudo and global installs', scope: 'sudo and global installs', description: 'sudo, and installing packages or tools for the whole machine.', default: 'ask' },
 };
 
 export const DEFAULT_APPROVALS = Object.fromEntries(Object.entries(APPROVAL_CATEGORIES).map(([category, { default: setting }]) => [category, setting])) as ApprovalPolicy;
@@ -1130,13 +1147,17 @@ export interface DelegationReport {
 
 export type QuestionItem = { kind: 'question'; id: number; message: string; fields: QuestionField[]; state: QuestionState; answer?: Answer; subagent?: AskingSubagent };
 
+export type ApprovalActionKind = 'command' | 'change' | 'delete' | 'move' | 'read' | 'tool';
+
 export type ApprovalItem = {
   kind: 'approval';
   id: number;
   toolCallId?: string;
   title: string;
   tool: string;
+  actionKind?: ApprovalActionKind;
   detail: string;
+  folder?: string;
   category?: ApprovalCategory;
   defaultBranch?: string;
   always?: true;
@@ -1146,6 +1167,8 @@ export type ApprovalItem = {
 };
 
 export type Ask = QuestionItem | ApprovalItem;
+
+export type ErrorSource = 'run' | 'start' | 'agent' | 'environment' | 'worktree-script' | 'archive' | 'auto-merge';
 
 export type SessionAskItem = { kind: 'session-ask'; id: number; sessionId: number; title: string; ask: Ask };
 
@@ -1209,7 +1232,7 @@ export type TranscriptItem =
   | { kind: 'trust'; id: number; message: string; state: TrustState }
   | ApprovalItem
   | SessionAskItem
-  | { kind: 'error'; id: number; message: string; betweenRuns?: true; limitResetsAt?: number }
+  | { kind: 'error'; id: number; message: string; source?: ErrorSource; betweenRuns?: true; limitResetsAt?: number }
   | { kind: 'interruption'; id: number; by: 'stop' | 'send-now' | 'quit' }
   | UserCommandItem
   | { kind: 'model'; id: number; model?: string; effort?: string; primaryAgent?: string }
@@ -1221,6 +1244,7 @@ export type TranscriptItem =
   | { kind: 'feedback'; id: number; number: number; url: string; items: FeedbackItem[]; ci?: BabysitCi; state: 'new' | 'sent'; paused?: boolean }
   | ({ kind: 'feedback-info'; id: number } & FeedbackInfo)
   | { kind: 'auto-archived'; id: number; days: number }
+  | { kind: 'model-gone'; id: number; model: string; used?: string }
   | { kind: 'notifications-paused'; id: number; turns: number }
   | { kind: 'merge-request-ended'; id: number; number: number; url: string; state: EndedMergeRequestState; archived: boolean; unsavedWork?: UnsavedWork; archivedByUser?: boolean; branch?: string; mergedHead?: string; branchDeleted?: string };
 
@@ -1469,7 +1493,7 @@ export interface Commands {
   'sessions.stopServers': { params: { id: number; keys: string[] }; result: void };
   'sessions.worktreeServers': { params: { id: number }; result: Server[] };
   'sessions.requestMergeRequest': { params: { id: number }; result: void };
-  'sessions.requestRebase': { params: { id: number; problem: BranchProblem; target: string }; result: void };
+  'sessions.fixMergeRequest': { params: { id: number; problems: MergeRequestProblem[] }; result: void };
   'sessions.linkMergeRequest': { params: { id: number; mergeRequest: string }; result: void };
   'sessions.mergeRequest': { params: { id: number }; result: MergeRequestDetails };
   'sessions.mergeRequestDiff': { params: { id: number }; result: MergeRequestDiff };
@@ -1517,6 +1541,11 @@ export interface Commands {
   'about.dismissUpdated': { params: void; result: void };
   'feedback.send': { params: Feedback; result: void };
   'worktrees.findLeftovers': { params: void; result: LeftoverWorktree[] };
+  'schedules.create': { params: ScheduleDraft; result: Schedule };
+  'schedules.edit': { params: { id: number } & ScheduleDraft; result: Schedule };
+  'schedules.setPaused': { params: { id: number; paused: boolean }; result: void };
+  'schedules.runNow': { params: { id: number }; result: Session };
+  'schedules.delete': { params: { id: number }; result: void };
   'worktrees.removeLeftover': { params: { projectId: number; path: string; discard?: boolean }; result: RemoveLeftoverResult };
 }
 
@@ -1543,6 +1572,7 @@ export interface Topics {
   usage: UsageStatus;
   subscriptionLimits: SubscriptionLimits[];
   leftoverWorktrees: LeftoverWorktree[];
+  schedules: Schedule[];
   cleanupNotice: CleanupNotice | null;
   nestedSessionAction: NestedSessionAction | null;
   agentRecovered: AgentRecovery | null;

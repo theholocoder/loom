@@ -3,5 +3,9 @@ import { PAGE_WINDOW_CLASS } from './PageWindow';
 export function isFreeEscape(event: KeyboardEvent): boolean {
   if (event.key !== 'Escape' || event.defaultPrevented) return false;
   if (event.target instanceof Element && event.target.closest('.terminal-screen')) return false;
-  return !document.querySelector(`[aria-modal="true"], .popover, .${PAGE_WINDOW_CLASS}`);
+  return !isSessionCovered();
+}
+
+export function isSessionCovered(): boolean {
+  return !!document.querySelector(`[aria-modal="true"], .popover, .${PAGE_WINDOW_CLASS}`);
 }

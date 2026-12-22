@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, waitFor, type Machine, type MainHarness } from './harness';
+import { startMain, tempDir, waitFor, type MainHarness } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
-import { ready, URLS, QUIET_WINDOW, type Activity, babysat, sessionOf, cardsOf, nextCard, pollNow } from './babysit';
-
-const prompts = (machine: Machine) =>
-  machine
-    .acpMessages()
-    .filter((m) => m.message.method === 'session/prompt')
-    .map((m) => (m.message.params?.prompt as Array<{ text: string }>)[0]!.text);
+import { ready, URLS, QUIET_WINDOW, type Activity, babysat, sessionOf, cardsOf, nextCard, pollNow, prompts } from './babysit';
 
 describe('Send to agent', () => {
   it('sends one message with everything on the card, and only once', async () => {

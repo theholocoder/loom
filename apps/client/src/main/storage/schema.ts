@@ -82,6 +82,25 @@ export interface SessionsTable {
   tree_id: number | null;
   held_notifications: string | null;
   notified_turns_in_a_row: number;
+  schedule_id: number | null;
+}
+
+export interface SchedulesTable {
+  id: Generated<number>;
+  project_id: number;
+  name: string;
+  prompt: string;
+  working_copy: WorkingCopyKind;
+  agent: string;
+  model: string | null;
+  effort: string | null;
+  primary_agent: string | null;
+  approval_mode: ApprovalMode;
+  days: string;
+  time: string;
+  paused: number;
+  handled_through: number;
+  last_result: string | null;
 }
 
 export interface UsageBucketsTable {
@@ -268,6 +287,7 @@ export interface Schema {
   projects: ProjectsTable;
   checkouts: CheckoutsTable;
   sessions: SessionsTable;
+  schedules: SchedulesTable;
   events: EventsTable;
   subagents: SubagentsTable;
   subagent_events: SubagentEventsTable;

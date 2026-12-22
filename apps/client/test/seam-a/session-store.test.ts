@@ -66,6 +66,7 @@ describe('the Session store', () => {
       fullAccess: true,
       parentId,
       treeId: parentId,
+      scheduleId: 3,
       status: 'waiting',
       model: 'anthropic/claude-sonnet',
       effort: 'high',
