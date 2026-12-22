@@ -966,7 +966,7 @@ export class Sessions {
     }
     if (asked.size > 0) return;
     this.asks.delete(id);
-    if (this.store.get(id).status === 'waiting') this.goOnAfterAsk(id);
+    if (this.store.get(id).status === 'waiting') this.setStatus(id, { status: 'working' });
   }
 
   private backgroundGone(id: number): void {
@@ -1305,12 +1305,10 @@ export class Sessions {
     asked?.delete(itemId);
     if (asked?.size === 0) this.asks.delete(id);
     this.transcripts.replace(id, settled);
-    if (!this.asks.has(id)) this.goOnAfterAsk(id);
-  }
-
-  private goOnAfterAsk(id: number): void {
-    if (this.runs.has(id)) this.agentGoesOn(id);
-    this.setStatus(id, { status: 'working' });
+    if (!this.asks.has(id)) {
+      if (this.runs.has(id)) this.restartWorkingTime(id);
+      this.setStatus(id, { status: 'working' });
+    }
   }
 
   private inRun(id: number): boolean {
@@ -1971,7 +1969,7 @@ export class Sessions {
     return topic;
   }
 
-  private agentGoesOn(id: number): void {
+  private restartWorkingTime(id: number): void {
     const now = this.options.clock.now();
     this.agentRunOf(id).set({ workingSince: now, lastOutputAt: now });
   }
@@ -2428,7 +2426,7 @@ export class Sessions {
 
   private startRun(id: number): void {
     this.runs.set(id, {});
-    this.agentGoesOn(id);
+    this.restartWorkingTime(id);
   }
 
   private endRun(id: number): void {

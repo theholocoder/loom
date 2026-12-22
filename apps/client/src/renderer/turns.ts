@@ -20,15 +20,22 @@ export interface WorkOutcomes {
   denied: number;
 }
 
-const APPROVED = new Set<ApprovalState>(['approved', 'approved-session', 'approved-always']);
+const DECIDED: Record<ApprovalState, 'approved' | 'denied' | undefined> = {
+  asked: undefined,
+  approved: 'approved',
+  'approved-session': 'approved',
+  'approved-always': 'approved',
+  denied: 'denied',
+  expired: undefined,
+};
 
 export function outcomesOf({ work, calls }: TurnWork): WorkOutcomes {
   const approvals = work.filter((part): part is ApprovalItem => 'kind' in part && part.kind === 'approval');
-  const neverRan = new Set(approvals.flatMap(({ state, toolCallId }) => (APPROVED.has(state) ? [] : [toolCallId])));
+  const neverRan = new Set(approvals.flatMap(({ state, toolCallId }) => (DECIDED[state] === 'approved' ? [] : [toolCallId])));
   return {
     failed: calls.filter((call) => call.status === 'failed' && !neverRan.has(call.toolCallId)).length,
-    approved: approvals.filter(({ state }) => APPROVED.has(state)).length,
-    denied: approvals.filter(({ state }) => state === 'denied').length,
+    approved: approvals.filter(({ state }) => DECIDED[state] === 'approved').length,
+    denied: approvals.filter(({ state }) => DECIDED[state] === 'denied').length,
   };
 }
 

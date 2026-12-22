@@ -550,8 +550,7 @@ export function NewSession({
               <Select<ApprovalMode>
                 variant="compact"
                 label="Approvals"
-                icon={APPROVAL_MODE_ICONS[approvalMode]}
-                className={approvalMode === 'full' ? 'full-access' : undefined}
+                {...APPROVAL_MODE_LOOKS[approvalMode]}
                 value={approvalMode}
                 options={APPROVAL_CHOICES}
                 note="Can't be changed once the Session starts."
@@ -565,17 +564,20 @@ export function NewSession({
   );
 }
 
-const APPROVAL_MODE_ICONS: Record<ApprovalMode, ReactNode> = {
-  supervised: <ShieldCheck className="sm" />,
-  full: <ShieldOff className="sm" />,
+const APPROVAL_MODE_LOOKS: Record<ApprovalMode, Pick<SelectOption<ApprovalMode>, 'icon' | 'className'>> = {
+  supervised: { icon: <ShieldCheck className="sm" /> },
+  full: { icon: <ShieldOff className="sm" />, className: 'full-access' },
 };
 
 const APPROVAL_CHOICES: SelectOption<ApprovalMode>[] = (Object.keys(APPROVAL_MODES) as ApprovalMode[]).map((mode) => ({
   value: mode,
   ...APPROVAL_MODES[mode],
-  icon: APPROVAL_MODE_ICONS[mode],
-  className: mode === 'full' ? 'full-access' : undefined,
+  ...APPROVAL_MODE_LOOKS[mode],
 }));
+
+function isAsked(item: TranscriptItem): item is Extract<TranscriptItem, { kind: 'question' | 'trust' | 'approval' }> {
+  return (item.kind === 'question' || item.kind === 'trust' || item.kind === 'approval') && item.state === 'asked';
+}
 
 function leftOff(parts: DraftParts | undefined, projectId: number | undefined, projects: Project[]): NewSessionChoices | undefined {
   const choices = draftChoices(parts);
@@ -730,11 +732,11 @@ export function SessionView({
   const environmentRunning = environment?.state === 'connected';
   const imageSource = useMemo(() => ({ sessionId: session.id, running: environmentRunning }), [session.id, environmentRunning]);
   const starting = working && (environment?.state === 'idle' || environment?.state === 'starting' || environment?.state === 'disconnected');
-  const showsWorkingLine = agentWorking && !starting && !session.setup;
+  const showsWorkingLine = agentWorking && !starting && !session.setup && !items.some(isAsked);
   const going = goingOn(session, items);
   const retryable = going === 'retry';
   const waitsOnLimit = awaitedLimitReset(session, items) !== undefined;
-  const firstAsked = session.status === 'waiting' ? items.find((i) => (i.kind === 'question' || i.kind === 'trust' || i.kind === 'approval') && i.state === 'asked') : undefined;
+  const firstAsked = session.status === 'waiting' ? items.find(isAsked) : undefined;
   const asked = firstAsked !== undefined;
   const pickersDisabled = working || asked || readOnly || !!session.worktreeMissing;
   const { agentConfig } = session;

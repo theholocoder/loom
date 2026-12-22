@@ -123,19 +123,28 @@ describe('the line that ends the conversation of a Working Session', () => {
   });
 
   it.each([
-    ['an Approval request', 'approval', approval],
-    ['a question', 'question', question],
-  ] as const)('is not there while %s waits, and counts from the answer', (_, waitingReason, item) => {
+    ['an Approval request', 'approval', approval, { ...approval, state: 'approved' }],
+    ['a question', 'question', question, { ...question, state: 'answered' }],
+  ] as const)('is not there while %s waits, and counts from the answer', (_, waitingReason, item, answered) => {
     const main = openSession();
     act(() => main.publish('transcript', [asked, item], { sessionId: working.id }));
     become(main, { status: 'waiting', waitingReason });
     expect(line()).toBeNull();
 
     pass(5 * MINUTE);
+    act(() => main.publish('transcript', [asked, answered], { sessionId: working.id }));
     act(() => runs(main, { workingSince: START + 5 * MINUTE, lastOutputAt: START + 5 * MINUTE }));
     become(main, {});
 
     expect(line()?.textContent).toBe('Working · 0s');
+  });
+
+  it("is not there while a Subagent's request waits, though the agent works on a message sent meanwhile", () => {
+    const main = openSession();
+
+    act(() => main.publish('transcript', [asked, { ...approval, subagent: { id: 'a_sub', description: 'Explore' } } as TranscriptItem], { sessionId: working.id }));
+
+    expect(line()).toBeNull();
   });
 
   it.each(['finished', 'stopped', 'error', 'stuck'] as const)('goes away once the run is %s', (waitingReason) => {
