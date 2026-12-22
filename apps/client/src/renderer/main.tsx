@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { LoomApi } from '../shared/api';
+import type { PreloadedApi } from '../shared/list-changes';
 import { ApiProvider } from './api';
 import { applyAppearance } from './appearance';
 import { App } from './App';
@@ -32,7 +32,7 @@ import './styles.css';
 
 declare global {
   interface Window {
-    loom: LoomApi;
+    loom: PreloadedApi;
   }
 }
 

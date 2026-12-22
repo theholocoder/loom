@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron';
 import type { CommandName, LoomApi, TopicArgs, TopicName, Unsubscribe } from '../shared/api';
 import { IPC, type PageLoadId } from '../shared/ipc-channels';
+import { listChange, sentAsChanges } from '../shared/list-changes';
 import { answer } from './answer';
 
 export interface Renderer {
@@ -30,12 +31,13 @@ export class RendererSubscriptions {
   subscribe(renderer: Renderer, pageLoadId: PageLoadId, subscription: number, topic: TopicName, params: unknown): void {
     const page = this.pageForLoad(renderer, pageLoadId);
     if (!page) return;
+    const toSend = sentAsChanges(topic) ? changesOnly() : (value: unknown) => value;
     page.subscriptions.set(
       subscription,
       this.api.subscribe(
         topic,
         (value) => {
-          if (reachable(renderer)) renderer.send(IPC.topic, pageLoadId, subscription, value);
+          if (reachable(renderer)) renderer.send(IPC.topic, pageLoadId, subscription, toSend(value));
         },
         ...((params === undefined ? [] : [params]) as TopicArgs<TopicName>),
       ),
@@ -68,6 +70,16 @@ export class RendererSubscriptions {
     page.pageLoadId = pageLoadId;
     return page;
   }
+}
+
+function changesOnly(): (value: unknown) => unknown {
+  let sent: readonly unknown[] = [];
+  return (value) => {
+    const list = value as readonly unknown[];
+    const change = listChange(sent, list);
+    sent = list;
+    return change;
+  };
 }
 
 function endSubscriptions(page: LoadedPage): void {

@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, Menu, nativeTheme, Notification, shell } from 'electron';
-import electronUpdater from 'electron-updater';
+import type { AppUpdater } from 'electron-updater';
 import { DEFAULT_APPEARANCE, windowLook, type Appearance, type WindowLook } from '../shared/appearance';
 import { MIN_WINDOW } from '../shared/window';
 import { AVATAR_IMAGE_TYPES } from '../shared/projects';
@@ -137,17 +137,24 @@ async function askToQuit(message: string): Promise<boolean> {
   return quit;
 }
 
-function releaseUpdater(): Updater | undefined {
-  if (!app.isPackaged || selfTesting || process.env.LOOM_NO_UPDATES) return undefined;
-  if (process.platform === 'linux' && !process.env.APPIMAGE) return undefined;
-  const { autoUpdater } = electronUpdater;
+async function loadAutoUpdater(): Promise<AppUpdater> {
+  const { autoUpdater } = (await import('electron-updater')).default;
   autoUpdater.logger = { info: console.info, warn: console.info, error: console.info };
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowPrerelease = false;
   autoUpdater.allowDowngrade = false;
+  return autoUpdater;
+}
+
+function releaseUpdater(): Updater | undefined {
+  if (!app.isPackaged || selfTesting || process.env.LOOM_NO_UPDATES) return undefined;
+  if (process.platform === 'linux' && !process.env.APPIMAGE) return undefined;
+  let loading: Promise<AppUpdater> | undefined;
+  const loaded = () => (loading ??= loadAutoUpdater());
   return {
     checkAndDownload: async () => {
+      const autoUpdater = await loaded();
       const result = await autoUpdater.checkForUpdates();
       if (!result?.isUpdateAvailable || !result.downloadPromise) return null;
       await result.downloadPromise;
@@ -157,6 +164,7 @@ function releaseUpdater(): Updater | undefined {
       const message = quitAsking();
       if (message !== null && !(await askToQuit(message))) return;
       quitConfirmed = true;
+      const autoUpdater = await loaded();
       autoUpdater.on('error', (error) => console.error('Loom could not install its update:', error));
       if (process.platform === 'linux') {
         if (restartingForUpdate) return;

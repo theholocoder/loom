@@ -58,10 +58,10 @@ export function AgentMessage({
           <ThinkingBlock key={item.id} item={item} />
         ) : source && item.attachments ? (
           <InlineImages key={item.id} value={{ source, images: shownBy(item) }}>
-            <Markdown text={item.text} />
+            <Markdown text={item.text} streaming={item.streaming} />
           </InlineImages>
         ) : (
-          <Markdown key={item.id} text={item.text} />
+          <Markdown key={item.id} text={item.text} streaming={item.streaming} />
         ),
       )}
       {source && shown.length > 0 && <AgentAttachmentList source={source} images={shown} />}

@@ -2,7 +2,7 @@ import type { Element, ElementContent } from 'hast';
 import { Check, Copy, ExternalLink, Link as LinkIcon, TriangleAlert } from 'lucide-react';
 import type { Html, Nodes, PhrasingContent, Root } from 'mdast';
 import { renderAsync } from 'pele/lazy';
-import { createContext, memo, useContext, useEffect, useId, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { cloneElement, createContext, isValidElement, memo, useContext, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkBreaks from 'remark-breaks';
@@ -13,6 +13,7 @@ import { useApi } from './api';
 import { InlineImage } from './Attachments';
 import { addToContextMenu, copyText } from './ContextMenu';
 import { useCopy } from './copy';
+import { blockTexts, growBlocks, NO_BLOCKS } from './markdown-blocks';
 
 const BLOCK_CONTAINERS = new Set(['root', 'blockquote', 'listItem', 'footnoteDefinition']);
 
@@ -214,21 +215,63 @@ const REMARK = [remarkGfm, remarkHtmlAsText];
 const USER_REMARK = [...REMARK, remarkBreaks];
 const FORGE_REMARK = [remarkGfm, remarkHideHtmlComments, remarkHtmlAsText];
 const REMARKS = { agent: REMARK, user: USER_REMARK, forge: FORGE_REMARK };
-const REHYPE = [rehypeHighlight];
+let highlighter: ReturnType<typeof rehypeHighlight> | undefined;
+const REHYPE = [() => (highlighter ??= rehypeHighlight())];
 
 export type MarkdownFlavour = keyof typeof REMARKS;
 
-export const Markdown = memo(function Markdown({ text, flavour = 'agent' }: { text: string; flavour?: MarkdownFlavour }) {
-  const prefix = `md${useId().replace(/[^\w-]/g, '')}-`;
+interface RenderedBlock {
+  source: string;
+  elements: { tag: string; element: ReactElement }[];
+}
+
+function renderBlock(source: string, flavour: MarkdownFlavour, idPrefix: string): RenderedBlock {
+  const root = ReactMarkdown({
+    remarkPlugins: REMARKS[flavour],
+    rehypePlugins: REHYPE,
+    remarkRehypeOptions: { clobberPrefix: idPrefix },
+    components: COMPONENTS,
+    urlTransform,
+    children: source,
+  }) as ReactElement<{ children?: ReactNode }>;
+  const elements = [root.props.children].flat().filter((child) => isValidElement(child));
+  return { source, elements: elements.map((element) => ({ tag: String(element.key).replace(/-\d+$/, ''), element: cloneElement(element, { key: 'block' }) })) };
+}
+
+function useRenderedBlocks(text: string, flavour: MarkdownFlavour, streaming: boolean): RenderedBlock[] {
+  const idPrefix = `md${useId().replace(/[^\w-]/g, '')}-`;
+  const [startedStreaming] = useState(streaming);
+  const blocks = useRef(NO_BLOCKS);
+  const rendered = useRef(new Map<string, RenderedBlock>());
+  return useMemo(() => {
+    if (!startedStreaming) return [renderBlock(text, flavour, idPrefix)];
+    blocks.current = growBlocks(blocks.current, text);
+    const shown = blockTexts(blocks.current).map((source) => rendered.current.get(source) ?? renderBlock(source, flavour, idPrefix));
+    rendered.current = new Map(shown.map((block) => [block.source, block]));
+    return shown;
+  }, [text, flavour, idPrefix, startedStreaming]);
+}
+
+function asOneDocument(blocks: RenderedBlock[]): ReactNode[] {
+  const counts = new Map<string, number>();
+  return blocks.flatMap(({ source, elements }, block) =>
+    elements.map(({ tag, element }, at) => {
+      const nth = counts.get(tag) ?? 0;
+      counts.set(tag, nth + 1);
+      return (
+        <MessageSource key={`${tag}-${nth}`} value={source}>
+          {block + at > 0 && '\n'}
+          {element}
+        </MessageSource>
+      );
+    }),
+  );
+}
+
+export const Markdown = memo(function Markdown({ text, flavour = 'agent', streaming = false }: { text: string; flavour?: MarkdownFlavour; streaming?: boolean }) {
   return (
     <div className="md">
-      <MessageSource value={text}>
-        <DrawsDiagrams value={flavour === 'forge'}>
-          <ReactMarkdown remarkPlugins={REMARKS[flavour]} rehypePlugins={REHYPE} remarkRehypeOptions={{ clobberPrefix: prefix }} components={COMPONENTS} urlTransform={urlTransform}>
-            {text}
-          </ReactMarkdown>
-        </DrawsDiagrams>
-      </MessageSource>
+      <DrawsDiagrams value={flavour === 'forge'}>{asOneDocument(useRenderedBlocks(text, flavour, streaming))}</DrawsDiagrams>
     </div>
   );
 });

@@ -1,7 +1,7 @@
 // Exposes main to the renderer as `window.loom`, over IPC.
 import { hookupIpc } from '@sentry/electron/preload-namespaced';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { LoomApi } from '../shared/api';
+import type { PreloadedApi } from '../shared/list-changes';
 import { rendererTelemetryOf } from '../shared/telemetry';
 import { IPC, type CommandAnswer, type PageLoadId } from '../shared/ipc-channels';
 
@@ -20,7 +20,7 @@ ipcRenderer.on(IPC.answer, (_event, load: PageLoadId, call: number, answer: Comm
   calls.delete(call);
 });
 
-const api: LoomApi = {
+const api: PreloadedApi = {
   invoke: async (command, ...params) => {
     const call = nextCall++;
     const answer = await new Promise<CommandAnswer>((resolve) => {

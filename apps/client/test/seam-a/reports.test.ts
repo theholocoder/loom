@@ -9,6 +9,7 @@ import { runForgeCli } from '../../src/main/projects/forge-cli';
 import { connect } from '../../src/renderer/connect';
 import type { CommandName, LoomApi } from '../../src/shared/api';
 import { isExpected, UserError } from '../../src/shared/errors';
+import type { PreloadedApi } from '../../src/shared/list-changes';
 import { eventToSend } from '../../src/shared/reports';
 
 const machine = { home: '/home/erin', user: 'erin', host: 'erins-laptop' };
@@ -149,7 +150,7 @@ describe('a command the window asks for', () => {
         if ('error' in answered) throw new Error(answered.error);
         return answered.result;
       },
-    } as unknown as LoomApi;
+    } as unknown as PreloadedApi;
     const api = connect(preloaded);
     return { api, error };
   };

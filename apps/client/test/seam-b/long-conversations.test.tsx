@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createElement, type ComponentProps } from 'react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
@@ -26,7 +26,7 @@ vi.mock('react-markdown', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-markdown')>();
   const Counted = (props: ComponentProps<typeof actual.default>) => {
     markdownRenders.count++;
-    return createElement(actual.default, props);
+    return actual.default(props);
   };
   return { ...actual, default: Counted };
 });
