@@ -325,6 +325,7 @@ export interface BabysitStatus {
   reviews?: ReviewCount;
   forgeMerges?: boolean;
   autoMergeHold?: AutoMergeHold;
+  olderReviews?: string[];
 }
 
 export type AutoMergeHold =
@@ -376,6 +377,10 @@ export interface MergeRequestComment {
 }
 
 export type BranchProblem = 'conflicts' | 'behind';
+
+export const MERGE_REQUEST_PROBLEMS = ['checks', 'conflicts', 'reviews', 'older-reviews'] as const;
+
+export type MergeRequestProblem = (typeof MERGE_REQUEST_PROBLEMS)[number];
 
 export interface ApprovalNeed {
   needs: 'nothing' | 'approval' | 'changes';
@@ -1431,6 +1436,7 @@ export interface Commands {
   'sessions.worktreeServers': { params: { id: number }; result: Server[] };
   'sessions.requestMergeRequest': { params: { id: number }; result: void };
   'sessions.requestRebase': { params: { id: number; problem: BranchProblem; target: string }; result: void };
+  'sessions.fixMergeRequest': { params: { id: number; problems: MergeRequestProblem[] }; result: void };
   'sessions.linkMergeRequest': { params: { id: number; mergeRequest: string }; result: void };
   'sessions.mergeRequest': { params: { id: number }; result: MergeRequestDetails };
   'sessions.mergeRequestDiff': { params: { id: number }; result: MergeRequestDiff };

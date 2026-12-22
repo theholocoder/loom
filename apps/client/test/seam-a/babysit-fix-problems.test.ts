@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import { eventually, waitFor, type Machine, type MainHarness } from './harness';
+import { babysat, cardsOf, nextCard, pollNow, QUIET_WINDOW, sessionOf, URLS, type Activity } from './babysit';
+
+const prompts = (machine: Machine) =>
+  machine
+    .acpMessages()
+    .filter((m) => m.message.method === 'session/prompt')
+    .map((m) => (m.message.params?.prompt as Array<{ text: string }>)[0]!.text);
+const promptAfter = (machine: Machine, count: number) => eventually(() => prompts(machine)[count]);
+const now = async (main: MainHarness, id: number) => sessionOf(await main.api.invoke('sessions.list'), id);
+
+const review = `${URLS.gh}#r2`;
+const failing: Activity['checks'] = [
+  { id: 7, name: 'test', conclusion: 'FAILURE', url: 'https://ci/7' },
+  { id: 8, name: 'lint', conclusion: 'SUCCESS' },
+];
+const asked: Activity = {
+  reviews: [
+    { id: 2, author: 'bob', state: 'CHANGES_REQUESTED', body: 'A few things', url: review, comments: [{ path: 'src/a.ts', line: 3, body: 'Off by one', url: `${review}-open` }, { path: 'src/b.ts', line: 4, body: 'Typo', url: `${review}-done` }] },
+    { id: 3, author: 'carol', state: 'CHANGES_REQUESTED', body: 'No longer', url: `${URLS.gh}#r3` },
+    { id: 4, author: 'carol', state: 'APPROVED', url: `${URLS.gh}#r4` },
+  ],
+  threads: [
+    { id: 't1', path: 'src/a.ts', line: 3, comments: [{ author: 'bob', body: 'Off by one', url: `${review}-open` }] },
+    { id: 't2', path: 'src/b.ts', line: 4, resolved: true, comments: [{ author: 'bob', body: 'Typo', url: `${review}-done` }] },
+  ],
+};
+const turns = [{ chunks: ['Done.'] }, { chunks: ['Fixed.'] }, { chunks: ['Again.'] }];
+
+describe("fixing a Merge request's problems with the agent", () => {
+  it('sends the failed checks and the unresolved reviews in one prompt, whatever their age, and Babysit sends none of it again', async () => {
+    const { machine, main, id } = await babysat('gh', { ...asked, checks: failing }, { turns });
+    await main.api.invoke('sessions.setAutoPrompt', { id, on: true });
+
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks', 'reviews'] });
+    const sent = (await promptAfter(machine, 1)).split('\n').slice(2, -2);
+    expect(sent).toEqual(['1. CI failed:', '   - test (https://ci/7)', `2. Review by bob, who requested changes: "A few things" (${review})`, `   - src/a.ts:3: "Off by one" (${review}-open)`]);
+
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
+    await main.elapse(QUIET_WINDOW);
+    await pollNow(main, id);
+    await main.elapse(QUIET_WINDOW);
+    expect(prompts(machine)).toHaveLength(2);
+    expect(await cardsOf(main, id)).toEqual([]);
+  });
+
+  it('sends only what is asked for, leaving the rest to Babysit', async () => {
+    const { machine, main, id } = await babysat('gh', { ...asked, checks: failing, conflicts: true }, { turns });
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks'] });
+    expect(await promptAfter(machine, 1)).not.toContain('bob');
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
+    await main.elapse(QUIET_WINDOW);
+    expect((await nextCard(main, id)).items).toEqual([{ kind: 'conflicts', target: 'main' }]);
+  });
+
+  it('sends a check that failed while others still run', async () => {
+    const { machine, main, id } = await babysat('gh', { checks: [failing[0]!, { id: 9, name: 'e2e', status: 'IN_PROGRESS' }], rollupState: 'PENDING' }, { turns });
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks'] });
+    expect(await promptAfter(machine, 1)).toContain('   - test (https://ci/7)');
+  });
+
+  it('queues it while the agent works', async () => {
+    const { machine, main, id } = await babysat('gh', { checks: failing }, { turns: [turns[0]!, { chunks: ['Working.'], hold: 'second' }, turns[1]!] });
+    await main.api.invoke('sessions.send', { id, prompt: 'Something else' });
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'working');
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks'] });
+    expect((await now(main, id)).queue).toHaveLength(1);
+    expect(prompts(machine)).toHaveLength(2);
+    machine.release('second');
+    expect(await promptAfter(machine, 2)).toContain('CI failed');
+  });
+
+  it('works with Babysit off, and does not repeat it once Babysit is back on', async () => {
+    const { machine, main, id } = await babysat('gh', { ...asked, checks: failing }, { turns });
+    await main.api.invoke('sessions.setBabysitting', { id, on: false });
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks', 'reviews'] });
+    expect(await promptAfter(machine, 1)).toContain('bob');
+    expect((await now(main, id)).babysit).toBeUndefined();
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
+    await main.api.invoke('sessions.setBabysitting', { id, on: true });
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).babysit?.lastPollAt !== undefined);
+    await main.elapse(QUIET_WINDOW);
+    expect(await cardsOf(main, id)).toEqual([]);
+  });
+
+  it('refuses when the Merge request has none of the problems any more, sending nothing', async () => {
+    const { machine, main, id, forge } = await babysat('gh', { checks: failing }, { turns });
+    forge({ checks: [failing[1]!] });
+    await expect(main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks'] })).rejects.toThrow('#12 has none of these problems any more.');
+    expect(prompts(machine)).toHaveLength(1);
+  });
+
+  it("sends GitLab's requested changes and unresolved threads", async () => {
+    const { machine, main, id } = await babysat(
+      'glab',
+      {
+        reviewers: ['erin'],
+        requestedChanges: ['erin'],
+        threads: [
+          { id: 'd1', path: 'src/a.ts', line: 3, comments: [{ id: 51, author: 'erin', body: 'Off by one' }] },
+          { id: 'd2', path: 'src/b.ts', line: 4, resolved: true, comments: [{ id: 52, author: 'erin', body: 'Typo' }] },
+        ],
+      },
+      { turns },
+    );
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['reviews'] });
+    expect((await promptAfter(machine, 1)).split('\n').slice(2, -2)).toEqual([`1. Review by erin, who requested changes (${URLS.glab})`, `2. Comment by erin on src/a.ts:3: "Off by one" (${URLS.glab}#note_51)`]);
+  });
+});
+
+describe("a review older than Babysit's watch", () => {
+  it('is offered, then sent once, and not again by Babysit', async () => {
+    const { machine, main, id } = await babysat('gh', asked, { turns });
+    expect((await now(main, id)).babysit!.olderReviews).toEqual([review]);
+    await main.elapse(QUIET_WINDOW);
+    expect(await cardsOf(main, id)).toEqual([]);
+
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['older-reviews'] });
+    expect(await promptAfter(machine, 1)).toContain('1. Review by bob, who requested changes: "A few things"');
+    expect((await now(main, id)).babysit!.olderReviews).toBeUndefined();
+
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
+    await pollNow(main, id);
+    await main.elapse(QUIET_WINDOW);
+    expect((await now(main, id)).babysit!.olderReviews).toBeUndefined();
+    expect(await cardsOf(main, id)).toEqual([]);
+    expect(prompts(machine)).toHaveLength(2);
+  });
+
+  it('is no longer offered once resolved, and a newer one never is', async () => {
+    const { main, id, forge } = await babysat('gh', asked, { turns });
+    forge({ reviews: [...asked.reviews!, { id: 5, author: 'bob', state: 'APPROVED', url: `${URLS.gh}#r5` }, { id: 6, author: 'dan', state: 'CHANGES_REQUESTED', body: 'New', url: `${URLS.gh}#r6` }], threads: [] });
+    await pollNow(main, id);
+    expect((await now(main, id)).babysit!.olderReviews).toBeUndefined();
+    await main.elapse(QUIET_WINDOW);
+    expect((await nextCard(main, id)).items).toMatchObject([{ kind: 'review', author: 'dan' }]);
+  });
+});
