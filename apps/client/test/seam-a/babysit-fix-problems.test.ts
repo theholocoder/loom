@@ -163,6 +163,21 @@ describe("fixing a Merge request's problems with the agent", () => {
     expect((await nextCard(main, id)).items).toEqual([{ kind: 'ci-failed', checks: [{ name: 'lint', url: 'https://ci/9' }] }]);
   });
 
+  it('drops the failure Babysit was holding for a busy agent once only failures already sent are left', async () => {
+    const e2e = { id: 9, name: 'e2e', conclusion: 'FAILURE', url: 'https://ci/9' };
+    const { machine, main, id, forge } = await babysat('gh', { checks: [failing[0]!, { id: 9, name: 'e2e', status: 'IN_PROGRESS' }], rollupState: 'PENDING' }, { turns: [turns[0]!, { chunks: ['Fixing.'], hold: 'fix' }] });
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks'] });
+    await promptAfter(machine, 1);
+    forge({ checks: [failing[0]!, e2e] });
+    await pollNow(main, id);
+    forge({ checks: [failing[0]!, { ...e2e, id: 10, conclusion: 'SUCCESS' }] });
+    await pollNow(main, id);
+    machine.release('fix');
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
+    await main.elapse(QUIET_WINDOW);
+    expect(await cardsOf(main, id)).toEqual([]);
+  });
+
   it("sends GitLab's conflict while GitLab checks again whether it can merge", async () => {
     const { machine, main, id, forge } = await babysat('glab', { conflicts: true }, { turns });
     forge({});

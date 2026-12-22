@@ -526,7 +526,8 @@ export class Babysit {
     const info: FeedbackInfo[] = baseline ? [] : activity.approvals.filter(({ key }) => !seen.has(key)).map(({ author, url }) => ({ event: 'approved', author, url }));
 
     const ci = 'error' in activity.ci ? undefined : activity.ci;
-    if (ci && (ci.status === 'failed' || ci.status === 'passed') && ci.key !== record.ciReported) {
+    const ciEndedAgain = !!ci && (ci.status === 'failed' || ci.status === 'passed') && ci.key !== record.ciReported;
+    if (ciEndedAgain) {
       record.ciReported = ci.key;
       const sent = record.sentFailures?.head === activity.head ? record.sentFailures.runs : [];
       const unsent = ci.failing.filter(({ run }) => !sent.includes(run));
@@ -550,11 +551,10 @@ export class Babysit {
     }
 
     // What has stopped being true by the time it would be told isn't worth waking anyone for.
-    const replacedCi = fresh.some((item) => item.kind === 'ci-failed');
     record.pending = record.pending.filter((item) => {
       if (item.kind === 'conflicts') return activity.conflicts !== false;
       if (item.kind === 'behind') return mayBeBehind;
-      return item.kind !== 'ci-failed' || ((!ci || ci.status === 'failed') && !replacedCi);
+      return item.kind !== 'ci-failed' || ((!ci || ci.status === 'failed') && !ciEndedAgain);
     });
     record.pending.push(...fresh);
     if (!record.pending.length) record.quietUntil = undefined;
