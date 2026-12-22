@@ -287,6 +287,7 @@ describe('a Project whose repository goes away', () => {
         turns: [{ chunks: ['Done.'] }],
         promptTurns: {
           'Sort them': [{ chunks: [startSession({ prompt: 'Sort the ideas', title: 'Ideas', branch: 'here' }), 'Done.'] }, { chunks: ['Done.'] }, { chunks: [loomTool('list_sessions', {}), 'Done.'] }],
+          'Sort the ideas': [{ chunks: ['Done.'] }],
         },
       },
     });
