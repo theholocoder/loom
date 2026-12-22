@@ -1,18 +1,19 @@
-import { Bot, Ellipsis, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User, X } from 'lucide-react';
+import { Bot, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { codePlace, forgeName as forgeNameOf, mergeRequestRef, type AutoMergeHold, type BranchProblem, type MergeRequestCi, type MergeRequestComment, type MergeRequestDetails, type MergeRequestProblem, type MergeRequestReview, type Project, type ReviewThread, type ReviewVerdict, type Session } from '../shared/api';
+import { codePlace, forgeName as forgeNameOf, mergeRequestRef, type AutoMergeHold, type MergeRequestCi, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewThread, type ReviewVerdict, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { CopyText } from './copy';
 import { useApi, useTopic } from './api';
 import { useDates } from './dates';
 import { DiffViewToggles, useDiffView, type DiffComments } from './Changes';
-import { MenuButtonMenu, type ContextMenuItem } from './ContextMenu';
+import { MenuButton } from './ContextMenu';
 import { MergeRequestDiffView, type DiffLayout } from './MergeRequestDiff';
 import { usePanelRequest, usePanelState, type PanelState } from './panel-context';
 import type { ReviewNotes } from './ReviewNotes';
 import { useMergeRequestRead, type ForgeReadState } from './forge-read';
 import { Markdown } from './Markdown';
-import { failedChecks, mergeBlockedBy, MergeReadiness, redRows, standingReviews, useBranchRecheck, type AskAgent } from './MergeReadiness';
+import { mergeBlockedBy, MergeReadiness, redProblems, useBranchRecheck } from './MergeReadiness';
+import { useAskAgent, type AskAgent } from './ask-agent';
 import { Switch, type SwitchState } from './Switch';
 import { useNow } from './now';
 import { attempt } from './attempt';
@@ -77,9 +78,6 @@ export function MergeRequestPanel({
   const ids = useId();
   const toReviews = useRef(false);
   const [tab, setTab] = usePanelState<MergeRequestTab>('merge-request', TAB, 'overview');
-  const [asked, setAsked] = usePanelState<string[]>('merge-request', 'asked', []);
-  const latestAsked = useRef(asked);
-  latestAsked.current = asked;
   const [filesOpen, setFilesOpen] = usePanelState('merge-request', 'files-open', false);
   const [diffView, changeDiffView] = useDiffView(useTopic('settings')?.diffView);
   const diffLayout: DiffLayout = {
@@ -106,6 +104,9 @@ export function MergeRequestPanel({
     reviews.current?.scrollIntoView?.({ block: 'start' });
     if (read.value) toReviews.current = false;
   }, [reviewsAsked, read.value, tab]);
+  const live = session.babysit?.ci;
+  const ci = live ?? read.value?.ci;
+  const askAgent = useAskAgent({ session, details: read.value, ci, forge: project?.forge.kind, onError });
   const ask = () => attempt(onError, () => api.invoke('sessions.requestMergeRequest', { id: session.id }));
   const openCheck = (url: string) => attempt(onError, () => api.invoke('links.open', { url }));
   const linkForm = canAct && linking && <LinkMergeRequestForm session={session} onLinked={() => setLinking(false)} onCancel={() => setLinking(false)} />;
@@ -141,8 +142,6 @@ export function MergeRequestPanel({
   const ref = mergeRequestRef(project?.forge.kind, mergeRequest.number);
   const details = read.value;
   const state = details?.state ?? session.mergeRequestState;
-  const live = session.babysit?.ci;
-  const ci = live ?? details?.ci;
   const forgeName = forgeNameOf(project?.forge.kind);
   const watchable = session.status !== 'archived' && project?.forge.state === 'available' && state === 'open';
   const watching = !session.babysitOff;
@@ -151,47 +150,9 @@ export function MergeRequestPanel({
   const polledSince = (at: number) => watching && (session.babysit?.lastPollAt ?? 0) > at;
   const queued = squashMerge?.state === 'queued' && squashMerge.head === details?.head && !polledSince(squashMerge.at);
   const blockedBy = details ? mergeBlockedBy(details, ref, forgeName) : `Reading it from ${forgeName}…`;
-  const olderReviews = session.babysit?.olderReviews ?? [];
-  const requestedChanges = standingReviews('changes-requested', details?.reviews ?? []).map(({ url }) => url);
-  const about: Partial<Record<MergeRequestProblem | BranchProblem, string[]>> = {
-    checks: failedChecks(ci).map((check) => `${check.name}=${check.url ?? ''}`),
-    reviews: requestedChanges,
-    'older-reviews': olderReviews,
-  };
-  const askKey = (problem: MergeRequestProblem | BranchProblem) => [`${details?.url}@${details?.head ?? ''}:${problem}`, ...(about[problem] ?? [])].join(' ');
-  const isAsked = (problem: MergeRequestProblem | BranchProblem) => asked.includes(askKey(problem));
-  const askAbout = (problems: (MergeRequestProblem | BranchProblem)[], send: () => Promise<unknown>) => {
-    const keys = problems.map(askKey);
-    const keep = (next: string[]) => {
-      latestAsked.current = next;
-      setAsked(next);
-    };
-    keep([...latestAsked.current, ...keys]);
-    attempt(onError, () =>
-      send().catch((error: unknown) => {
-        keep(latestAsked.current.filter((key) => !keys.includes(key)));
-        throw error;
-      }),
-    );
-  };
-  const fix = (problems: MergeRequestProblem[]) => {
-    const coversReviews = problems.includes('older-reviews') && requestedChanges.length > 0 && requestedChanges.every((url) => olderReviews.includes(url));
-    askAbout(coversReviews ? [...problems, 'reviews'] : problems, () => api.invoke('sessions.fixMergeRequest', { id: session.id, problems }));
-  };
-  const askAgent: AskAgent = {
-    asked: isAsked,
-    ask: (problem) =>
-      problem === 'conflicts' || problem === 'behind'
-        ? askAbout([problem], () => api.invoke('sessions.requestRebase', { id: session.id, problem, target: details!.targetBranch }))
-        : fix([problem]),
-    older:
-      olderReviews.length && !isAsked('older-reviews')
-        ? { count: olderReviews.length, what: project?.forge.kind === 'gitlab' ? 'comment' : 'review', send: () => fix(['older-reviews']) }
-        : undefined,
-  };
   const onDiff = tab === 'diff';
-  const problems = mergeable && details ? redRows(details, ci) : [];
-  const unasked = problems.filter((problem) => !isAsked(problem));
+  const problems = mergeable && details ? redProblems(details, ci) : [];
+  const unasked = problems.filter((problem) => !askAgent.asked(problem));
   const compact = canAct && (onDiff || problems.length > 0);
   const stateChip =
     state === 'merged' || state === 'closed' ? (
@@ -228,7 +189,7 @@ export function MergeRequestPanel({
     </button>
   );
   const fixButton = problems.length > 0 && (
-    <button key="fix" type="button" className={unasked.length ? 'primary' : undefined} aria-disabled={!unasked.length || undefined} onClick={() => unasked.length > 0 && fix(unasked)}>
+    <button key="fix" type="button" className={unasked.length ? 'primary' : undefined} aria-disabled={!unasked.length || undefined} onClick={() => unasked.length > 0 && askAgent.ask(unasked)}>
       <Bot className="sm" />
       {unasked.length ? `Fix ${countText(unasked.length, 'problem')}${onDiff ? '' : ' with the agent'}` : 'Asked the agent'}
     </button>
@@ -240,13 +201,16 @@ export function MergeRequestPanel({
     </button>
   );
   const moreButton = compact && (
-    <MoreActions
+    <MenuButton
       key="more"
-      items={[
+      title="More actions"
+      label="More Merge request actions"
+      menuLabel="Merge request actions"
+      sections={[[
         ...(mergeable ? [{ label: `Open on ${forgeName}`, icon: ExternalLink, run: openOnForge }] : []),
         { label: 'Update Merge request', icon: GitPullRequest, run: ask },
         { label: 'Link Merge request…', icon: Link, run: () => setLinking(true) },
-      ]}
+      ]]}
     />
   );
 
@@ -398,19 +362,6 @@ export function MergeRequestPanel({
         />
       )}
     </div>
-  );
-}
-
-function MoreActions({ items }: { items: ContextMenuItem[] }) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  return (
-    <>
-      <button ref={trigger} type="button" className="more" title="More actions" aria-label="More Merge request actions" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Ellipsis className="sm" />
-      </button>
-      {open && <MenuButtonMenu anchor={trigger} label="Merge request actions" sections={[items]} onClose={() => setOpen(false)} />}
-    </>
   );
 }
 

@@ -1,5 +1,5 @@
 import { UserError } from '../../shared/errors';
-import { forgeName, MERGE_REQUEST_PROBLEMS, mergeRequestRef, readCiOf, squashTitle, type AutoMergeHold, type BabysitCheck, type BabysitCi, type BabysitStatus, type EndedMergeRequestState, type FeedbackInfo, type FeedbackItem, type Commands, type MergeRequestCi, type MergeRequestProblem, type MergeRequestState, type Project, type ReviewCount, type ReviewThread, type Session } from '../../shared/api';
+import { forgeName, MERGE_REQUEST_PROBLEMS, mergeRequestRef, readCiOf, squashTitle, type AutoMergeHold, type BabysitCheck, type BabysitCi, type BabysitStatus, type EndedMergeRequestState, type FeedbackCheck, type FeedbackInfo, type FeedbackItem, type Commands, type MergeRequestCi, type MergeRequestProblem, type MergeRequestState, type Project, type ReviewCount, type ReviewThread, type Session } from '../../shared/api';
 import type { Clock, TimerHandle } from '../clock';
 import { isTimeout } from '../environments/exec';
 import { ciOf, readMergeRequestActivity, type MergeRequestActivity } from '../projects/merge-request-activity';
@@ -43,6 +43,7 @@ interface BabysitRecord {
   seen: string[];
   olderReviews?: { key: string; url: string }[];
   ciReported?: string;
+  earlyFailures?: FeedbackCheck[];
   conflictsReported: boolean;
   behindReportedAt?: string;
   pending: FeedbackItem[];
@@ -75,6 +76,7 @@ export class Babysit {
   private readonly quietEnds = new Map<number, TimerHandle>();
   private readonly threadTopics = new Map<number, Topic<ReviewThread[]>>();
   private readonly polling = new Set<string>();
+  private readonly fixing = new Map<number, Promise<void>>();
   private readonly flushing = new Map<number, Promise<boolean>>();
   private readonly off = new Set<number>();
   private readonly noLongerOpen = new Set<number>();
@@ -203,36 +205,58 @@ export class Babysit {
     void this.disarm(id, record);
   }
 
-  async fixProblems({ id, problems }: Commands['sessions.fixMergeRequest']['params']): Promise<void> {
+  fixProblems({ id, problems }: Commands['sessions.fixMergeRequest']['params']): Promise<void> {
     if (!Array.isArray(problems) || !problems.length || !problems.every((problem) => MERGE_REQUEST_PROBLEMS.includes(problem))) throw new Error('Fixing a Merge request needs the problems to fix.');
+    const earlier = this.fixing.get(id) ?? Promise.resolve();
+    const fixed = earlier.catch(() => {}).then(() => this.sendProblems(id, problems));
+    const settled = fixed.catch(() => {}).finally(() => {
+      if (this.fixing.get(id) === settled) this.fixing.delete(id);
+    });
+    this.fixing.set(id, settled);
+    return fixed;
+  }
+
+  private async sendProblems(id: number, problems: MergeRequestProblem[]): Promise<void> {
     const session = this.options.sessions.list().find((s) => s.id === id);
     const record = this.records.get(id);
     if (!session || !record || session.mergeRequestState !== 'open') throw new UserError('This Session has no open Merge request.');
+    const ref = this.refOf(session.projectId, record.number);
     const activity = await this.read(session, record, { forMerging: true });
+    await this.flushing.get(id)?.catch(() => {});
     if (this.stopped || this.records.get(id) !== record) throw new UserError("This Session's Merge request changed meanwhile. Try again.");
     if (activity.state !== 'open') {
       this.pollNow(id);
-      throw new UserError(`${this.refOf(session.projectId, record.number)} is ${activity.state}.`);
+      throw new UserError(`${ref} is ${activity.state}.`);
     }
-    if (problems.includes('checks') && 'error' in activity.ci) throw new UserError(`Loom couldn't read the checks of ${this.refOf(session.projectId, record.number)}: ${activity.ci.error}`);
+    if (problems.includes('checks') && 'error' in activity.ci) throw new UserError(`Loom couldn't read the checks of ${ref}: ${activity.ci.error}`);
+    if (problems.includes('reviews') && activity.merging.changesRequested === undefined) throw new UserError(`Loom couldn't read the reviews of ${ref}. Try again.`);
     if (this.polling.has(`${id}:${record.url}`)) this.pollAgain.add(id);
     this.takeIn(id, record, activity);
     this.decideAgain(id);
     const older = record.olderReviews ?? [];
     const items = problemItems(problems, activity, new Set(older.map(({ key }) => key)));
-    const reviewUrls = new Set(items.flatMap((item) => (item.kind === 'review' || item.kind === 'comment' ? [item.url] : [])));
+    if (!items.length) {
+      this.publish(id, record);
+      throw new UserError(`${ref} has none of these problems any more.`);
+    }
+    const urls = new Set(items.flatMap((item) => ('url' in item ? [item.url] : [])));
     const held = record.pending.filter((item) => items.some((sent) => sameFeedback(sent, item)));
+    const { earlyFailures } = record;
     record.pending = record.pending.filter((item) => !held.includes(item));
-    record.olderReviews = older.filter(({ url }) => !reviewUrls.has(url));
+    record.olderReviews = older.filter(({ url }) => !urls.has(url));
+    if (readCiOf(activity.ci)?.status === 'pending') record.earlyFailures = [...(earlyFailures ?? []), ...items.flatMap((item) => (item.kind === 'ci-failed' ? item.checks : []))];
     this.publish(id, record);
-    if (!items.length) throw new UserError(`${this.refOf(session.projectId, record.number)} has none of these problems any more.`);
     try {
       await this.options.sessions.sendProblems(id, { url: record.url, items });
     } catch (error) {
       if (this.records.get(id) === record) {
         record.pending.unshift(...held);
         record.olderReviews = older;
-        if (record.pending.length && !this.off.has(id)) this.armQuietEnd(id, record);
+        record.earlyFailures = earlyFailures;
+        if (record.pending.length) {
+          record.quietUntil ??= this.options.clock.now();
+          if (!this.off.has(id)) this.armQuietEnd(id, record);
+        }
         this.publish(id, record);
       }
       throw error;
@@ -491,7 +515,10 @@ export class Babysit {
     const ci = 'error' in activity.ci ? undefined : activity.ci;
     if (ci && (ci.status === 'failed' || ci.status === 'passed') && ci.key !== record.ciReported) {
       record.ciReported = ci.key;
-      if (ci.status === 'failed') fresh.push({ kind: 'ci-failed', checks: ci.failing });
+      const sent = record.earlyFailures ?? [];
+      const failing = ci.failing.filter((check) => !sent.some(({ name, url }) => name === check.name && url === check.url));
+      record.earlyFailures = undefined;
+      if (ci.status === 'failed') fresh.push(...(failing.length || !sent.length ? [{ kind: 'ci-failed' as const, checks: failing }] : []));
       else if (!baseline) info.push({ event: 'ci-passed', url: record.url });
     }
     if (activity.conflicts === true && !record.conflictsReported) {
@@ -675,13 +702,14 @@ function newRecord({ number, url }: { number: number; url: string }): BabysitRec
   return { number, url, baselined: false, seen: [], conflictsReported: false, pending: [], info: [], stale: false, merge: { checksSeen: false } };
 }
 
-function problemItems(problems: MergeRequestProblem[], { ci, target, unresolved }: MergeRequestActivity, older: Set<string>): FeedbackItem[] {
+function problemItems(problems: MergeRequestProblem[], { ci, conflicts, behind, target, unresolved }: MergeRequestActivity, older: Set<string>): FeedbackItem[] {
   const wants = (problem: MergeRequestProblem) => problems.includes(problem);
   const failed = readCiOf(ci)?.checks.filter((check) => check.state === 'failed') ?? [];
-  const reviews = unresolved.filter(({ key }) => wants('reviews') || (wants('older-reviews') && older.has(key)));
+  const reviews = unresolved.filter(({ key, commentOnly }) => (wants('reviews') && !commentOnly) || (wants('older-reviews') && older.has(key)));
   return [
     ...(wants('checks') && failed.length ? [{ kind: 'ci-failed' as const, checks: failed.map(({ name, url }) => ({ name, ...(url ? { url } : {}) })) }] : []),
-    ...(wants('conflicts') ? [{ kind: 'conflicts' as const, target }] : []),
+    ...(wants('conflicts') && conflicts !== false ? [{ kind: 'conflicts' as const, target }] : []),
+    ...(wants('behind') && behind !== false ? [{ kind: 'behind' as const, target }] : []),
     ...reviews.map(({ item }) => item),
   ];
 }

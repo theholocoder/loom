@@ -235,15 +235,6 @@ describe('Whether the Forge would merge it', () => {
   ] satisfies ['gh' | 'glab', Partial<MergeRequests[number]>, ApprovalNeed][])('reads what it needs from reviewers from %s: %j', async (cli, fields, approval) => {
     expect((await read(cli, fields)).approval).toEqual(approval);
   });
-
-  it('asks the agent to rebase it onto its target', async () => {
-    const { machine, main, id } = await read('gh', { conflicts: true });
-    await main.api.invoke('sessions.requestRebase', { id, problem: 'conflicts', target: 'main' });
-    await eventually(() => machine.acpMessages().filter((m) => m.message.method === 'session/prompt').length === 2 || undefined);
-    expect(machine.acpMessages().findLast((m) => m.message.method === 'session/prompt')!.message.params?.prompt).toEqual([
-      { type: 'text', text: `The Merge request has conflicts with its target branch \`main\`: fetch it, rebase the branch onto it resolving them, then push with \`git push --force-with-lease\`. It is ${pr(12)}.` },
-    ]);
-  });
 });
 
 describe('Squash and merge, from the Merge request Panel', () => {

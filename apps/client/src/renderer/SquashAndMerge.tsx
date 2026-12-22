@@ -1,10 +1,10 @@
 import { GitMerge, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ciErrorOf, mergeRequestRef, readCiOf, squashTitle, type ForgeKind, type MergeRequestCi, type MergeRequestDetails } from '../shared/api';
+import { ciErrorOf, mergeRequestRef, squashTitle, type ForgeKind, type MergeRequestCi, type MergeRequestDetails } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { countText } from '../shared/counted';
-import { changesRequestedBy } from './MergeReadiness';
+import { changesRequestedBy, failedChecks } from './MergeReadiness';
 
 export function SquashAndMergeDialog({
   kind,
@@ -26,7 +26,7 @@ export function SquashAndMergeDialog({
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
   const ref = mergeRequestRef(kind, details.number);
-  const failing = readCiOf(ci)?.checks.filter((check) => check.state === 'failed').map((check) => check.name) ?? [];
+  const failing = failedChecks(ci).map((check) => check.name);
   const askingForChanges = changesRequestedBy(details.reviews);
   const warnings: { about: string; text: ReactNode }[] = [];
   if (ciErrorOf(ci) !== undefined) warnings.push({ about: 'unreadable', text: "Loom couldn't read the CI checks." });

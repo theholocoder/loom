@@ -55,9 +55,67 @@ describe("fixing a Merge request's problems with the agent", () => {
   });
 
   it('sends a check that failed while others still run', async () => {
-    const { machine, main, id } = await babysat('gh', { checks: [failing[0]!, { id: 9, name: 'e2e', status: 'IN_PROGRESS' }], rollupState: 'PENDING' }, { turns });
+    const { machine, main, id, forge } = await babysat('gh', { checks: [failing[0]!, { id: 9, name: 'e2e', status: 'IN_PROGRESS' }], rollupState: 'PENDING' }, { turns });
     await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks'] });
     expect(await promptAfter(machine, 1)).toContain('   - test (https://ci/7)');
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
+
+    forge({ checks: [failing[0]!, { id: 9, name: 'e2e', conclusion: 'FAILURE', url: 'https://ci/9' }] });
+    await pollNow(main, id);
+    await main.elapse(QUIET_WINDOW);
+    expect((await nextCard(main, id)).items).toEqual([{ kind: 'ci-failed', checks: [{ name: 'e2e', url: 'https://ci/9' }] }]);
+
+    forge({ checks: [{ id: 10, name: 'test', conclusion: 'FAILURE', url: 'https://ci/10' }] });
+    await pollNow(main, id);
+    await main.elapse(QUIET_WINDOW);
+    expect((await nextCard(main, id, 2)).items).toEqual([{ kind: 'ci-failed', checks: [{ name: 'test', url: 'https://ci/10' }] }]);
+  });
+
+  it('sends nothing twice when the run ends with only the failures already sent', async () => {
+    const running: Activity = { checks: [failing[0]!, { id: 9, name: 'e2e', status: 'IN_PROGRESS' }], rollupState: 'PENDING' };
+    const { machine, main, id, forge } = await babysat('gh', running, { turns });
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks'] });
+    await promptAfter(machine, 1);
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
+    forge({ checks: failing });
+    await pollNow(main, id);
+    await main.elapse(QUIET_WINDOW);
+    expect(await cardsOf(main, id)).toEqual([]);
+  });
+
+  it.each([
+    ['conflicts', { conflicts: true }, 'has conflicts with its target branch `main`'],
+    ['behind', { conflicts: false, behind: true }, 'is behind its target branch `main`'],
+  ] as const)('asks for a rebase once, Babysit not repeating it: %s', async (problem, activity, said) => {
+    const { machine, main, id } = await babysat('gh', activity, { turns });
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: [problem] });
+    expect(await promptAfter(machine, 1)).toContain(said);
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
+    await main.elapse(QUIET_WINDOW);
+    expect(await cardsOf(main, id)).toEqual([]);
+  });
+
+  it('leaves out a conflict resolved since', async () => {
+    const { machine, main, id, forge } = await babysat('gh', { conflicts: true, checks: failing }, { turns });
+    forge({ conflicts: false, checks: failing });
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks', 'conflicts'] });
+    expect(await promptAfter(machine, 1)).not.toContain('rebase');
+  });
+
+  it("says so when GitLab's reviewers can't be read, sending nothing", async () => {
+    const { machine, main, id } = await babysat('glab', { reviewersUnreadable: true }, { turns });
+    await expect(main.api.invoke('sessions.fixMergeRequest', { id, problems: ['reviews'] })).rejects.toThrow("Loom couldn't read the reviews of !12");
+    expect(prompts(machine)).toHaveLength(1);
+  });
+
+  it('answers two asks at once with one prompt each, repeating nothing', async () => {
+    const { machine, main, id } = await babysat('gh', { ...asked, checks: failing }, { turns });
+    await Promise.all([main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks'] }), main.api.invoke('sessions.fixMergeRequest', { id, problems: ['reviews'] })]);
+    await promptAfter(machine, 2);
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
+    await main.elapse(QUIET_WINDOW);
+    expect(prompts(machine).slice(1).map((text) => text.includes('bob'))).toEqual([false, true]);
+    expect(await cardsOf(main, id)).toEqual([]);
   });
 
   it('queues it while the agent works', async () => {
@@ -146,6 +204,15 @@ describe("a review older than Babysit's watch", () => {
     await main.elapse(QUIET_WINDOW);
     expect((await nextCard(main, id)).items).toEqual([{ kind: 'ci-failed', checks: [{ name: 'test', url: 'https://ci/7' }] }]);
     expect(prompts(machine)).toHaveLength(2);
+  });
+
+  it('is offered when it only comments, unless its author approved since, and is not part of what still blocks', async () => {
+    const said = (id: number, author: string, state: 'COMMENTED' | 'APPROVED') => ({ id, author, state, body: state === 'COMMENTED' ? 'Consider a cache' : '', url: `${URLS.gh}#r${id}` });
+    const { machine, main, id } = await babysat('gh', { reviews: [...asked.reviews!, said(11, 'dan', 'COMMENTED'), said(12, 'eve', 'COMMENTED'), said(13, 'eve', 'APPROVED')], threads: asked.threads }, { turns });
+    expect((await now(main, id)).babysit!.olderReviews).toEqual([review, `${URLS.gh}#r11`]);
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['reviews'] });
+    expect(await promptAfter(machine, 1)).not.toContain('dan');
+    expect((await now(main, id)).babysit!.olderReviews).toEqual([`${URLS.gh}#r11`]);
   });
 
   it('is no longer offered once resolved, and a newer one never is', async () => {

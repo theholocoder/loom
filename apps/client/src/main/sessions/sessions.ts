@@ -10,7 +10,7 @@ import type { Clock, TimerHandle } from '../clock';
 import { exec } from '../environments/exec';
 import { GIT_TIMEOUT_MS } from '../projects/forge';
 import type { FeedbackDelivery } from './babysit';
-import { feedbackPrompt, rebasePrompt } from './feedback-prompt';
+import { feedbackPrompt } from './feedback-prompt';
 import { mergeRequestForge } from '../projects/merge-requests';
 import type { LoomDatabase } from '../storage/database';
 import { branchWhere, checkBranchName, commitWork, createWorktree, tryFetchOrigin, type Fetched, findWorktree, isWorkingTree, listBranches, listFiles, pathExists, removeWorktree, walkFiles, unsavedWork, type GitEnvironment, type NewWorktree } from './working-copies';
@@ -1166,14 +1166,6 @@ export class Sessions {
       throw new UserError(`This Session is on ${branch}, the default branch. A Merge request needs a branch of its own.`);
     }
     await this.send({ id, prompt: mergeRequestPrompt(FORGE_CLI[kind]) });
-  }
-
-  async requestRebase({ id, problem, target }: Commands['sessions.requestRebase']['params']): Promise<void> {
-    const { mergeRequest } = this.store.get(id);
-    if (!mergeRequest) throw new UserError('This Session has no Merge request.');
-    if (problem !== 'conflicts' && problem !== 'behind') throw new Error('A rebase is for conflicts, or for a branch that is behind.');
-    if (typeof target !== 'string' || !target) throw new Error('A rebase needs a target branch.');
-    await this.send({ id, prompt: rebasePrompt(mergeRequest.url, { kind: problem, target }) });
   }
 
   linkMergeRequest(params: { id: number; mergeRequest: string }): Promise<void> {

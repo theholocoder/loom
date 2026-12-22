@@ -378,7 +378,7 @@ export interface MergeRequestComment {
 
 export type BranchProblem = 'conflicts' | 'behind';
 
-export const MERGE_REQUEST_PROBLEMS = ['checks', 'conflicts', 'reviews', 'older-reviews'] as const;
+export const MERGE_REQUEST_PROBLEMS = ['checks', 'conflicts', 'behind', 'reviews', 'older-reviews'] as const;
 
 export type MergeRequestProblem = (typeof MERGE_REQUEST_PROBLEMS)[number];
 
@@ -1435,7 +1435,6 @@ export interface Commands {
   'sessions.stopServers': { params: { id: number; keys: string[] }; result: void };
   'sessions.worktreeServers': { params: { id: number }; result: Server[] };
   'sessions.requestMergeRequest': { params: { id: number }; result: void };
-  'sessions.requestRebase': { params: { id: number; problem: BranchProblem; target: string }; result: void };
   'sessions.fixMergeRequest': { params: { id: number; problems: MergeRequestProblem[] }; result: void };
   'sessions.linkMergeRequest': { params: { id: number; mergeRequest: string }; result: void };
   'sessions.mergeRequest': { params: { id: number }; result: MergeRequestDetails };

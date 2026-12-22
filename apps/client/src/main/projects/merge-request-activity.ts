@@ -10,6 +10,10 @@ export interface KeyedFeedback {
   item: FeedbackItem;
 }
 
+export interface UnresolvedFeedback extends KeyedFeedback {
+  commentOnly?: boolean;
+}
+
 export interface MergeRequestApproval {
   key: string;
   author: string;
@@ -24,7 +28,7 @@ export interface CiRun extends ReadCi {
 export interface MergeRequestActivity {
   state: MergeRequestState;
   feedback: KeyedFeedback[];
-  unresolved: KeyedFeedback[];
+  unresolved: UnresolvedFeedback[];
   approvals: MergeRequestApproval[];
   ci: CiRun | UnreadableCi;
   /** Absent while the Forge hasn't worked it out. */
@@ -230,12 +234,18 @@ function lastVerdicts(reviews: GitHubReview[]): GitHubReview[] {
   return [...last.values()];
 }
 
-function gitHubUnresolved(all: GitHubReview[], byOthers: GitHubReview[], threads: GitHubThread[]): KeyedFeedback[] {
+function gitHubUnresolved(all: GitHubReview[], byOthers: GitHubReview[], threads: GitHubThread[]): UnresolvedFeedback[] {
   const urlsOf = (resolved: boolean) => new Set(threads.filter((thread) => thread.isResolved === resolved).flatMap((thread) => thread.comments.nodes.map((c) => c.url)));
   const open = urlsOf(false);
   const resolved = urlsOf(true);
-  const standing = new Set(lastVerdicts(all).filter((review) => review.state === 'CHANGES_REQUESTED'));
+  const verdicts = lastVerdicts(all);
+  const standing = new Set(verdicts.filter((review) => review.state === 'CHANGES_REQUESTED'));
+  const settledSince = (review: GitHubReview) => verdicts.some((verdict) => verdict.state !== 'CHANGES_REQUESTED' && authorOf(verdict) === authorOf(review) && all.indexOf(verdict) > all.indexOf(review));
   return all.flatMap((review) => {
+    if (review.state === 'COMMENTED' && byOthers.includes(review) && !review.comments.nodes.length && !settledSince(review)) {
+      const said = gitHubReview(review);
+      return said ? [{ ...said, commentOnly: true }] : [];
+    }
     const hasOpenThread = byOthers.includes(review) && review.comments.nodes.some((c) => open.has(c.url));
     if (!standing.has(review) && !hasOpenThread) return [];
     return gitHubReview({ ...review, comments: { nodes: review.comments.nodes.filter((c) => !resolved.has(c.url)) } }) ?? [];
@@ -351,7 +361,7 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
       title: request.title,
       description: request.description ?? '',
       draft: !!(request.draft ?? request.work_in_progress),
-      changesRequested: reviewers?.some(({ state }) => state === 'requested_changes'),
+      changesRequested: reviewers && requestingChanges.length > 0,
       openThreads: openDiscussions.length,
       ciOfHead,
       allowed: request.detailed_merge_status === 'mergeable',

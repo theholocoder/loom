@@ -1,8 +1,9 @@
 import { Bot, ChevronRight, CircleCheck, CircleMinus, CircleX, Clock, MessageSquareText, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ciErrorOf, readCiOf, type BabysitCheck, type BranchProblem, type MergeRequestCi, type MergeRequestDetails, type MergeRequestProblem, type MergeRequestReview, type ReviewThread, type ReviewVerdict } from '../shared/api';
+import { ciErrorOf, readCiOf, type BabysitCheck, type MergeRequestCi, type MergeRequestDetails, type MergeRequestProblem, type MergeRequestReview, type ReviewThread, type ReviewVerdict } from '../shared/api';
 import { countText } from '../shared/counted';
 import { ErrorAlert } from './action';
+import type { AskAgent } from './ask-agent';
 import type { ForgeReadState } from './forge-read';
 import { CHECK_STATES, checksSummary } from './MergeRequestLooks';
 
@@ -29,8 +30,6 @@ export function changesRequestedBy(reviews: MergeRequestReview[]): string[] {
   return standingReviews('changes-requested', reviews).map(({ author }) => author);
 }
 
-export type RedRow = Exclude<MergeRequestProblem, 'older-reviews'>;
-
 export function failedChecks(ci: MergeRequestCi | undefined): BabysitCheck[] {
   return readCiOf(ci)?.checks.filter((check) => check.state === 'failed') ?? [];
 }
@@ -39,7 +38,7 @@ function wantsChanges({ approval, reviews }: MergeRequestDetails): boolean {
   return approval.needs === 'changes' || changesRequestedBy(reviews).length > 0;
 }
 
-export function redRows(details: MergeRequestDetails, ci: MergeRequestCi | undefined): RedRow[] {
+export function redProblems(details: MergeRequestDetails, ci: MergeRequestCi | undefined): MergeRequestProblem[] {
   return [...(failedChecks(ci).length ? ['checks' as const] : []), ...(details.branch === 'conflicts' ? ['conflicts' as const] : []), ...(wantsChanges(details) ? ['reviews' as const] : [])];
 }
 
@@ -76,16 +75,10 @@ export function useBranchRecheck({ value, loading }: ForgeReadState<MergeRequest
   };
 }
 
-export interface AskAgent {
-  asked: (problem: RedRow | BranchProblem) => boolean;
-  ask: (problem: RedRow | BranchProblem) => void;
-  older?: { count: number; what: 'review' | 'comment'; send: () => void };
-}
-
-function AskLink({ askAgent, problem }: { askAgent: AskAgent; problem: RedRow | BranchProblem }) {
+function AskLink({ askAgent, problem }: { askAgent: AskAgent; problem: MergeRequestProblem }) {
   const asked = askAgent.asked(problem);
   return (
-    <button type="button" className="link ask-link" aria-disabled={asked || undefined} onClick={() => !asked && askAgent.ask(problem)}>
+    <button type="button" className="link ask-link" aria-disabled={asked || undefined} onClick={() => !asked && askAgent.ask([problem])}>
       <Bot className="sm" />
       {asked ? 'Asked the agent' : 'Ask the agent'}
     </button>
@@ -110,16 +103,21 @@ export function MergeReadiness({
   threads?: ReviewThread[];
 }) {
   const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const sendOlder = () => {
+    heading.current?.focus({ preventScroll: true });
+    askAgent?.ask(['older-reviews']);
+  };
   return (
     <section className="mr-sec" aria-labelledby={id}>
-      <h3 id={id}>{ended ? 'Checks' : 'Ready to merge?'}</h3>
+      <h3 id={id} ref={heading} tabIndex={-1}>{ended ? 'Checks' : 'Ready to merge?'}</h3>
       {details?.draft && !ended && <Row tone="attention" name="Still a draft" />}
       <ChecksRow ci={ci} forgeName={forgeName} onOpen={onOpen} askAgent={ended ? undefined : askAgent} />
       {details && !ended && (
         <>
           <BranchRow details={details} askAgent={askAgent} />
           <ReviewsRow details={details} askAgent={askAgent} threads={threads} />
-          {askAgent?.older && <OlderReviews {...askAgent.older} />}
+          {askAgent?.older && <OlderReviews {...askAgent.older} send={sendOlder} />}
         </>
       )}
     </section>
@@ -246,7 +244,7 @@ function ReviewsRow({ details, askAgent, threads }: { details: MergeRequestDetai
   return approvals ? <Row tone="passed" name="Reviews" status={`Approved by ${approvals}`} /> : <Row tone="neutral" name="Reviews" status="No approval yet" />;
 }
 
-function OlderReviews({ count, what, send }: NonNullable<AskAgent['older']>) {
+function OlderReviews({ count, what, send }: NonNullable<AskAgent['older']> & { send: () => void }) {
   const one = count === 1;
   return (
     <div className="older-reviews" role="note">

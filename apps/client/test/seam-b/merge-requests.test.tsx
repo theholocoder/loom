@@ -501,7 +501,7 @@ describe('Whether it is ready to merge', () => {
     let refuse = true;
     const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, {
       'sessions.mergeRequest': () => details({ ...green, branch: 'conflicts' }),
-      'sessions.requestRebase': () => {
+      'sessions.fixMergeRequest': () => {
         if (refuse) throw new Error('The agent is gone.');
       },
     });
@@ -516,8 +516,7 @@ describe('Whether it is ready to merge', () => {
     fireEvent.click(within(shown).getByRole('tab', { name: 'Diff' }));
     fireEvent.click(within(shown).getByRole('tab', { name: 'Overview' }));
     clickAsked();
-    expect(main.calls('sessions.fixMergeRequest')).toEqual([]);
-    await waitFor(() => expect(main.calls('sessions.requestRebase')).toEqual(Array(2).fill({ id: 1, problem: 'conflicts', target: 'main' })));
+    await waitFor(() => expect(main.calls('sessions.fixMergeRequest')).toEqual(Array(2).fill({ id: 1, problems: ['conflicts'] })));
   });
 
   it("reads it again a few times while the Forge hasn't worked out the conflicts", async () => {
@@ -596,7 +595,6 @@ describe("a red Merge request's main action", () => {
     expect(footer(shown)).toEqual(['Asked the agent', 'More Merge request actions', 'Squash and merge anyway…']);
     for (const asked of within(shown).getAllByRole('button', { name: 'Asked the agent' })) await ask(asked);
     expect(main.calls('sessions.fixMergeRequest')).toHaveLength(1);
-    expect(main.calls('sessions.requestRebase')).toEqual([]);
   });
 
   it('sends one row alone, and then only what is left', async () => {
@@ -627,6 +625,19 @@ describe("a red Merge request's main action", () => {
     expect(main.calls('sessions.fixMergeRequest')).toHaveLength(2);
   });
 
+  it("is offered again when the agent's run ended early, unless it is still queued", async () => {
+    const linked = { mergeRequest: { number: 12, url }, mergeRequestState: 'open' as const };
+    const working = session({ ...linked, status: 'working', waitingReason: undefined });
+    const { main, shown } = await opened();
+    await ask(button(shown, 'Fix 2 problems with the agent'));
+    act(() => main.publish('sessions', [working]));
+    act(() => main.publish('sessions', [session({ ...linked, waitingReason: 'stopped', queue: [{ id: 1, text: 'CI failed', attachments: [] }] })]));
+    expect(footer(shown)[0]).toBe('Asked the agent');
+    act(() => main.publish('sessions', [working]));
+    act(() => main.publish('sessions', [session({ ...linked, waitingReason: 'stopped' })]));
+    expect(footer(shown)[0]).toBe('Fix 2 problems with the agent*');
+  });
+
   it('is still offered with Babysit off, and when the Forge refuses the merge', async () => {
     const { shown } = await opened({ approval: { needs: 'changes' } }, { babysitOff: true });
     expect(footer(shown)[0]).toBe('Fix 2 problems with the agent*');
@@ -646,6 +657,7 @@ describe("a red Merge request's main action", () => {
     await ask(button(shown, 'Send it too'));
     expect(main.calls('sessions.fixMergeRequest')).toEqual([{ id: 1, problems: ['older-reviews'] }]);
     expect(within(shown).queryByRole('note')).toBeNull();
+    expect(document.activeElement?.textContent).toBe('Ready to merge?');
     expect(asks(shown)).toEqual(['Ask the agent', 'Asked the agent']);
     expect(footer(shown)[0]).toBe('Fix 1 problem with the agent*');
   });
