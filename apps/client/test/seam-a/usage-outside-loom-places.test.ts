@@ -220,6 +220,7 @@ describe("usage from OpenCode's own records", () => {
     db.prepare('alter table sessions drop column schedule_id').run();
     db.prepare('drop table schedules').run();
     db.prepare('alter table queued_messages drop column user_commands').run();
+    for (const column of ['diff_files', 'diff_added', 'diff_removed']) db.prepare(`alter table sessions drop column ${column}`).run();
     db.pragma(`user_version = ${REPOSITORIES_MIGRATION - 1}`);
     db.close();
 
