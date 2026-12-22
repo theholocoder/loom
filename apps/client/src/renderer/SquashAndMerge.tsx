@@ -1,32 +1,28 @@
 import { GitMerge, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ciErrorOf, mergeRequestRef, readCiOf, squashTitle, type ForgeKind, type MergeRequestCi, type MergeRequestDetails, type MergeRequestState, type Session } from '../shared/api';
+import { ciErrorOf, mergeRequestRef, readCiOf, squashTitle, type ForgeKind, type MergeRequestCi, type MergeRequestDetails } from '../shared/api';
 import { ErrorText } from './ErrorText';
-import { useApi } from './api';
 import { countText } from '../shared/counted';
-import { ErrorAlert, useAction } from './action';
 import { changesRequestedBy } from './MergeReadiness';
 
 export function SquashAndMergeDialog({
-  session,
   kind,
   details,
   ci,
-  onMerged,
+  retriedTitle,
+  onConfirm,
   onCancel,
 }: {
-  session: Session;
   kind: ForgeKind | undefined;
   details: MergeRequestDetails;
   ci: MergeRequestCi | undefined;
-  onMerged: (state: MergeRequestState | undefined) => void;
+  retriedTitle: string | undefined;
+  onConfirm: (title: string) => void;
   onCancel: () => void;
 }) {
-  const api = useApi();
   const ids = useId();
-  const [title, setTitle] = useState(() => squashTitle(kind, details));
-  const { busy, error, run } = useAction();
+  const [title, setTitle] = useState(() => retriedTitle ?? squashTitle(kind, details));
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
   const ref = mergeRequestRef(kind, details.number);
@@ -36,18 +32,13 @@ export function SquashAndMergeDialog({
   if (ciErrorOf(ci) !== undefined) warnings.push({ about: 'unreadable', text: "Loom couldn't read the CI checks." });
   if (failing.length) warnings.push({ about: 'failing', text: <FailedChecks names={failing} /> });
   if (askingForChanges.length) warnings.push({ about: 'changes', text: `${listed(askingForChanges)} asked for changes.` });
-  const confirm = () =>
-    run(async () => {
-      const { state } = await api.invoke('sessions.squashAndMerge', { id: session.id, title, head: details.head ?? '' });
-      onMerged(state);
-    });
   return createPortal(
     <div
       className="scrim"
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
-        if (!busy) onCancel();
+        onCancel();
       }}
     >
       <div className="card modal merge-dialog" role="alertdialog" aria-modal="true" aria-labelledby={`${ids}-title`} aria-describedby={`${ids}-text`}>
@@ -60,7 +51,7 @@ export function SquashAndMergeDialog({
         <p id={`${ids}-text`}>
           {countText(details.commits, 'commit', details.moreCommits)} will be squashed into one commit on <span className="tech">{details.targetBranch}</span>:
         </p>
-        <input aria-label="Squash commit title" className="tech" value={title} disabled={busy} onChange={(event) => setTitle(event.target.value)} />
+        <input aria-label="Squash commit title" className="tech" value={title} onChange={(event) => setTitle(event.target.value)} />
         {warnings.length > 0 && (
           <div className="warnings">
             {warnings.map(({ about, text }) => (
@@ -72,14 +63,13 @@ export function SquashAndMergeDialog({
             <p className="warnline">Merge anyway?</p>
           </div>
         )}
-        <ErrorAlert error={error} />
         <div className="row modal-actions">
-          <button ref={cancel} type="button" disabled={busy} onClick={onCancel}>
+          <button ref={cancel} type="button" onClick={onCancel}>
             Cancel
           </button>
-          <button type="button" className="primary" disabled={busy || !title.trim()} onClick={confirm}>
+          <button type="button" className="primary" disabled={!title.trim()} onClick={() => onConfirm(title)}>
             <GitMerge className="sm" />
-            {busy ? 'Merging…' : 'Squash and merge'}
+            Squash and merge
           </button>
         </div>
       </div>

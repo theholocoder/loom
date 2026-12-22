@@ -40,10 +40,10 @@ export class SessionForge {
     const subject = title.replace(/\s+/g, ' ').trim();
     if (!subject) throw new UserError('The squash commit needs a title.');
     if (!head) throw new UserError("Loom doesn't know which commit the Merge request is at: read it again first.");
-    const { call, forge, workingCopy, number } = this.mergeRequestRead(session);
-    await squashAndMerge(call, forge, workingCopy, number, { title: subject, head });
+    const { call, forge, checkout, number } = this.mergeRequestRead(session);
+    await squashAndMerge(call, forge, checkout, number, { title: subject, head });
     try {
-      return { state: (await viewMergeRequest(call, forge, workingCopy, number)).state };
+      return { state: (await viewMergeRequest(call, forge, checkout, number)).state };
     } catch {
       // Merged all the same: the next read says how it stands.
       return {};
