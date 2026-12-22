@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { commandFailure, describeFailure } from '../../src/main/environments/failures';
 import { splitDetails, UserError } from '../../src/shared/errors';
 
-const failed = (command: string, stderr: string, exitCode = 128) => splitDetails(describeFailure(command, { path: `/usr/bin/${command}`, exitCode, stdout: '', stderr }));
+const result = (command: string, stderr: string, exitCode: number) => ({ path: `/usr/bin/${command}`, exitCode, stdout: '', stderr });
+const failed = (command: string, stderr: string, exitCode = 128) => splitDetails(describeFailure(command, result(command, stderr, exitCode)));
 
 describe('why git or a Forge CLI failed, in a sentence', () => {
   it.each([
@@ -46,7 +47,7 @@ describe('why git or a Forge CLI failed, in a sentence', () => {
     ['gh', 'GraphQL: Pull Request has merge conflicts (mergePullRequest)'],
     ['glab', 'merge conflicts exist; resolve the conflicts and try again, or merge locally'],
   ])('expects %s to refuse a merge over conflicts', (command, stderr) => {
-    const failure = commandFailure(`${command} merge failed`, command, { path: `/usr/bin/${command}`, exitCode: 1, stdout: '', stderr });
+    const failure = commandFailure(`${command} merge failed`, command, result(command, stderr, 1));
     expect(failure).toBeInstanceOf(UserError);
     expect(splitDetails(failure.message).message).toBe(`${command} merge failed: there are merge conflicts to resolve`);
   });
