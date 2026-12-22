@@ -1,7 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AutoMergeHold } from '../../src/shared/api';
 import { startMain, tempDir, until, waitFor, type Machine, type MainHarness } from './harness';
-import { BRANCH, MINUTE, URLS, babysat, endedCards, pollNow, ready, sessionOf, type Activity } from './babysit';
+import { BRANCH, MINUTE, URLS, babysat, endedCards, graphql, pollNow, ready, sessionOf, type Activity } from './babysit';
+
+const timingOut = vi.hoisted(() => ({ merges: 0 }));
+vi.mock('../../src/main/environments/exec', async (original) => {
+  const actual = await original<typeof import('../../src/main/environments/exec')>();
+  const { BridgeRequestError } = await import('../../src/main/environments/bridge-connection');
+  const exec: typeof actual.exec = (call, command, args, ...rest) => {
+    if (args[1] !== 'merge' || timingOut.merges === 0) return actual.exec(call, command, args, ...rest);
+    timingOut.merges--;
+    return Promise.reject(new BridgeRequestError('timeout', `${command} did not finish within 1m0s`));
+  };
+  return { ...actual, exec };
+});
 
 const passed = { id: 1, name: 'unit', conclusion: 'SUCCESS', url: 'https://ci/1' };
 const running = { id: 1, name: 'unit', status: 'IN_PROGRESS', url: 'https://ci/1' };
@@ -163,6 +175,21 @@ describe('Auto-merge by Loom', () => {
     await main.api.invoke('sessions.check');
     await archived(main, id);
     expect(merges(machine)).toHaveLength(2);
+  });
+
+  it('stays on when the Forge did not answer in time, and tries again at the next check', async () => {
+    const { machine, main, id } = await babysat('gh', green);
+    timingOut.merges = 1;
+    await turn(main, id, true);
+    await until(() => timingOut.merges === 0);
+    await until(() => graphql(machine).length >= 3);
+    await main.elapse(0);
+    const session = sessionOf(await main.api.invoke('sessions.list'), id);
+    expect([session.autoMerge, session.waitingReason]).toEqual([true, 'finished']);
+
+    await main.elapse(3 * MINUTE);
+    await archived(main, id);
+    expect(merges(machine)).toHaveLength(1);
   });
 
   it('asks only once for a commit the Forge merges later, as a merge queue does', async () => {

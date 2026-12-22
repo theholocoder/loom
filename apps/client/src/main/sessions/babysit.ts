@@ -1,6 +1,7 @@
 import { UserError } from '../../shared/errors';
 import { forgeName, mergeRequestRef, readCiOf, squashTitle, type AutoMergeHold, type BabysitCheck, type BabysitCi, type BabysitStatus, type EndedMergeRequestState, type FeedbackInfo, type FeedbackItem, type MergeRequestCi, type MergeRequestState, type Project, type ReviewCount, type ReviewThread, type Session } from '../../shared/api';
 import type { Clock, TimerHandle } from '../clock';
+import { isTimeout } from '../environments/exec';
 import { ciOf, readMergeRequestActivity, type MergeRequestActivity } from '../projects/merge-request-activity';
 import { autoMerge, cancelForgeMerge, type ForgeEnvironment } from '../projects/merge-requests';
 import type { LoomDatabase } from '../storage/database';
@@ -318,6 +319,7 @@ export class Babysit {
     if (this.records.get(id) !== record) return;
     if (now ? !now.merging.forgeMerges : record.merge.handover?.by === 'loom') this.tookBack(id, record);
     this.save(id, record);
+    if (isTimeout(error.cause)) return;
     if (!now || now.state !== 'open' || now.head !== head || this.stepFor(id, record, now).do === 'hold') return;
     await this.options.sessions.autoMergeFailed(id, `Loom couldn't merge ${this.refOf(session.projectId, record.number)}, so Auto-merge is now off. ${error.message}`, { turnOff: true });
   }
