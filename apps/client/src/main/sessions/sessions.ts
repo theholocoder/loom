@@ -117,6 +117,7 @@ type Run = { interruption?: Interruption };
 const OUTPUT_PUBLISHED_EVERY_MS = 1000;
 const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed', 'closed', 'question-asked']);
 type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; error?: string };
+type Failure = { source: ErrorSource; evenIfWaiting?: boolean; limitResetsAt?: number };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
 
 interface AfterArchive {
@@ -1998,10 +1999,15 @@ export class Sessions {
     if (this.shuttingDown) return;
     for (const id of [...this.live.keys()]) {
       if (this.options.project(this.store.get(id).projectId)?.checkout.environmentId !== environmentId) continue;
-      this.live.delete(id);
-      this.fail(id, ENVIRONMENT_RESTARTED, { source: 'environment', evenIfWaiting: true });
-      this.backgroundGone(id);
+      this.agentLost(id, ENVIRONMENT_RESTARTED, { source: 'environment', evenIfWaiting: true });
     }
+  }
+
+  private agentLost(id: number, error: string, failure: Failure): void {
+    this.live.delete(id);
+    this.subagents.endAll(id);
+    this.fail(id, error, failure);
+    this.backgroundGone(id);
   }
 
   async shutdown(): Promise<void> {
@@ -2246,9 +2252,7 @@ export class Sessions {
         this.fail(id, event.error, { source: 'run', limitResetsAt: event.limitResetsAt });
         return this.afterTurn(id);
       case 'closed':
-        this.live.delete(id);
-        this.fail(id, event.error ?? `${this.store.get(id).agent} stopped`, { source: 'agent' });
-        this.backgroundGone(id);
+        this.agentLost(id, event.error ?? `${this.store.get(id).agent} stopped`, { source: 'agent' });
     }
   }
 
@@ -2400,7 +2404,7 @@ export class Sessions {
     return environment;
   }
 
-  private fail(id: number, error: string, { source, evenIfWaiting = false, limitResetsAt }: { source: ErrorSource; evenIfWaiting?: boolean; limitResetsAt?: number }): void {
+  private fail(id: number, error: string, { source, evenIfWaiting = false, limitResetsAt }: Failure): void {
     if (this.shuttingDown || !this.store.has(id)) return;
     const { status } = this.store.get(id);
     const inRun = this.inRun(id) || this.betweenRuns.has(id);

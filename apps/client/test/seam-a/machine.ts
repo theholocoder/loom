@@ -93,8 +93,8 @@ export interface AcpTurn {
     | { update: Record<string, unknown>; session?: string }
     | { switchMode: string }
     | { bigOutput: { toolCallId: string; bytes: number } }
-    | { elicit: { message: string; requestedSchema: Record<string, unknown>; toolCallId?: string }; from?: string }
-    | { permission: PermissionToolCall; from?: string; options?: Array<{ optionId: string; kind: string; name: string }> }
+    | { elicit: { message: string; requestedSchema: Record<string, unknown>; toolCallId?: string }; from?: string; unawaited?: boolean }
+    | { permission: PermissionToolCall; from?: string; unawaited?: boolean; options?: Array<{ optionId: string; kind: string; name: string }> }
     | { notify: { method: string; params: Record<string, unknown> } }
     | { tool: ClaudeToolUse }
     | { skill: { toolCallId: string; name: string; text: string } }

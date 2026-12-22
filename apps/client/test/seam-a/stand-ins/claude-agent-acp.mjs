@@ -53,8 +53,10 @@ async function play(chunks, current) {
     if (chunk.hold) await (current ? Promise.race([released(chunk.hold), current.stopped]) : released(chunk.hold));
     if (current?.cancelled) break;
     if (chunk.update) update(chunk);
-    if (chunk.permission) await ask('session/request_permission', { sessionId: chunk.from ?? sessionId, toolCall: { status: 'pending', ...chunk.permission }, options: chunk.options ?? CLAUDE_OPTIONS });
-    if (chunk.elicit) await ask('elicitation/create', { sessionId: chunk.from ?? sessionId, mode: 'form', ...chunk.elicit });
+    const permission = chunk.permission && ask('session/request_permission', { sessionId: chunk.from ?? sessionId, toolCall: { status: 'pending', ...chunk.permission }, options: chunk.options ?? CLAUDE_OPTIONS });
+    if (!chunk.unawaited) await permission;
+    const elicited = chunk.elicit && ask('elicitation/create', { sessionId: chunk.from ?? sessionId, mode: 'form', ...chunk.elicit });
+    if (!chunk.unawaited) await elicited;
     if (chunk.tool && !(await useTool(inWorkingCopy(chunk.tool)))) break;
     if (chunk.skill) loadSkill(chunk.skill);
   }
