@@ -33,7 +33,7 @@ export function projectOf(item: ForgeItem, projects: Project[]): Project | undef
   return projects.find(({ forge }) => forge.kind === kind && forge.host?.toLowerCase() === host && forge.repository?.toLowerCase() === repository);
 }
 
-export function groupKeyOf(project: Project | undefined): string {
+export function groupKeyOf(project: Pick<Project, 'id'> | undefined): string {
   return project ? `project:${project.id}` : OTHER_GROUP;
 }
 

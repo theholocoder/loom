@@ -50,6 +50,7 @@ import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { DatabaseProblem } from './DatabaseProblem';
 import { FeedbackDialog } from './Feedback';
 import { inboxCount, inboxOrder, InboxList, isShownInInbox, useProjectsWithRemoved } from './Inbox';
+import { groupKeyOf } from './my-forge-items';
 import { FoldedGroupsProvider, useFoldedGroupsStore } from './ProjectGroup';
 import { Logo } from './Logo';
 import { Popover } from './Popover';
@@ -173,7 +174,7 @@ function Workspace() {
     setView('session');
     setPage(undefined);
     const now = sessionsNow.current.find((s) => s.id === session.id);
-    if (now && isShownInInbox(now)) foldedGroups.setFolded('inbox', session.projectId, false);
+    if (now && isShownInInbox(now)) foldedGroups.setFolded('inbox', groupKeyOf({ id: session.projectId }), false);
   };
   useCleanupNotice(select);
   useNestedSessionToasts(select);
@@ -362,7 +363,7 @@ function Workspace() {
             </div>
             <InboxList
               sessions={sessions}
-              projects={projectsWithRemoved}
+              projectsWithRemoved={projectsWithRemoved}
               groupByProject={groupByProject}
               selectedId={behind?.id}
               onSelect={reply}

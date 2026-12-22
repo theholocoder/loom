@@ -5,13 +5,13 @@ import { UnreadDot } from './UnreadDot';
 export type GroupedScreen = 'inbox' | 'issues' | 'merge-requests';
 
 export interface FoldedGroups {
-  isFolded(screen: GroupedScreen, group: string | number): boolean;
-  setFolded(screen: GroupedScreen, group: string | number, folded: boolean): void;
+  isFolded(screen: GroupedScreen, group: string): boolean;
+  setFolded(screen: GroupedScreen, group: string, folded: boolean): void;
 }
 
 export function useFoldedGroupsStore(): FoldedGroups {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-  const keyOf = (screen: GroupedScreen, group: string | number) => `${screen} ${group}`;
+  const keyOf = (screen: GroupedScreen, group: string) => `${screen} ${group}`;
   return {
     isFolded: (screen, group) => folded.has(keyOf(screen, group)),
     setFolded: (screen, group, fold) =>
@@ -30,7 +30,7 @@ const FoldedGroupsContext = createContext<FoldedGroups | undefined>(undefined);
 
 export const FoldedGroupsProvider = FoldedGroupsContext.Provider;
 
-export function ProjectGroup({ screen, group, name, count, unread = false, children }: { screen: GroupedScreen; group: string | number; name: string; count: number; unread?: boolean; children: ReactNode }) {
+export function ProjectGroup({ screen, group, name, count, unread = false, children }: { screen: GroupedScreen; group: string; name: string; count: number; unread?: boolean; children: ReactNode }) {
   const groups = useContext(FoldedGroupsContext);
   if (!groups) throw new Error('ProjectGroup needs a FoldedGroupsProvider: the App gives one.');
   const folded = groups.isFolded(screen, group);
