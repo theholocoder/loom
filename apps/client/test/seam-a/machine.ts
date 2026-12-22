@@ -156,7 +156,7 @@ export interface ForgeCliScript {
   version?: string;
   authStatus?: Record<string, { stdout?: string; stderr?: string; exitCode: number }>;
   repoView?: { stdout?: string | object; stderr?: string; exitCode?: number };
-  issues?: { number: number; title: string; body: string; url: string; state?: 'open' | 'closed'; labels?: string[]; author?: string; createdAt?: string; comments?: { id: number; author: string | null; body: string; createdAt?: string; system?: boolean }[]; pullRequest?: boolean }[];
+  issues?: ({ number: number; title: string; body: string; url: string; state?: 'open' | 'closed'; labels?: string[]; author?: string; createdAt?: string; comments?: { id: number; author: string | null; body: string; createdAt?: string; system?: boolean; hidden?: boolean; replies?: ScriptedReply[] }[]; pullRequest?: boolean; transferredFrom?: number } & ScriptedTimeline)[];
   mergeRequests?: ({ number: number; url: string; branch: string; state?: 'open' | 'merged' | 'closed' } & ScriptedActivity)[];
   viewer?: string;
   offline?: boolean;
@@ -201,9 +201,23 @@ export interface ScriptedMine {
   fromFork?: boolean;
 }
 
-export interface ScriptedActivity {
-  comments?: { id: number; author: string | null; body: string; url?: string; path?: string; line?: number; system?: boolean; createdAt?: string }[];
-  reviews?: { id: number; author: string | null; state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED' | 'PENDING'; body?: string; url: string; submittedAt?: string; comments?: { path: string; line?: number; originalLine?: number; body: string; url: string; createdAt?: string }[] }[];
+export interface ScriptedReply {
+  id: number;
+  author: string;
+  body: string;
+  createdAt?: string;
+}
+
+export interface ScriptedTimeline {
+  timeline?: ({ __typename: string } & Record<string, unknown>)[];
+  resourceEvents?: Partial<Record<'label' | 'milestone' | 'state', Record<string, unknown>[]>>;
+  resourceEventsFail?: boolean;
+  timelineFails?: 'all' | 'partly' | 'refused' | 'older' | 'threads';
+}
+
+export interface ScriptedActivity extends ScriptedTimeline {
+  comments?: { id: number; author: string | null; body: string; url?: string; path?: string; line?: number; system?: boolean; createdAt?: string; replies?: ScriptedReply[] }[];
+  reviews?: { id: number; author: string | null; state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED' | 'PENDING'; body?: string; url: string; submittedAt?: string; comments?: { path: string; line?: number; originalLine?: number; body: string; url: string; createdAt?: string; replyTo?: string }[] }[];
   threads?: { id: string; path: string; line?: number; side?: 'old' | 'new'; code?: string; outdated?: boolean; resolved?: boolean; canResolve?: boolean; changesRequested?: boolean; comments: { id?: number; author: string; body: string; url?: string; createdAt?: string }[]; general?: boolean }[];
   checks?: ({ id: number; name: string; status?: string; conclusion?: string; url?: string; context?: undefined } | { context: string; state: string; url?: string; createdAt?: string })[];
   rollupState?: string;
@@ -214,6 +228,7 @@ export interface ScriptedActivity {
   approvedBy?: string[];
   approvalsLeft?: number;
   conflictCheck?: 'CHECKING' | 'FAILED';
+  updatedAt?: string;
   reviewDecision?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED';
   title?: string;
   draft?: boolean;

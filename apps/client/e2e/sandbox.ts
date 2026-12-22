@@ -89,6 +89,11 @@ export async function launchSandbox(options: SandboxOptions): Promise<Sandbox> {
           { id: 501, author: 'mlefort', body: 'Only for customers billed in EUR; GBP looks right.', createdAt: '2026-11-09T11:00:00Z' },
           { id: 502, author: 'aduval', body: 'The currency comes from `account.region`, not the invoice.', createdAt: '2026-11-10T09:30:00Z' },
         ],
+        timeline: [
+          { __typename: 'LabeledEvent', createdAt: '2026-11-09T10:01:00Z', actor: { login: 'aduval' }, label: { name: 'bug' } },
+          { __typename: 'AssignedEvent', createdAt: '2026-11-09T12:00:00Z', actor: { login: 'aduval' }, assignee: { login: 'octocat' } },
+          { __typename: 'CrossReferencedEvent', createdAt: '2026-11-10T10:00:00Z', actor: { login: 'octocat' }, willCloseTarget: true, source: { __typename: 'PullRequest', number: 40, title: 'Invoices use the billing currency', url: 'https://github.com/acme/billing-api/pull/40', repository: { nameWithOwner: 'acme/billing-api' } } },
+        ],
       },
       { number: 15, title: 'Add CSV export', body: 'Export invoices to CSV.', url: 'https://github.com/acme/billing-api/issues/15' },
     ],
@@ -138,7 +143,13 @@ export async function launchSandbox(options: SandboxOptions): Promise<Sandbox> {
           { filename: 'docs/logo.png', status: 'added', additions: 0, deletions: 0 },
         ],
         comments: [{ id: 1, author: 'alice', body: 'Can we keep the old helper around for one release?', url: 'https://github.com/acme/billing-api/pull/40#c1', createdAt: '2026-11-01T10:30:00Z' }],
-        reviews: [{ id: 2, author: 'bob', state: 'CHANGES_REQUESTED', body: 'A few things', url: 'https://github.com/acme/billing-api/pull/40#r2', submittedAt: '2026-11-01T10:00:00Z', comments: [{ path: 'src/currency.ts', line: 3, body: 'This should use `Intl.NumberFormat`', url: 'https://github.com/acme/billing-api/pull/40#c3', createdAt: '2026-11-01T10:00:00Z' }] }],
+        reviews: [{ id: 2, author: 'bob', state: 'CHANGES_REQUESTED', body: 'A few things', url: 'https://github.com/acme/billing-api/pull/40#r2', submittedAt: '2026-11-01T10:00:00Z', comments: [{ path: 'src/currency.ts', line: 3, body: 'This should use `Intl.NumberFormat`', url: 'https://github.com/acme/billing-api/pull/40#c3', createdAt: '2026-11-01T10:00:00Z' }] },
+          { id: 3, author: 'octocat', state: 'COMMENTED', url: 'https://github.com/acme/billing-api/pull/40#r3', submittedAt: '2026-11-01T10:20:00Z', comments: [{ path: 'src/currency.ts', line: 3, body: 'Good idea, on it.', url: 'https://github.com/acme/billing-api/pull/40#c4', createdAt: '2026-11-01T10:20:00Z', replyTo: 'https://github.com/acme/billing-api/pull/40#c3' }] }],
+        timeline: [
+          { __typename: 'ReviewRequestedEvent', createdAt: '2026-11-01T09:00:00Z', actor: { login: 'octocat' }, requestedReviewer: { login: 'bob' } },
+          { __typename: 'ReviewRequestedEvent', createdAt: '2026-11-01T09:00:00Z', actor: { login: 'octocat' }, requestedReviewer: { login: 'carol' } },
+          { __typename: 'PullRequestCommit', commit: { oid: 'abc123', committedDate: '2026-11-01T10:25:00Z', author: { name: 'Octo Cat', user: { login: 'octocat' } } } },
+        ],
         threads: [
           {
             id: 'PRRT_kwDOA1',

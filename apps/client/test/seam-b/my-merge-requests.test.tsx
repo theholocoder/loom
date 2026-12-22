@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Branches, ForgeAccount, MergeRequestDetails, MyMergeRequest, MyMergeRequests, Project, Session } from '../../src/shared/api';
+import type { Branches, ForgeAccount, MergeRequestDetails, MyMergeRequest, MyMergeRequests, Project, Session, Timeline } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { newSessionButton, pickedProject } from './new-session';
 import { promptText, typeIn } from './prompt';
@@ -63,7 +63,6 @@ const details: MergeRequestDetails = {
   branch: 'mergeable',
   approval: { needs: 'nothing' },
   reviews: [],
-  comments: [],
 };
 
 const session = (id: number, over: Partial<Session> = {}): Session => ({
@@ -433,8 +432,8 @@ describe('Start Session on a merge request', () => {
   });
 
   it("shows a review that asks for changes without the Changes Panel's class", async () => {
-    const reviews: MergeRequestDetails['reviews'] = [{ author: 'bob', verdict: 'changes-requested', body: 'A few things', url: `${retries.url}#r1`, comments: [] }];
-    const view = openScreen(new FakeMain({ projects: [project] }, { 'forge.myMergeRequests': () => listed, 'forge.mergeRequest': () => ({ ...details, reviews }) }));
+    const entries: Timeline['entries'] = [{ type: 'review', author: 'bob', verdict: 'changes-requested', body: 'A few things', url: `${retries.url}#r1`, comments: [] }];
+    const view = openScreen(new FakeMain({ projects: [project] }, { 'forge.myMergeRequests': () => listed, 'forge.mergeRequest': () => details, 'forge.mergeRequestTimeline': () => ({ entries }) }));
     fireEvent.click(await within(view).findByRole('button', { name: /Add retries/ }));
 
     await within(view).findByText('A few things');

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { ForgeAccount, IssueDetails, MyIssue, MyIssues, Project, Session } from '../../src/shared/api';
+import type { ForgeAccount, IssueDetails, Timeline, MyIssue, MyIssues, Project, Session } from '../../src/shared/api';
 import { pickedProject } from './new-session';
 import { FakeMain } from './fake-main';
 
@@ -41,7 +41,8 @@ const elsewhere = issue({ account: gitlab, number: 150, title: 'Update channels'
 
 const listed: MyIssues = { accounts: [github, gitlab], issues: [darkMode, loginBug, elsewhere], failures: [] };
 
-const details: IssueDetails = { number: 31, url: loginBug.url, title: 'Fix the login bug', state: 'open', labels: ['bug'], author: 'octocat', body: 'Login fails **twice**.', commentCount: 1, comments: [{ author: 'bob', body: 'Seen it too.', url: `${loginBug.url}#issuecomment-1` }] };
+const details: IssueDetails = { number: 31, url: loginBug.url, title: 'Fix the login bug', state: 'open', labels: ['bug'], author: 'octocat', body: 'Login fails **twice**.', commentCount: 1 };
+const timeline: Timeline = { entries: [{ type: 'comment', author: 'bob', body: 'Seen it too.', url: `${loginBug.url}#issuecomment-1`, replies: [] }] };
 
 const session = (id: number, over: Partial<Session> = {}): Session => ({
   id,
@@ -160,7 +161,7 @@ describe('My issues', () => {
   });
 
   it('shows the selected issue beside the list, read from its account, and opens it on the Forge', async () => {
-    const main = new FakeMain({ projects: [loom] }, { 'forge.myIssues': () => listed, 'forge.issue': () => details });
+    const main = new FakeMain({ projects: [loom] }, { 'forge.myIssues': () => listed, 'forge.issue': () => details, 'forge.issueTimeline': () => timeline });
     const view = openScreen(main);
 
     fireEvent.click(await within(view).findByRole('button', { name: /Fix the login bug/ }));

@@ -4,7 +4,7 @@ import type { ApprovalNeed, TranscriptItem } from '../../src/shared/api';
 import { GITHUB, GITLAB, pr, mr, machineOn, withSession, session, type MergeRequests } from './merge-requests';
 
 describe("the Merge request Panel's read of it", () => {
-  it('reads its state, branches, description, reviewers, commits, changes, checks and everyone\'s reviews and comments from GitHub', async () => {
+  it('reads its state, branches, description, reviewers, commits, changes, checks and everyone\'s reviews from GitHub', async () => {
     const { machine, checkout } = machineOn('gh', GITHUB, {
       mergeRequests: [
         {
@@ -13,6 +13,7 @@ describe("the Merge request Panel's read of it", () => {
           branch: 'loom/fix-login',
           title: 'Fix the login bug',
           draft: true,
+          updatedAt: '2026-11-02T10:00:00Z',
           author: 'octocat',
           description: '## What\n\n```mermaid\nflowchart LR\n  a --> b\n```',
           reviewers: ['dave', 'acme/billing', 'alice'],
@@ -63,17 +64,10 @@ describe("the Merge request Panel's read of it", () => {
       branch: 'unknown',
       approval: { needs: 'nothing' },
       reviews: [
-        {
-          author: 'alice',
-          verdict: 'changes-requested',
-          body: 'Needs **work**',
-          at: Date.parse('2026-11-01T10:00:00Z'),
-          url: `${pr(12)}#r1`,
-          comments: [{ author: 'alice', body: 'Off by one', path: 'src/a.ts', line: 3, at: Date.parse('2026-11-01T10:00:00Z'), url: `${pr(12)}#c1` }],
-        },
-        { author: 'octocat', verdict: 'commented', body: 'Done', url: `${pr(12)}#r4`, comments: [] },
+        { author: 'alice', verdict: 'changes-requested', at: Date.parse('2026-11-01T10:00:00Z'), url: `${pr(12)}#r1` },
+        { author: 'octocat', verdict: 'commented', url: `${pr(12)}#r4` },
       ],
-      comments: [{ author: 'carol', body: 'Ship it', at: Date.parse('2026-11-01T11:00:00Z'), url: `${pr(12)}#c5` }],
+      updatedAt: Date.parse('2026-11-02T10:00:00Z'),
     });
     const query = machine.forgeCliInvocations('gh').findLast((args) => args[1] === 'graphql')!;
     expect(query).toEqual(expect.arrayContaining(['--hostname', 'github.com', 'owner=theholocoder', 'name=loom', 'number=12']));
@@ -92,6 +86,7 @@ describe("the Merge request Panel's read of it", () => {
           reviewers: ['frank', 'erin'],
           requestedChanges: ['frank'],
           target: 'develop',
+          updatedAt: '2026-11-02T10:00:00Z',
           commits: 2,
           diffs: [
             { new_path: 'lib/a.rb', diff: '@@ -1,2 +1,2 @@\n-old\n+new\n+more\n context' },
@@ -129,11 +124,11 @@ describe("the Merge request Panel's read of it", () => {
       branch: 'unknown',
       approval: { needs: 'changes' },
       reviews: [
-        { author: 'erin', verdict: 'approved', body: '', url: mr(87), comments: [] },
-        { author: 'grace', verdict: 'approved', body: '', url: mr(87), comments: [] },
-        { author: 'frank', verdict: 'changes-requested', body: '', url: mr(87), comments: [] },
+        { author: 'erin', verdict: 'approved', url: mr(87) },
+        { author: 'grace', verdict: 'approved', url: mr(87) },
+        { author: 'frank', verdict: 'changes-requested', url: mr(87) },
       ],
-      comments: [{ author: 'erin', body: 'On the code', path: 'lib/a.rb', line: 2, at: Date.parse('2026-11-01T10:00:00Z'), url: `${mr(87)}#note_1` }],
+      updatedAt: Date.parse('2026-11-02T10:00:00Z'),
     });
     const at = machine.forgeCliInvocations('glab').findLastIndex((args) => args[0] === 'api' && /\/diffs/.test(args[1]!));
     expect(machine.forgeCliCwds('glab')[at]).toBe(checkout);

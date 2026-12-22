@@ -73,7 +73,6 @@ const details: MergeRequestDetails = {
   branch: 'mergeable',
   approval: { needs: 'nothing' },
   reviews: [],
-  comments: [],
 };
 const currency = 'src/currency.ts';
 const patchOf = (path: string, line: string) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,2 +1,2 @@\n context\n-old\n+${line}\n`;

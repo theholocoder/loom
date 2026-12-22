@@ -1,6 +1,6 @@
 import { CircleCheck, CircleDot, ExternalLink, Link2Off, MessageSquare, RotateCw, User } from 'lucide-react';
 import { useState } from 'react';
-import { forgeName as forgeNameOf, type IssueComment, type IssueDetails, type Project, type Session } from '../shared/api';
+import { forgeName as forgeNameOf, type IssueDetails, type Project, type Session, type Timeline } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi } from './api';
 import { useDates } from './dates';
@@ -10,13 +10,14 @@ import { countText } from '../shared/counted';
 import { useNow } from './now';
 import { attempt } from './attempt';
 import { ErrorAlert } from './action';
-import { Avatar } from './MergeRequestLooks';
+import { ForgeTimeline } from './ForgeTimeline';
 
 export function IssuePanel({ session, project, onUnlinked, onError }: { session: Session; project: Project | undefined; onUnlinked: () => void; onError: (message: string | undefined) => void }) {
   const api = useApi();
   const { issue } = session;
   const [generation, setGeneration] = useState(0);
   const read = useForgeRead('sessions.issue', session.id, issue?.url, [generation]);
+  const timeline = useForgeRead('sessions.issueTimeline', session.id, issue?.url, [generation]);
   if (!issue) {
     return (
       <div className="issue-panel">
@@ -38,7 +39,7 @@ export function IssuePanel({ session, project, onUnlinked, onError }: { session:
     });
   return (
     <div className="issue-panel">
-      <IssueContent number={issue.number} reference={`${project?.forge.repository ?? ''}#${issue.number}`} forgeName={forgeName} read={read} onRefresh={refresh} onOpen={(url) => attempt(onError, () => api.invoke('links.open', { url }))} />
+      <IssueContent number={issue.number} reference={`${project?.forge.repository ?? ''}#${issue.number}`} forgeName={forgeName} read={read} timeline={timeline} onRefresh={refresh} onOpen={(url) => attempt(onError, () => api.invoke('links.open', { url }))} />
       <footer className="mr-foot">
         <button type="button" onClick={() => attempt(onError, () => api.invoke('links.open', { url: issue.url }))}>
           <ExternalLink className="sm" />
@@ -55,7 +56,7 @@ export function IssuePanel({ session, project, onUnlinked, onError }: { session:
   );
 }
 
-export function IssueContent({ number, reference, forgeName, read, onRefresh, onOpen }: { number: number; reference: string; forgeName: string; read: ForgeReadState<IssueDetails>; onRefresh: () => void; onOpen: (url: string) => void }) {
+export function IssueContent({ number, reference, forgeName, read, timeline, onRefresh, onOpen }: { number: number; reference: string; forgeName: string; read: ForgeReadState<IssueDetails>; timeline: ForgeReadState<Timeline>; onRefresh: () => void; onOpen: (url: string) => void }) {
   const now = useNow();
   const dates = useDates();
   const details = read.value;
@@ -122,43 +123,10 @@ export function IssueContent({ number, reference, forgeName, read, onRefresh, on
         </section>
       )}
       {details && (
-        <section className="mr-sec" aria-label="Comments">
-          <Comments comments={details.comments} onOpen={onOpen} />
-          {details.comments.length < details.commentCount && <p className="muted">{`Only the first ${countText(details.comments.length, 'comment')} show here; open it on ${forgeName} for the rest.`}</p>}
+        <section className="mr-sec" aria-label="Activity">
+          <ForgeTimeline read={timeline} forgeName={forgeName} onRetry={onRefresh} onOpen={onOpen} />
         </section>
       )}
     </div>
-  );
-}
-
-function Comments({ comments, onOpen }: { comments: IssueComment[]; onOpen: (url: string) => void }) {
-  const now = useNow();
-  const dates = useDates();
-  if (!comments.length) return <p className="muted">No comments yet.</p>;
-  return (
-    <ul className="discussion">
-      {comments.map((comment) => (
-        <li key={comment.url} className="review-card" aria-label={`Comment by ${comment.author}`}>
-          <div className="rh">
-            <Avatar name={comment.author} />
-            <b>{comment.author}</b>
-            <span className="grow" />
-            {comment.at !== undefined && (
-              <time className="muted" dateTime={new Date(comment.at).toISOString()} title={dates.full(comment.at)}>
-                {dates.ago(comment.at, now)}
-              </time>
-            )}
-            <button type="button" className="icon-btn xs" title="Open on the Forge" aria-label={`Open the comment by ${comment.author}`} onClick={() => onOpen(comment.url)}>
-              <ExternalLink />
-            </button>
-          </div>
-          {comment.body.trim() && (
-            <div className="rb">
-              <Markdown text={comment.body} flavour="forge" />
-            </div>
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }

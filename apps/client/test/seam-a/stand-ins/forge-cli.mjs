@@ -82,28 +82,62 @@ if (args[0] === '--version') {
       ? issues.map((i) => ({ id: 9000 + i.number, iid: i.number, title: i.title, description: i.body, state: 'opened', web_url: i.url }))
       : issues.map((i) => ({ number: i.number, title: i.title, body: i.body, url: i.url }));
   process.stdout.write(JSON.stringify(json));
-} else if (args[0] === 'api' && /^(repos\/[^/]+\/[^/]+|projects\/[^/]+)\/issues\/\d+\/(comments|notes)(\?|$)/.test(args[1])) {
-  const number = Number(/\/issues\/(\d+)\//.exec(args[1])[1]);
-  const found = (script.issues ?? []).find((i) => i.number === number);
-  const glab = basename(scriptPath, '.json') === 'glab';
-  if (!found) {
-    process.stderr.write(glab ? '404 Not found\n' : 'gh: Not Found (HTTP 404)\n');
+} else if (args[0] === 'api' && args[1] === 'graphql' && !script.offline && args.some((a) => /^query=.*read: (timelineItems|reviewThreads)/.test(a))) {
+  const item = args.some((a) => /^query=.*pullRequest\(number/.test(a)) ? 'pullRequest' : 'issue';
+  const found = (item === 'issue' ? script.issues : script.mergeRequests)?.find((i) => String(i.number) === fieldValue('number'));
+  const comments = (found?.comments ?? [])
+    .filter((c) => !c.system)
+    .map((c) => ({ __typename: 'IssueComment', body: c.body, url: c.url ?? `${found.url}#issuecomment-${c.id}`, createdAt: c.createdAt ?? '2026-11-01T00:00:00Z', author: c.author ? { login: c.author } : null }));
+  const allReviews = (found?.reviews ?? []).map((review) => ({ __typename: 'PullRequestReview', ...asReview(review) }));
+  const reviews = allReviews.filter((review) => !review.comments.nodes.length || review.comments.nodes.some((c) => !c.replyTo));
+  const timeOf = (node) => node.createdAt ?? node.submittedAt ?? node.commit?.committedDate ?? '';
+  const nodes = [...comments, ...reviews, ...(found?.timeline ?? [])].sort((a, b) => timeOf(a).localeCompare(timeOf(b)));
+  if (found?.timelineFails === 'partly') nodes.push(null);
+  const written = allReviews.flatMap((review) => review.comments.nodes);
+  const roots = written.filter((c) => !c.replyTo || !written.some((other) => other.url === c.replyTo.url));
+  const threads = roots.map((root) => {
+    const comments = [root, ...written.filter((c) => c.replyTo?.url === root.url)];
+    return { comments: { pageInfo: { hasNextPage: comments.length > 100 }, nodes: comments.slice(0, 100) } };
+  });
+  if (found?.timelineFails === 'refused') {
+    process.stdout.write(JSON.stringify({ data: { repository: null } }));
+    process.stderr.write('gh: Resource protected by organization SAML enforcement.\n');
     process.exit(1);
   }
-  const perPage = Number(new URLSearchParams(args[1].split('?')[1] ?? '').get('per_page') ?? fieldValue('per_page') ?? 30);
-  const comments = (found.comments ?? []).filter((c) => glab || !c.system).slice(0, perPage);
-  process.stdout.write(
-    JSON.stringify(
-      comments.map((c) =>
-        glab
-          ? { id: c.id, body: c.body, system: !!c.system, author: { username: c.author }, created_at: c.createdAt ?? '2026-11-01T00:00:00Z', noteable_iid: number }
-          : { id: c.id, body: c.body, user: c.author ? { login: c.author } : null, created_at: c.createdAt ?? '2026-11-01T00:00:00Z', html_url: `${found.url}#issuecomment-${c.id}` },
-      ),
-    ),
-  );
+  const onThreads = args.some((a) => /^query=.*read: reviewThreads/.test(a));
+  if (found?.timelineFails === 'all' || (found?.timelineFails === 'threads' && onThreads) || (found?.timelineFails === 'older' && args.some((a) => a.startsWith('before=')))) {
+    process.stderr.write('gh: Something went wrong\n');
+    process.exit(1);
+  }
+  process.stdout.write(JSON.stringify({ data: { repository: { [item]: found ? { updatedAt: found.updatedAt, read: latestOf(onThreads ? threads : nodes) } : null } } }));
+  if (found?.timelineFails === 'partly') {
+    process.stderr.write('gh: Resource protected by organization SAML enforcement.\n');
+    process.exitCode = 1;
+  }
+} else if (args[0] === 'api' && !script.offline && /\/(issues|merge_requests)\/\d+\/resource_(label|milestone|state)_events$/.test(args[1])) {
+  const [, item, number, kind] = /\/(issues|merge_requests)\/(\d+)\/resource_(\w+)_events$/.exec(args[1]);
+  const found = (item === 'issues' ? script.issues : script.mergeRequests)?.find((i) => String(i.number) === number);
+  if (found?.resourceEventsFail) {
+    process.stderr.write('500 Internal Server Error\n');
+    process.exit(1);
+  }
+  printGitLabPage(found?.resourceEvents?.[kind] ?? []);
+} else if (args[0] === 'api' && !script.offline && /\/issues\/\d+\/discussions$/.test(args[1])) {
+  const number = /\/issues\/(\d+)\//.exec(args[1])[1];
+  const found = (script.issues ?? []).find((i) => String(i.number) === number);
+  if (!found) {
+    process.stderr.write('404 Not found\n');
+    process.exit(1);
+  }
+  const discussions = (found.comments ?? []).map((c) => ({
+    id: `d${c.id}`,
+    individual_note: !c.replies,
+    notes: [c, ...(c.replies ?? [])].map((note) => asNote({ createdAt: '2026-11-01T00:00:00Z', ...note })),
+  }));
+  printGitLabPage(discussions, (_, at) => !found.comments[at].hidden);
 } else if (args[0] === 'api' && /^(repos\/[^/]+\/[^/]+|projects\/[^/]+)\/issues\/\d+$/.test(args[1])) {
   const number = Number(/\/issues\/(\d+)$/.exec(args[1])[1]);
-  const found = (script.issues ?? []).find((i) => i.number === number);
+  const found = (script.issues ?? []).find((i) => i.number === number || i.transferredFrom === number);
   const glab = basename(scriptPath, '.json') === 'glab';
   if (!found) {
     process.stderr.write(glab ? '404 Not found\n' : 'gh: Not Found (HTTP 404)\n');
@@ -115,7 +149,7 @@ if (args[0] === '--version') {
     JSON.stringify(
       glab
         ? { id: 9000 + number, iid: number, title, description: body, state: state === 'open' ? 'opened' : 'closed', labels, author: { username: author }, created_at: createdAt, user_notes_count: counted, web_url: url }
-        : { number, title, body, state, labels: labels.map((name, n) => ({ id: n + 1, name })), user: { login: author }, created_at: createdAt, comments: counted, html_url: url, ...(pullRequest ? { pull_request: { html_url: url } } : {}) },
+        : { number: found.number, title, body, state, labels: labels.map((name, n) => ({ id: n + 1, name })), user: { login: author }, created_at: createdAt, comments: counted, html_url: url, ...(pullRequest ? { pull_request: { html_url: url } } : {}) },
     ),
   );
 } else if (args[0] === 'api' && script.offline) {
@@ -195,16 +229,22 @@ if (args[0] === '--version') {
     process.exit(1);
   }
   process.stdout.write(JSON.stringify((found.files ?? []).slice(0, perPage())));
+} else if (args[0] === 'api' && /\/merge_requests\/\d+$/.test(args[1])) {
+  process.stdout.write(JSON.stringify(asCli(mergeRequestIn(args[1]))));
 } else if (args[0] === 'api' && args[1] === 'user') {
   process.stdout.write(JSON.stringify({ username: script.viewer ?? 'octocat' }));
+} else if (args[0] === 'api' && !script.offline && /\/issues\/\d+\/notes\?/.test(args[1])) {
+  const number = /\/issues\/(\d+)\//.exec(args[1])[1];
+  const comments = script.issues.find((i) => String(i.number) === number).comments ?? [];
+  const notes = comments.flatMap((c) => [c, ...(c.replies ?? [])]).map((note) => asNote({ createdAt: '2026-11-01T00:00:00Z', ...note }));
+  process.stdout.write(JSON.stringify(notes.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id).slice(0, perPage())));
 } else if (args[0] === 'api' && /\/merge_requests\/\d+\/notes(\?|$)/.test(args[1])) {
   const found = mergeRequestIn(args[1]);
   process.stdout.write(JSON.stringify((found.comments ?? []).map(asNote)));
 } else if (args[0] === 'api' && /\/merge_requests\/\d+\/discussions(\?|$)/.test(args[1])) {
   const found = mergeRequestIn(args[1]);
-  const single = (found.comments ?? []).map((c) => ({ id: `d${c.id}`, individual_note: !c.path, notes: [asNote(c)] }));
-  const page = args.includes('--method') ? Number(fieldValue('page')) : 1;
-  process.stdout.write(JSON.stringify([...single, ...(found.threads ?? []).map(asDiscussion)].slice((page - 1) * 100, page * 100)));
+  const single = (found.comments ?? []).map((c) => ({ id: `d${c.id}`, individual_note: !c.path && !c.replies, notes: [c, ...(c.replies ?? [])].map(asNote) }));
+  printGitLabPage([...single, ...(found.threads ?? []).map(asDiscussion)]);
 } else if (args[0] === 'api' && /\/merge_requests\/\d+\/approvals$/.test(args[1])) {
   const found = mergeRequestIn(args[1]);
   process.stdout.write(JSON.stringify({ ...(found.approvalsLeft === undefined ? {} : { approvals_left: found.approvalsLeft }), approved_by: (found.approvedBy ?? []).map((username) => ({ user: { username } })) }));
@@ -319,6 +359,24 @@ function cancelAutoMerge(found) {
   writeFileSync(scriptPath, JSON.stringify(script));
 }
 
+function printGitLabPage(all, visible = () => true) {
+  const [page, size] = args.includes('--method') ? [Number(fieldValue('page')), Number(fieldValue('per_page'))] : [1, 100];
+  const pages = Math.max(1, Math.ceil(all.length / size));
+  if (script.issues?.some((i) => i.timelineFails === 'older') && page > 1 && page < pages) {
+    process.stderr.write('500 Internal Server Error\n');
+    process.exit(1);
+  }
+  if (args.includes('--include')) process.stdout.write(`HTTP/2.0 200 OK\nX-Page: ${page}\r\nX-Total-Pages: ${pages}\r\n\r\n`);
+  process.stdout.write(JSON.stringify(all.filter((item, at) => at >= (page - 1) * size && at < page * size && visible(item, at))));
+}
+
+function latestOf(all) {
+  const given = (name) => args.some((a) => a.startsWith(`${name}=`));
+  const end = given('before') ? Number(fieldValue('before')) : all.length;
+  const from = Math.max(0, end - (given('size') ? Number(fieldValue('size')) : 100));
+  return { pageInfo: { hasPreviousPage: from > 0, startCursor: String(from) }, nodes: all.slice(from, end) };
+}
+
 function perPage() {
   return Number(/[?]per_page=(\d+)/.exec(args.join(' '))?.[1] ?? 20);
 }
@@ -329,9 +387,9 @@ function fieldValue(name) {
   return args[at - 1] === '-F' && value.startsWith('@') ? readFileSync(value.slice(1), 'utf8') : value;
 }
 
-function asCli({ number, url, branch, state = 'open', conflicts, behind, pipeline, title = `Merge request ${number}`, draft = false, author = 'octocat', target = 'main', description = '', reviewers = [], oid = 'commit-1', autoMerge = false }) {
+function asCli({ number, url, branch, state = 'open', conflicts, behind, pipeline, title = `Merge request ${number}`, draft = false, author = 'octocat', target = 'main', description = '', reviewers = [], oid = 'commit-1', autoMerge = false, updatedAt }) {
   return basename(scriptPath, '.json') === 'glab'
-    ? { id: 5000 + number, iid: number, web_url: url, sha: oid, title, description, draft, author: { username: author }, reviewers: reviewers.map((username) => ({ username })), source_branch: branch, target_branch: target, state: state === 'open' ? 'opened' : state, has_conflicts: conflicts ?? false, merge_when_pipeline_succeeds: autoMerge, detailed_merge_status: mergeStatusOf(conflicts, behind, { conflicts: 'conflict', behind: 'need_rebase', hidden: 'not_approved', unknown: 'unchecked', clean: 'mergeable' }), head_pipeline: pipeline ? { id: pipeline.id, status: pipeline.status, sha: pipeline.sha ?? oid, ...(pipeline.ref ? { ref: pipeline.ref } : {}), ...(pipeline.projectId === undefined ? {} : { project_id: pipeline.projectId }) } : null }
+    ? { id: 5000 + number, iid: number, updated_at: updatedAt, web_url: url, sha: oid, title, description, draft, author: { username: author }, reviewers: reviewers.map((username) => ({ username })), source_branch: branch, target_branch: target, state: state === 'open' ? 'opened' : state, has_conflicts: conflicts ?? false, merge_when_pipeline_succeeds: autoMerge, detailed_merge_status: mergeStatusOf(conflicts, behind, { conflicts: 'conflict', behind: 'need_rebase', hidden: 'not_approved', unknown: 'unchecked', clean: 'mergeable' }), head_pipeline: pipeline ? { id: pipeline.id, status: pipeline.status, sha: pipeline.sha ?? oid, ...(pipeline.ref ? { ref: pipeline.ref } : {}), ...(pipeline.projectId === undefined ? {} : { project_id: pipeline.projectId }) } : null }
     : { number, url, headRefName: branch, state: state.toUpperCase() };
 }
 
@@ -343,7 +401,7 @@ function mergeStatusOf(conflicts, behind, names) {
 }
 
 function mergeRequestIn(path) {
-  const number = /\/merge_requests\/(\d+)\//.exec(path)[1];
+  const number = /\/merge_requests\/(\d+)(\/|$)/.exec(path)[1];
   return (script.mergeRequests ?? []).find((m) => String(m.number) === number);
 }
 
@@ -380,9 +438,22 @@ function rollupOf(checks) {
   return checks.some((c) => (c.context ? c.state !== 'SUCCESS' : c.conclusion === 'FAILURE')) ? 'FAILURE' : 'SUCCESS';
 }
 
-function asPullRequest({ number, url, branch, state = 'open', reviews = [], comments = [], threads = [], checks = [], conflicts, behind, oid = 'commit-1', rollupState, title = `Merge request ${number}`, draft = false, author = 'octocat', target = 'main', commits = 1, additions = 0, deletions = 0, changedFiles = 0, description = '', reviewers = [], autoMerge = false, queued = false, reviewDecision = null }) {
+function asReview(r) {
+  return {
+    databaseId: r.id,
+    state: r.state,
+    body: r.body ?? '',
+    url: r.url,
+    submittedAt: r.submittedAt ?? null,
+    author: r.author ? { login: r.author } : null,
+    comments: { nodes: (r.comments ?? []).map((c) => ({ state: r.state === 'PENDING' ? 'PENDING' : 'SUBMITTED', path: c.path, line: c.line ?? null, originalLine: c.originalLine ?? null, body: c.body, url: c.url, createdAt: c.createdAt ?? null, author: r.author ? { login: r.author } : null, replyTo: c.replyTo ? { url: c.replyTo } : null })) },
+  };
+}
+
+function asPullRequest({ number, url, branch, state = 'open', reviews = [], comments = [], threads = [], checks = [], conflicts, behind, oid = 'commit-1', rollupState, title = `Merge request ${number}`, draft = false, author = 'octocat', target = 'main', commits = 1, additions = 0, deletions = 0, changedFiles = 0, description = '', reviewers = [], autoMerge = false, queued = false, reviewDecision = null, updatedAt = null }) {
   return {
     reviewDecision,
+    updatedAt,
     isInMergeQueue: queued,
     id: `PR_${number}`,
     number,
@@ -402,17 +473,7 @@ function asPullRequest({ number, url, branch, state = 'open', reviews = [], comm
     state: state.toUpperCase(),
     mergeable: conflicts === undefined ? 'UNKNOWN' : conflicts ? 'CONFLICTING' : 'MERGEABLE',
     mergeStateStatus: mergeStatusOf(conflicts, behind, { conflicts: 'DIRTY', behind: 'BEHIND', hidden: 'BLOCKED', unknown: 'UNKNOWN', clean: 'CLEAN' }),
-    reviews: {
-      nodes: reviews.map((r) => ({
-        databaseId: r.id,
-        state: r.state,
-        body: r.body ?? '',
-        url: r.url,
-        submittedAt: r.submittedAt ?? null,
-        author: r.author ? { login: r.author } : null,
-        comments: { nodes: (r.comments ?? []).map((c) => ({ path: c.path, line: c.line ?? null, originalLine: c.originalLine ?? null, body: c.body, url: c.url, createdAt: c.createdAt ?? null, author: r.author ? { login: r.author } : null })) },
-      })),
-    },
+    reviews: latestOf(reviews.map(asReview)),
     comments: { nodes: comments.map((c) => ({ databaseId: c.id, body: c.body, url: c.url, createdAt: c.createdAt ?? null, author: c.author ? { login: c.author } : null })) },
     reviewThreads: { nodes: threads.map(asThread) },
     commits: {

@@ -94,7 +94,6 @@ const details: MergeRequestDetails = {
   branch: 'mergeable',
   approval: { needs: 'nothing' },
   reviews: [],
-  comments: [],
 };
 const mrDiff: MergeRequestDiff = { files: [{ ...files[0]!, text: patch, truncated: false }] };
 

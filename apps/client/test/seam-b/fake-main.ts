@@ -124,6 +124,10 @@ export class FakeMain implements LoomApi {
       'forge.mergeRequest': () => {
         throw new Error('forge.mergeRequest is not scripted');
       },
+      'forge.mergeRequestTimeline': () => ({ entries: [] }),
+      'forge.issueTimeline': () => ({ entries: [] }),
+      'sessions.mergeRequestTimeline': () => ({ entries: [] }),
+      'sessions.issueTimeline': () => ({ entries: [] }),
       'forge.mergeRequestDiff': () => {
         throw new Error('forge.mergeRequestDiff is not scripted');
       },

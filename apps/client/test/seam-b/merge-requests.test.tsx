@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { MergeRequestDetails, Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { MergeRequestDetails, Timeline, Project, Session, TranscriptItem } from '../../src/shared/api';
 import { Dates, ownLocale } from '../../src/shared/dates';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
@@ -49,6 +49,17 @@ function session(fields: Partial<Session> = {}): Session {
   };
 }
 
+const polled = (lastPollAt: number) => session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit: { stale: false, lastPollAt } });
+
+const activity: Timeline = {
+  entries: [
+    { type: 'review', author: 'erin', verdict: 'changes-requested', body: 'Needs work', at: 1000, url: `${url}#note_1`, comments: [{ author: 'erin', body: 'Off by one', path: 'src/a.ts', line: 3, url: `${url}#note_3`, replies: [{ author: 'dave', body: 'Fixed', at: 1200, url: `${url}#note_4` }] }] },
+    { type: 'event', kind: 'mention', actor: 'dave', text: 'mentioned in issue', link: { label: '#7', url: 'https://gitlab.example.org/acme/loom/-/issues/7' }, at: 1500 },
+    { type: 'comment', author: 'carol', body: '**Ship it**', at: 2000, url: `${url}#note_2`, replies: [] },
+    { type: 'review', author: 'frank', verdict: 'approved', body: '', url, comments: [] },
+  ],
+};
+
 function open(main: FakeMain) {
   renderApp(main);
   openFromSidebar('Fix login');
@@ -60,6 +71,19 @@ const glance = () => screen.getByRole('group', { name: 'Session at a glance' });
 function panel(chip?: string): HTMLElement {
   if (!screen.queryByRole('tabpanel', { name: 'Merge request' })) fireEvent.click(within(glance()).getByRole('button', { name: chip ?? /^Merge request [#!]\d+$/ }));
   return screen.getByRole('tabpanel', { name: 'Merge request' });
+}
+
+function openAtActivity(): { shown: HTMLElement; answer: (read: Timeline) => void } {
+  let answer: ((read: Timeline) => void) | undefined;
+  const reviews = { reviews: 1, comments: 2, changesRequested: true };
+  open(
+    new FakeMain(
+      { projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit: { stale: false, reviews } })] },
+      { 'sessions.mergeRequest': () => details(), 'sessions.mergeRequestTimeline': () => new Promise<Timeline>((resolve) => (answer = resolve)) },
+    ),
+  );
+  fireEvent.click(within(glance()).getByRole('button', { name: '1 review, changes requested: show them' }));
+  return { shown: screen.getByRole('tabpanel', { name: 'Merge request' }), answer: (read) => answer!(read) };
 }
 
 function details(fields: Partial<MergeRequestDetails> = {}): MergeRequestDetails {
@@ -89,10 +113,9 @@ function details(fields: Partial<MergeRequestDetails> = {}): MergeRequestDetails
     branch: 'mergeable',
     approval: { needs: 'nothing' },
     reviews: [
-      { author: 'frank', verdict: 'approved', body: '', url, comments: [] },
-      { author: 'erin', verdict: 'changes-requested', body: 'Needs work', at: 1000, url: `${url}#note_1`, comments: [{ author: 'erin', body: 'Off by one', path: 'src/a.ts', line: 3, url: `${url}#note_3` }] },
+      { author: 'frank', verdict: 'approved', url },
+      { author: 'erin', verdict: 'changes-requested', at: 1000, url: `${url}#note_1` },
     ],
-    comments: [{ author: 'carol', body: '**Ship it**', at: 2000, url: `${url}#note_2` }],
     ...fields,
   };
 }
@@ -147,7 +170,7 @@ describe("the Session's Merge request", () => {
   });
 
   it('shows its state, branches, title, author, commits and changes, its checks, and its reviews and comments', async () => {
-    const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, { 'sessions.mergeRequest': () => details() });
+    const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, { 'sessions.mergeRequest': () => details(), 'sessions.mergeRequestTimeline': () => activity });
     open(main);
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
@@ -162,9 +185,15 @@ describe("the Session's Merge request", () => {
     fireEvent.click(within(checks).getByRole('button', { name: 'Details of test' }));
     await waitFor(() => expect(main.calls('links.open')).toEqual([{ url: 'https://ci/1' }]));
 
-    const reviews = within(shown).getByRole('region', { name: 'Reviews and comments' });
-    const entries = within(reviews).getAllByRole('listitem');
-    expect(entries.map((li) => li.getAttribute('aria-label'))).toEqual(['Review by erin: Changes requested', 'Comment by carol', 'Review by frank: Approved']);
+    const reviews = within(shown).getByRole('region', { name: 'Activity' });
+    await within(reviews).findByRole('listitem', { name: 'Comment by carol' });
+    const all = [...reviews.querySelector('ul')!.children] as HTMLElement[];
+    expect(all.map((li) => li.getAttribute('aria-label') ?? li.querySelector('.what')!.textContent)).toEqual(['Review by erin: Changes requested', 'dave mentioned in issue #7', 'Comment by carol', 'Review by frank: Approved']);
+    const reply = within(within(all[0]!).getByRole('list', { name: 'Replies to erin' })).getByRole('listitem', { name: 'Reply by dave' });
+    expect(reply.textContent).toContain('Fixed');
+    fireEvent.click(within(all[1]!).getByRole('button', { name: '#7' }));
+    await waitFor(() => expect(main.calls('links.open')).toContainEqual({ url: 'https://gitlab.example.org/acme/loom/-/issues/7' }));
+    const entries = [all[0]!, all[2]!];
     expect(entries[0]!.textContent).toContain('Needs work');
     expect(within(entries[0]!).getByRole('button', { name: 'src/a.ts:3' })).toBeTruthy();
     expect(entries[0]!.textContent).toContain('Off by one');
@@ -175,7 +204,7 @@ describe("the Session's Merge request", () => {
 
   it('shows its reviewers, and its description as the Forge renders it: Markdown, its mermaid diagrams drawn, its HTML comments hidden, as in its comments', async () => {
     const description = ['<!-- Say what this changes. -->', '## What', '', 'Invoices use the **billing** currency.', '', '```mermaid', 'flowchart LR', '  showInvoice --> currencyFor', '```'].join('\n');
-    const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, { 'sessions.mergeRequest': () => details({ reviewers: ['erin', 'frank'], description, comments: [{ author: 'carol', body: '<!-- coverage-bot -->\nCoverage **91%**', at: 2000, url: `${url}#note_2` }] }) });
+    const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, { 'sessions.mergeRequest': () => details({ reviewers: ['erin', 'frank'], description }), 'sessions.mergeRequestTimeline': () => ({ entries: [{ type: 'comment', author: 'carol', body: '<!-- coverage-bot -->\nCoverage **91%**', at: 2000, url: `${url}#note_2`, replies: [] }] }) });
     open(main);
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
@@ -193,8 +222,8 @@ describe("the Session's Merge request", () => {
     fireEvent.contextMenu(diagram);
     fireEvent.click(within(screen.getByRole('menu', { name: 'Context menu' })).getByRole('menuitem', { name: 'Copy code' }));
     await waitFor(() => expect(copied).toEqual(['flowchart LR\n  showInvoice --> currencyFor']));
-    const reviews = within(shown).getByRole('region', { name: 'Reviews and comments' });
-    expect(within(reviews).getByRole('listitem', { name: 'Comment by carol' }).querySelector('.rb')!.textContent).toBe('Coverage 91%');
+    const reviews = within(shown).getByRole('region', { name: 'Activity' });
+    expect((await within(reviews).findByRole('listitem', { name: 'Comment by carol' })).querySelector('.rb')!.textContent).toBe('Coverage 91%');
   });
 
   it('shows the short hash of its head commit, says in the refresh tooltip when it was read, and spins the refresh icon while reading it again', async () => {
@@ -360,6 +389,111 @@ describe("the Session's Merge request", () => {
     await waitFor(() => expect(within(shown).queryByRole('alert')).toBeNull());
   });
 
+  it('reads the activity again when the Merge request was updated, not on every poll of Babysit', async () => {
+    let updatedAt = 1000;
+    const main = new FakeMain({ projects: [gitlab], sessions: [polled(1)] }, { 'sessions.mergeRequest': () => details({ updatedAt }), 'sessions.mergeRequestTimeline': () => ({ ...activity, updatedAt }) });
+    open(main);
+    await within(panel()).findByRole('listitem', { name: 'Comment by carol' });
+
+    act(() => main.publish('sessions', [polled(2)]));
+    await waitFor(() => expect(main.calls('sessions.mergeRequest')).toHaveLength(2));
+    expect(main.calls('sessions.mergeRequestTimeline')).toHaveLength(1);
+
+    updatedAt = 2000;
+    act(() => main.publish('sessions', [polled(3)]));
+    await waitFor(() => expect(main.calls('sessions.mergeRequestTimeline')).toHaveLength(2));
+  });
+
+  it('reads the activity again on the next poll of Babysit when it failed, and only then', async () => {
+    let offline = true;
+    const main = new FakeMain(
+      { projects: [gitlab], sessions: [polled(1)] },
+      {
+        'sessions.mergeRequest': () => details({ updatedAt: 1000 }),
+        'sessions.mergeRequestTimeline': () => {
+          if (offline) throw new Error('No network');
+          return activity;
+        },
+      },
+    );
+    open(main);
+    await within(panel()).findByText(/No network/);
+    expect(main.calls('sessions.mergeRequestTimeline')).toHaveLength(1);
+
+    offline = false;
+    act(() => main.publish('sessions', [polled(2)]));
+    await within(panel()).findByRole('listitem', { name: 'Comment by carol' });
+    expect(within(panel()).queryByText(/No network/)).toBeNull();
+
+    act(() => main.publish('sessions', [polled(3)]));
+    await waitFor(() => expect(main.calls('sessions.mergeRequest')).toHaveLength(3));
+    expect(main.calls('sessions.mergeRequestTimeline')).toHaveLength(2);
+  });
+
+  it('reads the activity again when the Merge request was updated while the Panel opened, then on the next three polls while it is still behind', async () => {
+    const main = new FakeMain({ projects: [gitlab], sessions: [polled(0)] }, { 'sessions.mergeRequest': () => details({ updatedAt: 2000 }), 'sessions.mergeRequestTimeline': () => ({ ...activity, updatedAt: 1000 }) });
+    open(main);
+    await within(panel()).findByRole('listitem', { name: 'Comment by carol' });
+    await waitFor(() => expect(main.calls('sessions.mergeRequestTimeline')).toHaveLength(2));
+
+    for (let poll = 1; poll <= 5; poll++) {
+      await act(async () => main.publish('sessions', [polled(poll)]));
+      await waitFor(() => expect(main.calls('sessions.mergeRequest')).toHaveLength(1 + poll));
+      await waitFor(() => expect(main.calls('sessions.mergeRequestTimeline')).toHaveLength(2 + Math.min(poll, 3)));
+    }
+  });
+
+  it('reads the activity again when the reviews changed, even if the Merge request says it was not updated', async () => {
+    let reviews: MergeRequestDetails['reviews'] = [];
+    const main = new FakeMain({ projects: [gitlab], sessions: [polled(1)] }, { 'sessions.mergeRequest': () => details({ updatedAt: 1000, reviews }), 'sessions.mergeRequestTimeline': () => ({ ...activity, updatedAt: 1000 }) });
+    open(main);
+    await within(panel()).findByRole('listitem', { name: 'Comment by carol' });
+    expect(main.calls('sessions.mergeRequestTimeline')).toHaveLength(1);
+
+    reviews = [{ author: 'erin', verdict: 'approved', url }];
+    act(() => main.publish('sessions', [polled(2)]));
+    await waitFor(() => expect(main.calls('sessions.mergeRequestTimeline')).toHaveLength(2));
+  });
+
+  it('reads an activity it has only a part of again on the next three polls, or when asked', async () => {
+    const main = new FakeMain({ projects: [gitlab], sessions: [polled(0)] }, { 'sessions.mergeRequest': () => details(), 'sessions.mergeRequestTimeline': () => ({ ...activity, missing: 'unread' }) });
+    open(main);
+    const tryAgain = await within(panel()).findByRole('button', { name: 'Try again' });
+
+    for (let poll = 1; poll <= 5; poll++) {
+      act(() => main.publish('sessions', [polled(poll)]));
+      await waitFor(() => expect(main.calls('sessions.mergeRequestTimeline')).toHaveLength(1 + Math.min(poll, 3)));
+      await waitFor(() => expect(tryAgain).toHaveProperty('disabled', false));
+    }
+
+    fireEvent.click(tryAgain);
+    await waitFor(() => expect(main.calls('sessions.mergeRequestTimeline')).toHaveLength(5));
+  });
+
+  it("doesn't scroll back to the activity once it is read, when the user scrolled away", async () => {
+    const { shown, answer } = openAtActivity();
+    const heading = await within(shown).findByRole('heading', { name: 'Activity' });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    const scrolled = vi.fn();
+    heading.scrollIntoView = scrolled;
+    fireEvent.wheel(heading);
+
+    act(() => answer(activity));
+    await within(shown).findByRole('listitem', { name: 'Comment by carol' });
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it("doesn't take the focus back to the activity once it is read, when the user moved on", async () => {
+    const { shown, answer } = openAtActivity();
+    await within(shown).findByRole('heading', { name: 'Fix the login bug' });
+    const refresh = within(shown).getByRole('button', { name: /Refresh/ });
+    refresh.focus();
+
+    act(() => answer(activity));
+    await within(shown).findByRole('listitem', { name: 'Comment by carol' });
+    expect(document.activeElement).toBe(refresh);
+  });
+
   it("counts others' reviews in the Glance strip and the tab, showing them in the Panel", async () => {
     const reviews = { reviews: 1, comments: 2, changesRequested: true };
     const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit: { stale: false, reviews } })] }, { 'sessions.mergeRequest': () => details() });
@@ -370,7 +504,7 @@ describe("the Session's Merge request", () => {
 
     fireEvent.click(chip);
     const shown = screen.getByRole('tabpanel', { name: 'Merge request' });
-    await waitFor(() => expect(document.activeElement).toBe(within(shown).getByRole('heading', { name: 'Reviews and comments' })));
+    await waitFor(() => expect(document.activeElement).toBe(within(shown).getByRole('heading', { name: 'Activity' })));
     expect(screen.getByRole('tab', { name: 'Merge request' }).getAttribute('aria-description')).toBe('1 review, changes requested');
 
     act(() => main.publish('sessions', [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit: { stale: false, reviews: { reviews: 0, comments: 1, changesRequested: false } } })]));
@@ -472,7 +606,7 @@ describe('Whether it is ready to merge', () => {
     const merge = within(shown).queryByRole('button', { name: /^Squash and merge/ }) as HTMLButtonElement;
     return { main: used, shown, rows, merge };
   };
-  const review = (author: string, verdict: 'approved' | 'changes-requested') => ({ author, verdict, body: '', url: `${url}#${author}`, comments: [] });
+  const review = (author: string, verdict: 'approved' | 'changes-requested') => ({ author, verdict, url: `${url}#${author}` });
 
   it.each([
     [{ branch: 'mergeable' }, 'No conflicts with main', ''],
@@ -714,9 +848,9 @@ describe('Squash and merge, from the Merge request Panel', () => {
 
   it("gives GitHub's title with the number, warns of nothing once checks pass and the reviewer approved since, and closes on Cancel or Esc", async () => {
     const reviews = [
-      { author: 'erin', verdict: 'changes-requested' as const, body: 'Needs work', at: 1000, url: `${url}#r1`, comments: [] },
-      { author: 'erin', verdict: 'commented' as const, body: 'Thanks', at: 1500, url: `${url}#r2`, comments: [] },
-      { author: 'erin', verdict: 'approved' as const, body: '', at: 2000, url: `${url}#r3`, comments: [] },
+      { author: 'erin', verdict: 'changes-requested' as const, at: 1000, url: `${url}#r1` },
+      { author: 'erin', verdict: 'commented' as const, at: 1500, url: `${url}#r2` },
+      { author: 'erin', verdict: 'approved' as const, at: 2000, url: `${url}#r3` },
     ];
     const main = new FakeMain({ projects: [github], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, { 'sessions.mergeRequest': () => details({ commits: 1, ci: { status: 'passed', checks: [{ name: 'test', state: 'passed' }] }, reviews }) });
     open(main);

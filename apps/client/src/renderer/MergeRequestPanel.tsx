@@ -1,6 +1,6 @@
-import { Bot, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User, X } from 'lucide-react';
+import { Bot, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, RotateCw, User, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { codePlace, forgeName as forgeNameOf, mergeRequestRef, type AutoMergeHold, type MergeRequestCi, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewThread, type ReviewVerdict, type Session } from '../shared/api';
+import { forgeName as forgeNameOf, mergeRequestRef, type AutoMergeHold, type MergeRequestCi, type MergeRequestDetails, type Project, type ReviewThread, type Session, type Timeline } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { CopyText } from './copy';
 import { useApi, useTopic } from './api';
@@ -10,7 +10,8 @@ import { MenuButton } from './ContextMenu';
 import { MergeRequestDiffView, type DiffLayout } from './MergeRequestDiff';
 import { usePanelRequest, usePanelState, type PanelState } from './panel-context';
 import type { ReviewNotes } from './ReviewNotes';
-import { useMergeRequestRead, type ForgeReadState } from './forge-read';
+import { useMergeRequestRead, useMergeRequestTimeline, type ForgeReadState } from './forge-read';
+import { ForgeTimeline } from './ForgeTimeline';
 import { Markdown } from './Markdown';
 import { MergeReadiness, useBranchRecheck } from './MergeReadiness';
 import { mergeBlockedBy, redProblems } from './merge-problems';
@@ -32,13 +33,6 @@ const TAB = 'tab';
 export function mergeRequestCanReview(state: PanelState): boolean {
   return state[TAB] === 'diff';
 }
-
-const VERDICTS: Record<ReviewVerdict, { label: string; className: string }> = {
-  approved: { label: 'Approved', className: 'chip verdict approved' },
-  'changes-requested': { label: 'Changes requested', className: 'chip verdict changes-requested' },
-  commented: { label: 'Commented', className: 'chip verdict' },
-  dismissed: { label: 'Dismissed', className: 'chip verdict' },
-};
 
 export function MergeRequestPanel({
   session,
@@ -67,17 +61,22 @@ export function MergeRequestPanel({
   const merging = squashMerge?.state === 'merging';
   const canAct = canActOnForge(session, project);
   const [generation, setGeneration] = useState(0);
-  const reload = () => setGeneration((n) => n + 1);
   const read = useMergeRequestRead('sessions.mergeRequest', session, generation);
-  const refresh = useBranchRecheck(read, reload);
-  useAfterRun(session, reload);
+  const timeline = useMergeRequestTimeline(session, read.value);
+  const recheck = useBranchRecheck(read, () => setGeneration((n) => n + 1));
+  const refresh = () => {
+    recheck();
+    timeline.reload();
+  };
+  useAfterRun(session, refresh);
   const wasMerging = useRef(merging);
   useEffect(() => {
     if (wasMerging.current && !merging) refresh();
     wasMerging.current = merging;
   }, [merging]);
   const ids = useId();
-  const toReviews = useRef(false);
+  const toReviews = useRef<'asked' | 'shown'>(undefined);
+  const timelineRead = !!(timeline.value || timeline.error);
   const [tab, setTab] = usePanelState<MergeRequestTab>('merge-request', TAB, 'overview');
   const [filesOpen, setFilesOpen] = usePanelState('merge-request', 'files-open', false);
   const [diffView, changeDiffView] = useDiffView(useTopic('settings')?.diffView);
@@ -96,15 +95,17 @@ export function MergeRequestPanel({
   usePanelRequest('merge-request', (to) => {
     if (to === 'link') return setLinking(true);
     onTab('overview');
-    toReviews.current = true;
+    toReviews.current = 'asked';
     setReviewsAsked((n) => n + 1);
   });
   useEffect(() => {
+    if (toReviews.current === 'shown' && document.activeElement !== reviews.current) toReviews.current = undefined;
     if (!toReviews.current) return;
     reviews.current?.focus({ preventScroll: true });
     reviews.current?.scrollIntoView?.({ block: 'start' });
-    if (read.value) toReviews.current = false;
-  }, [reviewsAsked, read.value, tab]);
+    toReviews.current = read.value && timelineRead ? undefined : reviews.current ? 'shown' : 'asked';
+  }, [reviewsAsked, read.value, timelineRead, tab]);
+  const movedOn = () => (toReviews.current = undefined);
   const live = session.babysit?.ci;
   const ci = live ?? read.value?.ci;
   const askAgent = useAskAgent({ session, details: read.value, ci, forge: project?.forge.kind, onError });
@@ -217,7 +218,7 @@ export function MergeRequestPanel({
 
   return (
     <div className="mr-panel">
-      <div className={onDiff ? 'mr-scroll on-diff' : 'mr-scroll'}>
+      <div className={onDiff ? 'mr-scroll on-diff' : 'mr-scroll'} onWheel={movedOn} onTouchMove={movedOn} onPointerDown={movedOn} onKeyDown={movedOn}>
         <header className={onDiff ? 'mr-head one-line' : 'mr-head'}>
           {onDiff ? (
             <div className="mr-line">
@@ -320,7 +321,7 @@ export function MergeRequestPanel({
           </div>
         ) : (
         <div role="tabpanel" id={`${ids}-overview`} aria-labelledby={`${ids}-tab-overview`}>
-        <MergeRequestOverview details={details} ci={ci} forgeName={forgeName} reviewsHeading={reviews} onOpen={openCheck} ended={state !== undefined && state !== 'open'} askAgent={canAct ? askAgent : undefined} threads={reviewNotes?.threads} />
+        <MergeRequestOverview details={details} timeline={timeline} onRetryTimeline={timeline.reload} ci={ci} forgeName={forgeName} reviewsHeading={reviews} onOpen={openCheck} ended={state !== undefined && state !== 'open'} askAgent={canAct ? askAgent : undefined} threads={reviewNotes?.threads} />
         </div>
         )}
       </div>
@@ -535,6 +536,8 @@ function MergeRequestCounts({ details, forgeName, withFiles }: { details: MergeR
 
 export function MergeRequestOverview({
   details,
+  timeline,
+  onRetryTimeline,
   ci,
   forgeName,
   reviewsHeading,
@@ -544,6 +547,8 @@ export function MergeRequestOverview({
   threads,
 }: {
   details: MergeRequestDetails | undefined;
+  timeline: ForgeReadState<Timeline>;
+  onRetryTimeline: () => void;
   ci: MergeRequestCi | undefined;
   forgeName: string;
   reviewsHeading?: RefObject<HTMLHeadingElement | null>;
@@ -558,78 +563,15 @@ export function MergeRequestOverview({
     <MergeReadiness details={details} ci={ci} forgeName={forgeName} onOpen={onOpen} ended={ended} askAgent={askAgent} threads={threads} />
     <section className="mr-sec" aria-labelledby={`${ids}-reviews`}>
       <h3 id={`${ids}-reviews`} ref={reviewsHeading} tabIndex={-1}>
-        Reviews and comments
+        Activity
       </h3>
-      {details && <Discussion details={details} onOpen={onOpen} />}
+      <ForgeTimeline read={timeline} forgeName={forgeName} onRetry={onRetryTimeline} onOpen={onOpen} />
     </section>
     <section className="mr-sec mr-desc" aria-labelledby={`${ids}-description`}>
       <h3 id={`${ids}-description`}>Description</h3>
       {details && (details.description.trim() ? <Markdown text={details.description} flavour="forge" /> : <p className="muted">No description.</p>)}
     </section>
     </>
-  );
-}
-
-type Entry = { kind: 'review'; review: MergeRequestReview } | { kind: 'comment'; comment: MergeRequestComment };
-
-function Discussion({ details, onOpen }: { details: MergeRequestDetails; onOpen: (url: string) => void }) {
-  const now = useNow();
-  const dates = useDates();
-  const entries: Entry[] = [...details.reviews.map((review) => ({ kind: 'review' as const, review })), ...details.comments.map((comment) => ({ kind: 'comment' as const, comment }))];
-  const at = (entry: Entry) => (entry.kind === 'review' ? entry.review.at : entry.comment.at) ?? Infinity;
-  entries.sort((a, b) => at(a) - at(b));
-  if (!entries.length) return <p className="muted">No reviews or comments yet.</p>;
-  return (
-    <ul className="discussion">
-      {entries.map((entry) => {
-        const item = entry.kind === 'review' ? entry.review : entry.comment;
-        const verdict = entry.kind === 'review' ? VERDICTS[entry.review.verdict] : undefined;
-        const label = verdict ? `Review by ${item.author}: ${verdict.label}` : `Comment by ${item.author}`;
-        return (
-          <li key={item.url} className="review-card" aria-label={label}>
-            <div className="rh">
-              <Avatar name={item.author} />
-              <b>{item.author}</b>
-              {verdict ? <span className={verdict.className}>{verdict.label}</span> : <MessageSquare className="sm muted" aria-hidden="true" />}
-              <span className="grow" />
-              {item.at !== undefined && (
-                <time className="muted" dateTime={new Date(item.at).toISOString()} title={dates.full(item.at)}>
-                  {dates.ago(item.at, now)}
-                </time>
-              )}
-              <button type="button" className="icon-btn xs" title="Open on the Forge" aria-label={`Open the ${verdict ? 'review' : 'comment'} by ${item.author}`} onClick={() => onOpen(item.url)}>
-                <ExternalLink />
-              </button>
-            </div>
-            {entry.kind === 'comment' && entry.comment.path ? (
-              <CodeComment comment={entry.comment} onOpen={onOpen} />
-            ) : (
-              item.body.trim() && (
-                <div className="rb">
-                  <Markdown text={item.body} flavour="forge" />
-                </div>
-              )
-            )}
-            {entry.kind === 'review' && entry.review.comments.map((comment) => <CodeComment key={comment.url} comment={comment} onOpen={onOpen} />)}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function CodeComment({ comment, onOpen }: { comment: MergeRequestComment; onOpen: (url: string) => void }) {
-  return (
-    <div className="quote">
-      <div className="qh">
-        <button type="button" className="link tech" title="Open on the Forge" onClick={() => onOpen(comment.url)}>
-          {codePlace(comment)}
-        </button>
-      </div>
-      <div className="qt">
-        <Markdown text={comment.body} flavour="forge" />
-      </div>
-    </div>
   );
 }
 
