@@ -120,6 +120,28 @@ describe('forking a message', () => {
     expect(await started(main)).toMatchObject({ fork: { sessionId: 1, itemId: 1 }, prompt: 'Try it without cookies' });
   });
 
+  it('shows the last turns it carries above the form, without what came after the message', async () => {
+    const turn = (n: number): TranscriptItem[] => [
+      { kind: 'user', id: n * 2, text: `Ask ${n}` },
+      { kind: 'agent', id: n * 2 + 1, text: `Answer ${n}`, streaming: false, endedRun: { at: 9, lastItem: n * 2 + 1 } },
+    ];
+    await openSource({ transcript: [{ kind: 'user', id: 0, text: 'Fix the login bug' }, { kind: 'agent', id: 1, text: 'Fixed it.', streaming: false, endedRun: { at: 9, lastItem: 1 } }, ...[1, 2, 3, 4, 5].flatMap(turn)] });
+    forkMessage('Ask 5');
+
+    const carried = within(within(await form()).getByRole('log', { name: 'Conversation so far' }));
+    expect(['Ask 2', 'Answer 2', 'Ask 3', 'Answer 3', 'Ask 4', 'Answer 4'].map((text) => carried.queryByText(text)?.textContent)).toEqual(['Ask 2', 'Answer 2', 'Ask 3', 'Answer 3', 'Ask 4', 'Answer 4']);
+    for (const text of ['Fixed it.', 'Answer 1', 'Ask 5', 'Answer 5']) expect(carried.queryByText(text)).toBeNull();
+    expect(carried.getByText('2 earlier turns are carried over too.')).toBeTruthy();
+    expect(carried.queryByRole('button', { name: 'Fork into a new Session' })).toBeNull();
+  });
+
+  it('shows no conversation above the form when the first message is forked', async () => {
+    await openSource({ transcript: conversation.map((item) => ({ ...item, attachments: undefined }) as TranscriptItem) });
+    forkMessage('Fix the login bug');
+
+    expect(within(await form()).queryByRole('log')).toBeNull();
+  });
+
   it('can work in a copy of the worktree', async () => {
     const main = await openSource();
     forkMessage('Now the logout');

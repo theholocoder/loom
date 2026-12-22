@@ -262,6 +262,9 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .ctoolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; }
 .ctoolbar .sep { margin: 0 2px; }
 .setup-chat { display: flex; flex-direction: column; }
+.setup-chat > * { flex-shrink: 0; }
+.conversation-so-far { margin-bottom: 20px; }
+.carried-too { margin: 0 0 12px; text-align: center; font-size: 12px; }
 .setup { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 16px; width: 100%; max-width: 640px; margin: auto auto 0; padding: 14px 16px; border: 1px dashed var(--line); border-radius: 12px; }
 .setup-key { color: var(--muted); font-size: 12.5px; }
 .setup-value { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }

@@ -41,6 +41,7 @@ import { AgentOptions } from './AgentOptions';
 import { primaryAgentOf, useAgentCommands, useCheckoutModels, useCheckoutPrimaryAgents, useSessionModels, useSessionPrimaryAgents } from './checkout';
 import { isSnoozed } from './Snooze';
 import { withDays } from './MessageTimes';
+import { useConversationFoot } from './conversation-foot';
 import { useNow } from './now';
 import { ContextGauge, effortsOf, effortTaken, listedModels, ModelMarker } from './ModelPicker';
 import { CommentNoteForm, Composer, joinedFiles, type SentDraft } from './Composer';
@@ -330,6 +331,8 @@ export function NewSession({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
   const [focusRequest, setFocusRequest] = useState(pickIssue ? 0 : 1);
+  const chat = useRef<HTMLDivElement>(null);
+  const foot = useConversationFoot(chat);
   const pickProject = (id: number) => {
     setProjectId(id);
     setEditedBranch(undefined);
@@ -377,7 +380,8 @@ export function NewSession({
           Cancel
         </button>
       </div>
-      <div className="chat setup-chat">
+      <div ref={foot.attach} className="chat setup-chat">
+        {fork && <ConversationSoFar fork={fork} environmentRunning={environments?.find((e) => e.id === chosen?.checkout.environmentId)?.state === 'connected'} />}
         {chosen && (
           <section className="setup" aria-label="Session setup">
             {fork && (
@@ -1322,6 +1326,52 @@ function SetupStepLine({ step, agent }: { step: SetupStep; agent: string }) {
         )}
       </span>
     </li>
+  );
+}
+
+const TURNS_BEFORE_FORK = 3;
+
+function ConversationSoFar({ fork, environmentRunning }: { fork: ForkOrigin; environmentRunning: boolean }) {
+  const items = useTopic('transcript', { sessionId: fork.sessionId }) ?? [];
+  const message = items[fork.itemId];
+  const turns = message?.kind === 'user' || message?.kind === 'agent' ? turnsOf(items.slice(0, forkedLength(message))) : [];
+  if (!turns.length) return null;
+  const earlier = Math.max(0, turns.length - TURNS_BEFORE_FORK);
+  const show = (part: ConversationPart): ReactNode => {
+    if ('run' in part) return <ToolRunCard key={part.run[0]!.id} run={part.run} live={false} />;
+    if ('said' in part) return <AgentMessage key={part.said[0]!.id} said={part.said} imageSource={{ sessionId: fork.sessionId, running: environmentRunning }} footer={part.answer && { at: saidAt(part) }} />;
+    if ('work' in part)
+      return (
+        <TurnWorkFold key={`work-${keyOf(part.work[0]!)}`} part={part} subagents={0}>
+          {part.work.map(show)}
+        </TurnWorkFold>
+      );
+    switch (part.kind) {
+      case 'user':
+        return <UserMessage key={part.id} sessionId={fork.sessionId} item={part} />;
+      case 'tool':
+        return <ToolCard key={part.id} item={part} sessionId={fork.sessionId} />;
+      case 'plan':
+        return <PlanCard key={part.id} item={part} />;
+      case 'compaction':
+        return <CompactionDivider key={part.id} item={part} />;
+      case 'question':
+        return <QuestionCard key={part.id} item={part} />;
+      case 'interruption':
+        return <Interruption key={part.id} item={part} />;
+      case 'forked':
+        return <ForkedDivider key={part.id} item={part} />;
+      case 'error':
+        return <ErrorCard key={part.id} message={part.message} />;
+      default:
+        return null;
+    }
+  };
+  return (
+    <div className="conversation-so-far" role="log" aria-label="Conversation so far">
+      {earlier > 0 && <p className="muted carried-too">{earlier === 1 ? '1 earlier turn is carried over too.' : `${earlier} earlier turns are carried over too.`}</p>}
+      {turns.slice(earlier).flatMap((turn) => foldWork(turn, () => false).map(show))}
+    </div>
   );
 }
 
