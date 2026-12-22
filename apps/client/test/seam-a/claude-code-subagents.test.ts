@@ -13,7 +13,7 @@ import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
 import type { EnvironmentStatus, Session, Subagent, TranscriptItem } from '../../src/shared/api';
-import { processEnded, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
+import { eventually, processEnded, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
 
 const SUBAGENT_PROMPTS_MIGRATION = 28;
 const windows = process.platform === 'win32';
@@ -213,6 +213,73 @@ describe.skipIf(windows)("a Claude Code Session's Subagents", () => {
     await transcriptOf(main, id, 'a_sub', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Blue it is.'));
     const answered = machine.claudeAcpMessages().filter((m) => m.message.result?.action);
     expect(answered.map((m) => m.message.result)).toEqual([{ action: 'accept', content: { q0: 'blue' } }]);
+  });
+
+  describe('asking the user', () => {
+    const write = { toolCallId: 'toolu_w', name: 'Write', title: 'Write /home/elsewhere/a.txt', kind: 'edit', locations: [{ path: '/home/elsewhere/a.txt' }], rawInput: { file_path: '/home/elsewhere/a.txt', content: 'hi\n' }, _meta: { claudeCode: { toolName: 'Write' } } };
+    const form = { message: 'Which color?', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Color' } }, required: [] } };
+    const settle = {
+      approval: (main: MainHarness, id: number, itemId: number) => main.api.invoke('sessions.approve', { id, itemId, decision: 'once' }),
+      question: (main: MainHarness, id: number, itemId: number) => main.api.invoke('sessions.answer', { id, itemId, answer: { q0: 'blue' } }),
+    };
+    const asks = [
+      { kind: 'approval', chunk: { permission: write, from: 'a_sub' } },
+      { kind: 'question', chunk: { elicit: form, from: 'a_sub' } },
+    ] as const;
+
+    const transcriptNow = (main: MainHarness, id: number) => waitFor(main.api, 'transcript', () => true, { sessionId: id });
+
+    async function asking(kind: 'approval' | 'question', turn: AcpTurn) {
+      const { machine, main, id } = await started([{ ...turn, chunks: [...launches('a_sub', 'toolu_sub', { title: 'Explore auth' }), ...(turn.chunks ?? [])] }]);
+      await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === kind));
+      const card = (await transcriptNow(main, id)).find((i) => i.kind === kind)!;
+      return { machine, main, id, card };
+    }
+
+    const losses = [
+      { lost: "agent's process dies", askedIn: 'after', error: 'the agent was killed', lose: (_main: MainHarness, agent: number) => process.kill(agent, 'SIGKILL') },
+      { lost: "agent's process dies during its run", askedIn: 'chunks', error: 'the agent was killed', lose: (_main: MainHarness, agent: number) => process.kill(agent, 'SIGKILL') },
+      { lost: 'Environment restarts', askedIn: 'after', error: 'Environment restarted', lose: (main: MainHarness) => main.bridge().kill() },
+    ];
+
+    it.each(losses.flatMap((loss) => asks.map((ask) => ({ ...loss, ...ask }))))('has its $kind expire when the $lost, the Session Waiting on the error', async ({ kind, chunk, askedIn, lose, error }) => {
+      const { machine, main, id, card } = await asking(kind, { [askedIn]: [chunk] });
+
+      lose(main, machine.claudeAcpMessages()[0]!.pid);
+      await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'error'));
+
+      await expect(settle[kind](main, id, card.id)).rejects.toThrow('The agent is no longer asking');
+      const items = await transcriptNow(main, id);
+      expect(items.find((i) => i.id === card.id)).toMatchObject({ state: 'expired' });
+      expect(items.filter((i) => i.kind === 'error')).toHaveLength(1);
+      expect((await subagentsOf(main, id, () => true))[0]).toMatchObject({ status: 'interrupted' });
+      const [dead] = await waitFor(main.api, 'sessions', () => true);
+      expect(dead).toMatchObject({ status: 'waiting', waitingReason: 'error', error });
+      expect(dead).not.toHaveProperty('runningSubagents');
+    });
+
+    it("has the main agent's own approval expire too when the agent's process dies", async () => {
+      const { machine, main, id, card } = await asking('approval', { chunks: [{ permission: write }] });
+
+      process.kill(machine.claudeAcpMessages()[0]!.pid, 'SIGKILL');
+      await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'error'));
+
+      await expect(settle.approval(main, id, card.id)).rejects.toThrow('The agent is no longer asking');
+      expect((await transcriptNow(main, id)).find((i) => i.id === card.id)).toMatchObject({ state: 'expired' });
+    });
+
+    it.each(asks)('keeps its $kind open when the run ends', async ({ kind, chunk }) => {
+      const { machine, main, id, card } = await asking(kind, { chunks: [{ ...chunk, unawaited: true }], hold: 'turn' });
+
+      machine.release('turn');
+      await waitFor(main.api, 'sessions', session(id, (s) => s.backgroundOnly === true));
+      expect((await transcriptNow(main, id)).find((i) => i.id === card.id)).toMatchObject({ state: 'asked' });
+      expect(await waitFor(main.api, 'sessions', () => true)).toMatchObject([{ status: 'waiting', waitingReason: kind }]);
+
+      await settle[kind](main, id, card.id);
+      await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working' && s.backgroundOnly === true));
+      await eventually(() => machine.claudeAcpMessages().find((m) => m.message.result?.outcome ?? m.message.result?.action));
+    });
   });
 
   it('stays Working while a background command outlives the prompt, takes a message at once, and goes Waiting once it and the run its end starts have ended', async () => {
