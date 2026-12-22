@@ -13,7 +13,7 @@
   <a href="docs/screenshots/session-light.png">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/session-dark.png">
-      <img src="docs/screenshots/session-light.png" alt="A Session in Loom: the Inbox, the conversation and the Changes Panel">
+      <img src="docs/screenshots/session-light.png" alt="A Session in Loom: the Inbox, the conversation and the Merge request Panel">
     </picture>
   </a>
 </p>
@@ -76,13 +76,13 @@ Loom has no server and no account of its own. It drives the agents you already h
       <br>The agent asks before it acts outside its working copy.
     </td>
     <td align="center" width="50%">
-      <a href="docs/screenshots/merge-request-light.png">
+      <a href="docs/screenshots/changes-light.png">
         <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/merge-request-dark.png">
-          <img src="docs/screenshots/merge-request-light.png" alt="The Merge request Panel">
+          <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/changes-dark.png">
+          <img src="docs/screenshots/changes-light.png" alt="The Changes Panel">
         </picture>
       </a>
-      <br>A Session's Merge request, with its checks and reviews.
+      <br>A Session's changes: comment on a line, and it goes out with your next message.
     </td>
   </tr>
   <tr>

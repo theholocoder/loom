@@ -65,7 +65,7 @@ function limits(): Chunk {
   };
 }
 
-const heroTurn: AcpTurn = {
+const changesTurn: AcpTurn = {
   chunks: [
     thought('Rounding the sum lets the half-cents of each line add up.'),
     'Let me reproduce it first.\n\n',
@@ -125,10 +125,30 @@ const approvalTurn: AcpTurn = {
 const mergeRequestTurn: AcpTurn = {
   chunks: [
     thought('The invoice formatter hard-codes the euro sign.'),
-    ...read('d1', 'src/invoices/show.ts'),
-    ...read('d2', 'src/currency.ts'),
-    ...bash('d3', 'git push -u origin HEAD', { output: 'branch pushed' }),
-    "Invoices now use the account's billing currency, with EUR as the fallback. I pushed the branch and opened **#40**.",
+    ...read('d1', 'src/invoices/show.ts', 'export function showInvoice(invoice: Invoice, account: Account): string {'),
+    ...edit('d2', 'src/currency.ts'),
+    ...edit('d3', 'src/invoices/show.ts'),
+    ...bash('d4', 'pnpm vitest run src/invoices', { output: '✓ src/invoices/show.test.ts (3 tests)' }),
+    ...bash('d5', 'git push -u origin HEAD && gh pr create --fill', { output: 'https://github.com/acme/billing-api/pull/40' }),
+    [
+      '## Fixed',
+      '',
+      "`showInvoice` wrote a euro sign in front of **every** amount. Invoices now use the account's **billing currency**, with EUR as the fallback:",
+      '',
+      '```ts',
+      'export function currencyFor(account: { billingCurrency?: string }): string {',
+      '  return account.billingCurrency ?? FALLBACK_CURRENCY;',
+      '}',
+      '```',
+      '',
+      '| Account billed in | Before | After |',
+      '|---|---|---|',
+      '| USD | €120.00 | 120.00 USD |',
+      '| No currency set | €45.00 | 45.00 EUR |',
+      '',
+      'I pushed the branch and opened **#40**.',
+    ].join('\n'),
+    limits(),
   ],
   tokens: { inputTokens: 22_000, outputTokens: 1_500, cachedReadTokens: 50_000 },
 };
@@ -278,8 +298,8 @@ try {
   );
   await start(questionTurn, { projectId: web.id, workingCopy: 'worktree', prompt: 'Add a dark mode toggle' }, 'Add a dark mode toggle');
   await start(pageTurn, { projectId: billing.id, workingCopy: 'checkout', prompt: 'Chart how many invoices showed the wrong currency, week by week' }, 'Chart the wrong-currency invoices');
-  const hero = await start(heroTurn, { projectId: web.id, workingCopy: 'worktree', prompt: 'The cart total is one cent off when several discounted lines round up. Fix it and add a test.' }, 'Fix the cart total rounding');
-  const worktree = hero.workingCopy.path;
+  const cart = await start(changesTurn, { projectId: web.id, workingCopy: 'worktree', prompt: 'The cart total is one cent off when several discounted lines round up. Fix it and add a test.' }, 'Fix the cart total rounding');
+  const worktree = cart.workingCopy.path;
   write(
     join(worktree, 'src/cart/total.ts'),
     "import type { CartLine } from './types';\n\nexport function cartTotal(lines: CartLine[]): number {\n  return lines.reduce((sum, line) => sum + lineTotal(line), 0);\n}\n\nfunction lineTotal(line: CartLine): number {\n  const gross = line.unitPriceCents * line.quantity;\n  return Math.round(gross * (1 - line.discount));\n}\n",
@@ -290,12 +310,19 @@ try {
   );
   mkdirSync(target, { recursive: true });
 
+  await expandSection(/^Pending approval/);
+  await expandSection(/^Working/);
+
+  await open('#12 Invoices show the wrong currency');
+  await window.keyboard.press('Control+Shift+M');
+  await window.getByText('Invoices use the billing currency').first().waitFor();
+  await window.getByText(/^Worked/).first().click();
+  await both('session');
+
   await open('Fix the cart total rounding');
   await window.getByRole('button', { name: /^Show changes/ }).click();
   await window.getByText(/^Worked/).first().click();
-  await expandSection(/^Pending approval/);
-  await expandSection(/^Working/);
-  await both('session');
+  await both('changes');
 
   await open('Rate-limit the webhook retries');
   await both('approval');
@@ -303,11 +330,6 @@ try {
   await open('Chart the wrong-currency invoices');
   await window.frameLocator('iframe').first().getByText('1,284').waitFor();
   await both('page');
-
-  await open('#12 Invoices show the wrong currency');
-  await window.keyboard.press('Control+Shift+M');
-  await window.getByText('Invoices use the billing currency').first().waitFor();
-  await both('merge-request');
 
   await invoke('usage.read');
   await window.getByRole('button', { name: 'Dashboard' }).click();
