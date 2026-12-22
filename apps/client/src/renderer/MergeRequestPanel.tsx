@@ -16,6 +16,7 @@ import { Switch, type SwitchState } from './Switch';
 import { useNow } from './now';
 import { attempt } from './attempt';
 import { SquashAndMergeDialog } from './SquashAndMerge';
+import { useSquashMerges } from './squash-merges';
 import { Avatar, canActOnForge, ENDED_LOOKS } from './MergeRequestLooks';
 import { countText } from '../shared/counted';
 import { ErrorAlert } from './action';
@@ -53,16 +54,23 @@ export function MergeRequestPanel({
 }) {
   const api = useApi();
   const [linking, setLinking] = useState(false);
-  const [merging, setMerging] = useState(false);
-  const [queued, setQueued] = useState<string>();
+  const [confirming, setConfirming] = useState(false);
+  const squashMerges = useSquashMerges();
   const reviews = useRef<HTMLHeadingElement>(null);
   const { mergeRequest } = session;
+  const squashMerge = squashMerges.of(mergeRequest?.url);
+  const merging = squashMerge?.state === 'merging';
   const canAct = canActOnForge(session, project);
   const [generation, setGeneration] = useState(0);
   const reload = () => setGeneration((n) => n + 1);
   const read = useMergeRequestRead('sessions.mergeRequest', session, generation);
   const refresh = useBranchRecheck(read, reload);
   useAfterRun(session, reload);
+  const wasMerging = useRef(merging);
+  useEffect(() => {
+    if (wasMerging.current && !merging) refresh();
+    wasMerging.current = merging;
+  }, [merging]);
   const ids = useId();
   const toReviews = useRef(false);
   const [tab, setTab] = usePanelState<MergeRequestTab>('merge-request', TAB, 'overview');
@@ -248,9 +256,9 @@ export function MergeRequestPanel({
       </div>
       <footer className="mr-foot">
         {mergeable && (
-          <button type="button" className="primary" disabled={!!blockedBy} title={blockedBy} onClick={() => setMerging(true)}>
+          <button type="button" className="primary" disabled={merging || !!blockedBy} title={blockedBy} onClick={() => setConfirming(true)}>
             <GitMerge className="sm" />
-            Squash and merge
+            {merging ? 'Merging…' : 'Squash and merge'}
           </button>
         )}
         <button type="button" onClick={() => attempt(onError, () => api.invoke('links.open', { url: mergeRequest.url }))}>
@@ -264,24 +272,23 @@ export function MergeRequestPanel({
           </button>
         )}
         {linkButton}
-        {(queued === mergeRequest.url || session.babysit?.forgeMerges) && state === 'open' && (
+        {(squashMerge?.state === 'queued' || session.babysit?.forgeMerges) && state === 'open' && (
           <p className="muted queued" role="status">
             {`${forgeName} will merge ${ref} once it can.`}
           </p>
         )}
       </footer>
       {linkForm && <div className="mr-link">{linkForm}</div>}
-      {merging && mergeable && details && (
+      {confirming && mergeable && details && (
         <SquashAndMergeDialog
-          session={session}
           kind={project?.forge.kind}
           details={details}
           ci={ci}
-          onCancel={() => setMerging(false)}
-          onMerged={(after) => {
-            setMerging(false);
-            setQueued(after === 'open' ? mergeRequest.url : undefined);
-            refresh();
+          failed={squashMerge?.state === 'failed' ? squashMerge : undefined}
+          onCancel={() => setConfirming(false)}
+          onConfirm={(title) => {
+            setConfirming(false);
+            squashMerges.start({ session, url: mergeRequest.url, ref, forgeName, title, head: details.head ?? '' });
           }}
         />
       )}

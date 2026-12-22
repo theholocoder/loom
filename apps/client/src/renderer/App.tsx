@@ -72,6 +72,7 @@ import { canSnooze, isSnoozed } from './Snooze';
 import { ShortcutHelp } from './ShortcutHelp';
 import { BindingsProvider, isTerminalShortcut, matchesShortcut, shortcutLabel, SHORTCUTS, typingGuard, useBindings, type Bindings, type ShortcutName } from './shortcuts';
 import { ToastHost, useToast } from './Toast';
+import { SquashMergesProvider, useSquashMergeStore } from './squash-merges';
 import { Welcome } from './Welcome';
 import { AddProjectContext, type AddProject } from './AddProject';
 import { ResizeEdge } from './ResizeEdge';
@@ -168,6 +169,7 @@ function Workspace() {
   useCleanupNotice(select);
   useNestedSessionToasts(select);
   useAgentRecoveredToasts(select);
+  const squashMerges = useSquashMergeStore(select);
   const reply = (session: Session) => {
     select(session);
     setReplyRequest((n) => n + 1);
@@ -318,6 +320,7 @@ function Workspace() {
   return (
     <NewSessionContext.Provider value={startNewSessionOn}>
       <AddProjectContext.Provider value={openAddProject}>
+      <SquashMergesProvider value={squashMerges}>
       <WindowLayoutProvider value={layout}>
       <div className="app" style={{ '--inbox-width': `${layout.inboxWidth}px` } as CSSProperties}>
         <ContextMenuHost />
@@ -472,6 +475,7 @@ function Workspace() {
         )}
       </div>
       </WindowLayoutProvider>
+      </SquashMergesProvider>
       </AddProjectContext.Provider>
     </NewSessionContext.Provider>
   );
