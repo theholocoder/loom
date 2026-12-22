@@ -65,10 +65,12 @@ describe('a Schedule', () => {
   });
 
   it('keeps the time of day it was given when the machine changes time zone or its clock changes', async () => {
-    const zone = process.env.TZ;
+    const { TZ } = process.env;
+    const machineZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     onTestFinished(() => {
-      if (zone === undefined) delete process.env.TZ;
-      else process.env.TZ = zone;
+      // On Windows, Node changes the zone when TZ is set, never when it is deleted.
+      process.env.TZ = TZ ?? machineZone;
+      if (TZ === undefined) delete process.env.TZ;
     });
     process.env.TZ = 'Europe/Paris';
     const { main, project } = await withProject({ now: Date.UTC(2027, 2, 27, 15) });
