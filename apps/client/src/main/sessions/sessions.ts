@@ -127,10 +127,11 @@ export { AUTO_ARCHIVE_CHECK_MS } from './snoozes';
 export { CONTINUE_AFTER_STOP_PROMPT, CONTINUE_PROMPT, continueAfterErrorPrompt };
 
 type Interruption = { sendNow?: number };
-type Run = { interruption?: Interruption };
+type Run = { background?: true; interruption?: Interruption };
 const OUTPUT_PUBLISHED_EVERY_MS = 1000;
 const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed', 'closed', 'question-asked']);
 type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; error?: string };
+type LastRun = { waitingReason: 'finished' } | { waitingReason: 'error'; error: string };
 type Failure = { source: ErrorSource; evenIfWaiting?: boolean; limitResetsAt?: number };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
 
@@ -203,7 +204,7 @@ export class Sessions {
   private readonly linking: Map<number, Promise<unknown>>;
   private readonly autoPromptsInARow: Map<number, number>;
   private readonly runModels: Map<number, string>;
-  private readonly betweenRuns: Map<number, true>;
+  private readonly betweenRuns: Map<number, LastRun>;
   private readonly backgroundCommands: Map<number, number>;
 
   private constructor(private readonly options: SessionsOptions) {
@@ -1021,7 +1022,7 @@ export class Sessions {
 
   private runEnded(id: number, reason: Extract<WaitingReason, 'finished' | 'stopped'>): void {
     if (this.runningInBackground(id) === 0) return this.setStatus(id, { status: 'waiting', waitingReason: reason });
-    this.betweenRuns.set(id, true);
+    this.betweenRuns.set(id, { waitingReason: 'finished' });
     if (!this.asks.has(id)) this.setStatus(id, { status: 'working' });
     this.backgroundChanged(id);
   }
@@ -1033,14 +1034,23 @@ export class Sessions {
   private backgroundChanged(id: number): void {
     const running = this.subagents.running(id);
     const commands = this.backgroundCommands.get(id);
-    if (this.runningInBackground(id) === 0 && this.betweenRuns.has(id)) {
+    const lastRun = this.betweenRuns.get(id);
+    if (this.runningInBackground(id) === 0 && lastRun) {
       this.betweenRuns.delete(id);
-      if (this.store.get(id).status === 'working') this.setStatus(id, { status: 'waiting', waitingReason: 'finished' });
+      const sent = lastRun.waitingReason === 'error' && this.sendHeldByFailure(id);
+      if (!sent && this.store.get(id).status === 'working') this.setStatus(id, { status: 'waiting', ...lastRun });
     }
     const session = this.store.get(id);
     const backgroundOnly = this.betweenRuns.has(id) ? (true as const) : undefined;
     if (session.runningSubagents !== (running || undefined) || session.backgroundCommands !== commands || session.backgroundOnly !== backgroundOnly) this.store.update(id, { runningSubagents: running || undefined, backgroundCommands: commands, backgroundOnly });
     this.watchIdle(id);
+  }
+
+  private sendHeldByFailure(id: number): boolean {
+    const denyMessage = this.denyMessages.get(id);
+    this.denyMessages.delete(id);
+    if (denyMessage === undefined && this.store.get(id).status !== 'working') return false;
+    return this.sendPending(id, denyMessage);
   }
 
   private expireAsks(id: number, subagentId: string): void {
@@ -1055,7 +1065,15 @@ export class Sessions {
     }
     if (asked.size > 0) return;
     this.asks.delete(id);
-    if (this.store.get(id).status === 'waiting') this.setStatus(id, { status: 'working' });
+    if (this.store.get(id).status === 'waiting' && !this.isOnLastRunsError(id)) this.setStatus(id, { status: 'working' });
+  }
+
+  private isOnLastRunsError(id: number): boolean {
+    return this.lastRunFailed(id) && this.store.get(id).waitingReason === 'error';
+  }
+
+  private lastRunFailed(id: number): boolean {
+    return this.betweenRuns.get(id)?.waitingReason === 'error';
   }
 
   private backgroundGone(id: number): void {
@@ -2264,9 +2282,9 @@ export class Sessions {
     if (interruption && (event.type === 'question-asked' || event.type === 'trust-asked' || event.type === 'approval-asked') && !('subagentId' in event && event.subagentId)) return this.live.get(id)?.cancel();
     switch (event.type) {
       case 'run-started':
-        if (!event.background) return;
+        if (!event.background || (event.background === 'expected' && this.lastRunFailed(id))) return;
         this.leaveBetweenRuns(id);
-        if (!this.runs.has(id)) this.startRun(id);
+        if (!this.runs.has(id)) this.startRun(id, { background: true });
         this.runModels.set(id, this.modelOf(id));
         if (this.store.get(id).status !== 'working' && !this.asks.has(id)) this.setStatus(id, { status: 'working' });
         return;
@@ -2326,14 +2344,13 @@ export class Sessions {
         return void this.askApproval(id, event.requestId, event.action, subagent).catch((error: unknown) => console.error(`could not ask Session ${id}'s approval:`, error));
       }
       case 'run-settled': {
+        if (event.background && !this.runs.get(id)?.background) return;
         if (interruption) return this.interrupted(id, interruption);
         const followUp = this.denyMessages.get(id);
         this.endRun(id);
         this.transcripts.markRunEnd(id);
         this.afterTurn(id);
-        if (followUp) return this.sendNext(id, { text: followUp });
-        const next = this.queue.dequeue(id);
-        if (next) return this.sendNext(id, messageOf(next));
+        if (this.sendPending(id, followUp)) return;
         return this.runEnded(id, 'finished');
       }
       case 'run-failed':
@@ -2392,6 +2409,12 @@ export class Sessions {
   private async lookUpGit(id: number): Promise<void> {
     await this.git.lookUpBranch(id);
     await Promise.all([this.diffs.lookUpStat(id), this.mergeRequests.lookUp(id)]);
+  }
+
+  private sendPending(id: number, denyMessage: string | undefined): boolean {
+    const next = denyMessage ? { text: denyMessage } : this.queue.dequeue(id);
+    if (next) this.sendNext(id, messageOf(next));
+    return !!next;
   }
 
   private sendNext(id: number, message: Message): void {
@@ -2498,12 +2521,15 @@ export class Sessions {
   private fail(id: number, error: string, { source, evenIfWaiting = false, limitResetsAt }: Failure): void {
     if (this.shuttingDown || !this.store.has(id)) return;
     const { status } = this.store.get(id);
-    const inRun = this.inRun(id) || this.betweenRuns.has(id);
+    const inRun = this.inRun(id) || (this.betweenRuns.has(id) && !this.isOnLastRunsError(id));
     if (!inRun && !(evenIfWaiting && status === 'waiting')) return;
     this.leaveBetweenRuns(id);
     this.endRun(id);
     this.transcripts.add(id, { kind: 'error', message: error, source, ...(inRun ? {} : { betweenRuns: true as const }), ...(limitResetsAt === undefined ? {} : { limitResetsAt }) });
     this.setStatus(id, { status: 'waiting', waitingReason: 'error', error });
+    if (this.runningInBackground(id) === 0) return;
+    this.betweenRuns.set(id, { waitingReason: 'error', error });
+    this.backgroundChanged(id);
   }
 
   private appendText(id: number, kind: 'agent' | 'thinking', text: string, messageId?: string): void {
@@ -2515,8 +2541,8 @@ export class Sessions {
     }, messageId);
   }
 
-  private startRun(id: number): void {
-    this.runs.set(id, {});
+  private startRun(id: number, run: Run = {}): void {
+    this.runs.set(id, run);
     this.restartWorkingTime(id);
   }
 

@@ -117,6 +117,31 @@ describe('auto-prompt', () => {
     expect((await cardsOf(main, id)).map((c) => c.state)).toEqual(['sent']);
   });
 
+  it("joins the queue while a failed run's Subagent works on what the user approved, and goes once the Subagent ends", async () => {
+    const child = (status: string) => ({ notify: { method: 'opencode/session/child_update', params: { rootSessionId: '$ROOT', childSessionId: 'ses_child', parentSessionId: '$ROOT', depth: 1, title: 'Explore auth', type: 'status', status } } });
+    const { machine, main, id, forge } = await babysat('gh', {}, {
+      turns: [
+        { chunks: ['Done.'] },
+        { chunks: [child('created'), child('running')], error: 'Rate limited', after: [{ hold: 'ask' }, { permission: write, from: 'ses_child' }, { hold: 'child-done' }, child('completed')] },
+        { chunks: ['Fixed.'] },
+      ],
+    });
+    await main.api.invoke('sessions.setAutoPrompt', { id, on: true });
+    await main.api.invoke('sessions.send', { id, prompt: 'Carry on' });
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).waitingReason === 'error');
+    machine.release('ask');
+    const asked = await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'approval'), { sessionId: id });
+    await main.api.invoke('sessions.approve', { id, itemId: asked.find((i) => i.kind === 'approval')!.id, decision: 'once' });
+
+    await newComment(main, id, forge, 1);
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).queue?.length === 1);
+
+    machine.release('child-done');
+    await said(main, id, 'Fixed.');
+    expect(prompts(machine).at(-1)).toContain('Comment by bob: "Note 1"');
+    expect((await cardsOf(main, id)).map((c) => c.state)).toEqual(['sent']);
+  });
+
   const write = { toolCallId: 'call_w', name: 'write', title: '/etc/loom.conf', kind: 'edit', locations: [{ path: '/etc/loom.conf' }], rawInput: { path: '/etc/loom.conf', content: 'hi' } };
   const question = { message: 'Which one?', requestedSchema: { type: 'object', properties: { pick: { type: 'string', title: 'Pick' } } } };
 

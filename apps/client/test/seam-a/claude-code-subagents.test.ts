@@ -280,6 +280,231 @@ describe.skipIf(windows)("a Claude Code Session's Subagents", () => {
       await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working' && s.backgroundOnly === true));
       await eventually(() => machine.claudeAcpMessages().find((m) => m.message.result?.outcome ?? m.message.result?.action));
     });
+
+    describe('after the run failed', () => {
+      const RESET = Date.UTC(2099, 0, 1);
+      const refused = { error: 'Rate limited', errorData: { errorKind: 'rate_limit', rateLimit: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: RESET / 1000 } } };
+      const settlements = [
+        { ...asks[0], settled: 'approved', settling: settle.approval },
+        { ...asks[0], settled: 'denied', settling: (main: MainHarness, id: number, itemId: number) => main.api.invoke('sessions.approve', { id, itemId, decision: 'deny' }) },
+        { ...asks[1], settled: 'answered', settling: settle.question },
+        { ...asks[1], settled: 'dismissed', settling: (main: MainHarness, id: number, itemId: number) => main.api.invoke('sessions.answer', { id, itemId, answer: null }) },
+      ];
+      const sessionNow = async (main: MainHarness, id: number) => (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
+      const errorsOf = async (main: MainHarness, id: number) => (await transcriptNow(main, id)).flatMap((i) => (i.kind === 'error' ? [i.message] : []));
+      const onError = (id: number, error = 'Rate limited') => session(id, (s) => s.status === 'waiting' && s.waitingReason === 'error' && s.error === error);
+
+      async function askingAfterFailure(kind: 'approval' | 'question', chunk: (typeof asks)[number]['chunk']) {
+        const asked = await asking(kind, { chunks: [{ ...chunk, unawaited: true }], hold: 'turn', ...refused, after: [{ hold: 'subagent-done' }, ends('a_sub')] });
+        asked.machine.release('turn');
+        await waitFor(asked.main.api, 'sessions', onError(asked.id));
+        return asked;
+      }
+
+      async function failedWithSubagent(after: AcpTurn['after']) {
+        const failed = await started([{ chunks: launches('a_sub', 'toolu_sub', { title: 'Explore auth' }), ...refused, after }]);
+        await waitFor(failed.main.api, 'sessions', onError(failed.id));
+        return failed;
+      }
+
+      function statusesOf(main: MainHarness, id: number) {
+        const seen: string[] = [];
+        main.api.subscribe('sessions', (sessions: Session[]) => {
+          const found = sessions.find((s) => s.id === id);
+          if (found) seen.push([found.status, found.waitingReason].filter(Boolean).join(' '));
+        });
+        return seen;
+      }
+
+      it.each(settlements)('goes back to Waiting on the error once the Subagent ends, its $kind $settled', async ({ kind, chunk, settled, settling }) => {
+        const { machine, main, id, card } = await askingAfterFailure(kind, chunk);
+        expect((await transcriptNow(main, id)).find((i) => i.id === card.id)).toMatchObject({ state: 'asked' });
+
+        await settling(main, id, card.id);
+        await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working'));
+        machine.release('subagent-done');
+        await subagentsOf(main, id, ([subagent]) => subagent!.status !== 'running');
+
+        expect(await sessionNow(main, id)).toMatchObject({ status: 'waiting', waitingReason: 'error', error: 'Rate limited' });
+        await main.elapse(BACKGROUND_RUN_QUIET_MS);
+        const after = await sessionNow(main, id);
+        expect(after).toMatchObject({ status: 'waiting', waitingReason: 'error', error: 'Rate limited', unread: true });
+        expect(after).not.toHaveProperty('backgroundOnly');
+        expect((await transcriptNow(main, id)).find((i) => i.id === card.id)).toMatchObject({ state: settled });
+        expect(await errorsOf(main, id)).toEqual(['Rate limited']);
+        await main.api.invoke('sessions.continueAtReset', { id, scheduled: true });
+        expect((await sessionNow(main, id)).continuesAt).toBeGreaterThan(RESET);
+      });
+
+      it.each(asks)('stays Waiting on the error when the Subagent ends with its $kind unanswered', async ({ kind, chunk }) => {
+        const { machine, main, id, card } = await askingAfterFailure(kind, chunk);
+        const statuses = statusesOf(main, id);
+
+        machine.release('subagent-done');
+        await subagentsOf(main, id, ([subagent]) => subagent!.status !== 'running');
+
+        expect((await transcriptNow(main, id)).find((i) => i.id === card.id)).toMatchObject({ state: 'expired' });
+        expect(await sessionNow(main, id)).toMatchObject({ status: 'waiting', waitingReason: 'error', error: 'Rate limited' });
+        expect(new Set(statuses)).toEqual(new Set(['waiting error']));
+      });
+
+      it.each(asks)('goes back to Waiting on the error when the $kind came only after the failure', async ({ kind, chunk }) => {
+        const { machine, main, id } = await failedWithSubagent([{ hold: 'ask' }, chunk, { hold: 'subagent-done' }, ends('a_sub')]);
+        machine.release('ask');
+        await waitFor(main.api, 'sessions', session(id, (s) => s.waitingReason === kind));
+
+        await settle[kind](main, id, (await transcriptNow(main, id)).find((i) => i.kind === kind)!.id);
+        await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working'));
+        machine.release('subagent-done');
+        await subagentsOf(main, id, ([subagent]) => subagent!.status !== 'running');
+
+        expect(await sessionNow(main, id)).toMatchObject({ status: 'waiting', waitingReason: 'error', error: 'Rate limited' });
+      });
+
+      it('stays Waiting on the error while a Subagent that asks nothing runs, and once it ends', async () => {
+        const { machine, main, id } = await failedWithSubagent([{ hold: 'subagent-done' }, ends('a_sub')]);
+        const statuses = statusesOf(main, id);
+        await main.api.invoke('sessions.continueAtReset', { id, scheduled: true });
+
+        machine.release('subagent-done');
+        await subagentsOf(main, id, ([subagent]) => subagent!.status !== 'running');
+        await main.elapse(BACKGROUND_RUN_QUIET_MS);
+
+        const after = await sessionNow(main, id);
+        expect(after).toMatchObject({ status: 'waiting', waitingReason: 'error', error: 'Rate limited' });
+        expect(after.continuesAt).toBeGreaterThan(RESET);
+        expect(new Set(statuses)).toEqual(new Set(['waiting error']));
+        expect(await errorsOf(main, id)).toEqual(['Rate limited']);
+        expect(main.notifications.map((n) => n.body)).not.toContain('billing-api: Finished');
+      });
+
+      it("goes back to Waiting on the error once a nested Subagent that outlived its parent's end ends", async () => {
+        const { machine, main, id } = await started([
+          {
+            chunks: [...launches('a_sub', 'toolu_sub', { title: 'Explore auth' }), ...launches('a_nested', 'toolu_nested', { title: 'Read auth.ts', parent: 'a_sub' }), ends('a_sub'), { permission: write, from: 'a_nested', unawaited: true }],
+            hold: 'turn',
+            ...refused,
+            after: [{ hold: 'subagent-done' }, ends('a_nested', 'end_turn', 'a_sub')],
+          },
+        ]);
+        await waitFor(main.api, 'sessions', session(id, (s) => s.waitingReason === 'approval'));
+        machine.release('turn');
+        await waitFor(main.api, 'sessions', onError(id));
+        await settle.approval(main, id, (await transcriptNow(main, id)).find((i) => i.kind === 'approval')!.id);
+        await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working'));
+
+        machine.release('subagent-done');
+        await subagentsOf(main, id, (all) => all.every((subagent) => subagent.status !== 'running'));
+        await main.elapse(BACKGROUND_RUN_QUIET_MS);
+
+        expect(await sessionNow(main, id)).toMatchObject({ status: 'waiting', waitingReason: 'error', error: 'Rate limited' });
+      });
+
+      it.each([
+        { act: 'an answer', work: 'The Subagent found it.', ask: undefined },
+        { act: 'an approval', work: { permission: write }, ask: 'approval' },
+        { act: 'a question', work: { elicit: form }, ask: 'question' },
+      ] as const)("goes Working when the main agent takes up the Subagent's result with $act", async ({ work, ask }) => {
+        const { machine, main, id } = await failedWithSubagent([{ hold: 'subagent-done' }, ends('a_sub'), { hold: 'result' }, work]);
+        machine.release('subagent-done');
+        await subagentsOf(main, id, ([subagent]) => subagent!.status !== 'running');
+        expect(await sessionNow(main, id)).toMatchObject({ status: 'waiting', waitingReason: 'error' });
+
+        machine.release('result');
+        if (ask) {
+          const items = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === ask), { sessionId: id });
+          await settle[ask](main, id, items.find((i) => i.kind === ask)!.id);
+        }
+        await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working'));
+
+        await main.elapse(BACKGROUND_RUN_QUIET_MS);
+        await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'finished'));
+      });
+
+      it.each(asks)("adds one error of its own when the agent's process dies once the $kind is settled", async ({ kind, chunk }) => {
+        const { machine, main, id, card } = await askingAfterFailure(kind, chunk);
+        await settle[kind](main, id, card.id);
+
+        process.kill(machine.claudeAcpMessages()[0]!.pid, 'SIGKILL');
+        await waitFor(main.api, 'sessions', onError(id, 'the agent was killed'));
+
+        expect(await errorsOf(main, id)).toEqual(['Rate limited', 'the agent was killed']);
+        expect(await sessionNow(main, id)).not.toHaveProperty('backgroundOnly');
+      });
+
+      it("adds no error when the agent's process dies with nothing asked", async () => {
+        const { machine, main, id } = await failedWithSubagent([{ hold: 'never' }]);
+
+        process.kill(machine.claudeAcpMessages()[0]!.pid, 'SIGKILL');
+        await subagentsOf(main, id, ([subagent]) => subagent!.status === 'interrupted');
+
+        expect(await errorsOf(main, id)).toEqual(['Rate limited']);
+        expect(await sessionNow(main, id)).toMatchObject({ status: 'waiting', waitingReason: 'error', error: 'Rate limited' });
+      });
+
+      it.each(['its own', "another Subagent's, left unanswered"])('sends the message of a denial once the last Subagent ends, after %s request', async (last) => {
+        const { machine, main, id } = await started([
+          {
+            chunks: [
+              ...launches('a_sub', 'toolu_sub', { title: 'Explore auth' }),
+              ...launches('a_other', 'toolu_other', { title: 'Explore billing' }),
+              { permission: write, from: 'a_sub', unawaited: true },
+              ...(last === 'its own' ? [] : [{ elicit: form, from: 'a_other', unawaited: true }]),
+            ],
+            hold: 'turn',
+            ...refused,
+            after: [{ hold: 'subagent-done' }, ends('a_sub'), { hold: 'other-done' }, ends('a_other')],
+          },
+          { chunks: ['Written in docs.'] },
+        ]);
+        const asked = await waitFor(main.api, 'transcript', (all) => all.filter((i) => i.kind === 'approval' || i.kind === 'question').length === (last === 'its own' ? 1 : 2), { sessionId: id });
+        machine.release('turn');
+        await waitFor(main.api, 'sessions', onError(id));
+        await main.api.invoke('sessions.approve', { id, itemId: asked.find((i) => i.kind === 'approval')!.id, decision: 'deny', message: 'Write it in docs instead' });
+
+        machine.release('subagent-done');
+        await subagentsOf(main, id, (all) => all[0]!.status !== 'running');
+        expect((await transcriptNow(main, id)).filter((i) => i.kind === 'user')).toHaveLength(1);
+        machine.release('other-done');
+
+        const items = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Written in docs.'), { sessionId: id });
+        expect(items.flatMap((i) => (i.kind === 'user' ? [i.text] : []))).toEqual(['Fix the login bug', 'Write it in docs instead']);
+        await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'finished'));
+      });
+
+      it("keeps the run a denial's message starts going when its prompt takes longer than the wait for the Subagent's result", async () => {
+        const { machine, main, id } = await started(
+          [{ chunks: [...launches('a_sub', 'toolu_sub', { title: 'Explore auth' }), { permission: write, from: 'a_sub', unawaited: true }], hold: 'turn', ...refused, after: [{ hold: 'subagent-done' }, ends('a_sub')] }, { chunks: ['Written in docs.'], hold: 'never' }],
+          undefined,
+          'switch',
+        );
+        const asked = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'approval'), { sessionId: id });
+        machine.release('turn');
+        await waitFor(main.api, 'sessions', onError(id));
+        await main.api.invoke('sessions.approve', { id, itemId: asked.find((i) => i.kind === 'approval')!.id, decision: 'deny', message: 'Write it in docs instead' });
+        const switching = main.api.invoke('sessions.setModel', { id, model: 'haiku' });
+        machine.release('subagent-done');
+        await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'user' && i.text === 'Write it in docs instead'), { sessionId: id });
+
+        await main.elapse(BACKGROUND_RUN_QUIET_MS);
+        expect(await sessionNow(main, id)).toMatchObject({ status: 'working' });
+
+        machine.release('switch');
+        await switching;
+        await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'agent' && i.text === 'Written in docs.'), { sessionId: id });
+        expect(await sessionNow(main, id)).toMatchObject({ status: 'working' });
+      });
+
+      it('takes a message at once while only the Subagent runs', async () => {
+        const { machine, main, id, card } = await askingAfterFailure('approval', asks[0].chunk);
+        await settle.approval(main, id, card.id);
+
+        await main.api.invoke('sessions.send', { id, prompt: 'Try again' });
+
+        await eventually(() => machine.claudeAcpMessages().filter((m) => m.message.method === 'session/prompt')[1]);
+        expect((await sessionNow(main, id)).queue ?? []).toEqual([]);
+      });
+    });
   });
 
   it('stays Working while a background command outlives the prompt, takes a message at once, and goes Waiting once it and the run its end starts have ended', async () => {
