@@ -194,6 +194,7 @@ describe('a Session driving its Nested sessions', () => {
     machine.release('totalling');
     await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'waiting' && s.waitingReason === 'stopped'));
     expect(await waitFor(main.api, 'nestedSessionAction', (action) => action?.kind === 'stopped')).toEqual({ kind: 'stopped', parentId: parent.id, sessionId: 2 });
+    if (process.platform !== 'win32') await main.api.invoke('sessions.runUserCommand', { id: 2, command: 'while :; do :; done' });
     machine.release('stopped');
 
     const [, , stopped, again, read] = toolOutputs(await turnDone(main, parent.id));
@@ -202,6 +203,8 @@ describe('a Session driving its Nested sessions', () => {
     expect(parsed(read!)).toMatchObject({ status: 'waiting', waitingReason: 'stopped' });
     expect(parsed(read!)).not.toHaveProperty('lastMessage');
     expect((await waitFor(main.api, 'transcript', () => true, { sessionId: 2 })).filter((i) => i.kind === 'interruption')).toEqual([expect.objectContaining({ by: 'stop' })]);
+    const usersCommands = (await waitFor(main.api, 'transcript', () => true, { sessionId: 2 })).filter((i) => i.kind === 'user-command');
+    expect(usersCommands.every((command) => !command.ended)).toBe(true);
   });
 
   it("refuses every tool for a Session that isn't one of its own Nested sessions, its Parent session, its siblings and theirs included, saying so", async () => {

@@ -1,4 +1,4 @@
-import { toolLine, type TranscriptItem } from '../../shared/api';
+import { toolLine, userCommandOutcomeText, type TranscriptItem } from '../../shared/api';
 
 export interface TurnDigest {
   itemId: number;
@@ -43,7 +43,7 @@ function lineOf(item: TranscriptItem, maxText: number): string | undefined {
     case 'user': {
       const files = item.attachments?.length ? ` [${item.attachments.length} attached]` : '';
       const told = item.notifications ? [`Loom told the agent what happened to its Sessions: ${[...new Set(item.notifications.map(({ title }) => `“${oneLine(title)}”`))].join(', ')}`] : [];
-      const wrote = item.text || files || told.length === 0 ? [`User: ${capped(item.text) || '(no text)'}${files}`] : [];
+      const wrote = item.text || files || (told.length === 0 && !item.userCommands) ? [`User: ${capped(item.text) || '(no text)'}${files}`] : [];
       return [...told, ...wrote].join('\n');
     }
     case 'agent':
@@ -56,6 +56,8 @@ function lineOf(item: TranscriptItem, maxText: number): string | undefined {
       return `Agent asked the user: ${capped(item.message)} (${item.state})`;
     case 'approval':
       return `Approval request: ${oneLine(item.title)}${item.detail ? ` (${oneLine(item.detail)})` : ''}: ${item.state}${item.message ? `, saying "${capped(item.message)}"` : ''}`;
+    case 'user-command':
+      return item.ended?.delivery === 'sent' ? `The user ran a command themselves: ${capped(item.command)} (${userCommandOutcomeText(item.ended.outcome)})\n${capped(item.output) || '(no output)'}` : undefined;
     case 'error':
       return `The run failed: ${capped(item.message)}`;
     case 'interruption':

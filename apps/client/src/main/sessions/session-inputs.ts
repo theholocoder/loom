@@ -3,7 +3,7 @@ import { UserError } from '../../shared/errors';
 import type { AgentPick, Attachment, ExistingBranch, ExistingWorkingCopy, ForgeLink, Issue, MessageComment } from '../../shared/api';
 import { diffCommentBlocks } from './diff-comment-prompt';
 
-export type Message = { text: string; attachments?: Attachment[]; byParent?: true };
+export type Message = { text: string; attachments?: Attachment[]; userCommands?: number[]; byParent?: true };
 
 const MAX_TITLE_LENGTH = 80;
 
@@ -24,8 +24,8 @@ export function sentByParent(byParent: boolean): true | undefined {
   return byParent || undefined;
 }
 
-export function messageOf({ text, attachments, byParent }: Message): Message {
-  return withoutUndefined({ text, attachments, byParent });
+export function messageOf({ text, attachments, userCommands, byParent }: Message): Message {
+  return withoutUndefined({ text, attachments, userCommands, byParent });
 }
 
 export function checkIssue(issue: ForgeLink): void {

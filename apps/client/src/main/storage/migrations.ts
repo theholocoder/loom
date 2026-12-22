@@ -548,4 +548,7 @@ export const migrations: Migration[] = [
       .execute();
     await db.schema.alterTable('sessions').addColumn('schedule_id', 'integer').execute();
   },
+  async (db) => {
+    await db.schema.alterTable('queued_messages').addColumn('user_commands', 'text').execute();
+  },
 ];

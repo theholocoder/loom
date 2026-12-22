@@ -191,6 +191,15 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .plan-status { display: inline-flex; flex: none; padding-top: 2px; color: var(--muted); }
 .plan-step.in_progress .plan-status { color: var(--work); } .plan-step.completed .plan-status { color: var(--ok); }
 .plan-step.completed, .plan-step.cancelled { color: var(--muted); } .plan-step.cancelled > span:last-child { text-decoration: line-through; }
+.user-command-head { display: flex; gap: 8px; align-items: flex-start; padding: 7px 10px; font-size: 13px; }
+.user-command-head > svg { flex: none; margin-top: 2px; color: var(--work); }
+.user-command-line { min-width: 0; line-height: 1.5; font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.user-command-outcome { display: inline-flex; flex: none; gap: 5px; align-items: center; max-width: 50%; color: var(--muted); font-size: 12px; }
+.user-command.unsuccessful .user-command-outcome { color: var(--err); }
+.user-command .tool-output { margin: 0; }
+.user-command .link { display: block; background: none; border: 0; padding: 0 0 6px; color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; }
+.user-command-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); font-size: 12px; }
+.user-commands-count { display: inline-flex; flex: none; gap: 5px; align-items: center; color: var(--muted); font-size: 12px; }
 .tool.feedback { border-color: color-mix(in srgb, var(--wait) 45%, var(--line)); }
 .tool.feedback.asked { border-color: var(--wait); box-shadow: 0 0 0 3px color-mix(in srgb, var(--wait) 15%, transparent); }
 .tool.feedback .tool-name { color: var(--wait); }
@@ -275,6 +284,12 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .composer .prompt .md-link { color: var(--accent); }
 .composer .prompt .md-quote { color: var(--muted); font-style: italic; }
 .composer .prompt .md-mark { color: var(--muted); }
+.composer.command-line, .composer.command-line:focus-within { border-color: var(--work); }
+.composer.command-line .prompt { display: flex; font-family: var(--mono); font-size: .93em; }
+.composer.command-line .prompt::before { content: "$"; padding: 12px 0 0 14px; color: var(--work); font-weight: 600; }
+.composer.command-line .prompt .cm-editor { flex: 1; min-width: 0; }
+.composer.command-line .prompt .cm-content { padding-left: 8px; }
+.composer.command-line .prompt .cm-line span { font: inherit; color: inherit; background: none; text-decoration: none; }
 .composer .prompt .prompt-pill { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0 6px 0 4px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); font-weight: 500; vertical-align: baseline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer .prompt .prompt-pill svg { flex-shrink: 0; color: var(--accent); }
 .composer .prompt .prompt-pill[data-kind="file"], .composer .prompt .prompt-pill[data-kind="folder"], .composer .prompt .prompt-pill[data-kind="attachment"] { font-family: var(--mono); font-size: .9em; font-weight: 400; }

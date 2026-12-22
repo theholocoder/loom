@@ -150,6 +150,18 @@ describe('Auto-merge by Loom', () => {
     expect(merges(machine)).toHaveLength(1);
   });
 
+  it.skipIf(process.platform === 'win32')('waits for a running User command to end', async () => {
+    const { machine, main, id } = await babysat('gh', green);
+    await main.api.invoke('sessions.runUserCommand', { id, command: 'while :; do :; done' });
+    await turn(main, id, true);
+    await held(main, id, 'agent');
+    expect(merges(machine)).toEqual([]);
+
+    await main.api.invoke('sessions.stop', { id });
+    await archived(main, id);
+    expect(merges(machine)).toHaveLength(1);
+  });
+
   it('turns off and says why when the Forge refuses', async () => {
     const { machine, main, id } = await babysat('gh', { ...green, mergeRefusal: 'Squash merges are not allowed on this repository.' });
     await turn(main, id, true);

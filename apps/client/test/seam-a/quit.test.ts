@@ -11,6 +11,10 @@ describe('quitting', () => {
     expect(quitQuestion([{ status: 'working' }, { status: 'working' }, { status: 'waiting' }])).toBe('2 Sessions are working: quit and stop them?');
   });
 
+  it('counts a Session Waiting on something else while a User command runs in it', () => {
+    expect(quitQuestion([{ status: 'waiting', runningUserCommands: 1 }])).toBe('1 Session is working: quit and stop it?');
+  });
+
   function closing(answer: () => Promise<boolean>, question: string | null = '1 Session is working: quit and stop it?') {
     const asked: string[] = [];
     let quits = 0;
