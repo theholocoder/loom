@@ -49,6 +49,7 @@ export interface SessionsTable {
   error: string | null;
   babysit_off: number;
   auto_prompt: number;
+  auto_merge: number;
   auto_prompts_in_a_row: number;
   approval_mode: ApprovalMode;
   unread: number;
@@ -151,6 +152,12 @@ export interface QueuedMessagesTable {
 export interface BabysitTable {
   session_id: number;
   state: string;
+}
+
+export interface LeftoverAutoMergesTable {
+  project_id: number;
+  number: number;
+  session_id: number;
 }
 
 export interface SessionPanelsTable {
@@ -267,6 +274,7 @@ export interface Schema {
   usage_buckets: UsageBucketsTable;
   session_spans: SessionSpansTable;
   babysit: BabysitTable;
+  leftover_auto_merges: LeftoverAutoMergesTable;
   session_panels: SessionPanelsTable;
   agent_conversations: AgentConversationsTable;
   usage_syncs: UsageSyncsTable;

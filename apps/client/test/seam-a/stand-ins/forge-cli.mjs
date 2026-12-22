@@ -121,6 +121,35 @@ if (args[0] === '--version') {
 } else if (args[0] === 'api' && script.offline) {
   process.stderr.write('error connecting to the Forge\n');
   process.exit(1);
+} else if (args[0] === 'api' && args[1] === 'graphql' && args.some((a) => a.includes('dequeuePullRequest'))) {
+  const found = script.mergeRequests.find((m) => `PR_${m.number}` === fieldValue('id'));
+  if (!found?.queued || found.cancelRefusal) {
+    process.stderr.write(`${found?.cancelRefusal ?? 'GraphQL: The pull request is not in the merge queue'}\n`);
+    process.exit(1);
+  }
+  found.queued = false;
+  writeFileSync(scriptPath, JSON.stringify(script));
+  process.stdout.write(JSON.stringify({ data: {} }));
+} else if (args[0] === 'api' && /\/repository\/commits\/[^/]+$/.test(args[1])) {
+  const sha = args[1].split('/').at(-1);
+  const pipeline = (script.mergeRequests ?? []).map((m) => m.pipeline).find((p) => p?.sha === sha);
+  process.stdout.write(JSON.stringify({ id: sha, parent_ids: pipeline?.parents ?? [] }));
+} else if (args[0] === 'api' && /\/merge_requests\/\d+\/merge$/.test(args[1])) {
+  const found = mergeRequestIn(args[1]);
+  const auto = args.includes('auto_merge=true');
+  appendFileSync(`${scriptPath}.bodies`, JSON.stringify(fieldValue('squash_commit_message')) + '\n');
+  if (fieldValue('sha') !== (found.oid ?? 'commit-1')) {
+    process.stderr.write('409 SHA does not match HEAD of source branch\n');
+    process.exit(1);
+  }
+  if (found.mergeRefusal || (auto && !['waiting_for_resource', 'preparing', 'pending', 'running', 'success'].includes(found.pipeline?.status))) {
+    process.stderr.write(`${found.mergeRefusal ?? '405 Method Not Allowed'}\n`);
+    process.exit(1);
+  }
+  if (auto && found.pipeline.status !== 'success') found.autoMerge = true;
+  else found.state = 'merged';
+  writeFileSync(scriptPath, JSON.stringify(script));
+  process.stdout.write('{}');
 } else if (args[0] === 'api' && args[1] === 'graphql' && args.some((a) => a.startsWith('query=mutation'))) {
   const query = args.find((a) => a.startsWith('query='));
   const id = args.find((a) => a.startsWith('thread=')).slice('thread='.length);
@@ -147,7 +176,7 @@ if (args[0] === '--version') {
 } else if (args[0] === 'api' && args[1] === 'graphql') {
   const number = args.find((a) => a.startsWith('number=')).slice('number='.length);
   const found = (script.mergeRequests ?? []).find((m) => String(m.number) === number);
-  process.stdout.write(JSON.stringify({ data: { viewer: { login: script.viewer ?? 'octocat' }, repository: { pullRequest: found ? asPullRequest(found) : null } } }));
+  process.stdout.write(JSON.stringify({ data: { viewer: { login: script.viewer ?? 'octocat' }, repository: { autoMergeAllowed: !!found?.autoMergeAllowed, pullRequest: found ? asPullRequest(found) : null } } }));
 } else if (args[0] === 'api' && args.some((a) => /\/pulls\/\d+\/files(\?|$)/.test(a))) {
   const number = /\/pulls\/(\d+)\/files/.exec(args.find((a) => /\/pulls\/\d+\/files/.test(a)))[1];
   const found = (script.mergeRequests ?? []).find((m) => String(m.number) === number);
@@ -164,12 +193,21 @@ if (args[0] === '--version') {
 } else if (args[0] === 'api' && /\/merge_requests\/\d+\/discussions(\?|$)/.test(args[1])) {
   const found = mergeRequestIn(args[1]);
   const single = (found.comments ?? []).map((c) => ({ id: `d${c.id}`, individual_note: !c.path, notes: [asNote(c)] }));
-  process.stdout.write(JSON.stringify([...single, ...(found.threads ?? []).map(asDiscussion)]));
+  const page = args.includes('--method') ? Number(fieldValue('page')) : 1;
+  process.stdout.write(JSON.stringify([...single, ...(found.threads ?? []).map(asDiscussion)].slice((page - 1) * 100, page * 100)));
 } else if (args[0] === 'api' && /\/merge_requests\/\d+\/approvals$/.test(args[1])) {
   const found = mergeRequestIn(args[1]);
   process.stdout.write(JSON.stringify({ approved_by: (found.approvedBy ?? []).map((username) => ({ user: { username } })) }));
+} else if (args[0] === 'api' && /\/merge_requests\/\d+\/cancel_merge_when_pipeline_succeeds$/.test(args[1])) {
+  cancelAutoMerge(mergeRequestIn(args[1]));
+} else if (args[0] === 'pr' && args[1] === 'merge' && args.includes('--disable-auto')) {
+  cancelAutoMerge((script.mergeRequests ?? []).find((m) => String(m.number) === args[2]));
 } else if (args[0] === 'api' && /\/merge_requests\/\d+\/reviewers$/.test(args[1])) {
   const found = mergeRequestIn(args[1]);
+  if (found.reviewersUnreadable) {
+    process.stderr.write('500 Internal Server Error\n');
+    process.exit(1);
+  }
   process.stdout.write(JSON.stringify((found.reviewers ?? []).map((username) => ({ user: { username }, state: (found.requestedChanges ?? []).includes(username) ? 'requested_changes' : 'unreviewed' }))));
 } else if (args[0] === 'api' && /\/merge_requests\/\d+\/commits(\?|$)/.test(args[1])) {
   const found = mergeRequestIn(args[1]);
@@ -201,6 +239,7 @@ if (args[0] === '--version') {
     process.exit(1);
   }
   if (found.mergeRefusal) {
+    if (found.offlineAfterRefusal) writeFileSync(scriptPath, JSON.stringify({ ...script, offline: true }));
     process.stderr.write(`${found.mergeRefusal}\n`);
     process.exit(1);
   }
@@ -208,7 +247,11 @@ if (args[0] === '--version') {
     process.stderr.write(args[0] === 'pr' ? 'GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n' : 'ERROR: 409 Conflict: SHA does not match HEAD of source branch\n');
     process.exit(1);
   }
-  if (!found.mergeLater) found.state = 'merged';
+  const bodyFile = args.indexOf('--body-file');
+  if (bodyFile > 0) appendFileSync(`${scriptPath}.bodies`, JSON.stringify(readFileSync(args[bodyFile + 1], 'utf8')) + '\n');
+  if (args.includes('--auto') && found.behind === 'hidden') found.autoMerge = true;
+  else if (found.mergeLater) found.queued = true;
+  else found.state = 'merged';
   writeFileSync(scriptPath, JSON.stringify(script));
   process.stdout.write(args[0] === 'pr' ? `✓ Squashed and merged pull request #${found.number}\n` : `✓ Merged!\n`);
 } else if ((args[0] === 'pr' || args[0] === 'mr') && args[1] === 'view') {
@@ -251,6 +294,16 @@ function asGitLabIssue({ number, url, repository, title, author = 'octocat', cre
   return { iid: String(number), webUrl: url, title, createdAt, updatedAt, author: { username: author }, reference: `${repository}#${number}`, labels: { nodes: labels.map((title) => ({ title })) }, milestone: milestone ? { title: milestone } : null };
 }
 
+function cancelAutoMerge(found) {
+  if (found.cancelRefusal) {
+    process.stderr.write(`${found.cancelRefusal}\n`);
+    process.exit(1);
+  }
+  if (found.mergeDelayMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, found.mergeDelayMs);
+  found.autoMerge = false;
+  writeFileSync(scriptPath, JSON.stringify(script));
+}
+
 function perPage() {
   return Number(/[?]per_page=(\d+)/.exec(args.join(' '))?.[1] ?? 20);
 }
@@ -261,9 +314,9 @@ function fieldValue(name) {
   return args[at - 1] === '-F' && value.startsWith('@') ? readFileSync(value.slice(1), 'utf8') : value;
 }
 
-function asCli({ number, url, branch, state = 'open', conflicts, behind, pipeline, title = `Merge request ${number}`, draft = false, author = 'octocat', target = 'main', description = '', reviewers = [], oid = 'commit-1' }) {
+function asCli({ number, url, branch, state = 'open', conflicts, behind, pipeline, title = `Merge request ${number}`, draft = false, author = 'octocat', target = 'main', description = '', reviewers = [], oid = 'commit-1', autoMerge = false }) {
   return basename(scriptPath, '.json') === 'glab'
-    ? { id: 5000 + number, iid: number, web_url: url, sha: oid, title, description, draft, author: { username: author }, reviewers: reviewers.map((username) => ({ username })), source_branch: branch, target_branch: target, state: state === 'open' ? 'opened' : state, has_conflicts: conflicts ?? false, detailed_merge_status: mergeStatusOf(conflicts, behind, { conflicts: 'conflict', behind: 'need_rebase', hidden: 'not_approved', unknown: 'unchecked', clean: 'mergeable' }), head_pipeline: pipeline ? { id: pipeline.id, status: pipeline.status, ...(pipeline.projectId === undefined ? {} : { project_id: pipeline.projectId }) } : null }
+    ? { id: 5000 + number, iid: number, web_url: url, sha: oid, title, description, draft, author: { username: author }, reviewers: reviewers.map((username) => ({ username })), source_branch: branch, target_branch: target, state: state === 'open' ? 'opened' : state, has_conflicts: conflicts ?? false, merge_when_pipeline_succeeds: autoMerge, detailed_merge_status: mergeStatusOf(conflicts, behind, { conflicts: 'conflict', behind: 'need_rebase', hidden: 'not_approved', unknown: 'unchecked', clean: 'mergeable' }), head_pipeline: pipeline ? { id: pipeline.id, status: pipeline.status, sha: pipeline.sha ?? oid, ...(pipeline.ref ? { ref: pipeline.ref } : {}), ...(pipeline.projectId === undefined ? {} : { project_id: pipeline.projectId }) } : null }
     : { number, url, headRefName: branch, state: state.toUpperCase() };
 }
 
@@ -284,8 +337,8 @@ function asNote({ id, author, body, path, line, system = false, createdAt }) {
 }
 
 /** A scripted review thread as GitLab's discussions API returns it: its notes numbered from 1000 unless they say. */
-function asDiscussion({ id, path, line, side = 'new', resolved = false, canResolve = true, comments }, at) {
-  const position = side === 'old' ? { old_path: path, new_path: path, old_line: line ?? null, new_line: null } : { old_path: path, new_path: path, old_line: null, new_line: line ?? null };
+function asDiscussion({ id, path, line, side = 'new', resolved = false, canResolve = true, general = false, comments }, at) {
+  const position = general ? undefined : side === 'old' ? { old_path: path, new_path: path, old_line: line ?? null, new_line: null } : { old_path: path, new_path: path, old_line: null, new_line: line ?? null };
   return {
     id,
     individual_note: false,
@@ -312,12 +365,15 @@ function rollupOf(checks) {
   return checks.some((c) => (c.context ? c.state !== 'SUCCESS' : c.conclusion === 'FAILURE')) ? 'FAILURE' : 'SUCCESS';
 }
 
-function asPullRequest({ number, url, branch, state = 'open', reviews = [], comments = [], threads = [], checks = [], conflicts, behind, oid = 'commit-1', rollupState, title = `Merge request ${number}`, draft = false, author = 'octocat', target = 'main', commits = 1, additions = 0, deletions = 0, changedFiles = 0, description = '', reviewers = [] }) {
+function asPullRequest({ number, url, branch, state = 'open', reviews = [], comments = [], threads = [], checks = [], conflicts, behind, oid = 'commit-1', rollupState, title = `Merge request ${number}`, draft = false, author = 'octocat', target = 'main', commits = 1, additions = 0, deletions = 0, changedFiles = 0, description = '', reviewers = [], autoMerge = false, queued = false }) {
   return {
+    isInMergeQueue: queued,
+    id: `PR_${number}`,
     number,
     url,
     title,
     body: description,
+    autoMergeRequest: autoMerge ? { enabledAt: '2026-11-01T00:00:00Z' } : null,
     reviewRequests: { nodes: reviewers.map((name) => ({ requestedReviewer: name.includes('/') ? { __typename: 'Team', combinedSlug: name } : { __typename: 'User', login: name } })) },
     isDraft: draft,
     headRefName: branch,

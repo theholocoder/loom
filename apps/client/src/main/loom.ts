@@ -555,7 +555,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     clock: options.clock,
     sessions: sessionService,
     project: (id) => projectService.get(id),
-    call: (id) => environmentById(id)?.request,
+    environment: sessionEnvironmentById,
   });
   const babysitter = babysit;
 
@@ -751,6 +751,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.endedBranch': (params) => sessionService.endedBranch(params),
     'sessions.deleteEndedBranch': (params) => sessionService.deleteEndedBranch(params),
     'sessions.setAutoPrompt': (params) => sessionService.setAutoPrompt(params),
+    'sessions.setAutoMerge': (params) => sessionService.setAutoMerge(params),
     'sessions.setBabysitting': (params) => sessionService.setBabysitting(params),
     'sessions.setUnread': (params) => sessionService.setUnread(params),
     'sessions.snooze': (params) => sessionService.snooze(params),

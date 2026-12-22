@@ -1,6 +1,6 @@
 import { Bot, ChevronRight, CircleCheck, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { ciErrorOf, readCiOf, codePlace, forgeName as forgeNameOf, mergeRequestRef, type BabysitCheck, type MergeRequestCi, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
+import { ciErrorOf, readCiOf, codePlace, forgeName as forgeNameOf, mergeRequestRef, type AutoMergeHold, type BabysitCheck, type MergeRequestCi, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { CopyText } from './copy';
 import { useApi } from './api';
@@ -200,6 +200,16 @@ export function MergeRequestPanel({
                 onSwitch={(on) => attempt(onError, () => api.invoke('sessions.setAutoPrompt', { id: session.id, on }))}
               />
             )}
+            {watchable && (
+              <Switch
+                label="Auto-merge"
+                icon={<GitMerge className="sm" />}
+                on={!!session.autoMerge}
+                disabled={!watching}
+                hint={!watching ? 'Auto-merge needs Babysit on.' : session.autoMerge ? autoMergeHint(session.babysit?.autoMergeHold, forgeName) : `Turn on to squash and merge ${ref} once everything is green.`}
+                onSwitch={(on) => attempt(onError, () => api.invoke('sessions.setAutoMerge', { id: session.id, on }))}
+              />
+            )}
           </div>
         )}
         <MergeRequestTabs ids={ids} tab={tab} details={details} onTab={onTab} />
@@ -231,7 +241,7 @@ export function MergeRequestPanel({
           </button>
         )}
         {linkButton}
-        {queued === mergeRequest.url && state === 'open' && (
+        {(queued === mergeRequest.url || session.babysit?.forgeMerges) && state === 'open' && (
           <p className="muted queued" role="status">
             {`${forgeName} will merge ${ref} once it can.`}
           </p>
@@ -254,6 +264,41 @@ export function MergeRequestPanel({
       )}
     </div>
   );
+}
+
+function autoMergeHint(hold: AutoMergeHold | undefined, forgeName: string): string {
+  switch (hold?.on) {
+    case undefined:
+      return 'Merges once everything is green.';
+    case 'agent':
+      return "Waiting for the agent's run to end.";
+    case 'draft':
+      return 'Waiting for the draft to be marked ready.';
+    case 'conflicts':
+      return 'Waiting for the conflicts to be resolved.';
+    case 'behind':
+      return 'Waiting for the branch to be brought up to date.';
+    case 'changes-requested':
+      return 'Waiting for the requested changes to be approved.';
+    case 'threads':
+      return `Waiting for ${countText(hold.count, 'open thread')}.`;
+    case 'checks-pending':
+      return hold.count ? `Waiting for ${countText(hold.count, 'check')}.` : 'Waiting for the checks.';
+    case 'checks-failed':
+      return 'Waiting for every check to pass.';
+    case 'checks-unreadable':
+      return "Waiting: Loom couldn't read the checks.";
+    case 'reviews-unreadable':
+      return "Waiting: Loom couldn't read the reviews.";
+    case 'checks-missing':
+      return 'Waiting for checks on the latest commit.';
+    case 'first-check':
+      return 'Waiting 2 minutes in case checks start.';
+    case 'forge-rules':
+      return `Waiting for ${forgeName} to allow the merge.`;
+    case 'forge-merge':
+      return `${forgeName} will merge it once it can.`;
+  }
 }
 
 export function MergeRequestTabs({ ids, tab, details, onTab }: { ids: string; tab: MergeRequestTab; details: MergeRequestDetails | undefined; onTab: (tab: MergeRequestTab) => void }) {

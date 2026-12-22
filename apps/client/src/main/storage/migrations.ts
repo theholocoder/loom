@@ -517,4 +517,14 @@ export const migrations: Migration[] = [
   async (db) => {
     await db.schema.alterTable('projects').addColumn('worktree_script', 'text').execute();
   },
+  async (db) => {
+    await db.schema.alterTable('sessions').addColumn('auto_merge', 'integer', (c) => c.notNull().defaultTo(0)).execute();
+    await db.schema
+      .createTable('leftover_auto_merges')
+      .addColumn('project_id', 'integer', (c) => c.notNull())
+      .addColumn('number', 'integer', (c) => c.notNull())
+      .addColumn('session_id', 'integer', (c) => c.notNull())
+      .addPrimaryKeyConstraint('leftover_auto_merges_pk', ['project_id', 'number'])
+      .execute();
+  },
 ];

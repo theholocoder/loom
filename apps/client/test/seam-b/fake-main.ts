@@ -198,6 +198,7 @@ export class FakeMain implements LoomApi {
       'sessions.endedBranch': () => ({ state: 'kept', unpushedCommits: 0 }),
       'sessions.deleteEndedBranch': () => {},
       'sessions.setAutoPrompt': () => {},
+      'sessions.setAutoMerge': () => {},
       'sessions.setBabysitting': () => {},
       'sessions.setUnread': () => true,
       'sessions.snooze': () => {},

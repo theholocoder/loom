@@ -197,13 +197,13 @@ export interface ScriptedMine {
 export interface ScriptedActivity {
   comments?: { id: number; author: string | null; body: string; url?: string; path?: string; line?: number; system?: boolean; createdAt?: string }[];
   reviews?: { id: number; author: string | null; state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED' | 'PENDING'; body?: string; url: string; submittedAt?: string; comments?: { path: string; line?: number; originalLine?: number; body: string; url: string; createdAt?: string }[] }[];
-  threads?: { id: string; path: string; line?: number; side?: 'old' | 'new'; code?: string; outdated?: boolean; resolved?: boolean; canResolve?: boolean; changesRequested?: boolean; comments: { id?: number; author: string; body: string; url?: string; createdAt?: string }[] }[];
+  threads?: { id: string; path: string; line?: number; side?: 'old' | 'new'; code?: string; outdated?: boolean; resolved?: boolean; canResolve?: boolean; changesRequested?: boolean; comments: { id?: number; author: string; body: string; url?: string; createdAt?: string }[]; general?: boolean }[];
   checks?: ({ id: number; name: string; status?: string; conclusion?: string; url?: string; context?: undefined } | { context: string; state: string; url?: string; createdAt?: string })[];
   rollupState?: string;
   oid?: string;
   conflicts?: boolean;
   behind?: boolean | 'hidden';
-  pipeline?: { id: number; projectId?: number; status: string; jobsUnreadable?: boolean; failedJobs?: { id: number; name: string; url: string }[]; jobs?: { id: number; name: string; status: string; url: string }[] };
+  pipeline?: { id: number; projectId?: number; status: string; sha?: string; ref?: string; parents?: string[]; jobsUnreadable?: boolean; failedJobs?: { id: number; name: string; url: string }[]; jobs?: { id: number; name: string; status: string; url: string }[] };
   approvedBy?: string[];
   title?: string;
   draft?: boolean;
@@ -219,7 +219,14 @@ export interface ScriptedActivity {
   files?: { filename: string; previous_filename?: string; status: string; additions: number; deletions: number; patch?: string }[];
   requestedChanges?: string[];
   mergeRefusal?: string;
+  offlineAfterRefusal?: boolean;
   mergeLater?: boolean;
+  autoMergeAllowed?: boolean;
+  autoMerge?: boolean;
+  queued?: boolean;
+  cancelRefusal?: string;
+  mergeDelayMs?: number;
+  reviewersUnreadable?: boolean;
 }
 
 export type ForgeCli = 'gh' | 'glab';
@@ -464,6 +471,10 @@ exec "$@"
 
   forgeCliInvocations(cli: ForgeCli): string[][] {
     return this.invocations(cli);
+  }
+
+  forgeCliBodies(cli: ForgeCli): string[] {
+    return readLines(join(this.binDir(), `${cli}.json.bodies`)).map((line) => JSON.parse(line) as string);
   }
 
   forgeCliCwds(cli: ForgeCli): string[] {

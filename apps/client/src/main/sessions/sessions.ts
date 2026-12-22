@@ -1643,7 +1643,7 @@ export class Sessions {
     this.endRun(id);
     this.nestedSessionInbox.drop(id);
     this.setStatus(id, { status: 'archived' });
-    this.store.update(id, { worktreeMissing: undefined, diffStat: undefined });
+    this.store.update(id, { worktreeMissing: undefined, diffStat: undefined, autoMerge: undefined });
     if (!this.deleting.has(id)) void this.mergeRequests.lookUpState(id);
     this.diffs.archived(id);
   }
@@ -1756,13 +1756,32 @@ export class Sessions {
   setBabysitting({ id, on }: Commands['sessions.setBabysitting']['params']): void {
     checkTrueOrFalse(on, 'Whether the Merge request is watched');
     if (this.store.get(id).status === 'archived') throw new UserError('This Session is archived.');
-    this.store.update(id, { babysitOff: on ? undefined : true });
+    this.store.update(id, on ? { babysitOff: undefined } : { babysitOff: true, autoMerge: undefined });
   }
 
   setAutoPrompt({ id, on }: Commands['sessions.setAutoPrompt']['params']): void {
     checkTrueOrFalse(on, 'Whether auto-prompt is on');
     this.assertCanPrompt(id);
     this.store.update(id, { autoPrompt: on || undefined });
+  }
+
+  setAutoMerge({ id, on }: Commands['sessions.setAutoMerge']['params']): void {
+    checkTrueOrFalse(on, 'Whether auto-merge is on');
+    const session = this.store.get(id);
+    if (session.status === 'archived') throw new UserError('This Session is archived.');
+    if (on && session.mergeRequestState !== 'open') throw new UserError('This Session has no open Merge request.');
+    if (on && session.babysitOff) throw new UserError('Auto-merge needs Babysit on.');
+    this.store.update(id, { autoMerge: on || undefined });
+  }
+
+  async autoMergeFailed(id: number, message: string, { turnOff }: { turnOff: boolean }): Promise<void> {
+    if (!this.store.has(id)) return;
+    await this.transcripts.load(id);
+    if (this.shuttingDown || !this.store.has(id)) return;
+    if (turnOff) this.store.update(id, { autoMerge: undefined });
+    this.transcripts.endStreaming(id);
+    this.transcripts.add(id, { kind: 'error', message });
+    if (this.store.get(id).status !== 'archived' && !this.inRun(id)) this.setStatus(id, { status: 'waiting', waitingReason: 'error', error: message });
   }
 
   private autoPromptsSoFar(id: number): number {
@@ -2403,7 +2422,7 @@ export class Sessions {
   }
 }
 
-function inRunOrAsking({ status, waitingReason }: Pick<Session, 'status' | 'waitingReason'>): boolean {
+export function inRunOrAsking({ status, waitingReason }: Pick<Session, 'status' | 'waitingReason'>): boolean {
   return status === 'working' || (status === 'waiting' && (waitingReason === 'question' || waitingReason === 'approval' || waitingReason === 'stuck'));
 }
 
