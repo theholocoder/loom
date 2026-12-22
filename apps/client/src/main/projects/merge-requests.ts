@@ -45,6 +45,73 @@ export async function squashAndMerge(call: BridgeCall, forge: ForgeStatus | unde
   await runForgeCli(call, kind, args, MERGE_TIMEOUT_MS, workingCopy);
 }
 
+export interface SquashCommit {
+  title: string;
+  description: string;
+  head: string;
+}
+
+export interface ForgeEnvironment {
+  request: BridgeCall;
+  tempDir(): string;
+}
+
+export async function autoMerge(
+  { request, tempDir }: ForgeEnvironment,
+  forge: ForgeStatus | undefined,
+  workingCopy: string,
+  number: number,
+  { title, description, head }: SquashCommit,
+  by: 'loom' | 'forge',
+  stillWanted: () => boolean,
+): Promise<boolean> {
+  const { kind, repo } = mergeRequestForge(forge);
+  const file = `${tempDir()}/loom-merges/${randomUUID()}.md`;
+  const text = kind === 'github' ? description : [title, description].filter(Boolean).join('\n\n');
+  await request('files.write', WRITE_TIMEOUT_MS, { path: file, data: Buffer.from(text, 'utf8').toString('base64') });
+  // GitLab before 17.11 knows only merge_when_pipeline_succeeds.
+  const later = kind === 'github' ? ['--auto'] : ['-F', 'auto_merge=true', '-F', 'merge_when_pipeline_succeeds=true'];
+  const args = [
+    ...(kind === 'github'
+      ? ['pr', 'merge', String(number), ...repo, '--squash', '--subject', title, '--body-file', file, '--match-head-commit', head]
+      : ['api', `${gitLabMergeRequest(forge!.repository!, number)}/merge`, '--method', 'PUT', '-F', 'squash=true', '-F', `squash_commit_message=@${file}`, '-f', `sha=${head}`]),
+    ...(by === 'forge' ? later : []),
+  ];
+  if (!stillWanted()) return false;
+  await runForgeCli(request, kind, args, MERGE_TIMEOUT_MS, workingCopy);
+  return true;
+}
+
+export async function cancelForgeMerge(call: BridgeCall, forge: ForgeStatus | undefined, workingCopy: string, number: number): Promise<void> {
+  const { kind, repo } = mergeRequestForge(forge);
+  const run = (args: string[]) => runForgeCli(call, kind, args, MERGE_TIMEOUT_MS, workingCopy);
+  if (kind === 'gitlab') {
+    const { stdout } = await run(['api', `${gitLabMergeRequest(forge!.repository!, number)}/cancel_merge_when_pipeline_succeeds`, '--method', 'POST']);
+    // GitLab answers a refusal with a success status, its own in the body: 406 when nothing was set to merge.
+    const { status, message, http_status: code } = JSON.parse(stdout || '{}') as { status?: string; message?: string; http_status?: number };
+    if (status === 'error' && code !== 406) throw new Error(message ?? "GitLab didn't cancel the merge.");
+    return;
+  }
+  const { host, repository } = forge as { host: string; repository: string };
+  const [owner, name] = repository.split('/');
+  const { stdout } = await run(['api', 'graphql', '--hostname', host, '-f', `query=${GITHUB_MERGE_STATE}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${number}`]);
+  const { id, isInMergeQueue, autoMergeRequest } = (JSON.parse(stdout) as GitHubMergeState).data.repository.pullRequest;
+  // gh pr merge --disable-auto succeeds without doing anything on a queued pull request.
+  if (isInMergeQueue) await run(['api', 'graphql', '--hostname', host, '-f', `query=${GITHUB_DEQUEUE}`, '-f', `id=${id}`]);
+  if (autoMergeRequest) await run(['pr', 'merge', String(number), ...repo, '--disable-auto']);
+}
+
+interface GitHubMergeState {
+  data: { repository: { pullRequest: { id: string; isInMergeQueue: boolean; autoMergeRequest: object | null } } };
+}
+
+const GITHUB_MERGE_STATE = 'query MergeState($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { id isInMergeQueue autoMergeRequest { enabledAt } } } }';
+const GITHUB_DEQUEUE = 'mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { clientMutationId } }';
+
+function gitLabMergeRequest(repository: string, number: number): string {
+  return `projects/${encodeURIComponent(repository)}/merge_requests/${number}`;
+}
+
 const THREAD_ID = /^[\w=-]+$/;
 
 export async function replyToReviewThread(call: BridgeCall, forge: ForgeStatus | undefined, workingCopy: string, tempDir: string, number: number, thread: string, body: string): Promise<void> {
@@ -78,7 +145,7 @@ function threadForge(forge: ForgeStatus | undefined, thread: string): { kind: Fo
 }
 
 function gitLabDiscussion(repository: string, number: number, thread: string): string {
-  return `projects/${encodeURIComponent(repository)}/merge_requests/${number}/discussions/${thread}`;
+  return `${gitLabMergeRequest(repository, number)}/discussions/${thread}`;
 }
 
 export function mergeRequestForge(forge: ForgeStatus | undefined): { kind: ForgeKind; repo: string[] } {

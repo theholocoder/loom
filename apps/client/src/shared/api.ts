@@ -163,6 +163,10 @@ export function mergeRequestRef(kind: ForgeKind | undefined, number: number): st
   return `${kind === 'gitlab' ? '!' : '#'}${number}`;
 }
 
+export function squashTitle(kind: ForgeKind | undefined, { title, number }: { title: string; number: number }): string {
+  return kind === 'github' ? `${title} (#${number})` : title;
+}
+
 export const FORGE_NAMES: Record<ForgeKind, string> = { github: 'GitHub', gitlab: 'GitLab' };
 
 export function forgeName(kind: ForgeKind | undefined): string {
@@ -319,7 +323,13 @@ export interface BabysitStatus {
   lastPollAt?: number;
   stale: boolean;
   reviews?: ReviewCount;
+  forgeMerges?: boolean;
+  autoMergeHold?: AutoMergeHold;
 }
+
+export type AutoMergeHold =
+  | { on: 'agent' | 'draft' | 'conflicts' | 'behind' | 'changes-requested' | 'checks-failed' | 'checks-unreadable' | 'checks-missing' | 'first-check' | 'reviews-unreadable' | 'forge-rules' | 'forge-merge' }
+  | { on: 'threads' | 'checks-pending'; count: number };
 
 export interface ReviewThreadComment {
   author: string;
@@ -679,6 +689,7 @@ export interface Session {
   babysit?: BabysitStatus;
   babysitOff?: boolean;
   autoPrompt?: boolean;
+  autoMerge?: boolean;
   fullAccess?: boolean;
   parentId?: number;
   treeId?: number;
@@ -1402,6 +1413,7 @@ export interface Commands {
   'sessions.resolveReviewThread': { params: { id: number; thread: string }; result: void };
   'sessions.setBabysitting': { params: { id: number; on: boolean }; result: void };
   'sessions.setAutoPrompt': { params: { id: number; on: boolean }; result: void };
+  'sessions.setAutoMerge': { params: { id: number; on: boolean }; result: void };
   'sessions.openInEditor': { params: { id: number; file?: string }; result: void };
   'sessions.diff': { params: { id: number; scope?: DiffScope }; result: DiffSummary };
   'sessions.diffFingerprint': { params: { id: number }; result: string };

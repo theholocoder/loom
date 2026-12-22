@@ -288,6 +288,44 @@ describe("the Glance strip's Merge request", () => {
     await waitFor(() => expect(main.calls('sessions.setAutoPrompt')).toEqual([{ id: 1, on: true }, { id: 1, on: false }]));
   });
 
+  const autoMerge = () => within(panel()).queryByRole('switch', { name: 'Auto-merge' }) as HTMLButtonElement | null;
+
+  it('turns Auto-merge on and off for the Session, off until then, and only while the Merge request is watched', async () => {
+    const main = new FakeMain({ projects: [project], sessions: [session()] });
+    open(main);
+    expect(autoMerge()!.getAttribute('aria-checked')).toBe('false');
+    expect(autoMerge()!.getAttribute('aria-description')).toBe('Turn on to squash and merge #12 once everything is green.');
+    fireEvent.click(autoMerge()!);
+    await waitFor(() => expect(main.calls('sessions.setAutoMerge')).toEqual([{ id: 1, on: true }]));
+
+    act(() => main.publish('sessions', [session({ autoMerge: true })]));
+    expect(autoMerge()!.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(autoMerge()!);
+    await waitFor(() => expect(main.calls('sessions.setAutoMerge')).toEqual([{ id: 1, on: true }, { id: 1, on: false }]));
+
+    act(() => main.publish('sessions', [session({ babysitOff: true })]));
+    expect(autoMerge()!.disabled).toBe(true);
+    expect(autoMerge()!.getAttribute('aria-description')).toBe('Auto-merge needs Babysit on.');
+  });
+
+  it.each([
+    [undefined, 'Merges once everything is green.'],
+    [{ on: 'agent' }, "Waiting for the agent's run to end."],
+    [{ on: 'threads', count: 1 }, 'Waiting for 1 open thread.'],
+    [{ on: 'checks-pending', count: 2 }, 'Waiting for 2 checks.'],
+    [{ on: 'checks-missing' }, 'Waiting for checks on the latest commit.'],
+    [{ on: 'forge-merge' }, 'GitHub will merge it once it can.'],
+  ] as const)('says what Auto-merge is waiting for: %j', (autoMergeHold, hint) => {
+    open(new FakeMain({ projects: [project], sessions: [session({ autoMerge: true, babysit: { stale: false, ...(autoMergeHold && { autoMergeHold }) } })] }));
+    expect(autoMerge()!.getAttribute('aria-description')).toBe(hint);
+  });
+
+  it('says the Forge will merge it when auto-merge was turned on there, leaving the switch off', () => {
+    open(new FakeMain({ projects: [project], sessions: [session({ babysit: { stale: false, forgeMerges: true } })] }));
+    expect(within(panel()).getByText('GitHub will merge #12 once it can.')).toBeTruthy();
+    expect(autoMerge()!.getAttribute('aria-checked')).toBe('false');
+  });
+
   it('has no Auto-prompt switch on an archived Session', () => {
     const main = new FakeMain({ projects: [project], sessions: [session()] });
     open(main);

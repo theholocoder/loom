@@ -1,15 +1,11 @@
 import { GitMerge, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ciErrorOf, mergeRequestRef, readCiOf, type ForgeKind, type MergeRequestCi, type MergeRequestDetails, type MergeRequestReview, type MergeRequestState, type Session } from '../shared/api';
+import { ciErrorOf, mergeRequestRef, readCiOf, squashTitle, type ForgeKind, type MergeRequestCi, type MergeRequestDetails, type MergeRequestReview, type MergeRequestState, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi } from './api';
 import { countText } from '../shared/counted';
 import { ErrorAlert, useAction } from './action';
-
-function squashTitle(kind: ForgeKind | undefined, details: MergeRequestDetails): string {
-  return kind === 'github' ? `${details.title} (#${details.number})` : details.title;
-}
 
 function changesRequestedBy(reviews: MergeRequestReview[]): string[] {
   const verdicts = new Map<string, MergeRequestReview['verdict']>();

@@ -150,7 +150,7 @@ export class SessionMergeRequests {
     else this.links.delete(id);
     this.deps.store.saveRowOnly(id, { merge_request_branch: link ? linkage!.branch : null, merge_request_by_hand: link && linkage!.byHand ? 1 : 0 });
     if (same) return;
-    this.deps.store.update(id, { mergeRequest: link, mergeRequestState: link ? 'open' : undefined, babysitOff: undefined });
+    this.deps.store.update(id, { mergeRequest: link, mergeRequestState: link ? 'open' : undefined, babysitOff: undefined, autoMerge: undefined });
     if (link) {
       this.deps.transcripts.endStreaming(id);
       this.deps.transcripts.add(id, { kind: 'merge-request', ...link });

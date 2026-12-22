@@ -38,11 +38,24 @@ export interface MergeRequestActivity {
   head: string;
   reviews: ReviewCount;
   threads: ReviewThread[];
+  merging: Merging;
 }
 
-export async function readMergeRequestActivity(call: BridgeCall, forge: ForgeStatus | undefined, workingCopy: string, number: number): Promise<MergeRequestActivity> {
+export interface Merging {
+  title: string;
+  description: string;
+  draft: boolean;
+  changesRequested: boolean | undefined;
+  openThreads: number;
+  ciOfHead: boolean;
+  allowed: boolean;
+  forgeCanMergeLater: boolean;
+  forgeMerges: boolean;
+}
+
+export async function readMergeRequestActivity(call: BridgeCall, forge: ForgeStatus | undefined, workingCopy: string, number: number, { forMerging = false }: { forMerging?: boolean } = {}): Promise<MergeRequestActivity> {
   if (forge?.state !== 'available' || !forge.kind || !forge.host || !forge.repository) throw new UserError("Babysit needs the Project's Forge, which is off.");
-  return forge.kind === 'github' ? readGitHub(call, forge.host, forge.repository, number) : readGitLab(call, forge.repository, workingCopy, number);
+  return forge.kind === 'github' ? readGitHub(call, forge.host, forge.repository, number) : readGitLab(call, forge.repository, workingCopy, number, forMerging);
 }
 
 // A CLI installed as a .cmd shim runs through cmd.exe, which stops at a newline
@@ -51,8 +64,14 @@ export async function readMergeRequestActivity(call: BridgeCall, forge: ForgeSta
 const GITHUB_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   viewer { login }
   repository(owner: $owner, name: $name) {
+    autoMergeAllowed
     pullRequest(number: $number) {
       state
+      title
+      body
+      isDraft
+      autoMergeRequest { enabledAt }
+      isInMergeQueue
       mergeable
       mergeStateStatus
       baseRefName
@@ -68,6 +87,8 @@ const GITHUB_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
     }
   }
 }`.replace(/\s*\n\s*/g, ' ');
+
+const GITHUB_MERGEABLE = new Set(['CLEAN', 'UNSTABLE', 'HAS_HOOKS']);
 
 /** What GitHub says only of a branch it doesn't need brought up to date: `BLOCKED` and `DRAFT` may be hiding a `BEHIND`. */
 const GITHUB_UP_TO_DATE = new Set(['CLEAN', 'UNSTABLE', 'HAS_HOOKS', 'DIRTY']);
@@ -103,8 +124,14 @@ interface GitHubResponse {
   data: {
     viewer: { login: string };
     repository: {
+      autoMergeAllowed: boolean;
       pullRequest: {
         state: string;
+        title: string;
+        body: string;
+        isDraft: boolean;
+        autoMergeRequest: { enabledAt: string | null } | null;
+        isInMergeQueue: boolean;
         mergeable: string;
         mergeStateStatus: string;
         baseRefName: string;
@@ -138,11 +165,12 @@ async function readGitHub(call: BridgeCall, host: string, repository: string, nu
   const commit = pull.commits.nodes[0]?.commit;
   const verdicts = new Map<string, string>();
   for (const review of reviews) if (review.state !== 'COMMENTED' && review.state !== 'PENDING') verdicts.set(authorOf(review), review.state);
+  const changesRequested = [...verdicts.values()].includes('CHANGES_REQUESTED');
   return {
     reviews: {
       reviews: approvals.length + feedback.filter(({ item }) => item.kind === 'review').length,
       comments: feedback.filter(({ item }) => item.kind === 'comment').length,
-      changesRequested: [...verdicts.values()].includes('CHANGES_REQUESTED'),
+      changesRequested,
     },
     state: gitHubState(pull.state),
     feedback,
@@ -152,6 +180,17 @@ async function readGitHub(call: BridgeCall, host: string, repository: string, nu
     behind: pull.mergeStateStatus === 'BEHIND' ? true : GITHUB_UP_TO_DATE.has(pull.mergeStateStatus) ? false : undefined,
     target: pull.baseRefName,
     head: commit?.oid ?? '',
+    merging: {
+      title: pull.title,
+      description: pull.body,
+      draft: pull.isDraft,
+      changesRequested,
+      openThreads: pull.reviewThreads.nodes.filter((thread) => !thread.isResolved && others(thread.comments.nodes).length > 0).length,
+      ciOfHead: true,
+      allowed: GITHUB_MERGEABLE.has(pull.mergeStateStatus),
+      forgeCanMergeLater: data.repository.autoMergeAllowed && pull.mergeStateStatus === 'BLOCKED',
+      forgeMerges: !!pull.autoMergeRequest || pull.isInMergeQueue,
+    },
     threads: pull.reviewThreads.nodes.flatMap((thread) => {
       const comments = thread.comments.nodes;
       if (thread.isResolved || !others(comments).length) return [];
@@ -194,7 +233,7 @@ export function gitHubCi(oid: string, rollup: { state: string; contexts: { nodes
   if (results.some((r) => r.result === undefined)) return { status: 'pending', failing: [], checks };
   const failing = results.filter((r) => GITHUB_FAILED.has(r.result!));
   if (failing.length) return { status: 'failed', key: `failed:${oid}:${failing.map((r) => r.run).sort().join(',')}`, failing: failing.map(checkOf), checks };
-  return results.every((r) => GITHUB_PASSED.has(r.result!)) ? { status: 'passed', key: `passed:${oid}`, failing: [], checks } : { failing: [], checks };
+  return rollup.state === 'SUCCESS' && results.every((r) => GITHUB_PASSED.has(r.result!)) ? { status: 'passed', key: `passed:${oid}`, failing: [], checks } : { failing: [], checks };
 }
 
 function gitHubCheckState(result: string | undefined): BabysitCheckState {
@@ -204,12 +243,17 @@ function gitHubCheckState(result: string | undefined): BabysitCheckState {
 
 export interface GitLabMergeRequest {
   state: string;
+  title: string;
+  description?: string | null;
+  draft?: boolean;
+  work_in_progress?: boolean;
+  merge_when_pipeline_succeeds?: boolean;
   has_conflicts?: boolean;
   /** The first of GitLab's merge checks that fails, so another, `not_approved` say, may be hiding a `need_rebase`. */
   detailed_merge_status?: string;
   target_branch: string;
   sha?: string | null;
-  head_pipeline?: { id: number; project_id?: number; status: string } | null;
+  head_pipeline?: { id: number; project_id?: number; status: string; sha?: string; ref?: string } | null;
   web_url: string;
 }
 interface GitLabNote {
@@ -227,10 +271,10 @@ interface GitLabDiscussion {
   notes: GitLabNote[];
 }
 
-async function readGitLab(call: BridgeCall, repository: string, workingCopy: string, number: number): Promise<MergeRequestActivity> {
+async function readGitLab(call: BridgeCall, repository: string, workingCopy: string, number: number, forMerging: boolean): Promise<MergeRequestActivity> {
   const project = `projects/${encodeURIComponent(repository)}`;
   const run = (args: string[]) => runJson(call, 'gitlab', args, workingCopy);
-  const [request, user, notes, discussions, approvals] = (await Promise.all([
+  const [request, user, notes, firstDiscussions, approvals] = (await Promise.all([
     run(['mr', 'view', String(number), '--output', 'json']),
     run(['api', 'user']),
     // Newest first, as GitLab returns them by default: a busy Merge request's latest are what matter.
@@ -238,6 +282,11 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
     run(['api', `${project}/merge_requests/${number}/discussions?per_page=100`]),
     run(['api', `${project}/merge_requests/${number}/approvals`]),
   ])) as [GitLabMergeRequest, { username: string }, GitLabNote[], GitLabDiscussion[], { approved_by: { user: { username: string } }[] }];
+  const discussions = [...firstDiscussions];
+  for (let page = 2; forMerging && discussions.length === (page - 1) * 100; page++) {
+    discussions.push(...((await run(['api', `${project}/merge_requests/${number}/discussions?per_page=100&page=${page}`])) as GitLabDiscussion[]));
+  }
+  const reviewers = forMerging ? await gitLabReviewers(run, `${project}/merge_requests/${number}/reviewers`) : [];
   const own = user.username.toLowerCase();
   const url = request.web_url;
   const byOthers = (note: GitLabNote) => !note.system && note.author.username.toLowerCase() !== own;
@@ -250,17 +299,30 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
       return { key: `note:${note.id}`, item: { kind: 'comment', author: note.author.username, ...(path ? { path } : {}), ...lineOf(note.position?.new_line ?? note.position?.old_line), excerpt: excerptOf(note.body), url: `${url}#note_${note.id}` } };
     });
 
+  const ci = await gitLabCi(run, project, request.head_pipeline ?? undefined);
+  const ciOfHead = !forMerging || (await isPipelineOf(run, project, request));
   const approved = approvals.approved_by.filter(({ user: u }) => u.username.toLowerCase() !== own);
   return {
     state: gitLabState(request.state),
     feedback,
     reviews: { reviews: approved.length, comments: feedback.length, changesRequested: false },
     approvals: approved.map(({ user: u }) => ({ key: `approval:${u.username}`, author: u.username, url })),
-    ci: await gitLabCi(run, project, request.head_pipeline ?? undefined),
+    ci,
     conflicts: request.has_conflicts,
     behind: request.detailed_merge_status === 'need_rebase' ? true : GITLAB_UP_TO_DATE.has(request.detailed_merge_status ?? '') ? false : undefined,
     target: request.target_branch,
     head: request.sha ?? '',
+    merging: {
+      title: request.title,
+      description: request.description ?? '',
+      draft: !!(request.draft ?? request.work_in_progress),
+      changesRequested: reviewers?.some(({ state }) => state === 'requested_changes'),
+      openThreads: discussions.filter(({ notes }) => notes.some((note) => note.resolvable) && notes.some((note) => note.resolvable && !note.resolved) && notes.some(byOthers)).length,
+      ciOfHead,
+      allowed: request.detailed_merge_status === 'mergeable',
+      forgeCanMergeLater: ciOfHead && GITLAB_ACTIVE.has(request.head_pipeline?.status ?? '') && GITLAB_WAITS_ONLY_FOR_CI.has(request.detailed_merge_status ?? ''),
+      forgeMerges: !!request.merge_when_pipeline_succeeds,
+    },
     threads: discussions.flatMap((discussion) => {
       const notes = discussion.notes.filter((note) => !note.system);
       const first = notes[0];
@@ -283,6 +345,31 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
 
 /** What GitLab says only of a branch it doesn't need rebased: a conflict is checked for before it. */
 const GITLAB_UP_TO_DATE = new Set(['mergeable', 'conflict']);
+
+async function gitLabReviewers(run: (args: string[]) => Promise<unknown>, path: string): Promise<{ state?: string }[] | undefined> {
+  try {
+    return (await run(['api', path])) as { state?: string }[];
+  } catch {
+    return undefined;
+  }
+}
+
+async function isPipelineOf(run: (args: string[]) => Promise<unknown>, project: string, { head_pipeline: pipeline, sha }: GitLabMergeRequest): Promise<boolean> {
+  if (!pipeline || pipeline.sha === sha) return true;
+  if (!sha || !pipeline.sha || !pipeline.ref?.startsWith('refs/merge-requests/')) return false;
+  // A merged results pipeline runs on a commit GitLab made by merging the head into the target.
+  const pipelineProject = pipeline.project_id === undefined ? project : `projects/${pipeline.project_id}`;
+  try {
+    const commit = (await run(['api', `${pipelineProject}/repository/commits/${pipeline.sha}`])) as { parent_ids?: string[] };
+    return !!commit.parent_ids?.includes(sha);
+  } catch {
+    return false;
+  }
+}
+
+const GITLAB_ACTIVE = new Set(['waiting_for_resource', 'preparing', 'pending', 'running']);
+
+const GITLAB_WAITS_ONLY_FOR_CI = new Set(['mergeable', 'ci_still_running']);
 
 const GITLAB_PENDING = new Set(['created', 'waiting_for_resource', 'preparing', 'pending', 'running', 'scheduled']);
 
