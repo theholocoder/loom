@@ -1030,7 +1030,11 @@ input.toggle:disabled { cursor: not-allowed; }
 .page-window-scrim.narrow .my-split { grid-template-columns: 1fr; }
 .main-pane { display: contents; }
 
-.toast-region { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 60; width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
+.main { anchor-name: --toast-column; }
+.main-head { anchor-name: --toast-head; }
+.convo { anchor-name: --toast-column, --toast-body; }
+.toast-region { position: fixed; top: calc(max(anchor(--toast-head bottom, 0px), anchor(--toast-body top, 0px)) + 12px); left: anchor(--toast-column left, 0px); right: anchor(--toast-column right, 0px); z-index: 45; display: flex; justify-content: center; padding: 0 16px; pointer-events: none; }
+.app:has(> .page-window-scrim, .drawer-scrim) ~ .toast-region { top: auto; bottom: 20px; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px var(--shadow); font-size: 13px; }
 .toast.failed > svg { color: var(--err); flex: none; }
 .toast .link { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 2px 4px; color: var(--accent); cursor: pointer; font: inherit; font-weight: 600; }
