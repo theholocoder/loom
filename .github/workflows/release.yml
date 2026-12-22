@@ -42,7 +42,7 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.next.outputs.tag }}
-      last: ${{ steps.next.outputs.last }}
+      last_release: ${{ steps.next.outputs.last_release }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,8 +57,8 @@ jobs:
       # minor, else patch. Before 1.0.0 a breaking change is only minor, so
       # 1.0.0 comes when it's asked for.
       #
-      # A pre-release adds -beta.N to it. The suffix must be beta:
-      # electron-updater never offers the final release to any other.
+      # A pre-release's suffix must be beta: electron-updater never offers the
+      # final release to a Loom on any other.
       - name: Work out the next version
         id: next
         env:
@@ -133,12 +133,11 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "Releasing $current → $next"
-          echo "last=$last" >> "$GITHUB_OUTPUT"
+          echo "last_release=$last" >> "$GITHUB_OUTPUT"
           echo "version=$next" >> "$GITHUB_OUTPUT"
           echo "tag=v$next" >> "$GITHUB_OUTPUT"
 
-      # Main and the tag go up together, or neither does. A pre-release is only
-      # tagged: main keeps the last normal version.
+      # Main and the tag go up together, or neither does.
       - name: Commit the version and tag it
         env:
           VERSION: ${{ steps.next.outputs.version }}
@@ -197,7 +196,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
-          LAST: ${{ needs.version.outputs.last }}
-          KIND: ${{ inputs.prerelease && '--prerelease --latest=false' || '--latest' }}
+          LAST_RELEASE: ${{ needs.version.outputs.last_release }}
+          VISIBILITY: ${{ inputs.prerelease && '--prerelease --latest=false' || '--latest' }}
           DRAFT: ${{ inputs.draft && '--draft' || '' }}
-        run: gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Loom ${TAG#v}" --generate-notes ${LAST:+--notes-start-tag "$LAST"} $KIND $DRAFT
+        run: gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Loom ${TAG#v}" --generate-notes ${LAST_RELEASE:+--notes-start-tag "$LAST_RELEASE"} $VISIBILITY $DRAFT
