@@ -16,10 +16,14 @@ export interface TurnWork {
 
 export function turnsOf(items: TranscriptItem[]): TranscriptItem[][] {
   const turns: TranscriptItem[][] = [];
+  let lastItemOfTurn = Infinity;
   for (const item of items) {
     const turn = turns.at(-1);
-    if (!turn || item.kind === 'user' || item.id > (endedRunOf(turn)?.lastItem ?? Infinity)) turns.push([item]);
-    else turn.push(item);
+    if (!turn || item.kind === 'user' || item.id > lastItemOfTurn) {
+      turns.push([item]);
+      lastItemOfTurn = Infinity;
+    } else turn.push(item);
+    if (item.kind === 'agent' && item.endedRun) lastItemOfTurn = item.endedRun.lastItem;
   }
   return turns;
 }
