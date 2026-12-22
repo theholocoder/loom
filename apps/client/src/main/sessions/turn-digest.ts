@@ -5,17 +5,21 @@ export interface TurnDigest {
   lines: string[];
 }
 
-const MAX_TEXT = 4_000;
-const MAX_TOOLS = 40;
+interface DigestLimits {
+  text: number;
+  tools: number;
+}
 
-export function turnsOf(items: TranscriptItem[], after: number): TurnDigest[] {
+const DIGEST_LIMITS: DigestLimits = { text: 4_000, tools: 40 };
+
+export function turnsOf(items: TranscriptItem[], after: number, limits = DIGEST_LIMITS): TurnDigest[] {
   const turns: TurnDigest[] = [];
   let turn: TurnDigest | undefined;
   let tools: string[] = [];
   const close = () => {
     if (!turn) return;
-    if (tools.length > MAX_TOOLS) turn.lines.push(`Tools: ${tools.length - MAX_TOOLS} earlier calls left out`);
-    for (const tool of tools.slice(-MAX_TOOLS)) turn.lines.push(`Tool: ${tool}`);
+    if (tools.length > limits.tools) turn.lines.push(`Tools: ${tools.length - limits.tools} earlier calls left out`);
+    for (const tool of tools.slice(-limits.tools)) turn.lines.push(`Tool: ${tool}`);
     turns.push(turn);
     tools = [];
   };
@@ -25,7 +29,7 @@ export function turnsOf(items: TranscriptItem[], after: number): TurnDigest[] {
       close();
       turn = { itemId: item.id, lines: [] };
     }
-    const line = lineOf(item);
+    const line = lineOf(item, limits.text);
     if (item.kind === 'tool') tools.push(line!);
     else if (line) turn.lines.push(line);
   }
@@ -33,7 +37,8 @@ export function turnsOf(items: TranscriptItem[], after: number): TurnDigest[] {
   return turns;
 }
 
-function lineOf(item: TranscriptItem): string | undefined {
+function lineOf(item: TranscriptItem, maxText: number): string | undefined {
+  const capped = (text: string) => cappedAt(maxText, text);
   switch (item.kind) {
     case 'user': {
       const files = item.attachments?.length ? ` [${item.attachments.length} attached]` : '';
@@ -66,9 +71,9 @@ function lineOf(item: TranscriptItem): string | undefined {
   }
 }
 
-function capped(text: string): string {
+function cappedAt(max: number, text: string): string {
   const trimmed = text.trim();
-  return trimmed.length > MAX_TEXT ? `${trimmed.slice(0, MAX_TEXT)} […]` : trimmed;
+  return trimmed.length > max ? `${trimmed.slice(0, max)} […]` : trimmed;
 }
 
 function oneLine(text: string): string {

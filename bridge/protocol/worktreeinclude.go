@@ -11,7 +11,7 @@ import (
 	"github.com/theholocoder/loom/bridge/shellenv"
 )
 
-const defaultCopyIncludedTimeout = 5 * time.Minute
+const defaultCopyTimeout = 5 * time.Minute
 
 type copyIncludedParams struct {
 	Checkout  string `json:"checkout"`
@@ -23,25 +23,10 @@ type copyResult struct {
 	Copied int `json:"copied"`
 }
 
-// copyIncluded copies into Worktree the files of Checkout that a
-// .worktreeinclude in any folder matches and that git ignores, so the list,
-// however long, never crosses the connection.
-func copyIncluded(ctx context.Context, env shellenv.Env, params copyIncludedParams) (*copyResult, *Error) {
-	if params.Checkout == "" || params.Worktree == "" {
-		return nil, &Error{Code: "bad_params", Message: "files.copyIncluded needs a checkout and a worktree"}
-	}
-	gitPath, err := env.LookPath("git")
-	if err != nil {
-		return nil, &Error{Code: "not_found", Message: "git is not on the PATH"}
-	}
-	timeout := defaultCopyIncludedTimeout
-	if params.TimeoutMs > 0 {
-		timeout = time.Duration(params.TimeoutMs) * time.Millisecond
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	git := func(stdin []string, args ...string) (stdout []string, exitCode int, failure string) {
-		cmd := toolCommand(ctx, env, gitPath, append([]string{"-C", params.Checkout}, args...)...)
+// gitLister runs git in dir and splits the NUL-separated names it prints.
+func gitLister(ctx context.Context, env shellenv.Env, gitPath, dir string) func(stdin []string, args ...string) (names []string, exitCode int, failure string) {
+	return func(stdin []string, args ...string) (names []string, exitCode int, failure string) {
+		cmd := toolCommand(ctx, env, gitPath, append([]string{"-C", dir}, args...)...)
 		cmd.Stdin = strings.NewReader(strings.Join(stdin, "\x00"))
 		var out bytes.Buffer
 		errOut := &cappedBuffer{limit: maxOutput}
@@ -56,6 +41,26 @@ func copyIncluded(ctx context.Context, env shellenv.Env, params copyIncludedPara
 		}
 		return strings.FieldsFunc(out.String(), func(r rune) bool { return r == 0 }), exitCode, failure
 	}
+}
+
+// copyIncluded copies into Worktree the files of Checkout that a
+// .worktreeinclude in any folder matches and that git ignores, so the list,
+// however long, never crosses the connection.
+func copyIncluded(ctx context.Context, env shellenv.Env, params copyIncludedParams) (*copyResult, *Error) {
+	if params.Checkout == "" || params.Worktree == "" {
+		return nil, &Error{Code: "bad_params", Message: "files.copyIncluded needs a checkout and a worktree"}
+	}
+	gitPath, err := env.LookPath("git")
+	if err != nil {
+		return nil, &Error{Code: "not_found", Message: "git is not on the PATH"}
+	}
+	timeout := defaultCopyTimeout
+	if params.TimeoutMs > 0 {
+		timeout = time.Duration(params.TimeoutMs) * time.Millisecond
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	git := gitLister(ctx, env, gitPath, params.Checkout)
 	const what = "copying the files .worktreeinclude asks for"
 
 	matching, code, failure := git(nil, "ls-files", "-z", "--others", "--ignored", "--exclude-per-directory=.worktreeinclude")

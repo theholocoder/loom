@@ -95,6 +95,7 @@ export function claudeCodeAcp(wrapperPath: (bridge: BridgeInfo) => string): AcpP
     primaryAgents: { optionId: 'agent', none: 'default', fixed: true },
     subagents: CLAUDE_CODE_SUBAGENTS,
     steering: CLAUDE_CODE_STEERING,
+    forks: { at: 'message', params: (messageId) => ({ _meta: { jetbrains: { air: { fork: { version: 1, messageId } } } } }) },
     clientCapabilities: { _meta: { terminal_output: true } },
     backgroundCommand,
     usage: claudeCodeUsage,

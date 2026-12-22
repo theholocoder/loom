@@ -274,7 +274,10 @@ type claudeStepsResult struct {
 type transcriptLine struct {
 	Type      string `json:"type"`
 	Timestamp string `json:"timestamp"`
-	Message   *struct {
+	Forked    *struct {
+		SessionID string `json:"sessionId"`
+	} `json:"forkedFrom"`
+	Message *struct {
 		ID         string `json:"id"`
 		Model      string `json:"model"`
 		StopReason string `json:"stop_reason"`
@@ -296,6 +299,7 @@ type stepRead struct {
 	stop      string
 	usedTools bool
 	followed  bool
+	copied    bool
 }
 
 // syntheticModel is the model Claude Code names for messages it makes up
@@ -309,7 +313,9 @@ const syntheticModel = "<synthetic>"
 // tool's result) was written. Lines that aren't messages are passed over. A
 // step ends its run unless it stopped to use tools. One Claude Code may still
 // be writing (no stop reason, and no message after it) is left for the next
-// reading, so it is counted once, whole.
+// reading, so it is counted once, whole. Those a forked conversation copied
+// are left out: they are the source's, and Claude Code gives the last of them
+// the time of the fork, so they can't be recognised by it.
 func claudeSteps(env shellenv.Env, home string, params claudeStepsParams) (*claudeStepsResult, *Error) {
 	if !isConversationID(params.ID) {
 		return nil, &Error{Code: "bad_params", Message: "claude.steps needs a conversation id"}
@@ -348,7 +354,7 @@ func claudeSteps(env shellenv.Env, home string, params claudeStepsParams) (*clau
 			if !seen {
 				i = len(read)
 				byID[m.ID] = i
-				read = append(read, stepRead{claudeStep: claudeStep{ID: m.ID, At: at, StartedAt: previous, Model: m.Model}})
+				read = append(read, stepRead{claudeStep: claudeStep{ID: m.ID, At: at, StartedAt: previous, Model: m.Model}, copied: line.Forked != nil})
 			}
 			step := &read[i]
 			step.Tokens = largest(step.Tokens, tokens)
@@ -371,7 +377,7 @@ func claudeSteps(env shellenv.Env, home string, params claudeStepsParams) (*clau
 	})
 	var listed []claudeStep
 	for _, step := range read {
-		if step.stop == "" && !step.followed {
+		if step.copied || step.stop == "" && !step.followed {
 			continue
 		}
 		if params.Since == nil || step.At >= *params.Since {

@@ -198,13 +198,21 @@ lines.on('line', async (line) => {
     return resolve(message);
   }
   if (method === 'initialize') {
-    send({ id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true, embeddedContext: true }, loadSession: true, sessionCapabilities: { additionalDirectories: {}, close: {}, resume: {} } }, agentInfo: { name: '@agentclientprotocol/claude-agent-acp', version: '0.113.0' }, authMethods: [] } });
+    send({ id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true, embeddedContext: true }, loadSession: true, sessionCapabilities: { additionalDirectories: {}, close: {}, fork: {}, resume: {} } }, agentInfo: { name: '@agentclientprotocol/claude-agent-acp', version: '0.113.0' }, authMethods: [] } });
   } else if (method === 'session/new') {
     if (script.stderr) process.stderr.write(script.stderr);
     if (!installed) return send({ id, error: cliMissing });
     if (script.failNew) return send({ id, error: { code: -32603, message: 'Internal error', data: script.failNew.data } });
     start(params);
     sessionId = `0b9d6c1e-0000-4000-8000-${String(process.pid).padStart(12, '0')}`;
+    send({ id, result: { sessionId, configOptions: configOptions() } });
+    announceCommands();
+  } else if (method === 'session/fork') {
+    if (!installed) return send({ id, error: cliMissing });
+    const { messageId } = params._meta?.jetbrains?.air?.fork ?? {};
+    if (script.refuse) return send({ id, error: { code: -32602, message: `Fork point message ${messageId} was not found in session ${params.sessionId}` } });
+    start(params);
+    sessionId = `0b9d6c1e-0000-4000-9000-${String(process.pid).padStart(12, '0')}`;
     send({ id, result: { sessionId, configOptions: configOptions() } });
     announceCommands();
   } else if (method === 'session/resume' || method === 'session/load') {

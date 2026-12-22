@@ -62,9 +62,10 @@ export class SessionUsageMeter {
     this.reportedCosts.set(id, 0);
   }
 
-  newConversation(id: number): void {
-    this.reportedCosts.set(id, 0);
-    this.deps.store.saveRowOnly(id, { reported_cost: 0 });
+  newConversation(id: number, costFrom?: number): void {
+    const cost = costFrom === undefined ? 0 : (this.reportedCosts.get(costFrom) ?? 0);
+    this.reportedCosts.set(id, cost);
+    this.deps.store.saveRowOnly(id, { reported_cost: cost });
   }
 
   record(id: number, event: AgentEvent): boolean {

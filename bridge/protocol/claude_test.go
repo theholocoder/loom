@@ -192,6 +192,27 @@ func TestClaudeConversationsReadsTheConfigFolderClaudeCodeIsGiven(t *testing.T) 
 	}
 }
 
+func TestClaudeStepsLeaveOutThoseAForkCopied(t *testing.T) {
+	p, projects := claudeBridge(t)
+	at := time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)
+	forked := at.Add(time.Hour)
+	copied := append(one(userLine("fork", "/home/dev/loom", at)), assistantLines("fork", "/home/dev/loom", "msg_copied", "claude-sonnet-5-5", "end_turn", forked, usageOf(10, 5, 0, 900, 0), "text")...)
+	for _, line := range copied {
+		line["forkedFrom"] = map[string]any{"sessionId": "source", "messageUuid": "u1"}
+	}
+	writeTranscript(t, filepath.Join(projects, "-home-dev-loom", "fork.jsonl"), forked,
+		copied,
+		one(userLine("fork", "/home/dev/loom", forked.Add(time.Second))),
+		assistantLines("fork", "/home/dev/loom", "msg_own", "claude-sonnet-5-5", "end_turn", forked.Add(2*time.Second), usageOf(3, 4, 0, 0, 0), "text"),
+	)
+
+	got, _ := steps(t, p, 1, map[string]any{"id": "fork"})
+
+	if len(got) != 1 || got[0]["id"] != "msg_own" {
+		t.Fatalf("claude.steps = %v, want only msg_own", got)
+	}
+}
+
 func TestClaudeStepsAreOnePerAPIMessageWithEveryTokenKindAndWhetherItEndsTheRun(t *testing.T) {
 	p, projects := claudeBridge(t)
 	session := "s1"

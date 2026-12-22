@@ -7,7 +7,7 @@ import { autoMerge, cancelForgeMerge, type ForgeEnvironment } from '../projects/
 import type { LoomDatabase } from '../storage/database';
 import { Topic } from '../topic';
 import { autoMergeStep, forgeWillMerge, FIRST_CHECK_GRACE_MS, type AutoMergeStep, type MergeProgress } from './auto-merge';
-import { inRunOrAsking } from './sessions';
+import { inRunOrAsking } from '../../shared/going-on';
 
 export const POLL_WHILE_CI_PENDING_MS = 30_000;
 export const POLL_MS = 3 * 60_000;

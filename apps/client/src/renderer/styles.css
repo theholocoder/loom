@@ -262,6 +262,9 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .ctoolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; }
 .ctoolbar .sep { margin: 0 2px; }
 .setup-chat { display: flex; flex-direction: column; }
+.setup-chat > * { flex-shrink: 0; }
+.conversation-so-far { margin-bottom: 20px; }
+.carried-too { margin: 0 0 12px; text-align: center; font-size: 12px; }
 .setup { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 16px; width: 100%; max-width: 640px; margin: auto auto 0; padding: 14px 16px; border: 1px dashed var(--line); border-radius: 12px; }
 .setup-key { color: var(--muted); font-size: 12.5px; }
 .setup-value { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
@@ -627,8 +630,8 @@ button.preview::after { content: ''; position: absolute; inset: 0; border-radius
 .composer-menu .chip { flex-shrink: 0; padding: 2px 8px; border: 1px solid var(--line); background: var(--panel); }
 .composer-menu [role="option"][aria-selected="true"] { background: var(--sel); }
 .composer-menu-empty { padding: 6px 10px; font-size: 13px; }
-.merge-request .link, .info .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
-.merge-request .link:hover, .info .link:hover { text-decoration: underline; }
+.merge-request .link, .info .link, .interruption .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+.merge-request .link:hover, .info .link:hover, .interruption .link:hover { text-decoration: underline; }
 .interruption .card-action { flex: none; padding: 2px 8px; font-size: 12px; white-space: nowrap; color: var(--text); }
 .info .link { display: inline-flex; align-items: center; gap: 4px; }
 .icon-btn.mr-btn { width: auto; gap: 4px; padding: 0 10px; border-radius: 15px; font-size: 12px; }

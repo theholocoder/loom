@@ -3,7 +3,8 @@ import { UserError } from '../../shared/errors';
 import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
 import { heldBackTogether, startedByNotifications, type HeldBack } from '../../shared/nested-sessions';
 import { issueBranch, namedByModel, suggestBranch } from '../../shared/branches';
-import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type Steered } from '../agents/adapter';
+import { SessionForks, type GivenContext, type NativeFork } from './session-forks';
+import { ForkRefused, ResumeRefused, type ConversationFork, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type Steered } from '../agents/adapter';
 import { checkTrueOrFalse } from '../../shared/checks';
 import type { Clock, TimerHandle } from '../clock';
 import { exec } from '../environments/exec';
@@ -16,7 +17,7 @@ import { branchWhere, checkBranchName, commitWork, createWorktree, tryFetchOrigi
 import { failedSetup, firstSetup, named, NO_WORKTREE_YET, progressed, runningScript, scriptFailed, SETTING_UP, SETUP_FAILED, startingAgent } from './session-setup';
 import { runWorktreeScript, scriptFailureNote, type RunningScript, type ScriptOutcome } from './worktree-script';
 import { checkAnswer } from '../../shared/answers';
-import { goingOn, awaitedLimitReset } from '../../shared/going-on';
+import { goingOn, awaitedLimitReset, inRunOrAsking } from '../../shared/going-on';
 import { classifyApproval, mayPush, type ApprovalContext, type ApprovalVerdict } from './approvals';
 import { checkAttachments, type Attachments } from './attachments';
 import { Subagents } from './subagents';
@@ -129,6 +130,11 @@ class BranchGone extends Error {
   }
 }
 
+interface Launched {
+  agent: AgentSession;
+  fork?: NativeFork;
+}
+
 export class Sessions {
   private readonly perSession: PerSession;
   private readonly store: SessionStore;
@@ -148,6 +154,7 @@ export class Sessions {
   private readonly treeAsks: TreeAsks;
   private readonly pages: RenderedPages;
   private readonly agentImages: AgentImages;
+  private readonly forks: SessionForks;
   private readonly linkCalls: LinkCalls;
   private readonly runCards: RunCards;
   private readonly nestedSessionTools: NestedSessionTools;
@@ -233,6 +240,7 @@ export class Sessions {
     });
     this.pages = new RenderedPages({ perSession, store, transcripts, attachments: options.attachments, environmentOf, shuttingDown });
     this.agentImages = new AgentImages({ perSession, store, transcripts, attachments: options.attachments, environmentOf, shuttingDown });
+    this.forks = new SessionForks({ store, transcripts, attachments: options.attachments, agentImages: this.agentImages, forksOf: (session) => this.adapterOf(session).forks, inRun: inRunOrAsking });
     this.runCards = new RunCards({ perSession, store, transcripts });
     this.linkCalls = new LinkCalls({ perSession, transcripts, link: (id, tool, named) => this.linkNamed(id, tool, named) });
     this.nestedSessionTools = new NestedSessionTools({
@@ -339,6 +347,10 @@ export class Sessions {
     return this.options.attachments.read(id, attachment);
   }
 
+  async attachmentPath(id: number, attachment: Pick<Attachment, 'name' | 'hash'>): Promise<string> {
+    return (await this.options.attachments.kept(id, attachment)).path;
+  }
+
   agentImage(id: number, itemId: number, index: number): Promise<Uint8Array> {
     return this.agentImages.read(id, itemId, index);
   }
@@ -417,10 +429,13 @@ export class Sessions {
       if (params.branch !== undefined || params.base !== undefined) throw new Error("A Session on an existing branch or worktree doesn't name or base a new one.");
     }
     if (params.base !== undefined) checkBranch(params.base, 'A base');
+    const { copyOf } = params;
+    if (copyOf !== undefined && (workingCopy !== 'worktree' || existing !== undefined || params.base !== undefined)) throw new Error('A copy of a worktree is a new worktree, with no other base.');
+    const forked = params.fork && (await this.forks.source(params.fork, projectId));
     const agent = await this.agentFor(projectId, params.agent);
     await this.checkOffered(projectId, agent, params);
     const newAttachments = await checkAttachments(params.attachments);
-    const text = promptText(issue ? [issuePrompt(issue), params.prompt.trim()].filter(Boolean).join('\n\n') : params.prompt, { attached: newAttachments.length > 0 });
+    const text = promptText(issue && issue.url !== forked?.session.issue?.url ? [issuePrompt(issue), params.prompt.trim()].filter(Boolean).join('\n\n') : params.prompt, { attached: newAttachments.length > 0 });
     let path = project.checkout.path;
     let branch: string | undefined;
     let worktree: NewWorktree['branch'] | undefined;
@@ -444,7 +459,8 @@ export class Sessions {
         const typed = params.branch?.trim();
         const name = typed || (issue ? issueBranch(project.branchPrefix, issue) : suggestBranch(project.branchPrefix, text));
         await checkBranchName(this.environmentOf({ projectId }), name);
-        worktree = { new: name, ...(params.base !== undefined && { base: params.base }) };
+        if (copyOf !== undefined) await findWorktree(this.environmentOf({ projectId }), project.checkout.path, copyOf, project.name);
+        worktree = { new: name, ...(copyOf !== undefined ? { copyOf } : params.base !== undefined && { base: params.base }) };
       }
       branch = namesBranch ? undefined : 'new' in worktree ? worktree.new : worktree.existing.name;
     }
@@ -469,7 +485,7 @@ export class Sessions {
       treeId: this.treeOfNestedSession(parentId),
     };
     const script = worktree && project.worktreeScript;
-    const setup = firstSetup(worktree && { branch, fetches: 'new' in worktree || worktree.existing.remote, namesBranch, runsScript: !!script });
+    const setup = firstSetup(worktree && { branch, fetches: 'new' in worktree ? copyOf === undefined : worktree.existing.remote, namesBranch, runsScript: !!script });
     let id: number;
     try {
       const session = await this.store.insert(stored);
@@ -482,12 +498,13 @@ export class Sessions {
     let attachments: Attachment[] | undefined;
     try {
       if (newAttachments.length) attachments = await this.options.attachments.store(id, newAttachments);
+      if (forked) await this.forks.copyTo(id, forked);
+      else this.transcripts.start(id);
     } catch (error) {
       await this.forget(id).catch((e: unknown) => console.error(`could not undo Session ${id}:`, e));
-      throw new Error(`Loom could not keep the attachments: ${(error as Error).message}`, { cause: error });
+      throw new Error(`Loom could not keep the ${forked ? 'forked conversation' : 'attachments'}: ${(error as Error).message}`, { cause: error });
     }
     const message = messageOf({ text, attachments, byParent: sentByParent(parentId !== undefined) });
-    this.transcripts.start(id);
     this.transcripts.add(id, { kind: 'user', ...message });
     this.store.publish();
     const session = this.store.get(id);
@@ -548,7 +565,7 @@ export class Sessions {
         let branch = worktree;
         let fetched: Fetched | undefined;
         if ('new' in worktree && names) {
-          const fetching = this.claims.inGitQueue(projectId, () => tryFetchOrigin(environment, project.checkout.path)).then((result) => {
+          const fetching = this.claims.inGitQueue(projectId, () => (worktree.copyOf === undefined ? tryFetchOrigin(environment, project.checkout.path) : Promise.resolve<Fetched>({ state: 'none' }))).then((result) => {
             this.changeSetup(id, (setup) => progressed(setup, { fetched: result }));
             return result;
           });
@@ -2003,8 +2020,10 @@ export class Sessions {
     this.keepPrimaryAgent(id);
     this.runModels.set(id, this.modelOf(id));
     let files: PromptFile[];
+    let given: GivenContext | undefined;
     try {
-      files = await this.deliver(id, attachments);
+      given = await this.forks.contextFor(id, text);
+      files = await this.deliver(id, [...(attachments ?? []), ...(given?.file ? [given.file] : [])]);
     } catch (error) {
       const interruption = this.runs.get(id)?.interruption;
       if (interruption) return this.interrupted(id, interruption);
@@ -2014,7 +2033,8 @@ export class Sessions {
     const interruption = this.runs.get(id)?.interruption;
     if (interruption) return this.interrupted(id, interruption);
     this.runCards.prompted(id, text);
-    agent.prompt({ text, files });
+    if (given) this.forks.handedOver(id);
+    agent.prompt({ ...(given && { context: given.textWith(given.file && files.at(-1)?.path) }), text, files });
   }
 
   private leaveBetweenRuns(id: number): void {
@@ -2056,7 +2076,7 @@ export class Sessions {
     await environment.ready();
     await this.closing.get(id);
     const launch = launchRecovering(environment, session.agent, () => this.launch(id, session, environment));
-    const launched = launch.then(({ launched: agent }) => agent).catch(() => undefined);
+    const launched = launch.then(({ launched }) => launched.agent).catch(() => undefined);
     this.launching.set(id, launched);
     try {
       return await this.registered(id, session, await launch);
@@ -2065,7 +2085,7 @@ export class Sessions {
     }
   }
 
-  private async registered(id: number, session: Session, { launched: agent, recovered }: { launched: AgentSession; recovered: boolean }): Promise<AgentSession> {
+  private async registered(id: number, session: Session, { launched: { agent, fork }, recovered }: { launched: Launched; recovered: boolean }): Promise<AgentSession> {
     while (this.archiving.has(id)) await this.archiving.get(id)!.catch(() => {});
     if (!this.store.has(id) || this.store.get(id).status === 'archived') {
       await agent.close();
@@ -2073,13 +2093,26 @@ export class Sessions {
     }
     this.live.set(id, agent);
     if (this.toolsLaunched.get(id) !== this.options.nestedSessions()) this.toolsChanged.add(id);
-    if (agent.id !== this.store.get(id).agentSessionId) this.usage.newConversation(id);
+    if (agent.id !== this.store.get(id).agentSessionId) this.usage.newConversation(id, fork?.costFrom);
     this.store.update(id, { agentSessionId: agent.id, canStopSubagents: agent.stopSubagent ? true : undefined });
+    if (fork) this.forks.handedOver(id);
     if (recovered) this.options.onAgentRecovered?.({ sessionId: id, agent: session.agent });
     return agent;
   }
 
-  private async launch(id: number, session: Session, environment: SessionEnvironment): Promise<AgentSession> {
+  private async launch(id: number, session: Session, environment: SessionEnvironment): Promise<Launched> {
+    const fork = session.agentSessionId === undefined ? await this.forks.native(session) : undefined;
+    if (!fork) return { agent: await this.openAgent(id, session, environment) };
+    try {
+      return { agent: await this.openAgent(id, session, environment, fork.conversation), fork };
+    } catch (error) {
+      if (!(error instanceof ForkRefused)) throw error;
+      console.error(`could not fork the conversation of Session ${fork.sourceId} for Session ${id}, so it is told what was said:`, error);
+      return { agent: await this.openAgent(id, session, environment) };
+    }
+  }
+
+  private async openAgent(id: number, session: Session, environment: SessionEnvironment, fork?: ConversationFork): Promise<AgentSession> {
     let opened: AgentSession | undefined;
     const executable = environment.bridgeExecutable();
     const loomTools = this.loomToolsOf(session, environment.bridgeAddress());
@@ -2092,6 +2125,7 @@ export class Sessions {
       ...(executable ? { loomTools: { command: executable, args: ['mcp'], ...loomTools } } : {}),
       ...(session.primaryAgent ? { primaryAgent: session.primaryAgent } : {}),
       ...(session.agentSessionId ? { resume: session.agentSessionId } : {}),
+      ...(fork ? { fork } : {}),
       onEvent: (event) => {
         if (!this.store.has(id) || (opened && this.live.get(id) !== opened)) return;
         this.onAgentEvent(id, event);
@@ -2135,7 +2169,7 @@ export class Sessions {
         return this.store.update(id, { context: { used: event.used, size: event.size } });
       }
       case 'text-delta':
-        return this.appendText(id, 'agent', event.text);
+        return this.appendText(id, 'agent', event.text, event.messageId);
       case 'thinking-delta':
         return this.appendText(id, 'thinking', event.text);
       case 'image':
@@ -2351,13 +2385,13 @@ export class Sessions {
     this.setStatus(id, { status: 'waiting', waitingReason: 'error', error });
   }
 
-  private appendText(id: number, kind: 'agent' | 'thinking', text: string): void {
+  private appendText(id: number, kind: 'agent' | 'thinking', text: string, messageId?: string): void {
     this.transcripts.appendText(id, kind, text, () => {
       const model = this.runModels.get(id);
       const { agentConfig } = this.store.get(id);
       const running = agentConfig?.primaryAgent;
       return { ...(running ? { primaryAgent: primaryAgentName(agentConfig?.primaryAgents, running) } : {}), ...(model && model !== DEFAULT_MODEL ? { model } : {}) };
-    });
+    }, messageId);
   }
 
   private endRun(id: number): void {
@@ -2450,10 +2484,6 @@ export class Sessions {
   flush(): Promise<void> {
     return this.store.flush();
   }
-}
-
-export function inRunOrAsking({ status, waitingReason }: Pick<Session, 'status' | 'waitingReason'>): boolean {
-  return status === 'working' || (status === 'waiting' && (waitingReason === 'question' || waitingReason === 'approval' || waitingReason === 'stuck'));
 }
 
 function canAutoPrompt(session: Session): boolean {

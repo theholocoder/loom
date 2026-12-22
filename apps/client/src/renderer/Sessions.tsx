@@ -4,7 +4,7 @@ import { APPROVAL_MODES, startsSubagent, subagentOfCall, awaitsWorktree, usesGit
 import { DelegationFilterBar, nestedSessions, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type DelegationFilter } from './NestedSessions';
 import { delegationParts, needsYouOf, type DelegationPart } from './delegation-log';
 import { WAITING } from './status-looks';
-import { goingOn, awaitedLimitReset } from '../shared/going-on';
+import { goingOn, awaitedLimitReset, inRunOrAsking } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, namedByModel, suggestBranch } from '../shared/branches';
 import { splitDetails, withDetails } from '../shared/errors';
 import { panelsIn } from '../shared/panels';
@@ -41,6 +41,7 @@ import { AgentOptions } from './AgentOptions';
 import { primaryAgentOf, useAgentCommands, useCheckoutModels, useCheckoutPrimaryAgents, useSessionModels, useSessionPrimaryAgents } from './checkout';
 import { isSnoozed } from './Snooze';
 import { withDays } from './MessageTimes';
+import { useConversationFoot } from './conversation-foot';
 import { useNow } from './now';
 import { ContextGauge, effortsOf, effortTaken, listedModels, ModelMarker } from './ModelPicker';
 import { CommentNoteForm, Composer, joinedFiles, type SentDraft } from './Composer';
@@ -51,6 +52,8 @@ import { isFreeEscape } from './escape';
 import { addToContextMenu, selectedText } from './ContextMenu';
 import { useDraft, useDraftKeeper, useForgetDraft, useKeptState, useOwnersHolding } from './drafts';
 import { ErrorAlert } from './action';
+import { ForkedDivider, forkOriginOf, useSentFiles, type ForkOrigin, type MessageFork } from './Fork';
+import { forkableLength, forkedLength, type ForkableItem } from '../shared/fork';
 
 const NEW_SESSION_DRAFT = 'new-session';
 const SESSION_DRAFT = 'session:';
@@ -83,6 +86,32 @@ export function NewSessionDraftEntry({ render }: { render: (draft: NewSessionDra
 export function useForgetNewSessionDraft(): () => void {
   const forget = useForgetDraft();
   return () => forget(NEW_SESSION_DRAFT);
+}
+
+export function useHoldsNewSessionPrompt(): () => boolean {
+  const drafts = useDraftKeeper();
+  return () => holdsPrompt(drafts.get(NEW_SESSION_DRAFT) ?? new Map());
+}
+
+export function useForkDraft(): (fork: MessageFork) => Promise<NewSessionRestore> {
+  const drafts = useDraftKeeper();
+  const sentFiles = useSentFiles();
+  return async (fork) => {
+    const { session, item } = fork;
+    const { files, error } = item.kind === 'user' ? await sentFiles(session.id, item.attachments ?? []) : { files: [], error: undefined };
+    const text = item.kind === 'user' ? item.text : '';
+    const choices: NewSessionChoices = {
+      projectId: session.projectId,
+      fork: forkOriginOf(fork),
+      agent: session.agent,
+      model: session.model ?? session.agentConfig?.model,
+      effort: session.effort ?? session.agentConfig?.effort,
+      ...(session.primaryAgent && { primaryAgent: { agent: session.agent, id: session.primaryAgent } }),
+      ...(session.issue && { issue: { ...session.issue, title: session.title.replace(/^#\d+\s+/, ''), body: '' } }),
+    };
+    drafts.keep(NEW_SESSION_DRAFT, { text, caret: text.length, files, choices });
+    return { choices, error };
+  };
 }
 
 export function useDraftedSessionIds(): ReadonlySet<number> {
@@ -135,9 +164,12 @@ export function spins(session: Session): boolean {
 
 export type ExistingPick = { worktree: ExistingWorktree } | { branch: ExistingBranch };
 
+type FormWorkingCopy = WorkingCopyChoice | 'copy';
+
 export interface NewSessionChoices {
   projectId: number;
-  workingCopy?: WorkingCopyChoice;
+  fork?: ForkOrigin;
+  workingCopy?: FormWorkingCopy;
   base?: ExistingBranch;
   existing?: ExistingPick;
   branch?: string;
@@ -174,23 +206,25 @@ function baseKey(branch: ExistingBranch): { key: string; label: string } {
 }
 
 function workingCopyParams(
-  choice: WorkingCopyChoice,
+  choice: FormWorkingCopy,
   { existing, branch, base }: { existing?: ExistingPick; branch?: string; base?: ExistingBranch },
-): Pick<Commands['sessions.create']['params'], 'workingCopy' | 'branch' | 'base' | 'existing'> {
+): Pick<Commands['sessions.create']['params'], 'workingCopy' | 'branch' | 'base' | 'existing' | 'copyOf'> {
   switch (choice) {
     case 'checkout':
       return { workingCopy: 'checkout' };
     case 'existing':
       return { workingCopy: 'worktree', ...(existing && { existing: 'worktree' in existing ? { worktree: existing.worktree.path } : { branch: existing.branch } }) };
+    case 'copy':
+      return { workingCopy: 'worktree', ...(existing && 'worktree' in existing && { copyOf: existing.worktree.path }), ...(branch?.trim() && { branch }) };
     case 'worktree':
       return { workingCopy: 'worktree', ...(branch?.trim() && { branch }), ...(base !== undefined && { base }) };
   }
 }
 
-function filesRef(choice: WorkingCopyChoice, { existing, base }: { existing?: ExistingPick; base?: ExistingBranch }): { ref?: string } {
+function filesRef(choice: FormWorkingCopy, { existing, base }: { existing?: ExistingPick; base?: ExistingBranch }): { ref?: string } {
   if (choice === 'worktree' && base) return { ref: branchName(base) };
   if (choice === 'existing' && existing && 'branch' in existing) return { ref: branchName(existing.branch) };
-  if (choice === 'existing' && existing && 'worktree' in existing && existing.worktree.branch) return { ref: existing.worktree.branch };
+  if ((choice === 'existing' || choice === 'copy') && existing && 'worktree' in existing && existing.worktree.branch) return { ref: existing.worktree.branch };
   return {};
 }
 
@@ -221,26 +255,33 @@ export function NewSession({
   const [restored] = useState(() => restore?.choices ?? (initialWorkingCopy ? undefined : leftOff(kept.get(NEW_SESSION_DRAFT), initialProjectId, projects)));
   const [projectId, setProjectId] = useState(restored?.projectId ?? initialProjectId);
   const chosen = projects.find((p) => p.id === projectId) ?? projects[0];
-  const [pickedWorkingCopy, setPickedWorkingCopy] = useState<WorkingCopyChoice | undefined>(restored?.workingCopy ?? initialWorkingCopy?.workingCopy);
+  const fork = restored?.fork;
+  const [pickedWorkingCopy, setPickedWorkingCopy] = useState<FormWorkingCopy | undefined>(restored?.workingCopy ?? initialWorkingCopy?.workingCopy);
   const [pickedBase, setPickedBase] = useState<ExistingBranch | undefined>(restored?.base);
-  const [existing, setExisting] = useState<ExistingPick | undefined>(restored ? restored.existing : initialWorkingCopy?.workingCopy === 'existing' ? initialWorkingCopy.existing : undefined);
+  const [pickedExisting, setExisting] = useState<ExistingPick | undefined>(restored ? restored.existing : initialWorkingCopy?.workingCopy === 'existing' ? initialWorkingCopy.existing : undefined);
   const noGit = !!chosen?.checkout.noGit;
   const { listed, refresh, refreshing } = useBranches(chosen?.id, noGit);
   const branches = listed && 'value' in listed ? listed.value : undefined;
   const unlisted = listed && 'error' in listed ? listed : undefined;
+  const forkedIn = fork && forkPlace(fork, branches);
+  const existing = forkedIn === 'worktree' ? { worktree: fork!.worktree! } : pickedExisting;
   const offersExisting = !branches || !!existing || existingOptions(branches).length > 0;
   const offersWorktrees = !noGit && (!branches || branches.bases.length > 0 || offersExisting);
-  const wantedWorkingCopy = !offersWorktrees ? 'checkout' : pickedWorkingCopy ?? chosen?.defaultWorkingCopy ?? 'worktree';
-  const workingCopy = wantedWorkingCopy === 'existing' && !offersExisting ? 'worktree' : wantedWorkingCopy;
+  const workingCopyInProject = (): WorkingCopyChoice => {
+    const wanted = !offersWorktrees ? 'checkout' : ((pickedWorkingCopy === 'copy' ? undefined : pickedWorkingCopy) ?? chosen?.defaultWorkingCopy ?? 'worktree');
+    return wanted === 'existing' && !offersExisting ? 'worktree' : wanted;
+  };
+  const workingCopy: FormWorkingCopy = forkedIn === 'checkout' ? 'checkout' : forkedIn === 'worktree' ? (pickedWorkingCopy === 'copy' ? 'copy' : 'existing') : workingCopyInProject();
+  const makesBranch = workingCopy === 'worktree' || workingCopy === 'copy';
   const needsWorktree = workingCopy === 'existing' && !existing;
-  const stale = workingCopy === 'checkout' ? undefined : branches?.fetchError;
+  const stale = workingCopy === 'checkout' || forkedIn ? undefined : branches?.fetchError;
   const base = pickedBase ?? branches?.defaultBase;
   const [draft, setDraft] = useState('');
   const [editedBranch, setEditedBranch] = useState<string | undefined>(restored?.branch);
   const [error, setError] = useState<string | undefined>(restore?.error);
   const [pickedIssue, setIssue] = useState<Issue | undefined>(restored?.issue);
   const issue = chosen?.forge.state === 'available' ? pickedIssue : undefined;
-  const typedBranch = workingCopy === 'worktree' ? editedBranch?.trim() : undefined;
+  const typedBranch = makesBranch ? editedBranch?.trim() : undefined;
   const branchProblem = typedBranch ? branchNameProblem(typedBranch) : undefined;
   const branchError = branchProblem && `"${typedBranch}" can't be a branch name: ${branchProblem}`;
   const branchErrorId = useId();
@@ -253,8 +294,11 @@ export function NewSession({
   const agentName = agent ?? 'the agent';
   const defaultPick = agent !== undefined && agent === chosen?.defaultAgent ? chosen.defaultModel : undefined;
   const models = useCheckoutModels(chosen?.id, agent);
-  const [pickedModel, setModel] = useState<string | undefined>(restored?.model);
-  const [pickedEffort, setEffort] = useState<string | undefined>(restored?.effort);
+  const [modelPick, setModel] = useState<string | undefined>(restored?.model);
+  const [effortPick, setEffort] = useState<string | undefined>(restored?.effort);
+  const sourceAgentGone = fork !== undefined && pickedAgent !== undefined && pickedAgent !== agent;
+  const pickedModel = sourceAgentGone ? undefined : modelPick;
+  const pickedEffort = sourceAgentGone ? undefined : effortPick;
   const primaryAgents = useCheckoutPrimaryAgents(chosen?.id, agent);
   const [pickedPrimaryAgent, setPickedPrimaryAgent] = useState<{ agent: string | undefined; id: string } | undefined>(restored?.primaryAgent);
   const primaryAgent = pickedPrimaryAgent && pickedPrimaryAgent.agent === agent ? pickedPrimaryAgent.id : undefined;
@@ -270,7 +314,7 @@ export function NewSession({
   const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const forgetDraft = useForgetDraft();
   const drafts = useDraftKeeper();
-  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, workingCopy: offersWorktrees ? workingCopy : pickedWorkingCopy, base: pickedBase, existing, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent, approvalMode: pickedMode };
+  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, fork, workingCopy: offersWorktrees ? workingCopy : pickedWorkingCopy, base: pickedBase, existing: pickedExisting, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent, approvalMode: pickedMode };
   const keptChoices = JSON.stringify(choices);
   useEffect(() => {
     if (choices) drafts.keepPart(NEW_SESSION_DRAFT, 'choices', choices);
@@ -287,6 +331,8 @@ export function NewSession({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
   const [focusRequest, setFocusRequest] = useState(pickIssue ? 0 : 1);
+  const chat = useRef<HTMLDivElement>(null);
+  const foot = useConversationFoot(chat);
   const pickProject = (id: number) => {
     setProjectId(id);
     setEditedBranch(undefined);
@@ -308,7 +354,7 @@ export function NewSession({
     try {
       const taken = effortTaken(models.listed, model, effort);
       const pick = { ...(model !== undefined && { model }), ...(taken !== undefined && { effort: taken }), ...(primaryAgent !== undefined && { primaryAgent }) };
-      const session = await api.invoke('sessions.start', { projectId: chosen.id, ...params, ...(issue ? { issue } : {}), agent, ...pick, approvalMode, prompt, ...(attachments.length ? { attachments } : {}) });
+      const session = await api.invoke('sessions.start', { projectId: chosen.id, ...params, ...(fork && { fork: { sessionId: fork.sessionId, itemId: fork.itemId } }), ...(issue ? { issue } : {}), agent, ...pick, approvalMode, prompt, ...(attachments.length ? { attachments } : {}) });
       drafts.keep(setupDraft(session.id), { text: sent.text, files: sent.files, choices });
       onStarted(session);
       return true;
@@ -334,25 +380,34 @@ export function NewSession({
           Cancel
         </button>
       </div>
-      <div className="chat setup-chat">
+      <div ref={foot.attach} className="chat setup-chat">
+        {fork && <ConversationSoFar fork={fork} environmentRunning={environments?.find((e) => e.id === chosen?.checkout.environmentId)?.state === 'connected'} />}
         {chosen && (
           <section className="setup" aria-label="Session setup">
+            {fork && (
+              <>
+                <span className="setup-key">Forked from</span>
+                <div className="setup-value">
+                  <b className="ellipsis">{fork.title}</b>
+                </div>
+              </>
+            )}
             <span className="setup-key">Project</span>
             <div className="setup-value">
-              <ProjectSelect icon={<FolderTree className="sm" />} projects={projects} value={chosen.id} onChange={pickProject} />
+              {fork ? <span>{chosen.name}</span> : <ProjectSelect icon={<FolderTree className="sm" />} projects={projects} value={chosen.id} onChange={pickProject} />}
             </div>
             {!noGit && (
               <>
                 <span className="setup-key">Working copy</span>
                 <div className="setup-value">
                   <span className="seg" role="radiogroup" aria-label="Working copy">
-                    {workingCopyChoices(offersWorktrees, offersExisting, branches?.checkoutBranch).map((choice) => (
+                    {(forkedIn ? forkWorkingCopies(forkedIn, branches?.checkoutBranch) : workingCopyChoices(offersWorktrees, offersExisting, branches?.checkoutBranch)).map((choice) => (
                       <button key={choice.value} type="button" role="radio" className={choice.value === workingCopy ? 'on' : undefined} aria-checked={choice.value === workingCopy} onClick={() => setPickedWorkingCopy(choice.value)}>
                         {choice.label}
                       </button>
                     ))}
                   </span>
-                  {workingCopy === 'existing' && (
+                  {workingCopy === 'existing' && !forkedIn && (
                     <SearchPicker
                       label="Worktree"
                       placeholder="Pick a worktree"
@@ -378,7 +433,7 @@ export function NewSession({
                       onChange={setPickedBase}
                     />
                   )}
-                  {workingCopy === 'worktree' && (
+                  {makesBranch && (
                     <label className="pick" title="Branch">
                       <GitBranch className="sm" />
                       <input
@@ -450,7 +505,7 @@ export function NewSession({
           loadSubagentTypes={(fresh) => api.invoke('projects.subagentTypes', { id: chosen.id, ...(agent !== undefined && { agent }), fresh })}
           commands={commands}
           refreshCommands={refreshCommands}
-          canSendEmpty={!!issue}
+          canSendEmpty={!!issue && issue.url !== fork?.issueUrl}
           disabled={needsWorktree}
           held={!!branchError}
           remarks={<ErrorAlert error={error} />}
@@ -513,11 +568,30 @@ function leftOff(parts: DraftParts | undefined, projectId: number | undefined, p
   return projectId === undefined || projectId === choices.projectId ? choices : undefined;
 }
 
-function workingCopyChoices(offersWorktrees: boolean, offersExisting: boolean, checkoutBranch: string | undefined): { value: WorkingCopyChoice; label: string }[] {
+function workingCopyChoices(offersWorktrees: boolean, offersExisting: boolean, checkoutBranch: string | undefined): { value: FormWorkingCopy; label: string }[] {
   return [
     ...(offersWorktrees ? [{ value: 'worktree' as const, label: 'New worktree' }] : []),
     ...(offersWorktrees && offersExisting ? [{ value: 'existing' as const, label: 'Existing worktree' }] : []),
-    { value: 'checkout', label: checkoutBranch ? `Stay on ${checkoutBranch}` : 'Stay on current branch' },
+    checkoutChoice(checkoutBranch),
+  ];
+}
+
+function checkoutChoice(branch: string | undefined): { value: 'checkout'; label: string } {
+  return { value: 'checkout', label: branch ? `Stay on ${branch}` : 'Stay on current branch' };
+}
+
+type ForkPlace = 'worktree' | 'checkout';
+
+function forkPlace({ worktree }: ForkOrigin, branches: Branches | undefined): ForkPlace | undefined {
+  if (!worktree) return 'checkout';
+  return !branches || branches.worktrees.some(({ path }) => path === worktree.path) ? 'worktree' : undefined;
+}
+
+function forkWorkingCopies(place: ForkPlace, checkoutBranch: string | undefined): { value: FormWorkingCopy; label: string }[] {
+  if (place === 'checkout') return [checkoutChoice(checkoutBranch)];
+  return [
+    { value: 'existing', label: 'Same worktree' },
+    { value: 'copy', label: 'Copy of the worktree' },
   ];
 }
 
@@ -576,6 +650,7 @@ export function SessionView({
   onRetryableChange,
   onOpenSession,
   onBackToForm,
+  onFork,
 }: {
   session: Session;
   replyRequest?: number;
@@ -585,6 +660,7 @@ export function SessionView({
   onRetryableChange?: (retryable: boolean) => void;
   onOpenSession?: (session: Session) => void;
   onBackToForm?: (projectId: number, restore: NewSessionRestore) => void;
+  onFork?: (fork: MessageFork) => void;
 }) {
   const api = useApi();
   const items = useTopic('transcript', { sessionId: session.id }) ?? [];
@@ -874,6 +950,8 @@ export function SessionView({
       (part) => (!('said' in part) && part.kind === 'tool' && !startsSubagent(part, subagents) ? part : undefined),
       (part) => ('said' in part && part.said.every((s) => s.kind === 'thinking') ? (part.said as Array<Extract<Said, { kind: 'thinking' }>>) : undefined),
     );
+  const forkable = project && !session.setup ? forkableLength(items, inRunOrAsking(session)) : -1;
+  const forkOf = (item: ForkableItem | undefined) => (onFork && item && forkedLength(item) <= forkable ? () => onFork({ session, item }) : undefined);
   const shownTurns = turnsOf(tail.shown);
   const live = (turn: TranscriptItem[], at: number) => at === shownTurns.length - 1 && runGoing && !endedRunOf(turn);
   const partsOf = (turn: TranscriptItem[], at: number): ConversationPart[] =>
@@ -915,6 +993,7 @@ export function SessionView({
         said={item.said}
         imageSource={imageSource}
         onReply={replyTo}
+        onFork={forkOf(item.said.findLast((i): i is Extract<Said, { kind: 'agent' }> => i.kind === 'agent'))}
         footer={
           item.answer && {
             agent: item.said.find((i) => i.primaryAgent)?.primaryAgent ?? session.agent,
@@ -929,7 +1008,7 @@ export function SessionView({
         {item.work.map((part) => showPart(part, false))}
       </TurnWorkFold>
     ) : item.kind === 'user' ? (
-      <UserMessage key={item.id} sessionId={session.id} parentId={session.parentId} item={item} onOpenSession={onOpenSession} />
+      <UserMessage key={item.id} sessionId={session.id} parentId={session.parentId} item={item} onFork={forkOf(item)} onOpenSession={onOpenSession} />
     ) : item.kind === 'tool' ? (
       startsSubagent(item, subagents) ? (
         <SubagentCard
@@ -957,6 +1036,8 @@ export function SessionView({
       <Interruption key={item.id} item={item} onContinue={offeredOn(item) === 'continue' ? goOn : undefined} />
     ) : item.kind === 'model' ? (
       <ModelMarker key={item.id} item={item} models={offeredModels} />
+    ) : item.kind === 'forked' ? (
+      <ForkedDivider key={item.id} item={item} onOpen={onOpenSession} />
     ) : item.kind === 'merge-request-refused' ? (
       <div key={item.id} className="interruption" role="note">
         <TriangleAlert className="sm" />
@@ -1245,6 +1326,52 @@ function SetupStepLine({ step, agent }: { step: SetupStep; agent: string }) {
         )}
       </span>
     </li>
+  );
+}
+
+const TURNS_BEFORE_FORK = 3;
+
+function ConversationSoFar({ fork, environmentRunning }: { fork: ForkOrigin; environmentRunning: boolean }) {
+  const items = useTopic('transcript', { sessionId: fork.sessionId }) ?? [];
+  const message = items[fork.itemId];
+  const turns = message?.kind === 'user' || message?.kind === 'agent' ? turnsOf(items.slice(0, forkedLength(message))) : [];
+  if (!turns.length) return null;
+  const earlier = Math.max(0, turns.length - TURNS_BEFORE_FORK);
+  const show = (part: ConversationPart): ReactNode => {
+    if ('run' in part) return <ToolRunCard key={part.run[0]!.id} run={part.run} live={false} />;
+    if ('said' in part) return <AgentMessage key={part.said[0]!.id} said={part.said} imageSource={{ sessionId: fork.sessionId, running: environmentRunning }} footer={part.answer && { at: saidAt(part) }} />;
+    if ('work' in part)
+      return (
+        <TurnWorkFold key={`work-${keyOf(part.work[0]!)}`} part={part} subagents={0}>
+          {part.work.map(show)}
+        </TurnWorkFold>
+      );
+    switch (part.kind) {
+      case 'user':
+        return <UserMessage key={part.id} sessionId={fork.sessionId} item={part} />;
+      case 'tool':
+        return <ToolCard key={part.id} item={part} sessionId={fork.sessionId} />;
+      case 'plan':
+        return <PlanCard key={part.id} item={part} />;
+      case 'compaction':
+        return <CompactionDivider key={part.id} item={part} />;
+      case 'question':
+        return <QuestionCard key={part.id} item={part} />;
+      case 'interruption':
+        return <Interruption key={part.id} item={part} />;
+      case 'forked':
+        return <ForkedDivider key={part.id} item={part} />;
+      case 'error':
+        return <ErrorCard key={part.id} message={part.message} />;
+      default:
+        return null;
+    }
+  };
+  return (
+    <div className="conversation-so-far" role="log" aria-label="Conversation so far">
+      {earlier > 0 && <p className="muted carried-too">{earlier === 1 ? '1 earlier turn is carried over too.' : `${earlier} earlier turns are carried over too.`}</p>}
+      {turns.slice(earlier).flatMap((turn) => foldWork(turn, () => false).map(show))}
+    </div>
   );
 }
 

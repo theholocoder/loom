@@ -59,7 +59,8 @@ import { ProjectPicker } from './ProjectPicker';
 import { Dashboard } from './Dashboard';
 import { Projects, useProjectAdder } from './Projects';
 import { DraftsProvider } from './drafts';
-import { NewSession, SessionView, useForgetNewSessionDraft, useSetupDraftsCleanup, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
+import { NewSession, SessionView, useForgetNewSessionDraft, useForkDraft, useHoldsNewSessionPrompt, useSetupDraftsCleanup, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
+import { useForkMessage } from './Fork';
 import { canMarkUnread, NewSessionContext } from './SessionMenu';
 import { openable } from './SessionDetails';
 import { ContextMenuHost } from './ContextMenu';
@@ -179,6 +180,8 @@ function Workspace() {
     setView('new-session');
     setPage(undefined);
   };
+  const draftFork = useForkDraft();
+  const forking = useForkMessage(useHoldsNewSessionPrompt(), (fork) => void draftFork(fork).then((restore) => openNewSession({ projectId: fork.session.projectId, restore })));
   const forgetNewSessionDraft = useForgetNewSessionDraft();
   const leaveNewSession = () => {
     setView(newSession.from.view);
@@ -410,6 +413,7 @@ function Workspace() {
             onRetryableChange={setRetryable}
             onOpenSession={select}
             onBackToForm={(projectId, restore) => openNewSession({ projectId, restore })}
+            onFork={forking.fork}
           />
         ) : loadedProjects?.length === 0 ? (
           <Welcome onAddProject={addProject} />
@@ -446,6 +450,7 @@ function Workspace() {
             }}
           />
         )}
+        {forking.dialog}
         {help && <ShortcutHelp onClose={closeHelp} />}
         {feedback && (
           <FeedbackDialog

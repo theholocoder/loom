@@ -1,4 +1,4 @@
-import { Reply } from 'lucide-react';
+import { GitFork, Reply } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { modelNameIn, type ModelChoice, type Session, type TranscriptItem } from '../shared/api';
 import { AgentAttachmentList, AttachmentList, InlineImages, type ImageSource, type ShownImage } from './Attachments';
@@ -11,7 +11,7 @@ import { CopyAction, IconAction } from './SessionDetails';
 import type { Said, TurnWork } from './turns';
 import { FoldLine, ThinkingBlock } from './WorkCards';
 
-export function UserMessage({ sessionId, parentId, item, onOpenSession }: { sessionId: number; parentId?: number; item: Extract<TranscriptItem, { kind: 'user' }>; onOpenSession?: (session: Session) => void }) {
+export function UserMessage({ sessionId, parentId, item, onFork, onOpenSession }: { sessionId: number; parentId?: number; item: Extract<TranscriptItem, { kind: 'user' }>; onFork?: () => void; onOpenSession?: (session: Session) => void }) {
   const notifications = item.notifications && <NotificationLabels notifications={item.notifications} onOpen={onOpenSession} />;
   if (notifications && !item.text && !item.attachments) return <div data-item-id={item.id}>{notifications}</div>;
   return (
@@ -25,20 +25,27 @@ export function UserMessage({ sessionId, parentId, item, onOpenSession }: { sess
       <div className="msg-actions">
         <MessageTime at={item.at} />
         {item.text && <CopyAction text={item.text} label="Copy message" />}
+        {onFork && <ForkAction onFork={onFork} />}
       </div>
     </div>
   );
+}
+
+function ForkAction({ onFork }: { onFork: () => void }) {
+  return <IconAction label="Fork into a new Session" icon={<GitFork />} onClick={onFork} />;
 }
 
 export function AgentMessage({
   said,
   footer,
   onReply,
+  onFork,
   imageSource: source,
 }: {
   said: Said[];
   footer?: { agent?: string; model?: string; models?: readonly ModelChoice[]; at?: number };
   onReply?: (text: string) => void;
+  onFork?: () => void;
   imageSource?: ImageSource;
 }) {
   const text = said.flatMap((item) => (item.kind === 'agent' ? [item.text] : [])).join('\n\n');
@@ -62,6 +69,7 @@ export function AgentMessage({
         <div className="msg-actions">
           <CopyAction text={text} label="Copy message" />
           {onReply && <IconAction label="Reply" icon={<Reply />} onClick={() => onReply(text)} />}
+          {onFork && <ForkAction onFork={onFork} />}
           {(footer.agent || footer.model) && (
             <span className="name">
               {footer.agent}

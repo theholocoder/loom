@@ -274,10 +274,15 @@ function acp() {
       return;
     }
     if (method === 'initialize') {
-      send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, close: {} }, ...(script.acp?.images ? { promptCapabilities: { image: true } } : {}) }, authMethods: [] } });
+      send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, close: {}, fork: {} }, ...(script.acp?.images ? { promptCapabilities: { image: true } } : {}) }, authMethods: [] } });
     } else if (method === 'session/new') {
       if (script.acp?.holdNew) await released(script.acp.holdNew);
       sessionId = `ses_standin${process.pid}`;
+      send({ id, result: { sessionId, configOptions: configOptions(models, selection) } });
+      announceCommands();
+    } else if (method === 'session/fork') {
+      if ((script.acp?.refuse ?? []).includes(method)) return send({ id, error: { code: -32602, message: `Invalid params: session not found: ${params.sessionId}` } });
+      sessionId = `ses_fork${process.pid}`;
       send({ id, result: { sessionId, configOptions: configOptions(models, selection) } });
       announceCommands();
     } else if (method === 'session/load' && children.has(params.sessionId)) {

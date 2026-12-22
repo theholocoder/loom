@@ -116,6 +116,7 @@ func gitRepo(t *testing.T) string {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v\n%s", err, out)
 	}
+	git(t, dir, "config", "core.autocrlf", "false")
 	return dir
 }
 
@@ -187,6 +188,145 @@ func TestFilesCopyIncludedOutsideARepositoryIsAnError(t *testing.T) {
 	p := startBridgeWithGit(t)
 
 	p.send(map[string]any{"id": 1, "method": "files.copyIncluded", "params": map[string]any{"checkout": t.TempDir(), "worktree": t.TempDir()}})
+
+	errObj, ok := p.response(1)["error"].(map[string]any)
+	if !ok || errObj["code"] != "list_failed" {
+		t.Fatalf("reply error = %v, want list_failed", errObj)
+	}
+}
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Dev", "-c", "user.email=dev@example.com"}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+func TestFilesCopyUncommittedMakesAWorktreeMatchAnotherWithoutItsIgnoredFiles(t *testing.T) {
+	from := gitRepo(t)
+	write(t, filepath.Join(from, ".gitignore"), "node_modules/\n", 0o644)
+	write(t, filepath.Join(from, "changed.txt"), "before\n", 0o644)
+	write(t, filepath.Join(from, "staged.txt"), "before\n", 0o644)
+	write(t, filepath.Join(from, "deleted.txt"), "gone\n", 0o644)
+	write(t, filepath.Join(from, "became-folder"), "a file\n", 0o644)
+	write(t, filepath.Join(from, "became-file", "inside.txt"), "inside\n", 0o644)
+	write(t, filepath.Join(from, "same.txt"), "same\n", 0o644)
+	git(t, from, "add", "--all")
+	git(t, from, "commit", "--quiet", "-m", "start")
+	to := filepath.Join(t.TempDir(), "copy")
+	git(t, from, "worktree", "add", "--quiet", "-b", "copy", to)
+	write(t, filepath.Join(from, "changed.txt"), "after\n", 0o644)
+	write(t, filepath.Join(from, "staged.txt"), "after\n", 0o644)
+	git(t, from, "add", "staged.txt")
+	for _, path := range []string{"deleted.txt", "became-folder", "became-file"} {
+		if err := os.RemoveAll(filepath.Join(from, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(from, "became-folder", "new.txt"), "new\n", 0o644)
+	write(t, filepath.Join(from, "became-file"), "a file now\n", 0o644)
+	write(t, filepath.Join(from, "new ünï.txt"), "untracked\n", 0o644)
+	write(t, filepath.Join(from, "node_modules", "pad.js"), "pad\n", 0o644)
+	before := git(t, from, "status", "--porcelain")
+	p := startBridgeWithGit(t)
+
+	p.call(1, "files.copyUncommitted", map[string]any{"from": from, "to": to})
+
+	for path, want := range map[string]string{"changed.txt": "after\n", "staged.txt": "after\n", "became-folder/new.txt": "new\n", "became-file": "a file now\n", "new ünï.txt": "untracked\n", "same.txt": "same\n"} {
+		got, err := os.ReadFile(filepath.Join(to, filepath.FromSlash(path)))
+		if err != nil || string(got) != want {
+			t.Errorf("%q = %q (%v), want %q", path, got, err, want)
+		}
+	}
+	for _, path := range []string{"deleted.txt", "node_modules"} {
+		if _, err := os.Lstat(filepath.Join(to, path)); !os.IsNotExist(err) {
+			t.Errorf("%s is in the copy", path)
+		}
+	}
+	if after := git(t, from, "status", "--porcelain"); after != before {
+		t.Errorf("the source changed from\n%s\nto\n%s", before, after)
+	}
+}
+
+func worktreeCopyOf(t *testing.T, from string) string {
+	t.Helper()
+	to := filepath.Join(t.TempDir(), "copy")
+	git(t, from, "worktree", "add", "--quiet", "-b", "copy", to)
+	return to
+}
+
+func TestFilesCopyUncommittedBringsWhatTheSourceCommittedSinceTheCopyStarted(t *testing.T) {
+	from := gitRepo(t)
+	write(t, filepath.Join(from, "app.txt"), "before\n", 0o644)
+	git(t, from, "add", "--all")
+	git(t, from, "commit", "--quiet", "-m", "start")
+	to := worktreeCopyOf(t, from)
+	write(t, filepath.Join(from, "app.txt"), "after\n", 0o644)
+	git(t, from, "commit", "--quiet", "-am", "meanwhile")
+	p := startBridgeWithGit(t)
+
+	p.call(1, "files.copyUncommitted", map[string]any{"from": from, "to": to})
+
+	if got, err := os.ReadFile(filepath.Join(to, "app.txt")); err != nil || string(got) != "after\n" {
+		t.Fatalf("app.txt = %q (%v), want what the source committed", got, err)
+	}
+}
+
+func TestFilesCopyUncommittedTakesFilesNoLongerTrackedUnlessIgnored(t *testing.T) {
+	from := gitRepo(t)
+	write(t, filepath.Join(from, "kept.txt"), "kept\n", 0o644)
+	write(t, filepath.Join(from, "secret.env"), "secret\n", 0o644)
+	git(t, from, "add", "--all")
+	git(t, from, "commit", "--quiet", "-m", "start")
+	to := worktreeCopyOf(t, from)
+	git(t, from, "rm", "--quiet", "--cached", "kept.txt", "secret.env")
+	write(t, filepath.Join(from, ".gitignore"), "secret.env\n", 0o644)
+	p := startBridgeWithGit(t)
+
+	p.call(1, "files.copyUncommitted", map[string]any{"from": from, "to": to})
+
+	if got, err := os.ReadFile(filepath.Join(to, "kept.txt")); err != nil || string(got) != "kept\n" {
+		t.Errorf("kept.txt = %q (%v), want it copied", got, err)
+	}
+	if _, err := os.Lstat(filepath.Join(to, "secret.env")); !os.IsNotExist(err) {
+		t.Error("secret.env, now ignored, is in the copy")
+	}
+}
+
+func TestFilesCopyUncommittedTakesAFolderReplacedByALinkToIt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need a privilege on Windows")
+	}
+	from := gitRepo(t)
+	write(t, filepath.Join(from, "dir", "a.txt"), "a\n", 0o644)
+	git(t, from, "add", "--all")
+	git(t, from, "commit", "--quiet", "-m", "start")
+	to := worktreeCopyOf(t, from)
+	if err := os.Rename(filepath.Join(from, "dir"), filepath.Join(from, "other")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("other", filepath.Join(from, "dir")); err != nil {
+		t.Fatal(err)
+	}
+	p := startBridgeWithGit(t)
+
+	p.call(1, "files.copyUncommitted", map[string]any{"from": from, "to": to})
+
+	if target, err := os.Readlink(filepath.Join(to, "dir")); err != nil || target != "other" {
+		t.Errorf("dir links to %q (%v), want other", target, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(to, "other", "a.txt")); err != nil || string(got) != "a\n" {
+		t.Errorf("other/a.txt = %q (%v)", got, err)
+	}
+}
+
+func TestFilesCopyUncommittedOutsideARepositoryIsAnError(t *testing.T) {
+	p := startBridgeWithGit(t)
+
+	p.send(map[string]any{"id": 1, "method": "files.copyUncommitted", "params": map[string]any{"from": t.TempDir(), "to": t.TempDir()}})
 
 	errObj, ok := p.response(1)["error"].(map[string]any)
 	if !ok || errObj["code"] != "list_failed" {
