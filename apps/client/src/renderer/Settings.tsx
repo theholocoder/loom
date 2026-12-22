@@ -388,6 +388,7 @@ const SingleKeyShortcuts = onOffSetting((s) => s.keybindings.singleKeys, (api, o
 const AutoArchiveOn = onOffSetting((s) => s.autoArchive.on, (api, on) => api.invoke('settings.set', { autoArchive: { on } }));
 const NestedSessionsOn = onOffSetting((s) => s.nestedSessions, (api, on) => api.invoke('settings.set', { nestedSessions: on }));
 const DeleteMergedBranches = onOffSetting((s) => s.deleteMergedBranches, (api, on) => api.invoke('settings.set', { deleteMergedBranches: on }));
+const GroupByProject = onOffSetting((s) => s.groupByProject, (api, on) => api.invoke('settings.set', { groupByProject: on }));
 
 function NotificationToggle({ label, kind }: { label: string; kind: NotificationKind }) {
   const on = useTopic('settings')?.notifications[kind] ?? false;
@@ -776,6 +777,12 @@ const SECTIONS: SettingsSection[] = [
         description: 'How much room the Inbox, the conversation, Panels and pages leave around what they show.',
         keywords: 'compact comfortable spacing padding',
         Control: ({ label }) => <AppearanceSelect label={label} field="density" options={DENSITY_OPTIONS} />,
+      },
+      {
+        title: 'Group by Project',
+        description: 'Lists the Inbox, My issues and My merge requests under the name of each Project. When off, each is one list.',
+        keywords: 'sidebar separator section sort order',
+        Control: GroupByProject,
       },
     ],
   },

@@ -28,6 +28,10 @@ export function nextProjectColor(inUse: readonly ProjectColor[], removed: readon
   return PROJECT_COLOR_NAMES[(last ? PROJECT_COLOR_NAMES.indexOf(last) + 1 : 0) % PROJECT_COLOR_NAMES.length]!;
 }
 
+export function byProjectName(a: { id: number; name: string }, b: { id: number; name: string }): number {
+  return a.name.localeCompare(b.name) || a.id - b.id;
+}
+
 /** The longest name a Project takes, in characters. */
 export const PROJECT_NAME_MAX = 60;
 

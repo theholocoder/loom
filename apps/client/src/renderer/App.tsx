@@ -49,7 +49,9 @@ import { DatesProvider } from './dates';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { DatabaseProblem } from './DatabaseProblem';
 import { FeedbackDialog } from './Feedback';
-import { inboxCount, inboxOrder, InboxList } from './Inbox';
+import { inboxCount, inboxOrder, InboxList, isShownInInbox, useProjectsWithRemoved } from './Inbox';
+import { groupKeyOf } from './my-forge-items';
+import { FoldedGroupsProvider, useFoldedGroupsStore } from './ProjectGroup';
 import { Logo } from './Logo';
 import { Popover } from './Popover';
 import { PageWindow, type Page } from './PageWindow';
@@ -126,10 +128,15 @@ function Workspace() {
   const toast = useToast();
   const loadedSessions = useTopic('sessions');
   const sessions = loadedSessions ?? [];
+  const sessionsNow = useRef(sessions);
+  sessionsNow.current = sessions;
   useSetupDraftsCleanup(sessions);
   const loadedProjects = useTopic('projects');
   const projects = loadedProjects ?? [];
+  const projectsWithRemoved = useProjectsWithRemoved(projects);
   const settings = useTopic('settings');
+  const groupByProject = settings?.groupByProject ?? false;
+  const foldedGroups = useFoldedGroupsStore();
   const [selectedId, setSelectedId] = useState<number>();
   const [reopening, setReopening] = useState(true);
   if (reopening && loadedSessions && loadedProjects && settings) {
@@ -166,6 +173,8 @@ function Workspace() {
     setCommand(undefined);
     setView('session');
     setPage(undefined);
+    const now = sessionsNow.current.find((s) => s.id === session.id);
+    if (now && isShownInInbox(now)) foldedGroups.setFolded('inbox', groupKeyOf({ id: session.projectId }), false);
   };
   useCleanupNotice(select);
   useNestedSessionToasts(select);
@@ -214,7 +223,7 @@ function Workspace() {
   const windowSize = useWindowSize();
   const layout = { ...windowLayout(windowSize.width, inbox.value), height: windowSize.height };
 
-  const waiting = inboxOrder(sessions);
+  const waiting = inboxOrder(sessions, projectsWithRemoved, groupByProject);
   const inInbox = inboxCount(sessions);
   const bindings = useBindings();
   const actions = paletteActions({
@@ -255,8 +264,6 @@ function Workspace() {
   useEffect(() => {
     api.invoke('window.showing', { sessionId: shownId }).catch((error: unknown) => console.error('telling main the Session shown failed:', error));
   }, [api, shownId]);
-  const sessionsNow = useRef(sessions);
-  sessionsNow.current = sessions;
   const lastClick = useRef<number>(undefined);
   useEffect(
     () =>
@@ -325,6 +332,7 @@ function Workspace() {
       <AddProjectContext.Provider value={openAddProject}>
       <SquashMergesProvider value={squashMerges}>
       <WindowLayoutProvider value={layout}>
+      <FoldedGroupsProvider value={foldedGroups}>
       <div className="app" style={{ '--inbox-width': `${layout.inboxWidth}px` } as CSSProperties}>
         <ContextMenuHost />
         {inbox.value.open ? (
@@ -355,7 +363,8 @@ function Workspace() {
             </div>
             <InboxList
               sessions={sessions}
-              projects={projects}
+              projectsWithRemoved={projectsWithRemoved}
+              groupByProject={groupByProject}
               selectedId={behind?.id}
               onSelect={reply}
               newSessionShown={view === 'new-session' && !page}
@@ -479,6 +488,7 @@ function Workspace() {
           />
         )}
       </div>
+      </FoldedGroupsProvider>
       </WindowLayoutProvider>
       </SquashMergesProvider>
       </AddProjectContext.Provider>

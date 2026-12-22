@@ -936,6 +936,7 @@ export interface Settings extends Appearance, DateSettings {
   agentPaths: Record<string, Record<string, string>>;
   layout: LayoutSettings;
   inbox: InboxSettings;
+  groupByProject: boolean;
   lastSession?: number;
   diffView: DiffViewSettings;
   smartNames: SmartNamesSettings;

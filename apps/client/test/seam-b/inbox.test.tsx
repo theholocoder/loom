@@ -5,6 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
+import { settingsPage } from './settings-page';
 
 afterEach(() => {
   cleanup();
@@ -594,5 +595,139 @@ describe('pinned Sessions', () => {
     );
 
     expect(titles('Inbox')).toEqual(['Plan billing', 'Nested pinned', 'Plan billing', 'Recent']);
+  });
+});
+
+describe('the Inbox grouped by Project', () => {
+  const rows = (list: HTMLElement) => within(list).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'));
+  const groups = () => within(inbox()).queryAllByRole('region').map((group) => group.getAttribute('aria-label'));
+  const group = (name: string) => within(inbox()).getByRole('region', { name });
+  const current = () => within(inbox()).queryAllByRole('button', { current: true }).map((b) => b.getAttribute('aria-label'));
+
+  async function renderGrouped(sessions: Session[], projects = [billing, loom]) {
+    const main = new FakeMain({ projects, sessions });
+    await main.invoke('settings.set', { groupByProject: true });
+    return renderApp(main);
+  }
+
+  it('turns on from Settings, Appearance', async () => {
+    const main = renderApp(new FakeMain({ projects: [billing, loom], sessions: [session({ title: 'Fix login' })] }));
+    expect(groups()).toEqual([]);
+
+    fireEvent.click(within(inbox()).getByRole('button', { name: 'Settings' }));
+    settingsPage('Appearance');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Group by Project' }));
+
+    await waitFor(() => expect(groups()).toEqual(['loom']));
+    expect(main.calls('settings.set')).toEqual([{ groupByProject: true }]);
+  });
+
+  it('lists each Project’s Sessions under its name, Projects by name, pinned Sessions then the most recent first, and steps in that order', async () => {
+    await renderGrouped([
+      session({ title: 'Loom recent', updatedAt: NOW - 60_000 }),
+      session({ title: 'Billing recent', projectId: billing.id, updatedAt: NOW - 2 * 60_000 }),
+      session({ title: 'Loom pinned', pinned: true, updatedAt: NOW - 9 * 60_000 }),
+      session({ title: 'Billing older', projectId: billing.id, updatedAt: NOW - 5 * 60_000 }),
+    ]);
+
+    expect(groups()).toEqual(['billing-api', 'loom']);
+    expect(rows(group('billing-api'))).toEqual(['Billing recent', 'Billing older']);
+    expect(rows(group('loom'))).toEqual(['Loom pinned', 'Loom recent']);
+    expect(within(within(group('loom')).getByRole('listitem', { name: 'Loom recent' })).getByTitle('loom')).toBeTruthy();
+    expect(within(group('loom')).getByRole('button', { name: 'loom' }).textContent).toBe('loom');
+
+    fireEvent.keyDown(document.body, { key: 'j' });
+    expect(current()).toEqual(['Billing recent']);
+    fireEvent.keyDown(document.body, { key: '3', code: 'Digit3', ctrlKey: true });
+    expect(current()).toEqual(['Loom pinned']);
+  });
+
+  it('keeps a Session tree whole in its group, the count as it is, and the other sections ungrouped', async () => {
+    const parent = session({ title: 'Plan', updatedAt: NOW - 10 * 60_000 });
+    await renderGrouped([
+      parent,
+      session({ title: 'Nested', parentId: parent.id, treeId: parent.id, updatedAt: NOW - 60_000 }),
+      session({ title: 'Billing', projectId: billing.id }),
+      session({ title: 'Busy', status: 'working', waitingReason: undefined }),
+    ]);
+
+    expect(rows(within(group('loom')).getByRole('list', { name: 'Plan’s Session tree' }))).toEqual(['Nested', 'Plan']);
+    expect(inbox().querySelector('.side-list > .section-head')!.textContent).toContain('3');
+    fireEvent.click(within(inbox()).getByRole('button', { name: 'Working' }));
+    expect(rows(within(inbox()).getByRole('list', { name: 'Working' }))).toEqual(['Busy']);
+    expect(groups()).toEqual(['billing-api', 'loom']);
+  });
+
+  it('groups the Sessions of a Project removed from Loom under its name', async () => {
+    const main = await renderGrouped([session({ title: 'Left over', projectId: 9 }), session({ title: 'Fix login' })]);
+    act(() => main.publish('removedProjects', [{ id: 9, name: 'attic', color: 'blue' }]));
+
+    expect(groups()).toEqual(['attic', 'loom']);
+    fireEvent.keyDown(document.body, { key: 'j' });
+    expect(current()).toEqual(['Left over']);
+  });
+
+  it('folds a group to its count and an unread dot, and keeps it folded while the Inbox is collapsed', async () => {
+    await renderGrouped([session({ title: 'Unread', unread: true }), session({ title: 'Read' }), session({ title: 'Billing', projectId: billing.id })]);
+    const separator = (name: RegExp) => within(inbox()).getByRole('button', { name });
+    expect(separator(/^loom/).getAttribute('aria-expanded')).toBe('true');
+
+    fireEvent.click(separator(/^loom/));
+    fireEvent.click(separator(/^billing-api/));
+
+    expect(within(group('loom')).queryAllByRole('listitem')).toEqual([]);
+    expect(separator(/^loom/).getAttribute('aria-expanded')).toBe('false');
+    expect(separator(/^loom/).textContent).toBe('loom2');
+    expect(within(separator(/^loom/)).getByRole('img', { name: 'Unread' })).toBeTruthy();
+    expect(separator(/^billing-api/).textContent).toBe('billing-api1');
+    expect(within(separator(/^billing-api/)).queryByRole('img', { name: 'Unread' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse the Inbox' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show the Inbox' }));
+    expect(within(group('loom')).queryAllByRole('listitem')).toEqual([]);
+
+    fireEvent.click(separator(/^loom/));
+    expect(rows(group('loom'))).toEqual(['Unread', 'Read']);
+  });
+
+  it('reaches a folded group’s Sessions with the shortcuts, unfolding only the group of the one selected', async () => {
+    await renderGrouped([
+      session({ title: 'Loom one' }),
+      session({ title: 'Billing one', projectId: billing.id }),
+      session({ title: 'Loom busy', status: 'working', waitingReason: undefined }),
+    ]);
+    for (const name of ['loom', 'billing-api']) fireEvent.click(within(inbox()).getByRole('button', { name }));
+    fireEvent.click(within(inbox()).getByRole('button', { name: 'Working' }));
+
+    fireEvent.click(within(inbox()).getByRole('button', { name: 'Loom busy' }));
+    expect(within(group('loom')).queryAllByRole('listitem')).toEqual([]);
+
+    fireEvent.keyDown(document.body, { key: '2', code: 'Digit2', ctrlKey: true });
+    expect(rows(group('loom'))).toEqual(['Loom one']);
+    expect(current()).toEqual(['Loom one']);
+    expect(within(group('billing-api')).queryAllByRole('listitem')).toEqual([]);
+  });
+
+  it('unfolds the group of a Session that entered the Inbox after the toast that opens it', async () => {
+    const parent = session({ title: 'Plan' });
+    const nested = session({ title: 'Nested', parentId: parent.id, treeId: parent.id, status: 'working', waitingReason: undefined });
+    const main = await renderGrouped([parent, nested]);
+    fireEvent.click(within(inbox()).getByRole('button', { name: 'loom' }));
+
+    act(() => main.publish('nestedSessionAction', { kind: 'messaged', parentId: parent.id, sessionId: nested.id }));
+    act(() => main.publish('sessions', [parent, { ...nested, status: 'waiting', waitingReason: 'question' }]));
+    fireEvent.click(within(screen.getByRole('group', { name: 'What was done' })).getByRole('button', { name: 'Open' }));
+
+    expect(current()).toEqual(['Nested']);
+  });
+
+  it('unfolds the group of a Session selected while it is being archived', async () => {
+    const going = session({ title: 'Going', status: 'archived', waitingReason: undefined, archiving: { steps: ['stop-agent'], done: 0, before: { status: 'waiting', waitingReason: 'finished', updatedAt: NOW }, startedAt: NOW } });
+    const main = await renderGrouped([going]);
+    fireEvent.click(within(inbox()).getByRole('button', { name: 'loom' }));
+
+    act(() => main.publish('openSession', { sessionId: going.id, click: 1 }));
+
+    expect(current()).toEqual(['Going']);
   });
 });

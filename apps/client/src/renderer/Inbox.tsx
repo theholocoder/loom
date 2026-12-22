@@ -2,23 +2,27 @@ import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleAl
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { mergeRequestRef, readCiOf, type BabysitCi, type Project, type Session } from '../shared/api';
 import { countText } from '../shared/counted';
-import { PROJECT_COLOR_NAMES } from '../shared/projects';
+import { byProjectName, PROJECT_COLOR_NAMES } from '../shared/projects';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { useDates } from './dates';
 import { useNow } from './now';
 import { ArchiveBar, archivePhase, archiveStepsText, ArchiveStepLine, ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
 import { ProjectAvatar } from './ProjectAvatar';
+import { groupKeyOf } from './my-forge-items';
+import { ProjectGroup } from './ProjectGroup';
 import { NewSessionDraftEntry, settingUp, StatusIcon, useDraftedSessionIds, type NewSessionDraft } from './Sessions';
 import { NestedSessionsIcon } from './NestedSessions';
 import { SessionDots } from './NestedSessionsPanel';
 import { isSnoozed, SnoozeButton } from './Snooze';
 import { canMarkUnread, useSessionMenu } from './SessionMenu';
 import { copyable } from './ContextMenu';
+import { UnreadDot } from './UnreadDot';
 
 export interface InboxProps {
   sessions: Session[];
-  projects: Project[];
+  projectsWithRemoved: Project[];
+  groupByProject: boolean;
   selectedId: number | undefined;
   onSelect: (session: Session) => void;
   newSessionShown: boolean;
@@ -26,14 +30,12 @@ export interface InboxProps {
   onDiscardNewSessionDraft: () => void;
 }
 
-export function InboxList({ sessions: current, projects, selectedId, onSelect, newSessionShown, onOpenNewSessionDraft, onDiscardNewSessionDraft }: InboxProps) {
+export function InboxList({ sessions: current, projectsWithRemoved, groupByProject, selectedId, onSelect, newSessionShown, onOpenNewSessionDraft, onDiscardNewSessionDraft }: InboxProps) {
   const now = useNow();
   const drafted = useDraftedSessionIds();
   const sessions = current.map(placedWhereItWas);
   const asItIs = new Map(current.map((s) => [s.id, s]));
-  const removed = useTopic('removedProjects');
   const removedIds = useRemovedProjectIds();
-  const projectsWithRemoved = [...projects, ...(removed ?? []).map((p) => ({ ...unknownProject(p.id), name: p.name, color: p.color }))];
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
   const toggleTree = (treeId: number) =>
     setCollapsed((was) => {
@@ -111,7 +113,15 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect, n
           <InboxIcon className="sm" /> Inbox<span className="grow" />
           {entries.length}
         </div>
-        {entries.length === 0 ? <div className="empty">Nothing needs you right now.</div> : sectionCards('Inbox', entries)}
+        {entries.length === 0 ? <div className="empty">Nothing needs you right now.</div> : groupByProject ? (
+          inboxGroups(entries, projectsWithRemoved).map(({ project, sessions: grouped }) => (
+            <ProjectGroup key={project.id} screen="inbox" group={groupKeyOf(project)} name={project.name} count={grouped.length} unread={grouped.some((s) => s.unread)}>
+              {sectionCards(project.name, grouped)}
+            </ProjectGroup>
+          ))
+        ) : (
+          sectionCards('Inbox', entries)
+        )}
       </div>
       <div className="side-bottom">
         <Section label="Pending approval" icon={Hourglass} sessions={pending} opensOn={holdsViewed(pending)}>
@@ -131,6 +141,11 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect, n
   );
 }
 
+export function useProjectsWithRemoved(projects: Project[]): Project[] {
+  const removed = useTopic('removedProjects') ?? [];
+  return [...projects, ...removed.map((p) => ({ ...unknownProject(p.id), name: p.name, color: p.color }))];
+}
+
 function placedWhereItWas(session: Session): Session {
   const { archiving } = session;
   if (session.status !== 'archived' || !archiving) return session;
@@ -142,12 +157,24 @@ function inInbox(session: Session): boolean {
   return session.status === 'waiting' && !isSnoozed(session) && !isPendingApproval(session);
 }
 
+export function isShownInInbox(session: Session): boolean {
+  return inInbox(placedWhereItWas(session));
+}
+
 export function inboxCount(sessions: Session[]): number {
   return inboxEntries(sessions.map(placedWhereItWas)).length;
 }
 
-export function inboxOrder(sessions: Session[]): Session[] {
-  return sessionTrees(inboxEntries(sessions)).flatMap((tree) => tree.members);
+export function inboxOrder(sessions: Session[], projectsWithRemoved: Project[], groupByProject: boolean): Session[] {
+  const entries = inboxEntries(sessions);
+  const lists = groupByProject ? inboxGroups(entries, projectsWithRemoved).map((group) => group.sessions) : [entries];
+  return lists.flatMap((list) => sessionTrees(list).flatMap((tree) => tree.members));
+}
+
+function inboxGroups(entries: Session[], projectsWithRemoved: Project[]): { project: Project; sessions: Session[] }[] {
+  return [...new Set(entries.map((s) => s.projectId))]
+    .map((id) => ({ project: projectOf(id, projectsWithRemoved), sessions: entries.filter((s) => s.projectId === id) }))
+    .sort((a, b) => byProjectName(a.project, b.project));
 }
 
 function inboxEntries(sessions: Session[]): Session[] {
@@ -461,10 +488,6 @@ function PinMark() {
       <Pin className="sm" />
     </span>
   );
-}
-
-function UnreadDot() {
-  return <span className="unread-dot" role="img" aria-label="Unread" />;
 }
 
 function Section({ label, icon: Icon, sessions, opensOn = false, shownWhenEmpty = false, collapsed, children }: { label: string; icon: LucideIcon; sessions: Session[]; opensOn?: boolean; shownWhenEmpty?: boolean; collapsed?: ReactNode; children: ReactNode }) {

@@ -4,7 +4,7 @@ import { DEFAULT_BRANCH_PREFIX, WORKING_COPY_CHOICES, type AvatarImage, type Che
 import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf } from '../../shared/branches';
 import { checkDelegationInstructions } from '../../shared/nested-sessions';
 import { checkWorktreeScript } from '../../shared/worktree-script';
-import { AVATAR_IMAGE_MAX_BYTES, AVATAR_IMAGE_TYPES, avatarError, isProjectColor, nextProjectColor, projectColorOf, projectNameError } from '../../shared/projects';
+import { AVATAR_IMAGE_MAX_BYTES, AVATAR_IMAGE_TYPES, avatarError, byProjectName, isProjectColor, nextProjectColor, projectColorOf, projectNameError } from '../../shared/projects';
 import { NATIVE_ENVIRONMENT_ID } from '../../shared/environment-ids';
 import { pathInEnvironment } from '../../shared/environment-paths';
 import { UserError } from '../../shared/errors';
@@ -112,7 +112,7 @@ export class Projects {
   }
 
   list(): Project[] {
-    return [...this.projects.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+    return [...this.projects.values()].sort(byProjectName);
   }
 
   get(id: number): Project | undefined {
@@ -120,7 +120,7 @@ export class Projects {
   }
 
   listRemoved(): RemovedProject[] {
-    return [...this.removed.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+    return [...this.removed.values()].sort(byProjectName);
   }
 
   async link({ path, environmentId = NATIVE_ENVIRONMENT_ID, restore }: { path: string; environmentId?: string; restore?: number }): Promise<Project> {

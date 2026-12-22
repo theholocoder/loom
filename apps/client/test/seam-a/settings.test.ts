@@ -18,6 +18,17 @@ async function settingsWith(options: Partial<SettingsOptions> = {}): Promise<Set
 }
 
 describe("Loom's settings", () => {
+  it('group nothing by Project until the user turns it on, and only take on or off', async () => {
+    const settings = await settingsWith();
+    expect(settings.value.groupByProject).toBe(false);
+
+    await settings.run('settings.set', { groupByProject: true });
+    expect(settings.value.groupByProject).toBe(true);
+
+    await expect(settings.run('settings.set', { groupByProject: 'yes' as never })).rejects.toThrow('Whether lists are grouped by Project');
+    expect(settings.value.groupByProject).toBe(true);
+  });
+
   it('keep the default agent the user picked over the first ready one adopted meanwhile', async () => {
     const settings = await settingsWith();
 

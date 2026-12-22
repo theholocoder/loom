@@ -2,10 +2,12 @@ import { MessagesSquare, RotateCw, Search, SlidersHorizontal } from 'lucide-reac
 import { Fragment, useId, useRef, useState, type ReactNode } from 'react';
 import { accountKey, FORGE_LIST_SORTS, type Either, type ForgeAccount, type ForgeAccountFailure, type ForgeListSort, type Project, type Session } from '../shared/api';
 import { ErrorAlert } from './action';
+import { useTopic } from './api';
 import { useRead } from './forge-read';
-import { groupsOf, itemKey, OTHER_REPOSITORIES, type ForgeItem, type ItemGroup } from './my-forge-items';
+import { groupsOf, itemKey, projectOf, type ForgeItem } from './my-forge-items';
 import { Popover, Select } from './Popover';
 import { ProjectAvatar } from './ProjectAvatar';
+import { ProjectGroup, type GroupedScreen } from './ProjectGroup';
 
 export interface MyForgeListing<T extends ForgeItem> {
   accounts: ForgeAccount[];
@@ -14,6 +16,7 @@ export interface MyForgeListing<T extends ForgeItem> {
 }
 
 export function MyForgeList<T extends ForgeItem>({
+  screen,
   title,
   noun,
   load,
@@ -24,12 +27,13 @@ export function MyForgeList<T extends ForgeItem>({
   row,
   detail,
 }: {
+  screen: GroupedScreen;
   title: string;
   noun: { one: string; a: string; many: string };
   load: () => Promise<MyForgeListing<T>>;
   sort: ForgeListSort;
   onSort: (sort: ForgeListSort) => void;
-  shown: (items: T[], search: string) => ItemGroup<T>[];
+  shown: (items: T[], search: string) => T[];
   filters: (listed: MyForgeListing<T> | undefined) => ReactNode;
   row: (item: T) => ReactNode;
   detail: (item: T) => ReactNode;
@@ -39,8 +43,30 @@ export function MyForgeList<T extends ForgeItem>({
   const [selectedKey, setSelectedKey] = useState<string>();
   const refresh = () => setGeneration((n) => n + 1);
   const { value: listed, loading, error } = useRead(load, [generation]);
-  const groups = listed ? shown(listed.items, search) : [];
+  const projects = useTopic('projects') ?? [];
+  const groupByProject = useTopic('settings')?.groupByProject ?? false;
+  const items = listed ? shown(listed.items, search) : [];
   const selected = listed?.items.find((item) => itemKey(item) === selectedKey);
+
+  const rows = (list: T[]) => (
+    <ul>
+      {list.map((item) => {
+        const project = projectOf(item, projects);
+        return (
+          <li key={itemKey(item)}>
+            <button type="button" className={itemKey(item) === selectedKey ? 'my-row on' : 'my-row'} aria-pressed={itemKey(item) === selectedKey} onClick={() => setSelectedKey(itemKey(item))}>
+              {project && (
+                <span title={project.name}>
+                  <ProjectAvatar project={project} size={22} />
+                </span>
+              )}
+              <span className="my-row-text">{row(item)}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
 
   return (
     <div className="dash my-list-page">
@@ -87,27 +113,16 @@ export function MyForgeList<T extends ForgeItem>({
                 Sign in with <code>gh auth login</code> or <code>glab auth login</code>, then refresh.
               </p>
             </div>
-          ) : groups.length === 0 ? (
+          ) : items.length === 0 ? (
             <p className="muted empty">{listed.items.length === 0 ? `No open ${noun.many}.` : `No ${noun.one} matches.`}</p>
-          ) : (
-            groups.map((group) => (
-              <section key={group.key} className="my-group" aria-label={group.project?.name ?? OTHER_REPOSITORIES}>
-                <h2 className="row">
-                  {group.project ? <ProjectAvatar project={group.project} size={18} /> : null}
-                  {group.project?.name ?? OTHER_REPOSITORIES}
-                  <span className="muted">{group.items.length}</span>
-                </h2>
-                <ul>
-                  {group.items.map((item) => (
-                    <li key={itemKey(item)}>
-                      <button type="button" className={itemKey(item) === selectedKey ? 'my-row on' : 'my-row'} aria-pressed={itemKey(item) === selectedKey} onClick={() => setSelectedKey(itemKey(item))}>
-                        {row(item)}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
+          ) : groupByProject ? (
+            groupsOf(items, projects).map((group) => (
+              <ProjectGroup key={group.key} screen={screen} group={group.key} name={group.name} count={group.items.length}>
+                {rows(group.items)}
+              </ProjectGroup>
             ))
+          ) : (
+            rows(items)
           )}
         </div>
         <div className="my-detail">{selected ? <Fragment key={itemKey(selected)}>{detail(selected)}</Fragment> : <p className="muted empty">Select {noun.a} to see it here.</p>}</div>
@@ -192,7 +207,7 @@ export function FiltersButton({ active, onClear, children }: { active: number; o
 }
 
 export function PlaceFilters({ items, accounts, projects, hiddenGroups, hiddenAccounts, onChange }: { items: ForgeItem[] | undefined; accounts: ForgeAccount[]; projects: Project[]; hiddenGroups: string[]; hiddenAccounts: string[]; onChange: (part: { hiddenGroups?: string[]; hiddenAccounts?: string[] }) => void }) {
-  const groups = groupsOf(items, projects);
+  const groups = groupsOf(items ?? [], projects);
   return (
     <>
       {groups.length > 0 && (

@@ -19,6 +19,7 @@ export function MyIssues({ onOpenSession, onStartSession }: { onOpenSession: (se
   const [view, change] = useView(useTopic('settings')?.myIssues ?? DEFAULT_MY_ISSUES_VIEW, (myIssues) => api.invoke('settings.set', { myIssues }), 'My issues');
   return (
     <MyForgeList<MyIssue>
+      screen="issues"
       title="My issues"
       noun={{ one: 'issue', a: 'an issue', many: 'issues' }}
       load={() => api.invoke('forge.myIssues').then(({ issues, ...rest }) => ({ ...rest, items: issues }))}

@@ -88,12 +88,22 @@ function openScreen(main: FakeMain) {
 const titles = (view: HTMLElement) => within(view).queryAllByRole('button', { pressed: false }).concat(within(view).queryAllByRole('button', { pressed: true })).map((b) => b.querySelector('.my-row-title')?.textContent).filter(Boolean);
 
 describe('My merge requests', () => {
-  it("lists the merge requests under their Project, the rest under Other repositories, most recently updated first", async () => {
+  it('lists the merge requests as one list unless grouped by Project', async () => {
     const main = new FakeMain({ projects: [project] }, { 'forge.myMergeRequests': () => listed });
     const view = openScreen(main);
 
+    await within(view).findByRole('button', { name: /Add retries/ });
+    expect(within(view).queryAllByRole('region')).toEqual([]);
+    expect(titles(view)).toHaveLength(3);
+  });
+
+  it("lists the merge requests under their Project when grouped, the rest under Other repositories, most recently updated first", async () => {
+    const main = new FakeMain({ projects: [project] }, { 'forge.myMergeRequests': () => listed });
+    await main.invoke('settings.set', { groupByProject: true });
+    const view = openScreen(main);
+
     const loom = await within(view).findByRole('region', { name: 'loom' });
-    expect(within(loom).getAllByRole('button').map((b) => b.querySelector('.my-row-title')?.textContent)).toEqual(['Add retries', 'New header']);
+    expect(within(loom).getAllByRole('button', { pressed: false }).map((b) => b.querySelector('.my-row-title')?.textContent)).toEqual(['Add retries', 'New header']);
     const other = within(view).getByRole('region', { name: 'Other repositories' });
     expect(within(other).getByRole('button', { name: /Fix login/ })).toBeTruthy();
     expect(within(loom).getByRole('button', { name: /Add retries/ }).textContent).toMatch(/Failed/);
