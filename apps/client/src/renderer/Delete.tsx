@@ -63,7 +63,7 @@ export function useDelete(): Deleter {
         const found = await serversAsked.current;
         serversAsked.current = undefined;
         if (found?.length && !asked.servers?.length) return;
-        const left = leaving(asked.session.id);
+        const left = leaving(asked.session.id, below);
         const result = await api.invoke('sessions.delete', { id: asked.session.id, ...choice });
         if (result.deleted) {
           close();

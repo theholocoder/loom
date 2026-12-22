@@ -367,7 +367,7 @@ describe('a Merge request merged or closed', () => {
       </ApiProvider>,
     );
     const row = screen.getByRole('listitem', { name: 'Fix login' });
-    expect(within(row).getByRole('img', { name: 'Merged with unsaved work' })).toBeTruthy();
+    expect(within(row).getByText('Merged with unsaved work')).toBeTruthy();
 
     fireEvent.click(within(row).getByRole('button', { name: 'Fix login' }));
     const log = screen.getByRole('log', { name: 'Conversation' });
@@ -400,7 +400,7 @@ describe('a Merge request merged or closed', () => {
         <App />
       </ApiProvider>,
     );
-    expect(within(screen.getByRole('listitem', { name: 'Fix login' })).getByRole('img', { name: 'Closed with unsaved work' })).toBeTruthy();
+    expect(within(screen.getByRole('listitem', { name: 'Fix login' })).getByText('Closed with unsaved work')).toBeTruthy();
   });
 
   it('marks the Archived section and row of a Session archived as closed without merging, with a card saying so', () => {

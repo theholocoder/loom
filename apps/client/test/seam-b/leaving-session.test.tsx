@@ -5,6 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import type { Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+import { startNewSession } from './new-session';
 
 afterEach(cleanup);
 
@@ -144,6 +145,32 @@ describe('archiving the Session shown', () => {
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Archive' }));
     await toast();
     expect(current()).toBe('After');
+  });
+
+  it('goes on from a Nested session shown when its Parent session is archived or deleted with it, and Undo leaves the selection', async () => {
+    const tree = [session(1, 'Plan', { updatedAt: 900 }), session(2, 'Nested', { parentId: 1, treeId: 1, updatedAt: 800 }), session(3, 'After', { updatedAt: 700 })];
+    renderApp(tree);
+    open('Nested');
+    fireEvent.contextMenu(inbox().getByRole('button', { name: 'Plan' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Archive' }));
+    const undo = within(await toast()).getByRole('button', { name: 'Undo' });
+    expect(current()).toBe('After');
+    await act(async () => fireEvent.click(undo));
+    expect(current()).toBe('After');
+  });
+
+  it('keeps the New Session form open when the Session behind it is archived and that is undone', async () => {
+    renderApp(three);
+    open('First');
+    startNewSession();
+    const form = () => screen.queryByRole('main', { name: 'New Session' });
+    expect(form()).toBeTruthy();
+    fireEvent.click(row('First').getByRole('button', { name: 'Archive' }));
+    const undo = within(await toast()).getByRole('button', { name: 'Undo' });
+    await act(async () => fireEvent.click(undo));
+    expect(inbox().getByRole('listitem', { name: 'First' })).toBeTruthy();
+    expect(form()).toBeTruthy();
   });
 
   it('goes to the next Session of its Session tree', async () => {

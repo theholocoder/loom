@@ -191,7 +191,7 @@ export class Sessions {
   private readonly reopening = new Map<number, Promise<void>>();
   private readonly scripts = new Map<number, RunningScript>();
   private readonly scriptFailures = new Map<number, string>();
-  private readonly archivedFrom: Map<number, WaitingReason>;
+  private readonly archivedFrom: Map<number, Pick<StatusChange, 'waitingReason' | 'error'>>;
   private readonly removing = new Set<number>();
   private readonly asks: Map<number, Map<number, string>>;
   private readonly grants: Map<number, Set<ApprovalCategory>>;
@@ -800,10 +800,12 @@ export class Sessions {
     if (this.store.get(id).status !== 'archived') throw new UserError('This Session is not archived.');
     const gone = await this.reopen(id, startFresh, () => {
       this.assertCanReopen(id);
-      this.setStatus(id, { status: 'waiting', waitingReason: this.archivedFrom.get(id) ?? 'finished' });
+      this.setStatus(id, { status: 'waiting', ...(this.archivedFrom.get(id) ?? { waitingReason: 'finished' }) });
       this.archivedFrom.delete(id);
     });
-    return gone ? { reopened: false, branchGone: gone } : { reopened: true };
+    if (gone) return { reopened: false, branchGone: gone };
+    void this.diffs.lookUpStat(id);
+    return { reopened: true };
   }
 
   private async prompt(id: number, text: string, newAttachments: NewAttachment[], { reopening = false, byParent = false, carriesResults = false } = {}): Promise<MessageDelivery> {
@@ -1773,7 +1775,7 @@ export class Sessions {
   private markArchived(id: number): void {
     const was = this.store.get(id);
     if (was.status === 'archived') return;
-    this.archivedFrom.set(id, inRunOrAsking(was) ? 'stopped' : (was.waitingReason ?? 'finished'));
+    this.archivedFrom.set(id, inRunOrAsking(was) ? { waitingReason: 'stopped' } : { waitingReason: was.waitingReason ?? 'finished', error: was.error });
     this.endRun(id);
     this.nestedSessionInbox.drop(id);
     this.setStatus(id, { status: 'archived' });

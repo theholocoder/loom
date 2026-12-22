@@ -313,7 +313,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
       ].filter(Boolean);
   const blocked = !archiving && isBlocked(session);
   const showsReason = waiting && !archiving && !setup;
-  const showsBranch = !!branch && (!waiting || session.workingCopy.kind === 'checkout' || branchSaysMore(branch, session.title, issue?.number));
+  const showsBranch = !!branch && (!waiting || session.workingCopy.kind === 'checkout' || branchSaysMore(branch, session, project.branchPrefix));
   const hiddenBranch = showsBranch || archiving ? undefined : branch;
   const tooltip = archiving ? (archive === 'done' ? undefined : archiveStepsText(archiving)) : [showsReason && reasonText(session), hiddenBranch && `Branch: ${hiddenBranch}`].filter(Boolean).join('\n') || undefined;
   const className = ['item', 'B-item', session.unread && 'unread', selected && 'sel', snoozing && 'menu-open', blocked && `blocked blocked-${session.waitingReason}`, nested && 'nested', setup === 'running' && 'setting-up', archive && `archive-${archive}`]

@@ -77,7 +77,7 @@ export function useArchive(): Archiver {
         if (asked.has(id)) throw new UserError(BEING_ARCHIVED);
         setHeld(undefined);
         let result: ArchiveResult;
-        const left = leaving(id);
+        const left = leaving(id, unarchived);
         asked.add(id);
         try {
           result = await api.invoke('sessions.archive', { id, ...choice });

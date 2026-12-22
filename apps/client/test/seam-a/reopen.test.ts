@@ -185,6 +185,19 @@ describe('undoing an archive', () => {
     await waitFor(main.api, 'transcript', (items) => items.filter((i) => i.kind === 'agent').length === 2, { sessionId: created.id });
   });
 
+  it('brings one that failed back with its error and its change counts', async () => {
+    const { machine, checkout } = machineWith({ turns: [{ error: 'Rate limit exceeded' }] });
+    const { main, project } = await withProject(machine, checkout);
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
+    const failed = (await waitFor(main.api, 'sessions', session(id, (s) => s.waitingReason === 'error'))).find((s) => s.id === id)!;
+    expect(failed.error).toContain('Rate limit exceeded');
+    await main.api.invoke('sessions.archive', { id });
+
+    await main.api.invoke('sessions.unarchive', { id });
+
+    await waitFor(main.api, 'sessions', session(id, (s) => s.waitingReason === 'error' && s.error === failed.error && s.diffStat?.files === 0));
+  });
+
   it('brings one archived mid-run back Stopped', async () => {
     const { machine, checkout } = machineWith({ turns: [{ chunks: ['Working on it'], hold: 'never' }] });
     const { main, project } = await withProject(machine, checkout);

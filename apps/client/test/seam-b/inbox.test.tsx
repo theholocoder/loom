@@ -146,7 +146,7 @@ describe('the Inbox', () => {
     const long = 'Refactor the computation of taxes on invoices so that rounding happens once per lin…';
     renderApp(
       new FakeMain({
-        projects: [loom],
+        projects: [loom, { ...billing, branchPrefix: 'team/loic' }],
         sessions: [
           session({ title: 'Fix broken links', workingCopy: worktree, branch: 'loom/fix-broken-links' }),
           session({ title: "Don't fail on the café's page", workingCopy: worktree, branch: 'fix/dont-fail-cafes-page' }),
@@ -154,6 +154,8 @@ describe('the Inbox', () => {
           session({ title: long, workingCopy: worktree, branch: 'loom/rounding-happens-once-per-line' }),
           session({ title: 'Second try', workingCopy: worktree, branch: 'loom/second-try-2' }),
           session({ title: 'Named by hand', workingCopy: worktree, branch: 'release/v2' }),
+          session({ title: 'Login page', workingCopy: worktree, branch: 'hotfix/login' }),
+          session({ title: 'Fix login', projectId: billing.id, workingCopy: worktree, branch: 'team/loic/fix-login' }),
           session({ title: 'main', branch: 'main' }),
         ],
       }),
@@ -166,7 +168,8 @@ describe('the Inbox', () => {
       [undefined, 'Branch: loom/12-wrong-currency'],
       [undefined, 'Branch: loom/rounding-happens-once-per-line'],
     ]);
-    expect(['Second try', 'Named by hand', 'main'].map(branch)).toEqual(['loom/second-try-2', 'release/v2', 'main']);
+    expect([branch('Fix login'), tooltip('Fix login')]).toEqual([undefined, 'Branch: team/loic/fix-login']);
+    expect(['Second try', 'Named by hand', 'Login page', 'main'].map(branch)).toEqual(['loom/second-try-2', 'release/v2', 'hotfix/login', 'main']);
   });
 
   it('puts pinned Sessions first, then the blocked ones, then the rest, each by latest, counts the blocked ones, and steps in that order', () => {

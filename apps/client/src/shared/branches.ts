@@ -2,6 +2,8 @@ import type { ExistingBranch } from './api';
 
 const SLUG_SOFT_LIMIT = 40;
 
+export const SEMANTIC_PREFIXES = ['feat', 'fix', 'refactor', 'perf', 'docs', 'test', 'build', 'ci', 'chore', 'style'];
+
 const FILLER_WORDS = new Set(['the', 'a', 'an', 'of', 'to', 'in', 'on', 'at', 'for', 'and', 'or', 'with', 'from', 'into', 'by', 'as', 'please']);
 
 const OPENERS = [
@@ -109,12 +111,17 @@ function wordsOf(text: string): string[] {
   return text.normalize('NFKD').toLowerCase().replace(/['‘’ʼ]/g, '').match(/[a-z0-9]+/g) ?? [];
 }
 
-export function branchSaysMore(branch: string, title: string, issue?: number): boolean {
+function withoutPrefix(branch: string, prefix: string): string {
+  const generic = [prefix, ...SEMANTIC_PREFIXES].find((start) => start && branch.startsWith(`${start}/`));
+  return generic ? branch.slice(generic.length + 1) : branch;
+}
+
+export function branchSaysMore(branch: string, { title, issue }: { title: string; issue?: { number: number } }, prefix: string): boolean {
   const inTitle = wordsOf(title);
   const unaccented = wordsOf(title.normalize('NFD').replace(/\p{M}/gu, ''));
   const cut = title.endsWith('…') ? inTitle.pop() : undefined;
-  const known = new Set([...inTitle, ...unaccented, ...(issue === undefined ? [] : [String(issue)])]);
-  const words = wordsOf(branch.slice(branch.indexOf('/') + 1));
+  const known = new Set([...inTitle, ...unaccented, ...(issue ? [String(issue.number)] : [])]);
+  const words = wordsOf(withoutPrefix(branch, prefix));
   const unknown = words.findIndex((word) => !known.has(word));
   return unknown >= 0 && !(cut && words[unknown]!.startsWith(cut));
 }
