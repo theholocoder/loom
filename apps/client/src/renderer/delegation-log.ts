@@ -25,8 +25,10 @@ function holdsSomethingToAnswer(turn: TranscriptItem[]): boolean {
 
 export function lookOf(turn: TranscriptItem[]): 'quiet' | 'needs' | undefined {
   const [asked] = turn;
-  if (asked?.kind !== 'user' || !startedByNotifications(asked)) return undefined;
-  if (asked.report?.attention === 'needs' || asked.notifications!.some((notification) => notification.kind === 'failed')) return 'needs';
+  if (asked?.kind !== 'user') return undefined;
+  if (asked.report?.attention === 'needs') return 'needs';
+  if (!startedByNotifications(asked)) return undefined;
+  if (asked.notifications!.some((notification) => notification.kind === 'failed')) return 'needs';
   return holdsSomethingToAnswer(turn) ? undefined : 'quiet';
 }
 

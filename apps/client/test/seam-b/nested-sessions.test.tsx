@@ -329,6 +329,37 @@ describe("a Parent session's conversation between the user's messages", () => {
     expect(filter(/^Needs you/).textContent).toBe('Needs you (0)');
   });
 
+  it("marks and counts a reply to the user's message reported as needing them, until they write", () => {
+    const items: TranscriptItem[] = [
+      { kind: 'user', id: 0, text: 'Redesign the checkout', report: { attention: 'needs', note: 'Pick the currency.' } },
+      { kind: 'agent', id: 1, text: 'Which currency should it use?', streaming: false },
+    ];
+    const main = showParent(items);
+
+    expect(conversation().getByText('Redesign the checkout')).toBeTruthy();
+    expect(conversation().getByText('Which currency should it use?')).toBeTruthy();
+    expect(conversation().getAllByText('Needs you')).toHaveLength(1);
+    expect(filter(/^Needs you/).textContent).toBe('Needs you (1)');
+
+    act(() => main.publish('transcript', [...items, { kind: 'user', id: 2, text: 'Euros.' }], { sessionId: root.id }));
+    expect(filter(/^Needs you/).textContent).toBe('Needs you (0)');
+  });
+
+  it.each(['none', 'update'] as const)("shows a reply to the user's message reported as %s in full, unmarked, even with notifications sent along", (attention) => {
+    showParent([
+      { kind: 'user', id: 0, text: 'Redesign the checkout', report: { attention, note: 'Cart started.' } },
+      { kind: 'agent', id: 1, text: 'I started the cart.', streaming: false },
+      { kind: 'user', id: 2, text: 'And the totals?', notifications: finished(cart), report: { attention, note: 'Totals next.' } },
+      { kind: 'agent', id: 3, text: 'The totals come next.', streaming: false },
+    ]);
+
+    expect(conversation().getByText('I started the cart.')).toBeTruthy();
+    expect(conversation().getByText('The totals come next.')).toBeTruthy();
+    expect(conversation().queryByRole('button', { name: /update/ })).toBeNull();
+    expect(conversation().queryByText('Needs you')).toBeNull();
+    expect(filter(/^Needs you/).textContent).toBe('Needs you (0)');
+  });
+
   it("treats a turn ended without a report as an update, its note the start of the Parent session's message", () => {
     showParent([...started, { kind: 'user', id: 2, text: '', notifications: finished(cart) }, { kind: 'agent', id: 3, text: 'The cart is done.\n\nIt has tests too.', streaming: false }]);
 

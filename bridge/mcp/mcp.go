@@ -198,9 +198,9 @@ var nestedSessionTools = []map[string]any{{
 }, {
 	"name":  Report,
 	"title": "Report",
-	"description": "On a turn Nested session notifications started, tell Loom how much it needs the user, with a one-line note. " +
-		"Loom shows the turn by it: none and update fold into a quiet log of updates under the note, and needs shows your message in full, marked as needing the user. " +
-		"Write your message as usual; call this once, before you end the turn. It is refused on a turn that answers the user's own message, which the user always sees in full.",
+	"description": "Tell Loom how much this turn needs the user, with a one-line note: on every turn Nested session notifications started, and on one that answers the user's own message when it needs something back from them. " +
+		"Loom shows the turn by it: needs shows your message in full, marked as needing the user until they write; none and update fold a turn notifications started into a quiet log of updates under the note, and leave an answer to the user in full. " +
+		"Write your message as usual; call this once, before you end the turn.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{

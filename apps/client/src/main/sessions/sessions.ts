@@ -1,7 +1,7 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
 import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
-import { heldBackTogether, startedByNotifications, type HeldBack } from '../../shared/nested-sessions';
+import { heldBackTogether, type HeldBack } from '../../shared/nested-sessions';
 import { issueBranch, namedByModel, suggestBranch } from '../../shared/branches';
 import { SessionForks, type GivenContext, type NativeFork } from './session-forks';
 import { ForkRefused, ResumeRefused, type ConversationFork, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type Steered } from '../agents/adapter';
@@ -2294,7 +2294,7 @@ export class Sessions {
 
   private reportTurn(parentId: number, report: DelegationReport): boolean {
     const asked = this.transcripts.loaded(parentId)?.value.findLast((item) => item.kind === 'user');
-    if (asked?.kind !== 'user' || !startedByNotifications(asked)) return false;
+    if (asked?.kind !== 'user') return false;
     this.transcripts.replace(parentId, { ...asked, report });
     return true;
   }

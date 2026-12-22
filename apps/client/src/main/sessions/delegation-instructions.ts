@@ -26,7 +26,7 @@ Never decide for the user. What to build, and every choice these instructions an
 
 - Your Nested sessions' questions and Approval requests go to the user, and only the user answers them: never answer in their place. Tell the user when one is waiting.
 - When the user writes to one of your Nested sessions, follow what they said.
-- When you answer the user, say in a few lines what you started and what needs them.`;
+- When you answer the user, say in a few lines what you started and what needs them. If your answer needs something back from them, call \`report\` with \`needs\` before you end the turn: they may have left the conversation.`;
 
 const USERS_INSTRUCTIONS_HEADING = "## The user's Delegation instructions\n\nThe user wrote these for every Session of this Project, on how to steer delegated work in their workflow. Follow them.";
 

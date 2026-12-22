@@ -249,11 +249,11 @@ describe('Delegation reports', () => {
   const reports = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'tool' && i.title === 'loom_report' ? [{ status: i.status, output: i.output ?? '' }] : []));
   const turns = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'user' ? [{ text: i.text, ...(i.report && { report: i.report }) }] : []));
 
-  it("tag the turn Nested session notifications started with how much it needs the user and a note, which a restart keeps, and are refused on a turn answering the user, saying why", async () => {
+  it("tag the turn, one answering the user or one Nested session notifications started, with how much it needs the user and a note, which a restart keeps", async () => {
     const { machine, checkout } = parentMachine(
       {
         prompt: 'Redesign the checkout',
-        chunks: [loomTool('report', { attention: 'update', note: 'Started the cart.' }), startSession({ prompt: 'Write the cart', title: 'Cart' }), 'Done.'],
+        chunks: [loomTool('report', { attention: 'needs', note: 'Pick the currency.' }), startSession({ prompt: 'Write the cart', title: 'Cart' }), 'Done.'],
         then: [
           {
             chunks: [
@@ -277,13 +277,13 @@ describe('Delegation reports', () => {
     const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent' && i.text === 'Which cart API?'), { sessionId: parent.id });
 
     expect(reports(items)).toEqual([
-      { status: 'failed', output: "Loom refused to report on this turn: it answers the user's message, which they always see in full. Just write your answer." },
+      { status: 'completed', output: JSON.stringify({ attention: 'needs', note: 'Pick the currency.' }) },
       { status: 'failed', output: 'Loom refused to report on this turn: attention is none, update or needs, not "loud".' },
       { status: 'failed', output: 'Loom refused to report on this turn: give it a note, the turn in one short line.' },
       { status: 'completed', output: JSON.stringify({ attention: 'update', note: 'Cart written.' }) },
       { status: 'completed', output: JSON.stringify({ attention: 'needs', note: 'Pick the cart API.' }) },
     ]);
-    const reported = [{ text: 'Redesign the checkout' }, { text: '', report: { attention: 'needs', note: 'Pick the cart API.' } }];
+    const reported = [{ text: 'Redesign the checkout', report: { attention: 'needs', note: 'Pick the currency.' } }, { text: '', report: { attention: 'needs', note: 'Pick the cart API.' } }];
     expect(turns(items)).toEqual(reported);
     await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
     await main.close();
