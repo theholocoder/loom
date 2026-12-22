@@ -30,7 +30,7 @@ description: Drive the real Loom app headless in a sandbox (seeded repos, script
 - `machine`: the seam A `Machine` (`apps/client/test/seam-a/machine.ts`).
 - `shot(name)`: saves a PNG under `<out>/shots/` and returns its path.
 - `state`, `logs` (the app's stdout and stderr), `consoleErrors` (renderer errors and warnings).
-- `globalThis.loom` inside `window.evaluate`: the typed API from `src/shared/api.ts`, to set up Projects and Sessions quickly (`projects.link`, `sessions.create`). Wait for the native agent to be ready first: subscribe to `environments` until `agent.state === 'ready'`.
+- `globalThis.loom` inside `window.evaluate`: the typed API from `src/shared/api.ts`, to set up Projects and Sessions quickly (`projects.link`, `sessions.create`). Wait for the native agent to be ready first: subscribe to `environments` until `agent.state === 'ready'`. The `transcript` and `subagentTranscript` topics give only the items that changed (`src/shared/list-changes.ts`).
 
 ## The sandbox
 
