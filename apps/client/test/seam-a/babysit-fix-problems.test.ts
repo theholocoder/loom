@@ -133,13 +133,14 @@ describe("fixing a Merge request's problems with the agent", () => {
     const fixing = main.api.invoke('sessions.fixMergeRequest', { id, problems: ['conflicts'] });
     await eventually(() => reviewers.held() || undefined);
     forge({ conflicts: true, comments: [{ id: 1, author: 'bob', body: 'Please add a test' }] });
-    await pollNow(main, id);
+    await main.api.invoke('sessions.check');
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).babysit?.reviews?.comments === 1);
     reviewers.release();
     await fixing;
     await promptAfter(machine, 1);
     await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
     await main.elapse(QUIET_WINDOW);
-    await nextCard(main, id);
+    expect((await nextCard(main, id)).items).toMatchObject([{ excerpt: 'Please add a test' }]);
     forge({ conflicts: true, comments: [{ id: 1, author: 'bob', body: 'Please add a test' }, { id: 2, author: 'bob', body: 'And docs' }] });
     await pollNow(main, id);
     await main.elapse(QUIET_WINDOW);
