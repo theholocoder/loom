@@ -88,7 +88,7 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect, n
     </div>
   );
   const holdsViewed = (list: Session[]) => list.some((s) => s.id === selectedId);
-  const viewedArchived = archived.filter((s) => s.id === selectedId);
+  const viewedCard = (label: string, list: Session[]) => holdsViewed(list) && sectionCards(label, list.filter((s) => s.id === selectedId));
   return (
     <>
       <div className="side-list">
@@ -117,13 +117,13 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect, n
         <Section label="Pending approval" icon={Hourglass} sessions={pending} opensOn={holdsViewed(pending)}>
           {sectionCards('Pending approval', pending)}
         </Section>
-        <Section label="Snoozed" icon={AlarmClock} sessions={snoozed} opensOn={holdsViewed(snoozed)}>
+        <Section label="Snoozed" icon={AlarmClock} sessions={snoozed} collapsed={viewedCard('Snoozed', snoozed)}>
           {sectionCards('Snoozed', snoozed)}
         </Section>
         <Section label="Working" icon={LoaderCircle} sessions={working} opensOn={holdsViewed(working)}>
           {sectionCards('Working', working)}
         </Section>
-        <Section label="Archived" icon={Archive} sessions={archived} opensOn={false} shownWhenEmpty collapsed={viewedArchived.length > 0 && sectionCards('Archived', viewedArchived, { grouped: false })}>
+        <Section label="Archived" icon={Archive} sessions={archived} shownWhenEmpty collapsed={viewedCard('Archived', archived)}>
           {sectionCards('Archived', archived, { grouped: false })}
         </Section>
       </div>
@@ -467,7 +467,7 @@ function UnreadDot() {
   return <span className="unread-dot" role="img" aria-label="Unread" />;
 }
 
-function Section({ label, icon: Icon, sessions, opensOn, shownWhenEmpty = false, collapsed, children }: { label: string; icon: LucideIcon; sessions: Session[]; opensOn: boolean; shownWhenEmpty?: boolean; collapsed?: ReactNode; children: ReactNode }) {
+function Section({ label, icon: Icon, sessions, opensOn = false, shownWhenEmpty = false, collapsed, children }: { label: string; icon: LucideIcon; sessions: Session[]; opensOn?: boolean; shownWhenEmpty?: boolean; collapsed?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (opensOn) setOpen(true);

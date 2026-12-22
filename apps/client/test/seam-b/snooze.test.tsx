@@ -210,6 +210,27 @@ describe('a snoozed Session', () => {
     expect(later.getByTitle('Branch').textContent).toBe('loom/later');
   });
 
+  it('keeps Snoozed collapsed when the viewed Session is snoozed, showing only its card under it', () => {
+    const viewed = session({ title: 'Mine' });
+    const other = session({ title: 'Snoozed before', snoozedUntil: NOW + HOUR });
+    const main = renderApp([viewed, other]);
+    fireEvent.click(within(inbox()).getByRole('button', { name: 'Mine' }));
+
+    act(() => main.publish('sessions', [{ ...viewed, snoozedUntil: NOW + 2 * HOUR }, other]));
+
+    const head = within(inbox()).getByRole('button', { name: 'Snoozed' });
+    const shown = () => within(within(inbox()).getByRole('list', { name: 'Snoozed' })).getAllByRole('listitem').map((item) => item.getAttribute('aria-label'));
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    expect(head.textContent).toContain('2');
+    expect(shown()).toEqual(['Mine']);
+    expect(within(inbox()).getByRole('button', { name: 'Mine' }).getAttribute('aria-current')).toBe('true');
+
+    fireEvent.click(head);
+    expect(shown()).toEqual(['Snoozed before', 'Mine']);
+    fireEvent.click(head);
+    expect(shown()).toEqual(['Mine']);
+  });
+
   it('is woken from its card, where Snooze was', async () => {
     const later = session({ title: 'Later', snoozedUntil: NOW + HOUR });
     const main = renderApp([later]);
