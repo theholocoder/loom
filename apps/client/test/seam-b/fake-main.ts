@@ -144,6 +144,9 @@ export class FakeMain implements LoomApi {
       'sessions.skill': () => ({ inCall: true }),
       'sessions.page': () => '',
       'sessions.pageSource': () => '',
+      'sessions.attachmentPath': () => {
+        throw new Error('sessions.attachmentPath is not scripted');
+      },
       'sessions.attachment': () => {
         throw new Error('sessions.attachment is not scripted');
       },

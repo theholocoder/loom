@@ -1134,9 +1134,14 @@ export type Ask = QuestionItem | ApprovalItem;
 
 export type SessionAskItem = { kind: 'session-ask'; id: number; sessionId: number; title: string; ask: Ask };
 
+export interface ForkPoint {
+  sessionId: number;
+  itemId: number;
+}
+
 export type TranscriptItem =
   | { kind: 'user'; id: number; text: string; attachments?: Attachment[]; byParent?: true; at?: number; notifications?: NestedSessionNotification[]; report?: DelegationReport }
-  | { kind: 'agent'; id: number; text: string; streaming: boolean; model?: string; primaryAgent?: string; at?: number; endedRun?: { at: number; lastItem: number }; attachments?: AgentAttachment[] }
+  | { kind: 'agent'; id: number; text: string; streaming: boolean; messageId?: string; model?: string; primaryAgent?: string; at?: number; endedRun?: { at: number; lastItem: number }; attachments?: AgentAttachment[] }
   | { kind: 'plan'; id: number; entries: PlanEntry[] }
   | { kind: 'compaction'; id: number; compactionId: string; status: CompactionStatus; manual?: true; before?: number; after?: number; summary?: string; error?: string }
   | { kind: 'thinking'; id: number; text: string; streaming: boolean; model?: string; primaryAgent?: string; at?: number }
@@ -1163,6 +1168,7 @@ export type TranscriptItem =
   | { kind: 'error'; id: number; message: string; betweenRuns?: true; limitResetsAt?: number }
   | { kind: 'interruption'; id: number; by: 'stop' | 'send-now' | 'quit' }
   | { kind: 'model'; id: number; model?: string; effort?: string; primaryAgent?: string }
+  | { kind: 'forked'; id: number; sessionId: number; title: string; length: number; handedOver?: true }
   | { kind: 'html'; id: number; title: string; key: string; source?: string; page?: string; error?: string }
   | { kind: 'merge-request'; id: number; number: number; url: string }
   | { kind: 'merge-request-refused'; id: number; mergeRequest: string; reason: string }
@@ -1379,6 +1385,8 @@ export interface Commands {
       branch?: string;
       base?: ExistingBranch;
       existing?: ExistingWorkingCopy;
+      copyOf?: string;
+      fork?: ForkPoint;
       issue?: Issue;
       prompt: string;
       attachments?: NewAttachment[];
@@ -1393,6 +1401,7 @@ export interface Commands {
   'sessions.page': { params: { id: number; itemId: number; key: string }; result: string };
   'sessions.pageSource': { params: { id: number; itemId: number }; result: string };
   'sessions.attachment': { params: { id: number } & Pick<Attachment, 'name' | 'hash'>; result: Uint8Array };
+  'sessions.attachmentPath': { params: { id: number } & Pick<Attachment, 'name' | 'hash'>; result: string };
   'sessions.agentImage': { params: { id: number; itemId: number; index: number }; result: Uint8Array };
   'sessions.subagentTypes': { params: { id: number; fresh?: boolean }; result: SubagentType[] };
   'sessions.files': { params: { id: number }; result: string[] };

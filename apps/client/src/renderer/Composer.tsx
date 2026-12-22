@@ -320,7 +320,7 @@ export function Composer({
         {attached.length > 0 && (
           <ul className="attachments" aria-label="Attachments">
             {attached.map((entry) => (
-              <AttachmentChip key={entry.key} name={entry.name} mimeType={entry.file.type} size={entry.file.size} content={entry.file}>
+              <AttachmentChip key={entry.key} name={entry.name} mimeType={entry.file.type} size={entry.file.size} content={entry.file instanceof File ? entry.file : (entry.file.preview ?? 'unavailable')}>
                 <button className="icon-btn sm" type="button" aria-label={`Remove ${entry.name}`} title="Remove" onClick={() => detach(entry.key)}>
                   <X className="sm" />
                 </button>
@@ -750,9 +750,16 @@ function nameOf(file: File): string {
   return file.name || 'Pasted file';
 }
 
+export interface KeptFile {
+  path: string;
+  type: string;
+  size: number;
+  preview?: Blob;
+}
+
 export interface AttachedFile {
   key: number;
-  file: File;
+  file: File | KeptFile;
   name: string;
 }
 
@@ -780,8 +787,9 @@ function unusedName(name: string, taken: Set<string>): string {
   }
 }
 
-async function readAttachment(api: LoomApi, file: File, name: string): Promise<NewAttachment> {
+async function readAttachment(api: LoomApi, file: File | KeptFile, name: string): Promise<NewAttachment> {
   const named = { name, ...(file.type ? { mimeType: file.type } : {}) };
+  if (!(file instanceof File)) return { ...named, path: file.path };
   const path = api.pathOf?.(file);
   if (path) return { ...named, path };
   return { ...named, data: new Uint8Array(await file.arrayBuffer()) };

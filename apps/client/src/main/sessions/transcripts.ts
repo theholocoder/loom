@@ -71,15 +71,16 @@ export class Transcript {
     this.changed(item);
   }
 
-  appendText(kind: StreamedKind, text: string, labels: () => Labels = () => ({})): void {
+  appendText(kind: StreamedKind, text: string, labels: () => Labels = () => ({}), messageId?: string): void {
     const items = this.items;
     const last = items.at(-1);
+    const named = kind === 'agent' && messageId !== undefined ? { messageId } : {};
     if (last?.kind === kind && last.streaming) {
-      this.topic.set([...items.slice(0, -1), { ...last, text: last.text + text }]);
+      this.topic.set([...items.slice(0, -1), { ...last, text: last.text + text, ...named }]);
       if (this.checkpointing === undefined) this.checkpointing = this.options.clock.setTimeout(() => this.checkpoint(), CHECKPOINT_MS);
     } else {
       this.endStreaming();
-      this.add({ kind, text, streaming: true, ...labels() });
+      this.add({ kind, text, streaming: true, ...named, ...labels() });
     }
   }
 
@@ -179,8 +180,10 @@ export class Transcripts {
     return this.held.get(id)?.topic;
   }
 
-  start(id: number): void {
-    this.held.set(id, new Transcript(this.options(id)));
+  start(id: number, copied: TranscriptItem[] = []): void {
+    const options = this.options(id);
+    this.held.set(id, new Transcript(options, copied));
+    for (const item of copied) options.write(upsert(options.key, item));
   }
 
   load(id: number): Promise<Topic<TranscriptItem[]>> {
@@ -207,8 +210,8 @@ export class Transcripts {
     this.transcript(id).replace(item);
   }
 
-  appendText(id: number, kind: StreamedKind, text: string, labels: () => Labels): void {
-    this.transcript(id).appendText(kind, text, labels);
+  appendText(id: number, kind: StreamedKind, text: string, labels: () => Labels, messageId?: string): void {
+    this.transcript(id).appendText(kind, text, labels, messageId);
   }
 
   endStreaming(id: number): void {
@@ -277,6 +280,11 @@ function upsert({ sessionId, subagentId }: TranscriptKey, { id: seq, kind, ...da
       .values(row)
       .onConflict((oc) => oc.columns(['session_id', 'subagent_id', 'seq']).doUpdateSet({ kind: row.kind, data: row.data }))
       .execute();
+}
+
+export function settledItem(item: TranscriptItem): TranscriptItem {
+  if (isStreamingText(item)) return { ...item, streaming: false };
+  return leftGoing(item) ? endedItem(item) : item;
 }
 
 function leftGoing(item: TranscriptItem): item is GoingItem {

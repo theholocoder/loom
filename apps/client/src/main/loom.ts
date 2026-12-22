@@ -712,6 +712,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.page': ({ id, itemId, key }) => sessionService.page(id, itemId, key),
     'sessions.pageSource': ({ id, itemId }) => sessionService.pageSource(id, itemId),
     'sessions.attachment': ({ id, name, hash }) => sessionService.attachment(id, { name, hash }),
+    'sessions.attachmentPath': ({ id, name, hash }) => sessionService.attachmentPath(id, { name, hash }),
     'sessions.agentImage': ({ id, itemId, index }) => sessionService.agentImage(id, itemId, index),
     'sessions.subagentTypes': ({ id, fresh }) => listSessionSubagentTypes(id, fresh),
     'sessions.files': ({ id }) => sessionService.files(id),

@@ -2,7 +2,7 @@ import type { Session, TranscriptItem } from './api';
 
 export type GoingOn = 'retry' | 'continue';
 
-const PARTWAY: Record<TranscriptItem['kind'], boolean> = {
+export const PARTWAY: Record<TranscriptItem['kind'], boolean> = {
   agent: true,
   thinking: true,
   tool: true,
@@ -16,6 +16,7 @@ const PARTWAY: Record<TranscriptItem['kind'], boolean> = {
   error: false,
   interruption: false,
   model: false,
+  forked: false,
   'merge-request': false,
   'merge-request-refused': false,
   'issue-refused': false,
@@ -50,4 +51,8 @@ export function awaitedLimitReset(session: Pick<Session, 'status' | 'waitingReas
   const last = items.at(-1);
   if (last?.kind !== 'error' || goingOn(session, items) === undefined) return undefined;
   return last.limitResetsAt;
+}
+
+export function inRunOrAsking({ status, waitingReason }: Pick<Session, 'status' | 'waitingReason'>): boolean {
+  return status === 'working' || (status === 'waiting' && (waitingReason === 'question' || waitingReason === 'approval' || waitingReason === 'stuck'));
 }

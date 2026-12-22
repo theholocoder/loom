@@ -1,7 +1,7 @@
 import { UserError } from '../../shared/errors';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -90,12 +90,24 @@ export class Attachments {
     return stored;
   }
 
+  async copy(from: number, to: number, attachment: Pick<Attachment, 'name' | 'hash'>): Promise<void> {
+    await mkdir(join(this.userDataDir, ATTACHMENTS_FOLDER, String(to)), { recursive: true });
+    await copyFile(this.path(from, attachment), this.path(to, attachment)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+  }
+
   async read(sessionId: number, attachment: Pick<Attachment, 'name' | 'hash'>): Promise<Uint8Array> {
+    const { path, size } = await this.kept(sessionId, attachment);
+    if (size > MAX_PREVIEW_BYTES) throw new UserError(`"${attachment.name}" is over ${bytesLabel(MAX_PREVIEW_BYTES)}, too big to preview.`);
+    return readFile(path);
+  }
+
+  async kept(sessionId: number, attachment: Pick<Attachment, 'name' | 'hash'>): Promise<{ path: string; size: number }> {
     const path = /^[0-9a-f]{64}$/.test(attachment.hash) ? this.path(sessionId, attachment) : undefined;
     const size = await fileSize(path);
     if (!path || size === undefined) throw new UserError(`Loom no longer has "${attachment.name}".`);
-    if (size > MAX_PREVIEW_BYTES) throw new UserError(`"${attachment.name}" is over ${bytesLabel(MAX_PREVIEW_BYTES)}, too big to preview.`);
-    return readFile(path);
+    return { path, size };
   }
 
   async storePage(sessionId: number, html: string): Promise<string> {

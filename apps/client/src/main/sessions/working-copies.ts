@@ -26,15 +26,15 @@ export interface WorktreePlace {
 
 export interface NewWorktree extends WorktreePlace {
   checkout: string;
-  branch: { new: string; base?: ExistingBranch } | { existing: ExistingBranch };
+  branch: ({ new: string } & ({ base?: ExistingBranch; copyOf?: undefined } | { copyOf: string; base?: undefined })) | { existing: ExistingBranch };
   defaultBranch?: string;
   at?: string;
   fetched?: Fetched;
 }
 
 export const FETCH_TIMEOUT_MS = 120_000;
-const COPY_INCLUDED_TIMEOUT_MS = 5 * 60_000;
-const COPY_INCLUDED_LAST_FILE_GRACE_MS = 60_000;
+const COPY_TIMEOUT_MS = 5 * 60_000;
+const COPY_LAST_FILE_GRACE_MS = 60_000;
 /** Removing a worktree deletes every file in it, ignored ones such as a `node_modules` included: slow on a loaded machine, on Windows and in WSL. */
 const WORKTREE_REMOVE_TIMEOUT_MS = 10 * 60_000;
 const MAX_SUFFIX = 100;
@@ -53,17 +53,15 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
   let created: boolean;
   if ('new' in worktree.branch) {
     await checkBranchName(environment, worktree.branch.new);
-    const fetched = worktree.fetched ?? (await tryFetchOrigin(environment, checkout));
+    const { copyOf } = worktree.branch;
+    const fetched: Fetched = copyOf !== undefined ? { state: 'none' } : (worktree.fetched ?? (await tryFetchOrigin(environment, checkout)));
     progress({ fetched });
-    const picked = worktree.branch.base ?? (await defaultBase(environment, checkout, fetched, worktree.defaultBranch));
-    if (!picked) throw new UserError("There's no branch to start the worktree from: commit on a branch first");
-    if (!(await hasRef(environment, checkout, refOf(picked)))) throw missingBranch(picked, fetched);
-    const base = branchName(picked);
+    const { from, base } = copyOf !== undefined ? await startOfCopy(environment, copyOf) : await startOfBranch(environment, worktree, worktree.branch.base, fetched);
     ({ branch, path } = worktree.at ? { branch: worktree.branch.new, path: worktree.at } : await freeName(environment, checkout, place, worktree.branch.new));
     progress({ creating: branch });
-    await gitOrThrow(environment, ['-C', checkout, 'worktree', 'add', '--quiet', '--no-track', '-b', branch, path, refOf(picked)], "Couldn't create the worktree");
+    await gitOrThrow(environment, ['-C', checkout, 'worktree', 'add', '--quiet', '--no-track', '-b', branch, path, from], "Couldn't create the worktree");
     created = true;
-    await git(environment, ['-C', checkout, 'config', '--local', diffBaseConfigKey(branch), base]).catch(() => {});
+    if (base) await git(environment, ['-C', checkout, 'config', '--local', diffBaseConfigKey(branch), base]).catch(() => {});
   } else {
     const { name, remote } = worktree.branch.existing;
     branch = name;
@@ -85,6 +83,7 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
     created = !local;
   }
   try {
+    if ('new' in worktree.branch && worktree.branch.copyOf !== undefined) await copyUncommitted(environment, worktree.branch.copyOf, path);
     await copyIncluded(environment, checkout, path);
   } catch (error) {
     await removeWorktree(environment, { checkout, path, force: true }).catch(() => {});
@@ -92,6 +91,20 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
     throw error;
   }
   return { path, branch };
+}
+
+async function startOfBranch(environment: GitRunner, { checkout, defaultBranch }: NewWorktree, wanted: ExistingBranch | undefined, fetched: Fetched): Promise<{ from: string; base: string }> {
+  const picked = wanted ?? (await defaultBase(environment, checkout, fetched, defaultBranch));
+  if (!picked) throw new UserError("There's no branch to start the worktree from: commit on a branch first");
+  if (!(await hasRef(environment, checkout, refOf(picked)))) throw missingBranch(picked, fetched);
+  return { from: refOf(picked), base: branchName(picked) };
+}
+
+async function startOfCopy(environment: GitRunner, worktree: string): Promise<{ from: string; base?: string }> {
+  const head = await gitOrThrow(environment, ['-C', worktree, 'rev-parse', '--verify', 'HEAD^{commit}'], "Couldn't read the worktree to copy");
+  const branch = await git(environment, ['-C', worktree, 'symbolic-ref', '--quiet', '--short', 'HEAD']);
+  const base = branch.exitCode === 0 ? await git(environment, ['-C', worktree, 'config', '--get', diffBaseConfigKey(branch.stdout.trim())]) : undefined;
+  return { from: head.stdout.trim(), ...(base?.exitCode === 0 && { base: base.stdout.trim() }) };
 }
 
 export async function listBranches(environment: GitRunner, checkout: string, defaultBranch?: string): Promise<Branches> {
@@ -355,10 +368,20 @@ async function hasRef(environment: GitRunner, checkout: string, ref: string): Pr
 
 async function copyIncluded(environment: GitEnvironment, checkout: string, worktree: string): Promise<void> {
   try {
-    await environment.request('files.copyIncluded', COPY_INCLUDED_TIMEOUT_MS + COPY_INCLUDED_LAST_FILE_GRACE_MS, { checkout, worktree, timeoutMs: COPY_INCLUDED_TIMEOUT_MS });
+    await environment.request('files.copyIncluded', COPY_TIMEOUT_MS + COPY_LAST_FILE_GRACE_MS, { checkout, worktree, timeoutMs: COPY_TIMEOUT_MS });
   } catch (error) {
     if (isNotFound(error)) throw gitMissing(environment);
     if (error instanceof BridgeRequestError) throw new Error(`Couldn't copy the files .worktreeinclude asks for: ${error.message}`);
+    throw error;
+  }
+}
+
+async function copyUncommitted(environment: GitEnvironment, from: string, to: string): Promise<void> {
+  try {
+    await environment.request('files.copyUncommitted', COPY_TIMEOUT_MS + COPY_LAST_FILE_GRACE_MS, { from, to, timeoutMs: COPY_TIMEOUT_MS });
+  } catch (error) {
+    if (isNotFound(error)) throw gitMissing(environment);
+    if (error instanceof BridgeRequestError) throw new Error(`Couldn't copy the worktree's uncommitted files: ${error.message}`);
     throw error;
   }
 }

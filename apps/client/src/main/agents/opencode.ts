@@ -30,6 +30,7 @@ export const OPENCODE_ACP: AcpProfile = {
   scriptCalls: openCodeScriptCalls,
   configOptionIds: OPENCODE_CONFIG_OPTION_IDS,
   primaryAgents: { optionId: 'mode' },
+  forks: { at: 'end' },
   permissionOptionIds: OPENCODE_PERMISSION_OPTION_IDS,
   subagents: OPENCODE_SUBAGENTS,
   usage: openCodeUsage,

@@ -68,6 +68,10 @@ _Avoid_: Child session, task, sub-session
 A kind of **Subagent** an **Agent** offers by name, with instructions of its own: one the Agent comes with, or one the user or the Project defines. Typing `@` in a message lists them, to ask the agent to start one.
 _Avoid_: Agent, custom agent, persona
 
+**Fork**:
+A **Session** started from a message of another one, to take the conversation another way: another prompt, **Agent** or model. Forking the user's message carries the conversation before it and puts the message, with its **Attachments**, in the New Session form; forking the agent's reply carries the conversation up to it. Nothing runs until the user sends. A message of a turn still running can't be forked. The Fork shows a copy of the earlier conversation, then a divider naming the Session it comes from, and keeps it when that one is deleted. It stays in the same **Project**, and in the checkout if its source works there; from a worktree, it works in the same one or in a copy: a new worktree and branch from the source's commit, with its uncommitted changes but not its ignored files, as they are now and not as they were at the message. It is an ordinary Session, even from a **Nested session**, and doesn't take over the source's **Merge request**.
+_Avoid_: Branch (that is git's), duplicate, clone
+
 **Compaction**:
 The agent of a **Session** replacing the conversation so far with a summary of it, to free its context: on the user's `/compact`, or on its own when the context runs short. Loom keeps the whole conversation, and shows a divider where it happened: how many tokens of context it went from and to, and the summary the agent kept. A run that ends before the agent says how it went stops it.
 _Avoid_: Summarize, clear, condense
@@ -104,7 +108,7 @@ A message the user, or **Babysit**'s auto-prompt, sent a **Working** Session, wa
 
 **Attachment**:
 A file or image the user sends with a message, or an image the agent shows in its answer. The user's is up to 1 GiB (32 MiB for one pasted, which has no path). Loom keeps it with the **Session**'s history on the **Client** machine. With that message, Loom puts a copy into the **Environment**'s cache folder for the agent to read, unless that copy is there already. The copy is removed when the **Session** is deleted.
-An agent's Attachment is an image it shows the user in its answer, with Loom's `show_image` tool or as an image in its text, from the working copy or the temp directory. Loom copies it into the same cache folder, so the agent can't overwrite it, and the conversation reads it from there each time it shows it; the **Client** keeps no copy, except of an image the agent sent as data. One no longer there shows as unavailable.
+An agent's Attachment is an image it shows the user in its answer, with Loom's `show_image` tool or as an image in its text, from the working copy or the temp directory. Loom copies it into the same cache folder, so the agent can't overwrite it, and the conversation reads it from there each time it shows it; the **Client** keeps no copy, except of an image the agent sent as data, or one in the conversation a **Fork** copied. One no longer there shows as unavailable.
 One pasted gets a name no other Attachment of the message has (`image.png`, then `image-2.png`), and a **Reference** to it goes into the prompt where it was pasted.
 _Avoid_: Upload
 
@@ -139,7 +143,7 @@ The Client's list of a user's **Waiting** Sessions, one list whatever their **Pr
 _Avoid_: Queue, notifications
 
 **Draft**:
-A prompt the user typed, or **Attachments** they added, in a composer and hasn't sent. Each **Session** keeps its own, and so does the New Session form: one at a time, with its picks: Project, working copy, branch, Issue, Agent, model, **Effort** and **Approval mode**. A Session left with a Draft shows a pencil in the sidebar, as does a folded **Session tree** holding one. The New Session form's Draft is listed at the top of the sidebar, above the **Inbox**, and a click opens the form as the user left it; its Discard button, or Cancel on the form, throws it away. Emptying the composer or sending its message ends a Draft. A Draft lives only while the **Client** runs, and never counts in the Inbox: it isn't **Waiting**.
+A prompt the user typed, or **Attachments** they added, in a composer and hasn't sent. Each **Session** keeps its own, and so does the New Session form: one at a time, with its picks: Project, working copy, branch, Issue, Agent, model, **Effort** and **Approval mode**. Forking a message fills that form, so Loom asks before it replaces a Draft there (**Fork**). A Session left with a Draft shows a pencil in the sidebar, as does a folded **Session tree** holding one. The New Session form's Draft is listed at the top of the sidebar, above the **Inbox**, and a click opens the form as the user left it; its Discard button, or Cancel on the form, throws it away. Emptying the composer or sending its message ends a Draft. A Draft lives only while the **Client** runs, and never counts in the Inbox: it isn't **Waiting**.
 _Avoid_: Unsent message
 
 **Notification**:

@@ -12,7 +12,7 @@ export interface AgentEnvironment {
 
 export type AgentEvent =
   | { type: 'run-started'; background?: true }
-  | { type: 'text-delta'; text: string }
+  | { type: 'text-delta'; text: string; messageId?: string }
   | { type: 'thinking-delta'; text: string }
   | { type: 'image'; image: AgentImage }
   | { type: 'plan'; entries: PlanEntry[] }
@@ -107,10 +107,20 @@ export interface OpenOptions {
   primaryAgent?: string;
   loomTools?: LoomTools;
   resume?: string;
+  fork?: ConversationFork;
   onEvent: (event: AgentEvent) => void;
 }
 
+export interface ConversationFork {
+  conversation: string;
+  throughMessage?: string;
+}
+
+export type ForksConversations = 'at-message' | 'at-end';
+
 export class ResumeRefused extends Error {}
+
+export class ForkRefused extends Error {}
 
 export interface AgentUsageSource {
   needsSupportedAgent?: boolean;
@@ -149,6 +159,7 @@ export interface AgentAdapter {
   readonly name: string;
   readonly canSteer?: boolean;
   readonly primaryAgentFixed?: boolean;
+  readonly forks?: ForksConversations;
   readonly usage?: AgentUsageSource;
   open(options: OpenOptions): Promise<AgentSession>;
 }
@@ -167,6 +178,7 @@ export interface AgentSession {
 export type Steered = 'taken' | 'handed-back' | 'stopped';
 
 export interface AgentPrompt {
+  context?: string;
   text: string;
   files: PromptFile[];
 }

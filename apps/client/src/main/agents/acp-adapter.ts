@@ -3,7 +3,7 @@ import { UserError } from '../../shared/errors';
 import { attachmentReference, DEFAULT_APPROVALS, isImage, type AgentCommand, type AgentConfig, type AgentPick, type Answer, type CompactionStatus, type SubscriptionLimitReport, type ModelChoice, type PlanEntry, type PlanStatus, type QuestionField, type QuestionOption, type SubagentStatus, type TokenCounts, type ToolStatus } from '../../shared/api';
 import { slashed, within } from '../../shared/paths';
 import { localImagePath } from '../../shared/image-paths';
-import { ResumeRefused, type AgentAdapter, type AgentEnvironment, type AgentImage, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type EnvVariable, type LoomTools, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
+import { ForkRefused, ResumeRefused, type AgentAdapter, type ConversationFork, type ForksConversations, type AgentEnvironment, type AgentImage, type AgentUsageSource, type AgentEvent, type AgentPrompt, type PromptFile, type AgentResponse, type AgentSession, type ApprovalAction, type EnvVariable, type LoomTools, type OpenOptions, type ScriptCall, type Steered, type SubagentEvent, type SubagentReport, type ToolCall } from './adapter';
 import { systemClock, type Clock, type TimerHandle } from '../clock';
 import { isNotFound } from '../environments/exec';
 import { tempDirOf } from '../environments/folders';
@@ -30,12 +30,15 @@ export interface AcpProfile {
   permissionOptionIds?: PermissionOptionIds;
   subagents?: AcpSubagents;
   steering?: AcpSteering;
+  forks?: AcpForks;
   clientCapabilities?: Record<string, unknown>;
   backgroundCommand?: (update: SessionUpdate) => BackgroundCommandNews | undefined;
   usage?: AgentUsageSource;
   limits?: (update: SessionUpdate) => SubscriptionLimitReport | undefined;
   limitResetOf?: (errorData: unknown) => number | undefined;
 }
+
+export type AcpForks = { at: 'end' } | { at: 'message'; params: (messageId: string) => Record<string, unknown> };
 
 export interface AcpPrimaryAgents {
   optionId: string;
@@ -138,6 +141,10 @@ export class AcpAdapter implements AgentAdapter {
     return this.profile.primaryAgents?.fixed === true;
   }
 
+  get forks(): ForksConversations | undefined {
+    return this.profile.forks && `at-${this.profile.forks.at}`;
+  }
+
   get usage(): AgentUsageSource | undefined {
     return this.profile.usage;
   }
@@ -170,7 +177,7 @@ export class AcpAdapter implements AgentAdapter {
     return { models, primaryAgents: config?.primaryAgents ?? [], commands: commands ?? [] };
   }
 
-  async open({ environment, workingCopy, tempDir, attachmentsDir, approvals, toolsOff, primaryAgent, loomTools, resume, onEvent }: OpenOptions): Promise<AgentSession> {
+  async open({ environment, workingCopy, tempDir, attachmentsDir, approvals, toolsOff, primaryAgent, loomTools, resume, fork, onEvent }: OpenOptions): Promise<AgentSession> {
     const settings: SessionSettings = { approvals, workingCopy, tempDir, ...(attachmentsDir ? { attachmentsDir } : {}), ...(toolsOff ? { toolsOff } : {}), ...(primaryAgent ? { primaryAgent } : {}), ...(loomTools ? { loomTools } : {}) };
     const launch = this.profile.launch?.(environment);
     const env = { ...this.profile.env?.(settings), ...launch?.env };
@@ -423,7 +430,13 @@ export class AcpAdapter implements AgentAdapter {
       const mcpServers = loomTools ? [{ name: LOOM_MCP_SERVER, command: loomTools.command, args: loomTools.args, env: mcpServerEnv(loomTools) }] : [];
       const extra = profile.sessionParams?.(settings) ?? {};
       let reported: unknown;
-      if (resume === undefined) {
+      if (fork !== undefined) {
+        if (!initialized?.agentCapabilities?.sessionCapabilities?.fork) throw new ForkRefused(`${profile.name} can't fork a conversation`);
+        const params = { ...mergedCapabilities(extra, forkPointParams(profile, fork)), sessionId: fork.conversation, cwd: workingCopy, mcpServers };
+        ({ sessionId, configOptions: reported } = await connection.request<{ sessionId: string; configOptions?: unknown }>('session/fork', params).catch((error: unknown) => {
+          throw error instanceof AcpError ? new ForkRefused(error.message, { cause: error }) : error;
+        }));
+      } else if (resume === undefined) {
         ({ sessionId, configOptions: reported } = await connection.request<{ sessionId: string; configOptions?: unknown }>('session/new', { cwd: workingCopy, mcpServers, ...extra }));
       } else {
         sessionId = resume;
@@ -462,7 +475,7 @@ export class AcpAdapter implements AgentAdapter {
     } catch (error) {
       abandoned = true;
       await channel.kill().catch(() => {});
-      if (error instanceof ResumeRefused) throw error;
+      if (error instanceof ResumeRefused || error instanceof ForkRefused) throw error;
       const whereLogged = log ? `. Its log is at ${log.path}` : '';
       throw new Error(`${this.profile.name} could not start a session: ${(error as Error).message.replace(/\.$/, '')}${whereLogged}`, { cause: error });
     }
@@ -564,7 +577,13 @@ function mergedCapabilities(...parts: Array<Record<string, unknown> | undefined>
   return metas.length ? { ...merged, _meta: Object.assign({}, ...metas) as Record<string, unknown> } : merged;
 }
 
-function promptBlocks({ text, files }: AgentPrompt, images: boolean): PromptBlock[] {
+function forkPointParams({ name, forks }: AcpProfile, { throughMessage }: ConversationFork): Record<string, unknown> | undefined {
+  if (throughMessage === undefined) return undefined;
+  if (forks?.at !== 'message') throw new ForkRefused(`${name} can't fork a conversation at a message`);
+  return forks.params(throughMessage);
+}
+
+function promptBlocks({ context, text, files }: AgentPrompt, images: boolean): PromptBlock[] {
   const fileBlock = ({ path, name, mimeType, size, data }: PromptFile) => {
     const uri = fileUri(path);
     if (images && isImage(mimeType) && data) return { type: 'image', mimeType, data: Buffer.from(data).toString('base64'), uri };
@@ -583,7 +602,7 @@ function promptBlocks({ text, files }: AgentPrompt, images: boolean): PromptBloc
     }
   }
   referenced.sort((a, b) => a.end - b.end);
-  const blocks: PromptBlock[] = [];
+  const blocks: PromptBlock[] = context === undefined ? [] : [{ type: 'text', text: context }];
   let from = 0;
   for (const { end, file } of referenced) {
     if (end > from) blocks.push({ type: 'text', text: text.slice(from, end) });
@@ -659,7 +678,9 @@ function translate(update: SessionUpdate, { calls, workingCopy, profile }: Updat
       if (image) return { type: 'image', image };
       const text = (update as ContentChunk).content?.type === 'text' ? (update as ContentChunk).content?.text : undefined;
       if (!text) return undefined;
-      return { type: update.sessionUpdate === 'agent_message_chunk' ? 'text-delta' : 'thinking-delta', text };
+      if (update.sessionUpdate === 'agent_thought_chunk') return { type: 'thinking-delta', text };
+      const { messageId } = update as ContentChunk;
+      return { type: 'text-delta', text, ...(typeof messageId === 'string' && messageId ? { messageId } : {}) };
     }
     case 'compaction_update': {
       const { compactionId, status, summary, error } = update as { compactionId?: unknown; status?: unknown; summary?: unknown; error?: unknown };
@@ -716,7 +737,7 @@ function translate(update: SessionUpdate, { calls, workingCopy, profile }: Updat
 export interface AgentCapabilities {
   loadSession?: unknown;
   promptCapabilities?: { image?: unknown };
-  sessionCapabilities?: { resume?: unknown; close?: unknown };
+  sessionCapabilities?: { resume?: unknown; close?: unknown; fork?: unknown };
 }
 
 interface ConfigOption {
@@ -794,6 +815,7 @@ function isCount(value: unknown): value is number {
 }
 
 interface ContentChunk {
+  messageId?: unknown;
   content?: { type: string; text?: string };
 }
 

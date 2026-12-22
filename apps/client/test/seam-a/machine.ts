@@ -24,7 +24,7 @@ export interface OpencodeScript {
     resumedTurns?: AcpTurn[];
     promptTurns?: Record<string, AcpTurn[]>;
     toolLessTurns?: AcpTurn[];
-    refuse?: Array<'session/resume' | 'session/load'>;
+    refuse?: Array<'session/resume' | 'session/load' | 'session/fork'>;
   };
 }
 
