@@ -157,6 +157,7 @@ export interface ForgeCliScript {
   mergeRequests?: ({ number: number; url: string; branch: string; state?: 'open' | 'merged' | 'closed' } & ScriptedActivity)[];
   viewer?: string;
   offline?: boolean;
+  listFails?: string;
   mine?: ScriptedMine[];
   expiredHosts?: string[];
   minePageSize?: number;

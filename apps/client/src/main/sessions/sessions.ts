@@ -1,6 +1,6 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
-import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
 import { heldBackTogether, startedByNotifications, type HeldBack } from '../../shared/nested-sessions';
 import { issueBranch, namedByModel, suggestBranch } from '../../shared/branches';
 import { ResumeRefused, type AgentEnvironment, type AgentEvent, type AgentSession, type ApprovalAction, type LoomTools, type PromptFile, type Steered } from '../agents/adapter';
@@ -175,6 +175,7 @@ export class Sessions {
   private readonly delivering: Map<number, AbortController>;
   private shuttingDown = false;
   private readonly afterTurns: Map<number, Promise<unknown>>;
+  private readonly linking: Map<number, Promise<unknown>>;
   private readonly autoPromptsInARow: Map<number, number>;
   private readonly runModels: Map<number, string>;
   private readonly betweenRuns: Map<number, true>;
@@ -249,6 +250,7 @@ export class Sessions {
       toolsOfAnySession: {
         show_image: (session, args) => this.agentImages.attach(session, args),
         render_html: (session, args) => this.pages.readFile(session, args),
+        babysit_merge_request: (session) => this.babysitMergeRequest(session.id),
       },
     });
     this.live = perSession.map();
@@ -266,6 +268,7 @@ export class Sessions {
     this.runs = perSession.map();
     this.delivering = perSession.map();
     this.afterTurns = perSession.map();
+    this.linking = perSession.map();
     this.autoPromptsInARow = perSession.map();
     this.runModels = perSession.map();
     this.betweenRuns = perSession.map();
@@ -1759,6 +1762,24 @@ export class Sessions {
     this.store.update(id, on ? { babysitOff: undefined } : { babysitOff: true, autoMerge: undefined });
   }
 
+  private async babysitMergeRequest(id: number): Promise<ToolAnswer> {
+    let watched: ForgeLink | undefined;
+    try {
+      await this.options.findsGit(this.store.get(id).projectId);
+      await Promise.all([this.afterTurns.get(id), this.linking.get(id)]);
+      watched = await this.mergeRequests.linkOpen(id);
+      if (watched) this.setBabysitting({ id, on: true });
+    } catch (error) {
+      return { text: `Loom couldn't look up this Session's Merge request, so Babysit is as it was. Call this again, or tell the user if it keeps failing. ${(error as Error).message}`, isError: true };
+    }
+    if (!watched) {
+      return { text: "Loom found no open Merge request for the branch checked out in this Session. Check out its branch, open one, or link one from another branch with link_merge_request, then call this again.", isError: true };
+    }
+    const startsTurns = canAutoPrompt(this.store.get(id)) && this.autoPromptsSoFar(id) < MAX_AUTO_PROMPTS;
+    const news = startsTurns ? 'starts your next turn' : 'tells the user, not you,';
+    return { text: `Babysit is watching ${watched.url}. Loom ${news} when a check fails, a comment arrives or a rebase is needed. Don't poll it yourself: end your turn.`, isError: false };
+  }
+
   setAutoPrompt({ id, on }: Commands['sessions.setAutoPrompt']['params']): void {
     checkTrueOrFalse(on, 'Whether auto-prompt is on');
     this.assertCanPrompt(id);
@@ -2288,11 +2309,12 @@ export class Sessions {
       tool === 'merge-request'
         ? [this.mergeRequests.link({ id, mergeRequest: named }), (reason: string): NewItem => ({ kind: 'merge-request-refused', mergeRequest: named, reason })]
         : [this.options.linkNamedIssue(id, named), (reason: string): NewItem => ({ kind: 'issue-refused', issue: named, reason })];
-    linked.catch((error: unknown) => {
+    const settled = linked.catch((error: unknown) => {
       if (this.shuttingDown || this.store.get(id).status === 'archived') return;
       this.transcripts.endStreaming(id);
       this.transcripts.add(id, refusal((error as Error).message));
     });
+    if (tool === 'merge-request') this.linking.set(id, Promise.all([this.linking.get(id), settled]));
   }
 
   leftoverWorktrees(): Promise<LeftoverWorktree[]> {

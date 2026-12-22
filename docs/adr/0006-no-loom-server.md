@@ -16,3 +16,7 @@ We first designed a team-shared Server holding Projects, Project and User memory
 Loom gives each Session's agent one tool of its own after all: `link_merge_request`, from Loom's MCP server, which the bridge binary serves when run as `loom-bridge mcp` and which Loom passes in ACP's `session/new`. It holds no knowledge and calls nothing: Loom sees the agent call it and links the Merge request it names, as a manual link does. Team knowledge still comes only from the user's own MCP servers.
 
 A second one joined it (#200): `link_issue`, which links the issue it names to the Session the same way, in place of any it had.
+
+## Amendment: a tool that turns Babysit on
+
+Agents watched their Merge request themselves with a background task, which kept the Session **Working** although **Babysit** already watched it. `babysit_merge_request` gives them something to call instead. The Client answers it, as it does `show_image` (ADR 0022): it links the open Merge request on the current branch without waiting for the turn to end, turns Babysit on, and says whether news starts the agent's next turn or goes to the user. It never turns auto-prompt on: that stays the user's choice. Claude Code loads it up front, since its description is what tells the agent not to poll.

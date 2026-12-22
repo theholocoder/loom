@@ -75,6 +75,7 @@ export class Babysit {
   private readonly polling = new Set<string>();
   private readonly flushing = new Map<number, Promise<boolean>>();
   private readonly off = new Set<number>();
+  private readonly noLongerOpen = new Set<number>();
   private readonly pollAgain = new Set<number>();
   private readonly autoMerging = new Map<number, 'agent-idle' | 'agent-busy'>();
   private readonly forgeWrites = new Map<number, Promise<void>>();
@@ -100,6 +101,7 @@ export class Babysit {
       if (!known && session.mergeRequestState !== undefined && session.mergeRequestState !== 'open') continue;
       const record = known?.url === link.url ? known : newRecord(link);
       babysit.records.set(session.id, record);
+      if (session.mergeRequestState && session.mergeRequestState !== 'open') babysit.noLongerOpen.add(session.id);
       const switched = autoMergeSwitch(session);
       if (switched) babysit.autoMerging.set(session.id, switched);
       if (session.babysitOff) {
@@ -136,6 +138,7 @@ export class Babysit {
       if (!link) continue;
       if (this.records.has(session.id)) {
         this.followSwitch(session);
+        this.followReopening(session);
         this.followAutoMerge(session);
         void this.flush(session.id);
       } else if (session.mergeRequestState === 'open') {
@@ -166,6 +169,19 @@ export class Babysit {
     this.publishThreads(id);
     if (record.pending.length) this.armQuietEnd(id, record);
     void this.poll(id);
+  }
+
+  private followReopening({ id, mergeRequestState }: Session): void {
+    if (mergeRequestState !== 'open') {
+      if (mergeRequestState) this.noLongerOpen.add(id);
+      return;
+    }
+    if (!this.noLongerOpen.delete(id)) return;
+    const record = this.records.get(id)!;
+    record.ended = undefined;
+    record.endedHead = undefined;
+    this.save(id, record);
+    this.pollNow(id);
   }
 
   private followAutoMerge(session: Session): void {
@@ -576,6 +592,7 @@ export class Babysit {
     const record = this.records.get(id);
     this.records.delete(id);
     this.off.delete(id);
+    this.noLongerOpen.delete(id);
     this.autoMerging.delete(id);
     this.decideAgain(id);
     if (record) this.letGo(id, record);

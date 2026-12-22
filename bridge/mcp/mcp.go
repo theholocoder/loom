@@ -15,17 +15,18 @@ import (
 )
 
 const (
-	LinkMergeRequest = "link_merge_request"
-	LinkIssue        = "link_issue"
-	RenderHTML       = "render_html"
-	ShowImage        = "show_image"
-	ListSessions     = "list_sessions"
-	StartSession     = "start_session"
-	ReadSession      = "read_session"
-	SendMessage      = "send_message"
-	StopSession      = "stop_session"
-	ArchiveSession   = "archive_session"
-	Report           = "report"
+	LinkMergeRequest    = "link_merge_request"
+	LinkIssue           = "link_issue"
+	RenderHTML          = "render_html"
+	ShowImage           = "show_image"
+	BabysitMergeRequest = "babysit_merge_request"
+	ListSessions        = "list_sessions"
+	StartSession        = "start_session"
+	ReadSession         = "read_session"
+	SendMessage         = "send_message"
+	StopSession         = "stop_session"
+	ArchiveSession      = "archive_session"
+	Report              = "report"
 )
 
 const maxHTML = 1 << 20
@@ -113,6 +114,15 @@ var tools = []map[string]any{{
 		},
 		"required": []string{"path"},
 	},
+}, {
+	"name":  BabysitMergeRequest,
+	"title": "Babysit Merge request",
+	"_meta": map[string]any{"anthropic/alwaysLoad": true},
+	"description": "Have Loom's Babysit watch this Session's Merge request (a pull request on GitHub). When a check fails, a comment arrives or a rebase is needed, " +
+		"Loom starts your next turn, or tells the user if auto-prompt is off: the answer says which. " +
+		"Call it once you have opened a Merge request or pushed to it, or when the user asks you to watch it, then end your turn. " +
+		"Don't watch or poll its checks, pipelines or comments yourself, nor with a background task: that keeps the Session Working while the user waits for it.",
+	"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 }}
 
 var nestedSessionTools = []map[string]any{{
@@ -367,7 +377,7 @@ func (s *server) handle(line []byte) error {
 			}()
 			return nil
 		}
-		if call.Name == ShowImage || (s.config.delegates() && isNestedSessionTool(call.Name)) {
+		if call.Name == ShowImage || call.Name == BabysitMergeRequest || (s.config.delegates() && isNestedSessionTool(call.Name)) {
 			return relay()
 		}
 		var arguments struct {

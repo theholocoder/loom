@@ -29,11 +29,11 @@ func TestListsTheNestedSessionToolsOnlyWhenTheEnvTurnsThemOn(t *testing.T) {
 		config mcp.Config
 		want   string
 	}{
-		{mcp.Config{}, "[link_merge_request link_issue render_html show_image]"},
-		{mcp.Config{Loom: session}, "[link_merge_request link_issue render_html show_image]"},
-		{mcp.Config{NestedSessions: true}, "[link_merge_request link_issue render_html show_image]"},
-		{mcp.Config{Loom: mcp.Loom{Token: "session-token"}, NestedSessions: true}, "[link_merge_request link_issue render_html show_image]"},
-		{mcp.Config{Loom: session, NestedSessions: true}, "[link_merge_request link_issue render_html show_image list_sessions start_session read_session send_message stop_session archive_session report]"},
+		{mcp.Config{}, "[link_merge_request link_issue render_html show_image babysit_merge_request]"},
+		{mcp.Config{Loom: session}, "[link_merge_request link_issue render_html show_image babysit_merge_request]"},
+		{mcp.Config{NestedSessions: true}, "[link_merge_request link_issue render_html show_image babysit_merge_request]"},
+		{mcp.Config{Loom: mcp.Loom{Token: "session-token"}, NestedSessions: true}, "[link_merge_request link_issue render_html show_image babysit_merge_request]"},
+		{mcp.Config{Loom: session, NestedSessions: true}, "[link_merge_request link_issue render_html show_image babysit_merge_request list_sessions start_session read_session send_message stop_session archive_session report]"},
 	} {
 		tc.config.Version = "1.2.3"
 		c := startWith(t, tc.config)
@@ -188,6 +188,31 @@ func TestAShowImageCallIsRelayedForAnySession(t *testing.T) {
 		t.Errorf("relayed %+v", call)
 	}
 	if text != "Loom shows home.png to the user." || isError {
+		t.Errorf("answer = %q, %v", text, isError)
+	}
+}
+
+func TestListsBabysitMergeRequestForClaudeCodeToLoadUpFrontSayingNotToPoll(t *testing.T) {
+	tool := nestedSessionTool(t, "babysit_merge_request")
+	meta, _ := tool["_meta"].(map[string]any)
+	if loaded := meta["anthropic/alwaysLoad"]; loaded != true {
+		t.Errorf("_meta anthropic/alwaysLoad = %v, want true", loaded)
+	}
+	if description := tool["description"].(string); !strings.Contains(description, "end your turn") {
+		t.Errorf("description = %q", description)
+	}
+}
+
+func TestABabysitMergeRequestCallIsRelayedForAnySession(t *testing.T) {
+	address, calls := listenAsTheBridge(t, `{"text":"Babysit is watching.","isError":false}`)
+	c := startWith(t, mcp.Config{Version: "1.2.3", Loom: mcp.Loom{Address: address, Token: "session-token"}})
+
+	text, isError := callText(t, c, "babysit_merge_request", map[string]any{})
+
+	if call := <-calls; call.Tool != "babysit_merge_request" || call.Token != "session-token" {
+		t.Errorf("relayed %+v", call)
+	}
+	if text != "Babysit is watching." || isError {
 		t.Errorf("answer = %q, %v", text, isError)
 	}
 }
