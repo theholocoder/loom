@@ -29,10 +29,9 @@ export default defineConfig({
     plugins: sentry(),
   },
   preload: {
-    // Sandboxed preloads must be CommonJS, and can't require a package: Sentry's preload is bundled in.
+    // Sandboxed preloads must be CommonJS, and can't require a package.
     build: {
       sourcemap,
-      externalizeDeps: { exclude: ['@sentry/electron'] },
       rollupOptions: {
         input: resolve(import.meta.dirname, 'src/preload/index.ts'),
         output: { format: 'cjs', entryFileNames: '[name].cjs' },
@@ -42,7 +41,13 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(import.meta.dirname, 'src/renderer'),
-    build: { sourcemap, rollupOptions: { input: resolve(import.meta.dirname, 'src/renderer/index.html') } },
+    build: {
+      sourcemap,
+      minify: true,
+      // The page's Content-Security-Policy refuses fonts inlined as data: URLs.
+      assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined),
+      rollupOptions: { input: resolve(import.meta.dirname, 'src/renderer/index.html') },
+    },
     plugins: [react(), ...sentry()],
   },
 });
