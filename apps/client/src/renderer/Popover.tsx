@@ -192,7 +192,7 @@ export function Select<T extends string | number>({
               role="option"
               aria-selected={option.value === value}
               aria-label={option.description && option.label}
-              aria-describedby={option.description && [`${id}-${option.value}`, noteId].filter(Boolean).join(' ')}
+              aria-describedby={[option.description && `${id}-${option.value}`, noteId].filter(Boolean).join(' ') || undefined}
               className={[option.description && 'described', option.className].filter(Boolean).join(' ') || undefined}
               onClick={() => {
                 setOpen(false);
@@ -200,9 +200,9 @@ export function Select<T extends string | number>({
                 if (option.value !== value) onChange(option.value);
               }}
             >
+              {option.icon}
               {option.description ? (
                 <>
-                  {option.icon}
                   <span className="option-text">
                     <b>{option.label}</b>
                     <span id={`${id}-${option.value}`} className="muted">

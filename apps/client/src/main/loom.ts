@@ -610,7 +610,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits: knownLimits.topic, leftoverWorktrees, cleanupNotice, nestedSessionAction, agentRecovered };
   const paramTopics: { [T in keyof TopicParams]: (params: TopicParams[T], listener: (value: Topics[T]) => void) => () => void } = {
     transcript: ({ sessionId }, listener) => sessionService.subscribeTranscript(sessionId, listener),
-    lastOutput: ({ sessionId }, listener) => sessionService.subscribeLastOutput(sessionId, listener),
+    agentRun: ({ sessionId }, listener) => sessionService.subscribeAgentRun(sessionId, listener),
     panels: ({ sessionId }, listener) => panels.subscribe(sessionId, listener),
     reviewThreads: ({ sessionId }, listener) => babysitter.subscribeThreads(sessionId, listener),
     terminals: ({ sessionId }, listener) => terminals.subscribeList(sessionId, listener),

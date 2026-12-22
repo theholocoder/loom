@@ -318,12 +318,12 @@ describe("how a Session's agent worked", () => {
       expect(fold().getAttribute('aria-expanded')).toBe('false');
     });
 
-    it("counts a denied call as denied, not failed, and leaves out a request that expired", () => {
+    it("counts a call that never ran as denied or not at all, never as failed", () => {
       const { show } = openSession(finished);
 
-      show({ ...call(1, 'git push'), status: 'failed' } as TranscriptItem, { kind: 'approval', id: 2, title: 'push', tool: 'bash', detail: 'git push', state: 'denied', toolCallId: 'call_1' }, { kind: 'approval', id: 3, title: 'rm', tool: 'bash', detail: 'rm', state: 'expired' }, said(4, 'Not pushed.'));
+      show({ ...call(1, 'git push'), status: 'failed' } as TranscriptItem, { kind: 'approval', id: 2, title: 'push', tool: 'bash', detail: 'git push', state: 'denied', toolCallId: 'call_1' }, { ...call(3, 'rm'), status: 'failed' } as TranscriptItem, { kind: 'approval', id: 4, title: 'rm', tool: 'bash', detail: 'rm', state: 'expired', toolCallId: 'call_3' }, said(5, 'Not pushed.'));
 
-      expect(fold().textContent).toBe('Worked · 1 call · 1 denied');
+      expect(fold().textContent).toBe('Worked · 2 calls · 1 denied');
     });
 
     it('folds only once the agent is done, earlier turns staying folded', () => {

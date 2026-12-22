@@ -1,11 +1,12 @@
-import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, Pencil, Pin, ShieldOff, X, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, Pencil, Pin, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { APPROVAL_MODES, mergeRequestRef, readCiOf, type BabysitCi, type Project, type Session } from '../shared/api';
+import { mergeRequestRef, readCiOf, type BabysitCi, type Project, type Session } from '../shared/api';
 import { countText } from '../shared/counted';
 import { byProjectName, PROJECT_COLOR_NAMES } from '../shared/projects';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { useDates } from './dates';
+import { FullAccessMark } from './FullAccessMark';
 import { useNow } from './now';
 import { ArchiveBar, archivePhase, archiveStepsText, ArchiveStepLine, ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
 import { ProjectAvatar } from './ProjectAvatar';
@@ -479,14 +480,6 @@ function DraftMark() {
   return (
     <span className="draft-mark" title="Unsent draft" role="img" aria-label="Draft">
       <Pencil className="sm" />
-    </span>
-  );
-}
-
-function FullAccessMark() {
-  return (
-    <span className="full-access-mark" title={APPROVAL_MODES.full.label} role="img" aria-label={APPROVAL_MODES.full.label}>
-      <ShieldOff className="sm" />
     </span>
   );
 }

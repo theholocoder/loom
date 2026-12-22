@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { EnvironmentStatus, Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { AgentRun, EnvironmentStatus, Project, Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
 
@@ -58,6 +58,7 @@ const question: TranscriptItem = { kind: 'question', id: 1, message: 'Which one?
 function openSession(session: Session = working, environments: EnvironmentStatus[] = []) {
   const main = new FakeMain({ projects: [project], sessions: [session, other], environments });
   main.publish('transcript', [asked], { sessionId: session.id });
+  runs(main);
   render(
     <ApiProvider api={main}>
       <App />
@@ -67,6 +68,7 @@ function openSession(session: Session = working, environments: EnvironmentStatus
   return main;
 }
 
+const runs = (main: FakeMain, run: Partial<AgentRun> = {}) => main.publish('agentRun', { workingSince: START, lastOutputAt: START, ...run }, { sessionId: working.id });
 const line = () => within(screen.getByRole('log', { name: 'Conversation' })).queryByRole('timer', { name: 'Working' });
 const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 const become = (main: FakeMain, change: Partial<Session>) => act(() => main.publish('sessions', [{ ...working, ...change }, other]));
@@ -82,9 +84,19 @@ describe('the line that ends the conversation of a Working Session', () => {
     expect(screen.getByRole('log', { name: 'Conversation' }).lastElementChild).toBe(line());
   });
 
+  it("counts from the agent's run, not from when the Session became Working", () => {
+    const main = openSession({ ...working, updatedAt: START - 30 * MINUTE });
+
+    pass(5 * SECOND);
+    expect(line()?.textContent).toBe('Working · 5s');
+
+    act(() => main.publish('agentRun', null, { sessionId: working.id }));
+    expect(line()?.textContent).toBe('Working');
+  });
+
   it('says for how long nothing came, from 60 seconds on, until something does', () => {
     const main = openSession();
-    act(() => main.publish('lastOutput', START + 10 * SECOND, { sessionId: working.id }));
+    act(() => runs(main, { lastOutputAt: START + 10 * SECOND }));
 
     pass(69 * SECOND);
     expect(line()?.textContent).toBe('Working · 1m 9s');
@@ -93,13 +105,13 @@ describe('the line that ends the conversation of a Working Session', () => {
     pass(MINUTE);
     expect(line()?.textContent).toBe('Working · 2m 10s · no output for 2m');
 
-    act(() => main.publish('lastOutput', START + 130 * SECOND, { sessionId: working.id }));
+    act(() => runs(main, { lastOutputAt: START + 130 * SECOND }));
     expect(line()?.textContent).toBe('Working · 2m 10s');
   });
 
   it('keeps both times right after going to another Session and back', () => {
     const main = openSession();
-    act(() => main.publish('lastOutput', START + 10 * SECOND, { sessionId: working.id }));
+    act(() => runs(main, { lastOutputAt: START + 10 * SECOND }));
     pass(20 * SECOND);
 
     openFromSidebar(other.title);
@@ -113,14 +125,15 @@ describe('the line that ends the conversation of a Working Session', () => {
   it.each([
     ['an Approval request', 'approval', approval],
     ['a question', 'question', question],
-  ] as const)('is not there while %s waits, and counts the silence from the answer', (_, waitingReason, item) => {
+  ] as const)('is not there while %s waits, and counts from the answer', (_, waitingReason, item) => {
     const main = openSession();
     act(() => main.publish('transcript', [asked, item], { sessionId: working.id }));
     become(main, { status: 'waiting', waitingReason });
     expect(line()).toBeNull();
 
     pass(5 * MINUTE);
-    become(main, { updatedAt: START + 5 * MINUTE });
+    act(() => runs(main, { workingSince: START + 5 * MINUTE, lastOutputAt: START + 5 * MINUTE }));
+    become(main, {});
 
     expect(line()?.textContent).toBe('Working · 0s');
   });

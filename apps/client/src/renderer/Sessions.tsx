@@ -34,6 +34,7 @@ import { ENDED, FeedbackCard, FeedbackInfoCard, MergeRequestEndedCard } from './
 import { CompactionDivider } from './Compaction';
 import { PageCard } from './PageCard';
 import { PlanCard, ToolCard, ToolRunCard, withRuns, type ToolRun } from './WorkCards';
+import { FullAccessMark } from './FullAccessMark';
 import { WorkingLine } from './WorkingLine';
 import { AgentMessage, TurnWorkFold, UserMessage } from './Messages';
 import { endedRunOf, foldWork, turnParts, turnsOf, type Said, type TurnPart, type TurnWork } from './turns';
@@ -549,10 +550,10 @@ export function NewSession({
               <Select<ApprovalMode>
                 variant="compact"
                 label="Approvals"
-                icon={approvalMode === 'full' ? <ShieldOff className="sm" /> : <ShieldCheck className="sm" />}
+                icon={APPROVAL_MODE_ICONS[approvalMode]}
                 className={approvalMode === 'full' ? 'full-access' : undefined}
                 value={approvalMode}
-                options={APPROVAL_MODE_OPTIONS}
+                options={APPROVAL_CHOICES}
                 note="Can't be changed once the Session starts."
                 onChange={setApprovalMode}
               />
@@ -564,10 +565,17 @@ export function NewSession({
   );
 }
 
-const APPROVAL_MODE_OPTIONS: SelectOption<ApprovalMode>[] = [
-  { value: 'supervised', ...APPROVAL_MODES.supervised, icon: <ShieldCheck className="sm" /> },
-  { value: 'full', ...APPROVAL_MODES.full, icon: <ShieldOff className="sm" />, className: 'full-access' },
-];
+const APPROVAL_MODE_ICONS: Record<ApprovalMode, ReactNode> = {
+  supervised: <ShieldCheck className="sm" />,
+  full: <ShieldOff className="sm" />,
+};
+
+const APPROVAL_CHOICES: SelectOption<ApprovalMode>[] = (Object.keys(APPROVAL_MODES) as ApprovalMode[]).map((mode) => ({
+  value: mode,
+  ...APPROVAL_MODES[mode],
+  icon: APPROVAL_MODE_ICONS[mode],
+  className: mode === 'full' ? 'full-access' : undefined,
+}));
 
 function leftOff(parts: DraftParts | undefined, projectId: number | undefined, projects: Project[]): NewSessionChoices | undefined {
   const choices = draftChoices(parts);
@@ -1163,7 +1171,7 @@ export function SessionView({
                 </div>
               </div>
             )}
-            {showsWorkingLine && delegationFilter === 'all' && <WorkingLine session={session} />}
+            {showsWorkingLine && delegationFilter === 'all' && <WorkingLine sessionId={session.id} />}
             <ErrorAlert error={error} />
           </div>
           <Composer
@@ -1194,32 +1202,27 @@ export function SessionView({
             queueing={agentWorking}
             tools={
               <>
-              <AgentOptions
-                agent={session.agent}
-                models={sessionModels.listed}
-                model={shownModel}
-                efforts={shownEfforts}
-                effort={session.effort ?? agentConfig?.effort}
-                primaryAgent={{
-                  offered: primaryAgents.offered,
-                  current: primaryAgent,
-                  fixed: session.primaryAgentFixed,
-                  onPick: (picked) => void runCommand(() => api.invoke('sessions.setModel', { id: session.id, primaryAgent: picked })),
-                }}
-                disabled={pickersDisabled}
-                onOpen={() => {
-                  sessionModels.refresh();
-                  primaryAgents.refresh();
-                }}
-                onModel={(model) => void runCommand(() => api.invoke('sessions.setModel', { id: session.id, model }))}
-                onEffort={(effort) => void runCommand(() => api.invoke('sessions.setModel', { id: session.id, effort }))}
-              />
-              {session.fullAccess && (
-                <span className="full-access-mark" title={APPROVAL_MODES.full.description}>
-                  <ShieldOff className="sm" />
-                  <span>{APPROVAL_MODES.full.label}</span>
-                </span>
-              )}
+                <AgentOptions
+                  agent={session.agent}
+                  models={sessionModels.listed}
+                  model={shownModel}
+                  efforts={shownEfforts}
+                  effort={session.effort ?? agentConfig?.effort}
+                  primaryAgent={{
+                    offered: primaryAgents.offered,
+                    current: primaryAgent,
+                    fixed: session.primaryAgentFixed,
+                    onPick: (picked) => void runCommand(() => api.invoke('sessions.setModel', { id: session.id, primaryAgent: picked })),
+                  }}
+                  disabled={pickersDisabled}
+                  onOpen={() => {
+                    sessionModels.refresh();
+                    primaryAgents.refresh();
+                  }}
+                  onModel={(model) => void runCommand(() => api.invoke('sessions.setModel', { id: session.id, model }))}
+                  onEffort={(effort) => void runCommand(() => api.invoke('sessions.setModel', { id: session.id, effort }))}
+                />
+                {session.fullAccess && <FullAccessMark labelled />}
               </>
             }
             gauge={session.context && <ContextGauge context={session.context} />}

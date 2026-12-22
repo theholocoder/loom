@@ -1,4 +1,4 @@
-import type { ApprovalItem, ToolItem, TranscriptItem } from '../shared/api';
+import type { ApprovalItem, ApprovalState, ToolItem, TranscriptItem } from '../shared/api';
 
 export type Said = Extract<TranscriptItem, { kind: 'agent' | 'thinking' }>;
 type Agent = Extract<TranscriptItem, { kind: 'agent' }>;
@@ -20,14 +20,15 @@ export interface WorkOutcomes {
   denied: number;
 }
 
+const APPROVED = new Set<ApprovalState>(['approved', 'approved-session', 'approved-always']);
+
 export function outcomesOf({ work, calls }: TurnWork): WorkOutcomes {
-  const settled = work.filter((part): part is ApprovalItem => 'kind' in part && part.kind === 'approval');
-  const denied = settled.filter((approval) => approval.state === 'denied');
-  const deniedCalls = new Set(denied.map((approval) => approval.toolCallId));
+  const approvals = work.filter((part): part is ApprovalItem => 'kind' in part && part.kind === 'approval');
+  const neverRan = new Set(approvals.flatMap(({ state, toolCallId }) => (APPROVED.has(state) ? [] : [toolCallId])));
   return {
-    failed: calls.filter((call) => call.status === 'failed' && !deniedCalls.has(call.toolCallId)).length,
-    approved: settled.filter((approval) => approval.state.startsWith('approved')).length,
-    denied: denied.length,
+    failed: calls.filter((call) => call.status === 'failed' && !neverRan.has(call.toolCallId)).length,
+    approved: approvals.filter(({ state }) => APPROVED.has(state)).length,
+    denied: approvals.filter(({ state }) => state === 'denied').length,
   };
 }
 

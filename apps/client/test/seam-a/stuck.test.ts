@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
+import type { AgentRun, EnvironmentStatus, Session } from '../../src/shared/api';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -24,6 +24,10 @@ const working = (s: Session) => s.status === 'working';
 async function statusOf(main: Awaited<ReturnType<typeof startMain>>, id: number) {
   const { status, waitingReason } = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
   return { status, waitingReason };
+}
+
+async function agentRunOf(main: Awaited<ReturnType<typeof startMain>>, id: number): Promise<AgentRun> {
+  return (await waitFor(main.api, 'agentRun', (run) => run !== null, { sessionId: id }))!;
 }
 
 async function running(
@@ -65,21 +69,25 @@ describe('the stuck watchdog', () => {
     await waitFor(main.api, 'sessions', session(id, waiting('stuck')));
   });
 
-  it("tells when the agent's last event came, to a window that looks at the Session later too", async () => {
+  it("tells since when the agent works and when its last event came, through a stuck wait", async () => {
     const { machine, main, id } = await running({ turns: [{ chunks: ['On it.', { hold: 'more' }, ' Still going.'], hold: 'never' }] });
-    const before = await waitFor(main.api, 'lastOutput', (at) => at !== null, { sessionId: id });
+    const before = await agentRunOf(main, id);
 
-    await main.elapse(2 * MINUTE);
-    expect(await waitFor(main.api, 'lastOutput', () => true, { sessionId: id })).toBe(before);
+    await main.elapse(15 * MINUTE);
+    await waitFor(main.api, 'sessions', session(id, waiting('stuck')));
+    expect(await agentRunOf(main, id)).toEqual(before);
 
     machine.release('more');
-    const after = await waitFor(main.api, 'lastOutput', (at) => at !== before, { sessionId: id });
-    expect(after! - before!).toBeGreaterThanOrEqual(2 * MINUTE);
+    await waitFor(main.api, 'sessions', session(id, working));
+    const after = await agentRunOf(main, id);
+    expect(after.workingSince).toBe(before.workingSince);
+    expect(after.lastOutputAt - before.lastOutputAt).toBeGreaterThanOrEqual(15 * MINUTE);
   });
 
   it('never counts a wait on a question, and counts again from the answer', async () => {
     const question = { elicit: { message: 'Which color?', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Color' } }, required: [] } } };
     const { main, id } = await running({ turns: [{ chunks: ['Let me ask.', question], hold: 'never' }] }, { started: waiting('question') });
+    const asking = await agentRunOf(main, id);
 
     await main.elapse(60 * MINUTE);
     expect(await statusOf(main, id)).toEqual({ status: 'waiting', waitingReason: 'question' });
@@ -87,6 +95,7 @@ describe('the stuck watchdog', () => {
     const card = (await waitFor(main.api, 'transcript', () => true, { sessionId: id })).find((i) => i.kind === 'question')!;
     await main.api.invoke('sessions.answer', { id, itemId: card.id, answer: { q0: 'blue' } });
     await waitFor(main.api, 'sessions', session(id, working));
+    expect((await agentRunOf(main, id)).workingSince - asking.workingSince).toBeGreaterThanOrEqual(60 * MINUTE);
     await main.elapse(15 * MINUTE - 1);
     expect(await statusOf(main, id)).toEqual({ status: 'working', waitingReason: undefined });
     await main.elapse(1);

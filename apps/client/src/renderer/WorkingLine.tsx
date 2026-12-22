@@ -1,32 +1,41 @@
 import { LoaderCircle } from 'lucide-react';
-import type { Session } from '../shared/api';
+import type { AgentRun } from '../shared/api';
+import { MINUTE } from '../shared/dates';
 import { useTopic } from './api';
 import { formatDuration } from './Dashboard';
 import { useNow } from './now';
 
 const SECOND = 1000;
-const MINUTE = 60 * SECOND;
 
-export function WorkingLine({ session }: { session: Session }) {
-  const now = useNow(SECOND);
-  const lastOutput = useTopic('lastOutput', { sessionId: session.id }) ?? 0;
-  const since = session.updatedAt;
-  const quietMs = now - Math.max(lastOutput, since);
+export function WorkingLine({ sessionId }: { sessionId: number }) {
+  const run = useTopic('agentRun', { sessionId });
   return (
     <div className="working-line" role="timer" aria-live="off" aria-label="Working">
       <span className="spin">
         <LoaderCircle className="sm" />
       </span>
       <span>
-        Working · {formatDuration(wholeUnits(now - since, SECOND))}
-        {quietMs >= MINUTE && (
-          <>
-            {' · '}
-            <span className="working-quiet">no output for {formatDuration(wholeUnits(quietMs, MINUTE))}</span>
-          </>
-        )}
+        Working
+        {run && <RunTimes run={run} />}
       </span>
     </div>
+  );
+}
+
+function RunTimes({ run }: { run: AgentRun }) {
+  const now = useNow(SECOND);
+  const quietMs = now - run.lastOutputAt;
+  return (
+    <>
+      {' · '}
+      {formatDuration(wholeUnits(now - run.workingSince, SECOND))}
+      {quietMs >= MINUTE && (
+        <>
+          {' · '}
+          <span className="working-quiet">no output for {formatDuration(wholeUnits(quietMs, MINUTE))}</span>
+        </>
+      )}
+    </>
   );
 }
 

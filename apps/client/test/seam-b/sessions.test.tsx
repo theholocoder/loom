@@ -440,7 +440,9 @@ describe('starting a Session', () => {
     expect(row(supervised.title).queryByRole('img', { name: 'Full access' })).toBeNull();
 
     open(main, full);
-    expect(composer().getByText('Full access').closest('button')).toBeNull();
+    const mark = composer().getByRole('img', { name: 'Full access' });
+    expect(mark.textContent).toBe('Full access');
+    expect(mark.closest('button')).toBeNull();
     open(main, supervised);
     expect(composer().queryByText('Full access')).toBeNull();
     expect(composer().queryByText('Supervised')).toBeNull();
