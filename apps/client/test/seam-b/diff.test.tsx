@@ -120,11 +120,11 @@ describe('the Changes view', () => {
     const main = renderOpen(fakeMain());
     showChanges();
     const tree = within(await within(panel()).findByRole('navigation', { name: 'Changed files' }));
-    expect(tree.getByRole('button', { name: 'src' }).getAttribute('aria-expanded')).toBe('true');
+    expect(tree.getByRole('button', { name: 'src/auth' }).getAttribute('aria-expanded')).toBe('true');
     expect(tree.getByRole('button', { name: /committed.*login\.ts/ })).toBeTruthy();
     expect(tree.getByRole('button', { name: /modified.*session\.ts/ })).toBeTruthy();
     expect(tree.getByRole('button', { name: /untracked.*logo\.png/ })).toBeTruthy();
-    fireEvent.click(tree.getByRole('button', { name: 'src' }));
+    fireEvent.click(tree.getByRole('button', { name: 'src/auth' }));
     expect(tree.queryByRole('button', { name: /login\.ts/ })).toBeNull();
 
     const section = (path: string) => within(panel()).getByRole('region', { name: path });
@@ -575,6 +575,78 @@ describe('the file list', () => {
   });
 });
 
+describe('the tree of changed files', () => {
+  const changed = (path: string, more: Partial<DiffFile> = {}): DiffFile => ({ path, status: 'committed', added: 1, removed: 0, binary: false, ...more });
+  const tree = () => within(panel()).getByRole('navigation', { name: 'Changed files' });
+  const folder = (name: string) => within(tree()).getByRole('button', { name });
+  const names = () => [...tree().querySelectorAll('.name')].map((name) => name.textContent);
+  const open = async (...changes: DiffFile[]) => {
+    let listed = changes;
+    let fingerprint = 'one';
+    const main = new FakeMain(
+      { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
+      {
+        'sessions.diff': () => ({ ...summary, files: listed }),
+        'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
+        'sessions.diffFingerprint': () => fingerprint,
+      },
+    );
+    renderOpen(main);
+    showChanges();
+    await within(panel()).findByRole('navigation', { name: 'Changed files' });
+    return async (...next: DiffFile[]) => {
+      listed = next;
+      fingerprint = 'two';
+      await act(() => vi.advanceTimersByTimeAsync(WATCH_INTERVAL_MS));
+      for (const file of next) await within(panel()).findByRole('region', { name: file.path });
+    };
+  };
+
+  it.each([
+    ['one file', ['a/b/c/one.ts'], ['a/b/c', 'one.ts']],
+    ['several files', ['a/b/one.ts', 'a/b/two.ts'], ['a/b', 'one.ts', 'two.ts']],
+    ['files and folders', ['a/b/c/d/one.ts', 'a/b/two.ts'], ['a/b', 'c/d', 'one.ts', 'two.ts']],
+    ['several folders', ['a/b/c/one.ts', 'a/b/d/two.ts'], ['a/b', 'c', 'one.ts', 'd', 'two.ts']],
+  ])('puts a chain of single folders on one row down to %s', async (_, paths, rows) => {
+    await open(...paths.map((path) => changed(path)));
+    expect(names()).toEqual(rows);
+  });
+
+  it('merges further as the filter leaves folders with a single one inside', async () => {
+    await open(changed('a/b/one.ts'), changed('a/c/two.ts'));
+    expect(names()).toEqual(['a', 'b', 'one.ts', 'c', 'two.ts']);
+    fireEvent.change(within(panel()).getByRole('searchbox', { name: 'Filter changed files' }), { target: { value: 'two' } });
+    expect(names()).toEqual(['a/c', 'two.ts']);
+  });
+
+  it('keeps folders folded and the focus across a refresh, also when it merges or splits their row', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const refresh = await open(changed('a/b/one.ts'), changed('a/c/two.ts'), changed('x/y/three.ts'));
+      fireEvent.click(folder('a'));
+      fireEvent.click(folder('x/y'));
+      folder('a').focus();
+      await refresh(changed('a/b/one.ts'), changed('x/y/three.ts'), changed('x/four.ts'));
+      expect(names()).toEqual(['a/b', 'x', 'y', 'four.ts']);
+      expect(document.activeElement).toBe(folder('a/b'));
+
+      fireEvent.click(folder('a/b'));
+      expect(folder('a/b').getAttribute('aria-expanded')).toBe('true');
+      expect(names()).toEqual(['a/b', 'one.ts', 'x', 'y', 'four.ts']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('names the whole path on a merged row and on a diff header, which may show it shortened', async () => {
+    await open(changed('a/b/c/new.ts', { oldPath: 'a/was.ts', change: 'renamed' }));
+    expect(folder('a/b/c').title).toBe('a/b/c');
+    const header = within(panel()).getByRole('button', { name: 'a/was.ts → a/b/c/new.ts' });
+    expect(header.title).toBe('a/was.ts → a/b/c/new.ts');
+    expect(header.textContent).toBe('a/was.ts → a/b/c/new.ts');
+  });
+});
+
 describe('searching the changed files', () => {
   const tree = () => within(panel()).getByRole('navigation', { name: 'Changed files' });
   const search = () => within(panel()).getByRole('searchbox', { name: 'Filter changed files' });
@@ -590,7 +662,7 @@ describe('searching the changed files', () => {
   it('narrows the tree as you type to the paths holding the text, whatever its case, keeping their folders', async () => {
     await open();
     type('AUTH/LOG');
-    expect(listed()).toEqual(['src', 'auth', expect.stringContaining('login.ts')]);
+    expect(listed()).toEqual(['src/auth', expect.stringContaining('login.ts')]);
     type('.yaml');
     expect(listed()).toEqual([expect.stringContaining('pnpm-lock.yaml')]);
   });
@@ -671,9 +743,9 @@ describe('searching the changed files', () => {
     const whole = listed();
     type('   ');
     expect(listed()).toEqual(whole);
-    expect(within(tree()).getByRole('button', { name: 'src' }).hasAttribute('disabled')).toBe(false);
+    expect(within(tree()).getByRole('button', { name: 'src/auth' }).hasAttribute('disabled')).toBe(false);
     type(' login ');
-    expect(listed()).toEqual(['src', 'auth', expect.stringContaining('login.ts')]);
+    expect(listed()).toEqual(['src/auth', expect.stringContaining('login.ts')]);
   });
 
   it("doesn't run a letter's shortcut while typing in the field", async () => {

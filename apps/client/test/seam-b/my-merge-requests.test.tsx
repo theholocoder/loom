@@ -202,7 +202,7 @@ describe('My merge requests', () => {
 
     fireEvent.click(within(view).getByRole('tab', { name: 'Diff' }));
 
-    expect(await within(view).findByText('src/retry.ts')).toBeTruthy();
+    expect(await within(view).findByRole('region', { name: 'src/retry.ts' })).toBeTruthy();
     expect(main.calls('forge.mergeRequestDiff')).toEqual([{ account: github, repository: 'theholocoder/loom', number: 12 }]);
   });
 

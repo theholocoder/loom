@@ -2,7 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
 import electronBinary from 'electron';
@@ -429,6 +429,66 @@ async function renderPage(html: string) {
   await expect(region).toBeVisible();
   return { window, region, page: region.frameLocator('iframe'), machine };
 }
+
+test('Changes shows whole rows in its tree, and shortens a path by its folders before its file name', async () => {
+  test.skip(process.platform === 'win32', 'Sessions need a Unix or WSL Environment');
+  const machine = new Machine();
+  try {
+    machine.installOpencode({
+      version: 'opencode v2.1.4',
+      integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }],
+      acp: { turns: [{ chunks: ['Done'] }] },
+    });
+    const checkout = machine.gitRepo('billing-api');
+    const git = (...gitArgs: string[]) => execFileSync('git', ['-c', 'user.name=Loom', '-c', 'user.email=loom@example.invalid', '-c', 'commit.gpgsign=false', ...gitArgs], { cwd: checkout, stdio: 'ignore' });
+    const write = (path: string) => {
+      mkdirSync(dirname(join(checkout, path)), { recursive: true });
+      writeFileSync(join(checkout, path), `${path}\n`.repeat(5));
+    };
+    const deep = Array.from({ length: 30 }, (_, i) => `folder-${i}`).join('/');
+    write('db/schema.sql');
+    git('add', '.');
+    git('commit', '-qm', 'Add the schema');
+    mkdirSync(join(checkout, deep), { recursive: true });
+    git('mv', 'db/schema.sql', `${deep}/moved.sql`);
+    write(`${deep}/invoice.ts`);
+    for (let i = 0; i < 40; i++) write(`many/file-${i}.ts`);
+    for (let depth = 1; depth <= 40; depth++) write(`${'nested/'.repeat(depth)}beside.ts`);
+
+    const window = await launch(machine.bridgeEnv());
+    await window.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const loom = (globalThis as unknown as { loom: LoomApi }).loom;
+          loom.subscribe('environments', (envs: EnvironmentStatus[]) => {
+            if (envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready')) resolve();
+          });
+        }),
+    );
+    await window.evaluate(async (path) => {
+      const loom = (globalThis as unknown as { loom: LoomApi }).loom;
+      const project = await loom.invoke('projects.link', { path });
+      await loom.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the build' });
+    }, checkout);
+    await window.getByRole('complementary', { name: 'Inbox' }).getByRole('button', { name: 'Fix the build' }).click();
+    await window.getByRole('button', { name: /^Show changes/ }).click();
+
+    const changes = window.getByRole('tabpanel', { name: 'Changes' });
+    const cut = (part: string) => changes.getByRole('region', { name: new RegExp(`/${part}$`) }).locator('.path > span').evaluateAll((spans) => spans.filter((span) => span.scrollWidth > span.clientWidth).map((span) => span.textContent));
+    await expect.poll(() => cut('invoice\\.ts')).toEqual([deep]);
+    await expect.poll(() => cut('moved\\.sql')).toEqual([deep]);
+
+    const rowsShown = () => window.getByRole('navigation', { name: 'Changed files' }).evaluate((tree) => tree.clientHeight / tree.querySelector('button')!.getBoundingClientRect().height);
+    expect(await rowsShown()).toBe(8);
+    await window.getByRole('button', { name: 'Review Changes' }).click();
+    await expect.poll(rowsShown).toBeGreaterThan(8);
+    expect(await rowsShown()).toBe(Math.round(await rowsShown()));
+  } finally {
+    await app?.close();
+    app = undefined;
+    rmSync(machine.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
 
 test('a page the agent renders runs its script, in the theme, at its own height', async () => {
   const { window, region, page, machine } = await renderPage('<h1 id="said">Static</h1><div style="height:200px"></div><script>document.getElementById("said").textContent = "Live"</script>');
