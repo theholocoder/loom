@@ -654,12 +654,12 @@ describe("a Session's Nested sessions chip and Panel", () => {
     task(11, 'Address'),
   ];
 
-  it('shows its own Nested sessions, a dot each then how many, and opens the Nested sessions Panel listing them with status, what each waits on, branch and Merge request', () => {
+  it('shows its own Nested sessions, a dot for each unarchived one then how many in all, and opens the Nested sessions Panel listing them with status, what each waits on, branch and Merge request', () => {
     renderApp(new FakeMain({ projects: [project], sessions: [...sessions, task(12, 'Cart totals', { parentId: 9 })], settings: DEFAULT_SETTINGS }));
     openSession(root);
     const chip = glance().getByRole('button', { name: 'Show its Nested sessions: 4 Nested sessions' });
     expect(chip.textContent).toBe('4 Nested sessions');
-    expect(chip.querySelectorAll('.dots > i')).toHaveLength(4);
+    expect([...chip.querySelectorAll('.dots > i')].map((dot) => dot.getAttribute('title'))).toEqual(['Cart', 'Payment', 'Address']);
 
     fireEvent.click(chip);
 
@@ -678,6 +678,14 @@ describe("a Session's Nested sessions chip and Panel", () => {
     fireEvent.click(within(rows[1]!).getByRole('button', { name: 'Payment' }));
 
     expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Payment')).toBeTruthy();
+  });
+
+  it('shows only how many once they are all archived', () => {
+    renderApp(new FakeMain({ projects: [project], sessions: [root, task(8, 'Spec', { status: 'archived' })], settings: DEFAULT_SETTINGS }));
+    openSession(root);
+
+    const chip = glance().getByRole('button', { name: 'Show its Nested sessions: 1 Nested session' });
+    expect(chip.querySelector('.dots')).toBeNull();
   });
 
   it('is left off a Session with no Nested sessions, even while the experiment is on', () => {

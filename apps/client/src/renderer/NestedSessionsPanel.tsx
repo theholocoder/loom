@@ -23,11 +23,12 @@ export function NestedSessionsChip({ parent, onShow }: { parent: Session; onShow
   const sessions = useNestedSessions(parent);
   if (sessions.length === 0) return null;
   const count = countText(sessions.length, 'Nested session');
+  const unarchived = sessions.filter((s) => s.status !== 'archived');
   return (
     <span className="g-chip">
       <button type="button" title="Show its Nested sessions" aria-label={`Show its Nested sessions: ${count}`} aria-controls="session-side" onClick={onShow}>
         <NestedSessionsIcon className="sm" aria-hidden="true" />
-        <SessionDots sessions={sessions} />
+        {unarchived.length > 0 && <SessionDots sessions={unarchived} />}
         {count}
       </button>
     </span>
