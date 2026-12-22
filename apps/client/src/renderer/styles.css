@@ -553,6 +553,7 @@ button.search { border: 0; width: 100%; text-align: left; }
 .B-item .l2 .ci-pending { color: var(--wait); } .B-item .l2 .ci-pending svg { animation: spin 1.4s linear infinite; }
 .B-item .l2 .ci-passed { color: var(--ok); } .B-item .l2 .ci-failed { color: var(--err); }
 .B-item .l2 .reason { display: inline-flex; flex: none; align-items: center; gap: 5px; }
+.B-item .l2 .reason.st-waiting-finished { color: var(--muted); } .B-item .l2 .reason.st-waiting-finished svg { color: var(--ok); }
 .B-item .l2 .reason-detail { min-width: 0; margin-left: -2px; }
 .B-item .l2 .reason-detail::before { content: '·'; margin-right: 6px; }
 .B-item .l2 .reason ~ .branch-ref { margin-left: -2px; }
