@@ -866,6 +866,8 @@ button.ready-row:hover { background: var(--hover); }
 .mr-foot { flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--panel); }
 .mr-foot button { white-space: nowrap; font-size: 12.5px; }
 .mr-foot .queued { flex-basis: 100%; margin: 0; font-size: 12px; }
+.mr-foot .merge-failed { flex-basis: 100%; display: flex; align-items: flex-start; gap: 8px; }
+.mr-foot .merge-failed .err { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mr-link { flex: none; padding: 0 14px 12px; background: var(--panel); }
 .mr-link .acts, .mr-none .acts { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 .mr-none { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px 20px; text-align: center; }

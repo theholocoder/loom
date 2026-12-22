@@ -4,26 +4,25 @@ import { createPortal } from 'react-dom';
 import { ciErrorOf, mergeRequestRef, readCiOf, squashTitle, type ForgeKind, type MergeRequestCi, type MergeRequestDetails } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { countText } from '../shared/counted';
-import { ErrorAlert } from './action';
 import { changesRequestedBy } from './MergeReadiness';
 
 export function SquashAndMergeDialog({
   kind,
   details,
   ci,
-  failed,
+  retriedTitle,
   onConfirm,
   onCancel,
 }: {
   kind: ForgeKind | undefined;
   details: MergeRequestDetails;
   ci: MergeRequestCi | undefined;
-  failed: { title: string; error: string } | undefined;
+  retriedTitle: string | undefined;
   onConfirm: (title: string) => void;
   onCancel: () => void;
 }) {
   const ids = useId();
-  const [title, setTitle] = useState(() => failed?.title ?? squashTitle(kind, details));
+  const [title, setTitle] = useState(() => retriedTitle ?? squashTitle(kind, details));
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
   const ref = mergeRequestRef(kind, details.number);
@@ -64,7 +63,6 @@ export function SquashAndMergeDialog({
             <p className="warnline">Merge anyway?</p>
           </div>
         )}
-        <ErrorAlert error={failed?.error} />
         <div className="row modal-actions">
           <button ref={cancel} type="button" onClick={onCancel}>
             Cancel

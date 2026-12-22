@@ -1,9 +1,9 @@
 import { createContext, useContext, useRef, useState } from 'react';
-import type { MergeRequestState, Session } from '../shared/api';
+import type { Session } from '../shared/api';
 import { useApi } from './api';
 import { useToast } from './Toast';
 
-export type SquashMerge = { state: 'merging' } | { state: 'queued' } | { state: 'failed'; title: string; error: string };
+export type SquashMerge = { state: 'merging' } | { state: 'queued'; head: string; at: number } | { state: 'failed'; head: string; title: string; error: string };
 
 export interface SquashMergeRequest {
   session: Session;
@@ -17,9 +17,10 @@ export interface SquashMergeRequest {
 interface SquashMerges {
   of: (url: string | undefined) => SquashMerge | undefined;
   start: (request: SquashMergeRequest) => void;
+  forget: (url: string) => void;
 }
 
-const SquashMergesContext = createContext<SquashMerges>({ of: () => undefined, start: () => {} });
+const SquashMergesContext = createContext<SquashMerges>({ of: () => undefined, start: () => {}, forget: () => {} });
 
 export const SquashMergesProvider = SquashMergesContext.Provider;
 
@@ -34,29 +35,29 @@ export function useSquashMergeStore(open: (session: Session) => void): SquashMer
   const opening = useRef(open);
   opening.current = open;
 
+  const become = (url: string, merge: SquashMerge | undefined) =>
+    setMerges((was) => {
+      const next = new Map(was);
+      if (merge) next.set(url, merge);
+      else next.delete(url);
+      return next;
+    });
+
   const start = async ({ session, url, ref, forgeName, title, head }: SquashMergeRequest) => {
-    const become = (merge: SquashMerge | undefined) =>
-      setMerges((was) => {
-        const next = new Map(was);
-        if (merge) next.set(url, merge);
-        else next.delete(url);
-        return next;
-      });
     const action = { label: 'Open', run: () => opening.current(session) };
     const what = `${ref} of “${session.title}”`;
-    become({ state: 'merging' });
-    let state: MergeRequestState | undefined;
+    become(url, { state: 'merging' });
     try {
-      ({ state } = await api.invoke('sessions.squashAndMerge', { id: session.id, title, head }));
+      const { state } = await api.invoke('sessions.squashAndMerge', { id: session.id, title, head });
+      become(url, state === 'open' ? { state: 'queued', head, at: Date.now() } : undefined);
+      const message = state === 'open' ? `${forgeName} will merge ${what} once it can.` : state === 'merged' ? `Merged ${what}.` : `${forgeName} accepted the merge of ${what}.`;
+      toast.show({ message, action, background: true });
     } catch (e) {
       const error = (e as Error).message;
-      become({ state: 'failed', title, error });
-      toast.show({ message: `Couldn’t merge ${what}: ${error}`, failed: true, action });
-      return;
+      become(url, { state: 'failed', head, title, error });
+      toast.show({ message: `Couldn’t merge ${what}: ${error}`, failed: true, action, background: true });
     }
-    become(state === 'open' ? { state: 'queued' } : undefined);
-    toast.show({ message: state === 'open' ? `${forgeName} will merge ${what} once it can.` : `Merged ${what}.`, action });
   };
 
-  return { of: (url) => (url === undefined ? undefined : merges.get(url)), start: (request) => void start(request) };
+  return { of: (url) => (url === undefined ? undefined : merges.get(url)), start: (request) => void start(request), forget: (url) => become(url, undefined) };
 }

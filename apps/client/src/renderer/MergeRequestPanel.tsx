@@ -1,4 +1,4 @@
-import { Bot, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User } from 'lucide-react';
+import { Bot, ExternalLink, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, GitPullRequestDraft, Link, MessageSquare, RotateCw, User, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { codePlace, forgeName as forgeNameOf, mergeRequestRef, type AutoMergeHold, type MergeRequestCi, type MergeRequestComment, type MergeRequestDetails, type MergeRequestReview, type Project, type ReviewVerdict, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
@@ -133,6 +133,9 @@ export function MergeRequestPanel({
   const watchable = session.status !== 'archived' && project?.forge.state === 'available' && state === 'open';
   const watching = !session.babysitOff;
   const mergeable = canAct && state === 'open';
+  const failedMerge = squashMerge?.state === 'failed' ? squashMerge : undefined;
+  const polledSince = (at: number) => watching && (session.babysit?.lastPollAt ?? 0) > at;
+  const queued = squashMerge?.state === 'queued' && squashMerge.head === details?.head && !polledSince(squashMerge.at);
   const blockedBy = details ? mergeBlockedBy(details, ref, forgeName) : `Reading it from ${forgeName}…`;
   const rebaseKey = `${details?.url}@${details?.head ?? ''}:${details?.branch}`;
   const askAgent: AskAgent = {
@@ -272,10 +275,18 @@ export function MergeRequestPanel({
           </button>
         )}
         {linkButton}
-        {(squashMerge?.state === 'queued' || session.babysit?.forgeMerges) && state === 'open' && (
+        {(queued || session.babysit?.forgeMerges) && state === 'open' && (
           <p className="muted queued" role="status">
             {`${forgeName} will merge ${ref} once it can.`}
           </p>
+        )}
+        {failedMerge && state === 'open' && (
+          <div className="merge-failed">
+            <ErrorAlert error={`Couldn’t merge ${ref}: ${failedMerge.error}`} />
+            <button type="button" className="icon-btn sm" title="Dismiss" aria-label="Dismiss" onClick={() => squashMerges.forget(mergeRequest.url)}>
+              <X className="sm" />
+            </button>
+          </div>
         )}
       </footer>
       {linkForm && <div className="mr-link">{linkForm}</div>}
@@ -284,7 +295,7 @@ export function MergeRequestPanel({
           kind={project?.forge.kind}
           details={details}
           ci={ci}
-          failed={squashMerge?.state === 'failed' ? squashMerge : undefined}
+          retriedTitle={failedMerge?.head === details.head ? failedMerge?.title : undefined}
           onCancel={() => setConfirming(false)}
           onConfirm={(title) => {
             setConfirming(false);

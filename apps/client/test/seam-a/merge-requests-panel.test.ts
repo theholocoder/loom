@@ -288,9 +288,11 @@ describe('Squash and merge, from the Merge request Panel', () => {
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)!.status).toBe('waiting');
   });
 
-  it('merges on GitLab through glab, in the working copy; with Babysit off, it records the merge and leaves the Session as it is', async () => {
-    const { machine, checkout } = machineOn('glab', GITLAB, { mergeRequests: [{ number: 87, url: mr(87), branch: 'loom/fix-login', oid: 'def456' }] });
-    const { main, id } = await withSession(machine, checkout);
+  it("merges on GitLab through glab, in the Project's checkout, which outlives the worktree; with Babysit off, it records the merge and leaves the Session as it is", async () => {
+    const { machine, checkout } = machineOn('glab', GITLAB, { branch: 'main', mergeRequests: [{ number: 87, url: mr(87), branch: 'loom/fix-login', oid: 'def456' }] });
+    const worktree = machine.folder('loom-fix-login');
+    git(checkout, 'worktree', 'add', '--quiet', '-b', 'loom/fix-login', worktree);
+    const { main, id } = await withSession(machine, checkout, worktree);
     await waitFor(main.api, 'sessions', session(id, (s) => s.mergeRequest?.number === 87 && s.status === 'waiting'));
     expect((await main.api.invoke('sessions.mergeRequest', { id })).head).toBe('def456');
     await main.api.invoke('sessions.setBabysitting', { id, on: false });

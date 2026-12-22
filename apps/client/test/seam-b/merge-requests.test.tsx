@@ -642,7 +642,7 @@ describe('Squash and merge, from the Merge request Panel', () => {
     expect(panel()).toBeTruthy();
   });
 
-  it('says in a toast why the Forge refused, keeps the title and the reason for the next try, and says when the Forge will merge it later', async () => {
+  it('says in a toast why the Forge refused, keeps the reason in the Panel and the title for the next try, and says when the Forge will merge it later', async () => {
     const refusal = 'gh pr merge exited with code 1: GraphQL: Head branch was modified. Review and try the merge again.';
     let merge: () => { state?: 'open' | 'merged' } = () => {
       throw new Error(refusal);
@@ -660,10 +660,65 @@ describe('Squash and merge, from the Merge request Panel', () => {
 
     merge = () => ({ state: 'open' });
     fireEvent.click(within(shown).getByRole('button', { name: 'Squash and merge' }));
-    expect(within(dialog()).getByRole('alert').textContent).toBe(refusal);
+    expect(within(shown).getByRole('alert').textContent).toBe(`Couldn’t merge !12: ${refusal}`);
     expect((within(dialog()).getByRole('textbox', { name: 'Squash commit title' }) as HTMLInputElement).value).toBe('fix(login): Fix it');
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Squash and merge' }));
     expect((await within(shown).findByText('GitLab will merge !12 once it can.')).getAttribute('role')).toBe('status');
+  });
+
+  const mergeWith = async (result: { state?: 'open' | 'merged' } | Promise<{ state: 'merged' }> | Error, read: () => MergeRequestDetails) => {
+    const answer = () => {
+      if (result instanceof Error) throw result;
+      return result;
+    };
+    const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, { 'sessions.mergeRequest': read, 'sessions.squashAndMerge': answer });
+    open(main);
+    const shown = panel();
+    await within(shown).findByRole('heading', { name: 'Fix the login bug' });
+    fireEvent.click(within(shown).getByRole('button', { name: 'Squash and merge' }));
+    return { main, shown, confirm: () => fireEvent.click(within(dialog()).getByRole('button', { name: 'Squash and merge' })) };
+  };
+
+  it('leaves an Undo on screen when it ends, its toast following that one', async () => {
+    let merged!: (result: { state: 'merged' }) => void;
+    const { confirm } = await mergeWith(new Promise<{ state: 'merged' }>((resolve) => (merged = resolve)), () => details());
+    confirm();
+    fireEvent.keyDown(document.body, { key: 'u' });
+    expect((await toast()).textContent).toContain('Marked “Fix login” unread');
+
+    await act(async () => merged({ state: 'merged' }));
+    expect((await toast()).textContent).toContain('Marked “Fix login” unread');
+    await act(async () => fireEvent.click(within(await toast()).getByRole('button', { name: 'Undo' })));
+    expect((await toast()).textContent).toContain('Merged !12 of “Fix login”.');
+  });
+
+  it("doesn't say it merged when Loom couldn't read how it stands", async () => {
+    const { confirm } = await mergeWith({}, () => details());
+    confirm();
+    expect((await toast()).textContent).toContain('GitLab accepted the merge of !12 of “Fix login”.');
+  });
+
+  it('stops saying the Forge will merge it once Babysit finds it no longer will', async () => {
+    const { main, shown, confirm } = await mergeWith({ state: 'open' }, () => details());
+    confirm();
+    await within(shown).findByText('GitLab will merge !12 once it can.');
+    act(() => main.publish('sessions', [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit: { stale: false, lastPollAt: Date.now() + 1000 } })]));
+    expect(within(shown).queryByText('GitLab will merge !12 once it can.')).toBeNull();
+  });
+
+  it("forgets a refused merge's title once the branch moved, and its reason once dismissed", async () => {
+    let read = details();
+    const { shown, confirm } = await mergeWith(new Error('Head branch was modified.'), () => read);
+    fireEvent.change(within(dialog()).getByRole('textbox', { name: 'Squash commit title' }), { target: { value: 'Old title' } });
+    read = details({ head: 'def456', title: 'Fix the login for good' });
+    confirm();
+    await within(shown).findByRole('heading', { name: 'Fix the login for good' });
+    fireEvent.click(within(shown).getByRole('button', { name: 'Squash and merge' }));
+    expect((within(dialog()).getByRole('textbox', { name: 'Squash commit title' }) as HTMLInputElement).value).toBe('Fix the login for good');
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    expect(within(shown).getByRole('alert').textContent).toBe('Couldn’t merge !12: Head branch was modified.');
+    fireEvent.click(within(shown).getByRole('button', { name: 'Dismiss' }));
+    expect(within(shown).queryByRole('alert')).toBeNull();
   });
 
   it('is offered on an open Merge request only, and waits for a draft to be marked ready', async () => {

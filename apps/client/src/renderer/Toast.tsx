@@ -10,6 +10,7 @@ export interface ToastContent {
   undo?: () => Promise<unknown>;
   action?: { label: string; run: () => void };
   failed?: boolean;
+  background?: boolean;
 }
 
 interface Toaster {
@@ -31,6 +32,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
   shown.current = toast;
   const next = useRef(0);
   const undoable = useRef<ToastContent[]>([]);
+  const waiting = useRef<ToastContent[]>([]);
   const toaster = useMemo<Toaster & { close: () => void }>(() => {
     const display = (content: ToastContent) => {
       const focused = document.activeElement instanceof HTMLElement && !element.current?.contains(document.activeElement) ? document.activeElement : (shown.current?.returnFocus ?? null);
@@ -40,6 +42,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
       setToast(toast);
     };
     const show = (content: ToastContent) => {
+      if (content.background && (shown.current?.undo || shown.current?.failed)) return void waiting.current.push(content);
       if (content.undo) undoable.current.push(content);
       else undoable.current = [];
       display(content);
@@ -48,7 +51,9 @@ export function ToastHost({ children }: { children: ReactNode }) {
       // Closing under the focus, it goes back where it was, rather than to the page, where keys would run shortcuts.
       if (element.current?.contains(document.activeElement) && shown.current?.returnFocus?.isConnected) shown.current.returnFocus.focus();
       shown.current = undefined;
-      setToast(undefined);
+      const next = waiting.current.shift();
+      if (next) display(next);
+      else setToast(undefined);
     };
     const close = () => {
       undoable.current = [];
