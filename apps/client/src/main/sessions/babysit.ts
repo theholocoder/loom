@@ -214,6 +214,7 @@ export class Babysit {
       this.pollNow(id);
       throw new UserError(`${this.refOf(session.projectId, record.number)} is ${activity.state}.`);
     }
+    if (problems.includes('checks') && 'error' in activity.ci) throw new UserError(`Loom couldn't read the checks of ${this.refOf(session.projectId, record.number)}: ${activity.ci.error}`);
     if (this.polling.has(`${id}:${record.url}`)) this.pollAgain.add(id);
     this.takeIn(id, record, activity);
     this.decideAgain(id);
@@ -224,7 +225,7 @@ export class Babysit {
     record.pending = record.pending.filter((item) => !held.includes(item));
     record.olderReviews = older.filter(({ url }) => !reviewUrls.has(url));
     this.publish(id, record);
-    if (!items.length) throw new UserError(nothingToSend(activity, problems, this.refOf(session.projectId, record.number)));
+    if (!items.length) throw new UserError(`${this.refOf(session.projectId, record.number)} has none of these problems any more.`);
     try {
       await this.options.sessions.sendProblems(id, { url: record.url, items });
     } catch (error) {
@@ -674,24 +675,19 @@ function newRecord({ number, url }: { number: number; url: string }): BabysitRec
   return { number, url, baselined: false, seen: [], conflictsReported: false, pending: [], info: [], stale: false, merge: { checksSeen: false } };
 }
 
-function problemItems(problems: MergeRequestProblem[], { ci, conflicts, target, unresolved }: MergeRequestActivity, older: Set<string>): FeedbackItem[] {
+function problemItems(problems: MergeRequestProblem[], { ci, target, unresolved }: MergeRequestActivity, older: Set<string>): FeedbackItem[] {
   const wants = (problem: MergeRequestProblem) => problems.includes(problem);
   const failed = readCiOf(ci)?.checks.filter((check) => check.state === 'failed') ?? [];
   const reviews = unresolved.filter(({ key }) => wants('reviews') || (wants('older-reviews') && older.has(key)));
   return [
     ...(wants('checks') && failed.length ? [{ kind: 'ci-failed' as const, checks: failed.map(({ name, url }) => ({ name, ...(url ? { url } : {}) })) }] : []),
-    ...(wants('conflicts') && conflicts ? [{ kind: 'conflicts' as const, target }] : []),
+    ...(wants('conflicts') ? [{ kind: 'conflicts' as const, target }] : []),
     ...reviews.map(({ item }) => item),
   ];
 }
 
 function sameFeedback(a: FeedbackItem, b: FeedbackItem): boolean {
   return a.kind === b.kind && ('url' in a ? a.url : undefined) === ('url' in b ? b.url : undefined);
-}
-
-function nothingToSend({ ci }: MergeRequestActivity, problems: MergeRequestProblem[], ref: string): string {
-  if (problems.includes('checks') && 'error' in ci) return `Loom couldn't read the checks of ${ref}: ${ci.error}`;
-  return `${ref} has none of these problems any more.`;
 }
 
 function leftoverKey(projectId: number, number: number): string {

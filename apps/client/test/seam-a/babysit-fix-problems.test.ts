@@ -91,6 +91,12 @@ describe("fixing a Merge request's problems with the agent", () => {
     expect(prompts(machine)).toHaveLength(1);
   });
 
+  it("says so when the checks can't be read, sending nothing", async () => {
+    const { machine, main, id } = await babysat('glab', { pipeline: { id: 5, status: 'failed', jobsUnreadable: true } }, { turns });
+    await expect(main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks', 'reviews'] })).rejects.toThrow("Loom couldn't read the checks of !12");
+    expect(prompts(machine)).toHaveLength(1);
+  });
+
   it("sends GitLab's requested changes and unresolved threads", async () => {
     const { machine, main, id } = await babysat(
       'glab',
@@ -125,6 +131,20 @@ describe("a review older than Babysit's watch", () => {
     await main.elapse(QUIET_WINDOW);
     expect((await now(main, id)).babysit!.olderReviews).toBeUndefined();
     expect(await cardsOf(main, id)).toEqual([]);
+    expect(prompts(machine)).toHaveLength(2);
+  });
+
+  it('stays offered when the agent could not take it, and Babysit still reports what is new', async () => {
+    const { machine, main, id } = await babysat('gh', { ...asked, checks: failing }, { turns: [turns[0]!, { chunks: [{ permission: { toolCallId: 'p1', name: 'shell', title: 'rm -rf ../cache', kind: 'execute', locations: [{ path: '/tmp' }], rawInput: { command: 'rm -rf ../cache', cwd: '/tmp' } } }] }] });
+    await main.api.invoke('sessions.send', { id, prompt: 'Clean up' });
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).waitingReason === 'approval');
+    await expect(main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks', 'older-reviews'] })).rejects.toThrow('answer or dismiss it first');
+    expect((await now(main, id)).babysit!.olderReviews).toEqual([review]);
+
+    await main.api.invoke('sessions.stop', { id });
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).waitingReason === 'stopped');
+    await main.elapse(QUIET_WINDOW);
+    expect((await nextCard(main, id)).items).toEqual([{ kind: 'ci-failed', checks: [{ name: 'test', url: 'https://ci/7' }] }]);
     expect(prompts(machine)).toHaveLength(2);
   });
 
