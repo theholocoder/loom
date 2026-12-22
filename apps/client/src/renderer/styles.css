@@ -299,7 +299,7 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .setup-chat > * { flex-shrink: 0; }
 .conversation-so-far { margin-bottom: 20px; }
 .carried-too { margin: 0 0 12px; text-align: center; font-size: 12px; }
-.setup { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 16px; width: 100%; max-width: 640px; margin: auto auto 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; }
+.setup { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 16px; flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 14px 16px; border-bottom: 1px solid var(--line); }
 .setup-key { color: var(--muted); font-size: 12.5px; }
 .setup-value { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .setup-note { grid-column: 2; font-size: 12.5px; }
@@ -311,7 +311,6 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .new-session-foot { display: flex; flex-direction: column; min-height: 0; padding: 8px var(--chat-pad) 18px; }
 .new-session-card { container-type: inline-size; display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 2px 12px var(--shadow); }
 .new-session-card:has(.composer:focus-within) { border-color: var(--accent); }
-.new-session-card .setup { flex: 0 1 auto; min-height: 0; overflow-y: auto; max-width: none; margin: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
 .new-session-card .setup-value { flex-wrap: nowrap; height: 30px; }
 .new-session-card .setup-value > .pick { height: 30px; min-width: 0; }
 .new-session-card .setup-value > .pick > svg { flex: none; }
