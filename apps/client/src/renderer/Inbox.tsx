@@ -156,6 +156,10 @@ function inInbox(session: Session): boolean {
   return session.status === 'waiting' && !isSnoozed(session) && !isPendingApproval(session);
 }
 
+export function isShownInInbox(session: Session): boolean {
+  return inInbox(placedWhereItWas(session));
+}
+
 export function inboxCount(sessions: Session[]): number {
   return inboxEntries(sessions.map(placedWhereItWas)).length;
 }

@@ -139,7 +139,7 @@ A **Session** the user did away with for good, whatever its status: its agent st
 _Avoid_: Remove (a **Project** is Removed)
 
 **Inbox**:
-The Client's list of a user's **Waiting** Sessions, one list whatever their **Project**, each showing its Project's avatar: what needs the user's attention now. A setting, off by default, groups it by Project, under each Project's name, as it does **My merge requests** and **My issues**; the user can fold a group, which stays folded until they unfold it, select one of its Sessions or restart the **Client**. A Session leaves the Inbox when the user replies (it becomes **Working**), archives it, deletes it or **Snoozes** it, or once it is **Pending approval**. The Inbox counts its entries, **Nested sessions** included.
+The Client's list of a user's **Waiting** Sessions, one list whatever their **Project**, each showing its Project's avatar: what needs the user's attention now. A setting, off by default, groups it by Project, under each Project's name, as it does **My merge requests** and **My issues**; the user can fold a group, which stays folded until they unfold it, select one of its Sessions in the Inbox or restart the **Client**. A Session leaves the Inbox when the user replies (it becomes **Working**), archives it, deletes it or **Snoozes** it, or once it is **Pending approval**. The Inbox counts its entries, **Nested sessions** included.
 _Avoid_: Queue, notifications
 
 **Draft**:
@@ -170,11 +170,11 @@ A request to merge a branch on the **Forge**, a **Session**'s or anyone's, whate
 _Avoid_: PR (except when talking about GitHub specifically)
 
 **My merge requests**:
-The screen, opened from the sidebar, that lists the open **Merge requests**, drafts included, that the user opened, is assigned to, or is asked to review, on every **Forge** account signed in to in any **Environment**, each account counted once. It is one list, those of a **Project**'s repository showing its avatar. While the **Inbox** is grouped by Project, so is the list, the others under "Other repositories". Selecting one shows its detail beside the list. The list is fetched when the screen opens and when the user refreshes it.
+The screen, opened from the sidebar, that lists the open **Merge requests**, drafts included, that the user opened, is assigned to, or is asked to review, on every **Forge** account signed in to in any **Environment**, each account counted once. It is one list, those of a **Project**'s repository showing its avatar. While the **Inbox** is grouped by Project, so is the list, the others under "Other repositories", and its groups fold the same way. Selecting one shows its detail beside the list. The list is fetched when the screen opens and when the user refreshes it.
 _Avoid_: Merge request page (a **Page** is an agent's card)
 
 **My issues**:
-The screen, opened from the sidebar, that lists the open issues assigned to the user on every **Forge** account signed in to in any **Environment**, each account counted once. It is one list, those of a **Project**'s repository showing its avatar. While the **Inbox** is grouped by Project, so is the list, the others under "Other repositories". Selecting one shows its detail beside the list. The list is fetched when the screen opens and when the user refreshes it.
+The screen, opened from the sidebar, that lists the open issues assigned to the user on every **Forge** account signed in to in any **Environment**, each account counted once. It is one list, those of a **Project**'s repository showing its avatar. While the **Inbox** is grouped by Project, so is the list, the others under "Other repositories", and its groups fold the same way. Selecting one shows its detail beside the list. The list is fetched when the screen opens and when the user refreshes it.
 _Avoid_: Issue page (a **Page** is an agent's card)
 
 **Babysit**:

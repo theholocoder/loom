@@ -707,4 +707,27 @@ describe('the Inbox grouped by Project', () => {
     expect(current()).toEqual(['Loom one']);
     expect(within(group('billing-api')).queryAllByRole('listitem')).toEqual([]);
   });
+
+  it('unfolds the group of a Session that entered the Inbox after the toast that opens it', async () => {
+    const parent = session({ title: 'Plan' });
+    const nested = session({ title: 'Nested', parentId: parent.id, treeId: parent.id, status: 'working', waitingReason: undefined });
+    const main = await renderGrouped([parent, nested]);
+    fireEvent.click(within(inbox()).getByRole('button', { name: 'loom' }));
+
+    act(() => main.publish('nestedSessionAction', { kind: 'messaged', parentId: parent.id, sessionId: nested.id }));
+    act(() => main.publish('sessions', [parent, { ...nested, status: 'waiting', waitingReason: 'question' }]));
+    fireEvent.click(within(screen.getByRole('group', { name: 'What was done' })).getByRole('button', { name: 'Open' }));
+
+    expect(current()).toEqual(['Nested']);
+  });
+
+  it('unfolds the group of a Session selected while it is being archived', async () => {
+    const going = session({ title: 'Going', status: 'archived', waitingReason: undefined, archiving: { steps: ['stop-agent'], done: 0, before: { status: 'waiting', waitingReason: 'finished', updatedAt: NOW }, startedAt: NOW } });
+    const main = await renderGrouped([going]);
+    fireEvent.click(within(inbox()).getByRole('button', { name: 'loom' }));
+
+    act(() => main.publish('openSession', { sessionId: going.id, click: 1 }));
+
+    expect(current()).toEqual(['Going']);
+  });
 });

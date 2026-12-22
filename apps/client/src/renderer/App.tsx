@@ -49,7 +49,7 @@ import { DatesProvider } from './dates';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { DatabaseProblem } from './DatabaseProblem';
 import { FeedbackDialog } from './Feedback';
-import { inboxCount, inboxOrder, InboxList, useProjectsWithRemoved } from './Inbox';
+import { inboxCount, inboxOrder, InboxList, isShownInInbox, useProjectsWithRemoved } from './Inbox';
 import { FoldedGroupsProvider, useFoldedGroupsStore } from './ProjectGroup';
 import { Logo } from './Logo';
 import { Popover } from './Popover';
@@ -127,6 +127,8 @@ function Workspace() {
   const toast = useToast();
   const loadedSessions = useTopic('sessions');
   const sessions = loadedSessions ?? [];
+  const sessionsNow = useRef(sessions);
+  sessionsNow.current = sessions;
   useSetupDraftsCleanup(sessions);
   const loadedProjects = useTopic('projects');
   const projects = loadedProjects ?? [];
@@ -170,7 +172,8 @@ function Workspace() {
     setCommand(undefined);
     setView('session');
     setPage(undefined);
-    if (waiting.some((s) => s.id === session.id)) foldedGroups.setFolded('inbox', session.projectId, false);
+    const now = sessionsNow.current.find((s) => s.id === session.id);
+    if (now && isShownInInbox(now)) foldedGroups.setFolded('inbox', session.projectId, false);
   };
   useCleanupNotice(select);
   useNestedSessionToasts(select);
@@ -260,8 +263,6 @@ function Workspace() {
   useEffect(() => {
     api.invoke('window.showing', { sessionId: shownId }).catch((error: unknown) => console.error('telling main the Session shown failed:', error));
   }, [api, shownId]);
-  const sessionsNow = useRef(sessions);
-  sessionsNow.current = sessions;
   const lastClick = useRef<number>(undefined);
   useEffect(
     () =>
