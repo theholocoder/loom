@@ -14,7 +14,7 @@ export const QUIET_WINDOW = 2 * MINUTE;
 
 type Scripted = NonNullable<ForgeCliScript['mergeRequests']>[number];
 export type Activity = Omit<Scripted, 'number' | 'url' | 'branch'>;
-type Extras = Pick<ForgeCliScript, 'viewer' | 'offline'>;
+type Extras = Pick<ForgeCliScript, 'viewer' | 'offline' | 'listFails'>;
 
 export async function babysat(
   cli: ForgeCli,

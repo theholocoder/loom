@@ -226,6 +226,9 @@ if (args[0] === '--version') {
   const failed = (found?.pipeline.failedJobs ?? []).map((job) => ({ id: job.id, name: job.name, status: 'failed', web_url: job.url }));
   const jobs = found?.pipeline.jobs?.map((job) => ({ id: job.id, name: job.name, status: job.status, web_url: job.url }));
   process.stdout.write(JSON.stringify(jobs ?? [{ id: 1, name: 'lint', status: 'success', web_url: 'https://ci/lint' }, ...failed]));
+} else if ((args[0] === 'pr' || args[0] === 'mr') && args[1] === 'list' && script.listFails) {
+  process.stderr.write(`${script.listFails}\n`);
+  process.exit(1);
 } else if ((args[0] === 'pr' || args[0] === 'mr') && args[1] === 'list') {
   const flag = args[0] === 'pr' ? '--head' : '--source-branch';
   const branch = args[args.indexOf(flag) + 1];

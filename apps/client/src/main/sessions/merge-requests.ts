@@ -67,6 +67,27 @@ export class SessionMergeRequests {
     this.set(id, found, found && { branch, byHand: false });
   }
 
+  async linkOpen(id: number): Promise<ForgeLink | undefined> {
+    const session = this.deps.store.get(id);
+    const forge = this.deps.project(session.projectId)?.forge;
+    mergeRequestForge(forge);
+    const branch = await this.deps.git.currentBranch(id);
+    if (!branch || branch === (await this.deps.git.defaultBranch(id))) return undefined;
+    const link = this.links.get(id);
+    const linked = link?.branch === branch ? session.mergeRequest : undefined;
+    const viewLinked = async () => linked && viewMergeRequest(this.deps.environmentOf(session).request, forge, session.workingCopy.path, linked.number);
+    const byHand = link?.byHand ? await viewLinked() : undefined;
+    const onBranch = byHand?.state === 'open' ? undefined : await this.findBranchMergeRequest(session, forge, branch);
+    const found = onBranch ?? byHand ?? (await viewLinked());
+    await this.deps.transcripts.load(id);
+    if (!found || this.deps.shuttingDown() || this.deps.store.get(id).status === 'archived') return undefined;
+    if (onBranch) this.set(id, onBranch, { branch, byHand: false });
+    const now = this.deps.store.get(id);
+    if (now.mergeRequest?.url !== found.url) return undefined;
+    if (now.mergeRequestState !== found.state) this.setState(id, found.state);
+    return found.state === 'open' ? now.mergeRequest : undefined;
+  }
+
   async link({ id, mergeRequest }: { id: number; mergeRequest: string }): Promise<void> {
     const session = this.deps.store.get(id);
     if (session.status === 'archived') throw new UserError('This Session is archived.');
@@ -157,7 +178,7 @@ export class SessionMergeRequests {
     }
   }
 
-  private async findBranchMergeRequest(session: Session, forge: ForgeStatus, branch: string): Promise<FoundMergeRequest | undefined> {
+  private async findBranchMergeRequest(session: Session, forge: ForgeStatus | undefined, branch: string): Promise<FoundMergeRequest | undefined> {
     const findFrom = (source: string) => findMergeRequest(this.deps.environmentOf(session).request, forge, session.workingCopy.path, source);
     const found = await findFrom(branch);
     if (found) return found;
