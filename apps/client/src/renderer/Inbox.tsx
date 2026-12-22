@@ -9,16 +9,19 @@ import { useDates } from './dates';
 import { useNow } from './now';
 import { ArchiveBar, archivePhase, archiveStepsText, ArchiveStepLine, ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
 import { ProjectAvatar } from './ProjectAvatar';
+import { ProjectGroup } from './ProjectGroup';
 import { NewSessionDraftEntry, settingUp, StatusIcon, useDraftedSessionIds, type NewSessionDraft } from './Sessions';
 import { NestedSessionsIcon } from './NestedSessions';
 import { SessionDots } from './NestedSessionsPanel';
 import { isSnoozed, SnoozeButton } from './Snooze';
 import { canMarkUnread, useSessionMenu } from './SessionMenu';
 import { copyable } from './ContextMenu';
+import { UnreadDot } from './UnreadDot';
 
 export interface InboxProps {
   sessions: Session[];
   projects: Project[];
+  groupByProject: boolean;
   selectedId: number | undefined;
   onSelect: (session: Session) => void;
   newSessionShown: boolean;
@@ -26,14 +29,12 @@ export interface InboxProps {
   onDiscardNewSessionDraft: () => void;
 }
 
-export function InboxList({ sessions: current, projects, selectedId, onSelect, newSessionShown, onOpenNewSessionDraft, onDiscardNewSessionDraft }: InboxProps) {
+export function InboxList({ sessions: current, projects, groupByProject, selectedId, onSelect, newSessionShown, onOpenNewSessionDraft, onDiscardNewSessionDraft }: InboxProps) {
   const now = useNow();
   const drafted = useDraftedSessionIds();
   const sessions = current.map(placedWhereItWas);
   const asItIs = new Map(current.map((s) => [s.id, s]));
-  const removed = useTopic('removedProjects');
   const removedIds = useRemovedProjectIds();
-  const projectsWithRemoved = [...projects, ...(removed ?? []).map((p) => ({ ...unknownProject(p.id), name: p.name, color: p.color }))];
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
   const toggleTree = (treeId: number) =>
     setCollapsed((was) => {
@@ -59,7 +60,7 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect, n
   const working = pinnedFirst(sessions.filter((s) => s.status === 'working'));
   const archived = latestFirst(sessions.filter((s) => s.status === 'archived'));
   const card = (session: Session, props: Partial<SessionCardProps> = {}) => (
-    <SessionCard key={session.id} session={asItIs.get(session.id)!} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} drafted={session.id !== selectedId && drafted.has(session.id)} onSelect={onSelect} {...props} />
+    <SessionCard key={session.id} session={asItIs.get(session.id)!} project={projectOf(session.projectId, projects)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} drafted={session.id !== selectedId && drafted.has(session.id)} onSelect={onSelect} {...props} />
   );
   const treeEntry = ({ treeId, members }: SessionTreeGroup) => {
     const title = sessions.find((s) => s.id === treeId)?.title ?? members[0]!.title;
@@ -97,7 +98,7 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect, n
             <div role="list" aria-label="Drafts">
               <NewSessionDraftCard
                 draft={draft}
-                project={projectsWithRemoved.find((p) => p.id === draft.projectId)}
+                project={projects.find((p) => p.id === draft.projectId)}
                 selected={newSessionShown}
                 onOpen={() => {
                   if (!newSessionShown) onOpenNewSessionDraft();
@@ -111,7 +112,15 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect, n
           <InboxIcon className="sm" /> Inbox<span className="grow" />
           {entries.length}
         </div>
-        {entries.length === 0 ? <div className="empty">Nothing needs you right now.</div> : sectionCards('Inbox', entries)}
+        {entries.length === 0 ? <div className="empty">Nothing needs you right now.</div> : groupByProject ? (
+          inboxGroups(entries, projects).map(({ project, sessions: grouped }) => (
+            <ProjectGroup key={project.id} screen="inbox" group={project.id} name={project.name} count={grouped.length} unread={grouped.some((s) => s.unread)}>
+              {sectionCards(project.name, grouped)}
+            </ProjectGroup>
+          ))
+        ) : (
+          sectionCards('Inbox', entries)
+        )}
       </div>
       <div className="side-bottom">
         <Section label="Pending approval" icon={Hourglass} sessions={pending} opensOn={holdsViewed(pending)}>
@@ -131,6 +140,11 @@ export function InboxList({ sessions: current, projects, selectedId, onSelect, n
   );
 }
 
+export function useProjectsWithRemoved(projects: Project[]): Project[] {
+  const removed = useTopic('removedProjects') ?? [];
+  return [...projects, ...removed.map((p) => ({ ...unknownProject(p.id), name: p.name, color: p.color }))];
+}
+
 function placedWhereItWas(session: Session): Session {
   const { archiving } = session;
   if (session.status !== 'archived' || !archiving) return session;
@@ -146,8 +160,16 @@ export function inboxCount(sessions: Session[]): number {
   return inboxEntries(sessions.map(placedWhereItWas)).length;
 }
 
-export function inboxOrder(sessions: Session[]): Session[] {
-  return sessionTrees(inboxEntries(sessions)).flatMap((tree) => tree.members);
+export function inboxOrder(sessions: Session[], projects: Project[], groupByProject: boolean): Session[] {
+  const entries = inboxEntries(sessions);
+  const lists = groupByProject ? inboxGroups(entries, projects).map((group) => group.sessions) : [entries];
+  return lists.flatMap((list) => sessionTrees(list).flatMap((tree) => tree.members));
+}
+
+function inboxGroups(entries: Session[], projects: Project[]): { project: Project; sessions: Session[] }[] {
+  return [...new Set(entries.map((s) => s.projectId))]
+    .map((id) => ({ project: projectOf(id, projects), sessions: entries.filter((s) => s.projectId === id) }))
+    .sort((a, b) => a.project.name.localeCompare(b.project.name) || a.project.id - b.project.id);
 }
 
 function inboxEntries(sessions: Session[]): Session[] {
@@ -461,10 +483,6 @@ function PinMark() {
       <Pin className="sm" />
     </span>
   );
-}
-
-function UnreadDot() {
-  return <span className="unread-dot" role="img" aria-label="Unread" />;
 }
 
 function Section({ label, icon: Icon, sessions, opensOn = false, shownWhenEmpty = false, collapsed, children }: { label: string; icon: LucideIcon; sessions: Session[]; opensOn?: boolean; shownWhenEmpty?: boolean; collapsed?: ReactNode; children: ReactNode }) {

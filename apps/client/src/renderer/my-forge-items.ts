@@ -2,7 +2,7 @@ import { accountKey, mergeRequestRef, NO_MILESTONE, type Either, type ForgeAccou
 
 export const OTHER_GROUP = 'other';
 
-export const OTHER_REPOSITORIES = 'Other repositories';
+const OTHER_REPOSITORIES = 'Other repositories';
 
 export interface ForgeItem {
   account: ForgeAccount;
@@ -23,7 +23,7 @@ export function itemKey(item: ForgeItem): string {
 
 export interface ItemGroup<T extends ForgeItem> {
   key: string;
-  project?: Project;
+  name: string;
   items: T[];
 }
 
@@ -76,20 +76,14 @@ interface Shown {
   sessions: Session[];
 }
 
-function grouped<T extends ForgeItem>(items: T[], view: { sort: ForgeListSort; hiddenGroups: string[]; hiddenAccounts: string[] }, projects: Project[], keep: (item: T) => boolean): ItemGroup<T>[] {
-  const groups = new Map<string, ItemGroup<T>>();
-  for (const project of projects) groups.set(groupKeyOf(project), { key: groupKeyOf(project), project, items: [] });
-  groups.set(OTHER_GROUP, { key: OTHER_GROUP, items: [] });
-  const shown = items.filter((item) => !view.hiddenAccounts.includes(accountKey(item.account)) && keep(item));
-  for (const item of [...shown].sort(SORTS[view.sort])) {
-    const key = groupKeyOf(projectOf(item, projects));
-    if (!view.hiddenGroups.includes(key)) groups.get(key)!.items.push(item);
-  }
-  return [...groups.values()].filter((group) => group.items.length > 0);
+function filtered<T extends ForgeItem>(items: T[], view: { sort: ForgeListSort; hiddenGroups: string[]; hiddenAccounts: string[] }, projects: Project[], keep: (item: T) => boolean): T[] {
+  return items
+    .filter((item) => !view.hiddenAccounts.includes(accountKey(item.account)) && !view.hiddenGroups.includes(groupKeyOf(projectOf(item, projects))) && keep(item))
+    .sort(SORTS[view.sort]);
 }
 
-export function shownMergeRequests(mergeRequests: MyMergeRequest[], view: MyMergeRequestsView, { search, projects, sessions }: Shown): ItemGroup<MyMergeRequest>[] {
-  return grouped(
+export function shownMergeRequests(mergeRequests: MyMergeRequest[], view: MyMergeRequestsView, { search, projects, sessions }: Shown): MyMergeRequest[] {
+  return filtered(
     mergeRequests,
     view,
     projects,
@@ -104,8 +98,8 @@ export function shownMergeRequests(mergeRequests: MyMergeRequest[], view: MyMerg
   );
 }
 
-export function shownIssues(issues: MyIssue[], view: MyIssuesView, { search, projects, sessions }: Shown): ItemGroup<MyIssue>[] {
-  return grouped(
+export function shownIssues(issues: MyIssue[], view: MyIssuesView, { search, projects, sessions }: Shown): MyIssue[] {
+  return filtered(
     issues,
     view,
     projects,
@@ -117,7 +111,8 @@ export function shownIssues(issues: MyIssue[], view: MyIssuesView, { search, pro
   );
 }
 
-export function groupsOf(items: ForgeItem[] | undefined, projects: Project[]): { key: string; name: string }[] {
-  const keys = new Set(items?.map((item) => groupKeyOf(projectOf(item, projects))));
-  return [...projects.filter((p) => keys.has(groupKeyOf(p))).map((p) => ({ key: groupKeyOf(p), name: p.name })), ...(keys.has(OTHER_GROUP) ? [{ key: OTHER_GROUP, name: OTHER_REPOSITORIES }] : [])];
+export function groupsOf<T extends ForgeItem>(items: T[], projects: Project[]): ItemGroup<T>[] {
+  return [...projects.map((p) => ({ key: groupKeyOf(p), name: p.name })), { key: OTHER_GROUP, name: OTHER_REPOSITORIES }]
+    .map((group) => ({ ...group, items: items.filter((item) => groupKeyOf(projectOf(item, projects)) === group.key) }))
+    .filter((group) => group.items.length > 0);
 }

@@ -22,6 +22,7 @@ export function MyMergeRequests({ onOpenSession }: { onOpenSession: (session: Se
   const [view, change] = useView(useTopic('settings')?.myMergeRequests ?? DEFAULT_MY_MERGE_REQUESTS_VIEW, (myMergeRequests) => api.invoke('settings.set', { myMergeRequests }), 'My merge requests');
   return (
     <MyForgeList<MyMergeRequest>
+      screen="merge-requests"
       title="My merge requests"
       noun={{ one: 'merge request', a: 'a merge request', many: 'merge requests' }}
       load={() => api.invoke('forge.myMergeRequests').then(({ mergeRequests, ...rest }) => ({ ...rest, items: mergeRequests }))}

@@ -68,8 +68,39 @@ function openScreen(main: FakeMain) {
 const titles = (view: HTMLElement) => [...view.querySelectorAll('.my-row-title')].map((t) => t.textContent);
 
 describe('My issues', () => {
-  it('lists the issues under their Project, the rest under Other repositories, with their labels and milestone', async () => {
+  it('lists the issues as one list in the sort picked, each with its Project’s avatar, if it has one', async () => {
+    const recent = { ...elsewhere, updatedAt: 2_500 };
+    const main = new FakeMain({ projects: [loom] }, { 'forge.myIssues': () => ({ ...listed, issues: [darkMode, loginBug, recent] }) });
+    const view = openScreen(main);
+
+    await waitFor(() => expect(titles(view)).toEqual(['Fix the login bug', 'Update channels', 'Dark mode']));
+    expect(within(view).queryAllByRole('region')).toEqual([]);
+    expect(within(within(view).getByRole('button', { name: /Dark mode/ })).getByTitle('loom').textContent).toBe('LO');
+    expect(view.querySelectorAll('.proj-avatar')).toHaveLength(2);
+  });
+
+  it('folds a Project’s group to its count, and keeps it folded when the screen is opened again', async () => {
     const main = new FakeMain({ projects: [loom] }, { 'forge.myIssues': () => listed });
+    await main.invoke('settings.set', { groupByProject: true });
+    const view = openScreen(main);
+    const separator = await within(view).findByRole('button', { name: 'loom' });
+    expect(separator.textContent).toBe('loom');
+
+    fireEvent.click(separator);
+    expect(separator.textContent).toBe('loom2');
+    expect(titles(view)).toEqual(['Update channels']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'My merge requests' }));
+    fireEvent.click(screen.getByRole('button', { name: 'My issues' }));
+    const again = screen.getByRole('dialog', { name: 'My issues' });
+    await waitFor(() => expect(titles(again)).toEqual(['Update channels']));
+    fireEvent.click(within(again).getByRole('button', { name: /^loom/ }));
+    expect(titles(again)).toEqual(['Fix the login bug', 'Dark mode', 'Update channels']);
+  });
+
+  it('lists the issues under their Project when grouped, the rest under Other repositories, with their labels and milestone', async () => {
+    const main = new FakeMain({ projects: [loom] }, { 'forge.myIssues': () => listed });
+    await main.invoke('settings.set', { groupByProject: true });
     const view = openScreen(main);
 
     const group = await within(view).findByRole('region', { name: 'loom' });
