@@ -234,6 +234,21 @@ describe.skipIf(windows)('pricing what Claude Code reports no cost for', () => {
     expect(dashboard.plans).toEqual(['Pro']);
   });
 
+  it('prices Opus 5.6 and Sonnet 5.6', async () => {
+    const { machine, checkout } = claudeMachine();
+    machine.useClaudeCodeOutsideLoom('opus', { inputTokens: 2000, outputTokens: 100 }, 'claude-opus-5-6', { at: Date.now() - 60_000, directory: checkout });
+    machine.useClaudeCodeOutsideLoom('sonnet', { inputTokens: 1000, outputTokens: 100 }, 'claude-sonnet-5-6', { at: Date.now() - 60_000, directory: checkout });
+    const { main } = await start(machine, checkout);
+
+    expect((await settled(main)).cost.unknownTokens).toBe(0);
+    const models = await main.api.invoke('usage.models');
+    expect(models).toHaveLength(2);
+    expect(models).toEqual(expect.arrayContaining([
+      { model: 'claude-opus-5-6', builtIn: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } },
+      { model: 'claude-sonnet-5-6', builtIn: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 } },
+    ]));
+  });
+
   it('prices with the user’s own Model prices over Loom’s, and leaves a model priced by neither unknown', async () => {
     const { machine, checkout } = claudeMachine();
     machine.useClaudeCodeOutsideLoom('mine', { inputTokens: 1000, outputTokens: 100 }, 'claude-sonnet-5-5', { at: Date.now() - 60_000, directory: checkout });
