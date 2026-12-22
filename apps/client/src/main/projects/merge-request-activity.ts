@@ -446,8 +446,8 @@ async function readGitLabCi(run: (args: string[]) => Promise<unknown>, project: 
   const checks = all.map((job) => listedCheck(job.name, gitLabCheckState(job.status), job.web_url));
   const failing = all.filter((job) => job.status === 'failed').map((job) => failedRun({ run: `${job.id}`, name: job.name, url: job.web_url }));
   if (GITLAB_PENDING.has(pipeline.status)) return { status: 'pending', failing, checks };
-  if (pipeline.status === 'success') return { status: 'passed', key: `passed:${pipeline.id}`, failing: [], checks };
-  if (pipeline.status !== 'failed') return { failing: [], checks };
+  if (pipeline.status === 'success') return { status: 'passed', key: `passed:${pipeline.id}`, failing, checks };
+  if (pipeline.status !== 'failed') return { failing, checks };
   // A retried job keeps its pipeline but not its id: failing again is news.
   return { status: 'failed', key: `failed:${pipeline.id}:${failing.map(({ run }) => Number(run)).sort((a, b) => a - b).join(',')}`, failing, checks };
 }

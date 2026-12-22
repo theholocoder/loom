@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { eventually, waitFor, type Machine, type MainHarness } from './harness';
-import { babysat, cardsOf, nextCard, pollNow, QUIET_WINDOW, sessionOf, URLS, type Activity } from './babysit';
+import { babysat, cardsOf, nextCard, pollNow, QUIET_WINDOW, sessionOf, URLS, type Activity, prompts } from './babysit';
 
-const prompts = (machine: Machine) =>
-  machine
-    .acpMessages()
-    .filter((m) => m.message.method === 'session/prompt')
-    .map((m) => (m.message.params?.prompt as Array<{ text: string }>)[0]!.text);
 const promptAfter = (machine: Machine, count: number) => eventually(() => prompts(machine)[count]);
 const now = async (main: MainHarness, id: number) => sessionOf(await main.api.invoke('sessions.list'), id);
 
@@ -132,6 +127,12 @@ describe("fixing a Merge request's problems with the agent", () => {
     await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
     await main.elapse(QUIET_WINDOW);
     expect(await cardsOf(main, id)).toEqual([]);
+  });
+
+  it.each(['success', 'canceled', 'manual', 'running'])('sends a GitLab job that failed in a pipeline that is %s', async (status) => {
+    const { machine, main, id } = await babysat('glab', { pipeline: { id: 5, status, jobs: [{ id: 51, name: 'rspec', status: 'failed', url: 'https://ci/51' }] } }, { turns });
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks'] });
+    expect(await promptAfter(machine, 1)).toContain('   - rspec (https://ci/51)');
   });
 
   it("sends GitLab's conflict while GitLab checks again whether it can merge", async () => {

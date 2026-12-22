@@ -850,9 +850,9 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
   .switches .switch { flex-direction: column; gap: 4px; width: var(--step); text-align: center; white-space: normal; }
   .switch-link { margin: 13px calc(22px - var(--step) / 2) 0; pointer-events: none; }
 }
-.mr-tabs { flex: none; display: flex; gap: 2px; padding: 6px 14px 0; border-bottom: 1px solid var(--line); }
+.mr-tabs { flex: none; display: flex; gap: 2px; padding: 6px 14px 0; }
 .mr-tabs-bar { flex: none; display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); }
-.mr-tabs-bar .mr-tabs { flex: 1; min-width: 0; border-bottom: 0; }
+.mr-tabs-bar .mr-tabs { flex: 1; min-width: 0; }
 .mr-diff-tools { flex: none; display: flex; align-items: center; gap: 4px; align-self: center; padding-right: 14px; font-size: 12.5px; }
 .mr-diff-tools .icon-btn[aria-pressed='true'] { color: var(--accent); }
 .mr-tabs button { border: 0; border-radius: 0; background: none; color: var(--muted); padding: 5px 8px 7px; font-size: 13px; border-bottom: 2px solid transparent; display: inline-flex; align-items: center; gap: 6px; }
