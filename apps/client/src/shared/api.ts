@@ -949,6 +949,7 @@ export interface Settings extends Appearance, DateSettings {
   myIssues: MyIssuesView;
   nestedSessions: boolean;
   delegationInstructions: string;
+  preReleases: boolean;
 }
 
 export interface AutoArchiveSettings {

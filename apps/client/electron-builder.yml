@@ -56,6 +56,11 @@ nsis:
   perMachine: false
   artifactName: Loom-Setup-${version}.exe
 
+# A beta's metadata is latest*.yml too: with a `beta` channel in its
+# app-update.yml, a beta that no longer gets pre-releases would look for
+# beta*.yml in the normal release, which has none.
+detectUpdateChannel: false
+
 # Where electron-updater looks for releases: written into the build as
 # app-update.yml. CI publishes the release itself (`gh release create`) once
 # each build has passed its self-test, so electron-builder never uploads.

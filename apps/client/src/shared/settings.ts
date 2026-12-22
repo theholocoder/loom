@@ -43,6 +43,7 @@ const SETTINGS = {
   deleteMergedBranches: checked(false, trueOrFalse('Whether merged branches are deleted')),
   nestedSessions: checked(false, trueOrFalse('Whether Nested sessions are on')),
   delegationInstructions: checked('', checkDelegationInstructions),
+  preReleases: checked(false, trueOrFalse('Whether Loom gets pre-releases')),
   approvalModeDefault: checked('supervised', oneOf(isApprovalMode, 'an Approval mode')),
   defaultAgent: checked<string | undefined>(undefined, checkAgent),
   agentsOff: {

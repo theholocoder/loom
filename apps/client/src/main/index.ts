@@ -142,7 +142,6 @@ async function loadAutoUpdater(): Promise<AppUpdater> {
   autoUpdater.logger = { info: console.info, warn: console.info, error: console.info };
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.allowPrerelease = false;
   autoUpdater.allowDowngrade = false;
   return autoUpdater;
 }
@@ -153,8 +152,9 @@ function releaseUpdater(): Updater | undefined {
   let loading: Promise<AppUpdater> | undefined;
   const loaded = () => (loading ??= loadAutoUpdater());
   return {
-    checkAndDownload: async () => {
+    checkAndDownload: async (preReleases) => {
       const autoUpdater = await loaded();
+      autoUpdater.allowPrerelease = preReleases;
       const result = await autoUpdater.checkForUpdates();
       if (!result?.isUpdateAvailable || !result.downloadPromise) return null;
       await result.downloadPromise;

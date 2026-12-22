@@ -1,8 +1,9 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { FakeMain } from './fake-main';
+import { settingsPage } from './settings-page';
 
 afterEach(cleanup);
 
@@ -88,4 +89,18 @@ it('Settings shows the version running', () => {
   renderApp();
   fireEvent.click(within(inbox()).getByRole('button', { name: 'Settings' }));
   expect(screen.getByRole('button', { name: 'Loom 1.1.0' })).toBeTruthy();
+});
+
+describe('"Get pre-releases" in Settings', () => {
+  it('is off to begin with, and saves a change', async () => {
+    const main = renderApp();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    settingsPage('Updates');
+    const box = screen.getByRole('checkbox', { name: 'Get pre-releases' }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+
+    fireEvent.click(box);
+    await waitFor(() => expect(main.calls('settings.set')).toEqual([{ preReleases: true }]));
+    await waitFor(() => expect(box.checked).toBe(true));
+  });
 });
