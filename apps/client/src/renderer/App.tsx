@@ -7,6 +7,7 @@ import {
   ArrowRightToLine,
   CalendarClock,
   ChartColumn,
+  ChevronDown,
   CircleCheckBig,
   CircleDot,
   CircleFadingArrowUp,
@@ -63,8 +64,9 @@ import { Dashboard } from './Dashboard';
 import { couldNotStart, OpenScheduleContext, Schedules } from './Schedules';
 import { Projects, useProjectAdder } from './Projects';
 import { DraftsProvider } from './drafts';
-import { NewSession, SessionView, useForgetNewSessionDraft, useForkDraft, useHoldsNewSessionPrompt, useSetupDraftsCleanup, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
-import { useForkMessage } from './Fork';
+import { NewSession, SessionView, useForkDraft, useNewSessionDraft, useSetupDraftsCleanup, type NewSessionChoices, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
+import type { MessageFork } from './Fork';
+import { useReplaceDraft } from './ReplaceDraft';
 import { canMarkUnread, NewSessionContext } from './SessionMenu';
 import { openable } from './SessionDetails';
 import { ContextMenuHost } from './ContextMenu';
@@ -110,9 +112,17 @@ interface OpenPage {
   returnFocus: HTMLElement | null;
 }
 
-interface Picking {
-  fromIssue: boolean;
-  returnFocus: HTMLElement | null;
+interface NewSessionStart {
+  projectId?: number;
+  fromIssue?: boolean;
+  workingCopy?: NewSessionWorkingCopy;
+  restore?: NewSessionRestore;
+}
+
+interface NewSessionForm extends NewSessionStart {
+  from: { view: View; page?: OpenPage };
+  generation: number;
+  revisits: number;
 }
 
 function Workspace() {
@@ -151,11 +161,8 @@ function Workspace() {
   const [turnRequest, setTurnRequest] = useState<{ itemId: number }>();
   const [command, setCommand] = useState<SessionCommand>();
   const [retryable, setRetryable] = useState(false);
-  const [newSession, setNewSession] = useState<{ projectId?: number; fromIssue?: boolean; workingCopy?: NewSessionWorkingCopy; restore?: NewSessionRestore; from: { view: View; page?: OpenPage }; generation: number }>({
-    from: { view: 'session' },
-    generation: 0,
-  });
-  const [picking, setPicking] = useState<Picking>();
+  const [newSession, setNewSession] = useState<NewSessionForm>({ from: { view: 'session' }, generation: 0, revisits: 0 });
+  const [pickingForIssue, setPickingForIssue] = useState<{ returnFocus: HTMLElement | null }>();
   const [palette, setPalette] = useState<{ returnFocus: HTMLElement | null }>();
   const [help, setHelp] = useState<{ returnFocus: HTMLElement | null }>();
   const [feedback, setFeedback] = useState<{ returnFocus: HTMLElement | null }>();
@@ -188,27 +195,58 @@ function Workspace() {
     select(session);
     setReplyRequest((n) => n + 1);
   };
-  const openNewSession = (start: { projectId?: number; fromIssue?: boolean; workingCopy?: NewSessionWorkingCopy; restore?: NewSessionRestore }) => {
-    setNewSession((n) => ({ ...start, from: view === 'new-session' ? n.from : { view, page }, generation: n.generation + 1 }));
+  const openNewSession = (start: NewSessionStart) => {
+    setNewSession((n) => ({ ...start, from: view === 'new-session' ? n.from : { view, page }, generation: n.generation + 1, revisits: 0 }));
     setView('new-session');
     setPage(undefined);
   };
+  const draft = useNewSessionDraft();
+  const replacing = useReplaceDraft();
   const draftFork = useForkDraft();
-  const forking = useForkMessage(useHoldsNewSessionPrompt(), (fork) => void draftFork(fork).then((restore) => openNewSession({ projectId: fork.session.projectId, restore })));
-  const forgetNewSessionDraft = useForgetNewSessionDraft();
+  const forkMessage = async (fork: MessageFork) => {
+    const { restore, fill } = await draftFork(fork);
+    const open = () => {
+      fill();
+      openNewSession({ projectId: fork.session.projectId, restore });
+    };
+    if (draft.held()) replacing.ask('Forking this message', open);
+    else open();
+  };
+  const startNewSession = (start: NewSessionStart) => {
+    const held = draft.held();
+    if (!held || opensOnDraft(start, held.choices)) return openNewSession(start);
+    replacing.ask('Starting another Session', () => {
+      draft.take();
+      openNewSession(start);
+    });
+  };
+  const startNewSessionOn = (projectId: number, workingCopy: NewSessionWorkingCopy) => startNewSession({ projectId, workingCopy });
+  const currentProject = currentProjectId(selected, sessions, projects);
+  const openNewSessionForm = () => {
+    if (view === 'new-session') {
+      setPage(undefined);
+      setNewSession((n) => ({ ...n, revisits: n.revisits + 1 }));
+    } else openNewSession({ projectId: currentProject });
+  };
   const leaveNewSession = () => {
     setView(newSession.from.view);
     setPage((open) => open ?? newSession.from.page);
   };
-  const discardNewSessionDraft = () => {
-    forgetNewSessionDraft();
-    if (view === 'new-session') leaveNewSession();
+  const putDraftBack = (parts: ReadonlyMap<string, unknown>, inForm: boolean) => {
+    const putBack = () => {
+      draft.putBack(parts);
+      if (inForm || view === 'new-session') openNewSession({ projectId: currentProject });
+    };
+    if (draft.held()) replacing.ask('Bringing back the one you discarded', putBack, () => offerDraftBack(parts, inForm));
+    else putBack();
   };
-  const startNewSession = (project: Project | undefined, fromIssue = false) => openNewSession({ projectId: project?.id, fromIssue });
-  const startNewSessionOn = (projectId: number, workingCopy: NewSessionWorkingCopy) => openNewSession({ projectId, workingCopy });
-  const pickProject = (returnFocus: HTMLElement | null, fromIssue = false) => {
-    if (fromIssue || projects.length) setPicking({ fromIssue, returnFocus });
-    else startNewSession(undefined);
+  const offerDraftBack = (parts: ReadonlyMap<string, unknown>, inForm: boolean) => toast.show({ message: 'Draft discarded', undo: async () => latest.current.putDraftBack(parts, inForm) });
+  const discardNewSessionDraft = () => {
+    const held = draft.held();
+    const discarded = draft.take();
+    const inForm = view === 'new-session' && !page;
+    if (view === 'new-session') leaveNewSession();
+    if (held && discarded) offerDraftBack(discarded, inForm);
   };
   const openAddProject: AddProject = (onAdded) => {
     openPage('projects');
@@ -239,8 +277,8 @@ function Workspace() {
     previousWaiting: stepWaiting(waiting, shown, -1),
     retryable,
     reply,
-    newSession: (returnFocus) => pickProject(returnFocus),
-    newSessionFromIssue: (returnFocus) => pickProject(returnFocus, true),
+    newSession: openNewSessionForm,
+    newSessionFromIssue: (returnFocus) => setPickingForIssue({ returnFocus }),
     addProject,
     select,
     command: setCommand,
@@ -262,8 +300,8 @@ function Workspace() {
     help?.returnFocus?.focus();
     setHelp(undefined);
   };
-  const latest = useRef({ palette, openPalette, closePalette, help, closeHelp, actions, waiting, select, bindings });
-  latest.current = { palette, openPalette, closePalette, help, closeHelp, actions, waiting, select, bindings };
+  const latest = useRef({ palette, openPalette, closePalette, help, closeHelp, actions, waiting, select, bindings, putDraftBack });
+  latest.current = { palette, openPalette, closePalette, help, closeHelp, actions, waiting, select, bindings, putDraftBack };
   const shownId = shown?.id ?? null;
   useEffect(() => {
     api.invoke('window.showing', { sessionId: shownId }).catch((error: unknown) => console.error('telling main the Session shown failed:', error));
@@ -331,6 +369,10 @@ function Workspace() {
     };
   }, []);
 
+  const newButtons = (
+    <NewButtons onNewSession={openNewSessionForm} onFromIssue={forgeProjects.length > 0 ? (returnFocus) => setPickingForIssue({ returnFocus }) : undefined} onAddProject={addProject} />
+  );
+
   return (
     <NewSessionContext.Provider value={startNewSessionOn}>
       <OpenScheduleContext.Provider value={openSchedule}>
@@ -355,7 +397,7 @@ function Workspace() {
             <div className="side-top">
               <div className="brand">
                 <Logo working={sessions.some((s) => s.status === 'working')} /> Loom<span className="grow" />
-                <NewMenu onNewSession={(trigger) => pickProject(trigger)} onAddProject={addProject} />
+                {newButtons}
                 <button className="icon-btn" type="button" title="Collapse the Inbox" aria-label="Collapse the Inbox" aria-expanded="true" aria-controls="inbox" onClick={inbox.toggle}>
                   <PanelLeftClose />
                 </button>
@@ -373,7 +415,7 @@ function Workspace() {
               selectedId={behind?.id}
               onSelect={reply}
               newSessionShown={view === 'new-session' && !page}
-              onOpenNewSessionDraft={() => openNewSession({})}
+              onOpenNewSessionDraft={() => openNewSession({ projectId: currentProject })}
               onDiscardNewSessionDraft={discardNewSessionDraft}
             />
             <PageNav rail={false} page={page?.name} onPage={openPage} onFeedback={openFeedback} />
@@ -397,7 +439,7 @@ function Workspace() {
                 </span>
               )}
             </button>
-            <NewMenu onNewSession={(trigger) => pickProject(trigger)} onAddProject={addProject} />
+            {newButtons}
             <button className="icon-btn" type="button" title="Search Sessions and actions" aria-label="Search Sessions and actions" aria-haspopup="dialog" onClick={openPalette}>
               <Search />
             </button>
@@ -414,7 +456,9 @@ function Workspace() {
             initialWorkingCopy={newSession.workingCopy}
             restore={newSession.restore}
             onStarted={select}
-            onCancel={leaveNewSession}
+            revisits={newSession.revisits}
+            onLeave={leaveNewSession}
+            onDiscard={discardNewSessionDraft}
           />
         ) : selected ? (
           <SessionView
@@ -427,7 +471,7 @@ function Workspace() {
             onRetryableChange={setRetryable}
             onOpenSession={select}
             onBackToForm={(projectId, restore) => openNewSession({ projectId, restore })}
-            onFork={forking.fork}
+            onFork={(fork) => void forkMessage(fork)}
           />
         ) : loadedProjects?.length === 0 ? (
           <Welcome onAddProject={addProject} onOpenSettings={() => openPage('settings')} />
@@ -437,7 +481,7 @@ function Workspace() {
           <main className="main" aria-label="Session">
             <div className="empty">
               No Session selected.
-              <button type="button" onClick={(event) => pickProject(event.currentTarget)}>
+              <button type="button" onClick={openNewSessionForm}>
                 <MessageSquarePlus className="sm" />
                 {SHORTCUTS.newSession.label}
               </button>
@@ -447,24 +491,25 @@ function Workspace() {
         </div>
         {page && (
           <PageWindow page={page.name} onClose={closePage}>
-            {page.name === 'settings' ? <Settings key={page.settingsPage} startAt={page.settingsPage} /> : page.name === 'dashboard' ? <Dashboard onOpenSession={select} /> : page.name === 'schedules' ? <Schedules shownId={page.scheduleId} onOpenSession={select} /> : page.name === 'merge-requests' ? <MyMergeRequests onOpenSession={select} /> : page.name === 'issues' ? <MyIssues onOpenSession={select} onStartSession={(project, issue) => openNewSession({ projectId: project.id, restore: { choices: { projectId: project.id, issue } } })} /> : <Projects adder={adder} onStartSession={(project) => startNewSession(project)} />}
+            {page.name === 'settings' ? <Settings key={page.settingsPage} startAt={page.settingsPage} /> : page.name === 'dashboard' ? <Dashboard onOpenSession={select} /> : page.name === 'schedules' ? <Schedules shownId={page.scheduleId} onOpenSession={select} /> : page.name === 'merge-requests' ? <MyMergeRequests onOpenSession={select} /> : page.name === 'issues' ? <MyIssues onOpenSession={select} onStartSession={(project, issue) => startNewSession({ projectId: project.id, restore: { choices: { projectId: project.id, issue } } })} /> : <Projects adder={adder} onStartSession={(project) => startNewSession({ projectId: project.id })} />}
           </PageWindow>
         )}
-        {picking && (
+        {pickingForIssue && (
           <ProjectPicker
-            projects={picking.fromIssue ? forgeProjects : projects}
-            highlightedId={currentProjectId(selected, sessions)}
+            projects={forgeProjects}
+            highlightedId={currentProject}
             onClose={() => {
-              setPicking(undefined);
-              picking.returnFocus?.focus();
+              setPickingForIssue(undefined);
+              pickingForIssue.returnFocus?.focus();
             }}
             onPick={(project) => {
-              setPicking(undefined);
-              startNewSession(project, picking.fromIssue);
+              setPickingForIssue(undefined);
+              pickingForIssue.returnFocus?.focus();
+              startNewSession({ projectId: project.id, fromIssue: true });
             }}
           />
         )}
-        {forking.dialog}
+        {replacing.dialog}
         {help && <ShortcutHelp onClose={closeHelp} />}
         {feedback && (
           <FeedbackDialog
@@ -604,46 +649,48 @@ function awaitsAnswer(session: Session): boolean {
   return session.status === 'waiting' && (session.waitingReason === 'approval' || session.waitingReason === 'question');
 }
 
-function currentProjectId(selected: Session | undefined, sessions: Session[]): number | undefined {
-  if (selected) return selected.projectId;
-  return sessions.reduce<Session | undefined>((latest, s) => (!latest || s.updatedAt > latest.updatedAt ? s : latest), undefined)?.projectId;
+function currentProjectId(selected: Session | undefined, sessions: Session[], projects: Project[]): number | undefined {
+  const linked = new Set(projects.map((p) => p.id));
+  if (selected && linked.has(selected.projectId)) return selected.projectId;
+  return sessions.filter((s) => linked.has(s.projectId)).reduce<Session | undefined>((latest, s) => (!latest || s.updatedAt > latest.updatedAt ? s : latest), undefined)?.projectId;
 }
 
-function NewMenu({ onNewSession, onAddProject }: { onNewSession: (trigger: HTMLElement | null) => void; onAddProject: () => void }) {
+function opensOnDraft({ projectId, fromIssue, workingCopy, restore }: NewSessionStart, choices: NewSessionChoices | undefined): boolean {
+  return !workingCopy && !restore && projectId === choices?.projectId && !(fromIssue && choices?.issue);
+}
+
+function NewButtons({ onNewSession, onFromIssue, onAddProject }: { onNewSession: () => void; onFromIssue?: (returnFocus: HTMLElement | null) => void; onAddProject: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const { newSession } = useBindings();
+  const { label } = SHORTCUTS.newSession;
+  const pick = (run: () => void) => () => {
+    setOpen(false);
+    run();
+  };
   return (
-    <>
-      <button ref={trigger} className="icon-btn" type="button" title="New" aria-label="New" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <span className="new-buttons">
+      <button type="button" title={newSession ? `${label} (${shortcutLabel(newSession)})` : label} aria-label={label} onClick={onNewSession}>
         <Plus />
       </button>
+      <button ref={trigger} type="button" title="More ways to start" aria-label="More ways to start" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ChevronDown className="sm" />
+      </button>
       {open && (
-        <Popover anchor={trigger} role="menu" label="New" onClose={() => setOpen(false)}>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              onNewSession(trigger.current);
-            }}
-          >
-            <MessageSquarePlus className="sm" />
-            New Session
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              onAddProject();
-            }}
-          >
+        <Popover anchor={trigger} role="menu" label="More ways to start" onClose={() => setOpen(false)}>
+          {onFromIssue && (
+            <button type="button" role="menuitem" onClick={pick(() => onFromIssue(trigger.current))}>
+              <CircleDot className="sm" />
+              {SHORTCUTS.newSessionFromIssue.label}
+            </button>
+          )}
+          <button type="button" role="menuitem" onClick={pick(onAddProject)}>
             <FolderOpen className="sm" />
             {SHORTCUTS.addProject.label}
           </button>
         </Popover>
       )}
-    </>
+    </span>
   );
 }
 

@@ -336,8 +336,6 @@ describe('shortcuts', () => {
     const prompt = screen.getByRole('textbox', { name: 'Prompt' });
 
     ctrl('n', prompt);
-    const filter = screen.getByRole('combobox', { name: 'Filter Projects' });
-    fireEvent.keyDown(filter, { key: 'Enter' });
     expect(screen.getByRole('main', { name: 'New Session' })).toBeTruthy();
 
     ctrl(',', screen.getByRole('textbox', { name: 'Prompt' }));
@@ -352,7 +350,7 @@ describe('shortcuts', () => {
     press('n');
     press('o');
     press(',');
-    expect(screen.queryByRole('dialog', { name: 'Pick a Project' })).toBeNull();
+    expect(screen.queryByRole('main', { name: 'New Session' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('aria-current')).toBeNull();
 
     ctrlK();
@@ -376,8 +374,8 @@ describe('shortcuts', () => {
     expect(openSessionTitle()).toBe('First');
     press('Escape', search());
 
-    fireEvent.keyDown(document.body, { key: 'n', ctrlKey: true });
-    press('j', screen.getByRole('dialog', { name: 'Pick a Project' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+    press('j', screen.getByRole('dialog', { name: 'Send feedback' }));
     expect(openSessionTitle()).toBe('First');
   });
 

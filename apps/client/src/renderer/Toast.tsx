@@ -92,7 +92,11 @@ export function ToastHost({ children }: { children: ReactNode }) {
             aria-label={toast.failed ? 'What went wrong' : 'What was done'}
             onMouseEnter={() => setHeld((h) => ({ ...h, pointer: true }))}
             onMouseLeave={() => setHeld((h) => ({ ...h, pointer: false }))}
-            onFocus={() => setHeld((h) => ({ ...h, focus: true }))}
+            onFocus={(event) => {
+              const left = event.relatedTarget;
+              if (shown.current && left instanceof HTMLElement && !event.currentTarget.contains(left)) shown.current.returnFocus = left;
+              setHeld((h) => ({ ...h, focus: true }));
+            }}
             onBlur={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setHeld((h) => ({ ...h, focus: false }))}
           >
             {toast.failed && <OctagonX className="sm" />}

@@ -27,7 +27,14 @@ export function ConfirmDialog({
     if (focusCancel) cancel.current?.focus();
   }, [focusCancel]);
   return (
-    <div className="scrim" onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
+    <div
+      className="scrim"
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        onCancel();
+      }}
+    >
       <div className="card modal" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-text`}>
         <div className="card-head">
           {icon}

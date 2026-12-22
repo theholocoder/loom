@@ -207,7 +207,7 @@ describe("a Session's right-click menu", () => {
     fireEvent.contextMenu(card('Fix login'));
     pick('New Session in this worktree');
     const composer = screen.getByRole('form', { name: 'Composer' });
-    expect(screen.getByRole('button', { name: 'Worktree' }).textContent).toContain('loom/fix-login');
+    expect(screen.getByRole('button', { name: 'Existing branch' }).textContent).toContain('loom/fix-login');
     typeIn(within(composer).getByRole('textbox', { name: 'Prompt' }), 'Also this');
     fireEvent.click(within(composer).getByRole('button', { name: 'Send' }));
     await waitFor(() =>
@@ -222,11 +222,11 @@ describe("a Session's right-click menu", () => {
     ]);
     fireEvent.contextMenu(card('Here'));
     pick('New Session in the checkout');
-    expect(screen.getByRole('radio', { name: 'Stay on current branch' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Checkout' }).getAttribute('aria-checked')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Old' }));
     pick('New Session on this branch');
-    expect(screen.getByRole('button', { name: 'Worktree' }).textContent).toContain('loom/old');
+    expect(screen.getByRole('button', { name: 'Existing branch' }).textContent).toContain('loom/old');
     expect(main.invoked.filter((i) => i.command === 'sessions.start')).toEqual([]);
   });
 

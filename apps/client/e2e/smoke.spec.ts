@@ -151,25 +151,36 @@ test('the composer pickers open inside the window, themed', async () => {
   await app!.evaluate(({ dialog }, path) => {
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as typeof dialog.showOpenDialog;
   }, repo);
-  await window.getByRole('button', { name: 'New', exact: true }).click();
+  await window.getByRole('button', { name: 'More ways to start' }).click();
   await window.getByRole('menuitem', { name: 'Add a Project…' }).click();
   await expect(window.getByRole('navigation', { name: 'Projects' }).getByRole('button', { name: /picker-repo/ })).toBeVisible();
-  await window.getByRole('button', { name: 'New', exact: true }).click();
-  await window.getByRole('menuitem', { name: 'New Session' }).click();
-  const picker = window.getByRole('dialog', { name: 'Pick a Project' });
-  await expect(picker).toBeVisible();
-  const filter = picker.getByRole('combobox', { name: 'Filter Projects' });
-  await expect(filter).toBeFocused();
-  const pickerBox = (await picker.boundingBox())!;
-  const centre = await window.evaluate(() => ({ x: globalThis.innerWidth / 2, y: globalThis.innerHeight / 2 }));
-  expect(Math.abs(pickerBox.x + pickerBox.width / 2 - centre.x)).toBeLessThan(2);
-  expect(Math.abs(pickerBox.y + pickerBox.height / 2 - centre.y)).toBeLessThan(2);
-  await filter.fill('picker');
-  await expect(picker.getByRole('option', { name: /picker-repo/ })).toHaveAttribute('aria-selected', 'true');
-  await filter.press('Enter');
-  await expect(picker).toBeHidden();
+  await window.getByRole('complementary', { name: 'Inbox' }).getByRole('button', { name: 'New Session', exact: true }).click();
   const pane = window.getByRole('main', { name: 'New Session' });
-  await expect(pane.getByRole('button', { name: 'Project' })).toHaveText('picker-repo');
+  await expect(pane.getByRole('button', { name: 'Project' })).toContainText('picker-repo');
+
+  await pane.getByRole('radio', { name: 'Checkout (main)' }).waitFor();
+  const card = pane.locator('.new-session-card');
+  const steady = await card.boundingBox();
+  await pane.getByRole('radio', { name: 'Checkout (main)' }).click();
+  expect(await card.boundingBox()).toEqual(steady);
+  await pane.getByRole('radio', { name: 'New worktree' }).click();
+  expect(await card.boundingBox()).toEqual(steady);
+  await pane.getByRole('textbox', { name: 'Prompt' }).click();
+  await window.keyboard.type('@');
+  await expect(pane.getByRole('listbox', { name: 'Files and Subagents' })).toBeVisible();
+  expect(await card.boundingBox()).toEqual(steady);
+  await window.keyboard.press('Backspace');
+
+  const size = await window.evaluate(() => ({ width: globalThis.innerWidth, height: globalThis.innerHeight }));
+  await window.setViewportSize({ width: 720, height: 480 });
+  await expect.poll(async () => (await pane.getByRole('radio', { name: 'Checkout (main)' }).boundingBox())!.width).toBeGreaterThan(55);
+  await pane.getByLabel('Attach files or images').setInputFiles(['a', 'b', 'c'].map((name) => ({ name: `${name}.txt`, mimeType: 'text/plain', buffer: Buffer.from(name) })));
+  for (let line = 0; line < 14; line++) await window.keyboard.press('Shift+Enter');
+  const send = (await pane.getByRole('button', { name: 'Send' }).boundingBox())!;
+  expect(send.y + send.height).toBeLessThanOrEqual(480);
+  await pane.getByRole('button', { name: 'Discard draft' }).click();
+  await window.setViewportSize(size);
+  await window.getByRole('complementary', { name: 'Inbox' }).getByRole('button', { name: 'New Session', exact: true }).click();
 
   await pane.getByRole('button', { name: 'Approvals' }).click();
   const listbox = window.getByRole('listbox', { name: 'Approvals' });

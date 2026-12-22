@@ -88,11 +88,6 @@ export function useDropDraftPart(): (owner: string, part: string) => void {
   return (owner, part) => drafts?.dropPart(owner, part);
 }
 
-export function useForgetDraft(): (owner: string) => void {
-  const drafts = useContext(DraftsContext);
-  return (owner) => void drafts?.delete(owner);
-}
-
 export function useDraftKeeper(): { get: (owner: string) => Parts | undefined; keep: (owner: string, parts: Record<string, unknown>) => void; keepPart: (owner: string, part: string, value: unknown) => void; take: (owner: string) => Parts | undefined; owners: () => string[] } {
   const drafts = useContext(DraftsContext);
   return {

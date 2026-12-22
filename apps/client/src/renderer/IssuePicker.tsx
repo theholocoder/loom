@@ -20,7 +20,7 @@ export function IssuePicker({ project, issue, defaultOpen = false, onChange }: {
       <>
         <button type="button" className="pick" disabled aria-describedby={`issue-hint-${project.id}`} title={hint}>
           <CircleDot className="sm" />
-          Issue
+          <span className="ellipsis">Link an issue…</span>
         </button>
         <span id={`issue-hint-${project.id}`} hidden>
           {hint}
@@ -33,7 +33,7 @@ export function IssuePicker({ project, issue, defaultOpen = false, onChange }: {
     return (
       <span className="pick" title={issue.url}>
         <CircleDot className="sm" />
-        <b className="ellipsis issue-title">
+        <b className="ellipsis" title={issue.title}>
           #{issue.number} {issue.title}
         </b>
         <button type="button" className="icon-btn sm" aria-label="Unlink issue" onClick={() => onChange(undefined)}>
@@ -47,7 +47,7 @@ export function IssuePicker({ project, issue, defaultOpen = false, onChange }: {
     <>
       <button ref={trigger} type="button" className="pick" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
         <CircleDot className="sm" />
-        Issue
+        <span className="ellipsis">Link an issue…</span>
         <ChevronDown className="chev" aria-hidden />
       </button>
       {open && <IssueSearch project={project} anchor={trigger} onPick={onChange} onClose={() => setOpen(false)} />}

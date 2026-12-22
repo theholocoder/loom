@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { ForgeAccount, IssueDetails, MyIssue, MyIssues, Project, Session } from '../../src/shared/api';
+import { pickedProject } from './new-session';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -179,7 +180,7 @@ describe('My issues', () => {
     fireEvent.click(within(view).getByRole('button', { name: 'Start Session' }));
 
     const pane = await screen.findByRole('main', { name: 'New Session' });
-    expect(within(pane).getByRole('button', { name: 'Project' }).textContent).toBe('loom');
+    expect(pickedProject(pane)).toBe('loom');
     expect(within(pane).getByTitle(loginBug.url).textContent).toContain('#31 Fix the login bug');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(main.calls('sessions.start')).toEqual([expect.objectContaining({ projectId: 1, issue: { number: 31, title: 'Fix the login bug', body: 'Login fails **twice**.', url: loginBug.url } })]));

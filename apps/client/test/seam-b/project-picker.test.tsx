@@ -4,7 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
-import { startNewSession } from './new-session';
+import { fromTheNewMenu, moreWaysToStart, newSessionButton, pickedProject, startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -16,7 +16,7 @@ const project = (id: number, name: string, path: string): Project => ({
   defaultAgent: 'OpenCode',
   branchPrefix: 'loom',
   checkout: { environmentId: 'native', path },
-  forge: { state: 'no-remote', checking: false },
+  forge: { state: 'available', kind: 'github', checking: false },
 });
 const projects = [project(1, 'billing-api', '/home/dev/billing-api'), project(2, 'web-shop', '/home/dev/shop'), project(3, 'docs', '/srv/handbook')];
 
@@ -26,8 +26,7 @@ function openPicker(list: Project[] = projects, sessions: Session[] = [], main =
       <App />
     </ApiProvider>,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'New' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
+  fromTheNewMenu('New Session from an issue…');
   return screen.queryByRole('dialog', { name: 'Pick a Project' });
 }
 
@@ -79,7 +78,7 @@ const highlighted = () => {
   return id ? document.getElementById(id)?.querySelector('.picker-name')?.textContent : undefined;
 };
 
-describe('the Project picker for a new Session', () => {
+describe('the Project picker for a new Session from an issue', () => {
   it('opens as a modal with its filter focused', () => {
     const dialog = openPicker()!;
     expect(dialog.getAttribute('aria-modal')).toBe('true');
@@ -92,7 +91,7 @@ describe('the Project picker for a new Session', () => {
     openPicker(projects, [session(1, 1, 10), session(2, 3, 30), session(3, 2, 20)]);
     expect(highlighted()).toBe('docs');
     fireEvent.keyDown(filter(), { key: 'Enter' });
-    expect(within(screen.getByRole('main', { name: 'New Session' })).getByRole('button', { name: 'Project' }).textContent).toBe('docs');
+    expect(pickedProject(screen.getByRole('main', { name: 'New Session' }))).toBe('docs');
   });
 
   it('highlights the open Session\'s Project above all', () => {
@@ -102,8 +101,7 @@ describe('the Project picker for a new Session', () => {
       </ApiProvider>,
     );
     openFromSidebar('Session 1');
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
+    fromTheNewMenu('New Session from an issue…');
     expect(highlighted()).toBe('web-shop');
   });
 
@@ -145,7 +143,7 @@ describe('the Project picker for a new Session', () => {
 
     expect(screen.queryByRole('dialog', { name: 'Pick a Project' })).toBeNull();
     const pane = screen.getByRole('main', { name: 'New Session' });
-    expect(within(pane).getByRole('button', { name: 'Project' }).textContent).toBe('web-shop');
+    expect(pickedProject(pane)).toBe('web-shop');
   });
 
   it('picks with the mouse too', () => {
@@ -153,25 +151,24 @@ describe('the Project picker for a new Session', () => {
     fireEvent.mouseMove(rows()[2]!);
     expect(highlighted()).toBe('docs');
     fireEvent.click(rows()[2]!);
-    expect(within(screen.getByRole('main', { name: 'New Session' })).getByRole('button', { name: 'Project' }).textContent).toBe('docs');
+    expect(pickedProject(screen.getByRole('main', { name: 'New Session' }))).toBe('docs');
   });
 
   it('starts over with the newly picked Project when already on New Session', () => {
     openPicker();
     fireEvent.keyDown(filter(), { key: 'Enter' });
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'New Session' }));
+    fromTheNewMenu('New Session from an issue…');
     fireEvent.change(filter(), { target: { value: 'docs' } });
     fireEvent.keyDown(filter(), { key: 'Enter' });
-    expect(within(screen.getByRole('main', { name: 'New Session' })).getByRole('button', { name: 'Project' }).textContent).toBe('docs');
+    expect(pickedProject(screen.getByRole('main', { name: 'New Session' }))).toBe('docs');
   });
 
-  it('closes on Escape, leaving the view as it was and focus on the New button', () => {
+  it('closes on Escape, leaving the view as it was and focus on the arrow that opened it', () => {
     openPicker();
     fireEvent.keyDown(filter(), { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Pick a Project' })).toBeNull();
     expect(screen.queryByRole('main', { name: 'New Session' })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'New' }));
+    expect(document.activeElement).toBe(moreWaysToStart());
   });
 
   it('closes on a click on the backdrop', () => {
@@ -212,7 +209,7 @@ describe('the Project picker for a new Session', () => {
     await waitFor(() => expect(main.invoked.map((i) => i.command)).toContain('dialogs.chooseFolder'));
   });
 
-  it('puts focus back on the New button when the Projects page it opened for adding a Project closes', async () => {
+  it('puts focus back on the arrow when the Projects page it opened for adding a Project closes', async () => {
     const main = new FakeMain({ projects });
     openPicker(projects, [], main);
     fireEvent.click(addOption());
@@ -221,7 +218,7 @@ describe('the Project picker for a new Session', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
 
     expect(screen.queryByRole('button', { name: 'Projects', current: 'page' })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'New' }));
+    expect(document.activeElement).toBe(moreWaysToStart());
   });
 
   it('starts the New Session with the Project it added', async () => {
@@ -230,13 +227,69 @@ describe('the Project picker for a new Session', () => {
     openPicker(projects, [], main);
     fireEvent.click(addOption());
 
-    await waitFor(() => expect(projectSelect(screen.getByRole('main', { name: 'New Session' })).textContent).toBe('loom'));
+    await waitFor(() => expect(pickedProject(screen.getByRole('main', { name: 'New Session' }))).toBe('loom'));
     expect(screen.queryByRole('button', { name: 'Projects', current: 'page' })).toBeNull();
   });
+});
 
-  it('goes straight to New Session, which asks for a Project, when there are none', () => {
-    expect(openPicker([])).toBeNull();
-    expect(within(screen.getByRole('main', { name: 'New Session' })).getByText('Add a Project before starting a Session.')).toBeTruthy();
+describe('the + button', () => {
+  const start = (sessions: Session[], list = projects) => {
+    render(
+      <ApiProvider api={new FakeMain({ projects: list, sessions })}>
+        <App />
+      </ApiProvider>,
+    );
+  };
+
+  it('opens the form at once on the Project of the Session shown, with the prompt focused', () => {
+    start([session(1, 2, 10), session(2, 3, 30)]);
+    openFromSidebar('Session 1');
+    const pane = startNewSession();
+    expect(screen.queryByRole('dialog', { name: 'Pick a Project' })).toBeNull();
+    expect(pickedProject(pane)).toBe('web-shop');
+    expect(document.activeElement).toBe(within(pane).getByRole('textbox', { name: 'Prompt' }));
+  });
+
+  it('opens it on the last Project used when no Session is shown, passing over a removed one', () => {
+    start([session(1, 1, 10), session(2, 3, 30), session(3, 2, 20), session(4, 9, 40)]);
+    expect(pickedProject(startNewSession())).toBe('docs');
+  });
+
+  it('opens it on the last Project used when the Session shown is in a removed one', () => {
+    start([session(1, 9, 40), session(2, 3, 30), session(3, 2, 20)]);
+    openFromSidebar('Session 1');
+    expect(pickedProject(startNewSession())).toBe('docs');
+  });
+
+  it('opens it on the first Project before any Session, and asks for one when there is none', () => {
+    start([]);
+    expect(pickedProject(startNewSession())).toBe('billing-api');
+    cleanup();
+    start([], []);
+    expect(within(startNewSession()).getByText('Add a Project before starting a Session.')).toBeTruthy();
+  });
+
+  it('keeps the form as it is when already on it, giving the prompt the focus back', () => {
+    start([]);
+    const pane = startNewSession();
+    fireEvent.click(projectSelect(pane));
+    fireEvent.click(screen.getByRole('option', { name: 'docs' }));
+    fireEvent.click(within(pane).getByRole('radio', { name: 'Checkout' }));
+    newSessionButton().focus();
+    startNewSession();
+    expect(pickedProject(pane)).toBe('docs');
+    expect(within(pane).getByRole('radio', { name: 'Checkout' }).getAttribute('aria-checked')).toBe('true');
+    expect(document.activeElement).toBe(within(pane).getByRole('textbox', { name: 'Prompt' }));
+  });
+
+  it('has an arrow with the rarer ways to start, from an issue only with a Project on a Forge', () => {
+    start([]);
+    fireEvent.click(moreWaysToStart());
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['New Session from an issue…', 'Add a Project…']);
+    cleanup();
+    start([], [{ ...projects[0]!, forge: { state: 'no-remote', checking: false } }]);
+    fireEvent.click(moreWaysToStart());
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Add a Project…']);
   });
 });
 
@@ -259,7 +312,7 @@ describe("the New Session screen's Project select", () => {
     fireEvent.click(projectSelect(pane));
     fireEvent.click(addOption());
 
-    await waitFor(() => expect(projectSelect(pane).textContent).toBe('loom'));
+    await waitFor(() => expect(pickedProject(pane)).toBe('loom'));
     expect(screen.queryByRole('button', { name: 'Projects', current: 'page' })).toBeNull();
     expect(screen.getByText('Added loom.')).toBeTruthy();
   });
@@ -271,7 +324,7 @@ describe("the New Session screen's Project select", () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
 
-    await waitFor(() => expect(projectSelect(pane).textContent).toBe('loom'));
+    await waitFor(() => expect(pickedProject(pane)).toBe('loom'));
     expect(screen.getByText('Restored loom.')).toBeTruthy();
   });
 
@@ -284,7 +337,7 @@ describe("the New Session screen's Project select", () => {
 
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
 
-    expect(projectSelect(pane).textContent).toBe('billing-api');
+    expect(pickedProject(pane)).toBe('billing-api');
   });
 
   it("doesn't select a Project added after leaving the Projects page it opened", async () => {
@@ -300,14 +353,14 @@ describe("the New Session screen's Project select", () => {
     choose(added.checkout.path);
 
     await waitFor(() => expect(main.invoked.map((i) => i.command)).toContain('projects.link'));
-    expect(projectSelect(pane).textContent).toBe('billing-api');
+    expect(pickedProject(pane)).toBe('billing-api');
   });
 
   it('selects the first Project added from the empty New Session', async () => {
     const pane = openNewSession(adding(project(1, 'loom', '/home/dev/loom'), { before: [] }));
     fireEvent.click(within(pane).getByRole('button', { name: 'Add a Project…' }));
 
-    await waitFor(() => expect(projectSelect(pane).textContent).toBe('loom'));
+    await waitFor(() => expect(pickedProject(pane)).toBe('loom'));
     expect(screen.queryByRole('button', { name: 'Projects', current: 'page' })).toBeNull();
   });
 });

@@ -132,7 +132,7 @@ describe('one kind of Session', () => {
     const pane = startNewSession();
     expect(within(pane).queryByRole('switch', { name: 'Lead' })).toBeNull();
 
-    fireEvent.click(within(pane).getByRole('radio', { name: 'Stay on current branch' }));
+    fireEvent.click(within(pane).getByRole('radio', { name: 'Checkout' }));
     typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Follow the billing issues');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 

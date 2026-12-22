@@ -1,4 +1,4 @@
-import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { APPROVAL_MODES, type ErrorSource, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, canRunUserCommands, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { DelegationFilterBar, nestedSessions, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type DelegationFilter } from './NestedSessions';
@@ -6,7 +6,7 @@ import { delegationParts, needsYouOf, type DelegationPart } from './delegation-l
 import { WAITING } from './status-looks';
 import { goingOn, awaitedLimitReset, inRunOrAsking, lastOfConversation } from '../shared/going-on';
 import { branchName, branchNameProblem, issueBranch, namedByModel, suggestBranch } from '../shared/branches';
-import { splitDetails, withDetails } from '../shared/errors';
+import { splitDetails } from '../shared/errors';
 import { panelsIn } from '../shared/panels';
 import { replyExcerpt, replyPrompt } from '../shared/quotes';
 import { ErrorText } from './ErrorText';
@@ -20,7 +20,8 @@ import { SessionHeader, type HeaderPopover } from './SessionHeader';
 import { PanelArea, PanelDropStrips, usePanels } from './Panels';
 import { canRunTerminals } from './panel-kinds';
 import { SessionPanelProvider, useSessionPanelStore, type PanelRequests } from './panel-context';
-import { Select, type SelectOption } from './Popover';
+import { Popover, Select, type SelectOption } from './Popover';
+import { ProjectAvatar } from './ProjectAvatar';
 import { AddProjectLabel, ProjectSelect, useAddProjectThenPick } from './AddProject';
 import { Switch } from './Switch';
 import { codeRightClicked } from './Markdown';
@@ -54,7 +55,7 @@ import { withNote, type PendingComment } from './diff-comments';
 import { useSessionMenu } from './SessionMenu';
 import { isFreeEscape, isSessionCovered } from './escape';
 import { addToContextMenu, selectedText } from './ContextMenu';
-import { SESSION_DRAFT, ANSWERED_STEP, sessionDraft, useDraft, useDraftKeeper, useDraftPart, useForgetDraft, useKeptState, useOwnersHolding } from './drafts';
+import { SESSION_DRAFT, ANSWERED_STEP, sessionDraft, useDraft, useDraftKeeper, useDraftPart, useKeptState, useOwnersHolding } from './drafts';
 import { ErrorAlert } from './action';
 import { ForkedDivider, forkOriginOf, useSentFiles, type ForkOrigin, type MessageFork } from './Fork';
 import { forkableLength, forkedLength, type ForkableItem } from '../shared/fork';
@@ -86,17 +87,19 @@ export function NewSessionDraftEntry({ render }: { render: (draft: NewSessionDra
   return render({ text: draftText(parts), files: draftFiles(parts).map((file) => file.name), projectId: draftChoices(parts)?.projectId });
 }
 
-export function useForgetNewSessionDraft(): () => void {
-  const forget = useForgetDraft();
-  return () => forget(NEW_SESSION_DRAFT);
-}
-
-export function useHoldsNewSessionPrompt(): () => boolean {
+export function useNewSessionDraft(): { held: () => { choices?: NewSessionChoices } | undefined; take: () => DraftParts | undefined; putBack: (parts: DraftParts) => void } {
   const drafts = useDraftKeeper();
-  return () => holdsPrompt(drafts.get(NEW_SESSION_DRAFT) ?? new Map());
+  return {
+    held: () => {
+      const parts = drafts.get(NEW_SESSION_DRAFT);
+      return parts && holdsPrompt(parts) ? { choices: draftChoices(parts) } : undefined;
+    },
+    take: () => drafts.take(NEW_SESSION_DRAFT),
+    putBack: (parts) => drafts.keep(NEW_SESSION_DRAFT, Object.fromEntries(parts)),
+  };
 }
 
-export function useForkDraft(): (fork: MessageFork) => Promise<NewSessionRestore> {
+export function useForkDraft(): (fork: MessageFork) => Promise<{ restore: NewSessionRestore; fill: () => void }> {
   const drafts = useDraftKeeper();
   const sentFiles = useSentFiles();
   return async (fork) => {
@@ -112,8 +115,7 @@ export function useForkDraft(): (fork: MessageFork) => Promise<NewSessionRestore
       ...(session.primaryAgent && { primaryAgent: { agent: session.agent, id: session.primaryAgent } }),
       ...(session.issue && { issue: { ...session.issue, title: session.title.replace(/^#\d+\s+/, ''), body: '' } }),
     };
-    drafts.keep(NEW_SESSION_DRAFT, { text, caret: text.length, files, choices });
-    return { choices, error };
+    return { restore: { choices, error }, fill: () => drafts.keep(NEW_SESSION_DRAFT, { text, caret: text.length, files, choices }) };
   };
 }
 
@@ -241,20 +243,24 @@ export function NewSession({
   pickIssue,
   initialWorkingCopy,
   restore,
+  revisits = 0,
   onStarted,
-  onCancel,
+  onLeave,
+  onDiscard,
 }: {
   initialProjectId?: number;
   pickIssue?: boolean;
   initialWorkingCopy?: NewSessionWorkingCopy;
   restore?: NewSessionRestore;
+  revisits?: number;
   onStarted: (session: Session) => void;
-  onCancel: () => void;
+  onLeave: () => void;
+  onDiscard: () => void;
 }) {
   const api = useApi();
   const projects = useTopic('projects') ?? [];
-  const kept = useDraftKeeper();
-  const [restored] = useState(() => restore?.choices ?? (initialWorkingCopy ? undefined : leftOff(kept.get(NEW_SESSION_DRAFT), initialProjectId, projects)));
+  const drafts = useDraftKeeper();
+  const [restored] = useState(() => restore?.choices ?? leftOff(drafts.get(NEW_SESSION_DRAFT), projects));
   const [projectId, setProjectId] = useState(restored?.projectId ?? initialProjectId);
   const chosen = projects.find((p) => p.id === projectId) ?? projects[0];
   const fork = restored?.fork;
@@ -314,15 +320,15 @@ export function NewSession({
   const approvalMode = pickedMode ?? approvalModeDefault;
   const namesBranch = namedByModel({ smartNamesOn: !!settings && helperModelOn(settings.smartNames, (name) => !agentsOff.includes(name)), startedBySession: false, issue: !!issue }).branch;
   const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
-  const forgetDraft = useForgetDraft();
-  const drafts = useDraftKeeper();
+  const kept = useDraft(NEW_SESSION_DRAFT);
+  const holdsDraft = !!kept && holdsPrompt(kept);
   const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, fork, workingCopy: offersWorktrees ? workingCopy : pickedWorkingCopy, base: pickedBase, existing: pickedExisting, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent, approvalMode: pickedMode };
   const keptChoices = JSON.stringify(choices);
   useEffect(() => {
     if (choices) drafts.keepPart(NEW_SESSION_DRAFT, 'choices', choices);
   }, [keptChoices]);
   const escape = useRef<() => void>(undefined);
-  escape.current = () => !draft.trim() && editedBranch === undefined && onCancel();
+  escape.current = () => !draft.trim() && editedBranch === undefined && onLeave();
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isFreeEscape(event)) return;
@@ -371,120 +377,12 @@ export function NewSession({
       <div className="main-head">
         <h1>New Session</h1>
         <span className="grow" />
-        <button
-          type="button"
-          title="Cancel (Esc)"
-          onClick={() => {
-            forgetDraft(NEW_SESSION_DRAFT);
-            onCancel();
-          }}
-        >
-          Cancel
+        <button type="button" title={holdsDraft ? 'Discard draft' : 'Cancel (Esc)'} onClick={onDiscard}>
+          {holdsDraft ? 'Discard draft' : 'Cancel'}
         </button>
       </div>
       <div ref={foot.attach} className="chat setup-chat">
         {fork && <ConversationSoFar fork={fork} environmentRunning={environments?.find((e) => e.id === chosen?.checkout.environmentId)?.state === 'connected'} />}
-        {chosen && (
-          <section className="setup" aria-label="Session setup">
-            {fork && (
-              <>
-                <span className="setup-key">Forked from</span>
-                <div className="setup-value">
-                  <b className="ellipsis">{fork.title}</b>
-                </div>
-              </>
-            )}
-            <span className="setup-key">Project</span>
-            <div className="setup-value">
-              {fork ? <span>{chosen.name}</span> : <ProjectSelect icon={<FolderTree className="sm" />} projects={projects} value={chosen.id} onChange={pickProject} />}
-            </div>
-            {!noGit && (
-              <>
-                <span className="setup-key">Working copy</span>
-                <div className="setup-value">
-                  <span className="seg" role="radiogroup" aria-label="Working copy">
-                    {(forkedIn ? forkWorkingCopies(forkedIn, branches?.checkoutBranch) : workingCopyChoices(offersWorktrees, offersExisting, branches?.checkoutBranch)).map((choice) => (
-                      <button key={choice.value} type="button" role="radio" className={choice.value === workingCopy ? 'on' : undefined} aria-checked={choice.value === workingCopy} onClick={() => setPickedWorkingCopy(choice.value)}>
-                        {choice.label}
-                      </button>
-                    ))}
-                  </span>
-                  {workingCopy === 'existing' && !forkedIn && (
-                    <SearchPicker
-                      label="Worktree"
-                      placeholder="Pick a worktree"
-                      icon={<FolderTree className="sm" />}
-                      noun="worktrees"
-                      loading="Listing branches…"
-                      options={branches ? { value: existingOptions(branches) } : unlisted}
-                      selected={existing && existingKey(existing)}
-                      onOpen={refresh}
-                      onChange={setExisting}
-                    />
-                  )}
-                  {workingCopy === 'worktree' && (
-                    <SearchPicker
-                      label="Branch from"
-                      placeholder="Pick a branch"
-                      icon={<GitBranch className="sm" />}
-                      noun="branches"
-                      loading="Listing branches…"
-                      options={branches ? { value: branches.bases.map((branch) => ({ ...baseKey(branch), value: branch })) } : unlisted}
-                      selected={base === undefined ? undefined : baseKey(base)}
-                      onOpen={refresh}
-                      onChange={setPickedBase}
-                    />
-                  )}
-                  {makesBranch && (
-                    <label className="pick" title="Branch">
-                      <GitBranch className="sm" />
-                      <input
-                        className="branch tech"
-                        aria-label="Branch"
-                        placeholder={namesBranch ? 'Named from your prompt' : `${chosen.branchPrefix}/…`}
-                        value={editedBranch ?? suggested}
-                        aria-invalid={branchError ? true : undefined}
-                        aria-describedby={branchError ? branchErrorId : undefined}
-                        onChange={(event) => setEditedBranch(event.target.value)}
-                      />
-                    </label>
-                  )}
-                </div>
-              </>
-            )}
-            {branchError && (
-              <div className="setup-note err" role="alert" id={branchErrorId}>
-                <ErrorText text={branchError} />
-              </div>
-            )}
-            {stale && (
-              <div className="setup-note muted" role="status" title={splitDetails(stale).message}>
-                <ErrorText text={withDetails("Couldn't refresh origin, using what's here.", splitDetails(stale).details)}>
-                  <button type="button" className="link" disabled={refreshing} onClick={refresh}>
-                    Retry
-                  </button>
-                </ErrorText>
-              </div>
-            )}
-            {chosen.forge.state !== 'unknown' && !noGit && (
-              <>
-                <span className="setup-key">Issue</span>
-                <div className="setup-value">
-                  <IssuePicker
-                    project={chosen}
-                    defaultOpen={pickIssue}
-                    issue={issue}
-                    onChange={(picked) => {
-                      setIssue(picked);
-                      setEditedBranch(undefined);
-                      if (picked) setFocusRequest((n) => n + 1);
-                    }}
-                  />
-                </div>
-              </>
-            )}
-          </section>
-        )}
         {projects.length === 0 && (
           <div className="empty">
             Add a Project before starting a Session.
@@ -495,70 +393,172 @@ export function NewSession({
         )}
       </div>
       {chosen && (
-        <Composer
-          agent={agentName}
-          placeholder={needsWorktree ? 'Pick the worktree to work in first.' : `Tell ${agentName} what to do…`}
-          tips={!needsWorktree}
-          focusRequest={focusRequest}
-          onSend={start}
-          onDraftChange={setDraft}
-          draftKey={NEW_SESSION_DRAFT}
-          loadFiles={() => api.invoke('projects.files', { id: chosen.id, ...filesRef(workingCopy, { existing, base }) })}
-          loadSubagentTypes={(fresh) => api.invoke('projects.subagentTypes', { id: chosen.id, ...(agent !== undefined && { agent }), fresh })}
-          commands={commands}
-          refreshCommands={refreshCommands}
-          canSendEmpty={!!issue && issue.url !== fork?.issueUrl}
-          disabled={needsWorktree}
-          held={!!branchError}
-          remarks={<ErrorAlert error={error} />}
-          agentPicker={
-            readyAgents.length > 1 && agent !== undefined ? (
-              <Select
-                variant="compact"
-                label="Agent"
-                icon={<Bot className="sm" />}
-                value={agent}
-                options={readyAgents.map((name) => ({ value: name, label: name }))}
-                onChange={(picked) => {
-                  setPickedAgent(picked);
-                  setModel(undefined);
-                  setEffort(undefined);
-                  setPickedPrimaryAgent(undefined);
-                }}
-              />
-            ) : undefined
-          }
-          tools={
-            <>
-              <AgentOptions
-                agent={agentName}
-                models={models.listed}
-                model={model}
-                efforts={efforts}
-                effort={effort}
-                primaryAgent={{ offered: primaryAgents.offered, current: primaryAgent, onPick: (id) => setPickedPrimaryAgent({ agent, id }), onDefault: () => setPickedPrimaryAgent(undefined) }}
-                onOpen={() => {
-                  models.refresh();
-                  primaryAgents.refresh();
-                }}
-                onModel={(picked) => {
-                  setModel(picked);
-                  setEffort(undefined);
-                }}
-                onEffort={setEffort}
-              />
-              <Select<ApprovalMode>
-                variant="compact"
-                label="Approvals"
-                {...APPROVAL_MODE_LOOKS[approvalMode]}
-                value={approvalMode}
-                options={APPROVAL_CHOICES}
-                note="Can't be changed once the Session starts."
-                onChange={setApprovalMode}
-              />
-            </>
-          }
-        />
+        <div className="new-session-foot">
+          <div className="new-session-card">
+            <section className="setup" aria-label="Session setup">
+              {fork && (
+                <>
+                  <span className="setup-key">Forked from</span>
+                  <div className="setup-value">
+                    <b className="ellipsis">{fork.title}</b>
+                  </div>
+                </>
+              )}
+              <span className="setup-key">Project</span>
+              <div className="setup-value">
+                {fork ? <b>{chosen.name}</b> : <ProjectSelect icon={<ProjectAvatar project={chosen} size={18} />} projects={projects} value={chosen.id} onChange={pickProject} />}
+              </div>
+              {!noGit && (
+                <>
+                  <span className="setup-key">Work in</span>
+                  <div className="setup-value">
+                    <span className="seg" role="radiogroup" aria-label="Work in">
+                      {(forkedIn ? forkWorkingCopies(forkedIn, branches?.checkoutBranch) : workingCopyChoices(offersWorktrees, offersExisting, branches?.checkoutBranch)).map((choice) => (
+                        <button key={choice.value} type="button" role="radio" title={choice.label} className={choice.value === workingCopy ? 'on' : undefined} aria-checked={choice.value === workingCopy} onClick={() => setPickedWorkingCopy(choice.value)}>
+                          {choice.label}
+                        </button>
+                      ))}
+                    </span>
+                  </div>
+                  <span className="setup-key">Branch</span>
+                  <div className="setup-value branch-row">
+                    {makesBranch ? (
+                      <label className="pick" title={(editedBranch ?? suggested) || 'Branch'}>
+                        <GitBranch className="sm" />
+                        <input
+                          className="branch tech"
+                          aria-label="Branch"
+                          placeholder={namesBranch ? 'Named from your prompt' : `${chosen.branchPrefix}/…`}
+                          value={editedBranch ?? suggested}
+                          aria-invalid={branchError ? true : undefined}
+                          aria-describedby={branchError ? branchErrorId : undefined}
+                          onChange={(event) => setEditedBranch(event.target.value)}
+                        />
+                      </label>
+                    ) : workingCopy === 'checkout' ? (
+                      <FixedBranch name={branches?.checkoutBranch ?? 'Current branch'} />
+                    ) : forkedIn ? (
+                      <FixedBranch name={existingKey(existing!).label} />
+                    ) : (
+                      <SearchPicker
+                        label="Existing branch"
+                        placeholder="Pick a branch"
+                        icon={<GitBranch className="sm" />}
+                        noun="branches"
+                        loading="Listing branches…"
+                        options={branches ? { value: existingOptions(branches) } : unlisted}
+                        selected={existing && existingKey(existing)}
+                        onOpen={refresh}
+                        onChange={setExisting}
+                      />
+                    )}
+                    {makesBranch && <span className="muted">from</span>}
+                    {workingCopy === 'copy' && <FixedBranch name={existingKey(existing!).label} />}
+                    {workingCopy === 'worktree' && (
+                      <SearchPicker
+                        label="Branch from"
+                        placeholder="Pick a branch"
+                        noun="branches"
+                        loading="Listing branches…"
+                        options={branches ? { value: branches.bases.map((branch) => ({ ...baseKey(branch), value: branch })) } : unlisted}
+                        selected={base === undefined ? undefined : baseKey(base)}
+                        onOpen={refresh}
+                        onChange={setPickedBase}
+                      />
+                    )}
+                    {stale && <FetchWarning error={stale} retrying={refreshing} onRetry={refresh} onClosedUnder={() => setFocusRequest((n) => n + 1)} />}
+                  </div>
+                </>
+              )}
+              {branchError && (
+                <div className="setup-note err" role="alert" id={branchErrorId}>
+                  <ErrorText text={branchError} />
+                </div>
+              )}
+              {chosen.forge.state !== 'unknown' && !noGit && (
+                <>
+                  <span className="setup-key">Issue</span>
+                  <div className="setup-value issue-row">
+                    <IssuePicker
+                      project={chosen}
+                      defaultOpen={pickIssue}
+                      issue={issue}
+                      onChange={(picked) => {
+                        setIssue(picked);
+                        setEditedBranch(undefined);
+                        if (picked) setFocusRequest((n) => n + 1);
+                      }}
+                    />
+                  </div>
+                </>
+              )}
+            </section>
+            <Composer
+              agent={agentName}
+              placeholder={needsWorktree ? 'Pick the branch to work on first.' : `Tell ${agentName} what to do…`}
+              tips={!needsWorktree}
+              focusRequest={focusRequest + revisits}
+              onSend={start}
+              onDraftChange={setDraft}
+              draftKey={NEW_SESSION_DRAFT}
+              loadFiles={() => api.invoke('projects.files', { id: chosen.id, ...filesRef(workingCopy, { existing, base }) })}
+              loadSubagentTypes={(fresh) => api.invoke('projects.subagentTypes', { id: chosen.id, ...(agent !== undefined && { agent }), fresh })}
+              commands={commands}
+              refreshCommands={refreshCommands}
+              canSendEmpty={!!issue && issue.url !== fork?.issueUrl}
+              disabled={needsWorktree}
+              held={!!branchError}
+              remarks={<ErrorAlert error={error} />}
+              agentPicker={
+                readyAgents.length > 1 && agent !== undefined ? (
+                  <Select
+                    variant="compact"
+                    label="Agent"
+                    icon={<Bot className="sm" />}
+                    value={agent}
+                    options={readyAgents.map((name) => ({ value: name, label: name }))}
+                    onChange={(picked) => {
+                      setPickedAgent(picked);
+                      setModel(undefined);
+                      setEffort(undefined);
+                      setPickedPrimaryAgent(undefined);
+                    }}
+                  />
+                ) : undefined
+              }
+              tools={
+                <>
+                  <AgentOptions
+                    agent={agentName}
+                    models={models.listed}
+                    model={model}
+                    efforts={efforts}
+                    effort={effort}
+                    primaryAgent={{ offered: primaryAgents.offered, current: primaryAgent, onPick: (id) => setPickedPrimaryAgent({ agent, id }), onDefault: () => setPickedPrimaryAgent(undefined) }}
+                    onOpen={() => {
+                      models.refresh();
+                      primaryAgents.refresh();
+                    }}
+                    onModel={(picked) => {
+                      setModel(picked);
+                      setEffort(undefined);
+                    }}
+                    onEffort={setEffort}
+                  />
+                  <Select<ApprovalMode>
+                    variant="compact"
+                    label="Approvals"
+                    {...APPROVAL_MODE_LOOKS[approvalMode]}
+                    value={approvalMode}
+                    options={APPROVAL_CHOICES}
+                    note="Can't be changed once the Session starts."
+                    onChange={setApprovalMode}
+                  />
+                </>
+              }
+            />
+          </div>
+        </div>
       )}
     </main>
   );
@@ -579,22 +579,59 @@ function isAsked(item: TranscriptItem): item is Extract<TranscriptItem, { kind: 
   return (item.kind === 'question' || item.kind === 'trust' || item.kind === 'approval') && item.state === 'asked';
 }
 
-function leftOff(parts: DraftParts | undefined, projectId: number | undefined, projects: Project[]): NewSessionChoices | undefined {
+function leftOff(parts: DraftParts | undefined, projects: Project[]): NewSessionChoices | undefined {
   const choices = draftChoices(parts);
-  if (!parts || !holdsPrompt(parts) || !choices || !projects.some((p) => p.id === choices.projectId)) return undefined;
-  return projectId === undefined || projectId === choices.projectId ? choices : undefined;
+  return parts && holdsPrompt(parts) && choices && projects.some((p) => p.id === choices.projectId) ? choices : undefined;
 }
+
+function FixedBranch({ name }: { name: string }) {
+  return (
+    <span className="pick fixed" title={name}>
+      <GitBranch className="sm" />
+      <b className="tech">{name}</b>
+    </span>
+  );
+}
+
+function FetchWarning({ error, retrying, onRetry, onClosedUnder }: { error: string; retrying: boolean; onRetry: () => void; onClosedUnder: () => void }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const goneWhileOpen = useRef<() => void>(undefined);
+  goneWhileOpen.current = open ? onClosedUnder : undefined;
+  useEffect(() => () => goneWhileOpen.current?.(), []);
+  return (
+    <span role="status">
+      <button ref={trigger} type="button" className="icon-btn sm fetch-warning" title={FETCH_WARNING} aria-label={FETCH_WARNING} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <TriangleAlert className="sm" />
+      </button>
+      {open && (
+        <Popover anchor={trigger} role="dialog" label={FETCH_WARNING} className="fetch-warning-popover" onClose={() => setOpen(false)}>
+          <b>{FETCH_WARNING}</b>
+          <div className="muted">
+            <ErrorText text={error} />
+          </div>
+          <button type="button" data-autofocus aria-disabled={retrying} onClick={() => !retrying && onRetry()}>
+            <RotateCw className="sm" />
+            {retrying ? 'Retrying…' : 'Retry'}
+          </button>
+        </Popover>
+      )}
+    </span>
+  );
+}
+
+const FETCH_WARNING = "Couldn't refresh origin, using what's here.";
 
 function workingCopyChoices(offersWorktrees: boolean, offersExisting: boolean, checkoutBranch: string | undefined): { value: FormWorkingCopy; label: string }[] {
   return [
     ...(offersWorktrees ? [{ value: 'worktree' as const, label: 'New worktree' }] : []),
-    ...(offersWorktrees && offersExisting ? [{ value: 'existing' as const, label: 'Existing worktree' }] : []),
+    ...(offersWorktrees && offersExisting ? [{ value: 'existing' as const, label: 'Existing branch' }] : []),
     checkoutChoice(checkoutBranch),
   ];
 }
 
 function checkoutChoice(branch: string | undefined): { value: 'checkout'; label: string } {
-  return { value: 'checkout', label: branch ? `Stay on ${branch}` : 'Stay on current branch' };
+  return { value: 'checkout', label: branch ? `Checkout (${branch})` : 'Checkout' };
 }
 
 type ForkPlace = 'worktree' | 'checkout';
