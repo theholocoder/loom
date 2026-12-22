@@ -162,7 +162,7 @@ describe('the Glance strip', () => {
     fireEvent.click(meter);
     const usage = screen.getByRole('dialog', { name: 'Usage' });
     expect(within(usage).getByRole('meter', { name: 'Context used' }).getAttribute('aria-valuenow')).toBe('25');
-    expect(usage.textContent).toContain('125k tokens · $1.23 so far · 6m 40s working');
+    expect(within(usage).getByRole('listitem', { name: 'Tokens' }).textContent).toBe('125k tokens$1.23 so far · 6m 40s working');
   });
 });
 

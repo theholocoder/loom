@@ -51,7 +51,7 @@ function ServersGroup({ session, servers, onError }: { session: Session; servers
   const now = useNow(UPTIME_TICK_MS);
   const openPort = (port: number) => attempt(onError, () => api.invoke('links.open', { url: `http://localhost:${port}` }));
   return (
-    <section className="details-group" aria-label="Servers">
+    <section aria-label="Servers">
       <div className="servers-head">
         <h4 tabIndex={-1} data-autofocus>
           <ServerIcon className="sm" />
