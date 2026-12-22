@@ -254,8 +254,7 @@ export class Babysit {
     } catch (error) {
       if (this.records.get(id) === record) {
         record.pending.unshift(...held);
-        record.olderReviews = older;
-        Object.assign(record, { sentFailures, conflictsReported, behindReportedAt });
+        Object.assign(record, { olderReviews: older, sentFailures, conflictsReported, behindReportedAt });
         if (record.pending.length) {
           record.quietUntil ??= this.options.clock.now();
           if (!this.off.has(id)) this.armQuietEnd(id, record);
@@ -526,8 +525,8 @@ export class Babysit {
     const info: FeedbackInfo[] = baseline ? [] : activity.approvals.filter(({ key }) => !seen.has(key)).map(({ author, url }) => ({ event: 'approved', author, url }));
 
     const ci = 'error' in activity.ci ? undefined : activity.ci;
-    const ciEndedAgain = !!ci && (ci.status === 'failed' || ci.status === 'passed') && ci.key !== record.ciReported;
-    if (ciEndedAgain) {
+    const ciNewlyEnded = !!ci && (ci.status === 'failed' || ci.status === 'passed') && ci.key !== record.ciReported;
+    if (ciNewlyEnded) {
       record.ciReported = ci.key;
       const sent = record.sentFailures?.head === activity.head ? record.sentFailures.runs : [];
       const unsent = ci.failing.filter(({ run }) => !sent.includes(run));
@@ -554,7 +553,7 @@ export class Babysit {
     record.pending = record.pending.filter((item) => {
       if (item.kind === 'conflicts') return activity.conflicts !== false;
       if (item.kind === 'behind') return mayBeBehind;
-      return item.kind !== 'ci-failed' || ((!ci || ci.status === 'failed') && !ciEndedAgain);
+      return item.kind !== 'ci-failed' || ((!ci || ci.status === 'failed') && !ciNewlyEnded);
     });
     record.pending.push(...fresh);
     if (!record.pending.length) record.quietUntil = undefined;
