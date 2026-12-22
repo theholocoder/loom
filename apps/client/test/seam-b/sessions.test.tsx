@@ -1005,6 +1005,21 @@ describe('a Session', () => {
     expect(within(screen.getByRole('log', { name: 'Conversation' })).getByRole('alert').textContent).toContain('Insufficient credits');
   });
 
+  it.each([
+    [{ message: 'Provider error: rate limit exceeded (429). Try again later.', subject: 'run' }, 'The model provider refused the run'],
+    [{ message: 'Session limit reached', subject: 'run', limitResetsAt: 1 }, 'The usage limit was reached'],
+    [{ message: 'Internal error', subject: 'run' }, 'The run failed'],
+    [{ message: 'pnpm install exited with 1', subject: 'worktree-script' }, 'The worktree script failed'],
+    [{ message: 'Kept from an earlier Loom' }, 'Something went wrong'],
+  ] as const)('titles the error %o in words, over the error itself', (error, title) => {
+    const failed: Session = { ...working, status: 'waiting', waitingReason: 'error', error: error.message };
+    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [failed] })), failed);
+    act(() => main.publish('transcript', [{ kind: 'user', id: 1, text: 'Say hello' }, { kind: 'error', id: 2, ...error }], { sessionId: 7 }));
+    const chat = within(screen.getByRole('log', { name: 'Conversation' }));
+    expect(chat.getByText(title)).toBeTruthy();
+    expect(chat.getByRole('alert').textContent).toBe(error.message);
+  });
+
   it('shows why it is Waiting on an error when its conversation is not loaded', () => {
     const failed: Session = { ...working, status: 'waiting', waitingReason: 'error', error: 'Insufficient credits' };
     open(renderApp(new FakeMain({ projects: [project], sessions: [failed] })), failed);

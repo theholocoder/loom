@@ -1,6 +1,6 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
+import { APPROVAL_MODES, type ErrorSubject, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { DelegationFilterBar, nestedSessions, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type DelegationFilter } from './NestedSessions';
 import { delegationParts, needsYouOf, type DelegationPart } from './delegation-log';
 import { WAITING } from './status-looks';
@@ -1141,7 +1141,7 @@ export function SessionView({
           <div ref={foot.attach} className="chat" role="log" aria-label="Conversation" tabIndex={-1} onPointerDown={(e) => delete e.currentTarget.dataset.keyboardFocus} onContextMenu={commentOnConversation}>
             {tail.hasEarlier && delegationFilter === 'all' && <EarlierTurns conversation={conversation} showingFrom={tail.shown[0]?.id} onShow={tail.showEarlier} />}
             {delegationFilter === 'needs' ? needsYouParts() : withDays(conversationParts, shownAt, (part, at, parts) => showShown(part, at === parts.length - 1))}
-            {unshownError && <ErrorCard message={unshownError} />}
+            {unshownError && <ErrorCard error={{ message: unshownError }} />}
             {session.setup && <SetupCard session={session} onBack={backToForm} onDiscard={async () => void (await discardSetup())} />}
             {starting && environment && (
               <div className="tools">
@@ -1362,7 +1362,7 @@ function ConversationSoFar({ fork, environmentRunning }: { fork: ForkOrigin; env
       case 'forked':
         return <ForkedDivider key={part.id} item={part} />;
       case 'error':
-        return <ErrorCard key={part.id} message={part.message} />;
+        return <ErrorCard key={part.id} error={part} />;
       default:
         return null;
     }
@@ -1554,16 +1554,33 @@ interface AtLimitReset {
   cancel: () => void;
 }
 
-function ErrorCard({ message, onRetry, onContinue, atLimitReset }: { message: string; onRetry?: () => void; onContinue?: () => void; atLimitReset?: AtLimitReset }) {
+type ShownError = Pick<Extract<TranscriptItem, { kind: 'error' }>, 'message' | 'subject' | 'limitResetsAt'>;
+
+const ERROR_TITLES: Record<ErrorSubject, string> = {
+  run: 'The run failed',
+  start: "The run couldn't start",
+  agent: 'The agent stopped',
+  environment: 'The run was cut short',
+  'worktree-script': 'The worktree script failed',
+  archive: "The Session couldn't be archived",
+  'auto-merge': "Auto-merge didn't merge",
+};
+
+const PROVIDER_REFUSAL = /provider error|provider overloaded|rate.?limit|insufficient credits|quota exceeded|\b429\b/i;
+
+function errorTitle({ message, subject, limitResetsAt }: ShownError): string {
+  if (limitResetsAt !== undefined) return 'The usage limit was reached';
+  if ((subject === undefined || subject === 'run') && PROVIDER_REFUSAL.test(message)) return 'The model provider refused the run';
+  return subject ? ERROR_TITLES[subject] : 'Something went wrong';
+}
+
+function ErrorCard({ error, onRetry, onContinue, atLimitReset }: { error: ShownError; onRetry?: () => void; onContinue?: () => void; atLimitReset?: AtLimitReset }) {
   return (
     <div className="tools">
       <div className="tool failed">
         <div className="tool-head">
           <OctagonX className="sm" />
-          <span className="name">error</span>
-          <div className="grow" role="alert">
-            <ErrorText text={message} />
-          </div>
+          <span className="name grow">{errorTitle(error)}</span>
           {onRetry && (
             <button type="button" onClick={onRetry}>
               <RotateCw className="sm" />
@@ -1597,6 +1614,9 @@ function ContinueAtLimitReset({ label, continuesAt, schedule, cancel }: AtLimitR
   return (
     <>
       <span className="chip" role="status" aria-label="Continue scheduled" title={dates.full(continuesAt)}>
+        <div className="tool-body muted" role="alert">
+          <ErrorText text={error.message} />
+        </div>
         <AlarmClock className="sm" />
         Continues {dates.upcoming(continuesAt, now)}
       </span>
