@@ -67,9 +67,9 @@ export function SquashAndMergeDialog({
           <button ref={cancel} type="button" onClick={onCancel}>
             Cancel
           </button>
-          <button type="button" className="primary" disabled={!title.trim()} onClick={() => onConfirm(title)}>
+          <button type="button" className={warnings.length ? undefined : 'primary'} disabled={!title.trim()} onClick={() => onConfirm(title)}>
             <GitMerge className="sm" />
-            Squash and merge
+            {warnings.length ? 'Merge anyway' : 'Squash and merge'}
           </button>
         </div>
       </div>

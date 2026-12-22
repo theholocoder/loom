@@ -832,6 +832,11 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 @media (prefers-reduced-motion: reduce) { .mr-head .refresh[aria-busy="true"] svg { animation: none; opacity: .5; } }
 .mr-head h2 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
 .mr-head p { margin: 0; font-size: 12.5px; }
+.mr-head.one-line { padding: 8px 14px; }
+.mr-line { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; }
+.mr-line > * { flex: none; }
+.mr-line h2 { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mr-line .refresh { position: static; margin: -4px -4px -4px 0; }
 .mr-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: var(--muted); align-items: center; }
 .mr-meta .row { gap: 4px; min-width: 0; }
 .mr-meta .branches { flex-wrap: wrap; overflow-wrap: anywhere; }
@@ -846,6 +851,10 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
   .switch-link { margin: 13px calc(22px - var(--step) / 2) 0; pointer-events: none; }
 }
 .mr-tabs { flex: none; display: flex; gap: 2px; padding: 6px 14px 0; border-bottom: 1px solid var(--line); }
+.mr-tabs-bar { flex: none; display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); }
+.mr-tabs-bar .mr-tabs { flex: 1; min-width: 0; border-bottom: 0; }
+.mr-diff-tools { flex: none; display: flex; align-items: center; gap: 4px; align-self: center; padding-right: 14px; font-size: 12.5px; }
+.mr-diff-tools .icon-btn[aria-pressed='true'] { color: var(--accent); }
 .mr-tabs button { border: 0; border-radius: 0; background: none; color: var(--muted); padding: 5px 8px 7px; font-size: 13px; border-bottom: 2px solid transparent; display: inline-flex; align-items: center; gap: 6px; }
 .mr-tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
 .mr-scroll.on-diff { display: flex; flex-direction: column; overflow: hidden; }
@@ -867,9 +876,16 @@ button.ready-row:hover { background: var(--hover); }
 .ready-row .chevron { color: var(--muted); transition: transform .15s; }
 .ready-row[aria-expanded="true"] .chevron { transform: rotate(90deg); }
 .ready-row + .checks, .ready-row + div .checks { margin: 2px 0 6px 22px; }
+.ready-more { display: flex; align-items: center; gap: 8px; margin: 0 0 6px 22px; font-size: 12px; }
+.ready-more > .muted { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.older-reviews { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; padding: 7px 10px; border-radius: 6px; background: var(--panel2); font-size: 12px; }
+.older-reviews > span { flex: 1; min-width: 0; }
+.older-reviews > :not(span) { flex: none; }
 .mr-panel .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 12.5px; text-align: right; }
 .mr-panel .link:hover { text-decoration: underline; }
-.mr-panel .ready-row .link { flex: none; font-size: 12px; }
+.mr-panel .ask-link { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.mr-panel .ready-row .ask-link { margin-left: auto; }
+.mr-panel .older-reviews .link { font-size: 12px; }
 .mr-panel .link[aria-disabled="true"] { color: var(--muted); cursor: default; text-decoration: none; }
 .discussion { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .review-card { border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); }
@@ -900,6 +916,7 @@ button.ready-row:hover { background: var(--hover); }
 .chip.verdict.changes { color: var(--wait); background: color-mix(in srgb, var(--wait) 15%, transparent); }
 .mr-foot { flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--panel); }
 .mr-foot button { white-space: nowrap; font-size: 12.5px; }
+.mr-foot button[aria-disabled="true"] { color: var(--muted); cursor: default; }
 .mr-foot .queued { flex-basis: 100%; margin: 0; font-size: 12px; }
 .mr-foot .merge-failed { flex-basis: 100%; display: flex; align-items: flex-start; gap: 8px; }
 .mr-foot .merge-failed .err { flex: 1; min-width: 0; overflow-wrap: anywhere; }

@@ -1,6 +1,6 @@
-import { ChevronRight, CircleCheck, CircleMinus, CircleX, Clock, TriangleAlert } from 'lucide-react';
+import { Bot, ChevronRight, CircleCheck, CircleMinus, CircleX, Clock, MessageSquareText, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ciErrorOf, readCiOf, type BabysitCheck, type BranchProblem, type MergeRequestCi, type MergeRequestDetails, type MergeRequestReview, type ReviewVerdict } from '../shared/api';
+import { ciErrorOf, readCiOf, type BabysitCheck, type BranchProblem, type MergeRequestCi, type MergeRequestDetails, type MergeRequestProblem, type MergeRequestReview, type ReviewThread, type ReviewVerdict } from '../shared/api';
 import { countText } from '../shared/counted';
 import { ErrorAlert } from './action';
 import type { ForgeReadState } from './forge-read';
@@ -19,14 +19,28 @@ const TONES: Record<Tone, { icon: ReactNode; className: string }> = {
 const RECHECK_MS = 5000;
 const MAX_RECHECKS = 3;
 
-function authorsWhoLast(verdict: ReviewVerdict, reviews: MergeRequestReview[]): string[] {
-  const last = new Map<string, ReviewVerdict>();
-  for (const review of reviews) if (review.verdict !== 'commented') last.set(review.author, review.verdict);
-  return [...last].flatMap(([author, said]) => (said === verdict ? [author] : []));
+export function standingReviews(verdict: ReviewVerdict, reviews: MergeRequestReview[]): MergeRequestReview[] {
+  const last = new Map<string, MergeRequestReview>();
+  for (const review of reviews) if (review.verdict !== 'commented') last.set(review.author, review);
+  return [...last.values()].filter((review) => review.verdict === verdict);
 }
 
 export function changesRequestedBy(reviews: MergeRequestReview[]): string[] {
-  return authorsWhoLast('changes-requested', reviews);
+  return standingReviews('changes-requested', reviews).map(({ author }) => author);
+}
+
+export type RedRow = Exclude<MergeRequestProblem, 'older-reviews'>;
+
+export function failedChecks(ci: MergeRequestCi | undefined): BabysitCheck[] {
+  return readCiOf(ci)?.checks.filter((check) => check.state === 'failed') ?? [];
+}
+
+function wantsChanges({ approval, reviews }: MergeRequestDetails): boolean {
+  return approval.needs === 'changes' || changesRequestedBy(reviews).length > 0;
+}
+
+export function redRows(details: MergeRequestDetails, ci: MergeRequestCi | undefined): RedRow[] {
+  return [...(failedChecks(ci).length ? ['checks' as const] : []), ...(details.branch === 'conflicts' ? ['conflicts' as const] : []), ...(wantsChanges(details) ? ['reviews' as const] : [])];
 }
 
 export function mergeBlockedBy(details: MergeRequestDetails, ref: string, forgeName: string): string | undefined {
@@ -63,8 +77,19 @@ export function useBranchRecheck({ value, loading }: ForgeReadState<MergeRequest
 }
 
 export interface AskAgent {
-  asked: boolean;
-  ask: (problem: BranchProblem) => void;
+  asked: (problem: RedRow | BranchProblem) => boolean;
+  ask: (problem: RedRow | BranchProblem) => void;
+  older?: { count: number; what: 'review' | 'comment'; send: () => void };
+}
+
+function AskLink({ askAgent, problem }: { askAgent: AskAgent; problem: RedRow | BranchProblem }) {
+  const asked = askAgent.asked(problem);
+  return (
+    <button type="button" className="link ask-link" aria-disabled={asked || undefined} onClick={() => !asked && askAgent.ask(problem)}>
+      <Bot className="sm" />
+      {asked ? 'Asked the agent' : 'Ask the agent'}
+    </button>
+  );
 }
 
 export function MergeReadiness({
@@ -74,6 +99,7 @@ export function MergeReadiness({
   ended,
   onOpen,
   askAgent,
+  threads = [],
 }: {
   details: MergeRequestDetails | undefined;
   ci: MergeRequestCi | undefined;
@@ -81,17 +107,19 @@ export function MergeReadiness({
   ended: boolean;
   onOpen: (url: string) => void;
   askAgent?: AskAgent;
+  threads?: ReviewThread[];
 }) {
   const id = useId();
   return (
     <section className="mr-sec" aria-labelledby={id}>
       <h3 id={id}>{ended ? 'Checks' : 'Ready to merge?'}</h3>
       {details?.draft && !ended && <Row tone="attention" name="Still a draft" />}
-      <ChecksRow ci={ci} forgeName={forgeName} onOpen={onOpen} />
+      <ChecksRow ci={ci} forgeName={forgeName} onOpen={onOpen} askAgent={ended ? undefined : askAgent} />
       {details && !ended && (
         <>
           <BranchRow details={details} askAgent={askAgent} />
-          <ReviewsRow details={details} />
+          <ReviewsRow details={details} askAgent={askAgent} threads={threads} />
+          {askAgent?.older && <OlderReviews {...askAgent.older} />}
         </>
       )}
     </section>
@@ -117,7 +145,7 @@ function RowText({ tone, name, status }: { tone: Tone; name: string; status?: st
   );
 }
 
-function ChecksRow({ ci, forgeName, onOpen }: { ci: MergeRequestCi | undefined; forgeName: string; onOpen: (url: string) => void }) {
+function ChecksRow({ ci, forgeName, onOpen, askAgent }: { ci: MergeRequestCi | undefined; forgeName: string; onOpen: (url: string) => void; askAgent?: AskAgent }) {
   const error = ciErrorOf(ci);
   const { status, checks } = readCiOf(ci) ?? {};
   if (error !== undefined) {
@@ -135,6 +163,11 @@ function ChecksRow({ ci, forgeName, onOpen }: { ci: MergeRequestCi | undefined; 
     <>
       <Row tone={toneOf(checks)} name="Checks" status={checksSummary(checks)} />
       <CheckList checks={checks} onOpen={onOpen} />
+      {askAgent && failedChecks(ci).length > 0 && (
+        <div className="ready-more">
+          <AskLink askAgent={askAgent} problem="checks" />
+        </div>
+      )}
     </>
   );
 }
@@ -186,18 +219,42 @@ function BranchRow({ details: { branch, targetBranch }, askAgent }: { details: M
   if (branch === 'mergeable') return <Row tone="passed" name={`No conflicts with ${targetBranch}`} />;
   return (
     <Row tone={branch === 'conflicts' ? 'failed' : 'attention'} name={branch === 'conflicts' ? `Conflicts with ${targetBranch}` : `Behind ${targetBranch}, rebase needed`}>
-      {askAgent && (
-        <button type="button" className="link status" aria-disabled={askAgent.asked || undefined} onClick={() => !askAgent.asked && askAgent.ask(branch)}>
-          {askAgent.asked ? 'Asked the agent' : 'Ask the agent'}
-        </button>
-      )}
+      {askAgent && <AskLink askAgent={askAgent} problem={branch} />}
     </Row>
   );
 }
 
-function ReviewsRow({ details: { approval, reviews } }: { details: MergeRequestDetails }) {
-  const approvals = authorsWhoLast('approved', reviews).length;
-  if (approval.needs === 'changes' || changesRequestedBy(reviews).length) return <Row tone="failed" name="Reviews" status="Changes requested" />;
+function ReviewsRow({ details, askAgent, threads }: { details: MergeRequestDetails; askAgent?: AskAgent; threads: ReviewThread[] }) {
+  const { approval, reviews } = details;
+  const approvals = standingReviews('approved', reviews).length;
+  if (wantsChanges(details)) {
+    const by = changesRequestedBy(reviews);
+    const open = threads.filter(({ comments }) => comments[0] && by.includes(comments[0].author)).length;
+    return (
+      <>
+        <Row tone="failed" name="Reviews" status="Changes requested" />
+        {askAgent && (
+          <div className="ready-more">
+            <span className="muted">{[by.join(', '), open ? countText(open, 'open thread') : ''].filter(Boolean).join(' · ')}</span>
+            <AskLink askAgent={askAgent} problem="reviews" />
+          </div>
+        )}
+      </>
+    );
+  }
   if (approval.needs === 'approval') return <Row tone="attention" name="Reviews" status={approval.missing ? `${approval.missing} more ${approval.missing === 1 ? 'approval' : 'approvals'} needed` : 'Approval needed'} />;
   return approvals ? <Row tone="passed" name="Reviews" status={`Approved by ${approvals}`} /> : <Row tone="neutral" name="Reviews" status="No approval yet" />;
+}
+
+function OlderReviews({ count, what, send }: NonNullable<AskAgent['older']>) {
+  const one = count === 1;
+  return (
+    <div className="older-reviews" role="note">
+      <MessageSquareText className="sm tone-pending" />
+      <span>{`${countText(count, what)} ${one ? 'is' : 'are'} older than this link, so Babysit won’t send ${one ? 'it' : 'them'}.`}</span>
+      <button type="button" className="link" onClick={send}>
+        {one ? 'Send it too' : 'Send them too'}
+      </button>
+    </div>
+  );
 }

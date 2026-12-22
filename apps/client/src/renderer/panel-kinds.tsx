@@ -1,7 +1,7 @@
 import { CircleDot, FileDiff, GitPullRequest, Sparkles, SquareTerminal, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { usesGit, type Project, type Session, type TerminalInfo } from '../shared/api';
-import { PANEL_SPECS, terminalOf, type PanelId, type PanelKind, type PanelKindSpec } from '../shared/panels';
+import { areaOf, PANEL_SPECS, terminalOf, type PanelId, type PanelKind, type PanelKindSpec } from '../shared/panels';
 import { ChangesView } from './Changes';
 import { IssuePanel } from './IssuePanel';
 import { useTopic } from './api';
@@ -123,7 +123,7 @@ function Changes({ session }: PanelProps) {
   return <ChangesView session={session} comments={diffComments} reviews={reviewNotes} />;
 }
 
-function MergeRequest({ session, project, control, onError }: PanelProps) {
+function MergeRequest({ panel, session, project, control, onError }: PanelProps) {
   const { diffComments, reviewNotes } = useSessionPanels();
   return (
     <MergeRequestPanel
@@ -131,6 +131,7 @@ function MergeRequest({ session, project, control, onError }: PanelProps) {
       project={project}
       comments={session.status === 'archived' || session.worktreeMissing ? undefined : diffComments}
       reviewNotes={reviewNotes}
+      onReview={control.review === panel || areaOf(control.state, panel) === 'dock' ? undefined : () => control.toggleReview(panel)}
       onLeftDiff={() => {
         if (control.review === 'merge-request') control.leaveReview();
       }}
