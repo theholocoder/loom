@@ -82,13 +82,16 @@ export function useArchive(): Archiver {
         try {
           result = await api.invoke('sessions.archive', { id, ...choice });
         } catch (e) {
-          left('failed');
+          left('partly');
           const shown = (await api.invoke('sessions.list').catch(() => [])).find((s) => s.id === id)?.archiving?.error;
           return shown ? undefined : setHeld({ ...held, error: (e as Error).message });
         } finally {
           asked.delete(id);
         }
-        if (!result.archived) return setHeld({ ...held, error: undefined, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, held.session.id) });
+        if (!result.archived) {
+          left('partly');
+          return setHeld({ ...held, error: undefined, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, held.session.id) });
+        }
         const selectAgain = left();
         if (!choice.discard) archived(held.session, sessionsArchived, selectAgain);
       }}

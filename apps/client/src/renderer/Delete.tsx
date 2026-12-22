@@ -65,13 +65,16 @@ export function useDelete(): Deleter {
         if (found?.length && !asked.servers?.length) return;
         const left = leaving(asked.session.id, below);
         const result = await api.invoke('sessions.delete', { id: asked.session.id, ...choice }).catch((error: unknown) => {
-          left('failed');
+          left('partly');
           throw error;
         });
         if (result.deleted) {
           close();
           left();
-        } else setAsked({ ...asked, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, asked.session.id) });
+        } else {
+          left('partly');
+          setAsked({ ...asked, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, asked.session.id) });
+        }
       }}
       onCancel={close}
     />

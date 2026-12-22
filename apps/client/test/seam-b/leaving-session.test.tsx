@@ -191,6 +191,53 @@ describe('archiving the Session shown', () => {
     expect(current()).toBe('Plan');
   });
 
+  it.each([
+    ['Archive', 'Archive', 'sessions.archive'],
+    ['Delete…', 'Delete', 'sessions.delete'],
+  ] as const)('stays on a Working Session that %s stopped but could not close, with the error shown', async (item, confirm, command) => {
+    const working = { status: 'working', waitingReason: undefined } as const;
+    const busy = session(1, 'Busy', working);
+    const other = session(2, 'Also busy', working);
+    const main: FakeMain = renderApp([busy, other], {
+      handlers: {
+        'sessions.worktreeServers': () => [{ pid: 7, name: 'vite', ports: [5173] }] as never,
+        [command]: () => {
+          main.publish('sessions', [{ ...busy, status: 'waiting', waitingReason: 'error', error: 'Stopped.' }, other]);
+          throw new Error('The worktree is still there.');
+        },
+      },
+    });
+    fireEvent.click(inbox().getByRole('button', { name: 'Working' }));
+    open('Busy');
+    fireEvent.click(within(screen.getByRole('main', { name: 'Session' })).getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: item }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    await act(async () => {});
+    await act(async () => fireEvent.click(dialog.getByRole('button', { name: confirm })));
+    expect(current()).toBe('Busy');
+    expect(screen.getByRole('alertdialog').textContent).toContain('The worktree is still there.');
+  });
+
+  it('goes on once the rest of a Session tree, held back partway, is deleted too', async () => {
+    const plan = session(1, 'Plan', { updatedAt: 900 });
+    const nested = session(2, 'Nested', { parentId: 1, treeId: 1, updatedAt: 800 });
+    const after = session(3, 'After', { updatedAt: 700 });
+    const main: FakeMain = renderApp([plan, nested, after], {
+      handlers: {
+        'sessions.delete': () => {
+          main.publish('sessions', [plan, after]);
+          return { deleted: false, unsavedWork: { uncommitted: true, unpushedCommits: 0, detached: false } };
+        },
+      },
+    });
+    open('Nested');
+    fireEvent.contextMenu(inbox().getByRole('button', { name: 'Plan' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete…' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    await act(async () => fireEvent.click(dialog.getByRole('button', { name: 'Delete' })));
+    expect(current()).toBe('After');
+  });
+
   it('keeps the New Session form open when the Session behind it is archived and that is undone', async () => {
     renderApp(three);
     open('First');

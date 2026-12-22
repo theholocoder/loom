@@ -195,6 +195,7 @@ function Workspace() {
   const leavingSession = useLeavingSessionStore({
     selectedId,
     shownId: shown?.id,
+    find: (id) => sessionsNow.current.find((s) => s.id === id),
     lists: (when) => sidebarOrder(when === 'before' ? sessionsNow.current.map(placedWhereItWas) : sessionsNow.current, projectsWithRemoved, groupByProject),
     replace: replaceSelected,
     select: (id) => {
