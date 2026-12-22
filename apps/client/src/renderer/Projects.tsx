@@ -705,6 +705,7 @@ function RemoveProject({ project }: { project: Project }) {
   };
   const open = sessions.filter((s) => s.status !== 'archived').length;
   const count = countText(sessions.length, 'Session');
+  const schedules = (useTopic('schedules') ?? []).filter((s) => s.projectId === project.id).length;
   const unsaved = step?.unsaved;
   return (
     <>
@@ -738,6 +739,7 @@ function RemoveProject({ project }: { project: Project }) {
                     Its {count} {open > 0 && `(${open} still Working or Waiting, which are archived first) `}stay in the Archive, read-only.{' '}
                   </>
                 )}
+                {schedules > 0 && `Its ${countText(schedules, 'Schedule')} ${schedules === 1 ? 'is' : 'are'} deleted. `}
                 Adding it again offers to restore it.
               </p>
             )}

@@ -2,6 +2,7 @@ import type { Appearance } from './appearance';
 import type { DateSettings } from './dates';
 import type { LayoutSettings, PanelArea, PanelDimension, PanelKind, PanelStack, SessionPanels } from './panels';
 import type { ProjectColor } from './projects';
+import type { Schedule, ScheduleDraft } from './schedules';
 import type { SettingsChange } from './settings';
 import type { KeybindingSettings, Shortcut, ShortcutName } from './shortcuts';
 import type { InboxSettings } from './window';
@@ -702,6 +703,7 @@ export interface Session {
   fullAccess?: boolean;
   parentId?: number;
   treeId?: number;
+  scheduleId?: number;
   status: SessionStatus;
   setup?: SessionSetup;
   worktreeMissing?: boolean;
@@ -1179,6 +1181,7 @@ export type TranscriptItem =
   | { kind: 'feedback'; id: number; number: number; url: string; items: FeedbackItem[]; ci?: BabysitCi; state: 'new' | 'sent'; paused?: boolean }
   | ({ kind: 'feedback-info'; id: number } & FeedbackInfo)
   | { kind: 'auto-archived'; id: number; days: number }
+  | { kind: 'model-gone'; id: number; model: string; used?: string }
   | { kind: 'notifications-paused'; id: number; turns: number }
   | { kind: 'merge-request-ended'; id: number; number: number; url: string; state: EndedMergeRequestState; archived: boolean; unsavedWork?: UnsavedWork; archivedByUser?: boolean; branch?: string; mergedHead?: string; branchDeleted?: string };
 
@@ -1471,6 +1474,11 @@ export interface Commands {
   'about.dismissUpdated': { params: void; result: void };
   'feedback.send': { params: Feedback; result: void };
   'worktrees.findLeftovers': { params: void; result: LeftoverWorktree[] };
+  'schedules.create': { params: ScheduleDraft; result: Schedule };
+  'schedules.edit': { params: { id: number } & ScheduleDraft; result: Schedule };
+  'schedules.setPaused': { params: { id: number; paused: boolean }; result: void };
+  'schedules.runNow': { params: { id: number }; result: Session };
+  'schedules.delete': { params: { id: number }; result: void };
   'worktrees.removeLeftover': { params: { projectId: number; path: string; discard?: boolean }; result: RemoveLeftoverResult };
 }
 
@@ -1497,6 +1505,7 @@ export interface Topics {
   usage: UsageStatus;
   subscriptionLimits: SubscriptionLimits[];
   leftoverWorktrees: LeftoverWorktree[];
+  schedules: Schedule[];
   cleanupNotice: CleanupNotice | null;
   nestedSessionAction: NestedSessionAction | null;
   agentRecovered: AgentRecovery | null;

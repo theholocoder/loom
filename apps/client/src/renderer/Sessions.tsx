@@ -40,6 +40,8 @@ import { AgentMessage, TurnWorkFold, UserMessage } from './Messages';
 import { endedRunOf, foldWork, turnParts, turnsOf, type Said, type TurnPart, type TurnWork } from './turns';
 import { useConversationTail } from './conversation-tail';
 import { AgentOptions } from './AgentOptions';
+import { agentAmong, readyAgentsOf } from './agents';
+import { ModelGoneNote } from './Schedules';
 import { primaryAgentOf, useAgentCommands, useCheckoutModels, useCheckoutPrimaryAgents, useSessionModels, useSessionPrimaryAgents } from './checkout';
 import { isSnoozed } from './Snooze';
 import { withDays } from './MessageTimes';
@@ -183,6 +185,11 @@ export interface NewSessionChoices {
   approvalMode?: ApprovalMode;
 }
 
+function choicesOf(session: Session): NewSessionChoices {
+  const { projectId, workingCopy, agent, model, effort, primaryAgent, fullAccess } = session;
+  return { projectId, workingCopy: workingCopy.kind, agent, model, effort, ...(primaryAgent && { primaryAgent: { agent, id: primaryAgent } }), approvalMode: fullAccess ? 'full' : 'supervised' };
+}
+
 export interface NewSessionRestore {
   choices?: NewSessionChoices;
   error?: string;
@@ -228,12 +235,6 @@ function filesRef(choice: FormWorkingCopy, { existing, base }: { existing?: Exis
   if (choice === 'existing' && existing && 'branch' in existing) return { ref: branchName(existing.branch) };
   if ((choice === 'existing' || choice === 'copy') && existing && 'worktree' in existing && existing.worktree.branch) return { ref: existing.worktree.branch };
   return {};
-}
-
-function agentAmong(ready: string[], picked: string | undefined, defaultAgent: string | undefined): string | undefined {
-  if (picked !== undefined && ready.includes(picked)) return picked;
-  if (defaultAgent !== undefined && (ready.length === 0 || ready.includes(defaultAgent))) return defaultAgent;
-  return ready[0];
 }
 
 export function NewSession({
@@ -290,7 +291,7 @@ export function NewSession({
   const environments = useTopic('environments');
   const settings = useTopic('settings');
   const agentsOff = settings?.agentsOff ?? [];
-  const readyAgents = (environments?.find((e) => e.id === chosen?.checkout.environmentId)?.agents ?? []).filter((a) => a.state === 'ready' && !agentsOff.includes(a.name)).map((a) => a.name);
+  const readyAgents = readyAgentsOf(environments, chosen, agentsOff);
   const [pickedAgent, setPickedAgent] = useState<string | undefined>(restored?.agent);
   const agent = agentAmong(readyAgents, pickedAgent, agentsOff.includes(chosen?.defaultAgent ?? '') ? undefined : chosen?.defaultAgent);
   const agentName = agent ?? 'the agent';
@@ -841,16 +842,17 @@ export function SessionView({
   };
   const backToForm = async () => {
     const failure = session.setup?.steps.find((step) => step.state === 'failed')?.error;
+    const startedWith = items.find((item) => item.kind === 'user')?.text ?? '';
     const { sent, followUp } = await discardSetup();
     const typed = drafts.take(NEW_SESSION_DRAFT);
     const drafted = [sent, followUp, typed];
-    const text = drafted
-      .map(draftText)
+    const neverTyped = sent ? '' : startedWith;
+    const text = [neverTyped, ...drafted.map(draftText)]
       .filter(Boolean)
       .join('\n');
     const files = joinedFiles(...drafted.map(draftFiles));
     drafts.keep(NEW_SESSION_DRAFT, { text, caret: text.length, files });
-    onBackToForm?.(session.projectId, { choices: draftChoices(sent), error: failure });
+    onBackToForm?.(session.projectId, { choices: draftChoices(sent) ?? choicesOf(session), error: failure });
   };
 
   const composerSituation = (): string | undefined => {
@@ -1097,6 +1099,8 @@ export function SessionView({
       />
     ) : item.kind === 'auto-archived' ? (
       <AutoArchivedCard key={item.id} days={item.days} />
+    ) : item.kind === 'model-gone' ? (
+      <ModelGoneNote key={item.id} model={item.model} used={item.used} />
     ) : item.kind === 'notifications-paused' ? (
       <NotificationsPaused key={item.id} turns={item.turns} />
     ) : item.kind === 'session-ask' ? (
