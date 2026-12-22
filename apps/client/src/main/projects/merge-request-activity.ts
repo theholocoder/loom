@@ -22,7 +22,12 @@ export interface MergeRequestApproval {
 
 export interface CiRun extends ReadCi {
   key?: string;
-  failing: FeedbackCheck[];
+  failing: FailedRun[];
+}
+
+export interface FailedRun {
+  run: string;
+  check: FeedbackCheck;
 }
 
 export interface MergeRequestActivity {
@@ -269,11 +274,11 @@ export function gitHubCi(oid: string, rollup: { state: string; contexts: { nodes
       : { run: `${c.context}@${c.createdAt}`, name: c.context, url: c.targetUrl, result: c.state === 'PENDING' || c.state === 'EXPECTED' ? undefined : c.state },
   );
   const checks = results.map((r) => listedCheck(r.name, gitHubCheckState(r.result), r.url));
-  if (rollup.state === 'PENDING' || rollup.state === 'EXPECTED') return { status: 'pending', failing: [], checks };
+  const failing = results.filter((r) => r.result !== undefined && GITHUB_FAILED.has(r.result)).map(failedRun);
+  if (rollup.state === 'PENDING' || rollup.state === 'EXPECTED') return { status: 'pending', failing, checks };
   if (!results.length) return { failing: [], checks };
-  if (results.some((r) => r.result === undefined)) return { status: 'pending', failing: [], checks };
-  const failing = results.filter((r) => GITHUB_FAILED.has(r.result!));
-  if (failing.length) return { status: 'failed', key: `failed:${oid}:${failing.map((r) => r.run).sort().join(',')}`, failing: failing.map(checkOf), checks };
+  if (results.some((r) => r.result === undefined)) return { status: 'pending', failing, checks };
+  if (failing.length) return { status: 'failed', key: `failed:${oid}:${failing.map((r) => r.run).sort().join(',')}`, failing, checks };
   return rollup.state === 'SUCCESS' && results.every((r) => GITHUB_PASSED.has(r.result!)) ? { status: 'passed', key: `passed:${oid}`, failing: [], checks } : { failing: [], checks };
 }
 
@@ -439,12 +444,12 @@ async function readGitLabCi(run: (args: string[]) => Promise<unknown>, project: 
   const pipelineProject = pipeline.project_id === undefined ? project : `projects/${pipeline.project_id}`;
   const all = (await run(['api', `${pipelineProject}/pipelines/${pipeline.id}/jobs?per_page=100`])) as { id: number; name: string; status: string; web_url: string }[];
   const checks = all.map((job) => listedCheck(job.name, gitLabCheckState(job.status), job.web_url));
-  if (GITLAB_PENDING.has(pipeline.status)) return { status: 'pending', failing: [], checks };
+  const failing = all.filter((job) => job.status === 'failed').map((job) => failedRun({ run: `${job.id}`, name: job.name, url: job.web_url }));
+  if (GITLAB_PENDING.has(pipeline.status)) return { status: 'pending', failing, checks };
   if (pipeline.status === 'success') return { status: 'passed', key: `passed:${pipeline.id}`, failing: [], checks };
   if (pipeline.status !== 'failed') return { failing: [], checks };
-  const jobs = all.filter((job) => job.status === 'failed');
   // A retried job keeps its pipeline but not its id: failing again is news.
-  return { status: 'failed', key: `failed:${pipeline.id}:${jobs.map((job) => job.id).sort((a, b) => a - b).join(',')}`, failing: jobs.map((job) => ({ name: job.name, url: job.web_url })), checks };
+  return { status: 'failed', key: `failed:${pipeline.id}:${failing.map(({ run }) => Number(run)).sort((a, b) => a - b).join(',')}`, failing, checks };
 }
 
 function gitLabCheckState(status: string): BabysitCheckState {
@@ -474,8 +479,8 @@ export function listedCheck(name: string, state: BabysitCheckState, url: string 
   return { name, state, ...(url ? { url } : {}) };
 }
 
-function checkOf({ name, url }: { name: string; url: string | null }): FeedbackCheck {
-  return { name, ...(url ? { url } : {}) };
+function failedRun({ run, name, url }: { run: string; name: string; url: string | null }): FailedRun {
+  return { run, check: { name, ...(url ? { url } : {}) } };
 }
 
 /** The line a GitHub review comment is on, as its hunk's last line holds it, without its diff marker. */

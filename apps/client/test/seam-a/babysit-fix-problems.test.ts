@@ -95,6 +95,33 @@ describe("fixing a Merge request's problems with the agent", () => {
     expect((await nextCard(main, id)).items).toEqual([{ kind: 'ci-failed', checks: [{ name: 'jenkins' }] }]);
   });
 
+  it('still has Babysit report a check run again on the same commit that fails again', async () => {
+    const status = (state: string, createdAt: string) => ({ context: 'jenkins', state, createdAt });
+    const { machine, main, id, forge } = await babysat('gh', { checks: [status('FAILURE', '2026-11-01T00:00:00Z'), { id: 9, name: 'e2e', status: 'IN_PROGRESS' }], rollupState: 'PENDING' }, { turns });
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks'] });
+    await promptAfter(machine, 1);
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
+    forge({ checks: [status('FAILURE', '2026-11-01T01:00:00Z'), { id: 9, name: 'e2e', conclusion: 'SUCCESS' }] });
+    await pollNow(main, id);
+    await main.elapse(QUIET_WINDOW);
+    expect((await nextCard(main, id)).items).toEqual([{ kind: 'ci-failed', checks: [{ name: 'jenkins' }] }]);
+  });
+
+  it.each([
+    ['gh', 'conflicts', {}, { conflicts: true }],
+    ['glab', 'conflicts', {}, { conflicts: true }],
+    ['gh', 'behind', { conflicts: false, behind: 'hidden' }, { conflicts: false, behind: true }],
+  ] as const)('sends a rebase the Forge is still working out, Babysit not repeating it once it has: %s, %s', async (cli, problem, unknown, known) => {
+    const { machine, main, id, forge } = await babysat(cli, unknown, { turns });
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: [problem] });
+    await promptAfter(machine, 1);
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
+    forge({ ...known, comments: [{ id: 1, author: 'bob', body: 'Please add a test', url: `${URLS[cli]}#c1` }] });
+    await pollNow(main, id);
+    await main.elapse(QUIET_WINDOW);
+    expect((await nextCard(main, id)).items).toMatchObject([{ kind: 'comment' }]);
+  });
+
   it.each([
     ['conflicts', { conflicts: true }, 'has conflicts with its target branch `main`'],
     ['behind', { conflicts: false, behind: true }, 'is behind its target branch `main`'],
