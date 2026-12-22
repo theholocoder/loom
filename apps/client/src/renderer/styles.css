@@ -309,7 +309,7 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .setup label.pick:focus-within, .schedule-form label.pick:focus-within { border-color: var(--accent); }
 .setup-chat:empty { padding: 0; }
 .new-session-foot { display: flex; flex-direction: column; min-height: 0; padding: 8px var(--chat-pad) 18px; }
-.new-session-card { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 2px 12px var(--shadow); }
+.new-session-card { container-type: inline-size; display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 2px 12px var(--shadow); }
 .new-session-card:has(.composer:focus-within) { border-color: var(--accent); }
 .new-session-card .setup { flex: 0 1 auto; min-height: 0; overflow-y: auto; max-width: none; margin: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
 .new-session-card .setup-value { flex-wrap: nowrap; height: 30px; }
@@ -318,6 +318,11 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .new-session-card .seg { min-width: 0; height: 28px; }
 .new-session-card .seg button { display: block; flex: none; white-space: nowrap; }
 .new-session-card .seg button:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 430px) {
+  .new-session-card .setup-value:has(> .seg), .new-session-card .seg { height: 38px; }
+  .new-session-card .seg { flex: 1; }
+  .new-session-card .seg button, .new-session-card .seg button:last-child { flex: 1 1 0; min-width: 0; overflow: hidden; padding: 2px 4px; white-space: normal; line-height: 1.3; text-align: center; }
+}
 .new-session-card .branch-row > .pick:first-child { flex: 1 1 0; }
 .new-session-card .branch-row > .pick:not(:first-child) { flex: 0 1 auto; max-width: 45%; }
 .new-session-card .pick input.branch { flex: 1; width: 0; min-width: 0; text-overflow: ellipsis; }
@@ -327,14 +332,14 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .new-session-card .issue-row > .pick { flex: 1; }
 .new-session-card .issue-row .icon-btn { margin-left: auto; flex: none; }
 .new-session-card > form.composer-wrap { flex: none; padding: 0; }
-.new-session-card .attachments { max-height: 22vh; overflow-y: auto; }
+.new-session-card .attachments { max-height: max(22vh, 135px); overflow-y: auto; }
 .new-session-card .composer { position: relative; border: 0; background: none; box-shadow: none; }
 .new-session-card .composer-remarks { margin: 0 14px; }
 .new-session-card .composer-remarks:not(:empty) { padding-top: 8px; }
 .new-session-card .composer .prompt .cm-content { min-width: 0; }
 .new-session-card .composer .prompt .cm-placeholder { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .new-session-card .composer .prompt .cm-scroller { max-height: min(calc(12lh + 16px), 30vh); }
-.new-session-card .composer-menu { position: absolute; z-index: 5; left: 6px; right: 6px; bottom: 100%; max-height: min(320px, 40vh); margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); box-shadow: 0 8px 24px var(--shadow); }
+.new-session-card .composer-menu { position: absolute; z-index: 5; left: 6px; right: 6px; bottom: 100%; max-height: min(320px, 48vh - 130px); margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); box-shadow: 0 8px 24px var(--shadow); }
 .icon-btn.fetch-warning { flex: none; color: var(--wait); }
 .popover.fetch-warning-popover { width: 360px; padding: 10px 12px; gap: 8px; font-size: 13px; }
 .popover.fetch-warning-popover > button { align-self: flex-start; }

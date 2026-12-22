@@ -274,6 +274,8 @@ describe("discarding New Session's draft", () => {
     discard();
     startNewSession();
     type('Something newer');
+    prompt().focus();
+    screen.getByRole('button', { name: 'Undo' }).focus();
     undo();
     await waitFor(() => expect(replacing()).toBeTruthy());
     expect(fireEvent.keyDown(document.activeElement!, { key: 'Escape' })).toBe(false);

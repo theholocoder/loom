@@ -173,6 +173,7 @@ test('the composer pickers open inside the window, themed', async () => {
 
   const size = await window.evaluate(() => ({ width: globalThis.innerWidth, height: globalThis.innerHeight }));
   await window.setViewportSize({ width: 720, height: 480 });
+  await expect.poll(async () => (await pane.getByRole('radio', { name: 'Checkout (main)' }).boundingBox())!.width).toBeGreaterThan(55);
   await pane.getByLabel('Attach files or images').setInputFiles(['a', 'b', 'c'].map((name) => ({ name: `${name}.txt`, mimeType: 'text/plain', buffer: Buffer.from(name) })));
   for (let line = 0; line < 14; line++) await window.keyboard.press('Shift+Enter');
   const send = (await pane.getByRole('button', { name: 'Send' }).boundingBox())!;
