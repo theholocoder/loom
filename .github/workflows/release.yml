@@ -12,6 +12,10 @@ on:
         description: Or the exact version to release (X.Y.Z), instead of a bump.
         type: string
         required: false
+      prerelease:
+        description: Publish a pre-release of that version, X.Y.Z-beta.N, for the Looms that get pre-releases. Only its tag is pushed.
+        type: boolean
+        default: false
       draft:
         description: Publish as a draft, to check updating from the previous release before publishing it by hand.
         type: boolean
@@ -38,6 +42,7 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.next.outputs.tag }}
+      last: ${{ steps.next.outputs.last }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,14 +56,18 @@ jobs:
       # change (type! or a BREAKING CHANGE footer) is major, else a feat is
       # minor, else patch. Before 1.0.0 a breaking change is only minor, so
       # 1.0.0 comes when it's asked for.
+      #
+      # A pre-release adds -beta.N to it. The suffix must be beta:
+      # electron-updater never offers the final release to any other.
       - name: Work out the next version
         id: next
         env:
           BUMP: ${{ inputs.bump }}
           VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           current=$(node -p "require('./apps/client/package.json').version")
-          last=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)
+          last=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' 2>/dev/null || true)
           range=${last:+$last..}HEAD
           commits=$(git log --format='%h %s' "$range")
           if [ -z "$commits" ]; then
@@ -111,16 +120,31 @@ jobs:
             echo "::error::The tag v$next already exists."
             exit 1
           fi
+          beta=$(git tag --list "v$next-beta.*" | sed -nE 's/^.*-beta\.([0-9]+)$/\1/p' | sort -n | tail -1)
+          if [ "$PRERELEASE" = true ]; then
+            next="$next-beta.$((${beta:-0} + 1))"
+          elif [ -n "$beta" ]; then
+            untested=$(git log --format='- %h %s' "v$next-beta.$beta..HEAD")
+            {
+              echo "### Commits that were not in the last beta, v$next-beta.$beta"
+              echo
+              echo "${untested:-None.}"
+              echo
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "Releasing $current → $next"
+          echo "last=$last" >> "$GITHUB_OUTPUT"
           echo "version=$next" >> "$GITHUB_OUTPUT"
           echo "tag=v$next" >> "$GITHUB_OUTPUT"
 
-      # Main and the tag go up together, or neither does.
+      # Main and the tag go up together, or neither does. A pre-release is only
+      # tagged: main keeps the last normal version.
       - name: Commit the version and tag it
         env:
           VERSION: ${{ steps.next.outputs.version }}
           TAG: ${{ steps.next.outputs.tag }}
           DRY_RUN: ${{ inputs.dry_run }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           node -e 'const fs = require("fs"), f = "apps/client/package.json", p = JSON.parse(fs.readFileSync(f)); p.version = process.env.VERSION; fs.writeFileSync(f, JSON.stringify(p, null, 2) + "\n")'
           git config user.name "github-actions[bot]"
@@ -128,9 +152,15 @@ jobs:
           git commit -am "chore(release): $TAG"
           git tag "$TAG"
           if [ "$DRY_RUN" = true ]; then
-            echo "Dry run: would push this commit to main and tag it $TAG."
+            if [ "$PRERELEASE" = true ]; then
+              echo "Dry run: would tag this commit $TAG and push only the tag."
+            else
+              echo "Dry run: would push this commit to main and tag it $TAG."
+            fi
             git show --stat HEAD
             git show HEAD -- apps/client/package.json >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$PRERELEASE" = true ]; then
+            git push origin "$TAG"
           else
             git push --atomic origin HEAD:main "$TAG"
           fi
@@ -167,5 +197,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
+          LAST: ${{ needs.version.outputs.last }}
+          KIND: ${{ inputs.prerelease && '--prerelease --latest=false' || '--latest' }}
           DRAFT: ${{ inputs.draft && '--draft' || '' }}
-        run: gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Loom ${TAG#v}" --generate-notes --latest $DRAFT
+        run: gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Loom ${TAG#v}" --generate-notes ${LAST:+--notes-start-tag "$LAST"} $KIND $DRAFT

@@ -6,9 +6,11 @@ import { UPDATE_CHECK_INTERVAL_MS, type Updater } from '../../src/main/updates';
 
 class StandInUpdater implements Updater {
   checks: Array<(version: string | null) => void> = [];
+  preReleases: boolean[] = [];
   installs = 0;
 
-  checkAndDownload(): Promise<string | null> {
+  checkAndDownload(preReleases: boolean): Promise<string | null> {
+    this.preReleases.push(preReleases);
     return new Promise((resolve, reject) => this.checks.push((version) => (version === 'fail' ? reject(new Error('offline')) : resolve(version))));
   }
 
@@ -90,5 +92,68 @@ describe('updates', () => {
     await waitFor(main.api, 'database', (d) => d.state === 'damaged');
     updater.answer('1.2.0');
     await waitFor(main.api, 'update', (u) => u.state === 'ready');
+  });
+
+  describe('with pre-releases', () => {
+    it('leave them out by default, and keep the setting across restarts', async () => {
+      const userDataDir = tempDir('loom-updates-');
+      const updater = new StandInUpdater();
+      const main = await startMain({ userDataDir, updater });
+      expect((await waitFor(main.api, 'settings', () => true)).preReleases).toBe(false);
+      expect(updater.preReleases).toEqual([false]);
+      await main.api.invoke('settings.set', { preReleases: true });
+      await main.close();
+
+      const updaterAgain = new StandInUpdater();
+      const again = await startMain({ userDataDir, updater: updaterAgain });
+      expect((await waitFor(again.api, 'settings', () => true)).preReleases).toBe(true);
+      expect(updaterAgain.preReleases).toEqual([true]);
+    });
+
+    it('are looked for as soon as the setting is turned on, and no longer from the next check once it is off', async () => {
+      const updater = new StandInUpdater();
+      const main = await startMain({ updater });
+      updater.answer(null);
+      await Promise.resolve();
+
+      await main.api.invoke('settings.set', { preReleases: true });
+      expect(updater.preReleases).toEqual([false, true]);
+      updater.answer('1.2.0-beta.1');
+      await waitFor(main.api, 'update', (u) => u.state === 'ready' && u.version === '1.2.0-beta.1');
+
+      await main.api.invoke('settings.set', { preReleases: true });
+      await main.api.invoke('settings.set', { preReleases: false });
+      expect(updater.preReleases).toEqual([false, true]);
+      main.clock.advance(UPDATE_CHECK_INTERVAL_MS);
+      expect(updater.preReleases).toEqual([false, true, false]);
+      updater.answer(null);
+      await Promise.resolve();
+      expect(await main.api.invoke('update.status')).toEqual({ state: 'ready', version: '1.2.0-beta.1' });
+      await main.api.invoke('update.restart');
+      expect(updater.installs).toBe(1);
+    });
+
+    it.each([null, 'fail'])('are looked for right after a check already going when the setting is turned on (it ends with %s)', async (answer) => {
+      const updater = new StandInUpdater();
+      const main = await startMain({ updater });
+
+      await main.api.invoke('settings.set', { preReleases: true });
+      expect(updater.preReleases).toEqual([false]);
+      updater.answer(answer);
+      await Promise.resolve();
+      expect(updater.preReleases).toEqual([false, true]);
+      updater.answer(null);
+      await Promise.resolve();
+      expect(updater.preReleases).toEqual([false, true]);
+    });
+
+    it('are left out while the database is damaged', async () => {
+      const userDataDir = tempDir('loom-updates-');
+      writeFileSync(join(userDataDir, 'loom.db'), 'not a database, not at all, just text that fills a page');
+      const updater = new StandInUpdater();
+      const main = await startMain({ userDataDir, updater });
+      await waitFor(main.api, 'database', (d) => d.state === 'damaged');
+      expect(updater.preReleases).toEqual([false]);
+    });
   });
 });

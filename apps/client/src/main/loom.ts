@@ -307,9 +307,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
         agentsOff: () => adoptFirstReady(),
         modelPrices: () => usageSync.repriced(),
         nestedSessions: () => sessionService.nestedSessionsSwitched(),
+        preReleases: () => updates.setPreReleases(settingsService.value.preReleases),
       },
     },
   );
+  updates.setPreReleases(settingsService.value.preReleases);
   const settings = new Topic<SettingsValues>(settingsService.value);
   const firstReady = (statuses: AgentStatus[]) => agents.all().find(({ name }) => agentOn(name) && statuses.some((status) => status.name === name && status.state === 'ready'))?.name;
   let adoptingDefaultAgent: Promise<void> | undefined;

@@ -31,6 +31,13 @@ describe('the version running', () => {
     expect((await run(dir, '0.9.0')).updated).toBe(false);
   });
 
+  it('is an update from beta to beta and from beta to final, never the other way', async () => {
+    const dir = tempDir('loom-about-');
+    await run(dir, '0.24.1');
+    for (const version of ['0.25.0-beta.1', '0.25.0-beta.2', '0.25.0-beta.10', '0.25.0']) expect(await run(dir, version)).toEqual({ version, updated: true });
+    for (const version of ['0.25.0-beta.10', '0.25.0-beta.2', '0.24.1']) expect(await run(dir, version)).toEqual({ version, updated: false });
+  });
+
   it('is an update where Loom was used before it kept its version', async () => {
     const dir = tempDir('loom-about-');
     const db = await openDatabase(dir, { now: () => 0 });

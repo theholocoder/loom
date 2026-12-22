@@ -6,13 +6,14 @@ import { Topic } from './topic';
 export const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 export interface Updater {
-  checkAndDownload(): Promise<string | null>;
+  checkAndDownload(preReleases: boolean): Promise<string | null>;
   quitAndInstall(): Promise<void>;
 }
 
 export class Updates {
   readonly status = new Topic<UpdateStatus>({ state: 'none' });
   private checking = false;
+  private preReleases = false;
   private timer: TimerHandle | undefined;
   private stopped = false;
 
@@ -32,6 +33,13 @@ export class Updates {
     if (this.timer !== undefined) this.clock.clearTimeout(this.timer);
   }
 
+  setPreReleases(on: boolean): void {
+    if (on === this.preReleases) return;
+    this.preReleases = on;
+    const started = this.timer !== undefined;
+    if (on && started) this.check();
+  }
+
   async restart(): Promise<void> {
     if (!this.updater || this.status.value.state !== 'ready') throw new UserError('There is no update downloaded to install.');
     await this.updater.quitAndInstall();
@@ -46,16 +54,21 @@ export class Updates {
   }
 
   private check(): void {
-    if (this.checking || !this.updater) return;
+    if (this.checking || this.stopped || !this.updater) return;
     this.checking = true;
-    this.updater.checkAndDownload().then(
+    const { preReleases } = this;
+    const ended = () => {
+      this.checking = false;
+      if (this.preReleases && !preReleases) this.check();
+    };
+    this.updater.checkAndDownload(preReleases).then(
       (version) => {
-        this.checking = false;
         if (version && !this.stopped) this.offer(version);
+        ended();
       },
       (error: unknown) => {
-        this.checking = false;
         console.warn('Loom could not check for updates:', error instanceof Error ? error.message : error);
+        ended();
       },
     );
   }

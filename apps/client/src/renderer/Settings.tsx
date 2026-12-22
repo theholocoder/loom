@@ -1,5 +1,5 @@
 import { withoutUndefined } from '../shared/objects';
-import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
+import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, Download, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { agentWarning } from '../shared/agent-warnings';
 import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, type AgentState, type AgentStatus, type HelperModelSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
@@ -387,6 +387,7 @@ const AutoPromptDefault = onOffSetting((s) => s.autoPromptDefault, (api, on) => 
 const SingleKeyShortcuts = onOffSetting((s) => s.keybindings.singleKeys, (api, on) => api.invoke('settings.setSingleKeyShortcuts', { on }));
 const AutoArchiveOn = onOffSetting((s) => s.autoArchive.on, (api, on) => api.invoke('settings.set', { autoArchive: { on } }));
 const NestedSessionsOn = onOffSetting((s) => s.nestedSessions, (api, on) => api.invoke('settings.set', { nestedSessions: on }));
+const PreReleases = onOffSetting((s) => s.preReleases, (api, on) => api.invoke('settings.set', { preReleases: on }));
 const DeleteMergedBranches = onOffSetting((s) => s.deleteMergedBranches, (api, on) => api.invoke('settings.set', { deleteMergedBranches: on }));
 
 function NotificationToggle({ label, kind }: { label: string; kind: NotificationKind }) {
@@ -977,6 +978,20 @@ const SECTIONS: SettingsSection[] = [
     keywords: 'bridge agent opencode reload shell',
     settings: [],
     Body: EnvironmentsTable,
+  },
+  {
+    id: 'updates',
+    title: 'Updates',
+    icon: Download,
+    keywords: 'version upgrade release',
+    settings: [
+      {
+        title: 'Get pre-releases',
+        description: 'Try new versions before everyone else. They may have bugs. Turned off, Loom stays on the version it has until a newer normal release is out.',
+        keywords: 'prerelease beta preview early',
+        Control: PreReleases,
+      },
+    ],
   },
   {
     id: 'experimental',

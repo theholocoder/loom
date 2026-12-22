@@ -33,7 +33,14 @@ async function updatedSinceLastRun(db: LoomDatabase, version: string): Promise<b
   return isNewer(version, JSON.parse(last.value) as string);
 }
 
-const isNewer = (version: string, than: string) => version.localeCompare(than, 'en', { numeric: true }) > 0;
+function isNewer(version: string, than: string): boolean {
+  const [release = '', beta] = version.split('-');
+  const [thanRelease = '', thanBeta] = than.split('-');
+  const order = release.localeCompare(thanRelease, 'en', { numeric: true });
+  if (order !== 0) return order > 0;
+  if (beta === undefined || thanBeta === undefined) return beta === undefined && thanBeta !== undefined;
+  return beta.localeCompare(thanBeta, 'en', { numeric: true }) > 0;
+}
 
 async function usedBeforeVersionsWereKept(db: LoomDatabase): Promise<boolean> {
   return (await db.selectFrom('projects').select('id').limit(1).executeTakeFirst()) !== undefined;
