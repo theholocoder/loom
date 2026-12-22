@@ -1,4 +1,4 @@
-import type { ToolItem, TranscriptItem } from '../shared/api';
+import type { ApprovalItem, ApprovalState, ToolItem, TranscriptItem } from '../shared/api';
 
 export type Said = Extract<TranscriptItem, { kind: 'agent' | 'thinking' }>;
 type Agent = Extract<TranscriptItem, { kind: 'agent' }>;
@@ -12,6 +12,31 @@ export interface TurnWork {
   work: TurnPart[];
   calls: ToolItem[];
   workedMs?: number;
+}
+
+export interface WorkOutcomes {
+  failed: number;
+  approved: number;
+  denied: number;
+}
+
+const DECIDED: Record<ApprovalState, 'approved' | 'denied' | undefined> = {
+  asked: undefined,
+  approved: 'approved',
+  'approved-session': 'approved',
+  'approved-always': 'approved',
+  denied: 'denied',
+  expired: undefined,
+};
+
+export function outcomesOf({ work, calls }: TurnWork): WorkOutcomes {
+  const approvals = work.filter((part): part is ApprovalItem => 'kind' in part && part.kind === 'approval');
+  const neverRan = new Set(approvals.flatMap(({ state, toolCallId }) => (DECIDED[state] === 'approved' ? [] : [toolCallId])));
+  return {
+    failed: calls.filter((call) => call.status === 'failed' && !neverRan.has(call.toolCallId)).length,
+    approved: approvals.filter(({ state }) => DECIDED[state] === 'approved').length,
+    denied: approvals.filter(({ state }) => DECIDED[state] === 'denied').length,
+  };
 }
 
 export function turnsOf(items: TranscriptItem[]): TranscriptItem[][] {

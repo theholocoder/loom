@@ -33,6 +33,15 @@ button.select-field:focus-visible { border-color: var(--accent); }
 .picker-path { font-size: 12px; }
 .picker-empty { padding: 6px 8px; }
 .popover .option-action { color: var(--muted); }
+.popover [role="option"].described { align-items: flex-start; gap: 8px; width: 316px; max-width: 100%; padding: 8px; color: var(--text); white-space: normal; }
+.popover [role="option"].described[aria-selected="true"] { background: var(--hover); }
+.described > svg { flex: none; margin-top: 2px; }
+.described .option-text { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
+.described .option-text b { font-weight: 600; }
+.described .option-text .muted { font-size: 12.5px; }
+.described.full-access > svg:first-child, .described.full-access b { color: var(--wait); }
+.described .option-check { color: var(--accent); }
+.select-note { margin: 2px 0 0; padding: 8px 8px 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
 
 .scrim.palette-scrim { place-items: start center; padding-top: 12vh; }
 .popover.palette { position: relative; width: min(640px, calc(100vw - 32px)); max-height: 70vh; padding: 0; gap: 0; overflow: hidden; border-radius: 14px; box-shadow: 0 20px 60px var(--shadow); }

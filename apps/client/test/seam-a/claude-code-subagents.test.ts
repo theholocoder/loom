@@ -141,7 +141,9 @@ describe.skipIf(windows)("a Claude Code Session's Subagents", () => {
     await waitFor(main.api, 'sessions', session(id, (s) => s.backgroundOnly === true));
 
     await main.elapse(IDLE_STOP_MS + 60_000);
-    expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working', runningSubagents: 1, backgroundOnly: true });
+    const inBackground = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
+    expect(inBackground).toMatchObject({ status: 'working', runningSubagents: 1, backgroundOnly: true });
+    expect(await waitFor(main.api, 'agentRun', () => true, { sessionId: id })).toBeNull();
     expect(main.notifications).toEqual([]);
     expect(new Set(machine.claudeAcpMessages().map((m) => m.pid)).size).toBe(1);
 
@@ -151,6 +153,8 @@ describe.skipIf(windows)("a Claude Code Session's Subagents", () => {
 
     machine.release('result');
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'The Subagent found it in auth.ts.'), { sessionId: id });
+    const run = await waitFor(main.api, 'agentRun', (r) => r !== null, { sessionId: id });
+    expect(run!.workingSince - inBackground.updatedAt).toBeGreaterThanOrEqual(IDLE_STOP_MS + 60_000);
     await main.elapse(BACKGROUND_RUN_QUIET_MS);
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'finished'));
     expect(main.notifications.map((n) => n.body)).toEqual(['billing-api: Finished']);

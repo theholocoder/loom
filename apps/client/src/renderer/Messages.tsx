@@ -1,4 +1,4 @@
-import { GitFork, Reply } from 'lucide-react';
+import { CircleX, GitFork, Reply, ShieldCheck, ShieldOff, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { modelNameIn, type ModelChoice, type Session, type TranscriptItem } from '../shared/api';
 import { AgentAttachmentList, AttachmentList, InlineImages, type ImageSource, type ShownImage } from './Attachments';
@@ -8,7 +8,7 @@ import { Markdown } from './Markdown';
 import { MessageTime } from './MessageTimes';
 import { ModelName } from './ModelPicker';
 import { CopyAction, IconAction } from './SessionDetails';
-import type { Said, TurnWork } from './turns';
+import { outcomesOf, type Said, type TurnWork } from './turns';
 import { FoldLine, ThinkingBlock } from './WorkCards';
 
 export function UserMessage({ sessionId, parentId, item, onFork, onOpenSession }: { sessionId: number; parentId?: number; item: Extract<TranscriptItem, { kind: 'user' }>; onFork?: () => void; onOpenSession?: (session: Session) => void }) {
@@ -85,12 +85,35 @@ export function AgentMessage({
 }
 
 export function TurnWorkFold({ part, subagents, children }: { part: TurnWork; subagents: number; children: ReactNode }) {
+  const { failed, approved, denied } = outcomesOf(part);
   const calls = part.calls.length - subagents;
   const counts = [calls && `${calls} ${calls === 1 ? 'call' : 'calls'}`, subagents && `${subagents} ${subagents === 1 ? 'Subagent' : 'Subagents'}`].filter(Boolean).join(', ');
   const worked = part.workedMs && part.workedMs >= 1000 ? `Worked for ${formatDuration(part.workedMs)}` : 'Worked';
   return (
-    <FoldLine className="quiet turn-work" label={counts ? `${worked} · ${counts}` : worked}>
+    <FoldLine
+      className="quiet turn-work"
+      label={
+        <>
+          {counts ? `${worked} · ${counts}` : worked}
+          {failed > 0 && <WorkOutcome className="failed" icon={CircleX} text={`${failed} failed`} />}
+          {approved > 0 && <WorkOutcome className="approved" icon={ShieldCheck} text={`${approved} approved`} />}
+          {denied > 0 && <WorkOutcome className="denied" icon={ShieldOff} text={`${denied} denied`} />}
+        </>
+      }
+    >
       {children}
     </FoldLine>
+  );
+}
+
+function WorkOutcome({ className, icon: Icon, text }: { className: 'failed' | 'approved' | 'denied'; icon: LucideIcon; text: string }) {
+  return (
+    <>
+      {' · '}
+      <span className={`work-outcome ${className}`}>
+        <Icon className="sm" aria-hidden />
+        {text}
+      </span>
+    </>
   );
 }

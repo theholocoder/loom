@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { type Project, type SendResult, type Session, type TranscriptItem } from '../../src/shared/api';
+import { APPROVAL_MODES, type Project, type SendResult, type Session, type TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { withDetails } from '../../src/shared/errors';
 import { startNewSession } from './new-session';
@@ -415,6 +415,37 @@ describe('starting a Session', () => {
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.start').map((i) => (i.params as { approvalMode?: string }).approvalMode)).toEqual(['supervised']));
+  });
+
+  it('says in the Approvals menu what each mode does, and that it is kept for good', () => {
+    renderApp(new FakeMain({ projects: [project] }));
+    fireEvent.click(within(startNewSession()).getByRole('button', { name: 'Approvals' }));
+
+    const menu = screen.getByRole('listbox', { name: 'Approvals' });
+    const told = (name: string) =>
+      within(menu).getByRole('option', { name }).getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent);
+    expect(told('Supervised')).toEqual([APPROVAL_MODES.supervised.description, "Can't be changed once the Session starts."]);
+    expect(told('Full access')).toEqual([APPROVAL_MODES.full.description, "Can't be changed once the Session starts."]);
+    expect(within(menu).getByText(APPROVAL_MODES.full.description)).toBeTruthy();
+  });
+
+  it('marks a Full access Session in its composer and on its sidebar row, and a Supervised one nowhere', () => {
+    const supervised: Session = { ...finished, id: 21, title: 'Ask me first' };
+    const full: Session = { ...finished, id: 22, title: 'Ship it without asking', fullAccess: true };
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [supervised, full] }));
+    const row = (title: string) => within(screen.getByRole('listitem', { name: title }));
+    const composer = () => within(screen.getByRole('form', { name: 'Composer' }));
+
+    expect(row(full.title).getByRole('img', { name: 'Full access' })).toBeTruthy();
+    expect(row(supervised.title).queryByRole('img', { name: 'Full access' })).toBeNull();
+
+    open(main, full);
+    const mark = composer().getByRole('img', { name: 'Full access' });
+    expect(mark.textContent).toBe('Full access');
+    expect(mark.closest('button')).toBeNull();
+    open(main, supervised);
+    expect(composer().queryByText('Full access')).toBeNull();
+    expect(composer().queryByText('Supervised')).toBeNull();
   });
 
   it('leaves the branch to main when the user did not edit it', async () => {

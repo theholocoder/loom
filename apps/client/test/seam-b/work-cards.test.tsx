@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { ApprovalState, Project, Session, TranscriptItem } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 
@@ -306,6 +306,24 @@ describe("how a Session's agent worked", () => {
       const places = ['Thought', 'Let me look.', 'pnpm test', 'One fails.', 'pnpm lint', 'Fixed.'].map((part) => text.indexOf(part));
       expect(places).toEqual([...places].sort((a, b) => a - b));
       expect(places).not.toContain(-1);
+    });
+
+    it('counts the calls that failed and the approvals given and denied, staying closed', () => {
+      const { show } = openSession(finished);
+      const approval = (id: number, state: ApprovalState, toolCallId?: string): TranscriptItem => ({ kind: 'approval', id, title: 'push', tool: 'bash', detail: 'git push', state, toolCallId });
+
+      show(call(1, 'pnpm test'), { ...call(2, 'pnpm lint'), status: 'failed' } as TranscriptItem, approval(3, 'approved'), approval(4, 'approved-session'), approval(5, 'denied'), said(6, 'Fixed.'));
+
+      expect(fold().textContent).toBe('Worked · 2 calls · 1 failed · 2 approved · 1 denied');
+      expect(fold().getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it("counts a call that never ran as denied or not at all, never as failed", () => {
+      const { show } = openSession(finished);
+
+      show({ ...call(1, 'git push'), status: 'failed' } as TranscriptItem, { kind: 'approval', id: 2, title: 'push', tool: 'bash', detail: 'git push', state: 'denied', toolCallId: 'call_1' }, { ...call(3, 'rm'), status: 'failed' } as TranscriptItem, { kind: 'approval', id: 4, title: 'rm', tool: 'bash', detail: 'rm', state: 'expired', toolCallId: 'call_3' }, said(5, 'Not pushed.'));
+
+      expect(fold().textContent).toBe('Worked · 2 calls · 1 denied');
     });
 
     it('folds only once the agent is done, earlier turns staying folded', () => {

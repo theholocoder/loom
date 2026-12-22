@@ -1,6 +1,6 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
-import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, stopsBackgroundCommands, type AgentConfig, type AgentRecovery, type AgentRun, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
 import { heldBackTogether, type HeldBack } from '../../shared/nested-sessions';
 import { issueBranch, namedByModel, suggestBranch } from '../../shared/branches';
 import { SessionForks, type GivenContext, type NativeFork } from './session-forks';
@@ -114,6 +114,7 @@ export { CONTINUE_AFTER_STOP_PROMPT, CONTINUE_PROMPT, continueAfterErrorPrompt }
 
 type Interruption = { sendNow?: number };
 type Run = { interruption?: Interruption };
+const OUTPUT_PUBLISHED_EVERY_MS = 1000;
 const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed', 'closed', 'question-asked']);
 type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; error?: string };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
@@ -161,6 +162,7 @@ export class Sessions {
   private readonly live: Map<number, AgentSession>;
   private readonly idleStops: Map<number, TimerHandle>;
   private readonly stuckWatches: Map<number, TimerHandle>;
+  private readonly agentRuns: Map<number, Topic<AgentRun | null>>;
   private readonly closing: Map<number, Promise<void>>;
   private readonly launching: Map<number, Promise<AgentSession | undefined>>;
   private readonly toolsChanged = new Set<number>();
@@ -265,6 +267,7 @@ export class Sessions {
     this.toolsLaunched = perSession.map();
     this.idleStops = perSession.timers();
     this.stuckWatches = perSession.timers();
+    this.agentRuns = perSession.map();
     this.closing = perSession.map();
     this.launching = perSession.map();
     this.archivedFrom = perSession.map();
@@ -1302,7 +1305,10 @@ export class Sessions {
     asked?.delete(itemId);
     if (asked?.size === 0) this.asks.delete(id);
     this.transcripts.replace(id, settled);
-    if (!this.asks.has(id)) this.setStatus(id, { status: 'working' });
+    if (!this.asks.has(id)) {
+      if (this.runs.has(id)) this.restartWorkingTime(id);
+      this.setStatus(id, { status: 'working' });
+    }
   }
 
   private inRun(id: number): boolean {
@@ -1951,6 +1957,29 @@ export class Sessions {
       .map((s) => s.id);
   }
 
+  subscribeAgentRun(id: number, listener: (run: AgentRun | null) => void): () => void {
+    return this.agentRunOf(id).subscribe(listener);
+  }
+
+  private agentRunOf(id: number): Topic<AgentRun | null> {
+    const known = this.agentRuns.get(id);
+    if (known) return known;
+    const topic = new Topic<AgentRun | null>(null);
+    this.agentRuns.set(id, topic);
+    return topic;
+  }
+
+  private restartWorkingTime(id: number): void {
+    const now = this.options.clock.now();
+    this.agentRunOf(id).set({ workingSince: now, lastOutputAt: now });
+  }
+
+  private outputCame(id: number): void {
+    const agentRun = this.agentRunOf(id);
+    const now = this.options.clock.now();
+    if (agentRun.value && now - agentRun.value.lastOutputAt >= OUTPUT_PUBLISHED_EVERY_MS) agentRun.set({ ...agentRun.value, lastOutputAt: now });
+  }
+
   subscribeTranscript(id: number, listener: (items: TranscriptItem[]) => void): () => void {
     if (this.store.get(id).status !== 'archived') void this.git.lookUpBranch(id).then(() => this.diffs.lookUpStat(id));
     const loaded = this.transcripts.loaded(id);
@@ -1995,7 +2024,7 @@ export class Sessions {
   }
 
   private async run(id: number, { text, attachments }: Message): Promise<void> {
-    this.runs.set(id, {});
+    this.startRun(id);
     this.leaveBetweenRuns(id);
     this.restartForTools(id, { startingRun: true });
     let agent = this.live.get(id);
@@ -2138,6 +2167,7 @@ export class Sessions {
     if (this.usage.record(id, event)) return;
     if (this.shuttingDown || this.store.get(id).status === 'archived') return;
     this.watchStuck(id);
+    this.outputCame(id);
     if (this.isStuck(id) && !SETTLING_EVENTS.has(event.type)) this.setStatus(id, { status: 'working' });
     const interruption = this.runs.get(id)?.interruption;
     if (interruption && (event.type === 'question-asked' || event.type === 'trust-asked' || event.type === 'approval-asked') && !('subagentId' in event && event.subagentId)) return this.live.get(id)?.cancel();
@@ -2145,7 +2175,7 @@ export class Sessions {
       case 'run-started':
         if (!event.background) return;
         this.leaveBetweenRuns(id);
-        if (!this.runs.has(id)) this.runs.set(id, {});
+        if (!this.runs.has(id)) this.startRun(id);
         this.runModels.set(id, this.modelOf(id));
         if (this.store.get(id).status !== 'working' && !this.asks.has(id)) this.setStatus(id, { status: 'working' });
         return;
@@ -2394,8 +2424,14 @@ export class Sessions {
     }, messageId);
   }
 
+  private startRun(id: number): void {
+    this.runs.set(id, {});
+    this.restartWorkingTime(id);
+  }
+
   private endRun(id: number): void {
     this.runs.delete(id);
+    this.agentRuns.get(id)?.set(null);
     this.transcripts.endStreaming(id);
     const items = this.transcripts.of(id).value;
     const kept = new Map([...(this.asks.get(id) ?? [])].filter(([seq]) => this.fromRunningSubagent(id, items[seq])));

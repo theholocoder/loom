@@ -40,6 +40,7 @@ const EMPTY: { [T in TopicName]: Topics[T] } = {
   settings: DEFAULT_SETTINGS,
   sessions: [],
   transcript: [],
+  agentRun: null,
   subagents: [],
   agentCommands: null,
   subagentTranscript: [],

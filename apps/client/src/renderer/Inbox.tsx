@@ -6,6 +6,7 @@ import { byProjectName, PROJECT_COLOR_NAMES } from '../shared/projects';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { useDates } from './dates';
+import { FullAccessMark } from './FullAccessMark';
 import { useNow } from './now';
 import { ArchiveBar, archivePhase, archiveStepsText, ArchiveStepLine, ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
 import { ProjectAvatar } from './ProjectAvatar';
@@ -321,6 +322,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
           {session.pinned && <PinMark />}
           {drafted && <DraftMark />}
           {session.unread && <UnreadDot />}
+          {session.fullAccess && <FullAccessMark />}
           <CardTime session={session} now={now} />
         </div>
         {archiving ? (

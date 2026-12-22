@@ -284,6 +284,8 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .approval-description { display: block; font-size: 12px; }
 .pick b { color: var(--text); font-weight: 500; }
 button.pick.full-access, button.pick.full-access b { color: var(--wait); }
+.full-access-mark { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--wait); font-size: 12.5px; white-space: nowrap; }
+.ctoolbar .full-access-mark { padding: 3px 8px; }
 .pick input.branch { border: 0; background: transparent; color: var(--text); outline: none; width: 22ch; padding: 0; }
 .sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -931,7 +933,7 @@ button.ready-row:hover { background: var(--hover); }
 .ctoolbar .pick b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctoolbar > .send, .ctoolbar > .icon-btn, .ctoolbar > .gauge { flex: none; }
 .ctoolbar { container-type: inline-size; }
-@container (max-width: 360px) { .ctoolbar .pick b { display: none; } }
+@container (max-width: 360px) { .ctoolbar .pick b, .ctoolbar .full-access-mark span { display: none; } }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
@@ -1177,6 +1179,12 @@ input.toggle:disabled { cursor: not-allowed; }
 .tool:is(.tool-run, .tool-call, .tool-row) .tool-status.completed, .subagent-card .subagent-status.completed { color: var(--muted); }
 .tool:is(.tool-run, .tool-call, .tool-row, .subagent-card) .tool-name { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
 .tool:is(.tool-call, .tool-row).failed .tool-name { color: var(--err); }
+.work-outcome { display: inline-flex; align-items: center; gap: 4px; vertical-align: bottom; white-space: nowrap; }
+.work-outcome.failed { color: var(--err); }
+.work-outcome.denied { color: var(--wait); }
+.working-line { display: flex; align-items: center; gap: 6px; margin: 8px 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.working-line .working-quiet { color: var(--wait); }
+@media (prefers-reduced-motion: reduce) { .working-line .spin { animation: none; } }
 .turn-work > .tool-body .msg { margin: 4px 0; }
 .tool.quiet.subagent-card { margin: 6px 0; border-left: 2px solid var(--accent); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .tool.quiet.subagent-card.failed { border-left-color: var(--err); }

@@ -1481,6 +1481,7 @@ export interface Topics {
   settings: Settings;
   sessions: Session[];
   transcript: TranscriptItem[];
+  agentRun: AgentRun | null;
   subagents: Subagent[];
   agentCommands: AgentCommand[] | null;
   subagentTranscript: TranscriptItem[];
@@ -1499,6 +1500,11 @@ export interface Topics {
   cleanupNotice: CleanupNotice | null;
   nestedSessionAction: NestedSessionAction | null;
   agentRecovered: AgentRecovery | null;
+}
+
+export interface AgentRun {
+  workingSince: number;
+  lastOutputAt: number;
 }
 
 export type CleanupNotice = { kind: 'auto-archived'; sessionIds: number[]; days: number } | { kind: 'branch-deleted'; sessionId: number; branch: string };
@@ -1521,6 +1527,7 @@ export interface OpenSessionRequest {
 
 export interface TopicParams {
   transcript: { sessionId: number };
+  agentRun: { sessionId: number };
   panels: { sessionId: number };
   reviewThreads: { sessionId: number };
   terminals: { sessionId: number };

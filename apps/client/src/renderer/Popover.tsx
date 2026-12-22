@@ -1,6 +1,6 @@
 import './popover.css';
-import { ChevronDown } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { Check, ChevronDown } from 'lucide-react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 export interface Rect {
   top: number;
@@ -136,6 +136,9 @@ export function Popover({
 export interface SelectOption<T> {
   value: T;
   label: string;
+  description?: string;
+  icon?: ReactNode;
+  className?: string;
 }
 
 export interface SelectAction {
@@ -154,6 +157,7 @@ export function Select<T extends string | number>({
   variant = 'field',
   disabled = false,
   action,
+  note,
 }: {
   label: string;
   value: T;
@@ -165,7 +169,10 @@ export function Select<T extends string | number>({
   variant?: 'field' | 'compact';
   disabled?: boolean;
   action?: SelectAction;
+  note?: string;
 }) {
+  const id = useId();
+  const noteId = note && `${id}-note`;
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const current = options.find((option) => option.value === value);
@@ -184,13 +191,29 @@ export function Select<T extends string | number>({
               type="button"
               role="option"
               aria-selected={option.value === value}
+              aria-label={option.description && option.label}
+              aria-describedby={[option.description && `${id}-${option.value}`, noteId].filter(Boolean).join(' ') || undefined}
+              className={[option.description && 'described', option.className].filter(Boolean).join(' ') || undefined}
               onClick={() => {
                 setOpen(false);
                 trigger.current?.focus();
                 if (option.value !== value) onChange(option.value);
               }}
             >
-              {option.label}
+              {option.icon}
+              {option.description ? (
+                <>
+                  <span className="option-text">
+                    <b>{option.label}</b>
+                    <span id={`${id}-${option.value}`} className="muted">
+                      {option.description}
+                    </span>
+                  </span>
+                  {option.value === value && <Check className="sm option-check" aria-hidden />}
+                </>
+              ) : (
+                option.label
+              )}
             </button>
           ))}
           {action && (
@@ -207,6 +230,11 @@ export function Select<T extends string | number>({
             >
               {action.label}
             </button>
+          )}
+          {note && (
+            <p id={noteId} className="select-note">
+              {note}
+            </p>
           )}
         </Popover>
       )}
