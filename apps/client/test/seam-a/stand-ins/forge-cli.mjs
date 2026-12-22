@@ -193,7 +193,7 @@ if (args[0] === '--version') {
 } else if (args[0] === 'api' && /\/merge_requests\/\d+\/discussions(\?|$)/.test(args[1])) {
   const found = mergeRequestIn(args[1]);
   const single = (found.comments ?? []).map((c) => ({ id: `d${c.id}`, individual_note: !c.path, notes: [asNote(c)] }));
-  const page = Number(/[?&]page=(\d+)/.exec(args[1])?.[1] ?? 1);
+  const page = args.includes('--method') ? Number(fieldValue('page')) : 1;
   process.stdout.write(JSON.stringify([...single, ...(found.threads ?? []).map(asDiscussion)].slice((page - 1) * 100, page * 100)));
 } else if (args[0] === 'api' && /\/merge_requests\/\d+\/approvals$/.test(args[1])) {
   const found = mergeRequestIn(args[1]);

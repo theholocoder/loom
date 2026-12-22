@@ -284,7 +284,7 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
   ])) as [GitLabMergeRequest, { username: string }, GitLabNote[], GitLabDiscussion[], { approved_by: { user: { username: string } }[] }];
   const discussions = [...firstDiscussions];
   for (let page = 2; forMerging && discussions.length === (page - 1) * 100; page++) {
-    discussions.push(...((await run(['api', `${project}/merge_requests/${number}/discussions?per_page=100&page=${page}`])) as GitLabDiscussion[]));
+    discussions.push(...((await run(['api', `${project}/merge_requests/${number}/discussions`, '--method', 'GET', '-f', 'per_page=100', '-f', `page=${page}`])) as GitLabDiscussion[]));
   }
   const reviewers = forMerging ? await gitLabReviewers(run, `${project}/merge_requests/${number}/reviewers`) : [];
   const own = user.username.toLowerCase();
