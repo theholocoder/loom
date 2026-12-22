@@ -325,6 +325,10 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 }
 .new-session-card .branch-row > .pick:first-child { flex: 1 1 0; }
 .new-session-card .branch-row > .pick:not(:first-child) { flex: 0 1 auto; max-width: 45%; }
+@container (max-width: 340px) {
+  .new-session-card .branch-row > label.pick > svg { display: none; }
+  .new-session-card .branch-row > .pick:not(:first-child) { max-width: 35%; }
+}
 .new-session-card .pick input.branch { flex: 1; width: 0; min-width: 0; text-overflow: ellipsis; }
 .new-session-card .pick.fixed, .new-session-card .pick.fixed:hover { background: none; color: var(--muted); cursor: default; }
 .new-session-card .pick .chev { margin-left: auto; }
