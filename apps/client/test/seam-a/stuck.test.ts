@@ -65,6 +65,18 @@ describe('the stuck watchdog', () => {
     await waitFor(main.api, 'sessions', session(id, waiting('stuck')));
   });
 
+  it("tells when the agent's last event came, to a window that looks at the Session later too", async () => {
+    const { machine, main, id } = await running({ turns: [{ chunks: ['On it.', { hold: 'more' }, ' Still going.'], hold: 'never' }] });
+    const before = await waitFor(main.api, 'lastOutput', (at) => at !== null, { sessionId: id });
+
+    await main.elapse(2 * MINUTE);
+    expect(await waitFor(main.api, 'lastOutput', () => true, { sessionId: id })).toBe(before);
+
+    machine.release('more');
+    const after = await waitFor(main.api, 'lastOutput', (at) => at !== before, { sessionId: id });
+    expect(after! - before!).toBeGreaterThanOrEqual(2 * MINUTE);
+  });
+
   it('never counts a wait on a question, and counts again from the answer', async () => {
     const question = { elicit: { message: 'Which color?', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Color' } }, required: [] } } };
     const { main, id } = await running({ turns: [{ chunks: ['Let me ask.', question], hold: 'never' }] }, { started: waiting('question') });

@@ -34,6 +34,7 @@ import { ENDED, FeedbackCard, FeedbackInfoCard, MergeRequestEndedCard } from './
 import { CompactionDivider } from './Compaction';
 import { PageCard } from './PageCard';
 import { PlanCard, ToolCard, ToolRunCard, withRuns, type ToolRun } from './WorkCards';
+import { WorkingLine } from './WorkingLine';
 import { AgentMessage, TurnWorkFold, UserMessage } from './Messages';
 import { endedRunOf, foldWork, turnParts, turnsOf, type Said, type TurnPart, type TurnWork } from './turns';
 import { useConversationTail } from './conversation-tail';
@@ -721,6 +722,7 @@ export function SessionView({
   const environmentRunning = environment?.state === 'connected';
   const imageSource = useMemo(() => ({ sessionId: session.id, running: environmentRunning }), [session.id, environmentRunning]);
   const starting = working && (environment?.state === 'idle' || environment?.state === 'starting' || environment?.state === 'disconnected');
+  const showsWorkingLine = agentWorking && !starting && !session.setup;
   const going = goingOn(session, items);
   const retryable = going === 'retry';
   const waitsOnLimit = awaitedLimitReset(session, items) !== undefined;
@@ -1161,6 +1163,7 @@ export function SessionView({
                 </div>
               </div>
             )}
+            {showsWorkingLine && delegationFilter === 'all' && <WorkingLine session={session} />}
             <ErrorAlert error={error} />
           </div>
           <Composer

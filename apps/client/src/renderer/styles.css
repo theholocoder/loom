@@ -1182,6 +1182,9 @@ input.toggle:disabled { cursor: not-allowed; }
 .work-outcome { display: inline-flex; align-items: center; gap: 4px; vertical-align: bottom; white-space: nowrap; }
 .work-outcome.failed { color: var(--err); }
 .work-outcome.denied { color: var(--wait); }
+.working-line { display: flex; align-items: center; gap: 6px; margin: 8px 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.working-line .working-quiet { color: var(--wait); }
+@media (prefers-reduced-motion: reduce) { .working-line .spin { animation: none; } }
 .turn-work > .tool-body .msg { margin: 4px 0; }
 .tool.quiet.subagent-card { margin: 6px 0; border-left: 2px solid var(--accent); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .tool.quiet.subagent-card.failed { border-left-color: var(--err); }

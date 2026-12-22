@@ -1481,6 +1481,7 @@ export interface Topics {
   settings: Settings;
   sessions: Session[];
   transcript: TranscriptItem[];
+  lastOutput: number | null;
   subagents: Subagent[];
   agentCommands: AgentCommand[] | null;
   subagentTranscript: TranscriptItem[];
@@ -1521,6 +1522,7 @@ export interface OpenSessionRequest {
 
 export interface TopicParams {
   transcript: { sessionId: number };
+  lastOutput: { sessionId: number };
   panels: { sessionId: number };
   reviewThreads: { sessionId: number };
   terminals: { sessionId: number };

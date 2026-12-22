@@ -1,0 +1,159 @@
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../../src/renderer/App';
+import { ApiProvider } from '../../src/renderer/api';
+import type { EnvironmentStatus, Project, Session, TranscriptItem } from '../../src/shared/api';
+import { FakeMain } from './fake-main';
+import { openFromSidebar } from './sidebar';
+
+const conversationRenders = vi.hoisted(() => ({ count: 0 }));
+vi.mock('../../src/renderer/MessageTimes', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/renderer/MessageTimes')>();
+  return {
+    ...actual,
+    withDays: (...args: Parameters<typeof actual.withDays>) => {
+      conversationRenders.count++;
+      return actual.withDays(...args);
+    },
+  };
+});
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const START = new Date('2026-12-22T10:00:00Z').getTime();
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: START });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+const project: Project = {
+  id: 1,
+  name: 'billing-api',
+  color: 'blue',
+  defaultAgent: 'OpenCode',
+  branchPrefix: 'loom',
+  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
+  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
+};
+const working: Session = {
+  id: 7,
+  projectId: 1,
+  title: 'Upgrade React',
+  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
+  agent: 'OpenCode',
+  status: 'working',
+  unread: false,
+  createdAt: START,
+  updatedAt: START,
+};
+const other: Session = { ...working, id: 8, title: 'Fix the tests', status: 'waiting', waitingReason: 'finished' };
+const asked: TranscriptItem = { kind: 'user', id: 0, text: 'Upgrade React', at: START };
+const approval: TranscriptItem = { kind: 'approval', id: 1, title: 'push', tool: 'bash', detail: 'git push', state: 'asked' };
+const question: TranscriptItem = { kind: 'question', id: 1, message: 'Which one?', fields: [], state: 'asked' };
+
+function openSession(session: Session = working, environments: EnvironmentStatus[] = []) {
+  const main = new FakeMain({ projects: [project], sessions: [session, other], environments });
+  main.publish('transcript', [asked], { sessionId: session.id });
+  render(
+    <ApiProvider api={main}>
+      <App />
+    </ApiProvider>,
+  );
+  openFromSidebar(session.title);
+  return main;
+}
+
+const line = () => within(screen.getByRole('log', { name: 'Conversation' })).queryByRole('timer', { name: 'Working' });
+const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+const become = (main: FakeMain, change: Partial<Session>) => act(() => main.publish('sessions', [{ ...working, ...change }, other]));
+
+describe('the line that ends the conversation of a Working Session', () => {
+  it('tells how long the agent has worked, after everything it said', () => {
+    openSession();
+    expect(line()?.textContent).toBe('Working · 0s');
+
+    pass(12 * SECOND);
+
+    expect(line()?.textContent).toBe('Working · 12s');
+    expect(screen.getByRole('log', { name: 'Conversation' }).lastElementChild).toBe(line());
+  });
+
+  it('says for how long nothing came, from 60 seconds on, until something does', () => {
+    const main = openSession();
+    act(() => main.publish('lastOutput', START + 10 * SECOND, { sessionId: working.id }));
+
+    pass(69 * SECOND);
+    expect(line()?.textContent).toBe('Working · 1m 9s');
+    pass(SECOND);
+    expect(line()?.textContent).toBe('Working · 1m 10s · no output for 1m');
+    pass(MINUTE);
+    expect(line()?.textContent).toBe('Working · 2m 10s · no output for 2m');
+
+    act(() => main.publish('lastOutput', START + 130 * SECOND, { sessionId: working.id }));
+    expect(line()?.textContent).toBe('Working · 2m 10s');
+  });
+
+  it('keeps both times right after going to another Session and back', () => {
+    const main = openSession();
+    act(() => main.publish('lastOutput', START + 10 * SECOND, { sessionId: working.id }));
+    pass(20 * SECOND);
+
+    openFromSidebar(other.title);
+    expect(line()).toBeNull();
+    pass(3 * MINUTE);
+    openFromSidebar(working.title);
+
+    expect(line()?.textContent).toBe('Working · 3m 20s · no output for 3m');
+  });
+
+  it.each([
+    ['an Approval request', 'approval', approval],
+    ['a question', 'question', question],
+  ] as const)('is not there while %s waits, and counts the silence from the answer', (_, waitingReason, item) => {
+    const main = openSession();
+    act(() => main.publish('transcript', [asked, item], { sessionId: working.id }));
+    become(main, { status: 'waiting', waitingReason });
+    expect(line()).toBeNull();
+
+    pass(5 * MINUTE);
+    become(main, { updatedAt: START + 5 * MINUTE });
+
+    expect(line()?.textContent).toBe('Working · 0s');
+  });
+
+  it.each(['finished', 'stopped', 'error', 'stuck'] as const)('goes away once the run is %s', (waitingReason) => {
+    const main = openSession();
+    expect(line()).toBeTruthy();
+
+    become(main, { status: 'waiting', waitingReason });
+
+    expect(line()).toBeNull();
+  });
+
+  it('is not there while only a background command runs', () => {
+    openSession({ ...working, backgroundOnly: true, backgroundCommands: 1 });
+
+    expect(line()).toBeNull();
+  });
+
+  it('leaves the word to the card of an Environment that starts', () => {
+    openSession(working, [{ id: 'native', kind: 'native', label: 'This computer', state: 'starting' } as EnvironmentStatus]);
+
+    expect(screen.getByText('Starting This computer…')).toBeTruthy();
+    expect(line()).toBeNull();
+  });
+
+  it("doesn't render the conversation again as it counts", () => {
+    openSession();
+    const renders = conversationRenders.count;
+
+    pass(30 * SECOND);
+
+    expect(line()?.textContent).toBe('Working · 30s');
+    expect(conversationRenders.count).toBe(renders);
+  });
+});

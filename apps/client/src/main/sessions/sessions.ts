@@ -114,6 +114,7 @@ export { CONTINUE_AFTER_STOP_PROMPT, CONTINUE_PROMPT, continueAfterErrorPrompt }
 
 type Interruption = { sendNow?: number };
 type Run = { interruption?: Interruption };
+export const LAST_OUTPUT_STEP_MS = 1000;
 const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed', 'closed', 'question-asked']);
 type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; error?: string };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
@@ -161,6 +162,7 @@ export class Sessions {
   private readonly live: Map<number, AgentSession>;
   private readonly idleStops: Map<number, TimerHandle>;
   private readonly stuckWatches: Map<number, TimerHandle>;
+  private readonly lastOutputs: Map<number, Topic<number | null>>;
   private readonly closing: Map<number, Promise<void>>;
   private readonly launching: Map<number, Promise<AgentSession | undefined>>;
   private readonly toolsChanged = new Set<number>();
@@ -265,6 +267,7 @@ export class Sessions {
     this.toolsLaunched = perSession.map();
     this.idleStops = perSession.timers();
     this.stuckWatches = perSession.timers();
+    this.lastOutputs = perSession.map();
     this.closing = perSession.map();
     this.launching = perSession.map();
     this.archivedFrom = perSession.map();
@@ -1951,6 +1954,24 @@ export class Sessions {
       .map((s) => s.id);
   }
 
+  subscribeLastOutput(id: number, listener: (at: number | null) => void): () => void {
+    return this.lastOutputOf(id).subscribe(listener);
+  }
+
+  private lastOutputOf(id: number): Topic<number | null> {
+    const known = this.lastOutputs.get(id);
+    if (known) return known;
+    const topic = new Topic<number | null>(null);
+    this.lastOutputs.set(id, topic);
+    return topic;
+  }
+
+  private outputCame(id: number): void {
+    const lastOutput = this.lastOutputOf(id);
+    const now = this.options.clock.now();
+    if (now - (lastOutput.value ?? 0) >= LAST_OUTPUT_STEP_MS) lastOutput.set(now);
+  }
+
   subscribeTranscript(id: number, listener: (items: TranscriptItem[]) => void): () => void {
     if (this.store.get(id).status !== 'archived') void this.git.lookUpBranch(id).then(() => this.diffs.lookUpStat(id));
     const loaded = this.transcripts.loaded(id);
@@ -2138,6 +2159,7 @@ export class Sessions {
     if (this.usage.record(id, event)) return;
     if (this.shuttingDown || this.store.get(id).status === 'archived') return;
     this.watchStuck(id);
+    this.outputCame(id);
     if (this.isStuck(id) && !SETTLING_EVENTS.has(event.type)) this.setStatus(id, { status: 'working' });
     const interruption = this.runs.get(id)?.interruption;
     if (interruption && (event.type === 'question-asked' || event.type === 'trust-asked' || event.type === 'approval-asked') && !('subagentId' in event && event.subagentId)) return this.live.get(id)?.cancel();
