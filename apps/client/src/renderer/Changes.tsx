@@ -317,34 +317,50 @@ function StateToggle({ label, pressed, onIcon: On, offIcon: Off, onToggle }: { l
   );
 }
 
-type TreeNode = { name: string; path: string; file?: DiffFile; children: TreeNode[] };
+type TreeFile = { path: string; name: string; file: DiffFile };
+type TreeFolder = { path: string; name: string; chain: string[]; children: TreeNode[] };
+type TreeNode = TreeFile | TreeFolder;
 
 function buildTree(files: DiffFile[]): TreeNode[] {
-  const root: TreeNode = { name: '', path: '', children: [] };
+  const root: TreeFolder = { path: '', name: '', chain: [], children: [] };
   for (const file of files) {
     const parts = file.path.split('/');
     let node = root;
     parts.forEach((name, index) => {
       const path = parts.slice(0, index + 1).join('/');
-      if (index === parts.length - 1) return void node.children.push({ name, path, file, children: [] });
-      let folder = node.children.find((c) => !c.file && c.name === name);
-      if (!folder) node.children.push((folder = { name, path, children: [] }));
+      if (index === parts.length - 1) return void node.children.push({ path, name, file });
+      let folder = node.children.find((c): c is TreeFolder => 'children' in c && c.name === name);
+      if (!folder) node.children.push((folder = { path, name, chain: [path], children: [] }));
       node = folder;
     });
   }
-  return root.children;
+  return root.children.map(mergeSingleFolders);
+}
+
+function mergeSingleFolders(node: TreeNode): TreeNode {
+  if ('file' in node) return node;
+  const children = node.children.map(mergeSingleFolders);
+  const [only] = children;
+  if (children.length === 1 && only && 'children' in only) return { ...only, name: `${node.name}/${only.name}`, chain: [...node.chain, ...only.chain] };
+  return { ...node, children };
 }
 
 function FileTree({ files, searching, threads, onPick }: { files: DiffFile[]; searching: boolean; threads: ReviewThread[]; onPick: (file: DiffFile) => void }) {
   const tree = useMemo(() => buildTree(files), [files]);
   const threadsOn = (file: DiffFile) => threads.filter((thread) => isOn(thread, file)).length;
   const [closed, setClosed] = useState<Set<string>>(new Set());
-  const isClosed = (path: string) => !searching && closed.has(path);
+  const isClosed = ({ chain }: TreeFolder) => !searching && chain.some((path) => closed.has(path));
+  const toggle = (folder: TreeFolder) => {
+    const next = new Set(closed);
+    if (isClosed(folder)) folder.chain.forEach((path) => next.delete(path));
+    else next.add(folder.path);
+    setClosed(next);
+  };
   const render = (nodes: TreeNode[], depth: number): React.ReactNode =>
     nodes.map((node) =>
-      node.file ? (
+      'file' in node ? (
         <li key={node.path}>
-          <button type="button" className="diff-tree-row" style={{ paddingLeft: 10 + depth * 14 }} title={`${node.file.path} · ${statusLabel(node.file)}`} onClick={() => onPick(node.file!)} {...copyable('path', node.file.path)}>
+          <button type="button" className="diff-tree-row" style={{ paddingLeft: 10 + depth * 14 }} title={`${node.file.path} · ${statusLabel(node.file)}`} onClick={() => onPick(node.file)} {...copyable('path', node.file.path)}>
             <StatusBadge file={node.file} />
             <span className="name">{node.name}</span>
             <ThreadCount count={threadsOn(node.file)} />
@@ -353,25 +369,14 @@ function FileTree({ files, searching, threads, onPick }: { files: DiffFile[]; se
         </li>
       ) : (
         <li key={node.path}>
-          <button
-            type="button"
-            className="diff-tree-row folder"
-            style={{ paddingLeft: 10 + depth * 14 }}
-            aria-expanded={!isClosed(node.path)}
-            disabled={searching}
-            onClick={() =>
-              setClosed((c) => {
-                const next = new Set(c);
-                if (!next.delete(node.path)) next.add(node.path);
-                return next;
-              })
-            }
-          >
-            {isClosed(node.path) ? <ChevronRight /> : <ChevronDown />}
+          <button type="button" className="diff-tree-row folder" style={{ paddingLeft: 10 + depth * 14 }} title={node.path} aria-label={node.name} aria-expanded={!isClosed(node)} disabled={searching} onClick={() => toggle(node)}>
+            {isClosed(node) ? <ChevronRight /> : <ChevronDown />}
             <Folder />
-            <span className="name">{node.name}</span>
+            <span className="name path">
+              <ShortenedPath path={node.name} />
+            </span>
           </button>
-          {isClosed(node.path) ? null : <ul>{render(node.children, depth + 1)}</ul>}
+          {isClosed(node) ? null : <ul>{render(node.children, depth + 1)}</ul>}
         </li>
       ),
     );
@@ -380,6 +385,44 @@ function FileTree({ files, searching, threads, onPick }: { files: DiffFile[]; se
       <ul>{render(tree, 0)}</ul>
     </nav>
   );
+}
+
+const ARROW = ' → ';
+
+function splitPath(path: string): { folders: string; name: string } {
+  const slash = path.lastIndexOf('/');
+  return slash > 0 ? { folders: path.slice(0, slash), name: path.slice(slash) } : { folders: '', name: path };
+}
+
+function ShortenedPath({ path, oldPath }: { path: string; oldPath?: string }) {
+  const now = splitPath(path);
+  const old = oldPath ? splitPath(oldPath) : undefined;
+  const besideOldName = now.name.length + ARROW.length;
+  const besideFolders = old ? besideOldName + old.name.length : now.name.length;
+  const allFolders = now.folders.length + (old?.folders.length ?? 0);
+  const folders = (text: string) => text && <span className="path-folders" style={roomFor(besideFolders, text.length / allFolders)}>{text}</span>;
+  return (
+    <>
+      {old && (
+        <>
+          {folders(old.folders)}
+          <span className="path-old-name" style={roomFor(besideOldName)}>
+            {old.name}
+          </span>
+          <span className="path-arrow">{ARROW}</span>
+        </>
+      )}
+      {folders(now.folders)}
+      <span className="path-name">
+        {now.folders && <span className="path-slash">/</span>}
+        {now.folders ? now.name.slice(1) : now.name}
+      </span>
+    </>
+  );
+}
+
+function roomFor(beside: number, share = 1): React.CSSProperties {
+  return { '--beside': beside, '--share': share } as React.CSSProperties;
 }
 
 function ThreadCount({ count }: { count: number }) {
@@ -472,15 +515,16 @@ function FileSection({
 
   const patch = text.state === 'done' ? text.text : undefined;
   const { commenting, notes } = useCommenting(file.path, patch, comments);
+  const shownPath = file.oldPath ? `${file.oldPath}${ARROW}${file.path}` : file.path;
   const threads = patch === undefined ? { placed: [], elsewhere: [] } : reviewThreadNotes(file, patch, reviews, comments);
 
   return (
     <section className="diff-file" id={id} ref={ref} aria-label={file.path} hidden={hidden}>
       <h4>
-        <button type="button" className="diff-file-toggle" aria-expanded={expanded} onClick={onToggle}>
+        <button type="button" className="diff-file-toggle" title={shownPath} aria-label={shownPath} aria-expanded={expanded} onClick={onToggle}>
           {expanded ? <ChevronDown /> : <ChevronRight />}
-          <span className="name" {...copyable('path', file.path)}>
-            {file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
+          <span className="name path" {...copyable('path', file.path)}>
+            <ShortenedPath path={file.path} oldPath={file.oldPath} />
           </span>
         </button>
         <StatusBadge file={file} />

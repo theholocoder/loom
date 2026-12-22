@@ -334,13 +334,20 @@ button.pick.full-access, button.pick.full-access b { color: var(--wait); }
 .diff-stat .files { color: var(--text); }
 .diff-stat .add, .diff-counts .add { color: var(--ok); } .diff-stat .del, .diff-counts .del { color: var(--err); }
 .diff-search { display: block; width: calc(100% - 20px); margin: 4px 10px 6px; box-sizing: border-box; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: 12px var(--font); }
-.diff-tree { box-sizing: border-box; }
+.diff-tree { --tree-row: 20px; box-sizing: border-box; max-height: calc(8 * var(--tree-row)); overflow: auto; scroll-snap-type: y proximity; }
 .diff-tree ul { list-style: none; margin: 0; padding: 0; }
-.diff-tree-row { width: 100%; display: flex; align-items: center; gap: 6px; padding: 2px 10px; border: 0; background: transparent; color: var(--text); font: 12px var(--mono); cursor: pointer; text-align: left; }
+.diff-tree-row { width: 100%; height: var(--tree-row); box-sizing: border-box; scroll-snap-align: start; display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; background: transparent; color: var(--text); font: 12px var(--mono); cursor: pointer; text-align: left; }
 .diff-tree-row:hover { background: var(--panel2); }
 .diff-tree-row:disabled { cursor: default; background: transparent; color: var(--text); }
 .diff-tree-row svg, .diff-file-toggle svg { width: 13px; height: 13px; flex: none; color: var(--muted); }
 .diff-tree-row .name, .diff-file-toggle .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name.path { container-type: inline-size; display: flex; white-space: pre; }
+.path-folders, .path-old-name, .path-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.path-folders, .path-old-name { --room: (100cqw - var(--beside) * 1ch) * var(--share) - 1px; max-width: clamp(0px, ((var(--room)) - 2ch) * 1000, round(down, var(--room), 1ch) + 1px); }
+.path-folders { flex-shrink: 1e12; }
+.path-old-name { flex-shrink: 1e6; }
+.path-arrow { flex: none; }
+.diff-file-toggle .path-folders, .diff-file-toggle .path-slash, .path-old-name, .path-arrow { color: var(--muted); }
 .diff-file-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; padding: 0; text-align: left; }
 .diff-status { font: 500 10.5px var(--ui, inherit); padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .diff-status.modified { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
@@ -768,8 +775,9 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .ch-body.wide .ch-tree { width: 260px; border-bottom: 0; border-right: 1px solid var(--line); }
 .tree-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 10px; font-size: 12px; color: var(--muted); background: none; border: 0; border-radius: 0; text-align: left; cursor: pointer; }
 .tree-head:hover { background: var(--panel2); }
-.tree-list { max-height: 200px; overflow: auto; padding: 0 0 6px; }
-.ch-body.wide .tree-list { flex: 1; max-height: none; }
+.tree-list { padding: 0 0 6px; }
+.ch-body.wide .tree-list { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.ch-body.wide .diff-tree { align-self: start; max-height: round(down, 100%, var(--tree-row)); }
 .diff-sections { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 10px 12px; }
 .diff-sections .diff-file { margin: 0 0 10px; }
 .session-body { flex: 1; min-height: 0; display: flex; position: relative; }
