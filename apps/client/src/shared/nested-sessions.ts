@@ -30,7 +30,7 @@ export const NOTIFICATION_HAPPENED: Record<NestedSessionNotificationKind, string
 };
 
 export function startedByNotifications(item: Extract<TranscriptItem, { kind: 'user' }>): boolean {
-  return !!item.notifications?.length && !item.text && !item.attachments?.length;
+  return !!item.notifications?.length && !item.text && !item.attachments?.length && !item.userCommands?.length;
 }
 
 export interface HeldBack {

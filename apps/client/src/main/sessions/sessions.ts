@@ -1,6 +1,6 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
-import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, canRunUserCommands, stopsBackgroundCommands, withUserCommandsRunning, type AgentConfig, type AgentRecovery, type AgentRun, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, canRunUserCommands, hasNothingToSend, stopsBackgroundCommands, withUserCommandsRunning, type AgentConfig, type AgentRecovery, type AgentRun, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
 import { heldBackTogether, type HeldBack } from '../../shared/nested-sessions';
 import { issueBranch, namedByModel, suggestBranch } from '../../shared/branches';
 import { SessionForks, type GivenContext, type NativeFork } from './session-forks';
@@ -256,7 +256,7 @@ export class Sessions {
       transcript: (id) => this.transcriptItems(id),
       changes: (id) => this.diff(id),
       send: (id, text) => this.sendFromParent(id, text),
-      stop: (id) => this.stop({ id }),
+      stop: (id) => this.stopRun(id, { stopsUserCommands: false }),
       archive: (id) => this.archiveAsUser({ id }),
       report: (parentId, report) => this.reportTurn(parentId, report),
       onAction: (action) => options.onNestedSessionAction(action),
@@ -724,23 +724,27 @@ export class Sessions {
     return agent;
   }
 
-  async send(params: Commands['sessions.send']['params']): Promise<SendResult> {
+  send(params: Commands['sessions.send']['params']): Promise<SendResult> {
+    return this.sendForUser(params, { carriesResults: true });
+  }
+
+  private async sendForUser(params: Commands['sessions.send']['params'], { carriesResults }: { carriesResults: boolean }): Promise<SendResult> {
     const { id, prompt, attachments: attached, comments, startFresh = false } = params;
     const newAttachments = await checkAttachments(attached);
     const text = promptText(prompt, { attached: newAttachments.length > 0, comments });
     this.assertSetUp(id);
     await this.transcripts.load(id);
     if (this.store.get(id).status !== 'archived') {
-      await this.prompt(id, text, newAttachments);
+      await this.prompt(id, text, newAttachments, { carriesResults });
       this.nestedSessionInbox.tell(this.store.get(id), messageNotification(this.store.get(id), text));
       return { sent: true };
     }
     const running = this.reopening.get(id);
     if (running) {
       await running.catch(() => {});
-      return this.send(params);
+      return this.sendForUser(params, { carriesResults });
     }
-    const gone = await this.reopen(id, startFresh, () => this.prompt(id, text, newAttachments, { reopening: true }));
+    const gone = await this.reopen(id, startFresh, () => this.prompt(id, text, newAttachments, { reopening: true, carriesResults }));
     if (gone) return { sent: false, branchGone: gone };
     this.nestedSessionInbox.tell(this.store.get(id), messageNotification(this.store.get(id), text));
     return { sent: true };
@@ -779,13 +783,14 @@ export class Sessions {
     return gone ? { reopened: false, branchGone: gone } : { reopened: true };
   }
 
-  private async prompt(id: number, text: string, newAttachments: NewAttachment[], { reopening = false, byParent = false } = {}): Promise<MessageDelivery> {
+  private async prompt(id: number, text: string, newAttachments: NewAttachment[], { reopening = false, byParent = false, carriesResults = false } = {}): Promise<MessageDelivery> {
     await this.switched(id);
     const queues = () => (byParent ? this.inRun(id) || this.store.get(id).setup !== undefined : (this.store.get(id).status === 'working' && !this.betweenRuns.has(id)) || this.isStuck(id));
     if (reopening) this.assertCanReopen(id);
     else if (!queues()) this.assertCanReply(id);
     const attachments = newAttachments.length ? await this.options.attachments.store(id, newAttachments) : undefined;
-    const held = byParent || isSlashCommand(text) ? [] : this.userCommands.held(id);
+    const held = carriesResults && !isSlashCommand(text) ? this.userCommands.held(id) : [];
+    if (hasNothingToSend({ text, attachments, userCommands: held })) throw new UserError('There is no result to send.');
     const message = messageOf({ text, attachments, userCommands: held.length ? held : undefined, byParent: sentByParent(byParent) });
     this.resetAutoPrompts(id);
     if (!byParent) this.nestedSessionInbox.resetTurns(id);
@@ -915,7 +920,7 @@ export class Sessions {
     await this.transcripts.load(id);
     this.assertCanPrompt(id);
     if (!this.userCommands.held(id).length) throw new UserError('There is no result to send.');
-    await this.prompt(id, '', []);
+    await this.prompt(id, '', [], { carriesResults: true });
     this.nestedSessionInbox.tell(this.store.get(id), messageNotification(this.store.get(id), ''));
   }
 
@@ -926,7 +931,11 @@ export class Sessions {
     if (!stopped) this.options.onNews?.(id, 'finished');
   }
 
-  async stop({ id }: { id: number }): Promise<void> {
+  stop({ id }: { id: number }): Promise<void> {
+    return this.stopRun(id, { stopsUserCommands: true });
+  }
+
+  private async stopRun(id: number, { stopsUserCommands }: { stopsUserCommands: boolean }): Promise<void> {
     this.assertSetUp(id);
     const script = this.scripts.get(id);
     if (script) return script.stop('user');
@@ -934,7 +943,7 @@ export class Sessions {
     await this.switched(id);
     const run = this.runs.get(id);
     if (run) return this.interrupt(id, run, {});
-    const stopsCommands = this.userCommands.isRunning(id);
+    const stopsCommands = stopsUserCommands && this.userCommands.isRunning(id);
     if (stopsCommands) await this.userCommands.stopAll(id, 'user');
     if (!stopsBackgroundCommands(this.store.get(id))) {
       if (stopsCommands) return;
@@ -1225,7 +1234,7 @@ export class Sessions {
     if (branch === (await this.git.defaultBranch(id))) {
       throw new UserError(`This Session is on ${branch}, the default branch. A Merge request needs a branch of its own.`);
     }
-    await this.send({ id, prompt: mergeRequestPrompt(FORGE_CLI[kind]) });
+    await this.sendForUser({ id, prompt: mergeRequestPrompt(FORGE_CLI[kind]) }, { carriesResults: false });
   }
 
   async requestRebase({ id, problem, target }: Commands['sessions.requestRebase']['params']): Promise<void> {
@@ -1233,7 +1242,7 @@ export class Sessions {
     if (!mergeRequest) throw new UserError('This Session has no Merge request.');
     if (problem !== 'conflicts' && problem !== 'behind') throw new Error('A rebase is for conflicts, or for a branch that is behind.');
     if (typeof target !== 'string' || !target) throw new Error('A rebase needs a target branch.');
-    await this.send({ id, prompt: rebasePrompt(mergeRequest.url, { kind: problem, target }) });
+    await this.sendForUser({ id, prompt: rebasePrompt(mergeRequest.url, { kind: problem, target }) }, { carriesResults: false });
   }
 
   linkMergeRequest(params: { id: number; mergeRequest: string }): Promise<void> {
@@ -1757,13 +1766,13 @@ export class Sessions {
   async endMergeRequest(id: number, state: EndedMergeRequestState, head?: string): Promise<boolean> {
     await this.transcripts.load(id);
     if (this.shuttingDown) return false;
-    if (this.inRun(id)) return false;
+    if (this.inRun(id) || this.userCommands.isRunning(id)) return false;
     const ended = this.store.get(id).mergeRequest;
     await this.afterTurns.get(id)?.catch(() => {});
     if (this.deleting.has(id) || !this.store.has(id)) return true;
     const { status, mergeRequest } = this.store.get(id);
     if (this.shuttingDown || status === 'archived' || !ended || (mergeRequest && mergeRequest.url !== ended.url)) return true;
-    if (this.inRun(id)) return false;
+    if (this.inRun(id) || this.userCommands.isRunning(id)) return false;
     const branch = worktreeBranch(this.store.get(id));
     const card = { kind: 'merge-request-ended' as const, number: ended.number, url: ended.url, state, ...(branch && { branch }), ...(branch && state === 'merged' && head && { mergedHead: head }) };
     let branchDeleted: string | undefined;
@@ -1840,7 +1849,7 @@ export class Sessions {
     if (card.state === 'sent') throw new UserError('This feedback has already been sent to the agent.');
     this.transcripts.replace(id, { ...card, state: 'sent' });
     try {
-      await this.send({ id, prompt: feedbackPrompt(card, this.forgeCli(id)) });
+      await this.sendForUser({ id, prompt: feedbackPrompt(card, this.forgeCli(id)) }, { carriesResults: false });
     } catch (error) {
       this.transcripts.replace(id, card);
       throw error;

@@ -16,6 +16,7 @@ const MAX_SUGGESTED = 50;
 export interface CommandLine {
   history: readonly string[];
   held?: boolean;
+  powerShell: boolean;
   run: (command: string) => Promise<boolean>;
 }
 
@@ -95,6 +96,8 @@ export function Composer({
     setDraftState(value);
     setCaret(at);
   };
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
   const [commandMode, setCommandMode] = useKeptState(draftKey, 'commandMode', false);
   const typingUserCommand = commandMode && !!commandLine;
   const commandHistory = useCommandHistory(commandLine?.history ?? NO_HISTORY);
@@ -191,10 +194,9 @@ export function Composer({
     setDraft('');
     leaveCommandMode();
     const started = await run(command).finally(() => setSending(false));
-    if (started) return;
+    if (started || latestDraft.current) return;
     setCommandMode(true);
-    setDraftState((typed) => typed || command);
-    setCaret(command.length);
+    setDraft(command);
   };
   const send = async (event?: { preventDefault(): void }) => {
     event?.preventDefault();
@@ -226,7 +228,7 @@ export function Composer({
   };
   const inserted = (option: MenuOption) => {
     if (!('mention' in option)) return `/${option.name}`;
-    return typingUserCommand && option.kind !== 'subagent' ? shellQuoted(option.path) : option.mention;
+    return typingUserCommand && option.kind !== 'subagent' ? shellQuoted(option.path, commandLine) : option.mention;
   };
   const switchesCommandMode = (event: KeyboardEvent): boolean => {
     if (!commandLine || disabled) return false;
@@ -536,7 +538,7 @@ function useMenu({ draft, caret, commands, loadFiles, loadSubagentTypes }: { dra
       open = { kind: 'command', options, active: activeAmong(options), start: command.start };
     } else if (mention) {
       const options: MentionOption[] = [
-        ...matchSubagentTypes(subagentTypes.list ?? [], query).map((type) => ({ kind: 'subagent' as const, mention: type.mention, type })),
+        ...matchSubagentTypes((loadSubagentTypes && subagentTypes.list) ?? [], query).map((type) => ({ kind: 'subagent' as const, mention: type.mention, type })),
         ...matchFiles(paths, query).map((path) => ({ kind: path.endsWith('/') ? ('folder' as const) : ('file' as const), mention: `@${path}`, path })),
       ];
       open = { kind: 'mention', options, active: activeAmong(options), start: mentionStart, loading: (files.loading && !files.list) || (subagentTypes.loading && !subagentTypes.list), ...(files.error ? { error: files.error } : {}) };

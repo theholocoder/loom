@@ -127,6 +127,21 @@ describe('a Merge request no longer open', () => {
     await waitFor(main.api, 'sessions', (sessions) => sessionOf(sessions, id).status === 'archived');
   });
 
+  it.skipIf(process.platform === 'win32')('waits for a running User command to end before archiving', async () => {
+    const { main, id, forge } = await babysat('gh');
+    await main.api.invoke('sessions.runUserCommand', { id, command: 'while [ ! -f done.txt ]; do :; done' });
+    forge({ state: 'merged' });
+    await pollEnded(main);
+    await waitFor(main.api, 'sessions', (sessions) => sessionOf(sessions, id).mergeRequestState === 'merged');
+    await main.elapse(0);
+    expect(await sessionNow(main, id)).toMatchObject({ status: 'working', runningUserCommands: 1 });
+
+    await main.api.invoke('sessions.runUserCommand', { id, command: ': > done.txt' });
+    await waitFor(main.api, 'transcript', (items) => items.every((i) => i.kind !== 'user-command' || i.ended), { sessionId: id });
+    await pollEnded(main);
+    await waitFor(main.api, 'sessions', (sessions) => sessionOf(sessions, id).status === 'archived');
+  });
+
   it('archives a Session whose run, going when it merged, ends on the default branch', async () => {
     const { machine, main, id, forge, checkout } = await babysat('gh', {}, { turns: [{ chunks: ['Done.'] }, { chunks: ['Working.'], hold: 'second' }] });
     await main.api.invoke('sessions.send', { id, prompt: 'Carry on' });

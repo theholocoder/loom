@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
-export function shellQuoted(path: string): string {
+export function shellQuoted(path: string, { powerShell }: { powerShell: boolean }): string {
+  if (powerShell) return /^[\w.][\w./\\:-]*$/.test(path) ? path : `'${path.replaceAll("'", "''")}'`;
   return /^[\w./@%+:,=-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`;
 }
 

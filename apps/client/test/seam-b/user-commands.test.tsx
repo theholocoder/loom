@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
+import { shellQuoted } from '../../src/renderer/command-line';
 import type { Project, Session, TranscriptItem, UserCommandItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { promptText, typeIn } from './prompt';
@@ -130,6 +131,42 @@ describe("the composer's command line", () => {
     await composer.findByRole('option', { name: 'docs/my notes.md' });
     press(line(), 'Enter');
     expect(promptText(line())).toBe("cat 'docs/my notes.md' ");
+  });
+
+  it('offers no Subagent, even once a message listed them', async () => {
+    const { composer, prompt, line } = open(finished, [], { 'sessions.files': () => ['README.md'], 'sessions.subagentTypes': () => [{ name: 'reviewer', mention: '@reviewer' }] });
+    typeIn(prompt(), '@re');
+    await composer.findByRole('option', { name: '@reviewer' });
+    typeIn(prompt(), '');
+
+    press(prompt(), '!');
+    typeIn(line(), 'cat @re');
+
+    await composer.findByRole('option', { name: 'README.md' });
+    expect(composer.queryByRole('option', { name: '@reviewer' })).toBeNull();
+  });
+
+  it('never turns a message typed since into a command when Loom refuses the last one', async () => {
+    let refuse = () => {};
+    const { prompt, line, composer } = open(finished, [], {
+      'sessions.runUserCommand': () => new Promise<void>((_, reject) => (refuse = () => reject(new Error('Loom is quitting.')))),
+    });
+    press(prompt(), '!');
+    typeIn(line(), 'ls');
+    press(line(), 'Enter');
+    typeIn(prompt(), 'Remove the old files');
+
+    refuse();
+
+    await screen.findByText('Loom is quitting.');
+    expect(promptText(prompt())).toBe('Remove the old files');
+    expect(composer.queryByRole('textbox', { name: 'Command' })).toBeNull();
+  });
+
+  it('quotes a path for the shell that runs it', () => {
+    expect(shellQuoted("it's.md", { powerShell: false })).toBe("'it'\\''s.md'");
+    expect(shellQuoted("it's.md", { powerShell: true })).toBe("'it''s.md'");
+    expect(shellQuoted('a,b.txt', { powerShell: true })).toBe("'a,b.txt'");
   });
 
   it("can't run before the worktree is ready, and stays text in an archived Session", () => {

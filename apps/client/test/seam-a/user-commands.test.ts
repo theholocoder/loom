@@ -123,6 +123,17 @@ describe.skipIf(process.platform === 'win32')('a User command', () => {
     expect(prompts(machine)[1]).toMatch(/\$ echo first[\s\S]*\$ echo second/);
   });
 
+  it('sends held results only once when asked twice at the same time', async () => {
+    const { machine, main, id } = await start([{ chunks: ['One.'] }, { chunks: ['Two.'] }]);
+    await runToEnd(main, id, 'echo hi');
+
+    const asked = await Promise.allSettled([main.api.invoke('sessions.sendUserCommands', { id }), main.api.invoke('sessions.sendUserCommands', { id })]);
+
+    expect(asked.map(({ status }) => status)).toEqual(['fulfilled', 'rejected']);
+    await waitFor(main.api, 'sessions', session(id, isWaiting));
+    expect(prompts(machine)).toHaveLength(2);
+  });
+
   it('leaves a slash command as typed, and stays held', async () => {
     const { machine, main, id } = await start([{ chunks: ['One.'] }, { chunks: ['Two.'] }]);
     await runToEnd(main, id, 'echo hi');

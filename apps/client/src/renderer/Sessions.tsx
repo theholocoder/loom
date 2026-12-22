@@ -1249,7 +1249,7 @@ export function SessionView({
             }
             gauge={session.context && <ContextGauge context={session.context} />}
             onStop={agentWorking || stopsUserCommands || stopsBackgroundCommands(session) ? () => void runCommand(() => api.invoke('sessions.stop', { id: session.id })) : undefined}
-            commandLine={takesUserCommands ? { history: userCommandsHistory, held: !canRunNow, run: runUserCommand } : undefined}
+            commandLine={takesUserCommands ? { history: userCommandsHistory, held: !canRunNow, powerShell: environment?.bridge?.os === 'windows', run: runUserCommand } : undefined}
             stopLabel={agentWorking ? undefined : stopsUserCommands ? 'Stop the running commands' : 'Stop the Background commands'}
             queue={
               session.queue && session.status !== 'archived' ? (

@@ -21,6 +21,8 @@ describe('Send to agent', () => {
     await pollNow(main, id);
     await main.elapse(QUIET_WINDOW);
     const card = await nextCard(main, id);
+    await main.api.invoke('sessions.runUserCommand', { id, command: 'echo unrelated' });
+    await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'user-command' && i.ended), { sessionId: id });
 
     await main.api.invoke('sessions.sendFeedback', { id, itemId: card.id });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Fixed.'), { sessionId: id });

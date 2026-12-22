@@ -1,7 +1,7 @@
 import type { Session } from '../shared/api';
 
-export function quitQuestion(sessions: readonly Pick<Session, 'status'>[]): string | null {
-  const working = sessions.filter((s) => s.status === 'working').length;
+export function quitQuestion(sessions: readonly Pick<Session, 'status' | 'runningUserCommands'>[]): string | null {
+  const working = sessions.filter((s) => s.status === 'working' || s.runningUserCommands).length;
   if (working === 0) return null;
   return working === 1 ? '1 Session is working: quit and stop it?' : `${working} Sessions are working: quit and stop them?`;
 }
