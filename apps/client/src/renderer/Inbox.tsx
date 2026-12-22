@@ -330,50 +330,51 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
       onContextMenu={menu.onContextMenu}
     >
       <button type="button" className="open" aria-label={session.title} aria-current={selected ? 'true' : undefined} onClick={() => onSelect(session)}>
-        <div className="l1">
-          {nested ? (
-            <CardStatus session={session} />
-          ) : (
-            <span className="av-badged" title={project.name}>
-              <ProjectAvatar project={project} size={26} />
-              {!showsReason && (
-                <span className="av-status">
-                  <CardStatus session={session} />
-                </span>
-              )}
-            </span>
-          )}
-          <span className="title grow ellipsis">{session.title}</span>
-          {session.worktreeMissing && <WorktreeMissing />}
-          {session.pinned && <PinMark />}
-          {drafted && <DraftMark />}
-          {session.unread && <UnreadDot />}
-          {session.fullAccess && <FullAccessMark />}
-          <CardTime session={session} now={now} />
-        </div>
-        {archiving ? (
-          archive !== 'failed' && (
-            <div className="l2">
-              <ArchiveStepLine progress={archiving} />
-            </div>
-          )
-        ) : (
-          (showsReason || projectRemoved || issue || mergeRequest || branch || setup) && (
-            <div className="l2" {...copyable('branch name', hiddenBranch)}>
-              {showsReason && <SessionReason session={session} withIcon={!nested} />}
-              {projectRemoved && <ProjectRemoved />}
-              {setup ? (
-                <span className={setup === 'failed' ? 'st-setup-failed' : undefined}>{setup === 'failed' ? "Couldn't start" : 'Setting up…'}</span>
-              ) : (
-                <>
-                  {issue && <Ref title="Issue" icon={CircleDot} text={`#${issue.number}`} />}
-                  {mergeRequestNumber && <MergeRequestRef session={session} text={mergeRequestNumber} />}
-                  {showsBranch && <Ref title="Branch" icon={GitBranch} text={branch} copy={copyable('branch name', branch)} branch />}
-                </>
-              )}
-            </div>
-          )
+        {!nested && (
+          <span className="av-badged" title={project.name}>
+            <ProjectAvatar project={project} size={26} />
+            {!showsReason && (
+              <span className="av-status">
+                <CardStatus session={session} />
+              </span>
+            )}
+          </span>
         )}
+        <div className="row-lines">
+          <div className="l1">
+            {nested && <CardStatus session={session} />}
+            <span className="title grow ellipsis">{session.title}</span>
+            {session.worktreeMissing && <WorktreeMissing />}
+            {session.pinned && <PinMark />}
+            {drafted && <DraftMark />}
+            {session.unread && <UnreadDot />}
+            {session.fullAccess && <FullAccessMark />}
+            <CardTime session={session} now={now} />
+          </div>
+          {archiving ? (
+            archive !== 'failed' && (
+              <div className="l2">
+                <ArchiveStepLine progress={archiving} />
+              </div>
+            )
+          ) : (
+            (showsReason || projectRemoved || issue || mergeRequest || branch || setup) && (
+              <div className="l2" {...copyable('branch name', hiddenBranch)}>
+                {showsReason && <SessionReason session={session} withIcon={!nested} />}
+                {projectRemoved && <ProjectRemoved />}
+                {setup ? (
+                  <span className={setup === 'failed' ? 'st-setup-failed' : undefined}>{setup === 'failed' ? "Couldn't start" : 'Setting up…'}</span>
+                ) : (
+                  <>
+                    {issue && <Ref title="Issue" icon={CircleDot} text={`#${issue.number}`} />}
+                    {mergeRequestNumber && <MergeRequestRef session={session} text={mergeRequestNumber} />}
+                    {showsBranch && <Ref title="Branch" icon={GitBranch} text={branch} copy={copyable('branch name', branch)} branch />}
+                  </>
+                )}
+              </div>
+            )
+          )}
+        </div>
       </button>
       {archiving && archive === 'failed' && (
         <div className="l2 archive-failure">
@@ -454,7 +455,7 @@ function MergeRequestRef({ session, text }: { session: Session; text: string }) 
 
 function Ref({ title, icon: Icon, text, copy, branch = false, className }: { title: string; icon: LucideIcon; text: string; copy?: ReturnType<typeof copyable>; branch?: boolean; className?: string }) {
   return (
-    <span className={[branch ? 'row ellipsis' : 'row ref', className].filter(Boolean).join(' ')} title={title} {...copy}>
+    <span className={[branch ? 'row ellipsis branch-ref' : 'row ref', className].filter(Boolean).join(' ')} title={title} {...copy}>
       <Icon className="sm" />
       <span className="tech ellipsis">{text}</span>
     </span>
@@ -483,17 +484,19 @@ function NewSessionDraftCard({ draft, project, selected, onOpen, onDiscard }: { 
   return (
     <div role="listitem" aria-label="New Session draft" className={['item', 'B-item', 'draft', selected && 'sel'].filter(Boolean).join(' ')} style={{ '--actions': 1 } as CSSProperties}>
       <button type="button" className="open" aria-label="New Session draft" aria-current={selected ? 'true' : undefined} onClick={onOpen}>
-        <div className="l1">
-          {project ? (
-            <span title={project.name}>
-              <ProjectAvatar project={project} size={26} />
-            </span>
-          ) : null}
-          <span className="title grow ellipsis">New Session</span>
-          <DraftMark />
-        </div>
-        <div className="l2">
-          <span className="ellipsis">{excerpt}</span>
+        {project ? (
+          <span className="av-badged" title={project.name}>
+            <ProjectAvatar project={project} size={26} />
+          </span>
+        ) : null}
+        <div className="row-lines">
+          <div className="l1">
+            <span className="title grow ellipsis">New Session</span>
+            <DraftMark />
+          </div>
+          <div className="l2">
+            <span className="ellipsis">{excerpt}</span>
+          </div>
         </div>
       </button>
       <div className="hover-actions">
