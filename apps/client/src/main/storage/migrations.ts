@@ -551,4 +551,7 @@ export const migrations: Migration[] = [
   async (db) => {
     await db.schema.alterTable('queued_messages').addColumn('user_commands', 'text').execute();
   },
+  async (db) => {
+    for (const column of ['diff_files', 'diff_added', 'diff_removed']) await db.schema.alterTable('sessions').addColumn(column, 'integer').execute();
+  },
 ];

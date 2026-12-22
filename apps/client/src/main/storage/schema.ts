@@ -67,6 +67,9 @@ export interface SessionsTable {
   model: string | null;
   effort: string | null;
   primary_agent: string | null;
+  diff_files: number | null;
+  diff_added: number | null;
+  diff_removed: number | null;
   context_used: number | null;
   context_size: number | null;
   created_at: number;

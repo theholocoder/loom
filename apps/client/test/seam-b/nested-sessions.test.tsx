@@ -601,8 +601,8 @@ describe('Session trees in the sidebar', () => {
     const main = renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
     for (const section of ['Pending approval', 'Snoozed', 'Working']) fireEvent.click(inbox().getByRole('button', { name: section }));
 
-    expect(titles(tree()!)).toEqual(['Totals', 'Cart']);
-    expect(inboxNumber()).toBe('Inbox2');
+    expect(titles(tree()!)).toEqual(['Cart', 'Totals']);
+    expect(inboxNumber()).toBe('Inbox1 blocked2');
     expect(rows(inbox().getByRole('list', { name: 'Pending approval' }))).toEqual(['Payment']);
     expect(rows(inbox().getByRole('list', { name: 'Snoozed' }))).toEqual(['Address']);
     expect(rows(inbox().getByRole('list', { name: 'Working' }))).toEqual([root.title]);
@@ -612,7 +612,7 @@ describe('Session trees in the sidebar', () => {
     expect(titles(inbox().getByRole('list', { name: 'Pending approval' }))).toEqual(expect.arrayContaining([root.title, 'Payment']));
   });
 
-  it('steps with j and counts with Ctrl+1…9 through the Inbox in the order it shows, a tree before a Session newer than some of its members', () => {
+  it('steps with j and counts with Ctrl+1…9 through the Inbox in the order it shows, a tree led by its blocked Session, before a Session newer than some of its members', () => {
     const other: Session = { ...root, id: 20, title: 'Fix login', branch: 'loom/fix-login', createdAt: 20, updatedAt: 20 };
     const sessions = [{ ...root, updatedAt: 30 }, task(9, 'Cart', { status: 'waiting', waitingReason: 'approval', updatedAt: 10 }), other];
     renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
@@ -622,10 +622,10 @@ describe('Session trees in the sidebar', () => {
       fireEvent.keyDown(document.body, { key: 'j' });
       return current();
     });
-    expect(stepped).toEqual([[root.title], ['Cart'], ['Fix login']]);
+    expect(stepped).toEqual([['Cart'], [root.title], ['Fix login']]);
 
     fireEvent.keyDown(document.body, { key: '2', code: 'Digit2', ctrlKey: true });
-    expect(current()).toEqual(['Cart']);
+    expect(current()).toEqual([root.title]);
   });
 
   it('collapses a tree holding the open Session when its header is clicked, and opens it again when a key steps into it', () => {
@@ -637,8 +637,8 @@ describe('Session trees in the sidebar', () => {
     fireEvent.click(header());
 
     expect(tree()).toBeNull();
-    fireEvent.keyDown(document.body, { key: '1', code: 'Digit1', ctrlKey: true });
-    expect(titles(tree()!)).toEqual([root.title, 'Cart']);
+    fireEvent.keyDown(document.body, { key: '2', code: 'Digit2', ctrlKey: true });
+    expect(titles(tree()!)).toEqual(['Cart', root.title]);
   });
 });
 

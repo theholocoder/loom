@@ -71,6 +71,7 @@ describe('the Session store', () => {
       model: 'anthropic/claude-sonnet',
       effort: 'high',
       primaryAgent: 'plan',
+      diffStat: { files: 3, added: 21, removed: 8 },
       context: { used: 1_200, size: 200_000 },
       waitingReason: 'error',
       error: 'It broke.',
@@ -92,10 +93,10 @@ describe('the Session store', () => {
     const { db, store } = await storeIn(userDataDir);
     const projectId = await addProject(db);
     const { id: parentId } = await store.insert({ ...started, projectId });
-    const session = await store.insert({ ...started, projectId, agentSessionId: 'ses_1', branch: 'fix-login', issue: { number: 12, url: 'https://github.com/acme/billing-api/issues/12' }, mergeRequest: { number: 34, url: 'https://github.com/acme/billing-api/pull/34' }, mergeRequestState: 'open', babysitOff: true, autoPrompt: true, autoMerge: true, fullAccess: true, parentId, treeId: parentId, model: 'anthropic/claude-sonnet', effort: 'high', primaryAgent: 'plan', context: { used: 1, size: 2 }, waitingReason: 'error', error: 'It broke.', snoozedUntil: 9_000 });
+    const session = await store.insert({ ...started, projectId, agentSessionId: 'ses_1', branch: 'fix-login', issue: { number: 12, url: 'https://github.com/acme/billing-api/issues/12' }, mergeRequest: { number: 34, url: 'https://github.com/acme/billing-api/pull/34' }, mergeRequestState: 'open', babysitOff: true, autoPrompt: true, autoMerge: true, fullAccess: true, parentId, treeId: parentId, model: 'anthropic/claude-sonnet', effort: 'high', primaryAgent: 'plan', context: { used: 1, size: 2 }, diffStat: { files: 3, added: 21, removed: 8 }, waitingReason: 'error', error: 'It broke.', snoozedUntil: 9_000 });
     store.put(session.id, session);
 
-    store.update(session.id, { agentSessionId: undefined, branch: undefined, issue: undefined, mergeRequest: undefined, mergeRequestState: undefined, babysitOff: undefined, autoPrompt: undefined, autoMerge: undefined, fullAccess: undefined, parentId: undefined, treeId: undefined, model: undefined, effort: undefined, primaryAgent: undefined, context: undefined, waitingReason: undefined, error: undefined, snoozedUntil: undefined });
+    store.update(session.id, { agentSessionId: undefined, branch: undefined, issue: undefined, mergeRequest: undefined, mergeRequestState: undefined, babysitOff: undefined, autoPrompt: undefined, autoMerge: undefined, fullAccess: undefined, parentId: undefined, treeId: undefined, model: undefined, effort: undefined, primaryAgent: undefined, context: undefined, diffStat: undefined, waitingReason: undefined, error: undefined, snoozedUntil: undefined });
     await store.flush();
 
     expect(await reloaded(userDataDir, session.id)).toEqual({ id: session.id, projectId, ...started });

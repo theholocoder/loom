@@ -552,8 +552,16 @@ button.search { border: 0; width: 100%; text-align: left; }
 .B-item .l2 .ref, .B-item .l2 .chip { flex: none; }
 .B-item .l2 .ci-pending { color: var(--wait); } .B-item .l2 .ci-pending svg { animation: spin 1.4s linear infinite; }
 .B-item .l2 .ci-passed { color: var(--ok); } .B-item .l2 .ci-failed { color: var(--err); }
-.B-item.needs-you .title { font-weight: 700; }
-.B-item.needs-you .time { color: var(--wait); }
+.B-item .l2 .reason { display: inline-flex; flex: none; align-items: center; gap: 5px; }
+.B-item .l2 .reason-detail { min-width: 0; margin-left: -2px; }
+.B-item .l2 .reason-detail::before { content: '·'; margin-right: 6px; }
+.B-item .l2 .reason-detail.change-counts { flex: none; font-variant-numeric: tabular-nums; }
+.B-item .l2 .add { color: var(--ok); } .B-item .l2 .del { color: var(--err); }
+.B-item.blocked { --blocked: var(--wait); box-shadow: inset 3px 0 0 var(--blocked); }
+.B-item:is(.blocked-error, .blocked-stuck) { --blocked: var(--err); }
+.B-item.blocked .title { font-weight: 700; }
+.B-item.blocked .time { color: var(--blocked); }
+.blocked-count { color: var(--wait); text-transform: none; letter-spacing: 0; }
 .B-item .hover-actions { top: 3px; transform: none; }
 .B-item:has(.hover-actions):is(:hover, .menu-open, :focus-within) .l1 { padding-right: calc(var(--actions) * 26px - 4px); }
 .B-item:has(.hover-actions):is(:hover, .menu-open, :focus-within) .l1 .time { display: none; }

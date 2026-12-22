@@ -65,7 +65,7 @@ function session(change: Partial<Session>): Session {
 }
 
 describe('the Inbox', () => {
-  it('lists Waiting Sessions as one list, most recently Waiting first, each wearing its Project’s avatar with its status on it and no Project name', () => {
+  it('lists Waiting Sessions as one list, the blocked ones first, then the most recently Waiting, each wearing its Project’s avatar and no Project name', () => {
     const sessions = [
       session({ title: 'Add Merge request button', projectId: loom.id, updatedAt: NOW - 3 * 60_000 }),
       session({ title: 'Rate-limit webhook retries', projectId: billing.id, waitingReason: 'question', updatedAt: NOW - 2 * 60_000 }),
@@ -77,11 +77,12 @@ describe('the Inbox', () => {
 
     expect(within(inbox()).queryByRole('group')).toBeNull();
     const list = within(inbox()).getByRole('list', { name: 'Inbox' });
-    expect(within(list).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual(['Fix flaky cleanup test', 'Rate-limit webhook retries', 'Add Merge request button']);
+    expect(within(list).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual(['Rate-limit webhook retries', 'Fix flaky cleanup test', 'Add Merge request button']);
     const card = within(within(list).getByRole('listitem', { name: 'Rate-limit webhook retries' }));
     const avatar = within(card.getByTitle('billing-api'));
     expect(avatar.getByText('BI')).toBeTruthy();
-    expect(avatar.getByRole('img', { name: 'Asked a question' })).toBeTruthy();
+    expect(avatar.queryByRole('img', { name: 'Asked a question' })).toBeNull();
+    expect(card.getByText('Asked a question')).toBeTruthy();
     expect(card.queryByText('billing-api')).toBeNull();
     expect(within(within(list).getByRole('listitem', { name: 'Fix flaky cleanup test' })).getByTitle('loom').textContent).toContain('LO');
   });
@@ -97,13 +98,114 @@ describe('the Inbox', () => {
     expect(logo().classList.contains('working')).toBe(false);
   });
 
-  it('shows why each Session is Waiting', () => {
+  it('starts the second line with why each Session is Waiting, in words', () => {
     const reasons = ['finished', 'stopped', 'question', 'approval', 'stuck', 'error', 'interrupted', 'feedback'] as const;
     renderApp(new FakeMain({ projects: [loom], sessions: reasons.map((reason) => session({ title: reason, waitingReason: reason })) }));
 
-    const why = reasons.map((reason) => within(within(inbox()).getByRole('listitem', { name: reason })).getByRole('img', { name: /./ }).getAttribute('aria-label'));
+    const why = reasons.map((reason) => within(within(inbox()).getByRole('listitem', { name: reason })).getByRole('button', { name: reason }).querySelector('.l2 > :first-child')!.textContent);
 
     expect(why).toEqual(['Finished', 'Stopped', 'Asked a question', 'Needs approval', 'Stuck', 'Error', 'Interrupted', 'Feedback']);
+  });
+
+  const line = (title: string) => within(inbox()).getByRole('listitem', { name: title }).querySelector('.l2')!.textContent;
+  const tooltip = (title: string) => within(inbox()).getByRole('listitem', { name: title }).getAttribute('title');
+
+  it('says after the reason what it is about: the command, the question, the error or the changes, whole in the tooltip', () => {
+    const changed = { files: 5, added: 130, removed: 1 };
+    renderApp(
+      new FakeMain({
+        projects: [loom],
+        sessions: [
+          session({ title: 'Clean', waitingReason: 'approval', asks: 'rm -rf ../build', diffStat: changed }),
+          session({ title: 'Ask', waitingReason: 'question', asks: 'Which database?' }),
+          session({ title: 'Fail', waitingReason: 'error', error: 'Rate limit exceeded\n\nDetails:\n429' }),
+          session({ title: 'Quiet', waitingReason: 'stuck', diffStat: changed }),
+          session({ title: 'Write', diffStat: changed }),
+          session({ title: 'Read', diffStat: { files: 0, added: 0, removed: 0 } }),
+          session({ title: 'Halt', waitingReason: 'stopped', diffStat: { files: 1, added: 2, removed: 0 } }),
+          session({ title: 'Unknown' }),
+        ],
+      }),
+    );
+
+    expect(['Clean', 'Ask', 'Fail', 'Quiet', 'Write', 'Read', 'Halt', 'Unknown'].map(line)).toEqual([
+      'Needs approvalrm -rf ../build',
+      'AskedWhich database?',
+      'ErrorRate limit exceeded',
+      'Stuck',
+      'Finished5 files +130 −1',
+      'Finishedno changes',
+      'Stopped1 file +2 −0',
+      'Finished',
+    ]);
+    expect(['Clean', 'Ask', 'Fail', 'Write'].map(tooltip)).toEqual(['Needs approval: rm -rf ../build', 'Asked a question: Which database?', 'Error: Rate limit exceeded', null]);
+  });
+
+  it('shows the branch only where it says more than the title, and in the tooltip otherwise', () => {
+    const worktree = { kind: 'worktree', path: '/home/dev/loom/worktrees/x' } as const;
+    const long = 'Refactor the computation of taxes on invoices so that rounding happens once per lin…';
+    renderApp(
+      new FakeMain({
+        projects: [loom],
+        sessions: [
+          session({ title: 'Fix broken links', workingCopy: worktree, branch: 'loom/fix-broken-links' }),
+          session({ title: "Don't fail on the café's page", workingCopy: worktree, branch: 'fix/dont-fail-cafes-page' }),
+          session({ title: 'Wrong currency', workingCopy: worktree, branch: 'loom/12-wrong-currency', issue: { number: 12, url: 'https://github.com/theholocoder/loom/issues/12' } }),
+          session({ title: long, workingCopy: worktree, branch: 'loom/rounding-happens-once-per-line' }),
+          session({ title: 'Second try', workingCopy: worktree, branch: 'loom/second-try-2' }),
+          session({ title: 'Named by hand', workingCopy: worktree, branch: 'release/v2' }),
+          session({ title: 'main', branch: 'main' }),
+        ],
+      }),
+    );
+    const branch = (title: string) => within(within(inbox()).getByRole('listitem', { name: title })).queryByTitle('Branch')?.textContent;
+
+    expect(['Fix broken links', "Don't fail on the café's page", 'Wrong currency', long].map((title) => [branch(title), tooltip(title)])).toEqual([
+      [undefined, 'Branch: loom/fix-broken-links'],
+      [undefined, 'Branch: fix/dont-fail-cafes-page'],
+      [undefined, 'Branch: loom/12-wrong-currency'],
+      [undefined, 'Branch: loom/rounding-happens-once-per-line'],
+    ]);
+    expect(['Second try', 'Named by hand', 'main'].map(branch)).toEqual(['loom/second-try-2', 'release/v2', 'main']);
+  });
+
+  it('puts pinned Sessions first, then the blocked ones, then the rest, each by latest, counts the blocked ones, and steps in that order', () => {
+    const at = (minutes: number) => NOW - minutes * 60_000;
+    renderApp(
+      new FakeMain({
+        projects: [loom],
+        sessions: [
+          session({ title: 'Done', updatedAt: at(1) }),
+          session({ title: 'Interrupted', waitingReason: 'interrupted', updatedAt: at(2) }),
+          session({ title: 'Stuck', waitingReason: 'stuck', updatedAt: at(6) }),
+          session({ title: 'Error', waitingReason: 'error', updatedAt: at(5) }),
+          session({ title: 'Approval', waitingReason: 'approval', updatedAt: at(4) }),
+          session({ title: 'Question', waitingReason: 'question', updatedAt: at(3) }),
+          session({ title: 'Pinned blocked', waitingReason: 'question', pinned: true, updatedAt: at(9) }),
+          session({ title: 'Pinned', pinned: true, updatedAt: at(8) }),
+          session({ title: 'Snoozed', waitingReason: 'question', snoozedUntil: Date.now() + 3_600_000 }),
+        ],
+      }),
+    );
+    const order = ['Pinned', 'Pinned blocked', 'Question', 'Approval', 'Error', 'Stuck', 'Done', 'Interrupted'];
+    const current = () => within(inbox()).getByRole('button', { current: true }).getAttribute('aria-label');
+
+    expect(within(within(inbox()).getByRole('list', { name: 'Inbox' })).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual(order);
+    expect(inbox().querySelector('.side-list > .section-head')!.textContent).toBe(' Inbox5 blocked8');
+    const step = (key: string) => {
+      fireEvent.keyDown(document.body, { key });
+      return current();
+    };
+    const jump = (position: number) => {
+      fireEvent.keyDown(document.body, { key: String(position), code: `Digit${position}`, ctrlKey: true });
+      return current();
+    };
+    expect([jump(2), step('j'), step('k'), jump(6), step('j')]).toEqual(['Pinned blocked', 'Question', 'Pinned blocked', 'Stuck', 'Done']);
+  });
+
+  it('counts no blocked Session when there is none', () => {
+    renderApp(new FakeMain({ projects: [loom], sessions: [session({})] }));
+    expect(within(inbox()).queryByText(/blocked/)).toBeNull();
   });
 
   it('shows the title, an unread marker, how long ago it went Waiting and its branch', () => {
@@ -299,14 +401,14 @@ describe('the Inbox', () => {
     expect([time('Just in'), time('Busy')]).toEqual(['3m', '7m']);
   });
 
-  it('makes a Session waiting on the user, for an approval or a question, stand out from a Finished one', () => {
+  it('makes a blocked Session stand out from a Finished one', () => {
     renderApp(
       new FakeMain({
         projects: [loom],
         sessions: [session({ title: 'Asks', waitingReason: 'question' }), session({ title: 'Blocked', waitingReason: 'approval' }), session({ title: 'Done', waitingReason: 'finished' })],
       }),
     );
-    const needsYou = (title: string) => within(inbox()).getByRole('listitem', { name: title }).classList.contains('needs-you');
+    const needsYou = (title: string) => within(inbox()).getByRole('listitem', { name: title }).classList.contains('blocked');
 
     expect([needsYou('Asks'), needsYou('Blocked'), needsYou('Done')]).toEqual([true, true, false]);
   });
@@ -622,23 +724,24 @@ describe('the Inbox grouped by Project', () => {
     expect(main.calls('settings.set')).toEqual([{ groupByProject: true }]);
   });
 
-  it('lists each Project’s Sessions under its name, Projects by name, pinned Sessions then the most recent first, and steps in that order', async () => {
+  it('lists each Project’s Sessions under its name, Projects by name, pinned Sessions, then blocked ones, then the most recent, and steps in that order', async () => {
     await renderGrouped([
       session({ title: 'Loom recent', updatedAt: NOW - 60_000 }),
       session({ title: 'Billing recent', projectId: billing.id, updatedAt: NOW - 2 * 60_000 }),
       session({ title: 'Loom pinned', pinned: true, updatedAt: NOW - 9 * 60_000 }),
       session({ title: 'Billing older', projectId: billing.id, updatedAt: NOW - 5 * 60_000 }),
+      session({ title: 'Billing blocked', projectId: billing.id, waitingReason: 'approval', updatedAt: NOW - 9 * 60_000 }),
     ]);
 
     expect(groups()).toEqual(['billing-api', 'loom']);
-    expect(rows(group('billing-api'))).toEqual(['Billing recent', 'Billing older']);
+    expect(rows(group('billing-api'))).toEqual(['Billing blocked', 'Billing recent', 'Billing older']);
     expect(rows(group('loom'))).toEqual(['Loom pinned', 'Loom recent']);
     expect(within(within(group('loom')).getByRole('listitem', { name: 'Loom recent' })).getByTitle('loom')).toBeTruthy();
     expect(within(group('loom')).getByRole('button', { name: 'loom' }).textContent).toBe('loom');
 
     fireEvent.keyDown(document.body, { key: 'j' });
-    expect(current()).toEqual(['Billing recent']);
-    fireEvent.keyDown(document.body, { key: '3', code: 'Digit3', ctrlKey: true });
+    expect(current()).toEqual(['Billing blocked']);
+    fireEvent.keyDown(document.body, { key: '4', code: 'Digit4', ctrlKey: true });
     expect(current()).toEqual(['Loom pinned']);
   });
 

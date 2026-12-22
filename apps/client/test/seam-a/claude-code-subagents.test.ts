@@ -507,6 +507,25 @@ describe.skipIf(windows)("a Claude Code Session's Subagents", () => {
     });
   });
 
+  it('says on the Session what its latest open ask is about, going back to the one before once that is settled', async () => {
+    const run = { toolCallId: 'toolu_r', name: 'Bash', title: 'rm -rf /srv/old', kind: 'execute', locations: [], rawInput: { command: 'rm -rf /srv/old' }, _meta: { claudeCode: { toolName: 'Bash' } } };
+    const form = { message: 'Which color?', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Color' } }, required: [] } };
+    const { main, id } = await started([
+      {
+        chunks: [...launches('a_one', 'toolu_one', { title: 'Clean up' }), ...launches('a_two', 'toolu_two', { title: 'Pick a color' }), 'Waiting on them.'],
+        after: [{ together: [{ permission: run, from: 'a_one' }, { elicit: form, from: 'a_two' }] }, { hold: 'never' }],
+      },
+    ]);
+    await waitFor(main.api, 'sessions', session(id, (s) => s.waitingReason === 'question' && s.asks === 'Which color?'));
+    const items = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'question'), { sessionId: id });
+
+    await main.api.invoke('sessions.answer', { id, itemId: items.find((i) => i.kind === 'question')!.id, answer: { q0: 'blue' } });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'approval' && s.asks === 'rm -rf /srv/old'));
+
+    await main.api.invoke('sessions.approve', { id, itemId: items.find((i) => i.kind === 'approval')!.id, decision: 'once' });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working' && s.asks === undefined));
+  });
+
   it('stays Working while a background command outlives the prompt, takes a message at once, and goes Waiting once it and the run its end starts have ended', async () => {
     const loop = 'for i in $(seq 1 12); do echo tick $i; sleep 1; done';
     const { machine, main, id } = await started([

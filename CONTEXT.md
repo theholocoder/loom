@@ -143,7 +143,7 @@ A **Session** the user did away with for good, whatever its status: its agent st
 _Avoid_: Remove (a **Project** is Removed)
 
 **Inbox**:
-The Client's list of a user's **Waiting** Sessions, one list whatever their **Project**, each showing its Project's avatar: what needs the user's attention now. A setting, off by default, groups it by Project, under each Project's name, as it does **My merge requests** and **My issues**; the user can fold a group, which stays folded until they unfold it, select one of its Sessions in the Inbox or restart the **Client**. A Session leaves the Inbox when the user replies (it becomes **Working**), archives it, deletes it or **Snoozes** it, or once it is **Pending approval**. The Inbox counts its entries, **Nested sessions** included.
+The Client's list of a user's **Waiting** Sessions, one list whatever their **Project**, each showing its Project's avatar: what needs the user's attention now. Under its title, each says why it waits, then what about: the command, the question, the error or the changes; its branch shows there only when it says more than the title. **Pinned** Sessions come first, then the blocked ones (asking a question, held on an **Approval request**, stopped by an error or stuck), then the rest, each by latest; a **Session tree** goes where its first Session in that order goes. The Inbox counts the blocked ones apart. A setting, off by default, groups it by Project, under each Project's name, as it does **My merge requests** and **My issues**; the user can fold a group, which stays folded until they unfold it, select one of its Sessions in the Inbox or restart the **Client**. A Session leaves the Inbox when the user replies (it becomes **Working**), archives it, deletes it or **Snoozes** it, or once it is **Pending approval**. When the user archives, deletes or Snoozes the Session shown, the one that took its place in its section is shown next, else the one before it, else none; undoing the archive shows it again. The Inbox counts its entries, **Nested sessions** included.
 _Avoid_: Queue, notifications
 
 **Draft**:
@@ -163,7 +163,7 @@ A **Waiting** Session the user set aside until a time they picked: out of the **
 _Avoid_: Muted, deferred
 
 **Pinned**:
-A **Session** the user keeps at the top of whichever sidebar section holds it (the **Inbox**, **Pending approval**, **Snoozed** or Working), ahead of the others in that section's own order, until they unpin it. In an Inbox grouped by **Project**, it is at the top of its Project's group. A **Nested session** that is Pinned brings its **Session tree** up with it. Archiving unpins it, and reopening doesn't pin it again: Archived has no Pinned Sessions. It is not a status.
+A **Session** the user keeps at the top of whichever sidebar section holds it (the **Inbox**, **Pending approval**, **Snoozed** or Working), ahead of the others in that section's own order, until they unpin it. In an Inbox grouped by **Project**, where blocked Sessions come first in each group, it is ahead of them, at the top of its Project's group. A **Nested session** that is Pinned brings its **Session tree** up with it. Archiving unpins it, and reopening doesn't pin it again: Archived has no Pinned Sessions. It is not a status.
 _Avoid_: Starred, favourite
 
 **Forge**:

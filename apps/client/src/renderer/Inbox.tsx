@@ -2,6 +2,7 @@ import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleAl
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { mergeRequestRef, readCiOf, type BabysitCi, type Project, type Session } from '../shared/api';
 import { countText } from '../shared/counted';
+import { branchSaysMore } from '../shared/branches';
 import { byProjectName, PROJECT_COLOR_NAMES } from '../shared/projects';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
@@ -15,6 +16,7 @@ import { ProjectGroup } from './ProjectGroup';
 import { NewSessionDraftEntry, settingUp, StatusIcon, useDraftedSessionIds, type NewSessionDraft } from './Sessions';
 import { NestedSessionsIcon } from './NestedSessions';
 import { SessionDots } from './NestedSessionsPanel';
+import { isBlocked, reasonText, SessionReason } from './SessionReason';
 import { isSnoozed, SnoozeButton } from './Snooze';
 import { canMarkUnread, useSessionMenu } from './SessionMenu';
 import { copyable } from './ContextMenu';
@@ -56,11 +58,8 @@ export function InboxList({ sessions: current, projectsWithRemoved, groupByProje
       return next;
     });
   }, [selectedId, selectedTree]);
-  const entries = inboxEntries(sessions);
-  const pending = pinnedFirst(latestFirst(sessions.filter(isPendingApproval)));
-  const snoozed = pinnedFirst([...sessions.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!));
-  const working = pinnedFirst(sessions.filter((s) => s.status === 'working'));
-  const archived = latestFirst(sessions.filter((s) => s.status === 'archived'));
+  const { entries, pending, snoozed, working, archived } = sidebarSections(sessions);
+  const blocked = entries.filter(isBlocked).length;
   const card = (session: Session, props: Partial<SessionCardProps> = {}) => (
     <SessionCard key={session.id} session={asItIs.get(session.id)!} project={projectOf(session.projectId, projectsWithRemoved)} projectRemoved={removedIds.has(session.projectId)} now={now} selected={session.id === selectedId} drafted={session.id !== selectedId && drafted.has(session.id)} onSelect={onSelect} {...props} />
   );
@@ -112,6 +111,7 @@ export function InboxList({ sessions: current, projectsWithRemoved, groupByProje
         />
         <div className="section-head">
           <InboxIcon className="sm" /> Inbox<span className="grow" />
+          {blocked > 0 && <span className="blocked-count">{blocked} blocked</span>}
           {entries.length}
         </div>
         {entries.length === 0 ? <div className="empty">Nothing needs you right now.</div> : groupByProject ? (
@@ -147,7 +147,7 @@ export function useProjectsWithRemoved(projects: Project[]): Project[] {
   return [...projects, ...removed.map((p) => ({ ...unknownProject(p.id), name: p.name, color: p.color }))];
 }
 
-function placedWhereItWas(session: Session): Session {
+export function placedWhereItWas(session: Session): Session {
   const { archiving } = session;
   if (session.status !== 'archived' || !archiving) return session;
   const { snoozedUntil: _, ...rest } = session;
@@ -166,10 +166,28 @@ export function inboxCount(sessions: Session[]): number {
   return inboxEntries(sessions.map(placedWhereItWas)).length;
 }
 
+function sidebarSections(sessions: Session[]) {
+  return {
+    entries: inboxEntries(sessions),
+    pending: pinnedFirst(latestFirst(sessions.filter(isPendingApproval))),
+    snoozed: pinnedFirst([...sessions.filter(isSnoozed)].sort((a, b) => a.snoozedUntil! - b.snoozedUntil!)),
+    working: pinnedFirst(sessions.filter((s) => s.status === 'working')),
+    archived: latestFirst(sessions.filter((s) => s.status === 'archived')),
+  };
+}
+
 export function inboxOrder(sessions: Session[], projectsWithRemoved: Project[], groupByProject: boolean): Session[] {
   const entries = inboxEntries(sessions);
-  const lists = groupByProject ? inboxGroups(entries, projectsWithRemoved).map((group) => group.sessions) : [entries];
-  return lists.flatMap((list) => sessionTrees(list).flatMap((tree) => tree.members));
+  return groupByProject ? inboxGroups(entries, projectsWithRemoved).flatMap((group) => treeOrder(group.sessions)) : treeOrder(entries);
+}
+
+export function sidebarOrder(sessions: Session[], projectsWithRemoved: Project[], groupByProject: boolean): Session[][] {
+  const { pending, snoozed, working, archived } = sidebarSections(sessions);
+  return [inboxOrder(sessions, projectsWithRemoved, groupByProject), treeOrder(pending), treeOrder(snoozed), treeOrder(working), archived];
+}
+
+function treeOrder(list: Session[]): Session[] {
+  return sessionTrees(list).flatMap((tree) => tree.members);
 }
 
 function inboxGroups(entries: Session[], projectsWithRemoved: Project[]): { project: Project; sessions: Session[] }[] {
@@ -179,7 +197,7 @@ function inboxGroups(entries: Session[], projectsWithRemoved: Project[]): { proj
 }
 
 function inboxEntries(sessions: Session[]): Session[] {
-  return pinnedFirst(latestFirst(sessions.filter(inInbox)));
+  return latestFirst(sessions.filter(inInbox)).sort((a, b) => inboxRank(a) - inboxRank(b));
 }
 
 interface SessionTreeGroup {
@@ -218,6 +236,10 @@ function latestFirst(sessions: Session[]): Session[] {
   return [...sessions].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+function inboxRank(session: Session): number {
+  return session.pinned ? 0 : isBlocked(session) ? 1 : 2;
+}
+
 function pinnedFirst(sessions: Session[]): Session[] {
   return [...sessions].sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
 }
@@ -240,8 +262,6 @@ interface SessionCardProps {
   onSelect: (session: Session) => void;
   nested?: boolean;
 }
-
-const NEEDS_YOU = new Set<Session['waitingReason']>(['question', 'approval']);
 
 function SessionCard({ session, project, projectRemoved = false, now, selected, drafted = false, onSelect, nested = false }: SessionCardProps) {
   const api = useApi();
@@ -291,8 +311,12 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
         <Action key="archive" label="Archive" icon={Archive} onClick={archiveNow} />,
         canMarkUnread(session) && <Action key="unread" label="Mark unread" icon={Mail} onClick={withRowError(() => api.invoke('sessions.setUnread', { id: session.id, unread: true }))} />,
       ].filter(Boolean);
-  const needsYou = waiting && !snoozed && NEEDS_YOU.has(session.waitingReason);
-  const className = ['item', 'B-item', session.unread && 'unread', selected && 'sel', snoozing && 'menu-open', needsYou && 'needs-you', nested && 'nested', setup === 'running' && 'setting-up', archive && `archive-${archive}`]
+  const blocked = !archiving && isBlocked(session);
+  const showsReason = waiting && !archiving && !setup;
+  const showsBranch = !!branch && (!waiting || session.workingCopy.kind === 'checkout' || branchSaysMore(branch, session.title, issue?.number));
+  const hiddenBranch = showsBranch || archiving ? undefined : branch;
+  const tooltip = archiving ? (archive === 'done' ? undefined : archiveStepsText(archiving)) : [showsReason && reasonText(session), hiddenBranch && `Branch: ${hiddenBranch}`].filter(Boolean).join('\n') || undefined;
+  const className = ['item', 'B-item', session.unread && 'unread', selected && 'sel', snoozing && 'menu-open', blocked && `blocked blocked-${session.waitingReason}`, nested && 'nested', setup === 'running' && 'setting-up', archive && `archive-${archive}`]
     .filter(Boolean)
     .join(' ');
   return (
@@ -302,7 +326,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
       aria-label={session.title}
       className={className}
       style={{ '--actions': actions.length } as CSSProperties}
-      title={archiving && archive !== 'done' ? archiveStepsText(archiving) : undefined}
+      title={tooltip}
       onContextMenu={menu.onContextMenu}
     >
       <button type="button" className="open" aria-label={session.title} aria-current={selected ? 'true' : undefined} onClick={() => onSelect(session)}>
@@ -312,9 +336,11 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
           ) : (
             <span className="av-badged" title={project.name}>
               <ProjectAvatar project={project} size={26} />
-              <span className="av-status">
-                <CardStatus session={session} />
-              </span>
+              {!showsReason && (
+                <span className="av-status">
+                  <CardStatus session={session} />
+                </span>
+              )}
             </span>
           )}
           <span className="title grow ellipsis">{session.title}</span>
@@ -332,8 +358,9 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
             </div>
           )
         ) : (
-          (projectRemoved || issue || mergeRequest || branch || setup) && (
-            <div className="l2">
+          (showsReason || projectRemoved || issue || mergeRequest || branch || setup) && (
+            <div className="l2" {...copyable('branch name', hiddenBranch)}>
+              {showsReason && <SessionReason session={session} withIcon={!nested} />}
               {projectRemoved && <ProjectRemoved />}
               {setup ? (
                 <span className={setup === 'failed' ? 'st-setup-failed' : undefined}>{setup === 'failed' ? "Couldn't start" : 'Setting up…'}</span>
@@ -341,7 +368,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
                 <>
                   {issue && <Ref title="Issue" icon={CircleDot} text={`#${issue.number}`} />}
                   {mergeRequestNumber && <MergeRequestRef session={session} text={mergeRequestNumber} />}
-                  {branch && <Ref title="Branch" icon={GitBranch} text={branch} copy={copyable('branch name', branch)} branch />}
+                  {showsBranch && <Ref title="Branch" icon={GitBranch} text={branch} copy={copyable('branch name', branch)} branch />}
                 </>
               )}
             </div>

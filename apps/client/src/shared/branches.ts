@@ -104,3 +104,17 @@ export function namedByModel({ smartNamesOn, startedBySession, issue, typedBranc
   const title = smartNamesOn && !startedBySession;
   return { title, branch: title && !issue && !typedBranch?.trim() };
 }
+
+function wordsOf(text: string): string[] {
+  return text.normalize('NFKD').toLowerCase().replace(/['‘’ʼ]/g, '').match(/[a-z0-9]+/g) ?? [];
+}
+
+export function branchSaysMore(branch: string, title: string, issue?: number): boolean {
+  const inTitle = wordsOf(title);
+  const unaccented = wordsOf(title.normalize('NFD').replace(/\p{M}/gu, ''));
+  const cut = title.endsWith('…') ? inTitle.pop() : undefined;
+  const known = new Set([...inTitle, ...unaccented, ...(issue === undefined ? [] : [String(issue)])]);
+  const words = wordsOf(branch.slice(branch.indexOf('/') + 1));
+  const unknown = words.findIndex((word) => !known.has(word));
+  return unknown >= 0 && !(cut && words[unknown]!.startsWith(cut));
+}

@@ -97,10 +97,12 @@ export interface AcpTurn {
     | { permission: PermissionToolCall; from?: string; unawaited?: boolean; options?: Array<{ optionId: string; kind: string; name: string }> }
     | { notify: { method: string; params: Record<string, unknown> } }
     | { tool: ClaudeToolUse }
+    | { together: NonNullable<AcpTurn['after']> }
     | { skill: { toolCallId: string; name: string; text: string } }
     | { loomTool: { name: string; arguments?: Record<string, unknown>; token?: string; unreported?: boolean } }
   >;
   after?: Array<
+    | { together: NonNullable<AcpTurn['after']> }
     | string
     | { hold: string }
     | { update: Record<string, unknown>; session?: string }

@@ -51,7 +51,8 @@ import { DatesProvider } from './dates';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { DatabaseProblem } from './DatabaseProblem';
 import { FeedbackDialog } from './Feedback';
-import { inboxCount, inboxOrder, InboxList, isShownInInbox, useProjectsWithRemoved } from './Inbox';
+import { inboxCount, inboxOrder, InboxList, isShownInInbox, placedWhereItWas, sidebarOrder, useProjectsWithRemoved } from './Inbox';
+import { LeavingSessionProvider, useLeavingSessionStore } from './LeavingSession';
 import { groupKeyOf } from './my-forge-items';
 import { FoldedGroupsProvider, useFoldedGroupsStore } from './ProjectGroup';
 import { Logo } from './Logo';
@@ -177,16 +178,29 @@ function Workspace() {
     if (page?.returnFocus?.isConnected) page.returnFocus.focus();
     setPage(undefined);
   };
-  const select = (session: Session) => {
-    if (session.id !== selectedId) setReplyRequest(0);
-    setSelectedId(session.id);
+  const replaceSelected = (session: Session | undefined) => {
+    if (session?.id !== selectedId) setReplyRequest(0);
+    setSelectedId(session?.id);
     setTurnRequest(undefined);
     setCommand(undefined);
-    setView('session');
-    setPage(undefined);
+    if (!session) return;
     const now = sessionsNow.current.find((s) => s.id === session.id);
     if (now && isShownInInbox(now)) foldedGroups.setFolded('inbox', groupKeyOf({ id: session.projectId }), false);
   };
+  const select = (session: Session) => {
+    replaceSelected(session);
+    setView('session');
+    setPage(undefined);
+  };
+  const leavingSession = useLeavingSessionStore({
+    selectedId,
+    lists: (when) => sidebarOrder(when === 'before' ? sessionsNow.current.map(placedWhereItWas) : sessionsNow.current, projectsWithRemoved, groupByProject),
+    replace: replaceSelected,
+    select: (id) => {
+      const session = sessionsNow.current.find((s) => s.id === id);
+      if (session) select(session);
+    },
+  });
   useCleanupNotice(select);
   useNestedSessionToasts(select);
   useAgentRecoveredToasts(select);
@@ -356,6 +370,7 @@ function Workspace() {
         if (session) select(session);
         return;
       }
+      if (event.repeat && matchesShortcut(bindings.archive, event)) return event.preventDefault();
       const action = actions.find((a) => a.shortcut && matchesShortcut(a.shortcut, event));
       if (!action) return;
       event.preventDefault();
@@ -379,6 +394,7 @@ function Workspace() {
       <AddProjectContext.Provider value={openAddProject}>
       <SquashMergesProvider value={squashMerges}>
       <WindowLayoutProvider value={layout}>
+      <LeavingSessionProvider value={leavingSession}>
       <FoldedGroupsProvider value={foldedGroups}>
       <div className="app" style={{ '--inbox-width': `${layout.inboxWidth}px` } as CSSProperties}>
         <ContextMenuHost />
@@ -539,6 +555,7 @@ function Workspace() {
         )}
       </div>
       </FoldedGroupsProvider>
+      </LeavingSessionProvider>
       </WindowLayoutProvider>
       </SquashMergesProvider>
       </AddProjectContext.Provider>
