@@ -488,15 +488,15 @@ describe("Nested sessions' questions and Approval requests in the conversation o
   });
 
   it("drops what was typed in the card once its question got another answer or went on in the Session's own conversation", async () => {
-    const color: QuestionItem = {
+    const currencyOrOwn: QuestionItem = {
       ...currency,
       fields: [
         { key: 'q0', type: 'select', title: 'Currency', required: false, options: [{ value: 'eur', label: 'Euros' }, { value: 'usd', label: 'Dollars' }] },
         { key: 'q0_custom', type: 'text', title: 'Currency (other)', required: false },
       ],
     };
-    const main = showAsks([{ session: payment, ask: color }]);
-    act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Pay' }, color], { sessionId: payment.id }));
+    const main = showAsks([{ session: payment, ask: currencyOrOwn }]);
+    act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Pay' }, currencyOrOwn], { sessionId: payment.id }));
     const card = () => within(conversation().getByRole('group', { name: 'Question from Payment' }));
     const field = () => card().getByRole('textbox', { name: 'Your answer' }) as HTMLInputElement;
     fireEvent.change(field(), { target: { value: 'Yen' } });
@@ -508,7 +508,7 @@ describe("Nested sessions' questions and Approval requests in the conversation o
     openFromSidebar(root.title);
     expect(field().value).toBe('');
     await act(async () => fireEvent.click(card().getByRole('button', { name: 'Answer' })));
-    expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: color.id, answer: { q0: 'usd' } }]);
+    expect(main.calls('sessions.answer')).toEqual([{ id: payment.id, itemId: currencyOrOwn.id, answer: { q0: 'usd' } }]);
   });
 
   it('show them answered once they are, with nothing left to decide', () => {

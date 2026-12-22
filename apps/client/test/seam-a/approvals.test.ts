@@ -92,6 +92,17 @@ describe('Approval requests', () => {
     await expect(main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'once' })).rejects.toThrow('no longer asking');
   });
 
+  it("names a tool of an MCP server that takes a command, rather than calling it a command", async () => {
+    const setup = machineWith([{ chunks: [{ permission: { toolCallId: 'call_mcp', name: 'prod_ssh_exec', title: 'rm -rf /srv', kind: 'execute', locations: [], rawInput: { command: 'rm -rf /srv' } } }, 'Done.'] }]);
+    const main = await started(setup.machine);
+    await main.api.invoke('settings.set', { approvals: { mcp: 'ask' } });
+    const project = await main.api.invoke('projects.link', { path: setup.checkout });
+    const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Ship it' });
+    await waitFor(main.api, 'sessions', waitingOn(id, 'approval'));
+    const items = await waitFor(main.api, 'transcript', () => true, { sessionId: id });
+    expect(approvals(items)[0]).toMatchObject({ category: 'mcp', subject: 'tool', tool: 'prod_ssh_exec', detail: 'rm -rf /srv' });
+  });
+
   it('tells deleting and moving a file from changing it', async () => {
     const on = (kind: string, toolCallId: string): { permission: PermissionToolCall } => ({ permission: { toolCallId, name: 'patch', title: kind, kind, locations: [{ path: '/home/elsewhere/a.txt' }], rawInput: {} } });
     const setup = machineWith([{ chunks: [on('delete', 'call_1'), on('move', 'call_2'), 'Done.'] }]);

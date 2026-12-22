@@ -35,8 +35,9 @@ export function classifyApproval(action: ApprovalAction, context: ApprovalContex
 }
 
 export function approvalSubject(action: ApprovalAction): ApprovalSubject {
+  if (action.extension) return 'tool';
   if (action.command !== undefined) return 'command';
-  if (action.extension || !action.paths.length) return 'tool';
+  if (!action.paths.length) return 'tool';
   if (action.toolKind === 'read' || action.tool === 'read') return 'read';
   if (action.toolKind === 'delete' || action.toolKind === 'move') return action.toolKind;
   return onlyReads(action) ? 'tool' : 'change';

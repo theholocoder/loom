@@ -115,7 +115,7 @@ export function Composer({
   const latestClearKey = useRef(clearKey);
   latestClearKey.current = clearKey;
   useEffect(() => {
-    if (!clearKeyKnown) return;
+    if (!clearKeyKnown || (clearedFor === undefined && clearKey === undefined)) return;
     setClearedFor(clearKey);
     if (clearedFor === clearKey) return;
     if (answeredFor.current !== undefined && answeredFor.current === clearedFor) answeredFor.current = undefined;

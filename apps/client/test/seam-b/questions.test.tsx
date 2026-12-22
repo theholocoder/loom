@@ -304,13 +304,12 @@ describe('going on to the next question', () => {
     expect(step()).toBe('Sizes');
   });
 
-  it('goes on once with an Enter held down on Next', async () => {
-    const { panel, key } = openSession([questions]);
+  it('leaves an Enter held down on Next with nothing to press again', () => {
+    const { panel } = openSession([questions]);
     const primary = panel().querySelector('button.primary')!;
     const held = (repeat: boolean) => fireEvent.keyDown(primary, { key: 'Enter', code: 'Enter', repeat });
     expect(held(false)).toBe(true);
     expect(held(true)).toBe(false);
-    await key(primary, 'Enter', { repeat: true });
   });
 
   it('confirms no default with a second Enter in a row', async () => {
@@ -395,6 +394,21 @@ describe('choosing with the pointer', () => {
   });
 });
 
+describe('two questions at once', () => {
+  it("keep one's refusal off the other", async () => {
+    let refuse!: (error: Error) => void;
+    const first: TranscriptItem = { ...questions, fields: [fields[0]!] };
+    const second: TranscriptItem = { ...questions, id: 2, message: 'Which size?', fields: [fields[2]!] };
+    const { main, panel, step, pick, click } = openSession([first, second], { 'sessions.answer': () => new Promise<void>((_, reject) => (refuse = reject)) });
+    await pick('Red');
+    await click('Answer');
+    act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Add a button' }, { ...first, state: 'expired' }, second], { sessionId: 7 }));
+    await act(async () => refuse(new Error('The agent is no longer asking this question.')));
+    expect(step()).toBe('Which size?');
+    expect(within(panel()).queryByRole('alert')).toBeNull();
+  });
+});
+
 describe('the recap of the last question', () => {
   it('lists the earlier answers, each going back to its question, and counts those it sends', async () => {
     const { panel, prompt, step, click, pick, type } = openSession([questions]);
@@ -460,7 +474,7 @@ describe('opening another Session while a question waits', () => {
     expect(answers()).toEqual([{ id: 7, itemId: 1, answer: { q0: 'blue', q1: ['m'], q1_custom: 'XL', q2: 'exp' } }]);
   });
 
-  it('keeps what is typed while the conversation is still loading', async () => {
+  const openSlowly = () => {
     const main = new FakeMain({ projects: [project], sessions: [asking, other] });
     main.publish('transcript', [{ kind: 'user', id: 0, text: 'Add a button' }, questions], { sessionId: 7 });
     const loading: Array<() => void> = [];
@@ -477,6 +491,11 @@ describe('opening another Session while a question waits', () => {
     );
     const visit = (title: string) => act(async () => openFromSidebar(title));
     const prompt = () => screen.getByRole('textbox', { name: 'Prompt' });
+    return { main, load, visit, prompt };
+  };
+
+  it('keeps what is typed while the conversation is still loading', async () => {
+    const { main, load, visit, prompt } = openSlowly();
     await visit(asking.title);
     load();
     typeIn(prompt(), 'Green');
@@ -488,6 +507,23 @@ describe('opening another Session while a question waits', () => {
     expect(screen.getByRole('group', { name: 'Question' })).toBeTruthy();
     expect(main.calls('sessions.send')).toEqual([]);
     expect(promptText(prompt())).toBe('Green');
+  });
+
+  it('never sends an answer half typed to a question settled meanwhile, while the conversation loads', async () => {
+    const { main, load, visit, prompt } = openSlowly();
+    await visit(asking.title);
+    load();
+    typeIn(prompt(), 'Gre');
+    await visit(other.title);
+    settle(main, { state: 'expired' });
+    act(() => main.publish('sessions', [{ ...asking, waitingReason: 'finished' }, other]));
+    await visit(asking.title);
+    await act(async () => void fireEvent.keyDown(prompt(), { key: 'Enter' }));
+    expect(main.calls('sessions.send')).toEqual([]);
+    expect(prompt().getAttribute('aria-disabled')).toBe('true');
+    load();
+    expect(promptText(prompt())).toBe('');
+    expect(prompt().getAttribute('aria-disabled')).toBeNull();
   });
 
   it.each(['answered', 'dismissed', 'expired'] as const)('marks no Draft for an answer half typed, nor sends it as a message, once the question is %s', async (state) => {

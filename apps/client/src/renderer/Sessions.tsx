@@ -50,7 +50,7 @@ import { withNote, type PendingComment } from './diff-comments';
 import { useSessionMenu } from './SessionMenu';
 import { isFreeEscape, isSessionCovered } from './escape';
 import { addToContextMenu, selectedText } from './ContextMenu';
-import { SESSION_DRAFT, sessionDraft, useDraft, useDraftKeeper, useForgetDraft, useKeptState, useOwnersHolding } from './drafts';
+import { SESSION_DRAFT, sessionDraft, useDraft, useDraftKeeper, useDraftPart, useForgetDraft, useKeptState, useOwnersHolding } from './drafts';
 import { ErrorAlert } from './action';
 import { ForkedDivider, forkOriginOf, useSentFiles, type ForkOrigin, type MessageFork } from './Fork';
 import { forkableLength, forkedLength, type ForkableItem } from '../shared/fork';
@@ -730,6 +730,7 @@ export function SessionView({
   const shownEfforts = agentConfig && agentConfig.model === shownModel ? agentConfig.efforts : effortsOf(sessionModels.listed, shownModel);
   const [hasTyped, setHasTyped] = useState(false);
   const typedText = useRef('');
+  const [typedForQuestion] = useDraftPart<string>(sessionDraft(session.id), 'clearedFor');
   useDropSettledQuestions(session.id, items);
   const { panel, freeAnswer, stepKey, onTyped, onKeyDown: onQuestionKey } = useQuestionPanel(
     session.id,
@@ -884,7 +885,7 @@ export function SessionView({
       }
     : undefined;
 
-  const composerDisabled = readOnly || (asked && !freeAnswer) || !!session.worktreeMissing || setup === 'failed';
+  const composerDisabled = readOnly || (transcript === undefined && typedForQuestion !== undefined) || (asked && !freeAnswer) || !!session.worktreeMissing || setup === 'failed';
   const commentOnConversation = (event: ReactMouseEvent<HTMLElement>) => {
     const selection = window.getSelection();
     const inside = selection && selection.rangeCount > 0 && event.currentTarget.contains(selection.getRangeAt(0).commonAncestorContainer);
@@ -1176,7 +1177,7 @@ export function SessionView({
             placeholder={situation ?? (session.status === 'archived' ? 'Reply to reopen this Session…' : `Reply to ${session.agent}…`)}
             tips={situation === undefined}
             disabled={composerDisabled}
-            held={noWorktree || (session.waitingReason === 'question' && transcript === undefined)}
+            held={noWorktree}
             dock={panel && { ref: panel.ref, label: 'Question', above: <QuestionHead panel={panel} />, below: panel.buttons }}
             clearKey={stepKey}
             clearKeyKnown={transcript !== undefined}

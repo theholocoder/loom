@@ -316,6 +316,7 @@ export function useQuestionPanel(
       try {
         await onAnswer(item.id, answer);
       } catch (refusal) {
+        if (shownStep.current.itemId !== item.id) return;
         onRefused?.();
         throw refusal;
       }
@@ -428,7 +429,7 @@ function StepBody({ step, draft, disabled, onEdit, onPick }: { step: Step; draft
   const { main, free } = step;
   const value = draft[main.key];
   const own = free && free !== main ? draft[free.key] : undefined;
-  const title = main.title ?? main.key;
+  const title = nameOf(step);
   let body: ReactNode;
   switch (main.type) {
     case 'select':
