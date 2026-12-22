@@ -2,13 +2,13 @@ import type { SmartNamesSettings } from '../../shared/api';
 import type { Agents } from '../agents/registry';
 import { askToolLess, TOOL_LESS_FOLDERS, type ToolLessEnvironment } from '../agents/tool-less-run';
 import type { Clock } from '../clock';
+import { SEMANTIC_PREFIXES } from '../../shared/branches';
 import { titleOf } from './session-inputs';
 
 export const NAMING_TIMEOUT_MS = 30_000;
 
 const MAX_BRANCH_LENGTH = 48;
 
-const SEMANTIC_PREFIXES = ['feat', 'fix', 'refactor', 'perf', 'docs', 'test', 'build', 'ci', 'chore', 'style'];
 
 const SMART_BRANCH = new RegExp(`^(${SEMANTIC_PREFIXES.join('|')})/[a-z0-9]+(-[a-z0-9]+)*$`);
 

@@ -4,6 +4,7 @@ import type { Server, Session, UnsavedSession, UnsavedWork } from '../shared/api
 import { countText } from '../shared/counted';
 import { useApi, useTopic } from './api';
 import { CloseSessionDialog } from './Archive';
+import { useLeavingSession } from './LeavingSession';
 import { nestedSessionsBelow, useUnsavedWork } from './NestedSessions';
 import { worktreeServers } from './Servers';
 
@@ -14,6 +15,7 @@ export interface Deleter {
 
 export function useDelete(): Deleter {
   const api = useApi();
+  const leaving = useLeavingSession();
   const sessions = useTopic('sessions');
   const [asked, setAsked] = useState<{ session: Session; unsavedWork?: UnsavedWork; heldBack?: UnsavedSession[]; servers?: Server[] }>();
   const close = () => setAsked(undefined);
@@ -61,9 +63,18 @@ export function useDelete(): Deleter {
         const found = await serversAsked.current;
         serversAsked.current = undefined;
         if (found?.length && !asked.servers?.length) return;
-        const result = await api.invoke('sessions.delete', { id: asked.session.id, ...choice });
-        if (result.deleted) close();
-        else setAsked({ ...asked, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, asked.session.id) });
+        const left = leaving(asked.session.id, below);
+        const result = await api.invoke('sessions.delete', { id: asked.session.id, ...choice }).catch((error: unknown) => {
+          left('partly');
+          throw error;
+        });
+        if (result.deleted) {
+          close();
+          left();
+        } else {
+          left('partly');
+          setAsked({ ...asked, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, asked.session.id) });
+        }
       }}
       onCancel={close}
     />

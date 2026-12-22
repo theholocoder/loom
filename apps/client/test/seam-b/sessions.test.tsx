@@ -613,7 +613,10 @@ describe('a Session', () => {
     fireEvent.click(within(sessionMenu()).getByRole('menuitem', { name: 'Archive' }));
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toEqual([{ command: 'sessions.archive', params: { id: inWorktree.id } }]));
 
-    act(() => main.publish('sessions', [{ ...inWorktree, status: 'archived', waitingReason: undefined }]));
+    const archived: Session = { ...inWorktree, status: 'archived', waitingReason: undefined };
+    act(() => main.publish('sessions', [archived]));
+    await screen.findByText('No Session selected.');
+    act(() => main.publish('openSession', { sessionId: archived.id, click: 1 }));
     expect(within(sessionMenu()).queryByRole('menuitem', { name: 'Archive' })).toBeNull();
     expect(within(sessionMenu()).queryByRole('menuitem', { name: 'Snooze…' })).toBeNull();
     fireEvent.click(within(sessionMenu()).getByRole('menuitem', { name: 'Reopen' }));

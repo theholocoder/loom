@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempMachine, waitFor } from './harness';
+import { git, startMain, tempDir, tempMachine, waitFor } from './harness';
 import type { DiffFile, DiffSummary, EnvironmentStatus, Session } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -12,7 +12,7 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
   return !!found && check(found);
 };
 
-async function started(workingCopy: 'worktree' | 'checkout' = 'worktree', turns = 1, defaultBranch = 'main', maxUntrackedCounted?: number) {
+async function started(workingCopy: 'worktree' | 'checkout' = 'worktree', turns = 1, defaultBranch = 'main', maxUntrackedCounted?: number, userDataDir?: string) {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: Array.from({ length: turns }, () => ({ chunks: ['Done.'] })) } });
   const { origin, checkout } = machine.setUp(defaultBranch, (m) => {
@@ -24,7 +24,7 @@ async function started(workingCopy: 'worktree' | 'checkout' = 'worktree', turns 
     git(checkout, 'fetch', '--quiet', 'origin');
     return { origin, checkout };
   });
-  const main = await startMain({ machine, maxUntrackedCounted });
+  const main = await startMain({ machine, maxUntrackedCounted, userDataDir });
   await waitFor(main.api, 'environments', ready);
   const project = await main.api.invoke('projects.link', { path: checkout });
   const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy, prompt: 'Fix it' });
@@ -108,6 +108,19 @@ describe("a Session's diff", () => {
     await main.api.invoke('sessions.send', { id, prompt: 'More' });
 
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.diffStat?.files === 2 && s.diffStat.added === 3 && s.diffStat.removed === 0));
+  });
+
+  it('keeps the change counts of a Session across a restart, without opening it', async () => {
+    const userDataDir = tempDir('loom-diff-');
+    const { machine, main, id, path } = await started('worktree', 2, 'main', undefined, userDataDir);
+    writeFileSync(join(path, 'b.txt'), 'c\n');
+    await main.api.invoke('sessions.send', { id, prompt: 'More' });
+    await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.diffStat?.files === 1));
+    await main.close();
+
+    const again = await startMain({ machine, userDataDir });
+
+    expect((await again.api.invoke('sessions.list')).find((s) => s.id === id)!.diffStat).toEqual({ files: 1, added: 1, removed: 0 });
   });
 
   it("refuses paths the diff doesn't list, so no file outside it is read", async () => {

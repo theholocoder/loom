@@ -738,6 +738,7 @@ export interface Session {
   context?: ContextUsage;
   usage?: SessionUsage;
   waitingReason?: WaitingReason;
+  asks?: string;
   error?: string;
   unread: boolean;
   pinned?: true;

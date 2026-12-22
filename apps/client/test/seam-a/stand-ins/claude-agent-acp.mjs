@@ -59,6 +59,7 @@ async function play(chunks, current) {
     if (!chunk.unawaited) await elicited;
     if (chunk.tool && !(await useTool(inWorkingCopy(chunk.tool)))) break;
     if (chunk.skill) loadSkill(chunk.skill);
+    if (chunk.together) await Promise.all(chunk.together.map((one) => play([one], current)));
   }
 }
 

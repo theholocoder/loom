@@ -33,6 +33,7 @@ import { Topic } from '../topic';
 import type { Agents } from '../agents/registry';
 import { PerSession } from './per-session';
 import { fromRow, type NewSession, SessionStore } from './session-store';
+import { askedBy, type AskCard } from './ask-details';
 import { CHECKPOINT_MS, Transcripts, type NewItem, type ToolEvent } from './transcripts';
 import { NO_USAGE, SessionUsageMeter, type UsageFiling } from './session-usage';
 import { defaultBranchOf, SessionDiffs } from './session-diffs';
@@ -130,7 +131,7 @@ type Interruption = { sendNow?: number };
 type Run = { background?: true; interruption?: Interruption };
 const OUTPUT_PUBLISHED_EVERY_MS = 1000;
 const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed', 'closed', 'question-asked']);
-type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; error?: string };
+type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; asks?: string; error?: string };
 type LastRun = { waitingReason: 'finished' } | { waitingReason: 'error'; error: string };
 type Failure = { source: ErrorSource; evenIfWaiting?: boolean; limitResetsAt?: number };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
@@ -190,7 +191,7 @@ export class Sessions {
   private readonly reopening = new Map<number, Promise<void>>();
   private readonly scripts = new Map<number, RunningScript>();
   private readonly scriptFailures = new Map<number, string>();
-  private readonly archivedFrom: Map<number, WaitingReason>;
+  private readonly archivedFrom: Map<number, Pick<StatusChange, 'waitingReason' | 'error'>>;
   private readonly removing = new Set<number>();
   private readonly asks: Map<number, Map<number, string>>;
   private readonly grants: Map<number, Set<ApprovalCategory>>;
@@ -329,6 +330,7 @@ export class Sessions {
       sessions.endRun(session.id);
       sessions.transcripts.add(session.id, { kind: 'interruption', by: 'quit' });
       sessions.setStatus(session.id, { status: 'waiting', waitingReason: 'interrupted' });
+      sessions.store.update(session.id, { diffStat: undefined });
     }
     sessions.snoozes.start();
     sessions.limitContinues.start();
@@ -798,10 +800,12 @@ export class Sessions {
     if (this.store.get(id).status !== 'archived') throw new UserError('This Session is not archived.');
     const gone = await this.reopen(id, startFresh, () => {
       this.assertCanReopen(id);
-      this.setStatus(id, { status: 'waiting', waitingReason: this.archivedFrom.get(id) ?? 'finished' });
+      this.setStatus(id, { status: 'waiting', ...(this.archivedFrom.get(id) ?? { waitingReason: 'finished' }) });
       this.archivedFrom.delete(id);
     });
-    return gone ? { reopened: false, branchGone: gone } : { reopened: true };
+    if (gone) return { reopened: false, branchGone: gone };
+    void this.diffs.lookUpStat(id);
+    return { reopened: true };
   }
 
   private async prompt(id: number, text: string, newAttachments: NewAttachment[], { reopening = false, byParent = false, carriesResults = false } = {}): Promise<MessageDelivery> {
@@ -1023,7 +1027,8 @@ export class Sessions {
   private runEnded(id: number, reason: Extract<WaitingReason, 'finished' | 'stopped'>): void {
     if (this.runningInBackground(id) === 0) return this.setStatus(id, { status: 'waiting', waitingReason: reason });
     this.betweenRuns.set(id, { waitingReason: 'finished' });
-    if (!this.asks.has(id)) this.setStatus(id, { status: 'working' });
+    if (this.asks.has(id)) this.showLatestAsk(id);
+    else this.setStatus(id, { status: 'working' });
     this.backgroundChanged(id);
   }
 
@@ -1063,9 +1068,10 @@ export class Sessions {
       asked.delete(seq);
       this.transcripts.replace(id, { ...item, state: 'expired' });
     }
-    if (asked.size > 0) return;
-    this.asks.delete(id);
-    if (this.store.get(id).status === 'waiting' && !this.isOnLastRunsError(id)) this.setStatus(id, { status: 'working' });
+    if (asked.size === 0) this.asks.delete(id);
+    if (this.isOnLastRunsError(id)) return;
+    if (asked.size > 0) return this.showLatestAsk(id);
+    if (this.store.get(id).status === 'waiting') this.setStatus(id, { status: 'working' });
   }
 
   private isOnLastRunsError(id: number): boolean {
@@ -1381,7 +1387,6 @@ export class Sessions {
       id,
       requestId,
       withoutUndefined({ kind: 'approval' as const, toolCallId: action.toolCallId, title: action.title, tool: action.tool, actionKind: actionKindOf(action), detail, folder: folderToShow(action, session.workingCopy.path), category, defaultBranch, always: category === undefined ? action.always : undefined, state: 'asked' as const, subagent }),
-      'approval',
     );
   }
 
@@ -1404,10 +1409,9 @@ export class Sessions {
     asked?.delete(itemId);
     if (asked?.size === 0) this.asks.delete(id);
     this.transcripts.replace(id, settled);
-    if (!this.asks.has(id)) {
-      if (this.runs.has(id)) this.restartWorkingTime(id);
-      this.setStatus(id, { status: 'working' });
-    }
+    if (this.asks.has(id)) return this.showLatestAsk(id);
+    if (this.runs.has(id)) this.restartWorkingTime(id);
+    this.setStatus(id, { status: 'working' });
   }
 
   private inRun(id: number): boolean {
@@ -1772,7 +1776,7 @@ export class Sessions {
   private markArchived(id: number): void {
     const was = this.store.get(id);
     if (was.status === 'archived') return;
-    this.archivedFrom.set(id, inRunOrAsking(was) ? 'stopped' : (was.waitingReason ?? 'finished'));
+    this.archivedFrom.set(id, inRunOrAsking(was) ? { waitingReason: 'stopped' } : { waitingReason: was.waitingReason ?? 'finished', error: was.error });
     this.endRun(id);
     this.nestedSessionInbox.drop(id);
     this.setStatus(id, { status: 'archived' });
@@ -2455,14 +2459,23 @@ export class Sessions {
     return !this.inRun(id) && !this.archiving.has(id) && !this.deleting.has(id) && !this.removing.has(session.projectId);
   }
 
-  private ask(id: number, requestId: string, card: NewItem, reason: Extract<WaitingReason, 'question' | 'approval'> = 'question'): void {
+  private ask(id: number, requestId: string, card: AskCard): void {
     this.transcripts.endStreaming(id);
     this.transcripts.add(id, card);
     const seq = this.transcripts.of(id).value.length - 1;
     let asked = this.asks.get(id);
     if (!asked) this.asks.set(id, (asked = new Map()));
     asked.set(seq, requestId);
-    this.setStatus(id, { status: 'waiting', waitingReason: reason });
+    this.setStatus(id, { status: 'waiting', ...askedBy(card) });
+  }
+
+  private showLatestAsk(id: number): void {
+    const latest = [...(this.asks.get(id)?.keys() ?? [])].at(-1);
+    const card = latest === undefined ? undefined : this.transcripts.of(id).value[latest];
+    if (card?.kind === 'question' || card?.kind === 'trust' || card?.kind === 'approval') {
+      this.limitContinues.clear(id);
+      this.store.update(id, { ...askedBy(card), error: undefined, continuesAt: undefined });
+    }
   }
 
   diff(id: number, scope: DiffScope = 'all'): Promise<DiffSummary> {
@@ -2568,7 +2581,7 @@ export class Sessions {
     return !!subagent && this.subagents.find(id, subagent.id)?.status === 'running';
   }
 
-  private setStatus(id: number, { status, waitingReason, error }: StatusChange): void {
+  private setStatus(id: number, { status, waitingReason, asks, error }: StatusChange): void {
     const updatedAt = this.options.clock.now();
     const unread = status === 'waiting';
     const was = this.store.get(id);
@@ -2582,7 +2595,7 @@ export class Sessions {
     this.limitContinues.clear(id);
     const movesOn = status === 'working' || (was.status === 'archived' && status !== 'archived');
     if (!this.archiving.has(id) && (movesOn || !was.archiving?.error)) this.archiveProgress.clear(id);
-    this.store.update(id, { status, waitingReason, error, unread, updatedAt, snoozedUntil: undefined, continuesAt: undefined, ...(status === 'archived' ? { pinned: undefined } : {}) });
+    this.store.update(id, { status, waitingReason, asks, error, unread, updatedAt, snoozedUntil: undefined, continuesAt: undefined, ...(status === 'archived' ? { pinned: undefined } : {}) });
     this.watchIdle(id);
     this.watchStuck(id);
     const reason = waitingReason ?? 'finished';

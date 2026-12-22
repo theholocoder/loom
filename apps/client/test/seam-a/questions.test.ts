@@ -141,6 +141,19 @@ describe("the agent's questions", () => {
     await expect(answer({ target: 'staging', regions: ['eu'], confirm: true })).rejects.toThrow('The agent is no longer asking this question.');
   });
 
+  it('says on the Session what it asks, on one line: the first question of a list, cut when long', async () => {
+    const choice = (description: string) => ({ type: 'string', title: 'Database', description, oneOf: [{ const: 'pg', title: 'Postgres' }] });
+    const form = (message: string, description: string) => ({ elicit: { message, requestedSchema: { type: 'object', properties: { q0: choice(description), q1: choice('And then?') }, required: [] } } });
+    const { main, id, card } = await askedSession([{ chunks: [form('Please answer the following questions.', 'Which database\n should the migration target?'), form('', `Why ${'so '.repeat(200)}long?`)] }]);
+    const asks = async () => (await main.api.invoke('sessions.list')).find((s) => s.id === id)!.asks;
+    expect(await asks()).toBe('Which database should the migration target?');
+
+    await main.api.invoke('sessions.answer', { id, itemId: card.id, answer: { q0: 'pg' } });
+    await waitFor(main.api, 'sessions', session(id, (s) => !!s.asks?.startsWith('Why so so')));
+    expect(await asks()).toMatch(/^Why so .*…$/);
+    expect((await asks())!.length).toBeLessThanOrEqual(200);
+  });
+
   it('holds new prompts while a question is asked, and a question lost with its run can no longer be answered', async () => {
     const userDataDir = tempDir('loom-questions-');
     const { machine, main, id, card } = await askedSession([{ chunks: [colorQuestion] }], userDataDir);

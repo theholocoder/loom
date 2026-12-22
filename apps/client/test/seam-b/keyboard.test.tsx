@@ -213,7 +213,6 @@ describe('the Undo toast', () => {
     press('j', document.body);
     press('e');
     await waitFor(() => expect(toast()?.textContent).toContain('Archived “Session 1”'));
-    press('j', document.body);
     expect(openSessionTitle()).toBe('Session 2');
     press('u', document.body);
     await waitFor(() => expect(toast()?.textContent).toContain('Marked “Session 2” unread'));
@@ -223,7 +222,8 @@ describe('the Undo toast', () => {
     expect(toast()?.textContent).toContain('Archived “Session 1”');
 
     await act(async () => fireEvent.click(within(toast()!).getByRole('button', { name: 'Undo' })));
-    expect(main.invoked.at(-1)).toEqual({ command: 'sessions.unarchive', params: { id: 1 } });
+    expect(main.calls('sessions.unarchive')).toEqual([{ id: 1 }]);
+    expect(openSessionTitle()).toBe('Session 1');
     expect(toast()).toBeNull();
   });
 

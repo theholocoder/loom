@@ -81,11 +81,13 @@ describe('Approval requests', () => {
     const setup = machineWith((checkout) => [{ chunks: ['Pushing.', shell('git push --force origin HEAD', checkout), 'Pushed.'] }]);
     const { main, id, items } = await startSession(setup, 'worktree');
     await waitFor(main.api, 'sessions', waitingOn(id, 'approval'));
+    expect((await main.api.invoke('sessions.list'))[0]!.asks).toBe('git push --force origin HEAD');
     const [card] = approvals(items);
     expect(card).toEqual({ kind: 'approval', id: 2, toolCallId: 'call_sh', title: 'git push --force origin HEAD', tool: 'shell', actionKind: 'command', detail: 'git push --force origin HEAD', folder: setup.checkout, category: 'otherPush', state: 'asked' });
 
     await main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'once' });
     await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
+    expect((await main.api.invoke('sessions.list'))[0]).not.toHaveProperty('asks');
     expect(permissionAnswers(setup.machine)).toEqual(['once']);
     const after = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent' && i.text === 'Pushed.'), { sessionId: id });
     expect(approvals(after)[0]?.state).toBe('approved');

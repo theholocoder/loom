@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import type { Session } from '../shared/api';
 import { useApi } from './api';
 import { useDates } from './dates';
+import { useLeavingSession } from './LeavingSession';
 import { Popover } from './Popover';
 
 const HOUR = 3_600_000;
@@ -54,10 +55,12 @@ export function SnoozeButton({ session, onOpenChange, onError }: { session: Sess
 export function SnoozeMenu({ anchor, session, onClose, onError }: { anchor: RefObject<HTMLElement | null>; session: Session; onClose: () => void; onError: (message: string) => void }) {
   const api = useApi();
   const dates = useDates();
+  const leaving = useLeavingSession();
   const [custom, setCustom] = useState(false);
   const snooze = (until: number) => {
     onClose();
-    api.invoke('sessions.snooze', { id: session.id, until }).catch((e: unknown) => onError((e as Error).message));
+    const left = leaving(session.id);
+    api.invoke('sessions.snooze', { id: session.id, until }).then(() => left()).catch((e: unknown) => onError((e as Error).message));
   };
   const now = Date.now();
   return custom ? (

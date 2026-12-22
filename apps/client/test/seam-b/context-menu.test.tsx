@@ -431,7 +431,7 @@ describe('copying from any right-click', () => {
   it("copies a branch's name, and a worktree's path and name", async () => {
     const fix = session({ title: 'Fix login', workingCopy: { kind: 'worktree', path: '/wt/fix-login' }, branch: 'loom/fix-login' });
     renderApp([fix]);
-    fireEvent.contextMenu(within(card('Fix login')).getByText('loom/fix-login'));
+    fireEvent.contextMenu(within(card('Fix login')).getByText('Finished'));
     expect(items().slice(-2)).toEqual(['—', 'Copy branch name']);
     pick('Copy branch name');
     await waitFor(() => expect(clipboard).toEqual(['loom/fix-login']));

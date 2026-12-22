@@ -9,6 +9,7 @@ import { useApi, useTopic } from './api';
 import { worktreeServers } from './Servers';
 import { useToast } from './Toast';
 import { ErrorAlert, useAction } from './action';
+import { useLeavingSession } from './LeavingSession';
 
 export interface Archiver {
   archive: (session: Session) => Promise<void>;
@@ -22,6 +23,7 @@ const BEING_ARCHIVED = 'This Session is being archived.';
 export function useArchive(): Archiver {
   const api = useApi();
   const toast = useToast();
+  const leaving = useLeavingSession();
   const sessions = useTopic('sessions');
   const asked = askedIn.get(api) ?? askedIn.set(api, new Set()).get(api)!;
   const [held, setHeld] = useState<{ session: Session; unsavedWork?: UnsavedWork; heldBack?: UnsavedSession[]; servers?: Server[]; withSessions?: true; error?: string }>();
@@ -35,19 +37,21 @@ export function useArchive(): Archiver {
       const servers = await worktreeServers(api, session.id);
       if (nestedSessionsBelow(session, sessions).some((s) => s.status !== 'archived')) return setHeld({ session, servers, withSessions: true });
       if (servers.length) return setHeld({ session, servers });
+      const left = leaving(session.id);
       const result = await api.invoke('sessions.archive', { id: session.id });
       if (!result.archived) return setHeld({ session, unsavedWork: result.unsavedWork, heldBack: result.heldBack });
-      archived(session, 0);
+      archived(session, 0, left());
     } finally {
       asked.delete(session.id);
     }
   };
-  const archived = (session: Session, sessionsArchived: number) => {
+  const archived = (session: Session, sessionsArchived: number, selectAgain: (() => void) | undefined) => {
     const queued = session.queue?.length ?? 0;
     const kept = queued === 0 ? '' : queued === 1 ? '; its queued message is kept for when it reopens' : `; its ${queued} queued messages are kept for when it reopens`;
     const undo = async () => {
       const result = await api.invoke('sessions.unarchive', { id: session.id });
       if (!result.reopened) throw new Error(`its branch ${result.branchGone} is gone; reopen the Session to start fresh.`);
+      selectAgain?.();
     };
     toast.show({ message: `Archived “${session.title}”${sessionsArchived ? ` and its ${countText(sessionsArchived, 'Nested session')}` : ''}${kept}`, undo });
   };
@@ -73,17 +77,23 @@ export function useArchive(): Archiver {
         if (asked.has(id)) throw new UserError(BEING_ARCHIVED);
         setHeld(undefined);
         let result: ArchiveResult;
+        const left = leaving(id, unarchived);
         asked.add(id);
         try {
           result = await api.invoke('sessions.archive', { id, ...choice });
         } catch (e) {
+          left('partly');
           const shown = (await api.invoke('sessions.list').catch(() => [])).find((s) => s.id === id)?.archiving?.error;
           return shown ? undefined : setHeld({ ...held, error: (e as Error).message });
         } finally {
           asked.delete(id);
         }
-        if (!result.archived) return setHeld({ ...held, error: undefined, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, held.session.id) });
-        if (!choice.discard) archived(held.session, sessionsArchived);
+        if (!result.archived) {
+          left('partly');
+          return setHeld({ ...held, error: undefined, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, held.session.id) });
+        }
+        const selectAgain = left();
+        if (!choice.discard) archived(held.session, sessionsArchived, selectAgain);
       }}
       onCancel={() => setHeld(undefined)}
     />
