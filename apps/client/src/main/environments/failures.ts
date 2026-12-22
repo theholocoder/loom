@@ -35,6 +35,7 @@ const EXPLAINERS: Explainer[] = [
   (out) => (/Authentication failed|could not read Username|terminal prompts disabled/i.test(out) ? "the server didn't accept your credentials" : undefined),
   (out) => (/Repository not found|does not appear to be a git repository/i.test(out) ? "the repository wasn't found, or you don't have access to it" : undefined),
   // The Forge CLIs only: git would say these of other things (a hook's "command not found", say).
+  (out, cli) => (cli !== 'git' && /merge conflicts|merge commit cannot be cleanly created/i.test(out) ? 'there are merge conflicts to resolve' : undefined),
   (out, cli) => (cli !== 'git' && /\b401\b|not logged in|auth login|unauthorized|no token/i.test(out) ? `${cli} isn't signed in: run \`${cli} auth login\`` : undefined),
   (out, cli) => (cli !== 'git' && /rate limit/i.test(out) ? 'the Forge API rate limit is used up: try again in a while' : undefined),
   (out, cli) => (cli !== 'git' && /\b403\b|Forbidden/i.test(out) ? "you don't have permission to do that" : undefined),

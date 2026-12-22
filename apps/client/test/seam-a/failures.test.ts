@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { describeFailure } from '../../src/main/environments/failures';
-import { splitDetails } from '../../src/shared/errors';
+import { commandFailure, describeFailure } from '../../src/main/environments/failures';
+import { splitDetails, UserError } from '../../src/shared/errors';
 
 const failed = (command: string, stderr: string, exitCode = 128) => splitDetails(describeFailure(command, { path: `/usr/bin/${command}`, exitCode, stdout: '', stderr }));
 
@@ -29,6 +29,10 @@ describe('why git or a Forge CLI failed, in a sentence', () => {
     ['glab', 'Get "https://gitlab.example.org/api/v4/user": EOF', "couldn't connect to the server: check your network connection"],
     ['git', "fatal: could not read Username for 'https://github.com': terminal prompts disabled", "the server didn't accept your credentials"],
     ['git', "fatal: '/home/dev/worktrees/fix-it' contains modified or untracked files, use --force to delete it", 'it has changes that would be lost'],
+    ['git', 'Auto-merging a.txt\nCONFLICT (content): Merge conflict in a.txt\nAutomatic merge failed; fix conflicts and then commit the result.', 'there are merge conflicts to resolve'],
+    ['gh', 'GraphQL: Pull Request has merge conflicts (mergePullRequest)', 'there are merge conflicts to resolve'],
+    ['gh', 'X Pull request a/b#401 is not mergeable: the merge commit cannot be cleanly created.\nTo have the pull request merged after all the requirements have been met, add the `--auto` flag.', 'there are merge conflicts to resolve'],
+    ['glab', 'ERROR  \n          \n  Merge conflicts exist; resolve the conflicts and try again, or merge  \n  locally.', 'there are merge conflicts to resolve'],
     ['gh', 'To get started with GitHub CLI, please run:  gh auth login', "gh isn't signed in: run `gh auth login`"],
     ['glab', 'ERROR: 401 Unauthorized', "glab isn't signed in: run `glab auth login`"],
     ['gh', 'GraphQL: Could not resolve to a PullRequest with the number of 99. (repository.pullRequest)', "there's no such pull request"],
@@ -36,6 +40,20 @@ describe('why git or a Forge CLI failed, in a sentence', () => {
     ['gh', 'API rate limit exceeded for user ID 1. (HTTP 403)', 'the Forge API rate limit is used up: try again in a while'],
   ])('%s: %s', (command, stderr, sentence) => {
     expect(failed(command, stderr)).toEqual({ message: sentence, details: stderr });
+  });
+
+  it.each([
+    ['gh', 'GraphQL: Pull Request has merge conflicts (mergePullRequest)'],
+    ['glab', 'merge conflicts exist; resolve the conflicts and try again, or merge locally'],
+  ])('expects %s to refuse a merge over conflicts', (command, stderr) => {
+    const failure = commandFailure(`${command} merge failed`, command, { path: `/usr/bin/${command}`, exitCode: 1, stdout: '', stderr });
+    expect(failure).toBeInstanceOf(UserError);
+    expect(splitDetails(failure.message).message).toBe(`${command} merge failed: there are merge conflicts to resolve`);
+  });
+
+  it("doesn't take a git hook's check for merge conflicts for a conflict", () => {
+    const stderr = 'lint: 2 errors\nCheck for merge conflicts: passed';
+    expect(failed('git', stderr, 1)).toEqual({ message: 'lint: 2 errors', details: stderr });
   });
 
   it("gives the first line of a message it doesn't know, without the tool's prefix, and all of it as Details", () => {
