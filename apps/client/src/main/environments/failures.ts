@@ -51,8 +51,9 @@ function outputOf(result: ExecResult): string {
 }
 
 function explanation(command: string, output: string): string | undefined {
+  const unwrapped = output.replace(/\s*\n\s*/g, ' ');
   for (const explain of EXPLAINERS) {
-    const said = explain(output, command);
+    const said = explain(unwrapped, command);
     if (said) return said;
   }
   return undefined;

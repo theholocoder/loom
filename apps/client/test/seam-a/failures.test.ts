@@ -23,6 +23,8 @@ describe('why git or a Forge CLI failed, in a sentence', () => {
     ['glab', 'ERROR  \n          \n  Get "https://gitlab.example.org/api/v4/projects/7/pipelines/1/jobs?per_page=100": read tcp 10.0.0.2:51234->10.0.0.1:443: read: connection reset by peer.', "couldn't connect to the server: check your network connection"],
     ['glab', 'ERROR  \n          \n  Get "https://gitlab.example.org/api/v4/projects/7/pipelines/1/jobs?per_page=100": context deadline exceeded (Client.Timeout exceeded while awaiting headers).', "couldn't connect to the server: check your network connection"],
     ['gh', 'Post "https://api.github.com/graphql": net/http: TLS handshake timeout', "couldn't connect to the server: check your network connection"],
+    ['glab', 'ERROR  \n          \n  Get "https://gitlab.example.org/api/v4/projects/7/merge_requests/3": dial tcp: lookup  \n  gitlab.example.org: no such host.', "couldn't reach gitlab.example.org: check your network connection"],
+    ['glab', 'ERROR  \n          \n  Get "https://gitlab.example.org/api/v4/projects/7/merge_requests/3": net/http: TLS  \r\n  handshake timeout.', "couldn't connect to the server: check your network connection"],
     ['gh', 'Get "https://api.github.com/repos/a/b/pulls/1": unexpected EOF', "couldn't connect to the server: check your network connection"],
     ['glab', 'Get "https://gitlab.example.org/api/v4/user": EOF', "couldn't connect to the server: check your network connection"],
     ['git', "fatal: could not read Username for 'https://github.com': terminal prompts disabled", "the server didn't accept your credentials"],

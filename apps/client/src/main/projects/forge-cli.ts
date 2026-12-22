@@ -1,14 +1,18 @@
-import { FORGE_CLI, type ForgeKind } from '../../shared/api';
-import { exec, type BridgeCall, type ExecResult } from '../environments/exec';
+import { FORGE_CLI, FORGE_NAMES, type ForgeKind } from '../../shared/api';
+import { exec, isTimeout, type BridgeCall, type ExecResult } from '../environments/exec';
 import { commandFailure } from '../environments/failures';
-import { withDetails } from '../../shared/errors';
+import { UserError, withDetails } from '../../shared/errors';
 
 const JSON_TIMEOUT_MS = 30_000;
 
 export async function runForgeCli(call: BridgeCall, kind: ForgeKind, args: string[], timeoutMs: number, workingCopy?: string): Promise<ExecResult> {
   const cli = FORGE_CLI[kind];
-  const result = await exec(call, cli, args, timeoutMs, kind === 'gitlab' ? workingCopy : undefined);
-  if (result.exitCode !== 0) throw commandFailure(`${cli} ${args[0]} ${args[1]} failed`, cli, result);
+  const what = `${cli} ${args[0]} ${args[1]}`;
+  const result = await exec(call, cli, args, timeoutMs, kind === 'gitlab' ? workingCopy : undefined).catch((error: unknown) => {
+    if (!isTimeout(error)) throw error;
+    throw new UserError(`${FORGE_NAMES[kind]} didn't answer in time: Loom stopped \`${what}\` after ${timeoutMs / 1000} seconds`, { cause: error });
+  });
+  if (result.exitCode !== 0) throw commandFailure(`${what} failed`, cli, result);
   return result;
 }
 
