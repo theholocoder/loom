@@ -245,6 +245,11 @@ async function open(title: string): Promise<void> {
   await window.waitForTimeout(1_500);
 }
 
+async function expandSection(name: RegExp): Promise<void> {
+  const section = window.getByRole('button', { name }).first();
+  if ((await section.getAttribute('aria-expanded')) === 'false') await section.click();
+}
+
 async function both(name: string): Promise<void> {
   for (const [scheme, theme] of Object.entries(themes)) {
     await invoke('settings.set', { theme });
@@ -286,10 +291,10 @@ try {
   mkdirSync(target, { recursive: true });
 
   await open('Fix the cart total rounding');
-  await window.keyboard.press('d');
+  await window.getByRole('button', { name: /^Show changes/ }).click();
   await window.getByText(/^Worked/).first().click();
-  const workingSection = window.getByRole('button', { name: /^Working/ }).first();
-  if ((await workingSection.getAttribute('aria-expanded')) === 'false') await workingSection.click();
+  await expandSection(/^Pending approval/);
+  await expandSection(/^Working/);
   await both('session');
 
   await open('Rate-limit the webhook retries');
