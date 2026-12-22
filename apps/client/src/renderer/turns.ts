@@ -1,4 +1,4 @@
-import type { ToolItem, TranscriptItem } from '../shared/api';
+import type { ApprovalItem, ToolItem, TranscriptItem } from '../shared/api';
 
 export type Said = Extract<TranscriptItem, { kind: 'agent' | 'thinking' }>;
 type Agent = Extract<TranscriptItem, { kind: 'agent' }>;
@@ -12,6 +12,23 @@ export interface TurnWork {
   work: TurnPart[];
   calls: ToolItem[];
   workedMs?: number;
+}
+
+export interface WorkOutcomes {
+  failed: number;
+  approved: number;
+  denied: number;
+}
+
+export function outcomesOf({ work, calls }: TurnWork): WorkOutcomes {
+  const settled = work.filter((part): part is ApprovalItem => 'kind' in part && part.kind === 'approval');
+  const denied = settled.filter((approval) => approval.state === 'denied');
+  const deniedCalls = new Set(denied.map((approval) => approval.toolCallId));
+  return {
+    failed: calls.filter((call) => call.status === 'failed' && !deniedCalls.has(call.toolCallId)).length,
+    approved: settled.filter((approval) => approval.state.startsWith('approved')).length,
+    denied: denied.length,
+  };
 }
 
 export function turnsOf(items: TranscriptItem[]): TranscriptItem[][] {

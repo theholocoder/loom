@@ -27,7 +27,7 @@ function Fold({ className, head, open, onToggle, children }: { className: string
   );
 }
 
-export function FoldLine({ className, label, children }: { className: string; label: string; children: ReactNode }) {
+export function FoldLine({ className, label, children }: { className: string; label: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <Fold className={className} open={open} onToggle={() => setOpen(!open)} head={<span>{label}</span>}>
