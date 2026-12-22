@@ -82,7 +82,7 @@ describe('Approval requests', () => {
     const { main, id, items } = await startSession(setup, 'worktree');
     await waitFor(main.api, 'sessions', waitingOn(id, 'approval'));
     const [card] = approvals(items);
-    expect(card).toEqual({ kind: 'approval', id: 2, toolCallId: 'call_sh', title: 'git push --force origin HEAD', tool: 'shell', subject: 'command', detail: 'git push --force origin HEAD', folder: setup.checkout, category: 'otherPush', state: 'asked' });
+    expect(card).toEqual({ kind: 'approval', id: 2, toolCallId: 'call_sh', title: 'git push --force origin HEAD', tool: 'shell', actionKind: 'command', detail: 'git push --force origin HEAD', folder: setup.checkout, category: 'otherPush', state: 'asked' });
 
     await main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'once' });
     await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
@@ -100,21 +100,21 @@ describe('Approval requests', () => {
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Ship it' });
     await waitFor(main.api, 'sessions', waitingOn(id, 'approval'));
     const items = await waitFor(main.api, 'transcript', () => true, { sessionId: id });
-    expect(approvals(items)[0]).toMatchObject({ category: 'mcp', subject: 'tool', tool: 'prod_ssh_exec', detail: 'rm -rf /srv' });
+    expect(approvals(items)[0]).toMatchObject({ category: 'mcp', actionKind: 'tool', tool: 'prod_ssh_exec', detail: 'rm -rf /srv' });
   });
 
   it('tells deleting and moving a file from changing it', async () => {
     const on = (kind: string, toolCallId: string): { permission: PermissionToolCall } => ({ permission: { toolCallId, name: 'patch', title: kind, kind, locations: [{ path: '/home/elsewhere/a.txt' }], rawInput: {} } });
     const setup = machineWith([{ chunks: [on('delete', 'call_1'), on('move', 'call_2'), 'Done.'] }]);
     const { main, id, items } = await startSession(setup, 'worktree');
-    expect(approvals(items)[0]).toMatchObject({ subject: 'delete' });
+    expect(approvals(items)[0]).toMatchObject({ actionKind: 'delete' });
     await main.api.invoke('sessions.approve', { id, itemId: approvals(items)[0]!.id, decision: 'once' });
     const later = await waitFor(main.api, 'transcript', (list) => approvals(list).length === 2, { sessionId: id });
-    expect(approvals(later)[1]).toMatchObject({ subject: 'move' });
+    expect(approvals(later)[1]).toMatchObject({ actionKind: 'move' });
   });
 
   it('keeps the folder a command runs in, unless it is the working copy', async () => {
-    const setup = machineWith((checkout) => [{ chunks: [shell('rm -rf ../build-cache', `${checkout}/`, 'call_1'), shell('rm -rf ../build-cache', '/opt', 'call_2'), 'Done.'] }]);
+    const setup = machineWith((checkout) => [{ chunks: [shell('rm -rf ../build-cache', `${checkout}/`, 'call_1'), shell('rm -rf ../build-cache', '/opt', 'call_2'), shell('sudo rm -rf cache', '..', 'call_3'), 'Done.'] }]);
     const { main, id, items } = await startSession(setup, 'checkout');
     const [first] = approvals(items);
     expect(first).toMatchObject({ detail: 'rm -rf ../build-cache', state: 'asked' });
@@ -122,6 +122,9 @@ describe('Approval requests', () => {
     await main.api.invoke('sessions.approve', { id, itemId: first!.id, decision: 'once' });
     const later = await waitFor(main.api, 'transcript', (list) => approvals(list).length === 2, { sessionId: id });
     expect(approvals(later)[1]).toMatchObject({ folder: '/opt' });
+    await main.api.invoke('sessions.approve', { id, itemId: approvals(later)[1]!.id, decision: 'once' });
+    const last = await waitFor(main.api, 'transcript', (list) => approvals(list).length === 3, { sessionId: id });
+    expect(approvals(last)[2]?.folder).toBe(setup.checkout.replaceAll('\\', '/').replace(/\/[^/]+$/, ''));
   });
 
   it("answers itself what its policy allows: a plain push of the Session's own branch, a gh command that changes nothing, a read elsewhere", async () => {
@@ -153,7 +156,7 @@ describe('Approval requests', () => {
     ]);
     const { main, id, items: first } = await startSession(setup, 'worktree');
     const [card] = approvals(first);
-    expect(card).toMatchObject({ tool: 'write', subject: 'change', detail: '/home/elsewhere/a.txt', category: 'writeElsewhere' });
+    expect(card).toMatchObject({ tool: 'write', actionKind: 'change', detail: '/home/elsewhere/a.txt', category: 'writeElsewhere' });
     await main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'session' });
     const items = await waitFor(main.api, 'transcript', (list) => approvals(list).length === 2, { sessionId: id });
     expect(approvals(items).map((a) => [a.category, a.state])).toEqual([
@@ -175,7 +178,7 @@ describe('Approval requests', () => {
     const setup = machineWith((checkout) => [{ chunks: [shell('npm test && npx biome check src/', checkout, 'call_npm'), shell('git push --force origin HEAD', checkout, 'call_push'), 'Done.'] }]);
     const { main, id, items } = await startSession(setup, 'worktree');
     const [card] = approvals(items);
-    expect(card).toEqual({ kind: 'approval', id: 1, toolCallId: 'call_npm', title: 'npm test && npx biome check src/', tool: 'shell', subject: 'command', detail: 'npm test && npx biome check src/', folder: setup.checkout, always: true, state: 'asked' });
+    expect(card).toEqual({ kind: 'approval', id: 1, toolCallId: 'call_npm', title: 'npm test && npx biome check src/', tool: 'shell', actionKind: 'command', detail: 'npm test && npx biome check src/', folder: setup.checkout, always: true, state: 'asked' });
     await expect(main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'session' })).rejects.toThrow('only be approved once');
     await main.api.invoke('sessions.approve', { id, itemId: card!.id, decision: 'always' });
 
@@ -268,7 +271,7 @@ describe('Approval requests', () => {
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Ship it' });
     await waitFor(main.api, 'sessions', waitingOn(id, 'approval'));
     const items = await waitFor(main.api, 'transcript', (list) => approvals(list).length > 0, { sessionId: id });
-    expect(approvals(items)).toMatchObject([{ tool: 'github_create_issue', subject: 'tool', category: 'mcp', detail: 'github_create_issue' }]);
+    expect(approvals(items)).toMatchObject([{ tool: 'github_create_issue', actionKind: 'tool', category: 'mcp', detail: 'github_create_issue' }]);
     const permission = configs(setup.machine)[0]!.permission as Record<string, unknown>;
     expect(Object.keys(permission)[0]).toBe('*');
     expect(permission).toMatchObject({ '*': 'ask', read: 'allow', edit: 'allow', shell: { '*': 'allow', 'git push *': 'ask' }, external_directory: 'allow' });

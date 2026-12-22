@@ -83,7 +83,7 @@ describe('Approval requests', () => {
   });
 
   it('shows the folder a command runs in, when it was kept', () => {
-    const { card } = openSession([{ ...forcePush, subject: 'command', folder: '/tmp' }, { ...forcePush, id: 2 }]);
+    const { card } = openSession([{ ...forcePush, actionKind: 'command', folder: '/tmp' }, { ...forcePush, id: 2 }]);
     expect(within(card(0)).getByText('in /tmp')).toBeTruthy();
     expect(within(card(1)).queryByText(/^in /)).toBeNull();
     expect(within(card(1)).getByText('Run this command?')).toBeTruthy();
@@ -91,12 +91,12 @@ describe('Approval requests', () => {
 
   it('asks a question that fits what the agent is about to do', () => {
     const { card } = openSession([
-      { ...forcePush, subject: 'change', tool: 'write', detail: '/etc/hosts' },
-      { ...forcePush, id: 2, subject: 'change', tool: 'edit', detail: '/etc/hosts\n/etc/fstab' },
-      { ...forcePush, id: 3, subject: 'read', tool: 'read', detail: '.env' },
-      { ...forcePush, id: 4, subject: 'tool', tool: 'github_create_issue', detail: 'github_create_issue' },
-      { ...forcePush, id: 5, subject: 'delete', tool: 'delete', detail: '/etc/hosts' },
-      { ...forcePush, id: 6, subject: 'move', tool: 'move', detail: '/etc/hosts\n/tmp/hosts' },
+      { ...forcePush, actionKind: 'change', tool: 'write', detail: '/etc/hosts' },
+      { ...forcePush, id: 2, actionKind: 'change', tool: 'edit', detail: '/etc/hosts\n/etc/fstab' },
+      { ...forcePush, id: 3, actionKind: 'read', tool: 'read', detail: '.env' },
+      { ...forcePush, id: 4, actionKind: 'tool', tool: 'github_create_issue', detail: 'github_create_issue' },
+      { ...forcePush, id: 5, actionKind: 'delete', tool: 'delete', detail: '/etc/hosts' },
+      { ...forcePush, id: 6, actionKind: 'move', tool: 'move', detail: '/etc/hosts\n/tmp/hosts' },
       { ...forcePush, id: 7, tool: 'write', detail: '/etc/hosts' },
     ]);
     const titles = ['Change this file?', 'Change these files?', 'Read this file?', 'Use github_create_issue?', 'Delete this file?', 'Move files?', 'Allow this action?'];

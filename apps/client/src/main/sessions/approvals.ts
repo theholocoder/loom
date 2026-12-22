@@ -4,7 +4,7 @@
 // policy, for whole command families such as every `git push`; this tells
 // apart what Loom allows of them. A guardrail on a best-effort basis, not a
 // security boundary: commands are read as words, not run or fully parsed.
-import type { ApprovalCategory, ApprovalSubject } from '../../shared/api';
+import type { ApprovalCategory, ApprovalActionKind } from '../../shared/api';
 import { samePath, within } from '../../shared/paths';
 import type { ApprovalAction } from '../agents/adapter';
 
@@ -34,7 +34,7 @@ export function classifyApproval(action: ApprovalAction, context: ApprovalContex
   return [{ category: 'writeElsewhere' }];
 }
 
-export function approvalSubject(action: ApprovalAction): ApprovalSubject {
+export function actionKindOf(action: ApprovalAction): ApprovalActionKind {
   if (action.extension) return 'tool';
   if (action.command !== undefined) return 'command';
   if (!action.paths.length) return 'tool';
@@ -49,8 +49,9 @@ function onlyReads({ toolKind = '', tool }: ApprovalAction): boolean {
 
 export function folderToShow({ cwd }: ApprovalAction, workingCopy: string): string | undefined {
   if (!cwd?.trim()) return undefined;
-  const folder = /^(?:[/\\~]|[A-Za-z]:[/\\])/.test(cwd) ? cwd : `${workingCopy}/${cwd}`;
-  return samePath(normalize(folder), normalize(workingCopy)) ? undefined : cwd;
+  const isRooted = /^(?:[/\\~]|[A-Za-z]:[/\\])/.test(cwd);
+  const folder = isRooted ? cwd : normalize(`${workingCopy}/${cwd}`);
+  return samePath(normalize(folder), normalize(workingCopy)) ? undefined : folder;
 }
 
 const READ_KINDS = new Set(['read', 'search']);

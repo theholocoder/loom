@@ -5,7 +5,7 @@ import { useApi } from './api';
 import { AttachmentChip } from './Attachments';
 import { splitDetails } from '../shared/errors';
 import { addToContextMenu, copyText } from './ContextMenu';
-import { useKeptState } from './drafts';
+import { TEXT_ANSWERS, useKeptState } from './drafts';
 import { Popover, stepIndex } from './Popover';
 import { PromptEditor, type PromptHandle } from './PromptEditor';
 
@@ -110,16 +110,20 @@ export function Composer({
     focused.current = false;
     handOnFocus.current?.();
   }, [disabled]);
-  const [clearedFor, setClearedFor] = useKeptState(draftKey, 'clearedFor', clearKey);
+  const [clearedFor, setClearedFor] = useKeptState(draftKey, TEXT_ANSWERS, clearKey);
   const answeredFor = useRef<string>(undefined);
   const latestClearKey = useRef(clearKey);
   latestClearKey.current = clearKey;
+  const keptText = useRef<string | undefined>(draft);
   useEffect(() => {
-    if (!clearKeyKnown || (clearedFor === undefined && clearKey === undefined)) return;
+    if (!clearKeyKnown) return;
+    const kept = keptText.current;
+    keptText.current = undefined;
+    if (clearedFor === undefined && clearKey === undefined) return;
     setClearedFor(clearKey);
     if (clearedFor === clearKey) return;
     if (answeredFor.current !== undefined && answeredFor.current === clearedFor) answeredFor.current = undefined;
-    else setDraft('');
+    else setDraft(kept !== undefined && draft.startsWith(kept) ? draft.slice(kept.length) : '');
   }, [clearKey, clearKeyKnown]);
   const [files, setFiles] = useKeptState<AttachedFile[]>(draftKey, 'files', []);
   const nextKey = useRef(files.reduce((next, { key }) => Math.max(next, key + 1), 0));

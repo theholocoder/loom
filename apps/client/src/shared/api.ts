@@ -1119,7 +1119,7 @@ export interface DelegationReport {
 
 export type QuestionItem = { kind: 'question'; id: number; message: string; fields: QuestionField[]; state: QuestionState; answer?: Answer; subagent?: AskingSubagent };
 
-export type ApprovalSubject = 'command' | 'change' | 'delete' | 'move' | 'read' | 'tool';
+export type ApprovalActionKind = 'command' | 'change' | 'delete' | 'move' | 'read' | 'tool';
 
 export type ApprovalItem = {
   kind: 'approval';
@@ -1127,7 +1127,7 @@ export type ApprovalItem = {
   toolCallId?: string;
   title: string;
   tool: string;
-  subject?: ApprovalSubject;
+  actionKind?: ApprovalActionKind;
   detail: string;
   folder?: string;
   category?: ApprovalCategory;
@@ -1140,7 +1140,7 @@ export type ApprovalItem = {
 
 export type Ask = QuestionItem | ApprovalItem;
 
-export type ErrorSubject = 'run' | 'start' | 'agent' | 'environment' | 'worktree-script' | 'archive' | 'auto-merge';
+export type ErrorSource = 'run' | 'start' | 'agent' | 'environment' | 'worktree-script' | 'archive' | 'auto-merge';
 
 export type SessionAskItem = { kind: 'session-ask'; id: number; sessionId: number; title: string; ask: Ask };
 
@@ -1175,7 +1175,7 @@ export type TranscriptItem =
   | { kind: 'trust'; id: number; message: string; state: TrustState }
   | ApprovalItem
   | SessionAskItem
-  | { kind: 'error'; id: number; message: string; subject?: ErrorSubject; betweenRuns?: true; limitResetsAt?: number }
+  | { kind: 'error'; id: number; message: string; source?: ErrorSource; betweenRuns?: true; limitResetsAt?: number }
   | { kind: 'interruption'; id: number; by: 'stop' | 'send-now' | 'quit' }
   | { kind: 'model'; id: number; model?: string; effort?: string; primaryAgent?: string }
   | { kind: 'forked'; id: number; sessionId: number; title: string; length: number; handedOver?: true }

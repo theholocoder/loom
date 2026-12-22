@@ -18,7 +18,7 @@ import { failedSetup, firstSetup, named, NO_WORKTREE_YET, progressed, runningScr
 import { runWorktreeScript, scriptFailureNote, type RunningScript, type ScriptOutcome } from './worktree-script';
 import { checkAnswer } from '../../shared/answers';
 import { goingOn, awaitedLimitReset, inRunOrAsking } from '../../shared/going-on';
-import { approvalSubject, classifyApproval, folderToShow, mayPush, type ApprovalContext, type ApprovalVerdict } from './approvals';
+import { actionKindOf, classifyApproval, folderToShow, mayPush, type ApprovalContext, type ApprovalVerdict } from './approvals';
 import { checkAttachments, type Attachments } from './attachments';
 import { Subagents } from './subagents';
 import { launchRecovering, type RecoveringEnvironment } from './agent-recovery';
@@ -27,7 +27,7 @@ import { delegationInstructions } from './delegation-instructions';
 import { SESSION_INSTRUCTIONS } from './session-instructions';
 import { messageNotification, notificationOf, promptTextOf } from './nested-session-notifications';
 import type { ToolAnswer, ToolCall } from '../environments/bridge-connection';
-import type { AgentCommand, AskingSubagent, ErrorSubject, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
+import type { AgentCommand, AskingSubagent, ErrorSource, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
 import { Topic } from '../topic';
 import type { Agents } from '../agents/registry';
 import { PerSession } from './per-session';
@@ -639,7 +639,7 @@ export class Sessions {
       const outcome = await running.ended;
       if (outcome.state === 'failed' && this.store.has(id) && !this.store.isDeleted(id)) {
         this.scriptFailures.set(id, outcome.failure);
-        this.transcripts.add(id, { kind: 'error', message: outcome.failure, subject: 'worktree-script' });
+        this.transcripts.add(id, { kind: 'error', message: outcome.failure, source: 'worktree-script' });
       }
       return outcome;
     } finally {
@@ -1278,7 +1278,7 @@ export class Sessions {
     this.ask(
       id,
       requestId,
-      withoutUndefined({ kind: 'approval' as const, toolCallId: action.toolCallId, title: action.title, tool: action.tool, subject: approvalSubject(action), detail, folder: folderToShow(action, session.workingCopy.path), category, defaultBranch, always: category === undefined ? action.always : undefined, state: 'asked' as const, subagent }),
+      withoutUndefined({ kind: 'approval' as const, toolCallId: action.toolCallId, title: action.title, tool: action.tool, actionKind: actionKindOf(action), detail, folder: folderToShow(action, session.workingCopy.path), category, defaultBranch, always: category === undefined ? action.always : undefined, state: 'asked' as const, subagent }),
       'approval',
     );
   }
@@ -1630,7 +1630,7 @@ export class Sessions {
         if ((await unsavedWork(environment, worktree))?.detached) throw new UserError(NO_BRANCH_TO_COMMIT_TO);
         await commitWork(environment, worktree, `WIP: ${session.title}`);
       } catch (error) {
-        this.fail(id, `Loom stopped the agent to archive this Session, but couldn't commit its work, so the Session was not archived. ${(error as Error).message}`, { subject: 'archive', evenIfWaiting });
+        this.fail(id, `Loom stopped the agent to archive this Session, but couldn't commit its work, so the Session was not archived. ${(error as Error).message}`, { source: 'archive', evenIfWaiting });
         throw error;
       }
     }
@@ -1639,7 +1639,7 @@ export class Sessions {
       const work = await unsavedWork(environment, worktree);
       const keptOnBranch = keep && work && !work.uncommitted && !work.detached;
       if (work && !keptOnBranch) {
-        this.fail(id, 'Loom stopped the agent to archive this Session, but it left unsaved work, so the Session was not archived.', { subject: 'archive', evenIfWaiting });
+        this.fail(id, 'Loom stopped the agent to archive this Session, but it left unsaved work, so the Session was not archived.', { source: 'archive', evenIfWaiting });
         return { archived: false, unsavedWork: work };
       }
     }
@@ -1657,7 +1657,7 @@ export class Sessions {
       }
     } catch (error) {
       const message = `The worktree at ${worktree} is still there, so the Session isn't archived. ${(error as Error).message}`;
-      this.fail(id, `Loom stopped the agent to archive this Session. ${message}`, { subject: 'archive', evenIfWaiting });
+      this.fail(id, `Loom stopped the agent to archive this Session. ${message}`, { source: 'archive', evenIfWaiting });
       throw new Error(message, { cause: error });
     }
     this.markArchived(id);
@@ -1715,7 +1715,7 @@ export class Sessions {
       if (this.shuttingDown) return false;
       const message = (error as Error).message;
       this.transcripts.add(id, { ...card, archived: false });
-      this.transcripts.add(id, { kind: 'error', message, subject: 'archive' });
+      this.transcripts.add(id, { kind: 'error', message, source: 'archive' });
       this.setStatus(id, { status: 'waiting', waitingReason: 'error', error: message });
       return true;
     }
@@ -1826,7 +1826,7 @@ export class Sessions {
     if (this.shuttingDown || !this.store.has(id)) return;
     if (turnOff) this.store.update(id, { autoMerge: undefined });
     this.transcripts.endStreaming(id);
-    this.transcripts.add(id, { kind: 'error', message, subject: 'auto-merge' });
+    this.transcripts.add(id, { kind: 'error', message, source: 'auto-merge' });
     if (this.store.get(id).status !== 'archived' && !this.inRun(id)) this.setStatus(id, { status: 'waiting', waitingReason: 'error', error: message });
   }
 
@@ -1974,7 +1974,7 @@ export class Sessions {
     for (const id of [...this.live.keys()]) {
       if (this.options.project(this.store.get(id).projectId)?.checkout.environmentId !== environmentId) continue;
       this.live.delete(id);
-      this.fail(id, ENVIRONMENT_RESTARTED, { subject: 'environment', evenIfWaiting: true });
+      this.fail(id, ENVIRONMENT_RESTARTED, { source: 'environment', evenIfWaiting: true });
       this.backgroundGone(id);
     }
   }
@@ -2003,9 +2003,9 @@ export class Sessions {
       try {
         agent = await this.open(id);
       } catch (error) {
-        if (!(error instanceof ResumeRefused)) return this.fail(id, (error as Error).message, { subject: 'start' });
+        if (!(error instanceof ResumeRefused)) return this.fail(id, (error as Error).message, { source: 'start' });
         this.store.update(id, { agentSessionId: undefined });
-        return this.fail(id, `${error.message}. The next prompt starts a new conversation.`, { subject: 'start' });
+        return this.fail(id, `${error.message}. The next prompt starts a new conversation.`, { source: 'start' });
       }
     }
     await this.switched(id);
@@ -2014,7 +2014,7 @@ export class Sessions {
     try {
       await agent.configure({ model, effort, primaryAgent });
     } catch (error) {
-      this.fail(id, (error as Error).message, { subject: 'start' });
+      this.fail(id, (error as Error).message, { source: 'start' });
       return;
     }
     this.keepPrimaryAgent(id);
@@ -2027,7 +2027,7 @@ export class Sessions {
     } catch (error) {
       const interruption = this.runs.get(id)?.interruption;
       if (interruption) return this.interrupted(id, interruption);
-      this.fail(id, (error as Error).message, { subject: 'start' });
+      this.fail(id, (error as Error).message, { source: 'start' });
       return;
     }
     const interruption = this.runs.get(id)?.interruption;
@@ -2217,11 +2217,11 @@ export class Sessions {
       }
       case 'run-failed':
         if (interruption) return this.interrupted(id, interruption);
-        this.fail(id, event.error, { subject: 'run', limitResetsAt: event.limitResetsAt });
+        this.fail(id, event.error, { source: 'run', limitResetsAt: event.limitResetsAt });
         return this.afterTurn(id);
       case 'closed':
         this.live.delete(id);
-        this.fail(id, event.error ?? `${this.store.get(id).agent} stopped`, { subject: 'agent' });
+        this.fail(id, event.error ?? `${this.store.get(id).agent} stopped`, { source: 'agent' });
         this.backgroundGone(id);
     }
   }
@@ -2374,14 +2374,14 @@ export class Sessions {
     return environment;
   }
 
-  private fail(id: number, error: string, { subject, evenIfWaiting = false, limitResetsAt }: { subject: ErrorSubject; evenIfWaiting?: boolean; limitResetsAt?: number }): void {
+  private fail(id: number, error: string, { source, evenIfWaiting = false, limitResetsAt }: { source: ErrorSource; evenIfWaiting?: boolean; limitResetsAt?: number }): void {
     if (this.shuttingDown || !this.store.has(id)) return;
     const { status } = this.store.get(id);
     const inRun = this.inRun(id) || this.betweenRuns.has(id);
     if (!inRun && !(evenIfWaiting && status === 'waiting')) return;
     this.leaveBetweenRuns(id);
     this.endRun(id);
-    this.transcripts.add(id, { kind: 'error', message: error, subject, ...(inRun ? {} : { betweenRuns: true as const }), ...(limitResetsAt === undefined ? {} : { limitResetsAt }) });
+    this.transcripts.add(id, { kind: 'error', message: error, source, ...(inRun ? {} : { betweenRuns: true as const }), ...(limitResetsAt === undefined ? {} : { limitResetsAt }) });
     this.setStatus(id, { status: 'waiting', waitingReason: 'error', error });
   }
 

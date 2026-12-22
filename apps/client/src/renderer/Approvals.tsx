@@ -1,6 +1,6 @@
 import { ShieldAlert } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
-import { APPROVAL_CATEGORIES, type ApprovalDecision, type ApprovalItem, type ApprovalState, type ApprovalSubject } from '../shared/api';
+import { APPROVAL_CATEGORIES, type ApprovalDecision, type ApprovalItem, type ApprovalState, type ApprovalActionKind } from '../shared/api';
 import { AskCard, SubagentHint } from './Questions';
 import { ErrorAlert, useAction } from './action';
 
@@ -15,13 +15,13 @@ const STATES: Record<ApprovalState, string | undefined> = {
 
 const SHELL_TOOLS = new Set(['shell', 'bash', 'execute']);
 
-function subjectOf(item: ApprovalItem): ApprovalSubject | undefined {
-  return item.subject ?? (SHELL_TOOLS.has(item.tool.toLowerCase()) ? 'command' : undefined);
+function actionKindOf(item: ApprovalItem): ApprovalActionKind | undefined {
+  return item.actionKind ?? (SHELL_TOOLS.has(item.tool.toLowerCase()) ? 'command' : undefined);
 }
 
-function titleOf(item: ApprovalItem): string {
+function titleOf(item: ApprovalItem, actionKind: ApprovalActionKind | undefined): string {
   const files = item.detail.includes('\n') ? 'these files' : 'this file';
-  switch (subjectOf(item)) {
+  switch (actionKind) {
     case 'command':
       return 'Run this command?';
     case 'change':
@@ -45,14 +45,15 @@ export function ApprovalCard({ item, label = 'Approval request', from, onDecide 
   const [message, setMessage] = useState('');
   const category = item.category ? APPROVAL_CATEGORIES[item.category] : undefined;
   const scopeId = useId();
+  const actionKind = actionKindOf(item);
   const forSession = category && !item.defaultBranch ? category : undefined;
   const decide = (decision: ApprovalDecision) => run(() => onDecide(decision, decision === 'deny' && message.trim() ? message.trim() : undefined));
   return (
-    <AskCard label={label} icon={<ShieldAlert className="sm" />} title={titleOf(item)} asked={asked} state={STATES[item.state]} chip={category?.label} from={from}>
+    <AskCard label={label} icon={<ShieldAlert className="sm" />} title={titleOf(item, actionKind)} asked={asked} state={STATES[item.state]} chip={category?.label} from={from}>
       <SubagentHint subagent={item.subagent} />
       <div className="tech approval-detail">
         {item.folder && <p className="approval-folder">{`in ${item.folder}`}</p>}
-        <pre className={subjectOf(item) === 'command' ? 'approval-command' : undefined}>{item.detail}</pre>
+        <pre className={actionKind === 'command' ? 'approval-command' : undefined}>{item.detail}</pre>
       </div>
       {item.defaultBranch && asked && <p className="muted ask-hint">{`A push to ${item.defaultBranch}, the default branch, always asks.`}</p>}
       {!asked && item.message && <p className="ask-hint">{`Told the agent: ${item.message}`}</p>}

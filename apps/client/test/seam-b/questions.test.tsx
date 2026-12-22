@@ -509,6 +509,23 @@ describe('opening another Session while a question waits', () => {
     expect(promptText(prompt())).toBe('Green');
   });
 
+  it('gives a question that comes later no part of the message being written', () => {
+    const main = new FakeMain({ projects: [project], sessions: [{ ...asking, waitingReason: 'finished' }, other] });
+    render(
+      <ApiProvider api={main}>
+        <App />
+      </ApiProvider>,
+    );
+    const prompt = () => screen.getByRole('textbox', { name: 'Prompt' });
+    openFromSidebar(asking.title);
+    typeIn(prompt(), 'Now');
+    visitOther();
+    typeIn(prompt(), 'Now add tests');
+    act(() => main.publish('sessions', [asking, other]));
+    settle(main, { state: 'asked' });
+    expect(promptText(prompt())).toBe('');
+  });
+
   it('never sends an answer half typed to a question settled meanwhile, while the conversation loads', async () => {
     const { main, load, visit, prompt } = openSlowly();
     await visit(asking.title);
@@ -520,10 +537,10 @@ describe('opening another Session while a question waits', () => {
     await visit(asking.title);
     await act(async () => void fireEvent.keyDown(prompt(), { key: 'Enter' }));
     expect(main.calls('sessions.send')).toEqual([]);
-    expect(prompt().getAttribute('aria-disabled')).toBe('true');
-    load();
-    expect(promptText(prompt())).toBe('');
     expect(prompt().getAttribute('aria-disabled')).toBeNull();
+    typeIn(prompt(), 'GreNow add tests');
+    load();
+    expect(promptText(prompt())).toBe('Now add tests');
   });
 
   it.each(['answered', 'dismissed', 'expired'] as const)('marks no Draft for an answer half typed, nor sends it as a message, once the question is %s', async (state) => {

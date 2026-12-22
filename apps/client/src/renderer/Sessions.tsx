@@ -1,6 +1,6 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, FolderTree, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, type ErrorSubject, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
+import { APPROVAL_MODES, type ErrorSource, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { DelegationFilterBar, nestedSessions, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type DelegationFilter } from './NestedSessions';
 import { delegationParts, needsYouOf, type DelegationPart } from './delegation-log';
 import { WAITING } from './status-looks';
@@ -50,7 +50,7 @@ import { withNote, type PendingComment } from './diff-comments';
 import { useSessionMenu } from './SessionMenu';
 import { isFreeEscape, isSessionCovered } from './escape';
 import { addToContextMenu, selectedText } from './ContextMenu';
-import { SESSION_DRAFT, sessionDraft, useDraft, useDraftKeeper, useDraftPart, useForgetDraft, useKeptState, useOwnersHolding } from './drafts';
+import { SESSION_DRAFT, TEXT_ANSWERS, sessionDraft, useDraft, useDraftKeeper, useDraftPart, useForgetDraft, useKeptState, useOwnersHolding } from './drafts';
 import { ErrorAlert } from './action';
 import { ForkedDivider, forkOriginOf, useSentFiles, type ForkOrigin, type MessageFork } from './Fork';
 import { forkableLength, forkedLength, type ForkableItem } from '../shared/fork';
@@ -66,7 +66,7 @@ const draftFiles = (parts: DraftParts | undefined) => (parts?.get('files') as Se
 const draftChoices = (parts: DraftParts | undefined) => parts?.get('choices') as NewSessionChoices | undefined;
 
 function holdsPrompt(parts: DraftParts): boolean {
-  const textAnswersQuestion = parts.get('clearedFor') !== undefined;
+  const textAnswersQuestion = parts.get(TEXT_ANSWERS) !== undefined;
   return (draftText(parts).trim() !== '' && !textAnswersQuestion) || draftFiles(parts).length > 0;
 }
 
@@ -730,7 +730,7 @@ export function SessionView({
   const shownEfforts = agentConfig && agentConfig.model === shownModel ? agentConfig.efforts : effortsOf(sessionModels.listed, shownModel);
   const [hasTyped, setHasTyped] = useState(false);
   const typedText = useRef('');
-  const [typedForQuestion] = useDraftPart<string>(sessionDraft(session.id), 'clearedFor');
+  const [typedForQuestion] = useDraftPart<string>(sessionDraft(session.id), TEXT_ANSWERS);
   useDropSettledQuestions(session.id, items);
   const { panel, freeAnswer, stepKey, onTyped, onKeyDown: onQuestionKey } = useQuestionPanel(
     session.id,
@@ -885,7 +885,7 @@ export function SessionView({
       }
     : undefined;
 
-  const composerDisabled = readOnly || (transcript === undefined && typedForQuestion !== undefined) || (asked && !freeAnswer) || !!session.worktreeMissing || setup === 'failed';
+  const composerDisabled = readOnly || (asked && !freeAnswer) || !!session.worktreeMissing || setup === 'failed';
   const commentOnConversation = (event: ReactMouseEvent<HTMLElement>) => {
     const selection = window.getSelection();
     const inside = selection && selection.rangeCount > 0 && event.currentTarget.contains(selection.getRangeAt(0).commonAncestorContainer);
@@ -1177,7 +1177,7 @@ export function SessionView({
             placeholder={situation ?? (session.status === 'archived' ? 'Reply to reopen this Session…' : `Reply to ${session.agent}…`)}
             tips={situation === undefined}
             disabled={composerDisabled}
-            held={noWorktree}
+            held={noWorktree || (transcript === undefined && typedForQuestion !== undefined)}
             dock={panel && { ref: panel.ref, label: 'Question', above: <QuestionHead panel={panel} />, below: panel.buttons }}
             clearKey={stepKey}
             clearKeyKnown={transcript !== undefined}
@@ -1574,9 +1574,9 @@ interface AtLimitReset {
   cancel: () => void;
 }
 
-type ShownError = Pick<Extract<TranscriptItem, { kind: 'error' }>, 'message' | 'subject' | 'limitResetsAt'>;
+type ShownError = Pick<Extract<TranscriptItem, { kind: 'error' }>, 'message' | 'source' | 'limitResetsAt'>;
 
-const ERROR_TITLES: Record<ErrorSubject, string> = {
+const ERROR_TITLES: Record<ErrorSource, string> = {
   run: 'The run failed',
   start: "The run couldn't start",
   agent: 'The agent stopped',
@@ -1588,10 +1588,10 @@ const ERROR_TITLES: Record<ErrorSubject, string> = {
 
 const PROVIDER_REFUSAL = /provider error|provider overloaded|rate.?limit|insufficient credits|quota exceeded|\b429\b/i;
 
-function errorTitle({ message, subject, limitResetsAt }: ShownError): string {
+function errorTitle({ message, source, limitResetsAt }: ShownError): string {
   if (limitResetsAt !== undefined) return 'The Subscription limit was reached';
-  if ((subject === undefined || subject === 'run') && PROVIDER_REFUSAL.test(message)) return 'The model provider refused the run';
-  return subject ? ERROR_TITLES[subject] : 'Something went wrong';
+  if ((source === undefined || source === 'run') && PROVIDER_REFUSAL.test(message)) return 'The model provider refused the run';
+  return source ? ERROR_TITLES[source] : 'Something went wrong';
 }
 
 function ErrorCard({ error, onRetry, onContinue, atLimitReset }: { error: ShownError; onRetry?: () => void; onContinue?: () => void; atLimitReset?: AtLimitReset }) {

@@ -1006,11 +1006,11 @@ describe('a Session', () => {
   });
 
   it.each([
-    [{ message: 'Provider error: rate limit exceeded (429). Try again later.', subject: 'run' }, 'The model provider refused the run'],
-    [{ message: 'Session limit reached', subject: 'run', limitResetsAt: 1 }, 'The Subscription limit was reached'],
-    [{ message: 'Internal error', subject: 'run' }, 'The run failed'],
-    [{ message: 'Environment restarted', subject: 'environment' }, 'The agent was cut off'],
-    [{ message: 'pnpm install exited with 1', subject: 'worktree-script' }, 'The worktree script failed'],
+    [{ message: 'Provider error: rate limit exceeded (429). Try again later.', source: 'run' }, 'The model provider refused the run'],
+    [{ message: 'Session limit reached', source: 'run', limitResetsAt: 1 }, 'The Subscription limit was reached'],
+    [{ message: 'Internal error', source: 'run' }, 'The run failed'],
+    [{ message: 'Environment restarted', source: 'environment' }, 'The agent was cut off'],
+    [{ message: 'pnpm install exited with 1', source: 'worktree-script' }, 'The worktree script failed'],
     [{ message: 'Kept from an earlier Loom' }, 'Something went wrong'],
   ] as const)('titles the error %o in words, over the error itself', (error, title) => {
     const failed: Session = { ...working, status: 'waiting', waitingReason: 'error', error: error.message };
