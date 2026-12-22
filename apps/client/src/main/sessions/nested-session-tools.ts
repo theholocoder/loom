@@ -269,7 +269,7 @@ export class NestedSessionTools {
 
   private report(parent: Session, args: unknown): ToolAnswer {
     const report = reportOf(args);
-    if (!this.options.report(parent.id, report)) throw new Refusal('its conversation has no message to report on.');
+    if (!this.options.report(parent.id, report)) throw new Refusal('no message started it. Just write your answer.');
     return answered(report);
   }
 

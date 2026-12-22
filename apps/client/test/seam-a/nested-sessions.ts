@@ -23,10 +23,10 @@ export const startSession = (args: Record<string, unknown>) => loomTool('start_s
 export const toolOutputs = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'tool' && i.title.startsWith('loom_') ? [{ status: i.status, output: i.output ?? '' }] : []));
 export const turnDone = (main: MainHarness, id: number) => waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Done.'), { sessionId: id });
 
-export function parentMachine(root: { prompt: string; chunks: NonNullable<AcpTurn['chunks']>; then?: AcpTurn[] }, others: Record<string, AcpTurn[]> = {}, acp: Omit<NonNullable<OpencodeScript['acp']>, 'turns' | 'promptTurns'> = {}) {
+export function parentMachine(root: { prompt: string; chunks: NonNullable<AcpTurn['chunks']>; after?: AcpTurn['after']; then?: AcpTurn[] }, others: Record<string, AcpTurn[]> = {}, acp: Omit<NonNullable<OpencodeScript['acp']>, 'turns' | 'promptTurns'> = {}) {
   const machine = tempMachine();
   const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models, acp: { turns: [{ chunks: ['Started.'] }], promptTurns: { [root.prompt]: [{ chunks: root.chunks }, ...(root.then ?? [])], ...others }, ...acp } });
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models, acp: { turns: [{ chunks: ['Started.'] }], promptTurns: { [root.prompt]: [{ chunks: root.chunks, after: root.after }, ...(root.then ?? [])], ...others }, ...acp } });
   return { machine, checkout };
 }
 

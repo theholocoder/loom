@@ -2293,9 +2293,9 @@ export class Sessions {
   }
 
   private reportTurn(parentId: number, report: DelegationReport): boolean {
-    const asked = this.transcripts.loaded(parentId)?.value.findLast((item) => item.kind === 'user');
-    if (asked?.kind !== 'user') return false;
-    this.transcripts.replace(parentId, { ...asked, report });
+    const lastStartOrEnd = this.transcripts.loaded(parentId)?.value.findLast((item) => item.kind === 'user' || (item.kind === 'agent' && item.endedRun));
+    if (lastStartOrEnd?.kind !== 'user') return false;
+    this.transcripts.replace(parentId, { ...lastStartOrEnd, report });
     return true;
   }
 

@@ -290,4 +290,23 @@ describe('Delegation reports', () => {
 
     expect(turns(await waitFor((await started(machine, userDataDir)).api, 'transcript', (list) => list.length > 0, { sessionId: parent.id }))).toEqual(reported);
   });
+
+  it('are refused on a run no message started, such as one a background Subagent wakes, leaving the last reply its own', async () => {
+    const { machine, checkout } = parentMachine({
+      prompt: 'Redesign the checkout',
+      chunks: [loomTool('report', { attention: 'needs', note: 'Pick the currency.' }), 'Which currency?'],
+      after: [{ hold: 'woken' }, 'The search is done.', loomTool('report', { attention: 'update', note: 'Search done.' }), 'Nothing else to say.'],
+    });
+    const main = await started(machine, tempDir('loom-user-data-'));
+    await main.api.invoke('settings.set', { nestedSessions: true });
+    const project = await main.api.invoke('projects.link', { path: checkout });
+    const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
+    await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
+
+    machine.release('woken');
+    const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent' && i.text === 'Nothing else to say.'), { sessionId: parent.id });
+
+    expect(reports(items).at(-1)).toEqual({ status: 'failed', output: 'Loom refused to report on this turn: no message started it. Just write your answer.' });
+    expect(turns(items)).toEqual([{ text: 'Redesign the checkout', report: { attention: 'needs', note: 'Pick the currency.' } }]);
+  });
 });
