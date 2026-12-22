@@ -1,7 +1,7 @@
 import { CircleX, GitFork, Reply, ShieldCheck, ShieldOff, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { modelNameIn, type ModelChoice, type Session, type TranscriptItem } from '../shared/api';
-import { AgentAttachmentList, AttachmentList, InlineImages, type ImageSource, type ShownImage } from './Attachments';
+import { AgentAttachmentList, AttachmentGallery, AttachmentList, InlineImages, shownImageId, type ImageSource, type ShownImage } from './Attachments';
 import { formatDuration } from './Dashboard';
 import { NotificationLabels, SentByParentLabel } from './NestedSessions';
 import { Markdown } from './Markdown';
@@ -53,18 +53,20 @@ export function AgentMessage({
   const shown = said.flatMap(shownBy);
   return (
     <div className="msg agent">
-      {said.map((item) =>
-        item.kind === 'thinking' ? (
-          <ThinkingBlock key={item.id} item={item} />
-        ) : source && item.attachments ? (
-          <InlineImages key={item.id} value={{ source, images: shownBy(item) }}>
-            <Markdown text={item.text} streaming={item.streaming} />
-          </InlineImages>
-        ) : (
-          <Markdown key={item.id} text={item.text} streaming={item.streaming} />
-        ),
-      )}
-      {source && shown.length > 0 && <AgentAttachmentList source={source} images={shown} />}
+      <AttachmentGallery ids={shown.map(shownImageId)}>
+        {said.map((item) =>
+          item.kind === 'thinking' ? (
+            <ThinkingBlock key={item.id} item={item} />
+          ) : source && item.attachments ? (
+            <InlineImages key={item.id} value={{ source, images: shownBy(item) }}>
+              <Markdown text={item.text} streaming={item.streaming} />
+            </InlineImages>
+          ) : (
+            <Markdown key={item.id} text={item.text} streaming={item.streaming} />
+          ),
+        )}
+        {source && shown.length > 0 && <AgentAttachmentList source={source} images={shown} />}
+      </AttachmentGallery>
       {footer && text && (
         <div className="msg-actions">
           <CopyAction text={text} label="Copy message" />

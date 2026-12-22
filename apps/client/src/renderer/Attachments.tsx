@@ -1,8 +1,8 @@
 import { FileText, Image } from 'lucide-react';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isImage, previewKind, type AgentAttachment, type Attachment, type PreviewKind } from '../shared/api';
 import { useApi } from './api';
-import { AttachmentViewer, type PreviewContent } from './AttachmentViewer';
+import { AttachmentViewer, type PreviewContent, type ViewedAttachment } from './AttachmentViewer';
 
 const TEXT_PREVIEW_CHARACTERS = 600;
 
@@ -23,11 +23,58 @@ export interface ImageSource {
 
 export const InlineImages = createContext<{ source: ImageSource; images: ShownImage[] } | undefined>(undefined);
 
+interface Gallery {
+  list: (attachment: ViewedAttachment) => () => void;
+  open: (attachment: ViewedAttachment, trigger: HTMLButtonElement) => void;
+}
+
+const GalleryContext = createContext<Gallery | undefined>(undefined);
+
+function useGallery(): Gallery {
+  const gallery = useContext(GalleryContext);
+  if (!gallery) throw new Error('An Attachment preview needs an AttachmentGallery.');
+  return gallery;
+}
+
+export function AttachmentGallery({ ids, children }: { ids: string[]; children: ReactNode }) {
+  const [listed, setListed] = useState<ReadonlyMap<string, ViewedAttachment>>(new Map());
+  const [opened, setOpened] = useState<{ id: string; from: ViewedAttachment; trigger: HTMLButtonElement }>();
+  const list = useCallback((attachment: ViewedAttachment) => {
+    const { id } = attachment;
+    setListed((before) => new Map(before).set(id, attachment));
+    return () => {
+      setListed((before) => new Map([...before].filter(([other]) => other !== id)));
+      setOpened((before) => (before?.id === id ? undefined : before));
+    };
+  }, []);
+  const gallery = useMemo<Gallery>(() => ({ list, open: (from, trigger) => setOpened({ id: from.id, from, trigger }) }), [list]);
+  return (
+    <GalleryContext value={gallery}>
+      {children}
+      {opened && (
+        <AttachmentViewer
+          attachments={ids.flatMap((id) => listed.get(id) ?? (id === opened.from.id ? opened.from : []))}
+          id={opened.id}
+          onShow={(id) => setOpened({ ...opened, id })}
+          onClose={() => {
+            setOpened(undefined);
+            opened.trigger.focus();
+          }}
+        />
+      )}
+    </GalleryContext>
+  );
+}
+
+export function shownImageId({ itemId, index }: ShownImage): string {
+  return `${itemId}:${index}`;
+}
+
 export function AgentAttachmentList({ source, images }: { source: ImageSource; images: ShownImage[] }) {
   return (
     <ul className="attachments" aria-label="Attachments">
       {images.map((shown) => (
-        <AgentAttachmentChip key={`${shown.itemId}:${shown.index}`} source={source} shown={shown} />
+        <AgentAttachmentChip key={shownImageId(shown)} source={source} shown={shown} />
       ))}
     </ul>
   );
@@ -36,7 +83,7 @@ export function AgentAttachmentList({ source, images }: { source: ImageSource; i
 function AgentAttachmentChip({ source, shown }: { source: ImageSource; shown: ShownImage }) {
   const { image } = shown;
   return (
-    <AttachmentChip {...image} content={useShownContent(source, shown)}>
+    <AttachmentChip {...image} id={shownImageId(shown)} content={useShownContent(source, shown)}>
       {image.caption && <span className="muted ellipsis">{image.caption}</span>}
     </AttachmentChip>
   );
@@ -56,7 +103,7 @@ function ShownInline({ source, shown }: { source: ImageSource; shown: ShownImage
   const missing = broken ? MISSING.gone : typeof content === 'string' ? MISSING[content] : undefined;
   return (
     <span className="inline-image" title={caption ?? name}>
-      {missing ? <span className="missing">{missing}</span> : content instanceof Blob ? <Preview name={name} kind="image" content={content} onBroken={() => setBroken(true)} /> : <span className="missing" />}
+      {missing ? <span className="missing">{missing}</span> : content instanceof Blob ? <Preview id={shownImageId(shown)} name={name} kind="image" content={content} onBroken={() => setBroken(true)} /> : <span className="missing" />}
     </span>
   );
 }
@@ -84,18 +131,21 @@ function useShownContent({ sessionId, running }: ImageSource, { itemId, index, i
 }
 
 export function AttachmentList({ sessionId, attachments }: { sessionId: number; attachments: Attachment[] }) {
+  const ids = attachments.map(({ hash }, index) => `${index}:${hash}`);
   return (
-    <ul className="attachments" aria-label="Attachments">
-      {attachments.map((attachment, index) => (
-        <SentAttachment key={`${index}:${attachment.hash}`} sessionId={sessionId} attachment={attachment} />
-      ))}
-    </ul>
+    <AttachmentGallery ids={ids}>
+      <ul className="attachments" aria-label="Attachments">
+        {attachments.map((attachment, index) => (
+          <SentAttachment key={ids[index]} id={ids[index]!} sessionId={sessionId} attachment={attachment} />
+        ))}
+      </ul>
+    </AttachmentGallery>
   );
 }
 
-function SentAttachment({ sessionId, attachment }: { sessionId: number; attachment: Attachment }) {
+function SentAttachment({ id, sessionId, attachment }: { id: string; sessionId: number; attachment: Attachment }) {
   return (
-    <AttachmentChip {...attachment} content={useSentContent(sessionId, attachment)}>
+    <AttachmentChip {...attachment} id={id} content={useSentContent(sessionId, attachment)}>
       <span className="muted">{sizeLabel(attachment.size)}</span>
     </AttachmentChip>
   );
@@ -119,7 +169,7 @@ function useSentContent(sessionId: number, { name, mimeType, size, hash }: Attac
   return content;
 }
 
-export function AttachmentChip({ name, mimeType, size, content, children }: Pick<Attachment, 'name' | 'mimeType' | 'size'> & { content: AttachmentContent; children: ReactNode }) {
+export function AttachmentChip({ id, name, mimeType, size, content, children }: Pick<Attachment, 'name' | 'mimeType' | 'size'> & { id: string; content: AttachmentContent; children: ReactNode }) {
   const [broken, setBroken] = useState(false);
   const kind = previewKind({ name, mimeType, size });
   const missing = typeof content === 'string' ? MISSING[content] : undefined;
@@ -138,7 +188,7 @@ export function AttachmentChip({ name, mimeType, size, content, children }: Pick
           {missing ? (
             <div className="preview missing">{missing}</div>
           ) : content instanceof Blob && !broken ? (
-            <Preview name={name} kind={kind} content={content} onBroken={() => setBroken(true)} />
+            <Preview listed id={id} name={name} kind={kind} content={content} onBroken={() => setBroken(true)} />
           ) : (
             <div className="preview" />
           )}
@@ -151,27 +201,15 @@ export function AttachmentChip({ name, mimeType, size, content, children }: Pick
   );
 }
 
-function Preview({ name, kind, content, onBroken }: { name: string; kind: PreviewKind; content: Blob; onBroken: () => void }) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+function Preview({ id, listed = false, name, kind, content, onBroken }: { id: string; listed?: boolean; name: string; kind: PreviewKind; content: Blob; onBroken: () => void }) {
+  const { list, open } = useGallery();
   const shown = usePreviewContent(kind, content, onBroken);
+  useEffect(() => (listed && shown ? list({ id, name, content: shown }) : undefined), [list, listed, id, name, shown]);
   if (!shown) return <div className="preview" />;
   return (
-    <>
-      <button ref={trigger} className="preview" type="button" aria-label={`Open ${name}`} onClick={() => setOpen(true)}>
-        {'image' in shown ? <img src={shown.image} alt={`Preview of ${name}`} draggable={false} onError={onBroken} /> : <pre>{shown.text.slice(0, TEXT_PREVIEW_CHARACTERS)}</pre>}
-      </button>
-      {open && (
-        <AttachmentViewer
-          name={name}
-          content={shown}
-          onClose={() => {
-            setOpen(false);
-            trigger.current?.focus();
-          }}
-        />
-      )}
-    </>
+    <button className="preview" type="button" aria-label={`Open ${name}`} onClick={(event) => open({ id, name, content: shown }, event.currentTarget)}>
+      {'image' in shown ? <img src={shown.image} alt={`Preview of ${name}`} draggable={false} onError={onBroken} /> : <pre>{shown.text.slice(0, TEXT_PREVIEW_CHARACTERS)}</pre>}
+    </button>
   );
 }
 
