@@ -1,17 +1,12 @@
 import { GitMerge, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ciErrorOf, mergeRequestRef, readCiOf, squashTitle, type ForgeKind, type MergeRequestCi, type MergeRequestDetails, type MergeRequestReview, type MergeRequestState, type Session } from '../shared/api';
+import { ciErrorOf, mergeRequestRef, readCiOf, squashTitle, type ForgeKind, type MergeRequestCi, type MergeRequestDetails, type MergeRequestState, type Session } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { useApi } from './api';
 import { countText } from '../shared/counted';
 import { ErrorAlert, useAction } from './action';
-
-function changesRequestedBy(reviews: MergeRequestReview[]): string[] {
-  const verdicts = new Map<string, MergeRequestReview['verdict']>();
-  for (const review of reviews) if (review.verdict !== 'commented') verdicts.set(review.author, review.verdict);
-  return [...verdicts].flatMap(([author, verdict]) => (verdict === 'changes-requested' ? [author] : []));
-}
+import { changesRequestedBy } from './MergeReadiness';
 
 export function SquashAndMergeDialog({
   session,

@@ -18,14 +18,25 @@ function linesOf(item: FeedbackItem, n: number): string[] {
     case 'ci-failed':
       return [`${n}. CI failed:`, ...item.checks.map((check) => `   - ${check.name}${check.url ? ` (${check.url})` : ''}`)];
     case 'conflicts':
-      return [`${n}. The Merge request has conflicts with ${targetOf(item)}: fetch it, rebase the branch onto it resolving them, then push with ${FORCE_PUSH}.`];
     case 'behind':
-      return [`${n}. The Merge request is behind ${targetOf(item)}, and won't be merged until it is up to date: fetch it, rebase the branch onto it, then push with ${FORCE_PUSH}.`];
+      return [`${n}. ${rebaseText(item)}`];
   }
 }
 
 const FORCE_PUSH = '`git push --force-with-lease`';
 
-function targetOf({ target }: Extract<FeedbackItem, { kind: 'conflicts' | 'behind' }>): string {
+type BranchItem = Extract<FeedbackItem, { kind: 'conflicts' | 'behind' }>;
+
+export function rebasePrompt(url: string, item: BranchItem): string {
+  return `${rebaseText(item)} It is ${url}.`;
+}
+
+function rebaseText(item: BranchItem): string {
+  return item.kind === 'conflicts'
+    ? `The Merge request has conflicts with ${targetOf(item)}: fetch it, rebase the branch onto it resolving them, then push with ${FORCE_PUSH}.`
+    : `The Merge request is behind ${targetOf(item)}, and won't be merged until it is up to date: fetch it, rebase the branch onto it, then push with ${FORCE_PUSH}.`;
+}
+
+function targetOf({ target }: BranchItem): string {
   return target ? `its target branch \`${target}\`` : 'its target branch';
 }

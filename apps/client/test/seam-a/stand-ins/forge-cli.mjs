@@ -173,6 +173,15 @@ if (args[0] === '--version') {
   else thread.resolved = true;
   writeFileSync(scriptPath, JSON.stringify(script));
   process.stdout.write('{}');
+} else if (args[0] === 'api' && args[1] === 'graphql' && args.some((a) => a.includes('mergeabilityChecks'))) {
+  if (script.mergeChecksUnsupported) {
+    process.stderr.write("Field 'mergeabilityChecks' doesn't exist on type 'MergeRequest'\n");
+    process.exit(1);
+  }
+  const { conflicts, behind } = (script.mergeRequests ?? []).find((m) => String(m.number) === fieldValue('iid'));
+  const check = (identifier, failed) => ({ identifier, status: failed ? 'FAILED' : 'SUCCESS' });
+  const mergeStatusEnum = conflicts === undefined ? 'UNCHECKED' : conflicts ? 'CANNOT_BE_MERGED' : 'CAN_BE_MERGED';
+  process.stdout.write(JSON.stringify({ data: { project: { mergeRequest: { mergeStatusEnum, mergeabilityChecks: [check('CONFLICT', conflicts), check('NEED_REBASE', behind)] } } } }));
 } else if (args[0] === 'api' && args[1] === 'graphql') {
   const number = args.find((a) => a.startsWith('number=')).slice('number='.length);
   const found = (script.mergeRequests ?? []).find((m) => String(m.number) === number);
@@ -197,7 +206,7 @@ if (args[0] === '--version') {
   process.stdout.write(JSON.stringify([...single, ...(found.threads ?? []).map(asDiscussion)].slice((page - 1) * 100, page * 100)));
 } else if (args[0] === 'api' && /\/merge_requests\/\d+\/approvals$/.test(args[1])) {
   const found = mergeRequestIn(args[1]);
-  process.stdout.write(JSON.stringify({ approved_by: (found.approvedBy ?? []).map((username) => ({ user: { username } })) }));
+  process.stdout.write(JSON.stringify({ ...(found.approvalsLeft === undefined ? {} : { approvals_left: found.approvalsLeft }), approved_by: (found.approvedBy ?? []).map((username) => ({ user: { username } })) }));
 } else if (args[0] === 'api' && /\/merge_requests\/\d+\/cancel_merge_when_pipeline_succeeds$/.test(args[1])) {
   cancelAutoMerge(mergeRequestIn(args[1]));
 } else if (args[0] === 'pr' && args[1] === 'merge' && args.includes('--disable-auto')) {
@@ -368,8 +377,9 @@ function rollupOf(checks) {
   return checks.some((c) => (c.context ? c.state !== 'SUCCESS' : c.conclusion === 'FAILURE')) ? 'FAILURE' : 'SUCCESS';
 }
 
-function asPullRequest({ number, url, branch, state = 'open', reviews = [], comments = [], threads = [], checks = [], conflicts, behind, oid = 'commit-1', rollupState, title = `Merge request ${number}`, draft = false, author = 'octocat', target = 'main', commits = 1, additions = 0, deletions = 0, changedFiles = 0, description = '', reviewers = [], autoMerge = false, queued = false }) {
+function asPullRequest({ number, url, branch, state = 'open', reviews = [], comments = [], threads = [], checks = [], conflicts, behind, oid = 'commit-1', rollupState, title = `Merge request ${number}`, draft = false, author = 'octocat', target = 'main', commits = 1, additions = 0, deletions = 0, changedFiles = 0, description = '', reviewers = [], autoMerge = false, queued = false, reviewDecision = null }) {
   return {
+    reviewDecision,
     isInMergeQueue: queued,
     id: `PR_${number}`,
     number,

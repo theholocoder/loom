@@ -182,6 +182,7 @@ export class FakeMain implements LoomApi {
       'sessions.stopServers': () => {},
       'sessions.worktreeServers': () => [],
       'sessions.requestMergeRequest': () => {},
+      'sessions.requestRebase': () => {},
       'sessions.linkMergeRequest': () => {},
       'sessions.mergeRequest': () => {
         throw new Error('sessions.mergeRequest is not scripted');

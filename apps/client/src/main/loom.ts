@@ -736,6 +736,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.worktreeServers': ({ id }) => servers.worktreeServers(id),
     'sessions.unsavedWork': (params) => sessionService.unsavedWork(params),
     'sessions.requestMergeRequest': (params) => sessionService.requestMergeRequest(params),
+    'sessions.requestRebase': (params) => sessionService.requestRebase(params),
     'sessions.linkMergeRequest': (params) => sessionService.linkMergeRequest(params),
     'sessions.mergeRequest': (params) => sessionForge.mergeRequest(params),
     'sessions.mergeRequestDiff': (params) => sessionForge.mergeRequestDiff(params),

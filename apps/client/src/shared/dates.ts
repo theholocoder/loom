@@ -146,6 +146,11 @@ export class Dates {
     return this.format(at, CLOCK);
   }
 
+  exactly(at: number, now: number): string {
+    const time = `at ${this.format(at, { ...CLOCK, second: '2-digit' })}`;
+    return daysFrom(now, at) === 0 ? time : `on ${this.day(at, now)} ${time}`;
+  }
+
   day(at: number, now: number): string {
     const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
     return this.format(at, sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' });

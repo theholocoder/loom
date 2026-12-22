@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { MergeRequestDetails, Project, Session, TranscriptItem } from '../../src/shared/api';
+import { Dates, ownLocale } from '../../src/shared/dates';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
 
@@ -85,6 +86,8 @@ function details(fields: Partial<MergeRequestDetails> = {}): MergeRequestDetails
         { name: 'lint', state: 'passed' },
       ],
     },
+    branch: 'mergeable',
+    approval: { needs: 'nothing' },
     reviews: [
       { author: 'frank', verdict: 'approved', body: '', url, comments: [] },
       { author: 'erin', verdict: 'changes-requested', body: 'Needs work', at: 1000, url: `${url}#note_1`, comments: [{ author: 'erin', body: 'Off by one', path: 'src/a.ts', line: 3, url: `${url}#note_3` }] },
@@ -144,7 +147,7 @@ describe("the Session's Merge request", () => {
     const head = shown.querySelector('.mr-head')!;
     expect(head.querySelector('.mr-meta')!.textContent).toBe('Open!12loom/fix-login→main');
     expect(head.querySelectorAll('.mr-meta')[1]!.textContent).toBe('by dave3 commitsabc1233 files+67−1');
-    const checks = within(shown).getByRole('region', { name: /^Checks/ });
+    const checks = within(shown).getByRole('region', { name: 'Ready to merge?' });
     expect(within(checks).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['testFailedDetails', 'lintPassed']);
     expect(checks.textContent).toContain('1 failed, 1 passed');
     fireEvent.click(within(checks).getByRole('button', { name: 'Details of test' }));
@@ -187,7 +190,9 @@ describe("the Session's Merge request", () => {
 
   it('shows the short hash of its head commit, says in the refresh tooltip when it was read, and spins the refresh icon while reading it again', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-    vi.setSystemTime(1_000_000);
+    const at = new Date(2026, 10, 10, 14, 32, 5).getTime();
+    vi.setSystemTime(at);
+    const dates = new Dates(ownLocale());
     let reading: ((value: MergeRequestDetails) => void) | undefined;
     const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, {
       'sessions.mergeRequest': () => (main.calls('sessions.mergeRequest').length === 1 ? details({ head: '0123456789abcdef' }) : new Promise<MergeRequestDetails>((resolve) => (reading = resolve))),
@@ -199,10 +204,13 @@ describe("the Session's Merge request", () => {
     const hash = within(shown).getByText('0123456');
     expect(hash.closest('button')!.getAttribute('title')).toBe('Copy the head commit 0123456789abcdef');
     const refresh = within(shown).getByRole('button', { name: 'Refresh the Merge request' });
-    expect(refresh.getAttribute('title')).toBe('Read just now · Read it again from the Forge');
+    const checked = `Checked ${dates.exactly(at, at)}`;
+    expect(checked).toContain('32:05');
+    expect(refresh.getAttribute('title')).toBe(checked);
+    expect(shown.textContent).not.toContain('Checked');
     expect(refresh.getAttribute('aria-busy')).toBeNull();
     act(() => vi.advanceTimersByTime(2 * 60_000));
-    expect(refresh.getAttribute('title')).toBe('Read 2 min ago · Read it again from the Forge');
+    expect(refresh.getAttribute('title')).toBe(checked);
 
     fireEvent.click(refresh);
     await waitFor(() => expect(refresh.getAttribute('aria-busy')).toBe('true'));
@@ -212,7 +220,7 @@ describe("the Session's Merge request", () => {
     await act(async () => reading!(details({ head: 'fedcba9876543210' })));
     await waitFor(() => expect(refresh.getAttribute('aria-busy')).toBeNull());
     expect(within(shown).getByText('fedcba9')).toBeTruthy();
-    expect(refresh.getAttribute('title')).toBe('Read just now · Read it again from the Forge');
+    expect(refresh.getAttribute('title')).toBe(`Checked ${dates.exactly(at + 2 * 60_000, at)}`);
   });
 
   it('copies its branches and its head commit from the header', async () => {
@@ -255,8 +263,8 @@ describe("the Session's Merge request", () => {
     open(main);
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
-    const checks = within(shown).getByRole('region', { name: /^Checks/ });
-    fireEvent.click(within(checks).getByRole('button', { name: /All checks passed/ }));
+    const checks = within(shown).getByRole('region', { name: 'Ready to merge?' });
+    fireEvent.click(within(checks).getByRole('button', { name: /^Checks/ }));
     expect(within(checks).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['rspecPassed']);
 
     act(() => main.publish('sessions', [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', babysit: { ci: { status: 'passed', checks: [] }, lastPollAt: 6, stale: false } })]));
@@ -270,8 +278,8 @@ describe("the Session's Merge request", () => {
     open(main);
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
-    const checks = within(shown).getByRole('region', { name: /^Checks/ });
-    const fold = within(checks).getByRole('button', { name: /All checks passed/ });
+    const checks = within(shown).getByRole('region', { name: 'Ready to merge?' });
+    const fold = within(checks).getByRole('button', { name: /^Checks/ });
     expect(fold.getAttribute('aria-expanded')).toBe('false');
     expect(within(checks).queryAllByRole('listitem')).toEqual([]);
 
@@ -280,11 +288,11 @@ describe("the Session's Merge request", () => {
     expect(within(checks).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['rspecPassed', 'lintPassed']);
 
     act(() => main.publish('sessions', [watching({ status: 'pending', checks: [{ name: 'rspec', state: 'pending' }, { name: 'lint', state: 'passed' }] }, 6)]));
-    await waitFor(() => expect(within(checks).queryByRole('button', { name: /All checks passed/ })).toBeNull());
+    await waitFor(() => expect(within(checks).queryByRole('button', { name: /^Checks/ })).toBeNull());
     expect(within(checks).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['rspecPending', 'lintPassed']);
 
     act(() => main.publish('sessions', [watching(passed, 7)]));
-    const folded = await within(checks).findByRole('button', { name: /All checks passed/ });
+    const folded = await within(checks).findByRole('button', { name: /^Checks/ });
     expect(folded.getAttribute('aria-expanded')).toBe('false');
     expect(within(checks).queryAllByRole('listitem')).toEqual([]);
   });
@@ -294,7 +302,7 @@ describe("the Session's Merge request", () => {
     open(main);
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
-    const checks = within(shown).getByRole('region', { name: /^Checks/ });
+    const checks = within(shown).getByRole('region', { name: 'Ready to merge?' });
     expect(within(checks).getByRole('alert').textContent).toContain("Couldn't read the checks from GitLab: glab api failed: it wasn't found");
     expect(checks.textContent).not.toContain('No CI checks');
 
@@ -308,7 +316,7 @@ describe("the Session's Merge request", () => {
     open(main);
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
-    const checks = within(shown).getByRole('region', { name: /^Checks/ });
+    const checks = within(shown).getByRole('region', { name: 'Ready to merge?' });
     expect(within(checks).queryByRole('alert')).toBeNull();
 
     act(() => main.publish('sessions', [watched({ ci: { error: "it wasn't found" }, lastPollAt: 6, stale: false })]));
@@ -442,6 +450,76 @@ describe("the Session's Merge request", () => {
     const shown = screen.getByRole('tabpanel', { name: 'Merge request' });
     expect(within(shown).getByRole('form', { name: 'Link Merge request' })).toBeTruthy();
     expect(document.activeElement).toBe(within(shown).getByRole('textbox', { name: 'Merge request number or URL' }));
+  });
+});
+
+describe('Whether it is ready to merge', () => {
+  const shows = async (fields: Partial<MergeRequestDetails>, main?: FakeMain) => {
+    const used = main ?? new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, { 'sessions.mergeRequest': () => details({ ci: { status: 'passed', checks: [{ name: 'lint', state: 'passed' }] }, reviews: [], ...fields }) });
+    open(used);
+    const shown = panel();
+    await within(shown).findByRole('heading', { name: 'Fix the login bug' });
+    const rows = () => [...shown.querySelectorAll('.ready-row')].map((row) => row.textContent);
+    const merge = within(shown).queryByRole('button', { name: 'Squash and merge' }) as HTMLButtonElement;
+    return { main: used, shown, rows, merge };
+  };
+  const review = (author: string, verdict: 'approved' | 'changes-requested') => ({ author, verdict, body: '', url: `${url}#${author}`, comments: [] });
+
+  it.each([
+    [{ branch: 'mergeable' }, 'No conflicts with main', ''],
+    [{ branch: 'unknown' }, 'Checking for conflicts…', ''],
+    [{ branch: 'conflicts' }, 'Conflicts with mainAsk the agent', '!12 has conflicts with main: resolve them first.'],
+    [{ branch: 'behind' }, 'Behind main, rebase neededAsk the agent', '!12 is behind main: rebase it first.'],
+  ] as const)('says how the branch stands, holding the merge only for a known problem: %j', async (fields, row, blocked) => {
+    const { rows, merge } = await shows(fields);
+    expect(rows()).toEqual(['Checks1 passed', row, 'ReviewsNo approval yet']);
+    expect([merge.disabled, merge.title]).toEqual([!!blocked, blocked]);
+  });
+
+  it.each([
+    [{ approval: { needs: 'nothing' }, reviews: [review('erin', 'approved'), review('frank', 'approved')] }, 'Approved by 2', ''],
+    [{ approval: { needs: 'nothing' }, reviews: [review('erin', 'changes-requested')] }, 'Changes requested', ''],
+    [{ approval: { needs: 'changes' }, reviews: [review('erin', 'changes-requested')] }, 'Changes requested', "GitLab won't merge !12 while changes are requested."],
+    [{ approval: { needs: 'approval' } }, 'Approval needed', '!12 needs an approval first.'],
+    [{ approval: { needs: 'approval', missing: 1 }, reviews: [review('erin', 'approved')] }, '1 more approval needed', '!12 needs an approval first.'],
+  ] satisfies [Partial<MergeRequestDetails>, string, string][])('says how the reviews stand, holding the merge only when the Forge does: %j', async (fields, status, blocked) => {
+    const { rows, merge } = await shows(fields);
+    expect(rows().at(-1)).toBe(`Reviews${status}`);
+    expect([merge.disabled, merge.title]).toEqual([!!blocked, blocked]);
+  });
+
+  it('asks the agent to rebase once for a commit, and again after a failure', async () => {
+    let refuse = true;
+    const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, {
+      'sessions.mergeRequest': () => details({ branch: 'conflicts' }),
+      'sessions.requestRebase': () => {
+        if (refuse) throw new Error('The agent is gone.');
+      },
+    });
+    const { shown } = await shows({}, main);
+    fireEvent.click(within(shown).getByRole('button', { name: 'Ask the agent' }));
+    expect(await screen.findByText(/The agent is gone\./)).toBeTruthy();
+
+    refuse = false;
+    fireEvent.click(await within(shown).findByRole('button', { name: 'Ask the agent' }));
+    expect((within(shown).getByRole('button', { name: 'Asked the agent' }) as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect(main.calls('sessions.requestRebase')).toEqual(Array(2).fill({ id: 1, problem: 'conflicts', target: 'main' })));
+  });
+
+  it("reads it again a few times while the Forge hasn't worked out the conflicts", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { main } = await shows({ branch: 'unknown' });
+    for (let i = 0; i < 6; i++) await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(main.calls('sessions.mergeRequest')).toHaveLength(4);
+  });
+
+  it('lists a draft as such, and only the checks once merged', async () => {
+    const { rows } = await shows({ draft: true });
+    expect(rows()[0]).toBe('Still a draft');
+    cleanup();
+    const merged = await shows({ state: 'merged', branch: 'unknown' });
+    expect(merged.rows()).toEqual(['Checks1 passed']);
+    expect(within(merged.shown).getByRole('region', { name: 'Checks' })).toBeTruthy();
   });
 });
 

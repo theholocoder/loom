@@ -1,7 +1,7 @@
 import { UserError } from '../../shared/errors';
-import type { ForgeKind, ForgeStatus, MergeRequestComment, MergeRequestDetails, MergeRequestReview, ReviewVerdict } from '../../shared/api';
+import type { ForgeKind, ForgeStatus, MergeRequestApproval, MergeRequestComment, MergeRequestDetails, MergeRequestReview, ReviewVerdict } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
-import { authorOf, ciOf, gitHubCi, gitHubState, gitLabCi, gitLabState, lineOf, timeOf, type GitHubAuthored, type GitHubContext, type GitLabMergeRequest } from './merge-request-activity';
+import { authorOf, ciOf, GITHUB_MERGEABLE, gitHubBranch, gitHubCi, gitHubState, gitLabCi, gitLabState, lineOf, timeOf, type GitHubAuthored, type GitHubContext, type GitHubMergeState, type GitLabMergeRequest } from './merge-request-activity';
 import { onGitLab, runJson, runJsonList, workingCopyOf, type GitLabPlace } from './forge-cli';
 import { mergeRequestForge } from './merge-requests';
 
@@ -21,7 +21,7 @@ export function readMergeRequestOn(call: BridgeCall, { kind, host }: { kind: For
 const GITHUB_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      number url title body state isDraft headRefName baseRefName author { login }
+      number url title body state isDraft mergeable mergeStateStatus reviewDecision headRefName baseRefName author { login }
       reviewRequests(first: 100) { nodes { requestedReviewer { __typename ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Team { combinedSlug } } } }
       additions deletions changedFiles
       totalCommits: commits { totalCount }
@@ -44,7 +44,8 @@ interface GitHubComment extends GitHubAuthored {
   line?: number | null;
   originalLine?: number | null;
 }
-interface GitHubPullRequest extends GitHubAuthored {
+interface GitHubPullRequest extends GitHubAuthored, GitHubMergeState {
+  reviewDecision: string | null;
   number: number;
   url: string;
   title: string;
@@ -65,6 +66,17 @@ interface GitHubPullRequest extends GitHubAuthored {
 }
 
 const GITHUB_VERDICTS: Record<string, ReviewVerdict> = { APPROVED: 'approved', CHANGES_REQUESTED: 'changes-requested', COMMENTED: 'commented', DISMISSED: 'dismissed' };
+
+function branchOf({ conflicts, behind }: { conflicts?: boolean; behind?: boolean }): MergeRequestDetails['branch'] {
+  if (conflicts) return 'conflicts';
+  if (behind) return 'behind';
+  return conflicts === false ? 'mergeable' : 'unknown';
+}
+
+function gitHubApproval({ mergeStateStatus, reviewDecision }: GitHubPullRequest): MergeRequestApproval {
+  if (GITHUB_MERGEABLE.has(mergeStateStatus)) return { needs: 'nothing' };
+  return { needs: reviewDecision === 'REVIEW_REQUIRED' ? 'approval' : reviewDecision === 'CHANGES_REQUESTED' ? 'changes' : 'nothing' };
+}
 
 async function readGitHub(call: BridgeCall, host: string, repository: string, number: number): Promise<MergeRequestDetails> {
   const slash = repository.indexOf('/');
@@ -110,6 +122,8 @@ async function readGitHub(call: BridgeCall, host: string, repository: string, nu
     added: pull.additions,
     removed: pull.deletions,
     ci: ciOf(ci),
+    branch: branchOf(gitHubBranch(pull)),
+    approval: gitHubApproval(pull),
     reviews,
     comments: pull.comments.nodes.map(comment),
   };
@@ -136,19 +150,52 @@ interface GitLabNote {
   position?: { new_path?: string; old_path?: string; new_line?: number | null; old_line?: number | null };
 }
 
+interface GitLabApprovals {
+  approved_by: { user: { username: string } }[];
+  /** Only GitLab's paid editions can require approvals: the others leave it out. */
+  approvals_left?: number | null;
+}
+interface GitLabMergeChecks {
+  mergeStatusEnum: string;
+  mergeabilityChecks: { identifier: string; status: string }[];
+}
+
+const GITLAB_CHECKS_QUERY = 'query($path: ID!, $iid: String!) { project(fullPath: $path) { mergeRequest(iid: $iid) { mergeStatusEnum mergeabilityChecks { identifier status } } } }';
+
+/** Undefined on a GitLab too old to list its merge checks. */
+async function gitLabMergeChecks(run: (args: string[]) => Promise<unknown>, repository: string, number: number): Promise<GitLabMergeChecks | undefined> {
+  try {
+    const response = (await run(['api', 'graphql', '-f', `query=${GITLAB_CHECKS_QUERY}`, '-f', `path=${repository}`, '-f', `iid=${number}`])) as { data?: { project?: { mergeRequest?: GitLabMergeChecks | null } | null } | null };
+    return response.data?.project?.mergeRequest ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function gitLabMergeState({ has_conflicts, detailed_merge_status: status }: GitLabView, checks: GitLabMergeChecks | undefined, { approvals_left: missing }: GitLabApprovals): Pick<MergeRequestDetails, 'branch' | 'approval'> {
+  const failed = (identifier: string) => !!checks?.mergeabilityChecks.some((check) => check.identifier === identifier && check.status === 'FAILED');
+  const checked = checks ? checks.mergeStatusEnum === 'CAN_BE_MERGED' : status === 'mergeable';
+  const conflicts = has_conflicts || failed('CONFLICT') || (checked ? false : undefined);
+  return {
+    branch: branchOf({ conflicts, behind: status === 'need_rebase' || failed('NEED_REBASE') }),
+    approval: missing ? { needs: 'approval', missing } : { needs: status === 'requested_changes' || failed('REQUESTED_CHANGES') ? 'changes' : 'nothing' },
+  };
+}
+
 async function readGitLab(call: BridgeCall, repository: string, place: GitLabPlace, number: number): Promise<MergeRequestDetails> {
   const project = `projects/${encodeURIComponent(repository)}`;
   const workingCopy = workingCopyOf(place);
   const run = (args: string[]) => runJson(call, 'gitlab', onGitLab(place, repository, args), workingCopy);
   const path = `${project}/merge_requests/${number}`;
-  const [request, notes, approvals, reviewerStates, commits, { listed: diffs, more: moreFiles }] = (await Promise.all([
+  const [request, checks, notes, approvals, reviewerStates, commits, { listed: diffs, more: moreFiles }] = (await Promise.all([
     run(['mr', 'view', String(number), '--output', 'json']),
+    gitLabMergeChecks(run, repository, number),
     run(['api', `${path}/notes?per_page=${PER_PAGE}`]),
     run(['api', `${path}/approvals`]),
     run(['api', `${path}/reviewers`]),
     run(['api', `${path}/commits?per_page=${PER_PAGE}`]),
     runJsonList(call, 'gitlab', PER_PAGE, (limit) => onGitLab(place, repository, ['api', `${path}/diffs?per_page=${limit}`]), workingCopy),
-  ])) as [GitLabView, GitLabNote[], { approved_by: { user: { username: string } }[] }, { user: { username: string }; state?: string }[], unknown[], { listed: { diff: string }[]; more: boolean }];
+  ])) as [GitLabView, GitLabMergeChecks | undefined, GitLabNote[], GitLabApprovals, { user: { username: string }; state?: string }[], unknown[], { listed: { diff: string }[]; more: boolean }];
   const ci = await gitLabCi(run, project, request.head_pipeline ?? undefined);
   let added = 0;
   let removed = 0;
@@ -188,6 +235,7 @@ async function readGitLab(call: BridgeCall, repository: string, place: GitLabPla
     added,
     removed,
     ci: ciOf(ci),
+    ...gitLabMergeState(request, checks, approvals),
     reviews: [
       ...approvers.map((approver): MergeRequestReview => ({ author: approver, verdict: 'approved', body: '', url, comments: [] })),
       ...reviewerStates.filter(({ state }) => state === 'requested_changes').map(({ user }): MergeRequestReview => ({ author: user.username, verdict: 'changes-requested', body: '', url, comments: [] })),

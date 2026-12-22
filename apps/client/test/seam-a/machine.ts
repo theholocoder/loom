@@ -158,6 +158,7 @@ export interface ForgeCliScript {
   viewer?: string;
   offline?: boolean;
   listFails?: string;
+  mergeChecksUnsupported?: boolean;
   mine?: ScriptedMine[];
   expiredHosts?: string[];
   minePageSize?: number;
@@ -206,6 +207,8 @@ export interface ScriptedActivity {
   behind?: boolean | 'hidden';
   pipeline?: { id: number; projectId?: number; status: string; sha?: string; ref?: string; parents?: string[]; jobsUnreadable?: boolean; failedJobs?: { id: number; name: string; url: string }[]; jobs?: { id: number; name: string; status: string; url: string }[] };
   approvedBy?: string[];
+  approvalsLeft?: number;
+  reviewDecision?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED';
   title?: string;
   draft?: boolean;
   author?: string;

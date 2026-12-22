@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, ExternalLink, GitPullRequest, GitPullRequestDraft, RotateCw } from 'lucide-react';
+import { CircleAlert, CircleCheck, ExternalLink, GitPullRequest, GitPullRequestDraft } from 'lucide-react';
 import { useId, useState } from 'react';
 import { CHECKS_FILTERS, DEFAULT_MY_MERGE_REQUESTS_VIEW, forgeName, MERGE_REQUEST_ROLES, mergeRequestRef, type ChecksFilter, type MergeRequestRole, type MyMergeRequest, type MyMergeRequestsView, type Session } from '../shared/api';
 import { ErrorAlert } from './action';
@@ -8,7 +8,8 @@ import { useDates } from './dates';
 import { ForgeMark } from './ForgeMark';
 import { CHECK_STATES } from './MergeRequestLooks';
 import { MergeRequestDiffView } from './MergeRequestDiff';
-import { MergeRequestBranches, MergeRequestFacts, MergeRequestOverview, MergeRequestTabs, type MergeRequestTab } from './MergeRequestPanel';
+import { useBranchRecheck } from './MergeReadiness';
+import { MergeRequestBranches, MergeRequestFacts, MergeRequestOverview, MergeRequestTabs, RefreshMergeRequest, type MergeRequestTab } from './MergeRequestPanel';
 import { useRead } from './forge-read';
 import { isLinked, linkedSessions, shownMergeRequests } from './my-forge-items';
 import { Checks, EitherChoice, FiltersButton, LinkedChip, MyForgeList, OpenSession, PlaceFilters, toggled, useView } from './MyForgeList';
@@ -103,6 +104,7 @@ function Detail({ mergeRequest, sessions, onOpenSession }: { mergeRequest: MyMer
   const refresh = () => setGeneration((n) => n + 1);
   const { account, repository, number } = mergeRequest;
   const read = useRead(() => api.invoke('forge.mergeRequest', { account, repository, number }), [api, generation]);
+  useBranchRecheck(read, () => setGeneration((n) => n + 1));
   const details = read.value;
   const forge = forgeName(account.kind);
   const ref = mergeRequestRef(account.kind, number);
@@ -128,9 +130,7 @@ function Detail({ mergeRequest, sessions, onOpenSession }: { mergeRequest: MyMer
               {ref}
             </span>
             {details && <MergeRequestBranches details={details} />}
-            <button className="icon-btn sm refresh" type="button" title="Read it again from the Forge" aria-label="Refresh the merge request" aria-busy={read.loading || undefined} disabled={read.loading} onClick={refresh}>
-              <RotateCw />
-            </button>
+            <RefreshMergeRequest read={read} forgeName={forge} onRefresh={refresh} />
           </div>
           <h2>{details?.title ?? mergeRequest.title}</h2>
           {details && <MergeRequestFacts details={details} forgeName={forge} />}
@@ -148,7 +148,7 @@ function Detail({ mergeRequest, sessions, onOpenSession }: { mergeRequest: MyMer
           </div>
         ) : (
           <div role="tabpanel" id={`${ids}-overview`} aria-labelledby={`${ids}-tab-overview`}>
-            <MergeRequestOverview details={details} ci={details?.ci} checkedAt={read.at} forgeName={forge} onOpen={open} />
+            <MergeRequestOverview details={details} ci={details?.ci} forgeName={forge} onOpen={open} />
           </div>
         )}
       </div>

@@ -70,6 +70,8 @@ const details: MergeRequestDetails = {
   added: 2,
   removed: 1,
   ci: { checks: [{ name: 'test', state: 'passed' }] },
+  branch: 'mergeable',
+  approval: { needs: 'nothing' },
   reviews: [],
   comments: [],
 };
