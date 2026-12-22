@@ -77,7 +77,7 @@ A shell command the agent of a **Session**, or one of its **Subagents**, left ru
 _Avoid_: Background task, async task, job
 
 **Server**:
-Something running for a **Session**'s working copy and serving: a **Container**, or a local process listening on a TCP port with its working directory there (not on native Windows). Loom lists them in **Session details** and the **Glance strip**, and stops them on demand, or with the Session on **Archive** or **Delete** when its worktree goes with it and the user leaves "Stop them too" ticked. It never starts, restarts or configures them. A Server in a worktree belongs to that worktree's Sessions, not to a checkout Session whose checkout holds the worktree.
+Something running for a **Session**'s working copy and serving: a **Container**, or a local process listening on a TCP port with its working directory there (not on native Windows). Loom lists them in the **Glance strip**, and stops them on demand, or with the Session on **Archive** or **Delete** when its worktree goes with it and the user leaves "Stop them too" ticked. It never starts, restarts or configures them. A Server in a worktree belongs to that worktree's Sessions, not to a checkout Session whose checkout holds the worktree.
 _Avoid_: Service, Background command (a Background command is the agent's own; one may also be a Server)
 
 **Container**:

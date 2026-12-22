@@ -21,14 +21,13 @@ export function SessionDots({ sessions }: { sessions: Session[] }) {
 
 export function NestedSessionsChip({ parent, onShow }: { parent: Session; onShow: () => void }) {
   const sessions = useNestedSessions(parent);
-  const on = useTopic('settings')?.nestedSessions ?? false;
-  if (!on && sessions.length === 0) return null;
-  const count = sessions.length ? countText(sessions.length, 'Nested session') : 'No Nested sessions yet';
+  if (sessions.length === 0) return null;
+  const count = countText(sessions.length, 'Nested session');
   return (
-    <span className={sessions.length ? 'g-chip' : 'g-chip quiet'}>
+    <span className="g-chip">
       <button type="button" title="Show its Nested sessions" aria-label={`Show its Nested sessions: ${count}`} aria-controls="session-side" onClick={onShow}>
         <NestedSessionsIcon className="sm" aria-hidden="true" />
-        {sessions.length > 0 && <SessionDots sessions={sessions} />}
+        <SessionDots sessions={sessions} />
         {count}
       </button>
     </span>

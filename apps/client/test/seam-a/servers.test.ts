@@ -20,11 +20,11 @@ async function listenIn(cwd: string): Promise<{ pid: number; port: number }> {
   return { pid: child.pid!, port: Number(line) };
 }
 
-function container(id: string, name: string, place: { composeDir?: string; bindMount?: string }, ports: number[] = [], running = true): DockerContainer {
+function container(id: string, name: string, place: { composeDir?: string; service?: string; bindMount?: string }, ports: number[] = [], running = true): DockerContainer {
   return {
     Id: id.padEnd(64, '0'),
     Name: `/${name}`,
-    Config: { Image: `${name}:latest`, Labels: place.composeDir ? { 'com.docker.compose.project': 'app', 'com.docker.compose.project.working_dir': place.composeDir } : {} },
+    Config: { Image: `${name}:latest`, Labels: place.composeDir ? { 'com.docker.compose.project': 'app', 'com.docker.compose.project.working_dir': place.composeDir, ...(place.service ? { 'com.docker.compose.service': place.service } : {}) } : {} },
     State: { Running: running, StartedAt: '2026-12-01T09:00:00.123456789Z' },
     Mounts: place.bindMount ? [{ Type: 'bind', Source: place.bindMount, Destination: '/app' }] : [{ Type: 'volume', Source: '/var/lib/docker/volumes/x/_data', Destination: '/data' }],
     NetworkSettings: { Ports: Object.fromEntries(ports.map((port) => [`${port}/tcp`, [{ HostIp: '0.0.0.0', HostPort: String(port) }]])) },
@@ -52,7 +52,7 @@ describe("a Session's Servers", () => {
     const machine = tempMachine();
     const { main, worktree, worktreeSession } = await withSessions(machine);
     machine.installDocker([
-      container('aaa', 'app-web-1', { composeDir: worktree }, [3000, 3001]),
+      container('aaa', 'app-web-1', { composeDir: worktree, service: 'web' }, [3000, 3001]),
       container('bbb', 'scratch', { bindMount: `${worktree}/data` }),
       container('ccc', 'elsewhere', { composeDir: machine.folder('other') }, [8080]),
       container('ddd', 'app-old-1', { composeDir: worktree }, [], false),
@@ -61,7 +61,7 @@ describe("a Session's Servers", () => {
     const servers = await waitFor(main.api, 'servers', (list) => list.length > 0, { sessionId: worktreeSession });
 
     expect(servers).toEqual([
-      { kind: 'container', key: `container:${'aaa'.padEnd(64, '0')}`, id: 'aaa'.padEnd(64, '0'), name: 'app-web-1', image: 'app-web-1:latest', ports: [3000, 3001], startedAt: Date.parse('2026-12-01T09:00:00.123Z') },
+      { kind: 'container', key: `container:${'aaa'.padEnd(64, '0')}`, id: 'aaa'.padEnd(64, '0'), name: 'app-web-1', service: 'web', image: 'app-web-1:latest', ports: [3000, 3001], startedAt: Date.parse('2026-12-01T09:00:00.123Z') },
       { kind: 'container', key: `container:${'bbb'.padEnd(64, '0')}`, id: 'bbb'.padEnd(64, '0'), name: 'scratch', image: 'scratch:latest', ports: [], startedAt: Date.parse('2026-12-01T09:00:00.123Z') },
     ]);
   });

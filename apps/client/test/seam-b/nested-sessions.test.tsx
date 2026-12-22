@@ -605,18 +605,12 @@ describe("a Session's Nested sessions chip and Panel", () => {
     expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Payment')).toBeTruthy();
   });
 
-  it('is left off a Session with no Nested sessions while the experiment is off, and says there are none yet while it is on', () => {
+  it('is left off a Session with no Nested sessions, even while the experiment is on', () => {
     const plain: Session = { ...root, id: 20, title: 'Fix the login bug' };
-    renderApp(new FakeMain({ projects: [project], sessions: [...sessions, plain], settings: DEFAULT_SETTINGS }));
-    openSession(plain);
-
-    expect(glance().queryByRole('button', { name: /Nested sessions/ })).toBeNull();
-    cleanup();
-
     renderApp(new FakeMain({ projects: [project], sessions: [...sessions, plain], settings: { ...DEFAULT_SETTINGS, nestedSessions: true } }));
     openSession(plain);
 
-    expect(glance().getByRole('button', { name: 'Show its Nested sessions: No Nested sessions yet' })).toBeTruthy();
+    expect(glance().queryByRole('button', { name: /Nested sessions/ })).toBeNull();
   });
 
   it("counts only the Session's own tokens in the usage chip's detail, never its Nested sessions'", () => {

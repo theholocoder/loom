@@ -1,4 +1,4 @@
-import { Check, Gauge } from 'lucide-react';
+import { BookOpen, CalendarDays, Check, Clock, Coins, Gauge, type LucideIcon } from 'lucide-react';
 import { useRef, type MouseEvent } from 'react';
 import { SUBSCRIPTION_LIMIT_KEYS, type Project, type Session, type SubscriptionLimit, type SubscriptionLimitKey, type SubscriptionLimits, type UsageChipLimit } from '../shared/api';
 import { DAY, HOUR, MINUTE } from '../shared/dates';
@@ -7,9 +7,9 @@ import { addToContextMenu, type ContextMenuItem } from './ContextMenu';
 import { formatCost, formatDuration, formatTokens } from './Dashboard';
 import { useDates } from './dates';
 import { contextPercent } from './ModelPicker';
+import { DetailsRow } from './DetailsRow';
 import { useNow } from './now';
 import { Popover } from './Popover';
-import { ContextBar, workingMs } from './SessionDetails';
 
 const USAGE_MAX_HEIGHT = 520;
 
@@ -17,12 +17,13 @@ interface LimitKind {
   label: string;
   tag: string;
   span: number;
+  Icon: LucideIcon;
 }
 
 const LIMIT_KINDS: Record<SubscriptionLimitKey, LimitKind> = {
-  fiveHour: { label: '5-hour limit', tag: '5h', span: 5 * HOUR },
-  weekly: { label: 'Weekly limit', tag: 'wk', span: 7 * DAY },
-  fableWeekly: { label: 'Fable weekly limit', tag: 'fable', span: 7 * DAY },
+  fiveHour: { label: '5-hour limit', tag: '5h', span: 5 * HOUR, Icon: Clock },
+  weekly: { label: 'Weekly limit', tag: 'wk', span: 7 * DAY, Icon: CalendarDays },
+  fableWeekly: { label: 'Fable weekly limit', tag: 'fable', span: 7 * DAY, Icon: CalendarDays },
 };
 
 interface LimitStanding {
@@ -131,58 +132,81 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
         )}
       </button>
       {open && (
-        <Popover anchor={trigger} role="dialog" label="Usage" className="details usage" maxHeight={USAGE_MAX_HEIGHT} onClose={onToggle}>
+        <Popover anchor={trigger} role="dialog" label="Usage" className="details" maxHeight={USAGE_MAX_HEIGHT} onClose={onToggle}>
           <h4 tabIndex={-1} data-autofocus>
             <Gauge className="sm" />
             Usage
           </h4>
-          <section className="details-group" aria-label="Context">
-            {context ? <ContextBar used={context.used} size={context.size} /> : <span className="muted">Context not reported yet</span>}
-            <SessionUsageLine session={session} now={now} />
-          </section>
-          {standings.length > 0 && (
-            <section className="details-group limits" aria-label="Subscription limits">
-              {standings.map((standing) => (
-                <LimitRow key={standing.label} standing={standing} now={now} />
-              ))}
-            </section>
-          )}
+          <ul className="details-list">
+            <ContextRow context={context} />
+            {standings.map((standing) => (
+              <LimitRow key={standing.key} standing={standing} now={now} />
+            ))}
+            <TokensRow session={session} now={now} />
+          </ul>
         </Popover>
       )}
     </span>
   );
 }
 
-function SessionUsageLine({ session, now }: { session: Session; now: number }) {
-  const subagents = useTopic('subagents', { sessionId: session.id }) ?? [];
-  const subagentTokens = subagents.reduce((sum, subagent) => sum + (subagent.tokens ?? 0), 0);
-  return <div className="muted usage-line">{sessionUsageText(session, now, subagentTokens)}</div>;
+function ContextRow({ context }: { context: Session['context'] }) {
+  if (!context) return <DetailsRow label="Context" Icon={BookOpen} title="Context" facts="Not reported yet" />;
+  const { used, size } = context;
+  const percent = contextPercent(context);
+  return (
+    <DetailsRow label="Context" Icon={BookOpen} title="Context" facts={`${formatTokens(used)} of ${formatTokens(size)} tokens`}>
+      <div className="details-gauge">
+        <span className="tech">{percent}% used</span>
+        <span className="meter" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} title={`${wholeNumber.format(used)} of ${wholeNumber.format(size)} tokens`}>
+          <span style={{ width: `${percent}%` }} />
+        </span>
+      </div>
+    </DetailsRow>
+  );
 }
 
-function sessionUsageText(session: Session, now: number, subagentTokens = 0): string {
-  const { tokens = 0, reportedCost = 0, costUnknown = false } = session.usage ?? {};
-  const parts = [`${formatTokens(tokens)} tokens${subagentTokens > 0 ? ` (${formatTokens(subagentTokens)} by Subagents)` : ''}`];
-  if (reportedCost > 0 || !costUnknown) parts.push(`${formatCost(reportedCost, costUnknown)} so far`);
-  parts.push(`${formatDuration(workingMs(session, now))} working`);
-  return parts.join(' · ');
+function TokensRow({ session, now }: { session: Session; now: number }) {
+  const subagents = useTopic('subagents', { sessionId: session.id }) ?? [];
+  const subagentTokens = subagents.reduce((sum, subagent) => sum + (subagent.tokens ?? 0), 0);
+  const facts = [...(subagentTokens > 0 ? [`${formatTokens(subagentTokens)} by Subagents`] : []), ...costAndTime(session, now)];
+  return <DetailsRow label="Tokens" Icon={Coins} title={tokensText(session)} facts={facts.join(' · ')} />;
+}
+
+function sessionUsageText(session: Session, now: number): string {
+  return [tokensText(session), ...costAndTime(session, now)].join(' · ');
+}
+
+function tokensText(session: Session): string {
+  return `${formatTokens(session.usage?.tokens ?? 0)} tokens`;
+}
+
+function costAndTime(session: Session, now: number): string[] {
+  const { reportedCost = 0, costUnknown = false } = session.usage ?? {};
+  const cost = reportedCost > 0 || !costUnknown ? [`${formatCost(reportedCost, costUnknown)} so far`] : [];
+  return [...cost, `${formatDuration(workingMs(session, now))} working`];
 }
 
 function LimitRow({ standing, now }: { standing: LimitStanding; now: number }) {
   const dates = useDates();
   return (
-    <section className="limit" aria-label={standing.label}>
-      <div className="limit-top">
-        <span>{standing.label}</span>
+    <DetailsRow
+      label={standing.label}
+      Icon={LIMIT_KINDS[standing.key].Icon}
+      title={standing.label}
+      facts={
+        <>
+          <span className={paceClass(standing)}>{paceText(standing, dates.upcoming(standing.runsOutAt ?? now, now))}</span>
+          {' · '}
+          <span title={`in ${untilText(standing.resetsAt - now)}`}>resets {dates.upcoming(standing.resetsAt, now)}</span>
+        </>
+      }
+    >
+      <div className="details-gauge">
         <span className={`tech ${paceClass(standing)}`}>{wholePercent(standing.left)}% left</span>
+        <LimitMeter standing={standing} />
       </div>
-      <LimitMeter standing={standing} />
-      <div className="limit-sub">
-        <span className={paceClass(standing)}>{paceText(standing, dates.upcoming(standing.runsOutAt ?? now, now))}</span>
-        <span className="muted">
-          Resets {dates.upcoming(standing.resetsAt, now)} · in {untilText(standing.resetsAt - now)}
-        </span>
-      </div>
-    </section>
+    </DetailsRow>
   );
 }
 
@@ -216,4 +240,11 @@ function LimitMeter({ standing, decorative }: { standing: LimitStanding; decorat
 function paceClass(standing: LimitStanding): string {
   if (standing.left < 0.1) return 'limit-out';
   return standing.runsOutAt === undefined ? '' : 'limit-hot';
+}
+
+const wholeNumber = new Intl.NumberFormat('en');
+
+function workingMs(session: Session, now: number): number {
+  const since = session.status === 'working' ? session.usage?.workingSince : undefined;
+  return (session.usage?.workingMs ?? 0) + (since === undefined ? 0 : Math.max(0, now - since));
 }

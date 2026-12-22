@@ -157,7 +157,8 @@ describe('Subagents', () => {
     fireEvent.click(within(screen.getByRole('group', { name: 'Session at a glance' })).getByRole('button', { name: 'Context 25% used' }));
     const usage = screen.getByRole('dialog', { name: 'Usage' });
     expect(within(usage).getByRole('meter', { name: 'Context used' }).getAttribute('aria-valuenow')).toBe('25');
-    expect(within(usage).getByText('240k tokens (60k by Subagents) · $1.00 so far · 1s working')).toBeTruthy();
+    expect(within(usage).getByText('240k tokens')).toBeTruthy();
+    expect(within(usage).getByText('60k by Subagents · $1.00 so far · 1s working')).toBeTruthy();
     expect(within(usage).getAllByRole('meter')).toHaveLength(1);
 
     act(() => main.publish('subagents', [explore], { sessionId: 7 }));

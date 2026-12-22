@@ -1,6 +1,6 @@
-import { Check, CodeXml, Copy, Info, SquareTerminal, TriangleAlert } from 'lucide-react';
-import { useEffect, useState, type ReactNode, type RefObject } from 'react';
-import { APPROVAL_MODES, modelNameIn, primaryAgentName, usesGit, type EnvironmentStatus, type Project, type Server, type Session } from '../shared/api';
+import { Bot, Check, CodeXml, Copy, Folder, FolderCode, GitBranch, Hash, Info, SquareTerminal, TriangleAlert } from 'lucide-react';
+import type { ReactNode, RefObject } from 'react';
+import { APPROVAL_MODES, modelNameIn, primaryAgentName, usesGit, type EnvironmentStatus, type Project, type Session } from '../shared/api';
 import { NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { useApi, useTopic } from './api';
 import { attempt } from './attempt';
@@ -8,25 +8,18 @@ import { RemovedTag, useRemovedProject } from './Archive';
 import { baseName } from '../shared/paths';
 import { copyable } from './ContextMenu';
 import { useCopy } from './copy';
-import { formatCost, formatDuration, formatTokens } from './Dashboard';
-import { contextPercent, defaultModelOf, listedModels, ModelName } from './ModelPicker';
+import { DetailsRow } from './DetailsRow';
+import { defaultModelOf, listedModels, ModelName } from './ModelPicker';
 import { primaryAgentOf, useSessionModels, useSessionPrimaryAgents } from './checkout';
 import { Popover } from './Popover';
-import { ServersGroup } from './Servers';
 
 const DETAILS_MAX_HEIGHT = 640;
-
-const wholeNumber = new Intl.NumberFormat('en');
 
 export function openable(session: Session): boolean {
   return session.status !== 'archived' && !session.worktreeMissing;
 }
 
-export function breakable(text: string): ReactNode {
-  return text.split(/(?<=[/\-_.])/).flatMap((part, at) => (at === 0 ? [part] : [<wbr key={at} />, part]));
-}
-
-export function SessionDetails({ session, project, servers, anchor, onClose, onError }: { session: Session; project: Project | undefined; servers: Server[] | undefined; anchor: RefObject<HTMLElement | null>; onClose: () => void; onError: (message: string | undefined) => void }) {
+export function SessionDetails({ session, project, anchor, onClose, onError }: { session: Session; project: Project | undefined; anchor: RefObject<HTMLElement | null>; onClose: () => void; onError: (message: string | undefined) => void }) {
   const api = useApi();
   const environment = useTopic('environments')?.find((e) => e.id === project?.checkout.environmentId);
   const removedProject = useRemovedProject(session.projectId);
@@ -34,6 +27,7 @@ export function SessionDetails({ session, project, servers, anchor, onClose, onE
   const model = session.model ?? session.agentConfig?.model;
   const models = listedModels(useSessionModels(session, project?.id).listed);
   const agentDefault = session.model === undefined ? (session.agentConfig?.model ?? defaultModelOf(models)?.id) : undefined;
+  const shownModel = agentDefault ?? model;
   const effort = session.effort ?? session.agentConfig?.effort;
   const primaryAgent = primaryAgentOf(session);
   const primaryAgents = useSessionPrimaryAgents(session, project?.id).offered;
@@ -51,77 +45,115 @@ export function SessionDetails({ session, project, servers, anchor, onClose, onE
         <Info className="sm" />
         Session details
       </h4>
-      <Group label="Where">
-        <Fact label="Project">
-          {project?.name ?? removedProject?.name ?? 'Unknown'}
-          {removedProject && <RemovedTag />}
-          {project?.forge.repository && <span className="tech muted">{project.forge.repository}</span>}
-        </Fact>
-        <Fact label="Environment">{environmentText(environment)}</Fact>
-        <Fact
-          label="Working copy"
-          actions={
-            openable(session) && (
-              <>
-                <IconAction label="Open in editor" icon={<CodeXml />} onClick={() => run('sessions.openInEditor')} />
-                <IconAction label="Open in terminal" icon={<SquareTerminal />} onClick={() => run('sessions.openInTerminal')} />
-              </>
-            )
+      <div className="details-actions">
+        {openable(session) && (
+          <>
+            <QuickAction label="Open in editor" icon={<CodeXml className="sm" />} onClick={() => run('sessions.openInEditor')}>
+              Editor
+            </QuickAction>
+            <QuickAction label="Open in terminal" icon={<SquareTerminal className="sm" />} onClick={() => run('sessions.openInTerminal')}>
+              Terminal
+            </QuickAction>
+          </>
+        )}
+        <QuickCopy text={workingCopy.path} label="Copy path">
+          Path
+        </QuickCopy>
+        {session.agentSessionId && (
+          <QuickCopy text={session.agentSessionId} label="Copy agent session id">
+            Session id
+          </QuickCopy>
+        )}
+      </div>
+      <ul className="details-list">
+        <DetailsRow
+          label="Project"
+          Icon={Folder}
+          title={
+            <>
+              <span className="ellipsis">{project?.name ?? removedProject?.name ?? 'Unknown'}</span>
+              {removedProject && <RemovedTag />}
+            </>
           }
-        >
-          <span className="chip">{hasGit ? workingCopy.kind : 'folder'}</span>
-        </Fact>
-        <Fact label="Path" actions={<CopyAction text={workingCopy.path} label="Copy path" />}>
-          <span className="tech path" {...copyable(workingCopy.kind === 'worktree' ? 'worktree path' : 'path', workingCopy.path)}>
-            {workingCopy.kind === 'worktree' ? <span {...copyable('worktree name', baseName(workingCopy.path))}>{breakable(workingCopy.path)}</span> : breakable(workingCopy.path)}
-          </span>
-          {worktreeRemoved && (
-            <span className="muted">{removedProject ? 'Removed on archiving.' : 'Removed on archiving; made again here when the Session reopens.'}</span>
-          )}
-        </Fact>
+          facts={[environmentText(environment), project?.forge.repository].filter(Boolean).join(' · ')}
+        />
         {hasGit && (
-          <Fact label="Branch" actions={session.branch && <CopyAction text={session.branch} label="Copy branch name" />}>
-            {session.branch ? (
-              <span className="tech path" {...copyable('branch name', session.branch)}>
-                {breakable(session.branch)}
+          <DetailsRow
+            label="Branch"
+            Icon={GitBranch}
+            title={
+              session.branch ? (
+                <span className="tech ellipsis" title={session.branch} {...copyable('branch name', session.branch)}>
+                  {session.branch}
+                </span>
+              ) : (
+                <span className="muted">Not known yet</span>
+              )
+            }
+            facts="Branch"
+          >
+            {session.branch && <CopyAction text={session.branch} label="Copy branch name" />}
+          </DetailsRow>
+        )}
+        <DetailsRow
+          label="Working copy"
+          Icon={FolderCode}
+          title={<WorkingCopyPath workingCopy={workingCopy} />}
+          facts={
+            <>
+              {hasGit ? WORKING_COPY_KINDS[workingCopy.kind] : 'Folder'}
+              {worktreeRemoved && (removedProject ? ' · Removed on archiving.' : ' · Removed on archiving; made again here when the Session reopens.')}
+            </>
+          }
+        />
+        <DetailsRow
+          label="Agent"
+          Icon={Bot}
+          title={
+            <>
+              {shownModel ? <ModelName id={shownModel} name={modelNameIn(models, shownModel)} /> : <span>Default model</span>}
+              {agentDefault && <span className="details-note">the agent's default</span>}
+            </>
+          }
+          facts={[
+            session.agent,
+            primaryAgent !== undefined && `${primaryAgentName(primaryAgents, primaryAgent)} agent`,
+            `${effort ?? 'default'} effort`,
+            APPROVAL_MODES[session.fullAccess ? 'full' : 'supervised'].label,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        />
+        <DetailsRow
+          label="Agent session"
+          Icon={Hash}
+          title={
+            session.agentSessionId ? (
+              <span className="tech ellipsis" title={session.agentSessionId}>
+                {session.agentSessionId}
               </span>
             ) : (
-              <span className="muted">Not known yet</span>
-            )}
-          </Fact>
-        )}
-      </Group>
-      {servers?.length ? <ServersGroup session={session} servers={servers} onError={onError} /> : null}
-      <Group label="Agent">
-        <Fact label="Agent">{session.agent}</Fact>
-        <Fact label="Model">
-          {agentDefault ? (
-            <>
-              <ModelName id={agentDefault} name={modelNameIn(models, agentDefault)} />
-              <span className="muted">, the agent's default</span>
-            </>
-          ) : model ? (
-            <ModelName id={model} name={modelNameIn(models, model)} />
-          ) : (
-            <span className="muted">The agent's default</span>
-          )}
-        </Fact>
-        <Fact label="Effort">{effort ? <span className="tech">{effort}</span> : <span className="muted">Default</span>}</Fact>
-        {primaryAgent !== undefined && <Fact label="Primary agent">{primaryAgentName(primaryAgents, primaryAgent)}</Fact>}
-        <Fact label="Approvals">{APPROVAL_MODES[session.fullAccess ? 'full' : 'supervised'].label}</Fact>
-        <Fact label="Agent session" actions={session.agentSessionId && <CopyAction text={session.agentSessionId} label="Copy agent session id" />}>
-          {session.agentSessionId ? <span className="tech path">{breakable(session.agentSessionId)}</span> : <span className="muted">Not started yet</span>}
-        </Fact>
-      </Group>
-      <Group label="Usage">
-        <Fact label="Context">{session.context ? <ContextBar used={session.context.used} size={session.context.size} /> : <span className="muted">Not reported yet</span>}</Fact>
-        <Fact label="Tokens">{formatTokens(session.usage?.tokens ?? 0)}</Fact>
-        <Fact label="Reported cost">{formatCost(session.usage?.reportedCost ?? 0, !!session.usage?.costUnknown)}</Fact>
-        <Fact label="Working time">
-          <WorkingTime session={session} />
-        </Fact>
-      </Group>
+              <span className="muted">Not started yet</span>
+            )
+          }
+          facts="Agent session"
+        />
+      </ul>
     </Popover>
+  );
+}
+
+const WORKING_COPY_KINDS: Record<Session['workingCopy']['kind'], string> = { worktree: 'Worktree', checkout: 'Checkout' };
+
+function WorkingCopyPath({ workingCopy: { kind, path } }: { workingCopy: Session['workingCopy'] }) {
+  const name = baseName(path);
+  return (
+    <span className="tech details-path" title={path} {...copyable(kind === 'worktree' ? 'worktree path' : 'path', path)}>
+      <span className="ellipsis details-folder">{path.slice(0, path.length - name.length)}</span>
+      <span className="ellipsis" {...(kind === 'worktree' ? copyable('worktree name', name) : {})}>
+        {name}
+      </span>
+    </span>
   );
 }
 
@@ -135,26 +167,6 @@ function osName(os: string): string {
   return ({ linux: 'Linux', darwin: 'macOS', windows: 'Windows' } as Record<string, string>)[os] ?? os;
 }
 
-function Group({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <section className="details-group" aria-label={label}>
-      <dl>{children}</dl>
-    </section>
-  );
-}
-
-function Fact({ label, actions, children }: { label: string; actions?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="fact">
-      <dt>{label}</dt>
-      <dd>
-        <span className="value">{children}</span>
-        {actions ? <span className="fact-actions">{actions}</span> : null}
-      </dd>
-    </div>
-  );
-}
-
 export function IconAction({ label, icon, onClick }: { label: string; icon: ReactNode; onClick: () => void }) {
   return (
     <button className="icon-btn sm" type="button" title={label} aria-label={label} onClick={onClick}>
@@ -164,38 +176,31 @@ export function IconAction({ label, icon, onClick }: { label: string; icon: Reac
 }
 
 export function CopyAction({ text, label }: { text: string; label: string }) {
-  const { outcome, copy } = useCopy(text);
-  const said = outcome === 'copied' ? 'Copied' : outcome === 'failed' ? 'Copy failed' : label;
-  return <IconAction label={said} icon={outcome === 'copied' ? <Check /> : outcome === 'failed' ? <TriangleAlert /> : <Copy />} onClick={copy} />;
+  const { said, icon, copy } = useCopyButton(text, label);
+  return <IconAction label={said} icon={icon} onClick={copy} />;
 }
 
-export function ContextBar({ used, size }: { used: number; size: number }) {
-  const percent = contextPercent({ used, size });
+function QuickAction({ label, icon, onClick, children }: { label: string; icon: ReactNode; onClick: () => void; children: ReactNode }) {
   return (
-    <span className="context">
-      <span>
-        {formatTokens(used)} / {formatTokens(size)} <span className="muted">({percent}%)</span>
-      </span>
-      <span className="bar" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} title={`${wholeNumber.format(used)} of ${wholeNumber.format(size)} tokens`}>
-        <span style={{ width: `${percent}%` }} />
-      </span>
-    </span>
+    <button className="sm" type="button" title={label} aria-label={label} onClick={onClick}>
+      {icon}
+      {children}
+    </button>
   );
 }
 
-export function workingMs(session: Session, now: number): number {
-  const since = session.status === 'working' ? session.usage?.workingSince : undefined;
-  return (session.usage?.workingMs ?? 0) + (since === undefined ? 0 : Math.max(0, now - since));
+function QuickCopy({ text, label, children }: { text: string; label: string; children: ReactNode }) {
+  const { said, icon, copy } = useCopyButton(text, label);
+  return (
+    <QuickAction label={said} icon={icon} onClick={copy}>
+      {children}
+    </QuickAction>
+  );
 }
 
-function WorkingTime({ session }: { session: Session }) {
-  const since = session.status === 'working' ? session.usage?.workingSince : undefined;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (since === undefined) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [since]);
-  return <>{formatDuration(workingMs(session, now))}</>;
+function useCopyButton(text: string, label: string): { said: string; icon: ReactNode; copy: () => void } {
+  const { outcome, copy } = useCopy(text);
+  if (outcome === 'copied') return { said: 'Copied', icon: <Check className="sm" />, copy };
+  if (outcome === 'failed') return { said: 'Copy failed', icon: <TriangleAlert className="sm" />, copy };
+  return { said: label, icon: <Copy className="sm" />, copy };
 }

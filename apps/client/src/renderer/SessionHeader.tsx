@@ -196,7 +196,7 @@ export function SessionHeader({
           <Ellipsis />
         </button>
         {popover?.kind === 'menu' && <MenuButtonMenu anchor={anchors.menu} label="Session actions" sections={menuSections()} onClose={close} />}
-        {details && <SessionDetails session={session} project={project} servers={servers} anchor={anchors[details]} onClose={close} onError={onError} />}
+        {details && <SessionDetails session={session} project={project} anchor={anchors[details]} onClose={close} onError={onError} />}
         {popover?.kind === 'snooze' && <SnoozeMenu anchor={anchors.title} session={session} onClose={close} onError={onError} />}
         {popover?.kind === 'rename' && <RenameSession anchor={anchors.title} session={session} onClose={close} onError={onError} />}
         {children}

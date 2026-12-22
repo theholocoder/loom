@@ -71,7 +71,7 @@ const openUsage = () => {
   fireEvent.click(usageChip());
   return screen.getByRole('dialog', { name: 'Usage' });
 };
-const limitRow = (dialog: HTMLElement, name: string) => within(dialog).getByRole('region', { name });
+const limitRow = (dialog: HTMLElement, name: string) => within(dialog).getByRole('listitem', { name });
 const left = (row: HTMLElement) => within(row).getByRole('meter').getAttribute('aria-valuenow');
 
 describe("a Claude Code Session's usage chip", () => {
@@ -98,19 +98,22 @@ describe("a Claude Code Session's usage chip", () => {
   it('opens the context and every limit: what is left of it as a bar marked with the time left, what is left of it, and when it resets', () => {
     renderApp();
     const usage = openUsage();
+    expect(within(usage).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual(['Context', '5-hour limit', 'Weekly limit', 'Fable weekly limit', 'Tokens']);
     expect(within(usage).getByRole('meter', { name: 'Context used' }).getAttribute('aria-valuenow')).toBe('25');
 
     const fiveHour = limitRow(usage, '5-hour limit');
     expect(left(fiveHour)).toBe('29');
     expect(within(fiveHour).getByRole('meter').getAttribute('aria-valuetext')).toBe('29% left, 45% of the time left');
     expect(fiveHour.textContent).toContain('29% left');
-    expect(fiveHour.textContent).toContain('Resets 16:25 · in 2h 15m');
+    expect(fiveHour.textContent).toContain('resets 16:25');
+    expect(within(fiveHour).getByText('resets 16:25').title).toBe('in 2h 15m');
     expect(fiveHour.textContent).toContain('Runs out ~15:17');
 
     const weekly = limitRow(usage, 'Weekly limit');
     expect(left(weekly)).toBe('66');
     expect(weekly.textContent).toContain('66% left');
-    expect(weekly.textContent).toContain('Resets Mon 09:00 · in 2d 19h');
+    expect(weekly.textContent).toContain('resets Mon 09:00');
+    expect(within(weekly).getByText('resets Mon 09:00').title).toBe('in 2d 19h');
     expect(weekly.textContent).toContain('On pace');
 
     expect(left(limitRow(usage, 'Fable weekly limit'))).toBe('32');
@@ -120,7 +123,7 @@ describe("a Claude Code Session's usage chip", () => {
   it('leaves out a limit whose window has reset since Claude Code reported it', () => {
     renderApp(session, [{ ...limits, fiveHour: { used: 0.71, resetsAt: NOW - MINUTE } }]);
     expect(usageChip().getAttribute('aria-label')).toBe('Context 25% used · Fable weekly limit 32% left');
-    expect(within(openUsage()).queryByRole('region', { name: '5-hour limit' })).toBeNull();
+    expect(within(openUsage()).queryByRole('listitem', { name: '5-hour limit' })).toBeNull();
   });
 
   it('follows new reports live', () => {
@@ -169,7 +172,7 @@ describe('the usage chip without limits', () => {
     expect(usageChip().textContent).toBe('25%');
     const usage = openUsage();
     expect(within(usage).getByRole('meter', { name: 'Context used' })).toBeTruthy();
-    expect(within(usage).queryByRole('region', { name: '5-hour limit' })).toBeNull();
+    expect(within(usage).queryByRole('listitem', { name: '5-hour limit' })).toBeNull();
     cleanup();
 
     renderApp(session, [{ ...limits, environmentId: 'wsl:Ubuntu' }]);

@@ -134,9 +134,9 @@ describe('a Session without git', () => {
     open(plain);
     fireEvent.click(within(screen.getByRole('region', { name: 'Session header' })).getByRole('button', { name: 'Sort the ideas' }));
 
-    const where = within(screen.getByRole('dialog', { name: 'Session details' })).getByRole('region', { name: 'Where' });
-    expect(within(where).getAllByRole('term').map((t) => t.textContent)).toEqual(['Project', 'Environment', 'Working copy', 'Path']);
-    expect(within(where).getByText('folder')).toBeTruthy();
+    const details = within(screen.getByRole('dialog', { name: 'Session details' }));
+    expect(details.getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual(['Project', 'Working copy', 'Agent', 'Agent session']);
+    expect(details.getByText('Folder')).toBeTruthy();
   });
 
   it('leaves Review mode when its repository goes away', async () => {
