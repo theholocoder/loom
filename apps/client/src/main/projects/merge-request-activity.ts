@@ -353,7 +353,7 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
     reviews: { reviews: approved.length, comments: feedback.length, changesRequested: false },
     approvals: approved.map(({ user: u }) => ({ key: `approval:${u.username}`, author: u.username, url })),
     ci,
-    conflicts: request.has_conflicts,
+    conflicts: request.has_conflicts || !GITLAB_CHECKING.has(request.detailed_merge_status ?? '') ? request.has_conflicts : undefined,
     behind: request.detailed_merge_status === 'need_rebase' ? true : GITLAB_UP_TO_DATE.has(request.detailed_merge_status ?? '') ? false : undefined,
     target: request.target_branch,
     head: request.sha ?? '',
@@ -390,6 +390,8 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
 
 /** What GitLab says only of a branch it doesn't need rebased: a conflict is checked for before it. */
 const GITLAB_UP_TO_DATE = new Set(['mergeable', 'conflict']);
+
+const GITLAB_CHECKING = new Set(['unchecked', 'checking', 'preparing']);
 
 interface GitLabReviewer {
   user: { username: string };

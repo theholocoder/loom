@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
-import type { ForgeKind, MergeRequestCi, MergeRequestDetails, MergeRequestProblem, Session } from '../shared/api';
+import { failedChecks, type ForgeKind, type MergeRequestCi, type MergeRequestDetails, type MergeRequestProblem, type Session } from '../shared/api';
+import { inRunOrAsking } from '../shared/going-on';
 import { useApi } from './api';
 import { attempt } from './attempt';
-import { failedChecks, standingReviews } from './MergeReadiness';
+import { standingReviews } from './merge-problems';
 import { usePanelState } from './panel-context';
 
 export interface AskAgent {
@@ -11,7 +12,10 @@ export interface AskAgent {
   older?: { count: number; what: 'review' | 'comment' };
 }
 
-const ENDED_EARLY = new Set<Session['waitingReason']>(['stopped', 'error', 'interrupted']);
+interface Ask {
+  key: string;
+  sent: boolean;
+}
 
 export function useAskAgent({
   session,
@@ -27,20 +31,20 @@ export function useAskAgent({
   onError: (message: string | undefined) => void;
 }): AskAgent {
   const api = useApi();
-  const [asked, setAsked] = usePanelState<string[]>('merge-request', 'asked', []);
+  const [asked, setAsked] = usePanelState<Ask[]>('merge-request', 'asked', []);
   const latest = useRef(asked);
   latest.current = asked;
-  const keep = (next: string[]) => {
+  const keep = (next: Ask[]) => {
     latest.current = next;
     setAsked(next);
   };
-  const wasWorking = useRef(session.status === 'working');
+  const busy = inRunOrAsking(session) || !!session.queue?.length;
+  const pending = (ask: Ask) => busy || !ask.sent;
   useEffect(() => {
-    if (wasWorking.current && ENDED_EARLY.has(session.waitingReason) && !session.queue?.length) keep([]);
-    wasWorking.current = session.status === 'working';
-  }, [session.status, session.waitingReason]);
+    if (!asked.every(pending)) keep(asked.filter(pending));
+  }, [busy, asked]);
 
-  const olderReviews = session.babysit?.olderReviews ?? [];
+  const olderReviews = session.babysit?.olderReviewUrls ?? [];
   const requestedChanges = standingReviews('changes-requested', details?.reviews ?? []).map(({ url }) => url);
   const occurrence = (problem: MergeRequestProblem): string[] => {
     if (problem === 'checks') return failedChecks(ci).map(({ name, url }) => `${name} ${url ?? ''}`);
@@ -48,17 +52,22 @@ export function useAskAgent({
     return problem === 'older-reviews' ? olderReviews : [];
   };
   const keyOf = (problem: MergeRequestProblem) => JSON.stringify([details?.url, details?.head, problem, ...occurrence(problem)]);
-  const isAsked = (problem: MergeRequestProblem) => asked.includes(keyOf(problem));
+  const isAsked = (problem: MergeRequestProblem) => asked.some((ask) => ask.key === keyOf(problem) && pending(ask));
 
   const ask = (problems: MergeRequestProblem[]) => {
     const olderCoverReviews = problems.includes('older-reviews') && requestedChanges.length > 0 && requestedChanges.every((url) => olderReviews.includes(url));
     const keys = [...problems, ...(olderCoverReviews ? ['reviews' as const] : [])].map(keyOf);
-    keep([...latest.current, ...keys]);
+    const others = () => latest.current.filter(({ key }) => !keys.includes(key));
+    const mark = (sent: boolean) => keep([...others(), ...keys.map((key) => ({ key, sent }))]);
+    mark(false);
     attempt(onError, () =>
-      api.invoke('sessions.fixMergeRequest', { id: session.id, problems }).catch((error: unknown) => {
-        keep(latest.current.filter((key) => !keys.includes(key)));
-        throw error;
-      }),
+      api.invoke('sessions.fixMergeRequest', { id: session.id, problems }).then(
+        () => mark(true),
+        (error: unknown) => {
+          keep(others());
+          throw error;
+        },
+      ),
     );
   };
 

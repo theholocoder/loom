@@ -314,6 +314,10 @@ export function readCiOf(ci: MergeRequestCi | undefined): ReadCi | undefined {
   return ci && !('error' in ci) ? ci : undefined;
 }
 
+export function failedChecks(ci: MergeRequestCi | undefined): BabysitCheck[] {
+  return readCiOf(ci)?.checks.filter((check) => check.state === 'failed') ?? [];
+}
+
 export function ciErrorOf(ci: MergeRequestCi | undefined): string | undefined {
   return ci && 'error' in ci ? ci.error : undefined;
 }
@@ -325,7 +329,7 @@ export interface BabysitStatus {
   reviews?: ReviewCount;
   forgeMerges?: boolean;
   autoMergeHold?: AutoMergeHold;
-  olderReviews?: string[];
+  olderReviewUrls?: string[];
 }
 
 export type AutoMergeHold =

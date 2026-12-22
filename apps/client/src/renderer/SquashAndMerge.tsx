@@ -1,10 +1,10 @@
 import { GitMerge, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ciErrorOf, mergeRequestRef, squashTitle, type ForgeKind, type MergeRequestCi, type MergeRequestDetails } from '../shared/api';
+import { ciErrorOf, failedChecks, mergeRequestRef, squashTitle, type ForgeKind, type MergeRequestCi, type MergeRequestDetails } from '../shared/api';
 import { ErrorText } from './ErrorText';
 import { countText } from '../shared/counted';
-import { changesRequestedBy, failedChecks } from './MergeReadiness';
+import { changesRequestedBy } from './merge-problems';
 
 export function SquashAndMergeDialog({
   kind,

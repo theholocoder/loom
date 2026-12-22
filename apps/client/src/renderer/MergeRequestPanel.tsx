@@ -12,7 +12,8 @@ import { usePanelRequest, usePanelState, type PanelState } from './panel-context
 import type { ReviewNotes } from './ReviewNotes';
 import { useMergeRequestRead, type ForgeReadState } from './forge-read';
 import { Markdown } from './Markdown';
-import { mergeBlockedBy, MergeReadiness, redProblems, useBranchRecheck } from './MergeReadiness';
+import { MergeReadiness, useBranchRecheck } from './MergeReadiness';
+import { mergeBlockedBy, redProblems } from './merge-problems';
 import { useAskAgent, type AskAgent } from './ask-agent';
 import { Switch, type SwitchState } from './Switch';
 import { useNow } from './now';

@@ -499,10 +499,11 @@ describe('Whether it is ready to merge', () => {
 
   it('asks the agent to rebase once for a commit, and again after a failure', async () => {
     let refuse = true;
-    const main = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, {
+    const main: FakeMain = new FakeMain({ projects: [gitlab], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open' })] }, {
       'sessions.mergeRequest': () => details({ ...green, branch: 'conflicts' }),
       'sessions.fixMergeRequest': () => {
         if (refuse) throw new Error('The agent is gone.');
+        runs(main);
       },
     });
     const { shown } = await shows({}, main);
@@ -569,9 +570,14 @@ describe('Whether it is ready to merge', () => {
   });
 });
 
+const linked = { mergeRequest: { number: 12, url }, mergeRequestState: 'open' as const };
+const runs = (main: FakeMain, fields: Partial<Session> = {}) => main.publish('sessions', [session({ ...linked, status: 'working', waitingReason: undefined, ...fields })]);
+const waits = (main: FakeMain, waitingReason: Session['waitingReason'], fields: Partial<Session> = {}) => main.publish('sessions', [session({ ...linked, waitingReason, ...fields })]);
+const queue = [{ id: 1, text: 'CI failed', attachments: [] }];
+
 describe("a red Merge request's main action", () => {
   const opened = async (fields: Partial<MergeRequestDetails> = {}, on: Partial<Session> = {}, handlers: ConstructorParameters<typeof FakeMain>[1] = {}, project = gitlab) => {
-    const main = new FakeMain({ projects: [project], sessions: [session({ mergeRequest: { number: 12, url }, mergeRequestState: 'open', ...on })] }, { 'sessions.mergeRequest': () => details(fields), ...handlers });
+    const main: FakeMain = new FakeMain({ projects: [project], sessions: [session({ ...linked, ...on })] }, { 'sessions.mergeRequest': () => details(fields), 'sessions.fixMergeRequest': () => runs(main), ...handlers });
     open(main);
     const shown = panel();
     await within(shown).findByRole('heading', { name: 'Fix the login bug' });
@@ -608,10 +614,11 @@ describe("a red Merge request's main action", () => {
   it('can be asked again after a failure, and once the branch moved', async () => {
     let refuse = true;
     let read = details();
-    const { main, shown } = await opened({}, {}, {
+    const { main, shown }: Awaited<ReturnType<typeof opened>> = await opened({}, {}, {
       'sessions.mergeRequest': () => read,
       'sessions.fixMergeRequest': () => {
         if (refuse) throw new Error('The agent is gone.');
+        runs(main);
       },
     });
     await ask(button(shown, 'Fix 2 problems with the agent'));
@@ -625,16 +632,31 @@ describe("a red Merge request's main action", () => {
     expect(main.calls('sessions.fixMergeRequest')).toHaveLength(2);
   });
 
-  it("is offered again when the agent's run ended early, unless it is still queued", async () => {
-    const linked = { mergeRequest: { number: 12, url }, mergeRequestState: 'open' as const };
-    const working = session({ ...linked, status: 'working', waitingReason: undefined });
+  it.each(['stopped', 'error', 'finished'] as const)('is offered again once the run ends without fixing it, however it ends: %s', async (ended) => {
     const { main, shown } = await opened();
     await ask(button(shown, 'Fix 2 problems with the agent'));
-    act(() => main.publish('sessions', [working]));
-    act(() => main.publish('sessions', [session({ ...linked, waitingReason: 'stopped', queue: [{ id: 1, text: 'CI failed', attachments: [] }] })]));
+    act(() => waits(main, 'approval'));
     expect(footer(shown)[0]).toBe('Asked the agent');
-    act(() => main.publish('sessions', [working]));
-    act(() => main.publish('sessions', [session({ ...linked, waitingReason: 'stopped' })]));
+    act(() => waits(main, ended));
+    expect(footer(shown)[0]).toBe('Fix 2 problems with the agent*');
+  });
+
+  it('is offered again when its run ended while another Panel showed', async () => {
+    const { main, shown } = await opened();
+    await ask(button(shown, 'Fix 2 problems with the agent'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Hide the Side area' })[0]!);
+    expect(screen.queryByRole('tabpanel', { name: 'Merge request' })).toBeNull();
+    act(() => waits(main, 'error'));
+    expect(await within(panel()).findByRole('button', { name: 'Fix 2 problems with the agent' })).toBeTruthy();
+  });
+
+  it('stays asked while its message is queued, and is offered again once that is removed and the run ends', async () => {
+    const { main, shown }: Awaited<ReturnType<typeof opened>> = await opened({}, { status: 'working', waitingReason: undefined }, { 'sessions.fixMergeRequest': () => runs(main, { queue }) });
+    await ask(button(shown, 'Fix 2 problems with the agent'));
+    act(() => waits(main, 'stopped', { queue }));
+    expect(footer(shown)[0]).toBe('Asked the agent');
+    act(() => runs(main));
+    act(() => waits(main, 'finished'));
     expect(footer(shown)[0]).toBe('Fix 2 problems with the agent*');
   });
 
@@ -652,7 +674,7 @@ describe("a red Merge request's main action", () => {
   });
 
   it("offers a review older than Babysit's watch until it is sent", async () => {
-    const { main, shown } = await opened({}, { babysit: { stale: false, olderReviews: [`${url}#note_1`] } }, {}, { ...gitlab, forge: { ...gitlab.forge, kind: 'github' } });
+    const { main, shown } = await opened({}, { babysit: { stale: false, olderReviewUrls: [`${url}#note_1`] } }, {}, { ...gitlab, forge: { ...gitlab.forge, kind: 'github' } });
     expect(within(shown).getByRole('note').textContent).toBe('1 review is older than this link, so Babysit won’t send it.Send it too');
     await ask(button(shown, 'Send it too'));
     expect(main.calls('sessions.fixMergeRequest')).toEqual([{ id: 1, problems: ['older-reviews'] }]);

@@ -1,9 +1,10 @@
 import { Bot, ChevronRight, CircleCheck, CircleMinus, CircleX, Clock, MessageSquareText, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ciErrorOf, readCiOf, type BabysitCheck, type MergeRequestCi, type MergeRequestDetails, type MergeRequestProblem, type MergeRequestReview, type ReviewThread, type ReviewVerdict } from '../shared/api';
+import { ciErrorOf, failedChecks, readCiOf, type BabysitCheck, type MergeRequestCi, type MergeRequestDetails, type MergeRequestProblem, type ReviewThread } from '../shared/api';
 import { countText } from '../shared/counted';
 import { ErrorAlert } from './action';
 import type { AskAgent } from './ask-agent';
+import { changesRequestedBy, standingReviews, wantsChanges } from './merge-problems';
 import type { ForgeReadState } from './forge-read';
 import { CHECK_STATES, checksSummary } from './MergeRequestLooks';
 
@@ -19,38 +20,6 @@ const TONES: Record<Tone, { icon: ReactNode; className: string }> = {
 
 const RECHECK_MS = 5000;
 const MAX_RECHECKS = 3;
-
-export function standingReviews(verdict: ReviewVerdict, reviews: MergeRequestReview[]): MergeRequestReview[] {
-  const last = new Map<string, MergeRequestReview>();
-  for (const review of reviews) if (review.verdict !== 'commented') last.set(review.author, review);
-  return [...last.values()].filter((review) => review.verdict === verdict);
-}
-
-export function changesRequestedBy(reviews: MergeRequestReview[]): string[] {
-  return standingReviews('changes-requested', reviews).map(({ author }) => author);
-}
-
-export function failedChecks(ci: MergeRequestCi | undefined): BabysitCheck[] {
-  return readCiOf(ci)?.checks.filter((check) => check.state === 'failed') ?? [];
-}
-
-function wantsChanges({ approval, reviews }: MergeRequestDetails): boolean {
-  return approval.needs === 'changes' || changesRequestedBy(reviews).length > 0;
-}
-
-export function redProblems(details: MergeRequestDetails, ci: MergeRequestCi | undefined): MergeRequestProblem[] {
-  return [...(failedChecks(ci).length ? ['checks' as const] : []), ...(details.branch === 'conflicts' ? ['conflicts' as const] : []), ...(wantsChanges(details) ? ['reviews' as const] : [])];
-}
-
-export function mergeBlockedBy(details: MergeRequestDetails, ref: string, forgeName: string): string | undefined {
-  if (details.draft) return `${ref} is a draft: mark it ready on ${forgeName} first.`;
-  if (!details.head) return `${forgeName} didn't say which commit ${ref} is at.`;
-  if (details.branch === 'conflicts') return `${ref} has conflicts with ${details.targetBranch}: resolve them first.`;
-  if (details.branch === 'behind') return `${ref} is behind ${details.targetBranch}: rebase it first.`;
-  if (details.approval.needs === 'approval') return `${ref} needs an approval first.`;
-  if (details.approval.needs === 'changes') return `${forgeName} won't merge ${ref} while changes are requested.`;
-  return undefined;
-}
 
 /** A Forge works out conflicts only once asked: the first read says it doesn't know, a later one does. */
 export function useBranchRecheck({ value, loading }: ForgeReadState<MergeRequestDetails>, read: () => void): () => void {
