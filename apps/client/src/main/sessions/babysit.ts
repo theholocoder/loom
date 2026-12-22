@@ -43,7 +43,7 @@ interface BabysitRecord {
   seen: string[];
   olderReviews?: { key: string; url: string }[];
   ciReported?: string;
-  sentBeforeCiEnded?: { head: string; runs: string[] };
+  sentFailures?: { head: string; runs: string[] };
   conflictsReported: boolean;
   behindReportedAt?: string;
   pending: FeedbackItem[];
@@ -241,11 +241,11 @@ export class Babysit {
     }
     const urls = new Set(items.flatMap((item) => ('url' in item ? [item.url] : [])));
     const held = record.pending.filter((item) => items.some((sent) => sameFeedback(sent, item)));
-    const { sentBeforeCiEnded, conflictsReported, behindReportedAt } = record;
+    const { sentFailures, conflictsReported, behindReportedAt } = record;
     record.pending = record.pending.filter((item) => !held.includes(item));
     record.olderReviews = older.filter(({ url }) => !urls.has(url));
     const sends = (kind: FeedbackItem['kind']) => items.some((item) => item.kind === kind);
-    if (sends('ci-failed') && !('error' in activity.ci) && activity.ci.status === 'pending') record.sentBeforeCiEnded = { head: activity.head, runs: activity.ci.failing.map(({ run }) => run) };
+    if (sends('ci-failed') && !('error' in activity.ci)) record.sentFailures = { head: activity.head, runs: activity.ci.failing.map(({ run }) => run) };
     if (sends('conflicts')) record.conflictsReported = true;
     if (sends('behind')) record.behindReportedAt = activity.head;
     this.publish(id, record);
@@ -255,7 +255,7 @@ export class Babysit {
       if (this.records.get(id) === record) {
         record.pending.unshift(...held);
         record.olderReviews = older;
-        Object.assign(record, { sentBeforeCiEnded, conflictsReported, behindReportedAt });
+        Object.assign(record, { sentFailures, conflictsReported, behindReportedAt });
         if (record.pending.length) {
           record.quietUntil ??= this.options.clock.now();
           if (!this.off.has(id)) this.armQuietEnd(id, record);
@@ -528,11 +528,11 @@ export class Babysit {
     const ci = 'error' in activity.ci ? undefined : activity.ci;
     if (ci && (ci.status === 'failed' || ci.status === 'passed') && ci.key !== record.ciReported) {
       record.ciReported = ci.key;
-      const sent = record.sentBeforeCiEnded?.head === activity.head ? record.sentBeforeCiEnded.runs : [];
-      const failing = ci.failing.filter(({ run }) => !sent.includes(run)).map(({ check }) => check);
-      record.sentBeforeCiEnded = undefined;
-      if (ci.status === 'failed') fresh.push(...(failing.length || !sent.length ? [{ kind: 'ci-failed' as const, checks: failing }] : []));
-      else if (!baseline) info.push({ event: 'ci-passed', url: record.url });
+      const sent = record.sentFailures?.head === activity.head ? record.sentFailures.runs : [];
+      const unsent = ci.failing.filter(({ run }) => !sent.includes(run));
+      const allSent = ci.failing.length > 0 && !unsent.length;
+      if (ci.status === 'failed' && !allSent) fresh.push({ kind: 'ci-failed', checks: unsent.map(({ check }) => check) });
+      else if (ci.status === 'passed' && !baseline) info.push({ event: 'ci-passed', url: record.url });
     }
     if (activity.conflicts === true && !record.conflictsReported) {
       record.conflictsReported = true;

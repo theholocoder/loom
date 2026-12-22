@@ -135,6 +135,34 @@ describe("fixing a Merge request's problems with the agent", () => {
     expect(await promptAfter(machine, 1)).toContain('   - rspec (https://ci/51)');
   });
 
+  it.each(['running', 'canceled', 'manual', 'success'])('has Babysit report only the GitLab job that fails after one was sent from a pipeline that is %s', async (status) => {
+    const job = (id: number, name: string, state = 'failed') => ({ id, name, status: state, url: `https://ci/${id}` });
+    const { machine, main, id, forge } = await babysat('glab', { pipeline: { id: 5, status, jobs: [job(51, 'rspec'), job(52, 'e2e', 'canceled')] } }, { turns });
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks'] });
+    await promptAfter(machine, 1);
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
+    forge({ pipeline: { id: 5, status: 'failed', jobs: [job(51, 'rspec'), job(53, 'e2e', 'success')] } });
+    await pollNow(main, id);
+    await main.elapse(QUIET_WINDOW);
+    expect(await cardsOf(main, id)).toEqual([]);
+    forge({ pipeline: { id: 5, status: 'failed', jobs: [job(51, 'rspec'), job(54, 'e2e')] } });
+    await pollNow(main, id);
+    await main.elapse(QUIET_WINDOW);
+    expect((await nextCard(main, id)).items).toEqual([{ kind: 'ci-failed', checks: [{ name: 'e2e', url: 'https://ci/54' }] }]);
+  });
+
+  it('has Babysit report only the check run again when several were sent', async () => {
+    const lint = { id: 8, name: 'lint', conclusion: 'FAILURE', url: 'https://ci/8' };
+    const { machine, main, id, forge } = await babysat('gh', { checks: [failing[0]!, lint] }, { turns });
+    await main.api.invoke('sessions.fixMergeRequest', { id, problems: ['checks'] });
+    await promptAfter(machine, 1);
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
+    forge({ checks: [failing[0]!, { ...lint, id: 9, url: 'https://ci/9' }] });
+    await pollNow(main, id);
+    await main.elapse(QUIET_WINDOW);
+    expect((await nextCard(main, id)).items).toEqual([{ kind: 'ci-failed', checks: [{ name: 'lint', url: 'https://ci/9' }] }]);
+  });
+
   it("sends GitLab's conflict while GitLab checks again whether it can merge", async () => {
     const { machine, main, id, forge } = await babysat('glab', { conflicts: true }, { turns });
     forge({});
