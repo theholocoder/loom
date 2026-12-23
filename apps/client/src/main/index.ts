@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { app, BrowserWindow, dialog, Menu, nativeTheme, Notification, shell } from 'electron';
 import type { AppUpdater } from 'electron-updater';
 import { DEFAULT_APPEARANCE, windowLook, type Appearance, type WindowLook } from '../shared/appearance';
+import { BROWSER_OVERLAY } from '../shared/browser';
 import { MIN_WINDOW } from '../shared/window';
 import { AVATAR_IMAGE_TYPES } from '../shared/projects';
 import { systemClock } from './clock';
@@ -61,7 +62,8 @@ function createWindow(look: WindowLook): BrowserWindow {
   const openOutside = (url: string) => {
     if (isWebLink(url)) void shell.openExternal(url);
   };
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (frameName === BROWSER_OVERLAY) return browserPages.openOverlay(win);
     openOutside(url);
     return { action: 'deny' };
   });

@@ -1,4 +1,5 @@
-import type { Rect } from '../../shared/browser';
+import type { Control, Point, Rect } from '../../shared/browser';
+import type { PageAction } from './page-action';
 import type { PageError } from './page-errors';
 import type { PageFrame } from './page-tree';
 
@@ -26,11 +27,15 @@ export interface Page {
   still(): Promise<Uint8Array>;
   close(): void;
   size(): PageSize;
+  act(action: PageAction, signal: AbortSignal): Promise<void>;
+  scroll(at: Point, by: Point): Promise<void>;
+  hold(who: Control): void;
   read(): Promise<PageFrame[]>;
   screenshot(): Promise<Uint8Array>;
 }
 
 export interface PageEngine {
   open(events: PageEvents): Page;
+  overlay(rect: Rect | undefined, visible: boolean): void;
   clearData(): Promise<void>;
 }

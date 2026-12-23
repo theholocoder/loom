@@ -30,6 +30,8 @@ const (
 	BrowserStatus       = "browser_status"
 	BrowserOpen         = "browser_open"
 	BrowserSnapshot     = "browser_snapshot"
+	BrowserAct          = "browser_act"
+	BrowserWaitFor      = "browser_wait_for"
 )
 
 const maxHTML = 1 << 20
@@ -252,6 +254,48 @@ var browserTools = []map[string]any{{
 		"type": "object",
 		"properties": map[string]any{
 			"image": map[string]any{"type": "boolean", "default": false, "description": "Whether to add a screenshot of what the page shows now."},
+		},
+	},
+}, {
+	"name":  BrowserAct,
+	"title": "Use page",
+	"_meta": loadedUpFront,
+	"description": "Do one thing on the page in this Session's Browser Panel, as a user would with the mouse and the keyboard: click, type, press a key, hover, select an option, scroll or drag. " +
+		"Name the element by its ref from browser_snapshot; give coordinates, in the pixels of the screenshot, only when it has none. " +
+		"It answers with what changed: a new address, an alert, new errors. Loom never repeats an action by itself, so when one ran out of time, read the page before you do it again. " +
+		"It is refused while the user has control of the page.",
+	"inputSchema": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"action":  map[string]any{"type": "string", "enum": []string{"click", "type", "press", "hover", "select", "scroll", "drag"}},
+			"ref":     map[string]any{"type": "string", "description": "The element, by its reference, such as e12. For type and press, leave it out to use the element that has the focus; for scroll, to scroll the page."},
+			"x":       map[string]any{"type": "number", "description": "In place of ref, the point's distance from the page's left edge."},
+			"y":       map[string]any{"type": "number", "description": "In place of ref, the point's distance from the page's top edge."},
+			"text":    map[string]any{"type": "string", "description": "What to type."},
+			"replace": map[string]any{"type": "boolean", "default": false, "description": "For type, whether to replace what the field holds rather than add to it."},
+			"key":     map[string]any{"type": "string", "description": "The key to press, such as Enter, Escape, ArrowDown or Control+a."},
+			"option":  map[string]any{"type": "string", "description": "The option to select, by its label or its value."},
+			"double":  map[string]any{"type": "boolean", "default": false, "description": "For click, whether to click twice."},
+			"deltaX":  map[string]any{"type": "number", "description": "How far to scroll right, in pixels; negative for left."},
+			"deltaY":  map[string]any{"type": "number", "description": "How far to scroll down, in pixels; negative for up."},
+			"toRef":   map[string]any{"type": "string", "description": "Where to drag it: an element's reference."},
+			"toX":     map[string]any{"type": "number", "description": "In place of toRef, where to drag it."},
+			"toY":     map[string]any{"type": "number", "description": "In place of toRef, where to drag it."},
+		},
+		"required": []string{"action"},
+	},
+}, {
+	"name":        BrowserWaitFor,
+	"title":       "Wait for page",
+	"description": "Wait until the page in this Session's Browser Panel shows a text or an element, or reaches an address, for something that takes time after you acted. Give one of text, element or address.",
+	"inputSchema": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"text":    map[string]any{"type": "string", "description": "Text the page shows, as browser_snapshot gives it."},
+			"element": map[string]any{"type": "string", "description": "The start of an element's line in browser_snapshot, such as button \"Save\"."},
+			"address": map[string]any{"type": "string", "description": "Part of the page's address, such as /orders/."},
+			"gone":    map[string]any{"type": "boolean", "default": false, "description": "Whether to wait until it is gone instead."},
+			"seconds": map[string]any{"type": "number", "default": 10, "description": "How long to wait at most; up to 60."},
 		},
 	},
 }}

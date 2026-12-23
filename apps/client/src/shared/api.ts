@@ -1,5 +1,5 @@
 import type { Appearance } from './appearance';
-import type { BrowserPage, Rect } from './browser';
+import type { BrowserPage, Control, Point, Rect } from './browser';
 import type { DateSettings } from './dates';
 import type { LayoutSettings, PanelArea, PanelDimension, PanelKind, PanelStack, SessionPanels } from './panels';
 import type { ProjectColor } from './projects';
@@ -1474,7 +1474,10 @@ export interface Commands {
   'settings.setPanelPlace': { params: { kind: PanelKind; area: PanelArea; stack?: PanelStack }; result: Settings };
   'browser.open': { params: { id: number; address: string }; result: void };
   'browser.reload': { params: { id: number }; result: void };
+  'browser.control': { params: { id: number; control: Control }; result: void };
+  'browser.scroll': { params: { id: number; at: Point; by: Point }; result: void };
   'browser.place': { params: { id: number; rect?: Rect; visible: boolean }; result: void };
+  'browser.overlay': { params: { rect?: Rect; visible: boolean }; result: void };
   'browser.still': { params: { id: number }; result: Uint8Array | null };
   'browser.clearData': { params: void; result: void };
   'window.showing': { params: { sessionId: number | null }; result: void };

@@ -1,7 +1,8 @@
 import type { Page, PageEngine, PageEvents } from '../../src/main/browser/page';
 import type { ToolItem, TranscriptItem } from '../../src/shared/api';
+import type { PageAction } from '../../src/main/browser/page-action';
 import type { PageFrame } from '../../src/main/browser/page-tree';
-import type { Rect } from '../../src/shared/browser';
+import type { Control, Point, Rect } from '../../src/shared/browser';
 import { startMain, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
 import { DEFAULT_SESSION_PANELS, withPanelAt, type SessionPanels } from '../../src/shared/panels';
 
@@ -43,6 +44,24 @@ export class StandInPage implements Page {
     return { width: 800, height: 600 };
   }
 
+  readonly did: PageAction[] = [];
+  readonly held: Control[] = [];
+  readonly scrolled: { at: Point; by: Point }[] = [];
+  onAct: (action: PageAction, signal: AbortSignal) => Promise<void> | void = () => {};
+
+  async act(action: PageAction, signal: AbortSignal): Promise<void> {
+    this.did.push(action);
+    await this.onAct(action, signal);
+  }
+
+  async scroll(at: Point, by: Point): Promise<void> {
+    this.scrolled.push({ at, by });
+  }
+
+  hold(who: Control): void {
+    this.held.push(who);
+  }
+
   async read(): Promise<PageFrame[]> {
     return [{ url: this.url, nodes: this.tree }, ...this.frames];
   }
@@ -68,6 +87,8 @@ export class StandInBrowser implements PageEngine {
     this.pages.push(page);
     return page;
   }
+
+  overlay(): void {}
 
   async clearData(): Promise<void> {
     this.cleared++;

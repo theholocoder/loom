@@ -1,8 +1,8 @@
 import type { WebContents } from 'electron';
 import { siteOf } from '../../shared/browser';
 import type { PageEvents } from './page';
-import { nodesOf, type AxNode, type PageFrame } from './page-tree';
-import { withTimeLimit } from './time-limit';
+import { nodesOf, PageMoved, type AxNode, type PageFrame } from './page-tree';
+import { PageLate, withTimeLimit } from './time-limit';
 
 const COMMAND_TIMEOUT_MS = 5_000;
 const EVENTS_PER_SECOND = 200;
@@ -10,7 +10,7 @@ const PAUSE_MS = 2_000;
 const MAX_FRAMES = 50;
 
 interface FrameTree {
-  frame: { id: string; loaderId: string; url: string };
+  frame: { id: string; parentId?: string; loaderId: string; url: string };
   childFrames?: FrameTree[];
 }
 
@@ -37,6 +37,7 @@ export class PageDebugger {
   private second = { at: 0, count: 0 };
   private paused = false;
   private late = false;
+  private dialog = false;
 
   constructor(
     private readonly contents: WebContents,
@@ -65,13 +66,16 @@ export class PageDebugger {
   async frames(): Promise<PageFrame[]> {
     const before = await this.frameTree();
     const frames: PageFrame[] = [];
+    const urls = new Map<string, string>();
     for (const [at, { frame }] of before.entries()) {
       const { nodes } = await this.send<{ nodes: AxNode[] }>('Accessibility.getFullAXTree', { frameId: frame.id });
       const owner = at === 0 ? undefined : (await this.send<{ backendNodeId: number }>('DOM.getFrameOwner', { frameId: frame.id })).backendNodeId;
-      frames.push({ url: frame.url, ...(owner !== undefined && { owner }), nodes: nodesOf(nodes) });
+      const url = siteOf(frame.url) === undefined ? (urls.get(frame.parentId ?? '') ?? frame.url) : frame.url;
+      urls.set(frame.id, url);
+      frames.push({ url, ...(owner !== undefined && { owner }), nodes: nodesOf(nodes) });
     }
     const after = new Map((await this.frameTree()).map(({ frame }) => [frame.id, frame.loaderId]));
-    if (before.some(({ frame }) => after.get(frame.id) !== frame.loaderId)) throw new Error('the page changed while Loom read it. Read it again.');
+    if (before.some(({ frame }) => after.get(frame.id) !== frame.loaderId)) throw new PageMoved('the page changed while Loom read it: read it again');
     return frames;
   }
 
@@ -89,6 +93,7 @@ export class PageDebugger {
   private async start(): Promise<void> {
     if (!this.contents.debugger.isAttached()) this.contents.debugger.attach('1.3');
     for (const domain of ['Page', 'DOM', 'Accessibility', ...LOUD]) await this.command(`${domain}.enable`);
+    await this.command('Emulation.setFocusEmulationEnabled', { enabled: true });
   }
 
   private command<T>(method: string, params: object = {}): Promise<T> {
@@ -97,14 +102,14 @@ export class PageDebugger {
       return result as T;
     });
     return withTimeLimit(answer, COMMAND_TIMEOUT_MS, () => {
-      this.late = true;
-      return new Error("the page didn't answer.");
+      this.late = !this.dialog;
+      return new PageLate("the page didn't answer");
     });
   }
 
   private readonly hears: { [K in keyof DebuggerEvents]: (params: DebuggerEvents[K]) => void } = {
-    'Page.javascriptDialogOpening': ({ message }) => this.events.alert(message),
-    'Page.javascriptDialogClosed': () => this.events.alert(undefined),
+    'Page.javascriptDialogOpening': ({ message }) => this.dialogIs(message),
+    'Page.javascriptDialogClosed': () => this.dialogIs(undefined),
     'Runtime.executionContextCreated': ({ context }) => this.sites.set(context.id, siteOf(context.origin) ?? ''),
     'Runtime.executionContextsCleared': () => this.sites.clear(),
     'Runtime.exceptionThrown': ({ exceptionDetails: { text, exception, executionContextId } }) => this.failed(exception?.description ?? text, executionContextId),
@@ -121,6 +126,11 @@ export class PageDebugger {
     if (!hear) return;
     if (LOUD.some((domain) => method.startsWith(`${domain}.`)) && this.floods()) return;
     hear(params);
+  }
+
+  private dialogIs(message: string | undefined): void {
+    this.dialog = message !== undefined;
+    this.events.alert(message);
   }
 
   private failed(text: string, context?: number): void {

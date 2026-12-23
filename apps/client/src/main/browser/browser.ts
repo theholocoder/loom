@@ -1,5 +1,5 @@
 import type { Session } from '../../shared/api';
-import { addressOf, type BrowserPage, type Rect } from '../../shared/browser';
+import { addressOf, type BrowserPage, type Control, type Point, type Rect } from '../../shared/browser';
 import { UserError } from '../../shared/errors';
 import { Topic } from '../topic';
 import type { Page, PageEngine } from './page';
@@ -12,11 +12,14 @@ export interface BrowserOptions {
   session: (id: number) => Session | undefined;
 }
 
+export type Interruption = 'taken' | 'alert' | 'gone';
+
 export interface OpenPage {
   view: Page;
   address: string;
   errors: PageErrors;
   alert?: string;
+  acting?: AbortController;
 }
 
 export class Browser {
@@ -61,8 +64,39 @@ export class Browser {
     page.view.reload();
   }
 
+  control(sessionId: number, who: Control): void {
+    const page = this.pages.get(sessionId);
+    if (!page) return;
+    this.change(sessionId, { control: who });
+    page.view.hold(who);
+    if (who === 'user') page.acting?.abort('taken' satisfies Interruption);
+  }
+
+  async scroll(sessionId: number, at: Point, by: Point): Promise<void> {
+    const page = this.pages.get(sessionId);
+    if (page && page.alert === undefined && this.stateOf(sessionId)?.control === 'agent') await page.view.scroll(at, by);
+  }
+
+  shows(sessionId: number, acting: string | undefined): void {
+    this.change(sessionId, { acting });
+  }
+
+  async until(sessionId: number, holds: (page: BrowserPage | null) => boolean): Promise<void> {
+    await new Promise<void>((done) => {
+      const stop = this.subscribe(sessionId, (page) => {
+        if (!holds(page)) return;
+        done();
+        queueMicrotask(() => stop());
+      });
+    });
+  }
+
   place(sessionId: number, rect: Rect | undefined, visible: boolean): void {
     this.pages.get(sessionId)?.view.place(rect, visible);
+  }
+
+  overlay(rect: Rect | undefined, visible: boolean): void {
+    this.options.engine?.overlay(rect, visible);
   }
 
   async still(sessionId: number): Promise<Uint8Array | null> {
@@ -72,6 +106,7 @@ export class Browser {
   close(sessionId: number): void {
     const page = this.pages.get(sessionId);
     this.pages.delete(sessionId);
+    page?.acting?.abort('gone' satisfies Interruption);
     this.refs.get(sessionId)?.clear();
     if (this.topics.get(sessionId)?.value) this.topicOf(sessionId).set(null);
     page?.view.close();
@@ -114,21 +149,33 @@ export class Browser {
         }),
       failed: (error) => errors.add(error),
       failuresLost: () => errors.lost(),
-      alert: (message) => (page.alert = message),
+      alert: (message) =>
+        mine(() => {
+          page.alert = message;
+          if (message !== undefined) page.acting?.abort('alert' satisfies Interruption);
+        }),
       titled: (title) => mine(() => this.change(sessionId, { title })),
       loading: (loading) => mine(() => this.change(sessionId, { loading })),
       unreachable: (why) => mine(() => this.change(sessionId, { loading: false, problem: { kind: 'unreachable', why } })),
-      crashed: () => mine(() => this.change(sessionId, { loading: false, problem: { kind: 'crashed' } })),
+      crashed: () =>
+        mine(() => {
+          page.alert = undefined;
+          page.acting?.abort('gone' satisfies Interruption);
+          this.change(sessionId, { loading: false, problem: { kind: 'crashed' } });
+        }),
       closed: () =>
         mine(() => {
           this.pages.delete(sessionId);
+          page.acting?.abort('gone' satisfies Interruption);
           this.refsOf(sessionId).clear();
           this.change(sessionId, { loading: false, problem: { kind: 'closed' } });
         }),
     });
     const page: OpenPage = { view, address, errors };
     this.pages.set(sessionId, page);
-    this.topicOf(sessionId).set({ url: address, title: '', loading: true });
+    const control = this.stateOf(sessionId)?.control ?? 'agent';
+    this.topicOf(sessionId).set({ url: address, title: '', loading: true, control });
+    view.hold(control);
     return page;
   }
 

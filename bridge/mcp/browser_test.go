@@ -22,7 +22,7 @@ func TestListsTheBrowserToolsOnlyWhenTheEnvTurnsThemOn(t *testing.T) {
 	}{
 		{mcp.Config{Loom: session}, "[" + toolsOfAnySession + "]"},
 		{mcp.Config{Browser: true}, "[" + toolsOfAnySession + "]"},
-		{mcp.Config{Loom: session, Browser: true}, "[" + toolsOfAnySession + " browser_status browser_open browser_snapshot]"},
+		{mcp.Config{Loom: session, Browser: true}, "[" + toolsOfAnySession + " browser_status browser_open browser_snapshot browser_act browser_wait_for]"},
 	} {
 		c := startWith(t, tc.config)
 		if names := fmt.Sprint(toolNames(c)); names != tc.want {

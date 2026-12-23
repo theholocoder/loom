@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Commands, Project, Server, Session } from '../../src/shared/api';
@@ -27,7 +27,7 @@ const project: Project = {
 };
 const session: Session = { id: 7, projectId: 1, title: 'Fix the cart', workingCopy: { kind: 'checkout', path: '/home/dev/shop' }, agent: 'OpenCode', status: 'waiting', waitingReason: 'finished', unread: false, createdAt: 1, updatedAt: 1 };
 const server: Server = { kind: 'local', key: 'pid:42', name: 'vite', ports: [5173], pid: 42, command: 'vite' };
-const PAGE: BrowserPage = { url: 'http://localhost:5173/', title: 'Shop', loading: false };
+const PAGE: BrowserPage = { url: 'http://localhost:5173/', title: 'Shop', loading: false, control: 'agent' };
 const SHOWN: SessionPanels = { side: { panels: ['browser'], shown: 'browser', open: true }, dock: { panels: [], shown: null, open: false } };
 
 function shown({ page = null, panels = SHOWN, servers = [], browser = true, handlers = {} }: { page?: BrowserPage | null; panels?: SessionPanels; servers?: Server[]; browser?: boolean; handlers?: ConstructorParameters<typeof FakeMain>[1] } = {}) {
@@ -158,5 +158,78 @@ describe('a server in the Glance strip', () => {
     openServers();
     fireEvent.click(screen.getByRole('button', { name: ':5173' }));
     expect(asked(main, 'links.open')).toEqual([{ url: 'http://localhost:5173' }]);
+  });
+});
+
+describe('who has control of the page', () => {
+  const frame = document.createElement('iframe');
+  document.documentElement.append(frame);
+  const over = within(frame.contentDocument!.body);
+  beforeEach(() => void vi.spyOn(window, 'open').mockReturnValue(frame.contentWindow));
+
+  it('is the agent, until the user takes it, then gives it back', async () => {
+    const main = shown({ page: PAGE });
+    expect(screen.getByRole('img', { name: 'The agent has control of the page' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Take control' }));
+    act(() => main.publish('browserPage', { ...PAGE, control: 'user' }, { sessionId: session.id }));
+    expect(screen.getByRole('img', { name: 'You have control of the page' })).toBeTruthy();
+    expect(over.queryByTestId('browser-veil')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Give back' }));
+
+    expect(asked(main, 'browser.control')).toEqual([
+      { id: session.id, control: 'user' },
+      { id: session.id, control: 'agent' },
+    ]);
+  });
+
+  it('shows what the agent does over the page, and leaves it readable for a moment', () => {
+    vi.useFakeTimers();
+    try {
+      const main = shown({ page: PAGE });
+      const veil = () => over.getByTestId('browser-veil').className;
+      expect(veil()).toBe('browser-veil');
+
+      act(() => main.publish('browserPage', { ...PAGE, acting: 'Typing in “Name”' }, { sessionId: session.id }));
+      expect(over.getByText('Typing in “Name”')).toBeTruthy();
+      expect(veil()).toBe('browser-veil acting');
+      act(() => main.publish('browserPage', PAGE, { sessionId: session.id }));
+      expect(over.getByText('Typing in “Name”')).toBeTruthy();
+      act(() => void vi.advanceTimersByTime(1200));
+
+      expect(over.queryByText('Typing in “Name”')).toBeNull();
+      expect(veil()).toBe('browser-veil');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the user’s clicks from the page, offering control, and passes their scrolling on', () => {
+    const main = shown({ page: PAGE });
+    const veil = over.getByTestId('browser-veil');
+
+    fireEvent.wheel(veil, { clientX: 5, clientY: 6, deltaY: 120 });
+    fireEvent.pointerDown(veil);
+    fireEvent.click(over.getByRole('button', { name: 'Take control' }));
+
+    expect(asked(main, 'browser.scroll')).toEqual([{ id: session.id, at: { x: 5, y: 6 }, by: { x: 0, y: 120 } }]);
+    expect(asked(main, 'browser.control')).toEqual([{ id: session.id, control: 'user' }]);
+  });
+
+  it('is not offered with no page, or one that is gone', () => {
+    const main = shown();
+    expect(screen.queryByRole('button', { name: 'Take control' })).toBeNull();
+    act(() => main.publish('browserPage', { ...PAGE, problem: { kind: 'crashed' } }, { sessionId: session.id }));
+    expect(screen.queryByRole('button', { name: 'Take control' })).toBeNull();
+  });
+
+  it('steps aside while Loom draws over the page', async () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 100));
+    const main = shown({ page: PAGE });
+    await waitFor(() => expect(asked(main, 'browser.overlay').at(-1)?.visible).toBe(true));
+
+    fireEvent.click(screen.getByRole('button', { name: 'More for Browser' }));
+
+    await waitFor(() => expect(asked(main, 'browser.overlay').at(-1)).toEqual({ visible: false }));
   });
 });

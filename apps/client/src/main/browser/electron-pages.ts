@@ -1,7 +1,9 @@
-import { screen, session as electronSessions, WebContentsView, type BrowserWindow, type Session, type WebContents, type WebPreferences } from 'electron';
-import { siteOf, type Rect } from '../../shared/browser';
+import { screen, session as electronSessions, WebContentsView, type BrowserWindow, type Session, type WebContents, type WebPreferences, type WindowOpenHandlerResponse } from 'electron';
+import { siteOf, type Control, type Point, type Rect } from '../../shared/browser';
 import type { Page, PageEngine, PageEvents, PageSize } from './page';
 import { PageDebugger } from './page-debugger';
+import type { PageAction } from './page-action';
+import { PageHands } from './page-hands';
 import type { PageFrame } from './page-tree';
 import { withTimeLimit } from './time-limit';
 
@@ -20,33 +22,61 @@ const ISOLATED: WebPreferences = {
   devTools: false,
   safeDialogs: true,
   focusOnNavigation: false,
+  backgroundThrottling: false,
 };
 
 const SIZE_BEFORE_SHOWN = { x: 0, y: 0, width: 1280, height: 800 };
 
 const ERR_ABORTED = -3;
 const CAPTURE_TIMEOUT_MS = 5_000;
+const SETTLE_MS = 150;
 
 export class ElectronPages implements PageEngine {
   private profile: Session | undefined;
   private window: BrowserWindow | undefined;
+  private cover: WebContentsView | undefined;
   private readonly pages = new Set<ElectronPage>();
 
   showIn(window: BrowserWindow): void {
     this.window = window;
-    window.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => isMainFrame && !isSameDocument && this.hideAll());
-    window.webContents.on('render-process-gone', () => this.hideAll());
+    window.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => isMainFrame && !isSameDocument && this.reset());
+    window.webContents.on('render-process-gone', () => this.reset());
     window.on('closed', () => {
       this.window = undefined;
       for (const page of [...this.pages]) page.close();
     });
   }
 
+  openOverlay(window: BrowserWindow): WindowOpenHandlerResponse {
+    return {
+      action: 'allow',
+      createWindow: (options) => {
+        this.closeOverlay();
+        const { webContents } = options as { webContents?: WebContents };
+        const cover = new WebContentsView({ webContents, webPreferences: options.webPreferences });
+        cover.setVisible(false);
+        cover.setBackgroundColor('#00000000');
+        cover.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        cover.webContents.on('will-navigate', (event) => event.preventDefault());
+        cover.webContents.on('focus', () => setTimeout(() => !window.isDestroyed() && window.webContents.focus()));
+        window.contentView.addChildView(cover);
+        this.cover = cover;
+        return cover.webContents;
+      },
+    };
+  }
+
+  overlay(rect: Rect | undefined, visible: boolean): void {
+    if (!this.cover || !this.window || this.window.isDestroyed()) return;
+    this.cover.webContents.setZoomFactor(this.window.webContents.getZoomFactor());
+    placeView(this.window, this.cover, rect, visible);
+  }
+
   open(events: PageEvents): Page {
     const { window } = this;
     if (!window) throw new Error("Loom's window is closed.");
     this.guardedProfile();
-    const page = new ElectronPage(window, events, () => this.pages.delete(page));
+    const page = new ElectronPage(window, this.cover, events, () => this.pages.delete(page));
     this.pages.add(page);
     return page;
   }
@@ -56,18 +86,37 @@ export class ElectronPages implements PageEngine {
     await Promise.all([profile.clearStorageData(), profile.clearCache(), profile.clearAuthCache(), profile.clearHostResolverCache()]);
   }
 
-  private hideAll(): void {
+  private reset(): void {
     for (const page of this.pages) page.place(undefined, false);
+    this.closeOverlay();
+  }
+
+  private closeOverlay(): void {
+    const { cover, window } = this;
+    this.cover = undefined;
+    if (!cover || cover.webContents.isDestroyed()) return;
+    if (window && !window.isDestroyed()) window.contentView.removeChildView(cover);
+    cover.webContents.close();
+  }
+
+  private pageOf(contents: WebContents | null): ElectronPage | undefined {
+    return [...this.pages].find((page) => page.owns(contents));
   }
 
   private guardedProfile(): Session {
     if (this.profile) return this.profile;
     const profile = (this.profile = electronSessions.fromPartition(PARTITION));
-    profile.setPermissionRequestHandler((_contents, _permission, decide) => decide(false));
+    profile.setPermissionRequestHandler((contents, permission, decide) => {
+      this.pageOf(contents)?.refused(`the page's request to use ${permission}`);
+      decide(false);
+    });
     profile.setPermissionCheckHandler(() => false);
     profile.setDevicePermissionHandler(() => false);
     profile.setDisplayMediaRequestHandler(null);
-    profile.on('will-download', (event) => event.preventDefault());
+    profile.on('will-download', (event, item, contents) => {
+      event.preventDefault();
+      this.pageOf(contents)?.refused(`a download of ${item.getURL()}`);
+    });
     return profile;
   }
 }
@@ -76,18 +125,23 @@ class ElectronPage implements Page {
   private readonly view: WebContentsView;
   private readonly contents: WebContents;
   private readonly debugger: PageDebugger;
+  private readonly hands: PageHands;
+  private heldBy: Control = 'agent';
 
   constructor(
     private readonly window: BrowserWindow,
+    cover: WebContentsView | undefined,
     private readonly events: PageEvents,
     private readonly onEnded: () => void,
   ) {
     this.view = new WebContentsView({ webPreferences: ISOLATED });
     this.contents = this.view.webContents;
     this.debugger = new PageDebugger(this.contents, events);
+    this.hands = new PageHands(this.debugger);
     this.view.setVisible(false);
     this.view.setBounds(SIZE_BEFORE_SHOWN);
-    window.contentView.addChildView(this.view);
+    const { contentView } = window;
+    contentView.addChildView(this.view, cover && contentView.children.includes(cover) ? contentView.children.indexOf(cover) : undefined);
     this.confine();
     this.report();
   }
@@ -103,23 +157,46 @@ class ElectronPage implements Page {
   }
 
   place(rect: Rect | undefined, visible: boolean): void {
-    if (this.window.isDestroyed()) return;
-    if (rect) {
-      const zoom = this.window.webContents.getZoomFactor();
-      const [left, top, right, bottom] = [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height].map((edge) => Math.round(edge * zoom)) as [number, number, number, number];
-      this.view.setBounds({ x: left, y: top, width: right - left, height: bottom - top });
-    }
-    this.view.setVisible(visible);
+    placeView(this.window, this.view, rect, visible);
   }
 
   async still(): Promise<Uint8Array> {
-    const image = await withTimeLimit(this.contents.capturePage(), CAPTURE_TIMEOUT_MS, () => new Error('The page did not answer.'));
+    const image = await withTimeLimit(this.contents.capturePage(), CAPTURE_TIMEOUT_MS);
     return image.toPNG();
   }
 
   size(): PageSize {
     const { width, height } = this.view.getBounds();
     return { width, height };
+  }
+
+  async act(action: PageAction, signal: AbortSignal): Promise<void> {
+    await this.drawing(async () => {
+      await this.hands.act(action, signal);
+      await new Promise((settled) => setTimeout(settled, SETTLE_MS));
+    });
+  }
+
+  // Chromium drops a page to one frame a second once nothing draws it, and holds each mouse move until the next frame. A capture counts as drawing.
+  private async drawing(work: () => Promise<void>): Promise<void> {
+    this.contents.beginFrameSubscription(true, () => undefined);
+    try {
+      await work();
+    } finally {
+      if (!this.contents.isDestroyed()) this.contents.endFrameSubscription();
+    }
+  }
+
+  scroll(at: Point, by: Point): Promise<void> {
+    const zoom = this.window.webContents.getZoomFactor();
+    return this.hands.scrolledByUser({ x: at.x * zoom, y: at.y * zoom }, { x: by.x * zoom, y: by.y * zoom });
+  }
+
+  hold(who: Control): void {
+    const had = this.heldBy;
+    this.heldBy = who;
+    if (who === 'user') this.contents.focus();
+    else if (had === 'user' && this.contents.isFocused()) this.window.webContents.focus();
   }
 
   read(): Promise<PageFrame[]> {
@@ -145,7 +222,11 @@ class ElectronPage implements Page {
   }
 
   private confine(): void {
-    this.contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    this.contents.setWindowOpenHandler(({ url }) => {
+      this.refused(`a popup to ${url}`);
+      return { action: 'deny' };
+    });
+    this.contents.on('focus', () => setTimeout(() => this.heldBy === 'agent' && !this.window.isDestroyed() && this.window.webContents.focus()));
     this.contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     this.contents.on('will-frame-navigate', (event) => {
       if (event.isMainFrame && siteOf(event.url) === undefined) event.preventDefault();
@@ -153,6 +234,14 @@ class ElectronPage implements Page {
     this.contents.on('will-redirect', (event) => {
       if (event.isMainFrame && siteOf(event.url) === undefined) event.preventDefault();
     });
+  }
+
+  refused(what: string): void {
+    this.events.failed({ text: `Loom refused ${what}`, site: siteOf(this.contents.getURL()) });
+  }
+
+  owns(contents: WebContents | null): boolean {
+    return this.contents === contents;
   }
 
   private report(): void {
@@ -172,4 +261,14 @@ class ElectronPage implements Page {
       events.closed();
     });
   }
+}
+
+function placeView(window: BrowserWindow, view: WebContentsView, rect: Rect | undefined, visible: boolean): void {
+  if (window.isDestroyed()) return;
+  if (rect) {
+    const zoom = window.webContents.getZoomFactor();
+    const [left, top, right, bottom] = [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height].map((edge) => Math.round(edge * zoom)) as [number, number, number, number];
+    view.setBounds({ x: left, y: top, width: right - left, height: bottom - top });
+  }
+  view.setVisible(visible);
 }

@@ -2,19 +2,28 @@ import { UserError } from './errors';
 
 export type BrowserProblem = { kind: 'crashed' } | { kind: 'closed' } | { kind: 'unreachable'; why: string };
 
+export type Control = 'agent' | 'user';
+
 export interface BrowserPage {
   url: string;
   title: string;
   loading: boolean;
+  control: Control;
+  acting?: string;
   problem?: BrowserProblem;
 }
 
-export interface Rect {
+export interface Point {
   x: number;
   y: number;
+}
+
+export interface Rect extends Point {
   width: number;
   height: number;
 }
+
+export const BROWSER_OVERLAY = 'loom-browser-overlay';
 
 export const ONLY_WEB_ADDRESSES = 'The browser only opens http and https addresses.';
 

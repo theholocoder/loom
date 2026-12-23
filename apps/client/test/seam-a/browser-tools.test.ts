@@ -104,7 +104,7 @@ describe('the browser tools', () => {
 
     expect(none!.output).toContain('No page is open');
     expect(none!.output).toContain('no Server running');
-    expect(open!.output).toContain('state: loaded\nsize: 800 x 600');
+    expect(open!.output).toContain('state: loaded\ncontrol: you\nsize: 800 x 600');
   });
 
   it('refuse a site that isn’t local, a page taken to one, and a frame of one', async () => {

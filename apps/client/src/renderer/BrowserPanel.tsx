@@ -1,9 +1,10 @@
 import './browser-panel.css';
-import { Globe, RotateCw, Unplug } from 'lucide-react';
+import { Bot, Globe, Hand, RotateCw, Unplug } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Session } from '../shared/api';
-import type { BrowserPage, BrowserProblem } from '../shared/browser';
+import type { BrowserPage, BrowserProblem, Control } from '../shared/browser';
 import { ErrorAlert, useAction } from './action';
+import { AgentHasPage, useLingering } from './AgentHasPage';
 import { useApi, useTopic } from './api';
 import { PageView } from './PageView';
 import { useServers } from './Servers';
@@ -27,19 +28,53 @@ export function BrowserPanel({ session }: { session: Session }) {
   const { error, run } = useAction();
   const open = (address: string) => run(() => api.invoke('browser.open', { id: session.id, address }));
   const reload = () => run(() => api.invoke('browser.reload', { id: session.id }));
+  const control = (who: Control) => run(() => api.invoke('browser.control', { id: session.id, control: who }));
+  const acting = useLingering(page?.control === 'agent' ? page.acting : undefined);
   if (page === undefined) return null;
+  const usable = page && !page.problem;
+  const driver: Driver = page?.control === 'user' ? 'user' : acting ? 'acting' : 'agent';
   return (
-    <div className="browser-panel">
+    <div className="browser-panel" data-driver={usable ? driver : undefined}>
       <div className="browser-bar" role="toolbar" aria-label="Browser">
-        <AddressBar page={page} onOpen={open} onReload={reload} />
+        <AddressBar page={page} driver={usable ? driver : undefined} onOpen={open} onReload={reload} />
+        {usable && <ControlButton mine={driver === 'user'} onControl={control} />}
       </div>
       <ErrorAlert error={error} />
-      {!page ? <NoPage session={session} onOpen={open} /> : page.problem ? <Problem page={page} problem={page.problem} onReload={reload} /> : <PageView sessionId={session.id} />}
+      {!page ? <NoPage session={session} onOpen={open} /> : page.problem ? <Problem page={page} problem={page.problem} onReload={reload} /> : (
+        <PageView
+          sessionId={session.id}
+          over={
+            page.control === 'agent' && (
+              <AgentHasPage acting={acting} onTakeControl={() => control('user')} onScroll={(at, by) => void api.invoke('browser.scroll', { id: session.id, at, by }).catch(() => undefined)} />
+            )
+          }
+        />
+      )}
     </div>
   );
 }
 
-function AddressBar({ page, onOpen, onReload }: { page: BrowserPage | null; onOpen: (address: string) => void; onReload: () => void }) {
+type Driver = 'agent' | 'acting' | 'user';
+
+const WHO: Record<Driver, string> = { agent: 'The agent has control of the page', acting: 'The agent is using the page', user: 'You have control of the page' };
+
+function ControlButton({ mine, onControl }: { mine: boolean; onControl: (who: Control) => void }) {
+  const label = mine ? 'Give back' : 'Take control';
+  return (
+    <button
+      type="button"
+      className={mine ? 'primary browser-control' : 'browser-control'}
+      title={mine ? 'Give the page back to the agent' : 'Use the page yourself. The agent waits until you give it back.'}
+      aria-label={label}
+      onClick={() => onControl(mine ? 'agent' : 'user')}
+    >
+      {mine ? <Bot className="sm" /> : <Hand className="sm" />}
+      <span className="browser-control-label">{label}</span>
+    </button>
+  );
+}
+
+function AddressBar({ page, driver, onOpen, onReload }: { page: BrowserPage | null; driver: Driver | undefined; onOpen: (address: string) => void; onReload: () => void }) {
   const [typed, setTyped] = useState<string>();
   const field = useRef<HTMLInputElement>(null);
   const url = page?.url ?? '';
@@ -59,6 +94,11 @@ function AddressBar({ page, onOpen, onReload }: { page: BrowserPage | null; onOp
         field.current?.blur();
       }}
     >
+      {driver && (
+        <span className="browser-who" role="img" aria-label={WHO[driver]} title={WHO[driver]}>
+          {driver === 'user' ? <Hand className="sm" /> : <Bot className="sm" />}
+        </span>
+      )}
       <input
         ref={field}
         type="text"

@@ -33,7 +33,7 @@ describe('what the agent reads of a page', () => {
   });
 
   it('says the state and the value of an element', () => {
-    const tree = [ax('1', 'checkbox', 'Gift', { properties: [['checked', 'true'], ['focused', true], ['disabled', false]] }), ax('2', 'textbox', 'Name', { value: 'Ada', properties: [['invalid', 'false']] })];
+    const tree = [ax('1', 'checkbox', 'Gift', { properties: [['checked', 'true'], ['focused', true], ['disabled', false]] }), ax('2', 'textbox', 'Name', { value: 'Ada', properties: [['invalid', 'false']], children: ['3'] }), ax('3', 'StaticText', 'Ada', { parent: '2' })];
 
     expect(linesOf([{ url: '', nodes: nodesOf(tree) }], ref)).toEqual(['- checkbox "Gift" checked=true focused [ref=e1]', '- textbox "Name" value="Ada" [ref=e2]']);
   });

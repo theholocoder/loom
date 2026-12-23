@@ -13,6 +13,8 @@ export interface PageFrame {
   nodes: PageNode[];
 }
 
+export class PageMoved extends Error {}
+
 export interface AxNode {
   nodeId: string;
   parentId?: string;
@@ -41,7 +43,7 @@ export function nodesOf(tree: AxNode[]): PageNode[] {
     const name = squeezed(node.name?.value);
     const kept = isKept(node, role, name) && !(role === TEXT_ROLE && within.includes(name));
     if (kept) nodes.push(nodeOf(node, role, name, depth));
-    const inside = { depth: kept ? depth + 1 : depth, within: kept ? name : within };
+    const inside = { depth: kept ? depth + 1 : depth, within: kept ? `${name} ${squeezed(node.value?.value)}` : within };
     for (const childId of [...(node.childIds ?? [])].reverse()) {
       const child = byId.get(childId);
       if (child) pending.push({ node: child, ...inside });

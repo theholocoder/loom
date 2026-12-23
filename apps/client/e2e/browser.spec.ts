@@ -25,6 +25,15 @@ const SHOP = `<!doctype html><title>Shop</title><h1>Shop</h1>
 
 const PAGES: Record<string, string> = {
   '/': SHOP,
+  '/form': `<!doctype html><title>Form</title><script>window.say = (text) => document.querySelector('output').append(text + '. ');</script>
+<input aria-label="Name" value="Ada"><input aria-label="Day" type="date"><select aria-label="Size"><option>Small</option><option>Large</option></select>
+<button onclick="setTimeout(() => say('Saved ' + [...document.querySelectorAll('input, select')].map((field) => field.value).join(' ')), 400)">Save</button>
+<button onclick="this.remove()">Vanish</button><button onclick="alert('Sure?')">Ask</button><button onclick="window.open('/')">Pop up</button>
+<output></output>
+<div role="button" aria-label="Card" style="width:60px;height:40px;background:tan" onmousedown="this.held = true"></div>
+<div role="button" aria-label="Bin" style="width:60px;height:40px;background:teal" onmouseup="say(document.querySelector('[aria-label=Card]').held ? 'Binned' : 'Missed')"></div>
+<div style="height:3000px"></div><button onclick="say(scrollY > 500 ? 'Scrolled' : 'Not scrolled')">Far</button>
+<iframe srcdoc="<button onclick=&quot;parent.say('Framed')&quot;>Inside</button>"></iframe>`,
   '/closes': '<title>Closes</title><script>if (!localStorage.closed) setTimeout(() => window.close(), 300, (localStorage.closed = 1))</script>',
   '/errors': '<title>Errors</title><h1>Errors</h1><script>const again = () => (console.error("again and again " + Math.random()), setTimeout(again)); for (let i = 0; i < 20; i++) again()</script>',
   '/missing': '<title>Missing</title><h1>Missing</h1><img src="/not-there.png"><script>setTimeout(() => cart.add(1))</script>',
@@ -71,12 +80,41 @@ test.afterEach(async () => {
 type Turns = NonNullable<NonNullable<Parameters<Machine['installOpencode']>[0]['acp']>['promptTurns']>;
 
 const uses = (name: string, args: Record<string, unknown> = {}) => ({ loomTool: { name, arguments: args } });
+const act = (action: string, args: Record<string, unknown>) => uses('browser_act', { action, ...args });
 const opens = (path: string) => uses('browser_open', { address: address + path });
 
 function agentTurns(): Turns {
   return {
     'Check the shop': [{ chunks: [opens('/'), uses('browser_snapshot', { image: true }), 'Checked.'] }],
     'Check the errors': [{ chunks: [opens('/missing'), uses('browser_snapshot'), opens('/errors'), uses('browser_snapshot'), 'Checked.'] }],
+    'Fill the form': [
+      {
+        chunks: [
+          opens('/form'),
+          uses('browser_snapshot'),
+          act('type', { ref: 'e1', text: 'Grace', replace: true }),
+          act('type', { ref: 'e2', text: '2026-12-24' }),
+          act('select', { ref: 'e7', option: 'Large' }),
+          act('click', { ref: 'e11' }),
+          uses('browser_wait_for', { text: 'Saved Grace 2026-12-24 Large' }),
+          act('drag', { ref: 'e16', toRef: 'e17' }),
+          uses('browser_wait_for', { text: 'Binned' }),
+          act('click', { ref: 'e18' }),
+          act('click', { ref: 'e20' }),
+          act('click', { ref: 'e14' }),
+          act('click', { ref: 'e12' }),
+          act('click', { ref: 'e12' }),
+          act('press', { ref: 'e1', key: 'End' }),
+          act('press', { key: '!' }),
+          uses('browser_snapshot'),
+          'Filled.',
+        ],
+      },
+    ],
+    'Ask first': [{ chunks: [opens('/form'), uses('browser_snapshot'), act('click', { ref: 'e13' }), uses('browser_snapshot'), 'Asked.'] }],
+    'Share the page': [
+      { chunks: [opens('/form'), uses('browser_snapshot'), { hold: 'taken' }, act('click', { ref: 'e12' }), uses('browser_snapshot'), { hold: 'given back' }, act('click', { ref: 'e12' }), 'Shared.'] },
+    ],
     'Check the stuck page': [{ chunks: [opens('/stuck'), { hold: 'stuck' }, uses('browser_snapshot'), opens('/'), uses('browser_snapshot'), 'Checked.'] }],
   };
 }
@@ -196,4 +234,43 @@ test('tells the agent when the page is stuck, and opens another', async () => {
   expect(stuck!.status).toBe('failed');
   expect(stuck!.output).toContain("didn't answer");
   expect(read!.output).toContain('- heading "Shop"');
+});
+
+test('lets the agent use the page as a user would, while the page is hidden', async () => {
+  const cards = await ran(await start('Fill the form'), 17);
+
+  expect(cards.filter(({ status }) => status !== 'completed').map(({ subject }) => subject)).toEqual(['Click “Vanish”']);
+  expect(cards.filter(({ subject }) => subject === 'Click “Vanish”')[1]!.output).toContain('is gone');
+  expect(cards.find(({ subject }) => subject === 'Click “Pop up”')!.output).toContain(`Loom refused a popup to ${address}/`);
+  const { output } = cards.at(-1)!;
+  expect(output).toContain('- textbox "Name" value="Grace!" focused');
+  for (const outcome of ['Saved Grace 2026-12-24 Large.', 'Binned.', 'Scrolled.', 'Framed.']) expect(output).toContain(`- text "${outcome}"`);
+});
+
+test('leaves the page to the user who takes control, until it is given back', async () => {
+  const id = await start('Share the page');
+  await ran(id, 2);
+  const inbox = window.getByRole('complementary', { name: 'Inbox' });
+  await inbox.getByRole('button', { name: 'Working', exact: true }).click();
+  await inbox.getByRole('button', { name: 'Share the page' }).click();
+  await window.getByRole('button', { name: 'Take control' }).click();
+  await window.getByRole('button', { name: 'Give back' }).waitFor();
+  machine.release('taken');
+  const [, , refused, read] = await ran(id, 4);
+  await window.getByRole('button', { name: 'Give back' }).click();
+  machine.release('given back');
+  const [, , , , clicked] = await ran(id, 5);
+
+  expect(refused).toMatchObject({ status: 'failed', output: expect.stringContaining('user has control') });
+  expect(read!.output).toContain('- button "Vanish"');
+  expect(clicked!.status).toBe('completed');
+  expect(await inPage(`document.body.innerText.includes('Vanish')`)).toBe(false);
+});
+
+test('tells the agent that an alert waits for the user', async () => {
+  test.skip(!!process.env.LOOM_SMOKE_HEADLESS, 'a native box needs a display');
+  const [, , asked, read] = await ran(await start('Ask first'), 4);
+
+  expect(asked!.output).toContain('alert: Sure?');
+  expect(read).toMatchObject({ status: 'failed', output: expect.stringContaining('Only the user can answer it') });
 });

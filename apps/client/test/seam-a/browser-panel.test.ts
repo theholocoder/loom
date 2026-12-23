@@ -17,7 +17,7 @@ describe('the page of a Session', () => {
 
     await main.api.invoke('browser.open', { id, address: 'localhost:3000' });
     browser.page.events.titled('Shop');
-    expect(await pageOf(main, id)).toEqual({ url: 'http://localhost:3000/', title: 'Shop', loading: false });
+    expect(await pageOf(main, id)).toEqual({ url: 'http://localhost:3000/', title: 'Shop', loading: false, control: 'agent' });
     await main.api.invoke('browser.open', { id, address: 'localhost:3000/cart' });
 
     expect(browser.pages).toHaveLength(1);

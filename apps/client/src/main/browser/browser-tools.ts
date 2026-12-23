@@ -2,9 +2,13 @@ import type { Attachment, Server, Session } from '../../shared/api';
 import { addressOf, isLocalSite, siteOf, type BrowserPage } from '../../shared/browser';
 import type { Clock, TimerHandle } from '../clock';
 import type { ToolAnswer } from '../environments/bridge-connection';
-import type { Browser, OpenPage } from './browser';
+import type { Browser, Interruption, OpenPage } from './browser';
+import { wordsOf } from './browser-words';
+import { actionOf, WrongArguments } from './browser-arguments';
+import { ElementGone, NoSuchOption } from './page-action';
 import { pageContent } from './page-content';
-import { linesOf } from './page-tree';
+import { linesOf, PageMoved } from './page-tree';
+import { PageLate } from './time-limit';
 
 export interface BrowserToolsOptions {
   browser: Browser;
@@ -20,6 +24,9 @@ type Args = Record<string, unknown>;
 const LOAD_WAIT_MS = 15_000;
 const MAX_TREE = 40_000;
 const MAX_LISTED_SERVERS = 20;
+const WAIT_S = 10;
+const MAX_WAIT_S = 60;
+const LOOK_AGAIN_MS = 300;
 
 const erred = (text: string): ToolAnswer => ({ text, isError: true });
 const said = (...lines: (string | undefined | null | false)[]): ToolAnswer => ({ text: lines.filter(Boolean).join('\n'), isError: false });
@@ -37,15 +44,17 @@ export class BrowserTools {
 
   readonly tools: Record<string, (session: Session, args: Args) => Promise<ToolAnswer>> = {
     browser_status: (session) => this.attempt(() => this.status(session)),
-    browser_open: (session, args) => this.inTurn(session, () => this.open(session, args)),
-    browser_snapshot: (session, args) => this.inTurn(session, () => this.snapshot(session, args)),
+    browser_open: (session, args) => this.inTurn(session, () => this.showing(session, 'browser_open', args, () => this.open(session, args))),
+    browser_snapshot: (session, args) => this.inTurn(session, () => this.showing(session, 'browser_snapshot', args, () => this.snapshot(session, args))),
+    browser_act: (session, args) => this.inTurn(session, () => this.showing(session, 'browser_act', args, () => this.act(session, args))),
+    browser_wait_for: (session, args) => this.inTurn(session, () => this.showing(session, 'browser_wait_for', args, () => this.waitFor(session, args))),
   };
 
   runStarted(sessionId: number): void {
     this.closedPanel.delete(sessionId);
   }
 
-  whatOf = (sessionId: number, ref: string): string | undefined => this.options.browser.refsOf(sessionId).find(ref)?.what;
+  whatOf = (sessionId: number, ref: string): string | undefined => this.options.browser.refsOf(sessionId).whatOf(ref);
 
   panelToggled(sessionId: number, shown: boolean): void {
     if (shown) this.closedPanel.delete(sessionId);
@@ -71,7 +80,17 @@ export class BrowserTools {
     try {
       return await act();
     } catch (error) {
-      return erred(error instanceof Refusal ? error.message : `Loom couldn't do this: ${(error as Error).message}`);
+      return erred(error instanceof Refusal || error instanceof WrongArguments ? error.message : `Loom couldn't do this: ${(error as Error).message}.`);
+    }
+  }
+
+  private async showing(session: Session, tool: string, args: Args, act: () => Promise<ToolAnswer>): Promise<ToolAnswer> {
+    const { browser } = this.options;
+    if (browser.stateOf(session.id)?.control === 'agent') browser.shows(session.id, wordsOf(tool, args, (ref) => this.whatOf(session.id, ref)).doing);
+    try {
+      return await act();
+    } finally {
+      browser.shows(session.id, undefined);
     }
   }
 
@@ -84,6 +103,7 @@ export class BrowserTools {
     return said(
       state ? pageContent([`address: ${state.url}`, state.title && `title: ${state.title}`, page?.alert !== undefined && `alert: ${page.alert}`].filter(Boolean).join('\n')) : NO_PAGE,
       state && `state: ${stateSaid(state)}`,
+      state && `control: ${state.control === 'user' ? `the user. ${USER_HAS_CONTROL}` : 'you'}`,
       size && `size: ${size.width} x ${size.height}`,
       page?.alert !== undefined && ALERT,
       servers.length > 0 ? `This Session's Servers:\n${servers.slice(0, MAX_LISTED_SERVERS).map(serverSaid).join('\n')}` : "This Session has no Server running that Loom knows of.",
@@ -96,10 +116,12 @@ export class BrowserTools {
     if (typeof asked !== 'string') throw new Refusal('Give the address to open, such as http://localhost:3000, or a port, such as 3000.');
     const address = addressOf(asked);
     this.checkSite(address);
+    this.checkControl(session);
     const page = browser.pageOf(session.id);
     if (page?.alert !== undefined) throw new Refusal(ALERT);
     if (!this.closedPanel.has(session.id)) await this.options.showPanel(session.id);
     const loaded = await this.within(LOAD_WAIT_MS, browser.open(session.id, address));
+    if (browser.stateOf(session.id)?.control === 'user') throw new Refusal(TAKEN);
     const state = this.stateOf(session);
     this.checkProblem(state);
     this.checkSite(state.url);
@@ -112,16 +134,9 @@ export class BrowserTools {
   }
 
   private async snapshot(session: Session, args: Args): Promise<ToolAnswer> {
-    const { browser } = this.options;
-    const page = browser.pageOf(session.id);
-    this.checkProblem(this.stateOf(session));
-    if (!page) throw new Refusal(NO_PAGE);
-    if (page.alert !== undefined) throw new Refusal(ALERT);
+    const page = this.readyPage(session);
     this.checkSite(this.stateOf(session).url);
-    const refs = browser.refsOf(session.id);
-    const frames = await page.view.read();
-    this.checkSite(frames[0]?.url ?? '');
-    const lines = linesOf(frames.filter(({ url }) => this.mayUse(url)), (node) => refs.refOf(node));
+    const lines = await this.treeOf(session);
     const image = args.image === true ? await page.view.screenshot() : undefined;
     const state = this.stateOf(session);
     this.checkSite(state.url);
@@ -134,6 +149,102 @@ export class BrowserTools {
       ),
       ...(image && { image: { mimeType: 'image/png', data: Buffer.from(image).toString('base64') } }),
     };
+  }
+
+  private async act(session: Session, args: Args): Promise<ToolAnswer> {
+    const { browser } = this.options;
+    const page = this.readyPage(session);
+    const { url } = this.stateOf(session);
+    this.checkSite(url);
+    this.checkControl(session);
+    const refs = browser.refsOf(session.id);
+    const action = actionOf(args, (ref) => {
+      const found = refs.find(ref);
+      if (!found) throw new Refusal(goneSaid(ref));
+      return found.node;
+    });
+    const acting = (page.acting = new AbortController());
+    const interrupted = new Promise<Interruption>((stop) => acting.signal.addEventListener('abort', () => stop(acting.signal.reason as Interruption)));
+    const acted = page.view.act(action, acting.signal).then(() => this.settled(session));
+    acted.catch(() => undefined);
+    try {
+      const interruption = await Promise.race([acted, interrupted]);
+      if (interruption === 'taken') throw new Refusal(TAKEN);
+      if (interruption === 'gone') this.checkProblem(this.stateOf(session));
+    } catch (error) {
+      if (error instanceof ElementGone) throw new Refusal(goneSaid(String(args.ref)));
+      if (error instanceof NoSuchOption) return { ...said('The list has no such option. Its options:', pageContent(error.options.map((option) => `- ${option}`).join('\n'))), isError: true };
+      if (error instanceof PageLate) throw new Refusal("The page didn't answer in time. The action may have worked: read the page with browser_snapshot before you try it again.");
+      throw error;
+    } finally {
+      if (page.acting === acting) page.acting = undefined;
+    }
+    const state = this.stateOf(session);
+    this.checkProblem(state);
+    this.checkSite(state.url);
+    const changes = [state.url !== url && `address: ${state.url}`, state.url !== url && state.title && `title: ${state.title}`, page.alert !== undefined && `alert: ${page.alert}`, ...this.errorsOf(page)].filter((line): line is string => !!line);
+    return said(
+      changes.length ? 'Done. What changed:' : "Done. The address didn't change, and the page logged no new error.",
+      changes.length > 0 && pageContent(changes.join('\n')),
+      state.loading && 'The page is still loading.',
+      page.alert !== undefined && ALERT,
+    );
+  }
+
+  private async settled(session: Session): Promise<undefined> {
+    await this.within(LOAD_WAIT_MS, this.options.browser.until(session.id, (state) => !state?.loading));
+    return undefined;
+  }
+
+  private async waitFor(session: Session, args: Args): Promise<ToolAnswer> {
+    const { clock } = this.options;
+    const text = typeof args.text === 'string' ? args.text.trim() : '';
+    const element = typeof args.element === 'string' ? args.element.trim() : '';
+    const address = typeof args.address === 'string' ? args.address.trim() : '';
+    if ([text, element, address].filter(Boolean).length !== 1) throw new Refusal('Give one thing to wait for: a text, an element or an address.');
+    const seconds = typeof args.seconds === 'number' && args.seconds > 0 ? Math.min(args.seconds, MAX_WAIT_S) : WAIT_S;
+    const until = clock.now() + seconds * 1000;
+    const there = async () => {
+      this.checkSite(this.readyState(session).url);
+      if (address) return this.stateOf(session).url.includes(address);
+      const lines = await this.treeOf(session).catch((error: unknown) => {
+        if (error instanceof PageMoved) return undefined;
+        throw error;
+      });
+      if (!lines) return undefined;
+      return lines.some((line) => (text ? line.includes(JSON.stringify(text).slice(1, -1)) : line.trimStart().startsWith(`- ${element}`)));
+    };
+    const wanted = args.gone !== true;
+    while ((await there()) !== wanted) {
+      if (clock.now() >= until) return { ...said(`Not after ${seconds} seconds. Read the page with browser_snapshot to see what it shows.`), isError: true };
+      await new Promise<void>((done) => void clock.setTimeout(done, LOOK_AGAIN_MS));
+    }
+    return said(wanted ? 'It is there.' : 'It is gone.');
+  }
+
+  private async treeOf(session: Session): Promise<string[]> {
+    const page = this.readyPage(session);
+    const refs = this.options.browser.refsOf(session.id);
+    const frames = await page.view.read();
+    this.checkSite(frames[0]?.url ?? '');
+    return linesOf(frames.filter(({ url }) => this.mayUse(url)), (node) => refs.refOf(node));
+  }
+
+  private readyState(session: Session): BrowserPage {
+    this.readyPage(session);
+    return this.stateOf(session);
+  }
+
+  private readyPage(session: Session): OpenPage {
+    this.checkProblem(this.stateOf(session));
+    const page = this.options.browser.pageOf(session.id);
+    if (!page) throw new Refusal(NO_PAGE);
+    if (page.alert !== undefined) throw new Refusal(ALERT);
+    return page;
+  }
+
+  private checkControl(session: Session): void {
+    if (this.options.browser.stateOf(session.id)?.control === 'user') throw new Refusal(USER_HAS_CONTROL);
   }
 
   private checkSite(address: string): void {
@@ -176,6 +287,12 @@ export class BrowserTools {
     }
   }
 }
+
+const USER_HAS_CONTROL = "The user has control of the page. You can read it, but not use it, until they give it back. Don't try again: end your turn, or carry on with other work.";
+
+const TAKEN = `The user took control of the page while you were using it, so this may be half done. ${USER_HAS_CONTROL}`;
+
+const goneSaid = (ref: string) => `The element ${ref} is gone, or the page has changed since you read it. Read the page again with browser_snapshot for new references.`;
 
 const ALERT = 'An alert of the page is open and blocks it. Only the user can answer it for now: tell them, and end your turn or carry on with other work.';
 

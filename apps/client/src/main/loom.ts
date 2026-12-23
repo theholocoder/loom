@@ -759,7 +759,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'settings.systemLocale': () => options.systemLocale || ownLocale(),
     'browser.open': ({ id, address }) => void browser.open(id, address),
     'browser.reload': ({ id }) => browser.reload(id),
+    'browser.control': ({ id, control }) => browser.control(id, control),
+    'browser.scroll': ({ id, at, by }) => browser.scroll(id, at, by),
     'browser.place': ({ id, rect, visible }) => browser.place(id, rect, visible),
+    'browser.overlay': ({ rect, visible }) => browser.overlay(rect, visible),
     'browser.still': ({ id }) => browser.still(id),
     'browser.clearData': () => browser.clearData(),
     'window.showing': ({ sessionId }) => {

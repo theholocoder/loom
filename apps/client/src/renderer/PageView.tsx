@@ -1,13 +1,15 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from './api';
 import { isCovered } from './page-cover';
+import { PageOverlay } from './PageOverlay';
 
 const afterPaint = (act: () => void) => requestAnimationFrame(() => requestAnimationFrame(act));
 
-export function PageView({ sessionId }: { sessionId: number }) {
+export function PageView({ sessionId, over }: { sessionId: number; over?: ReactNode }) {
   const api = useApi();
   const host = useRef<HTMLDivElement>(null);
   const [still, setStill] = useState<string>();
+  const [hidden, setHidden] = useState(false);
   useLayoutEffect(() => {
     let frame = 0;
     let placed = '';
@@ -29,12 +31,17 @@ export function PageView({ sessionId }: { sessionId: number }) {
         forget();
         setStill((picture = URL.createObjectURL(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' }))));
       }
-      afterPaint(() => covering === coverings && hide());
+      afterPaint(() => {
+        if (covering !== coverings) return;
+        hide();
+        setHidden(true);
+      });
     };
     const reveal = () => {
       covered = false;
       const revealing = ++coverings;
       placed = '';
+      setHidden(false);
       afterPaint(() => revealing === coverings && setStill(undefined));
     };
     const follow = () => {
@@ -54,6 +61,7 @@ export function PageView({ sessionId }: { sessionId: number }) {
       cancelAnimationFrame(frame);
       coverings++;
       setStill(undefined);
+      setHidden(false);
       forget();
       hide();
     };
@@ -61,6 +69,7 @@ export function PageView({ sessionId }: { sessionId: number }) {
   return (
     <div ref={host} className="browser-page">
       {still && <img alt="" src={still} />}
+      {over && !hidden && <PageOverlay host={host}>{over}</PageOverlay>}
     </div>
   );
 }
