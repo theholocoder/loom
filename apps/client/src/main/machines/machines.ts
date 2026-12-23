@@ -248,10 +248,10 @@ export class Machines implements LinkedLooms {
   private async stopListening(): Promise<void> {
     if (this.upkeep !== undefined) this.options.clock.clearTimeout(this.upkeep);
     this.upkeep = undefined;
-    this.code.hide();
     this.problem = undefined;
     const { listener } = this;
     this.listener = undefined;
+    this.code.hide();
     await listener?.stop();
   }
 

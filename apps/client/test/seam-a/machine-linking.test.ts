@@ -108,6 +108,17 @@ describe('linking two machines', () => {
     expect(workstation.access().code).not.toBeNull();
   });
 
+  it("doesn't link when it can't give the access asked for, and leaves access off with no problem shown", async () => {
+    const clock = new ManualClock();
+    const [laptop, workstation] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock)];
+    const code = await showCode(workstation);
+    await laptop.machines.commands['machines.setPort']({ port: workstation.access().port });
+    await expect(laptop.machines.commands['machines.link']({ address: workstation.address(), code, reachesThis: true })).rejects.toThrow('Another program uses port');
+    expect(laptop.access()).toMatchObject({ on: false });
+    expect(laptop.access().problem).toBeUndefined();
+    expect(workstation.access().code).not.toBeNull();
+  });
+
   it('refuses a code already used, and one that expired', async () => {
     const clock = new ManualClock();
     const [laptop, workstation, tablet] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock), await startMachine(clock, { name: 'tablet' })];
