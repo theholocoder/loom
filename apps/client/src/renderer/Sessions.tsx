@@ -42,7 +42,9 @@ import { WorkingLine } from './WorkingLine';
 import { AgentMessage, TurnWorkFold, UserCommandsCount, UserMessage } from './Messages';
 import { UserCommandCard, type UserCommandActions } from './UserCommandCard';
 import { endedRunOf, foldWork, turnParts, turnsOf, type Said, type TurnPart, type TurnWork } from './turns';
+import { ConversationOutline } from './ConversationOutline';
 import { useConversationTail } from './conversation-tail';
+import { promptedTurns } from './outline';
 import { AgentOptions } from './AgentOptions';
 import { agentAmong, readyAgentsOf } from './agents';
 import { primaryAgentOf, useAgentCommands, useCheckoutModels, useCheckoutPrimaryAgents, useSessionModels, useSessionPrimaryAgents } from './checkout';
@@ -728,6 +730,7 @@ export type SessionCommand =
   | 'toggleSideArea'
   | 'toggleChanges'
   | 'reviewChanges'
+  | 'toggleOutline'
   | 'sessionDetails'
   | 'toggleTerminal';
 
@@ -790,7 +793,9 @@ export function SessionView({
     if (message !== undefined) toast.show({ message, failed: true });
   };
   const conversation = useRef<HTMLDivElement>(null);
+  const [zoomedOut, setZoomedOut] = useState(false);
   const focusConversation = () => {
+    if (zoomedOut) return setZoomedOut(false);
     const chat = conversation.current;
     if (!chat) return;
     chat.dataset.keyboardFocus = '';
@@ -807,6 +812,7 @@ export function SessionView({
     flushSync(() => {
       setPopover(undefined);
       setViewing(subagentId);
+      setZoomedOut(false);
     });
     if (isFocusLost()) focusConversation();
   };
@@ -883,6 +889,12 @@ export function SessionView({
       toggleSideArea: async () => panels.toggleArea('side'),
       toggleChanges: async () => panels.toggle('changes'),
       reviewChanges: async () => panels.toggleReview('changes'),
+      toggleOutline: async () => {
+        if (zoomedOut) return setZoomedOut(false);
+        setViewing(undefined);
+        setDelegationFilter('all');
+        setZoomingOut(outlineTurns.length > 0);
+      },
       sessionDetails: async () => setPopover((open) => (open?.kind === 'details' ? undefined : { kind: 'details', from: 'title' })),
       toggleTerminal: async () => {
         if (runsTerminals) panels.toggleTerminal();
@@ -906,10 +918,17 @@ export function SessionView({
     tail.showTurn(showingTurn);
   }, [showingTurn]);
   useLayoutEffect(foot.goToFoot, [viewing]);
+  const [zoomingOut, setZoomingOut] = useState(false);
+  useLayoutEffect(() => {
+    if (!zoomingOut) return;
+    setZoomingOut(false);
+    setZoomedOut(true);
+  }, [zoomingOut]);
   const shownTurnRequest = useRef<{ itemId: number }>(undefined);
   useEffect(() => {
     if (!turnRequest || turnRequest === shownTurnRequest.current || !items.length) return;
     shownTurnRequest.current = turnRequest;
+    setZoomedOut(false);
     tail.showTurn(turnRequest.itemId);
   }, [turnRequest, items]);
 
@@ -930,6 +949,7 @@ export function SessionView({
       if (!(await reopener.send(session, { prompt: text, ...(attachments.length ? { attachments } : {}), ...(comments.length ? { comments } : {}) }))) return false;
       setPending([]);
       if (replying) setReply(undefined);
+      setZoomedOut(false);
       tail.backToLatest();
       return true;
     } catch (e) {
@@ -988,6 +1008,7 @@ export function SessionView({
   const runUserCommand = (command: string) =>
     runCommand(async () => {
       await api.invoke('sessions.runUserCommand', { id: session.id, command });
+      setZoomedOut(false);
       tail.backToLatest();
     });
   const userCommandsHistory = useMemo(() => items.flatMap((item) => (item.kind === 'user-command' ? [item.command] : [])).filter((command, at, all) => command !== all[at + 1]), [items]);
@@ -1073,9 +1094,14 @@ export function SessionView({
       }
     : undefined;
 
+  const filterDelegations = (filter: DelegationFilter) => {
+    setZoomedOut(false);
+    setDelegationFilter(filter);
+  };
   const showInConversation = (itemId: number) => {
     setViewing(undefined);
     setDelegationFilter('all');
+    setZoomedOut(false);
     setShowingTurn(itemId);
   };
   const panelContext = useSessionPanelStore({ diffComments, reviewNotes, openSession: onOpenSession, showInConversation }, panels.show);
@@ -1097,6 +1123,7 @@ export function SessionView({
   const partsOf = (turn: TranscriptItem[], at: number): ConversationPart[] =>
     live(turn, at) || turn.some(subagentRuns) ? groupCalls(turnParts(turn)) : foldWork(turn, (call) => runGoing && call.status === 'running');
   const conversationParts: ShownPart[] = delegates ? delegationParts(shownTurns, partsOf, live) : shownTurns.flatMap(partsOf);
+  const outlineTurns = useMemo(() => promptedTurns(items, runGoing), [items, runGoing]);
   const needsYou = delegates ? needsYouOf(items) : [];
   const needsYouParts = (): ReactNode => {
     if (needsYou.length === 0) return <p className="needs-you-none">Nothing needs you.</p>;
@@ -1282,27 +1309,36 @@ export function SessionView({
             />
           ) : (
           <>
-          {delegates && <DelegationFilterBar filter={delegationFilter} needing={needsYou.filter((n) => !n.resolved).length} onFilter={setDelegationFilter} />}
-          <div ref={foot.attach} className="chat" role="log" aria-label="Conversation" tabIndex={-1} onPointerDown={(e) => delete e.currentTarget.dataset.keyboardFocus} onContextMenu={commentOnConversation}>
-            {tail.hasEarlier && delegationFilter === 'all' && <EarlierTurns conversation={conversation} showingFrom={tail.shown[0]?.id} onShow={tail.showEarlier} />}
-            {delegationFilter === 'needs' ? needsYouParts() : withDays(conversationParts, shownAt, (part, at, parts) => showShown(part, at === parts.length - 1))}
-            {unshownError && <ErrorCard error={{ message: unshownError }} />}
-            {session.setup && <SetupCard session={session} onBack={backToForm} onDiscard={async () => void (await discardSetup())} />}
-            {starting && environment && (
-              <div className="tools">
-                <div className="tool" role="status">
-                  <div className="tool-head">
-                    <span className="spin">
-                      <LoaderCircle className="sm" />
-                    </span>
-                    <span className="grow">{`Starting ${environment.label}…`}</span>
+          {delegates && <DelegationFilterBar filter={delegationFilter} needing={needsYou.filter((n) => !n.resolved).length} onFilter={filterDelegations} />}
+          <ConversationOutline
+            conversation={conversation}
+            turns={delegationFilter === 'all' ? outlineTurns : []}
+            zoomedOut={zoomedOut}
+            onZoom={setZoomedOut}
+            onShowTurn={tail.showTurn}
+            onShowStart={tail.showStart}
+          >
+            <div ref={foot.attach} className="chat" role="log" aria-label="Conversation" tabIndex={-1} onPointerDown={(e) => delete e.currentTarget.dataset.keyboardFocus} onContextMenu={commentOnConversation}>
+              {tail.hasEarlier && delegationFilter === 'all' && <EarlierTurns conversation={conversation} showingFrom={tail.shown[0]?.id} onShow={tail.showEarlier} />}
+              {delegationFilter === 'needs' ? needsYouParts() : withDays(conversationParts, shownAt, (part, at, parts) => showShown(part, at === parts.length - 1))}
+              {unshownError && <ErrorCard error={{ message: unshownError }} />}
+              {session.setup && <SetupCard session={session} onBack={backToForm} onDiscard={async () => void (await discardSetup())} />}
+              {starting && environment && (
+                <div className="tools">
+                  <div className="tool" role="status">
+                    <div className="tool-head">
+                      <span className="spin">
+                        <LoaderCircle className="sm" />
+                      </span>
+                      <span className="grow">{`Starting ${environment.label}…`}</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
-            {showsWorkingLine && delegationFilter === 'all' && <WorkingLine sessionId={session.id} />}
-            <ErrorAlert error={error} />
-          </div>
+              )}
+              {showsWorkingLine && delegationFilter === 'all' && <WorkingLine sessionId={session.id} />}
+              <ErrorAlert error={error} />
+            </div>
+          </ConversationOutline>
           <Composer
             agent={session.agent}
             agentPicker={primaryAgent === undefined ? undefined : null}

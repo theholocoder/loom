@@ -6,6 +6,7 @@ const KEYS_UP = new Set(['ArrowUp', 'PageUp', 'Home']);
 export interface ConversationFoot {
   attach: RefCallback<HTMLElement>;
   goToFoot: () => void;
+  settle: (followsFoot: boolean) => void;
 }
 
 export function useConversationFoot(chat: RefObject<HTMLElement | null>): ConversationFoot {
@@ -16,6 +17,12 @@ export function useConversationFoot(chat: RefObject<HTMLElement | null>): Conver
     if (!view) return;
     view.scrollTop = view.scrollHeight - view.clientHeight;
     lastTop.current = view.scrollTop;
+  };
+  const settle = (followsFoot: boolean) => {
+    const view = chat.current;
+    if (!view) return;
+    lastTop.current = view.scrollTop;
+    following.current = followsFoot && view.scrollHeight - view.scrollTop - view.clientHeight < 1;
   };
   const attach = useCallback((view: HTMLElement | null) => {
     chat.current = view;
@@ -33,6 +40,7 @@ export function useConversationFoot(chat: RefObject<HTMLElement | null>): Conver
     };
     const inPage = () => view.querySelector('iframe:hover') !== null || (document.activeElement instanceof HTMLIFrameElement && view.contains(document.activeElement));
     const onScroll = () => {
+      if (view.scrollTop === lastTop.current) return;
       const below = view.scrollHeight - view.scrollTop - view.clientHeight;
       const wentUp = view.scrollTop < lastTop.current;
       lastTop.current = view.scrollTop;
@@ -86,5 +94,6 @@ export function useConversationFoot(chat: RefObject<HTMLElement | null>): Conver
       following.current = true;
       toFoot();
     },
+    settle,
   };
 }

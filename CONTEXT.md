@@ -205,6 +205,10 @@ _Avoid_: Pane, group, split (the act, not the thing)
 The sidebar folded to a 48px strip of icons. Between its buttons it lists the **Inbox**'s Sessions in the Inbox's order, one Project avatar each, a **Session tree**'s one by one, with their status icon and unread dot; the open Session shows after them, set apart by a line, when it isn't in the Inbox. Hovering an avatar, or focusing it with the keyboard, shows its hover card: what the Session's row shows in the full sidebar, plus its Project and its branch, to read only. The user folds it, or a window under 1100px does while it is under 860px or a **Panel** shows in the **Side area** or in **Review mode**; it comes back when that ends. A width or a fold the user chose wins at every size, a sidebar they unfolded in such a window included, and only their choices are kept.
 _Avoid_: Collapsed Inbox, mini sidebar
 
+**Outline**:
+The conversation of an open **Session** zoomed out: one row for each message the user sent, with the first line of its answer, by day. The user drags, clicks or double-clicks the handle beside a turn to move between turns, open it, or go to the start of the conversation. Turns that **Nested session** notifications started have no row.
+_Avoid_: Minimap, table of contents, history
+
 **Side area**:
 The **Panel area** to the right of the conversation, running from the **Glance strip** to the bottom. In a window under 1100px, showing a Panel in it folds the sidebar to its rail, unless the user keeps the sidebar open. It slides over the conversation only when the sidebar, the conversation and a Panel can't fit side by side.
 _Avoid_: Sidebar, right panel, right area

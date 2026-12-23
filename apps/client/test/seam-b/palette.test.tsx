@@ -125,6 +125,7 @@ describe('palette actions', () => {
       'Toggle the Side area',
       'Toggle diff',
       'Toggle Review mode for Changes',
+      "Toggle the conversation's Outline",
       'Show Session details',
       'Mark this Session unread',
       'Snooze this Session…',

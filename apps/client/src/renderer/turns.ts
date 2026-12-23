@@ -89,7 +89,7 @@ export function foldWork(turn: TranscriptItem[], stillRunning: (call: ToolItem) 
 
 const LOOM_CARDS = new Set<TranscriptItem['kind']>(['html', 'model', 'merge-request', 'merge-request-refused', 'issue-refused', 'feedback', 'feedback-info', 'user-command']);
 
-function answerOf(turn: TranscriptItem[]): TranscriptItem[] {
+export function answerOf(turn: TranscriptItem[]): TranscriptItem[] {
   const answer: TranscriptItem[] = [];
   for (const item of turn.slice(0, turn.findLastIndex((i) => i.kind === 'agent') + 1).reverse()) {
     if (item.kind === 'agent') answer.unshift(item);
@@ -106,7 +106,7 @@ function markAnswer(parts: TurnPart[], answer: TranscriptItem[]): TurnPart[] {
   return parts.map((part) => ('said' in part && part.said.some((item) => answer.includes(item)) ? { ...part, answer: true } : part));
 }
 
-function workedMsOf(turn: TranscriptItem[], answer: TranscriptItem[]): number | undefined {
+export function workedMsOf(turn: TranscriptItem[], answer: TranscriptItem[]): number | undefined {
   const [asked, ...rest] = turn;
   const last = answer.at(-1);
   if (asked?.kind !== 'user' || last?.kind !== 'agent') return undefined;
