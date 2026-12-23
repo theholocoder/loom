@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleX, Clock, GitPullRequest, GitPullRequestDraft } from 'lucide-react';
+import { CircleAlert, CircleCheck, CircleX, Clock, GitPullRequest, GitPullRequestDraft, MessageSquare } from 'lucide-react';
 import { useId, useState } from 'react';
 import { CHECKS_FILTERS, DEFAULT_MY_MERGE_REQUESTS_VIEW, forgeName, MERGE_REQUEST_ROLE_FILTERS, mergeRequestRef, type ChecksFilter, type MergeRequestRoleFilter, type MyMergeRequest, type MyMergeRequestsView, type Project, type Session } from '../shared/api';
 import { ErrorAlert } from './action';
@@ -59,6 +59,7 @@ function RoleTabs({ role, count, onChange }: { role: MergeRequestRoleFilter; cou
 const STATES = {
   conflicts: { label: 'Conflicts', icon: <CircleAlert className="sm" />, tone: 'tone-failed' },
   failed: { label: 'CI failed', icon: <CircleX className="sm" />, tone: 'tone-failed' },
+  changesRequested: { label: 'Changes requested', icon: <MessageSquare className="sm" />, tone: 'tone-pending' },
   pending: { label: 'CI running', icon: <Clock className="sm" />, tone: 'tone-pending' },
   approved: { label: 'Approved', icon: <CircleCheck className="sm" />, tone: 'tone-passed' },
   draft: { label: 'Draft', icon: <GitPullRequestDraft className="sm" />, tone: 'muted' },
@@ -66,8 +67,8 @@ const STATES = {
   open: { label: 'Open', icon: <GitPullRequest className="sm" />, tone: 'tone-passed' },
 } satisfies Record<string, ItemState>;
 
-function statesOf({ conflicts, checks, approved, draft }: MyMergeRequest): [ItemState, ...ItemState[]] {
-  const holds: Record<Exclude<keyof typeof STATES, 'open'>, boolean> = { conflicts, failed: checks === 'failed', pending: checks === 'pending', approved, draft, passed: checks === 'passed' };
+function statesOf({ conflicts, checks, changesRequested, approved, draft }: MyMergeRequest): [ItemState, ...ItemState[]] {
+  const holds: Record<Exclude<keyof typeof STATES, 'open'>, boolean> = { conflicts, failed: checks === 'failed', changesRequested, pending: checks === 'pending', approved, draft, passed: checks === 'passed' };
   const [first, ...rest] = (Object.keys(holds) as (keyof typeof holds)[]).filter((state) => holds[state]).map((state) => STATES[state]);
   return first ? [first, ...rest] : [STATES.open];
 }

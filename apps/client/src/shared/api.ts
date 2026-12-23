@@ -519,6 +519,7 @@ export interface MyMergeRequest extends ForgeLink {
   fromFork: boolean;
   checks?: ChecksState;
   approved: boolean;
+  changesRequested: boolean;
   conflicts: boolean;
 }
 

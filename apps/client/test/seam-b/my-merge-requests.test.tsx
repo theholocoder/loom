@@ -34,6 +34,7 @@ const mergeRequest = (over: Partial<MyMergeRequest> & Pick<MyMergeRequest, 'numb
   sourceBranch: `branch-${over.number}`,
   fromFork: false,
   approved: false,
+  changesRequested: false,
   conflicts: false,
   ...over,
 });
@@ -226,8 +227,10 @@ describe('My merge requests', () => {
   it('shows each as a title and short date, then a reference, author and its most pressing state, with every state on hover', async () => {
     const now = Date.now();
     const rows = [
-      mergeRequest({ number: 1, title: 'Clash', conflicts: true, checks: 'failed', approved: true, draft: true, updatedAt: now - 2 * 86_400_000 }),
-      mergeRequest({ number: 2, title: 'Red', checks: 'failed', approved: true, updatedAt: now - 3 * 86_400_000 }),
+      mergeRequest({ number: 1, title: 'Clash', conflicts: true, checks: 'failed', changesRequested: true, approved: true, draft: true, updatedAt: now - 2 * 86_400_000 }),
+      mergeRequest({ number: 2, title: 'Red', checks: 'failed', changesRequested: true, approved: true, updatedAt: now - 3 * 86_400_000 }),
+      mergeRequest({ number: 8, title: 'Sent back', checks: 'passed', changesRequested: true, updatedAt: now - 3.5 * 86_400_000 }),
+      mergeRequest({ number: 9, title: 'Sent back, running', checks: 'pending', changesRequested: true, approved: true, draft: true, updatedAt: now - 3.6 * 86_400_000 }),
       mergeRequest({ number: 3, title: 'Running', checks: 'pending', approved: true, updatedAt: now - 4 * 86_400_000 }),
       mergeRequest({ number: 4, title: 'Reviewed', checks: 'passed', approved: true, draft: true, updatedAt: now - 5 * 86_400_000 }),
       mergeRequest({ number: 5, title: 'Unfinished', checks: 'passed', draft: true, updatedAt: now - 5.1 * 86_400_000 }),
@@ -238,8 +241,11 @@ describe('My merge requests', () => {
     await within(view).findByRole('button', { name: /Clash/ });
 
     const states = [...view.querySelectorAll<HTMLElement>('.my-row-state')];
-    expect(states.map((state) => state.textContent)).toEqual(['Conflicts', 'CI failed', 'CI running', 'Approved', 'Draft', 'Passed', 'Open']);
-    expect(states[0]!.title).toBe('Conflicts · CI failed · Approved · Draft');
+    expect(states.map((state) => state.textContent)).toEqual(['Conflicts', 'CI failed', 'Changes requested', 'Changes requested', 'CI running', 'Approved', 'Draft', 'Passed', 'Open']);
+    expect(states[0]!.title).toBe('Conflicts · CI failed · Changes requested · Approved · Draft');
+    expect(states[2]!.title).toBe('Changes requested · Passed');
+    expect(states[2]!.className).toContain('tone-pending');
+    expect(states[3]!.title).toBe('Changes requested · CI running · Approved · Draft');
     const row = within(view).getByRole('button', { name: /Clash/ });
     expect(row.textContent).toBe('LOClash2dloom#1 · octocatConflicts');
   });

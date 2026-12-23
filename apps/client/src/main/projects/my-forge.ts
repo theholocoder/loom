@@ -186,6 +186,7 @@ const GITLAB_MERGE_REQUESTS = oneLine(`query(${variablesOf(ROLE_ALIASES)}) {
 }
 fragment mine on MergeRequest {
   iid webUrl title draft createdAt updatedAt author { username } project { fullPath } approved conflicts sourceBranch sourceProjectId targetProjectId headPipeline { status }
+  reviewers { nodes { mergeRequestInteraction { reviewState } } }
 }`);
 
 const ISSUE_ALIASES = ['assigned'] as const;
@@ -239,6 +240,7 @@ interface GitLabMine {
   sourceProjectId: number | null;
   targetProjectId: number;
   headPipeline: { status: string } | null;
+  reviewers: { nodes: { mergeRequestInteraction: { reviewState: string } | null }[] } | null;
 }
 
 interface GitHubMineIssue {
@@ -354,6 +356,7 @@ function fromGitHub(account: ForgeAccount, pull: GitHubMine, role: MergeRequestR
     fromFork: pull.isCrossRepository,
     ...(checks ? { checks } : {}),
     approved: pull.reviewDecision === 'APPROVED',
+    changesRequested: pull.reviewDecision === 'CHANGES_REQUESTED',
     conflicts: pull.mergeable === 'CONFLICTING',
   };
 }
@@ -388,6 +391,7 @@ function fromGitLab(account: ForgeAccount, request: GitLabMine, role: MergeReque
     fromFork: request.sourceProjectId !== request.targetProjectId,
     ...(checks ? { checks } : {}),
     approved: request.approved,
+    changesRequested: request.reviewers?.nodes.some(({ mergeRequestInteraction }) => mergeRequestInteraction?.reviewState === 'REQUESTED_CHANGES') ?? false,
     conflicts: request.conflicts,
   };
 }
