@@ -4,7 +4,6 @@ import type { PreloadedApi } from '../shared/list-changes';
 import { ApiProvider } from './api';
 import { applyAppearance } from './appearance';
 import { App } from './App';
-import { browserPrototype, BrowserPrototypeLayer } from './BrowserPanelPrototype';
 import { connect } from './connect';
 import { startTelemetry } from './telemetry';
 import '@fontsource/inter/400.css';
@@ -50,7 +49,6 @@ const render = (systemLocale?: string) => {
     <StrictMode>
       <ApiProvider api={api}>
         <App systemLocale={systemLocale} />
-        {browserPrototype && <BrowserPrototypeLayer />}
       </ApiProvider>
     </StrictMode>,
   );

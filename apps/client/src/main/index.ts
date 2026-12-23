@@ -7,11 +7,12 @@ import { MIN_WINDOW } from '../shared/window';
 import { AVATAR_IMAGE_TYPES } from '../shared/projects';
 import { systemClock } from './clock';
 import { bridgeBinaryPath } from './environments/bridge-path';
-import { BROWSER_PROTOTYPE, browserPrototypeArguments, startBrowserPrototype } from './browser-panel-prototype';
+import { browserPrototypeArguments, openBrowserOverlay, startBrowserPrototype } from './browser-panel-prototype';
 import { serveApi } from './ipc';
 import { confinePages, PAGES_BLINK_FEATURES, registerPageScheme, servePages } from './page-frames';
 import { createLoom, type Loom } from './loom';
 import type { DesktopNotification } from './notifications';
+import { BROWSER_OVERLAY } from '../shared/browser-panel-prototype';
 import { isWebLink } from '../shared/links';
 import { guardQuit, quitQuestion } from './quit';
 import { restartAppImage } from './appimage-restart';
@@ -55,13 +56,13 @@ function createWindow(look: WindowLook): BrowserWindow {
       enableBlinkFeatures: PAGES_BLINK_FEATURES,
       zoomFactor: look.zoom,
       additionalArguments: [...telemetry.rendererArguments, ...browserPrototypeArguments],
-      webviewTag: BROWSER_PROTOTYPE,
     },
   });
   const openOutside = (url: string) => {
     if (isWebLink(url)) void shell.openExternal(url);
   };
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (frameName === BROWSER_OVERLAY) return openBrowserOverlay();
     openOutside(url);
     return { action: 'deny' };
   });

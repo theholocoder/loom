@@ -2,7 +2,8 @@ import { CircleDot, FileDiff, Globe, GitPullRequest, Sparkles, SquareTerminal, t
 import type { ReactNode } from 'react';
 import { usesGit, type Project, type Session, type TerminalInfo } from '../shared/api';
 import { areaOf, PANEL_SPECS, terminalOf, type PanelId, type PanelKind, type PanelKindSpec } from '../shared/panels';
-import { BrowserPanelPrototype, browserPrototype } from './BrowserPanelPrototype';
+import { browserPrototype } from './browser-page-prototype';
+import { BrowserPanelPrototype } from './BrowserPanelPrototype';
 import { ChangesView } from './Changes';
 import { IssuePanel } from './IssuePanel';
 import { useTopic } from './api';

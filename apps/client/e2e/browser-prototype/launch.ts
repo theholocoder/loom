@@ -80,7 +80,11 @@ await inMain(`return loom(\`
     await new Promise((r) => setTimeout(r, 100));
   }
 \`)`);
-console.log(`Loom is ready, with a throwaway profile in ${profile}. The test page is at ${url}. Close the window to stop.`);
+console.log(`Loom is ready, with a throwaway profile in ${profile}. The test page is at ${url}. Close the window to stop. Press Enter here to have the agent use the page 3 seconds later.`);
+process.stdin.on('data', () => {
+  setTimeout(() => void inMain('return proto.demo(2)').then((said) => console.log((said as string[]).join('\n')), console.error), 3_000);
+});
+if ('unref' in process.stdin) process.stdin.unref();
 
 if (drivePort) {
   createServer(async (req, res) => {

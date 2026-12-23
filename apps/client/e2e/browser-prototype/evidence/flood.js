@@ -1,5 +1,0 @@
-const { monitorEventLoopDelay } = require('node:perf_hooks');
-const p=proto.pages.get(2), c=p.contents; const l=(p,ms=4000)=>{const t=performance.now(); return Promise.race([p.then(()=>"ok",e=>"ERR "+e.message),wait(ms).then(()=>"TIMEOUT")]).then(r=>r+" "+Math.round(performance.now()-t)+"ms")};
-p.breaker=BREAKER; const h=monitorEventLoopDelay({resolution:5}), rss=process.memoryUsage().rss, cpu=process.cpuUsage(), t0=performance.now(); h.enable();
-void c.executeJavaScript(PAGE).catch(()=>0); await wait(SECS*1000); h.disable(); const s=(performance.now()-t0)/1000, u=process.cpuUsage(cpu);
-return {seconds:+s.toFixed(1),cdpEvents:p.consoleSeen,pauses:p.consolePauses,mainCpu:Math.round((u.user+u.system)/1e4/s)+'%',lagP99:Math.round(h.percentile(99)/1e6)+'ms',lagMax:Math.round(h.max/1e6)+'ms',rssGrowthMB:Math.round((process.memoryUsage().rss-rss)/1e6),loomTwoFrames:await l(loom('return new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(1))))')),click:await l(proto.click(2,'button','Add')),shot:await l(proto.screenshot(2))};

@@ -18,6 +18,25 @@ Three results decide it:
 
 ![The same keys typed with each embedding, with the page behind another tab](browser-panel/focus.png)
 
+## Decisions (2026-12-23)
+
+The user settled these after the comparison:
+
+- The agent has control by default. A **Take control** button gives it to the user, and the agent's tools are refused until the user gives it back.
+- Each Session keeps its page running while hidden, and its cookies in memory, for now.
+- Loom's shortcuts needn't work in the page while the user has control. While the agent has control the page never takes the keyboard, so they work.
+- The user never sees the console. The agent's console tool says when errors were dropped, and an action blocked by an alert says so.
+- The Panel shows the page, perhaps an address bar, and the control button. Tools such as picking appear when the pointer is over the page.
+- Still open: where sign-in popups open.
+
+The branch now has only `WebContentsView`, with this trimmed Panel. The comparison below was made at commit `7145af0`, which still has both embeddings. `LOOM_BROWSER_DESIGN=fable` or `opus` shows a proposed design.
+
+Building it showed three more things:
+
+- **Loom can draw over the page.** A second, transparent `WebContentsView` holds a window Loom opens on `about:blank`, and React renders into it with a portal. It carries the hover tools, and covers the page while the agent has control, so the user's clicks never reach the page.
+- **Main can't simply refuse the user's mouse:** `before-mouse-event` also stops the agent's own CDP clicks.
+- **An alert's native window can stay open** after CDP has answered it. The real Panel needs its own answer to alerts.
+
 ## Findings
 
 **T** is tested here, **D** is read in the docs or types, **G** is a guess.
@@ -80,14 +99,14 @@ Playwright 1.64's `connectOverCDP` accepts a custom transport (**D**), so it wou
 
 ## How it was tested
 
-Playwright's screenshots don't show a native view over the window, and it makes pages believe they have the focus. So the app ran without it, in a private headless Sway, with real pointer and keyboard events and screenshots of the composited screen. `apps/client/e2e/browser-prototype/evidence/` has the scripts: source `sway.sh`, then use `start`, `embed`, `hidden` and `flood`.
+Playwright's screenshots don't show a native view over the window, and it makes pages believe they have the focus. So the app ran without it, in a private headless Sway, with real pointer and keyboard events and screenshots of the composited screen. `apps/client/e2e/browser-prototype/evidence/` has the scripts at commit `7145af0`.
 
 Not covered: Hyprland, a real GPU's feel, fractional scaling, macOS, Windows and WSL.
 
 - **WSL (G):** the page loads from Windows, so a WSL server's `localhost` depends on WSL's port forwarding.
 - **Windows (G):** both embeddings should behave the same. Detecting local Servers is the missing part.
 
-## Manual checklist, on Hyprland
+## Trying it
 
 From the worktree's root:
 
@@ -96,13 +115,6 @@ pnpm install && pnpm bridge:build && pnpm --filter @loom/client build
 node apps/client/e2e/browser-prototype/launch.ts
 ```
 
-It uses a temporary profile and home folder with a scripted agent, and deletes them when the window closes. Your own Loom can stay open. Do each step with **WebContentsView**, then switch the first list to **webview tag** and repeat steps 1 to 3.
+Press Enter in that terminal to have the agent use the page 3 seconds later. The profile and home folder are temporary.
 
-1. **Focus:** click **Agent in 5 s**, click in the composer and keep typing for 10 s. Every letter should stay in the composer.
-2. **Hidden workspace:** click **Agent in 5 s**, switch to another workspace, wait 15 s and come back. The log under the page should say `screenshot, done`.
-3. **Resizing:** drag the Side area's edge quickly, both ways. Does the page's edge lag enough to bother you?
-4. **Still image:** open the Panel's **…** menu, then Loom's search. Look for a flash or a jump when each opens and closes.
-5. **Dragging:** drag the Browser tab onto the lower half of the page, then to the Dock.
-6. **Picking:** click **Pick**, move over the page and click a button. Its selector and picture should show under the page.
-7. **Focus after the page:** type in the page's field, then click in the composer and type. Try the same with Tab.
-8. **Scaling:** if a monitor uses fractional scaling, move the window there and look for a gap or blur at the page's edges.
+Still to check on Hyprland: keep typing in the composer while the agent acts, act with Loom on another workspace, drag the Side area's edge quickly, open a menu over the page, and move the window to a monitor with fractional scaling.

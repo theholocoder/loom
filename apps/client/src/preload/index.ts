@@ -2,7 +2,7 @@
 import { hookupIpc } from '@sentry/electron/preload-namespaced';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { PreloadedApi } from '../shared/list-changes';
-import { BROWSER_PROTOTYPE_CHANNEL, BROWSER_PROTOTYPE_FLAG, type BrowserPrototypeApi, type PrototypeEvent } from '../shared/browser-panel-prototype';
+import { BROWSER_DESIGN_FLAG, BROWSER_PROTOTYPE_CHANNEL, BROWSER_PROTOTYPE_FLAG, type BrowserPrototypeApi, type PrototypeEvent } from '../shared/browser-panel-prototype';
 import { rendererTelemetryOf } from '../shared/telemetry';
 import { IPC, type CommandAnswer, type PageLoadId } from '../shared/ipc-channels';
 
@@ -57,6 +57,7 @@ const browserPrototype = process.argv.find((arg) => arg.startsWith(`${BROWSER_PR
 if (browserPrototype) {
   const prototypeApi: BrowserPrototypeApi = {
     url: browserPrototype.slice(BROWSER_PROTOTYPE_FLAG.length + 1),
+    design: process.argv.find((arg) => arg.startsWith(`${BROWSER_DESIGN_FLAG}=`))?.slice(BROWSER_DESIGN_FLAG.length + 1) ?? '',
     invoke: (command, args) => ipcRenderer.invoke(BROWSER_PROTOTYPE_CHANNEL, command, args),
     onEvent: (listener) => {
       const heard = (_event: unknown, event: PrototypeEvent) => listener(event);
