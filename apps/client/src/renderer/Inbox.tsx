@@ -366,7 +366,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
       onContextMenu={menu.onContextMenu}
     >
       <button type="button" className="open" {...sidebarItem(`session-${session.id}`)} aria-label={session.title} aria-current={selected ? 'true' : undefined} onClick={() => onSelect(session)}>
-        <SessionCardContent session={session} project={project} projectRemoved={projectRemoved} now={now} drafted={drafted} nested={nested} />
+        <SessionCardContent session={session} project={project} projectRemoved={projectRemoved} now={now} drafted={drafted} />
       </button>
       {archiving && archive === 'failed' && (
         <div className="l2 archive-failure">

@@ -23,14 +23,14 @@ export function reasonText(session: Session): string | undefined {
   return words && `${statusOf(session).label}: ${words}`;
 }
 
-export function SessionReason({ session, withIcon }: { session: Session; withIcon: boolean }) {
+export function SessionReason({ session }: { session: Session }) {
   const { label, icon: Icon, className } = statusOf(session);
   const { waitingReason, diffStat } = session;
   const words = wordsOf(session);
   return (
     <>
       <span className={`reason ${className}`}>
-        {withIcon && <Icon className="sm" aria-hidden="true" />}
+        <Icon className="sm" aria-hidden="true" />
         {words && waitingReason === 'question' ? WAITING.question.beforeDetail : label}
       </span>
       {words && <span className={`reason-detail ellipsis${waitingReason === 'approval' ? ' tech' : ''}`}>{words}</span>}
