@@ -6,6 +6,7 @@ import { distroOf, NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { isSlowCheckout } from '../shared/environment-paths';
 import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf } from '../shared/branches';
 import { AVATAR_MAX, avatarError, avatarText, PROJECT_COLOR_NAMES, PROJECT_COLORS, projectNameError, type ProjectColor } from '../shared/projects';
+import { machineOf } from '../shared/machine-ids';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { unsavedWorkSummary } from './Archive';
@@ -17,6 +18,8 @@ import { ForgeMark } from './ForgeMark';
 import { ProjectAvatar, projectColor } from './ProjectAvatar';
 import { Select } from './Popover';
 import { filterProjects } from './ProjectPicker';
+import { runsHere, useMachinesInView, useOwnEnvironments, MachineTag } from './machines';
+import { leadIdOf, leadsOf, useShownProjects, type ShownProject } from './shown-projects';
 import { SaveFeedback, Setting, SettingsCard, TextSetting, useSaving } from './SettingControls';
 import { SHORTCUTS } from './shortcuts';
 import { ErrorAlert, useAction } from './action';
@@ -44,7 +47,7 @@ export interface ProjectAdder {
 
 export function useProjectAdder(): ProjectAdder {
   const api = useApi();
-  const environments = useTopic('environments') ?? [];
+  const environments = useOwnEnvironments() ?? [];
   const [linking, setLinking] = useState(false);
   const [error, setError] = useState<string>();
   const [added, setAdded] = useState<AddedProject>();
@@ -249,6 +252,8 @@ function InitGit({ project }: { project: Project }) {
 export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onStartSession: (project: Project) => void }) {
   const api = useApi();
   const projects = useTopic('projects') ?? [];
+  const shown = useShownProjects() ?? [];
+  const leads = leadsOf(shown);
   const environments = useTopic('environments') ?? [];
   useEffect(() => {
     api.invoke('projects.check').catch((error: unknown) => console.error('Forge detection failed:', error));
@@ -268,7 +273,9 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
     }
   }
   const selected = projects.find((p) => p.id === picked) ?? projects[0];
-  const listed = filterProjects(projects, filter);
+  const selectedShown = shown.find((p) => p.id === selected?.id);
+  const selectedLead = selectedShown && leadIdOf(selectedShown);
+  const listed = filterProjects(leads, filter);
   const page = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -302,7 +309,7 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
             <FolderOpen className="sm" />
             {SHORTCUTS.addProject.label}
           </button>
-          {projects.length > FILTER_FROM && (
+          {leads.length > FILTER_FROM && (
             <label className="settings-search">
               <Search className="sm" />
               <input type="search" aria-label="Filter Projects" placeholder="Filter Projects" value={filter} spellCheck={false} onChange={(event) => setFilter(event.target.value)} onKeyDown={onFilterKey} />
@@ -311,7 +318,7 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
           {projects.length > 0 && (
             <nav ref={nav} className="settings-nav" aria-label="Projects">
               {listed.map((project) => (
-                <ProjectNavItem key={project.id} project={project} current={project.id === selected?.id} onPick={() => setPicked(project.id)} />
+                <ProjectNavItem key={project.id} project={project} current={project.id === selectedLead} onPick={() => setPicked(project.id)} />
               ))}
               {listed.length === 0 && <div className="muted project-nav-none">No Project matches “{filter.trim()}”.</div>}
             </nav>
@@ -329,6 +336,7 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
               </button>
             </div>
           )}
+          {selected && <MachineSwitch projects={shown.filter((p) => leadIdOf(p) === selectedLead)} selected={selected.id} onPick={setPicked} />}
           {selected ? (
             <ProjectSettings key={selected.id} project={selected} environmentLabel={environmentLabel(selected.checkout.environmentId)} justAdded={addedId === selected.id} onStartSession={() => onStartSession(selected)} />
           ) : (
@@ -352,6 +360,7 @@ function ProjectNavItem({ project, current, onPick }: { project: Project; curren
     <button type="button" aria-current={current ? 'page' : undefined} title={project.checkout.path} onClick={onPick}>
       <ProjectAvatar project={project} size={20} />
       <span className="ellipsis">{project.name}</span>
+      <MachineTag id={project.id} />
       {forgeNeedsFixing(project.forge) && (
         <>
           <TriangleAlert className="sm project-nav-warn" aria-hidden="true" />
@@ -359,6 +368,21 @@ function ProjectNavItem({ project, current, onPick }: { project: Project; curren
         </>
       )}
     </button>
+  );
+}
+
+function MachineSwitch({ projects, selected, onPick }: { projects: ShownProject[]; selected: number; onPick: (id: number) => void }) {
+  const machines = useMachinesInView();
+  if (projects.length < 2) return null;
+  const nameOf = (id: number) => machines.find(({ number }) => number === machineOf(id))?.name ?? 'This machine';
+  return (
+    <span className="seg machine-switch" role="radiogroup" aria-label="Machine">
+      {projects.map(({ id }) => (
+        <button key={id} type="button" role="radio" className={id === selected ? 'on' : undefined} aria-checked={id === selected} onClick={() => onPick(id)}>
+          {nameOf(id)}
+        </button>
+      ))}
+    </span>
   );
 }
 
@@ -423,9 +447,11 @@ function ProjectSettings({ project, environmentLabel, justAdded, onStartSession 
             save={(_, avatar) => edit({ avatar: avatar.trim() || null }).then((p) => p.avatar ?? '')}
           />
         </Setting>
-        <Setting title="Avatar image" description="A PNG, JPEG, GIF, WebP or SVG image of at most 1 MB, shown instead of the avatar's characters. Loom keeps its own copy.">
-          <AvatarImagePicker project={project} edit={edit} />
-        </Setting>
+        {runsHere(project) && (
+          <Setting title="Avatar image" description="A PNG, JPEG, GIF, WebP or SVG image of at most 1 MB, shown instead of the avatar's characters. Loom keeps its own copy.">
+            <AvatarImagePicker project={project} edit={edit} />
+          </Setting>
+        )}
       </SettingsCard>
 
       <SettingsCard id={`${id}-sessions`} icon={GitBranch} title="New Sessions">

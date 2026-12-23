@@ -11,7 +11,10 @@ import { splitDetails } from '../shared/errors';
 import { panelsIn } from '../shared/panels';
 import { replyExcerpt, replyPrompt } from '../shared/quotes';
 import { ErrorText } from './ErrorText';
+import { THIS_MACHINE } from '../shared/machine-ids';
 import { useApi, useTopic } from './api';
+import { runsHere, useMachineRunning } from './machines';
+import { leadsOf, useShownProjects } from './shown-projects';
 import { useDates } from './dates';
 import { SearchPicker, type Loaded, type PickerOption } from './SearchPicker';
 import { IssuePicker } from './IssuePicker';
@@ -289,11 +292,17 @@ export function NewSession({
   onDiscard: () => void;
 }) {
   const api = useApi();
-  const projects = useTopic('projects') ?? [];
+  const projects = useShownProjects() ?? [];
   const drafts = useDraftKeeper();
   const [restored] = useState(() => restore?.choices ?? leftOff(drafts.get(NEW_SESSION_DRAFT), projects));
   const [projectId, setProjectId] = useState(restored?.projectId ?? initialProjectId);
-  const chosen = projects.find((p) => p.id === projectId) ?? projects[0];
+  const found = projects.find((p) => p.id === projectId);
+  const lastFound = useRef(found);
+  if (found) lastFound.current = found;
+  const away = !found && lastFound.current && !runsHere(lastFound.current) && lastFound.current.id === projectId ? lastFound.current : undefined;
+  const chosen = found ?? away ?? projects[0];
+  const machine = useMachineRunning(chosen?.id ?? THIS_MACHINE);
+  const machineGone = !!away || !!machine?.reconnecting;
   const fork = restored?.fork;
   const [pickedWorkingCopy, setPickedWorkingCopy] = useState<FormWorkingCopy | undefined>(restored?.workingCopy ?? initialWorkingCopy?.workingCopy);
   const [pickedBase, setPickedBase] = useState<ExistingBranch | undefined>(restored?.base);
@@ -444,7 +453,7 @@ export function NewSession({
               )}
               <span className="setup-key">Project</span>
               <div className="setup-value">
-                {fork ? <b>{chosen.name}</b> : <ProjectSelect projects={projects} selected={chosen} onChange={pickProject} />}
+                {fork ? <b>{chosen.name}</b> : <ProjectSelect projects={leadsOf(projects)} selected={chosen} onChange={pickProject} />}
               </div>
               {!noGit && (
                 <>
@@ -508,6 +517,11 @@ export function NewSession({
                   </div>
                 </>
               )}
+              {machineGone && (
+                <div className="setup-note muted" role="status">
+                  {machine ? `Reconnecting to ${machine.name}…` : "This Project's machine is offline."}
+                </div>
+              )}
               {locatingBranch && (
                 <div className="setup-note muted" role="status">
                   Looking for the branch…
@@ -550,7 +564,7 @@ export function NewSession({
               refreshCommands={refreshCommands}
               canSendEmpty={!!issue && issue.url !== fork?.issueUrl}
               disabled={needsWorktree}
-              held={!!branchError || locatingBranch}
+              held={!!branchError || locatingBranch || machineGone}
               remarks={<ErrorAlert error={error} />}
               agentPicker={
                 readyAgents.length > 1 && agent !== undefined ? (
@@ -767,7 +781,9 @@ export function SessionView({
   const [viewing, setViewing] = useState<string>();
   useEffect(() => setViewing(undefined), [session.id]);
   const viewed = viewing === undefined ? undefined : subagents.find((s) => s.id === viewing);
-  const project = useTopic('projects')?.find((p) => p.id === session.projectId);
+  const project = useShownProjects()?.find((p) => p.id === session.projectId);
+  const machine = useMachineRunning(session.id);
+  const reconnecting = !!machine?.reconnecting;
   const hasGit = usesGit(session, project);
   const announcedCommands = useTopic('agentCommands', { sessionId: session.id }) ?? undefined;
   const { commands, refresh: refreshCommands } = useAgentCommands(project?.id, announcedCommands, session.agent);
@@ -979,6 +995,7 @@ export function SessionView({
   };
 
   const composerSituation = (): string | undefined => {
+    if (machine?.reconnecting) return `Reconnecting to ${machine.name}. You can write, and send when it is back.`;
     if (setup === 'failed') return "This Session couldn't be set up.";
     if (noWorktree) return 'You can write the next message while it sets up…';
     if (agentWorking) return `Queue a message for when ${session.agent} finishes…`;
@@ -1346,7 +1363,7 @@ export function SessionView({
             placeholder={situation ?? (session.status === 'archived' ? 'Reply to reopen this Session…' : `Reply to ${session.agent}…`)}
             tips={situation === undefined}
             disabled={composerDisabled}
-            held={noWorktree || (!loaded && answeredStep !== undefined)}
+            held={reconnecting || noWorktree || (!loaded && answeredStep !== undefined)}
             dock={panel && { ref: panel.ref, label: 'Question', above: <QuestionHead panel={panel} />, below: panel.buttons }}
             clearKey={stepKey}
             clearKeyKnown={loaded}
@@ -1398,7 +1415,7 @@ export function SessionView({
             }
             gauge={session.context && <ContextGauge context={session.context} />}
             onStop={agentWorking || stopsUserCommands || stopsBackgroundCommands(session) ? () => void runCommand(() => api.invoke('sessions.stop', { id: session.id })) : undefined}
-            commandLine={takesUserCommands && !freeAnswer ? { history: userCommandsHistory, held: !canRunNow, powerShell: environment?.bridge?.os === 'windows', run: runUserCommand } : undefined}
+            commandLine={takesUserCommands && !freeAnswer ? { history: userCommandsHistory, held: reconnecting || !canRunNow, powerShell: environment?.bridge?.os === 'windows', run: runUserCommand } : undefined}
             stopLabel={agentWorking ? undefined : stopsUserCommands ? 'Stop the running commands' : 'Stop the Background commands'}
             queue={
               session.queue && session.status !== 'archived' ? (

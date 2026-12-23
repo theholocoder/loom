@@ -11,6 +11,7 @@ import { FileDiffView, useFocusOnceShown, type Commenting, type LineNote } from 
 import { askHead, askNote, ReviewNote, type ReviewNotes } from './ReviewNotes';
 import { SearchPicker, type Loaded as LoadedList, type PickerOption } from './SearchPicker';
 import { copyable } from './ContextMenu';
+import { runsHere } from './machines';
 import { ErrorAlert } from './action';
 
 export const LARGE_FILE_LINES = 1000;
@@ -122,7 +123,7 @@ function SessionDiff({ session, comments, reviews, focus }: { session: Session; 
         <DiffFiles
           files={loaded.summary.files}
           read={(file) => readFile(file, loaded)}
-          onOpenInEditor={readOnly ? undefined : (file) => void api.invoke('sessions.openInEditor', { id: session.id, file: file.path }).catch((error: unknown) => console.error(error))}
+          onOpenInEditor={readOnly || !runsHere(session) ? undefined : (file) => void api.invoke('sessions.openInEditor', { id: session.id, file: file.path }).catch((error: unknown) => console.error(error))}
           comments={readOnly ? undefined : comments}
           reviews={reviews}
           wide={wide}

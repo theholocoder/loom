@@ -52,7 +52,7 @@ import { DatesProvider } from './dates';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { DatabaseProblem } from './DatabaseProblem';
 import { FeedbackDialog } from './Feedback';
-import { inboxCount, inboxOrder, InboxList, isShownInInbox, placedWhereItWas, sidebarOrder, useProjectsWithRemoved, type SidebarCommand } from './Inbox';
+import { inboxCount, inboxOrder, InboxList, isShownInInbox, placedWhereItWas, projectOf, sidebarOrder, useProjectsWithRemoved, type SidebarCommand } from './Inbox';
 import { LeavingSessionProvider, useLeavingSessionStore } from './LeavingSession';
 import { groupKeyOf } from './my-forge-items';
 import { FoldedGroupsProvider, useFoldedGroupsStore } from './ProjectGroup';
@@ -78,6 +78,8 @@ import { useLeftoverNotice } from './LeftoverWorktrees';
 import { useAgentRecoveredToasts } from './AgentRecovery';
 import { useCleanupNotice } from './Archive';
 import { useNestedSessionToasts } from './NestedSessions';
+import { runsHere, useMachineFilter } from './machines';
+import { leadIdOf, leadsOf, useShownProjects, type ShownProject } from './shown-projects';
 import { canSnooze, isSnoozed } from './Snooze';
 import { ShortcutHelp } from './ShortcutHelp';
 import { BindingsProvider, isTerminalShortcut, matchesShortcut, shortcutLabel, SHORTCUTS, typingGuard, useBindings, type Bindings, type ShortcutName } from './shortcuts';
@@ -149,18 +151,26 @@ function Workspace() {
   const sessionsNow = useRef(sessions);
   sessionsNow.current = sessions;
   useSetupDraftsCleanup(sessions);
-  const loadedProjects = useTopic('projects');
+  const loadedProjects = useShownProjects();
   const projects = loadedProjects ?? [];
   const projectsWithRemoved = useProjectsWithRemoved(projects);
   const settings = useTopic('settings');
   const groupByProject = settings?.groupByProject ?? false;
   const foldedGroups = useFoldedGroupsStore();
+  const machineFilter = useMachineFilter();
   const [selectedId, setSelectedId] = useState<number>();
   const [reopening, setReopening] = useState(true);
+  const [awaitedId, setAwaitedId] = useState<number>();
   if (reopening && loadedSessions && loadedProjects && settings) {
     setReopening(false);
     const last = loadedSessions.find((s) => s.id === settings.lastSession);
     if (last && loadedProjects.some((p) => p.id === last.projectId)) setSelectedId(last.id);
+    else if (settings.lastSession !== undefined && !runsHere({ id: settings.lastSession })) setAwaitedId(settings.lastSession);
+  }
+  if (awaitedId !== undefined) {
+    const awaited = sessions.find((s) => s.id === awaitedId);
+    if (selectedId !== undefined || view !== 'session') setAwaitedId(undefined);
+    else if (awaited) setSelectedId(awaited.id);
   }
   const [replyRequest, setReplyRequest] = useState(0);
   const [turnRequest, setTurnRequest] = useState<{ itemId: number }>();
@@ -190,7 +200,7 @@ function Workspace() {
     setCommand(undefined);
     if (!session) return;
     const now = sessionsNow.current.find((s) => s.id === session.id);
-    if (now && isShownInInbox(now)) foldedGroups.setFolded('inbox', groupKeyOf({ id: session.projectId }), false);
+    if (now && isShownInInbox(now)) foldedGroups.setFolded('inbox', groupKeyOf(projectOf(session.projectId, projectsWithRemoved)), false);
   };
   const select = (session: Session) => {
     replaceSelected(session);
@@ -201,7 +211,7 @@ function Workspace() {
     selectedId,
     shownId: shown?.id,
     find: (id) => sessionsNow.current.find((s) => s.id === id),
-    lists: (when) => sidebarOrder(when === 'before' ? sessionsNow.current.map(placedWhereItWas) : sessionsNow.current, projectsWithRemoved, groupByProject),
+    lists: (when) => sidebarOrder(when === 'before' ? machineFilter.shown(sessionsNow.current).map(placedWhereItWas) : machineFilter.shown(sessionsNow.current), projectsWithRemoved, groupByProject),
     replace: replaceSelected,
     select: (id) => {
       const session = sessionsNow.current.find((s) => s.id === id);
@@ -285,7 +295,7 @@ function Workspace() {
     );
   };
   const addProject = () => openAddProject();
-  const forgeProjects = projects.filter((p) => p.forge.state === 'available');
+  const forgeProjects = leadsOf(projects).filter((p) => p.forge.state === 'available');
   const inbox = useInbox();
   const windowSize = useWindowSize();
   const [sideShown, setSideShown] = useState(false);
@@ -297,8 +307,9 @@ function Workspace() {
   const { inboxList, showInbox, railFocus } = useInboxFold(layout.inboxOpen);
   const toggleInbox = () => inbox.setOpen(toggledInbox(layout));
 
-  const waiting = inboxOrder(sessions, projectsWithRemoved, groupByProject);
-  const inInbox = inboxCount(sessions);
+  const inSidebar = machineFilter.shown(sessions);
+  const waiting = inboxOrder(inSidebar, projectsWithRemoved, groupByProject);
+  const inInbox = inboxCount(inSidebar);
   const bindings = useBindings();
   const actions = paletteActions({
     bindings,
@@ -448,6 +459,7 @@ function Workspace() {
                   <span>Search…</span>
                   {bindings.palette && <kbd>{shortcutLabel(bindings.palette)}</kbd>}
                 </button>
+                {machineFilter.select}
               </div>
             </>
           ) : (
@@ -475,7 +487,7 @@ function Workspace() {
                 <Search />
               </button>
               <RailSessions
-                sessions={sessions}
+                sessions={inSidebar}
                 projectsWithRemoved={projectsWithRemoved}
                 groupByProject={groupByProject}
                 selectedId={behind?.id}
@@ -488,7 +500,7 @@ function Workspace() {
           )}
           <div ref={inboxList} className="side-fold" hidden={!layout.inboxOpen}>
             <InboxList
-              sessions={sessions}
+              sessions={inSidebar}
               projectsWithRemoved={projectsWithRemoved}
               groupByProject={groupByProject}
               selectedId={behind?.id}
@@ -700,10 +712,12 @@ function paletteActions(app: {
   return actions.filter((action): action is PaletteAction => !!action);
 }
 
-function currentProjectId(selected: Session | undefined, sessions: Session[], projects: Project[]): number | undefined {
-  const linked = new Set(projects.map((p) => p.id));
-  if (selected && linked.has(selected.projectId)) return selected.projectId;
-  return sessions.filter((s) => linked.has(s.projectId)).reduce<Session | undefined>((latest, s) => (!latest || s.updatedAt > latest.updatedAt ? s : latest), undefined)?.projectId;
+function currentProjectId(selected: Session | undefined, sessions: Session[], projects: ShownProject[]): number | undefined {
+  const leads = new Map(projects.map((p) => [p.id, leadIdOf(p)]));
+  const current = selected && leads.get(selected.projectId);
+  if (current !== undefined) return current;
+  const latest = sessions.filter((s) => leads.has(s.projectId)).reduce<Session | undefined>((latest, s) => (!latest || s.updatedAt > latest.updatedAt ? s : latest), undefined);
+  return latest && leads.get(latest.projectId);
 }
 
 function opensOnDraft({ projectId, fromIssue, workingCopy, restore }: NewSessionStart, choices: NewSessionChoices | undefined): boolean {

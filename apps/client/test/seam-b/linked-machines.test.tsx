@@ -1,0 +1,339 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { App } from '../../src/renderer/App';
+import { ApiProvider } from '../../src/renderer/api';
+import type { Commands, EnvironmentStatus, Project, Server, Session } from '../../src/shared/api';
+import { idOnMachine, nameOnMachine } from '../../src/shared/machine-ids';
+import type { MachineInView } from '../../src/shared/machines';
+import { DEFAULT_SETTINGS } from '../../src/shared/settings';
+import { FakeMain } from './fake-main';
+import { typeIn } from './prompt';
+import { settingsPage } from './settings-page';
+import { openFromSidebar } from './sidebar';
+
+afterEach(cleanup);
+
+const DESK = 1;
+const LAPTOP = 2;
+const desk: MachineInView = { number: DESK, name: 'desk', reconnecting: false };
+const laptop: MachineInView = { number: LAPTOP, name: 'laptop', reconnecting: false };
+
+const LOOM_ORIGIN = 'git@github.com:theholocoder/loom.git';
+
+function project(id: number, name: string, remote?: string, change: Partial<Project> = {}): Project {
+  return {
+    id,
+    name,
+    color: 'blue',
+    defaultAgent: 'OpenCode',
+    branchPrefix: 'loom',
+    checkout: { environmentId: 'native', path: `/home/dev/${name}` },
+    forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'theholocoder/loom', ...(remote && { remote }) },
+    ...change,
+  };
+}
+
+function onMachine(machine: number, own: Project): Project {
+  return { ...own, id: idOnMachine(machine, own.id), checkout: { ...own.checkout, environmentId: nameOnMachine(machine, own.checkout.environmentId) } };
+}
+
+let clock = 0;
+beforeEach(() => (clock = 0));
+
+function session(id: number, title: string, change: Partial<Session> = {}): Session {
+  return {
+    id,
+    projectId: 1,
+    title,
+    workingCopy: { kind: 'worktree', path: `/home/dev/worktrees/${id}` },
+    branch: `loom/${id}`,
+    agent: 'OpenCode',
+    status: 'waiting',
+    waitingReason: 'finished',
+    unread: false,
+    createdAt: 1,
+    updatedAt: 1_000 - ++clock,
+    ...change,
+  };
+}
+
+const here = project(1, 'loom', LOOM_ORIGIN);
+const there = onMachine(DESK, project(1, 'loom-on-desk', 'https://github.com/TheHolocoder/loom', { color: 'orange' }));
+const fixLogin = session(7, 'Fix login');
+const deskId = idOnMachine(DESK, 7);
+const addExport = session(deskId, 'Add export', { projectId: there.id });
+
+const environment = (id: string, change: Partial<EnvironmentStatus> = {}): EnvironmentStatus => ({ id, label: 'Linux', state: 'connected', agents: [{ name: 'OpenCode', state: 'ready', path: 'opencode' }], ...change }) as EnvironmentStatus;
+
+type Handlers = ConstructorParameters<typeof FakeMain>[1];
+
+function start(topics: ConstructorParameters<typeof FakeMain>[0] = {}, handlers: Handlers = {}): FakeMain {
+  const main = new FakeMain({ projects: [here, there], sessions: [fixLogin, addExport], machinesInView: [desk], environments: [environment('native'), environment(nameOnMachine(DESK, 'native'))], ...topics }, handlers);
+  render(
+    <ApiProvider api={main}>
+      <App />
+    </ApiProvider>,
+  );
+  return main;
+}
+
+const inbox = () => within(screen.getByRole('complementary', { name: 'Inbox' }));
+const card = (title: string) => within(inbox().getByRole('listitem', { name: title }));
+const cards = () => within(inbox().getByRole('list', { name: 'Inbox' })).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'));
+const header = () => within(screen.getByRole('region', { name: 'Session header' }));
+const machineFilter = () => inbox().queryByRole('button', { name: 'Machine' });
+const pickMachine = (name: string) => {
+  fireEvent.click(machineFilter()!);
+  fireEvent.click(screen.getByRole('option', { name }));
+};
+const openPalette = (query = '') => {
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  const palette = within(screen.getByRole('dialog', { name: 'Command palette' }));
+  if (query) fireEvent.change(palette.getByRole('combobox'), { target: { value: query } });
+  return palette;
+};
+const composer = () => screen.getByRole('textbox', { name: /message|prompt|reply/i });
+
+describe('Sessions of linked machines', () => {
+  it('wear their machine’s name in the Inbox, and this machine’s own don’t', () => {
+    start();
+    expect(card('Add export').getByTitle('Runs on desk').textContent).toBe('desk');
+    expect(card('Fix login').queryByTitle(/^Runs on/)).toBeNull();
+  });
+
+  it('wear it in their header and their details', () => {
+    start();
+    openFromSidebar('Add export');
+    expect(header().getByTitle('Runs on desk')).toBeTruthy();
+    fireEvent.click(header().getByRole('button', { name: 'Add export' }));
+    expect(within(screen.getByRole('dialog', { name: 'Session details' })).getByText(/desk · Linux/)).toBeTruthy();
+  });
+
+  it('are found in the palette by their machine’s name', () => {
+    start();
+    const palette = openPalette('desk');
+    const found = palette.getByRole('option', { name: 'Add export' });
+    expect(within(found).getByTitle('Runs on desk')).toBeTruthy();
+    expect(palette.queryByRole('option', { name: 'Fix login' })).toBeNull();
+  });
+
+  it('are filtered by machine in the palette', () => {
+    start();
+    const palette = openPalette();
+    fireEvent.click(palette.getByRole('button', { name: 'machine:desk' }));
+    expect(palette.getByRole('option', { name: 'Add export' })).toBeTruthy();
+    expect(palette.queryByRole('option', { name: 'Fix login' })).toBeNull();
+  });
+
+  it('are searched for what was said on each machine, a slow one not holding the others', async () => {
+    let answerDesk: (found: Commands['sessions.searchConversations']['result']) => void = () => {};
+    const match = (id: number) => ({ id, itemId: 1, words: ['parrot'], excerpt: 'about a parrot' });
+    const main = start({}, { 'sessions.searchConversations': ({ machine }) => (machine === DESK ? new Promise((resolve) => (answerDesk = resolve)) : [match(7)]) });
+    const palette = openPalette('parrot');
+    expect(await palette.findByRole('option', { name: 'Fix login' })).toBeTruthy();
+    expect(palette.queryByRole('option', { name: 'Add export' })).toBeNull();
+    await act(async () => answerDesk([match(deskId)]));
+    expect(palette.getByRole('option', { name: 'Add export' })).toBeTruthy();
+    expect(main.invoked.filter(({ command }) => command === 'sessions.searchConversations').map(({ params }) => params)).toEqual([{ words: ['parrot'] }, { words: ['parrot'], machine: DESK }]);
+  });
+
+  it('open again when Loom starts, once their machine is connected', async () => {
+    const main = start({ sessions: [fixLogin], machinesInView: [], settings: { ...DEFAULT_SETTINGS, lastSession: deskId } });
+    expect(screen.queryByRole('region', { name: 'Session header' })).toBeNull();
+    act(() => {
+      main.publish('machinesInView', [desk]);
+      main.publish('sessions', [fixLogin, addExport]);
+    });
+    expect(header().getByRole('button', { name: 'Add export' })).toBeTruthy();
+  });
+
+  it('don’t take the place of a Session opened before their machine connected', () => {
+    const main = start({ sessions: [fixLogin], machinesInView: [], settings: { ...DEFAULT_SETTINGS, lastSession: deskId } });
+    openFromSidebar('Fix login');
+    act(() => main.publish('sessions', [fixLogin, addExport]));
+    expect(header().getByRole('button', { name: 'Fix login' })).toBeTruthy();
+  });
+});
+
+describe('the machine filter', () => {
+  it('shows only with a linked machine, like every other sign of machines', () => {
+    start({ sessions: [fixLogin], projects: [here], machinesInView: [] });
+    expect(machineFilter()).toBeNull();
+    const palette = openPalette();
+    expect(palette.queryByRole('button', { name: /^machine:/ })).toBeNull();
+    expect(palette.queryByText('machine:')).toBeNull();
+  });
+
+  it('shows the Sessions of one machine, or of this one', () => {
+    start({ machinesInView: [desk, laptop] });
+    pickMachine('desk');
+    expect(cards()).toEqual(['Add export']);
+    pickMachine('This machine');
+    expect(cards()).toEqual(['Fix login']);
+    pickMachine('laptop');
+    expect(inbox().getByText('Nothing needs you right now.')).toBeTruthy();
+    pickMachine('All machines');
+    expect(cards()).toEqual(['Fix login', 'Add export']);
+  });
+
+  it('shows every machine again when the one it was on leaves', () => {
+    const main = start({ machinesInView: [desk, laptop] });
+    pickMachine('desk');
+    act(() => {
+      main.publish('machinesInView', [laptop]);
+      main.publish('sessions', [fixLogin]);
+    });
+    expect(cards()).toEqual(['Fix login']);
+  });
+});
+
+describe('one Project on several machines', () => {
+  const grouped = { settings: { ...DEFAULT_SETTINGS, groupByProject: true } };
+  const groups = () => inbox().getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+
+  it('is one group in the Inbox, under this machine’s name for it', () => {
+    start(grouped);
+    expect(groups()).toEqual(['loom']);
+    expect(within(inbox().getByRole('region', { name: 'loom' })).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual(['Fix login', 'Add export']);
+  });
+
+  it('stays apart without an origin, or with another', () => {
+    const noOrigin = onMachine(DESK, project(2, 'loom'));
+    const other = onMachine(DESK, project(3, 'other', 'git@github.com:theholocoder/other.git'));
+    start({ ...grouped, projects: [here, noOrigin, other], sessions: [fixLogin, session(deskId, 'Add export', { projectId: noOrigin.id }), session(deskId + 1, 'Speed up', { projectId: other.id })] });
+    expect(groups()).toEqual(['loom', 'loom', 'other']);
+  });
+
+  it('never merges two Projects of the same machine', () => {
+    const second = project(2, 'loom-again', LOOM_ORIGIN);
+    start({ ...grouped, projects: [here, second], sessions: [fixLogin, session(8, 'Tidy up', { projectId: 2 })], machinesInView: [] });
+    expect(groups()).toEqual(['loom', 'loom-again']);
+  });
+
+  it('is one choice for a new Session, which starts on this machine', async () => {
+    const main = start({}, { 'sessions.start': () => session(9, 'New one') });
+    openFromSidebar('Add export');
+    fireEvent.click(inbox().getByRole('button', { name: 'New Session' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Project' }));
+    expect(within(screen.getByRole('listbox', { name: 'Projects' })).getAllByRole('option').map((option) => option.textContent)).toEqual([expect.stringContaining('/home/dev/loom'), expect.stringContaining('Add')]);
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter Projects' }), { key: 'Escape' });
+    await typeIn(composer(), 'Do it');
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(main.invoked.find(({ command }) => command === 'sessions.start')?.params).toMatchObject({ projectId: here.id }));
+  });
+
+  it('is one row of the Projects page, with the settings of each machine', () => {
+    start();
+    fireEvent.click(inbox().getByRole('button', { name: 'Projects' }));
+    const page = within(screen.getByRole('dialog', { name: 'Projects' }));
+    expect(within(page.getByRole('navigation', { name: 'Projects' })).getAllByRole('button')).toHaveLength(1);
+    expect(page.getByRole('button', { name: /Choose image/ })).toBeTruthy();
+    fireEvent.click(page.getByRole('radio', { name: 'desk' }));
+    expect(page.getByRole('heading', { level: 2, name: 'loom-on-desk' })).toBeTruthy();
+    expect(page.queryByRole('button', { name: /Choose image/ })).toBeNull();
+  });
+});
+
+describe('what a linked Session doesn’t offer', () => {
+  it('has no editor, terminal app or Browser Panel', () => {
+    start({ settings: { ...DEFAULT_SETTINGS, browser: true } });
+    openFromSidebar('Add export');
+    fireEvent.click(header().getByRole('button', { name: 'More actions' }));
+    const menu = within(screen.getByRole('menu', { name: 'Session actions' }));
+    expect(menu.queryByRole('menuitem', { name: /Open in (editor|terminal)/ })).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: /^(Add|Open) a Panel/ }));
+    expect(screen.getByRole('menuitem', { name: 'Terminal' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Browser' })).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    const palette = openPalette('open in');
+    expect(palette.queryByRole('option', { name: /Open in (editor|terminal)/ })).toBeNull();
+  });
+
+  it('names its servers’ ports without opening them', () => {
+    const server: Server = { kind: 'local', key: 'pid:1', name: 'vite', pid: 1, command: 'vite', ports: [5173] };
+    const main = start();
+    act(() => main.publish('servers', [server], { sessionId: deskId }));
+    openFromSidebar('Add export');
+    fireEvent.click(screen.getByRole('button', { name: '1 server running' }));
+    expect(screen.getByText(':5173').tagName).toBe('SPAN');
+  });
+
+  it('keeps them on this machine’s own', () => {
+    start();
+    openFromSidebar('Fix login');
+    fireEvent.click(header().getByRole('button', { name: 'More actions' }));
+    expect(within(screen.getByRole('menu', { name: 'Session actions' })).getAllByRole('menuitem', { name: /Open in (editor|terminal)/ })).toHaveLength(2);
+  });
+});
+
+describe('a machine that drops', () => {
+  it('keeps its conversation on screen, says Reconnecting, holds sending and keeps the draft', async () => {
+    const main = start({}, { 'sessions.send': () => ({ sent: true }) });
+    act(() => main.publish('transcript', [{ kind: 'user', id: 1, text: 'Export as CSV' }], { sessionId: deskId }));
+    openFromSidebar('Add export');
+    await typeIn(composer(), 'And as JSON');
+    act(() => main.publish('machinesInView', [{ ...desk, reconnecting: true }]));
+
+    expect(header().getByText('Reconnecting to desk…')).toBeTruthy();
+    expect(within(screen.getByRole('log', { name: 'Conversation' })).getByText('Export as CSV')).toBeTruthy();
+    const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Send' });
+    expect(send.disabled).toBe(true);
+    expect(composer().textContent).toContain('And as JSON');
+
+    act(() => main.publish('machinesInView', [desk]));
+    expect(header().queryByText('Reconnecting to desk…')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(main.invoked.find(({ command }) => command === 'sessions.send')?.params).toMatchObject({ id: deskId, prompt: 'And as JSON' }));
+  });
+
+  it('brings its Session back with its draft when it was hidden meanwhile', async () => {
+    const main = start();
+    openFromSidebar('Add export');
+    await typeIn(composer(), 'And as JSON');
+    act(() => {
+      main.publish('machinesInView', []);
+      main.publish('sessions', [fixLogin]);
+      main.publish('projects', [here]);
+    });
+    expect(screen.queryByRole('region', { name: 'Session header' })).toBeNull();
+    act(() => {
+      main.publish('machinesInView', [desk]);
+      main.publish('projects', [here, there]);
+      main.publish('sessions', [fixLogin, addExport]);
+    });
+    expect(composer().textContent).toContain('And as JSON');
+  });
+
+  it('doesn’t send a new Session’s prompt to another machine', async () => {
+    const onlyThere = onMachine(DESK, project(4, 'billing', 'git@github.com:acme/billing.git'));
+    const main = start({ projects: [here, onlyThere], sessions: [session(deskId, 'Add export', { projectId: onlyThere.id })] });
+    openFromSidebar('Add export');
+    fireEvent.click(inbox().getByRole('button', { name: 'New Session' }));
+    await typeIn(composer(), 'Do it');
+    act(() => {
+      main.publish('machinesInView', []);
+      main.publish('projects', [here]);
+      main.publish('sessions', []);
+    });
+    expect(screen.getByRole('button', { name: 'Project' }).textContent).toContain('billing');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true);
+    expect(composer().textContent).toContain('Do it');
+  });
+});
+
+describe('this machine’s own settings', () => {
+  it('list only its own Environments', async () => {
+    start({ environments: [environment('native', { label: 'Here' }), environment(nameOnMachine(DESK, 'native'), { label: 'There' })] });
+    fireEvent.click(inbox().getByRole('button', { name: 'Settings' }));
+    await settingsPage('Environments');
+    expect(screen.getByRole('cell', { name: 'Here' })).toBeTruthy();
+    expect(screen.queryByRole('cell', { name: 'There' })).toBeNull();
+  });
+
+  it('offer only its own Projects to a Schedule', () => {
+    start({ projects: [there] });
+    fireEvent.click(inbox().getByRole('button', { name: 'Schedules' }));
+    expect(screen.getByText('Add a Project before making a Schedule.')).toBeTruthy();
+  });
+});

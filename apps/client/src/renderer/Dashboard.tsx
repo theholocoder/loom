@@ -2,6 +2,7 @@ import { Coins, DatabaseZap, GitMerge, Info, Receipt, Timer, type LucideIcon } f
 import { useEffect, useRef, useState } from 'react';
 import { mergeRequestRef, USAGE_RANGES, type Project, type Session, type SessionOutcome, type TopSession, type UsageCost, type UsageDashboard, type UsageRange, type UsagePlace } from '../shared/api';
 import { ErrorText } from './ErrorText';
+import { runsHere } from './machines';
 import { useApi, useTopic } from './api';
 import { useDates } from './dates';
 import { RemovedTag } from './Archive';
@@ -16,9 +17,9 @@ type Measure = (typeof MEASURES)[number];
 
 export function Dashboard({ onOpenSession }: { onOpenSession: (session: Session) => void }) {
   const api = useApi();
-  const projectsTopic = useTopic('projects');
+  const projectsTopic = useTopic('projects')?.filter(runsHere);
   const projects = projectsTopic ?? [];
-  const sessions = useTopic('sessions') ?? [];
+  const sessions = (useTopic('sessions') ?? []).filter(runsHere);
   const stored = useTopic('settings')?.dashboardRange ?? 7;
   const [picked, setPicked] = useState<UsageRange>();
   const days = picked ?? stored;

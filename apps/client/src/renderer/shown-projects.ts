@@ -1,0 +1,43 @@
+import { useMemo } from 'react';
+import type { Project } from '../shared/api';
+import { machineOf } from '../shared/machine-ids';
+import { originIdentity } from '../shared/origins';
+import { useTopic } from './api';
+
+export interface ShownProject extends Project {
+  leadId?: number;
+}
+
+function identityOf({ forge }: Project): string | null {
+  return forge.remote === undefined ? null : originIdentity(forge.remote);
+}
+
+export function shownProjects(projects: Project[]): ShownProject[] {
+  const leads = new Map<string, Project>();
+  for (const project of projects) {
+    const identity = identityOf(project);
+    const lead = identity === null ? undefined : leads.get(identity);
+    if (identity !== null && (!lead || project.id < lead.id)) leads.set(identity, project);
+  }
+  return projects.map((project) => {
+    const identity = identityOf(project);
+    const lead = identity === null ? undefined : leads.get(identity);
+    if (!lead || machineOf(lead.id) === machineOf(project.id)) return project;
+    const { avatar: _avatar, avatarImage: _image, ...own } = project;
+    const { id, name, color, avatar, avatarImage } = lead;
+    return { ...own, name, color, ...(avatar !== undefined && { avatar }), ...(avatarImage !== undefined && { avatarImage }), leadId: id };
+  });
+}
+
+export function leadIdOf({ id, leadId }: Pick<ShownProject, 'id' | 'leadId'>): number {
+  return leadId ?? id;
+}
+
+export function leadsOf(projects: ShownProject[]): ShownProject[] {
+  return projects.filter(({ leadId }) => leadId === undefined);
+}
+
+export function useShownProjects(): ShownProject[] | undefined {
+  const projects = useTopic('projects');
+  return useMemo(() => projects && shownProjects(projects), [projects]);
+}

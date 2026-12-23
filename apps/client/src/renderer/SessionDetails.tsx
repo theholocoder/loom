@@ -2,12 +2,14 @@ import { Bot, Check, CodeXml, Copy, Folder, FolderCode, GitBranch, Hash, Info, S
 import type { ReactNode, RefObject } from 'react';
 import { APPROVAL_MODES, modelNameIn, primaryAgentName, usesGit, type EnvironmentStatus, type Project, type Session } from '../shared/api';
 import { NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
+import { ownNameOf } from '../shared/machine-ids';
 import { useApi, useTopic } from './api';
 import { attempt } from './attempt';
 import { RemovedTag, useRemovedProject } from './Archive';
 import { baseName } from '../shared/paths';
 import { copyable } from './ContextMenu';
 import { useCopy } from './copy';
+import { onSameMachine, runsHere, useMachineRunning } from './machines';
 import { DetailsRow } from './DetailsRow';
 import { defaultModelOf, listedModels, ModelName } from './ModelPicker';
 import { primaryAgentOf, useSessionModels, useSessionPrimaryAgents } from './checkout';
@@ -16,12 +18,13 @@ import { Popover } from './Popover';
 const DETAILS_MAX_HEIGHT = 640;
 
 export function openable(session: Session): boolean {
-  return session.status !== 'archived' && !session.worktreeMissing;
+  return runsHere(session) && session.status !== 'archived' && !session.worktreeMissing;
 }
 
 export function SessionDetails({ session, project, anchor, onClose, onError }: { session: Session; project: Project | undefined; anchor: RefObject<HTMLElement | null>; onClose: () => void; onError: (message: string | undefined) => void }) {
   const api = useApi();
   const environment = useTopic('environments')?.find((e) => e.id === project?.checkout.environmentId);
+  const machine = useMachineRunning(session.id);
   const removedProject = useRemovedProject(session.projectId);
   const run = (command: 'sessions.openInEditor' | 'sessions.openInTerminal') => attempt(onError, () => api.invoke(command, { id: session.id }));
   const model = session.model ?? session.agentConfig?.model;
@@ -37,7 +40,7 @@ export function SessionDetails({ session, project, anchor, onClose, onError }: {
   const worktreeRemoved =
     workingCopy.kind === 'worktree' &&
     session.status === 'archived' &&
-    !sessions?.some((s) => s.id !== session.id && s.status !== 'archived' && s.workingCopy.kind === 'worktree' && s.workingCopy.path === workingCopy.path);
+    !sessions?.some((s) => s.id !== session.id && onSameMachine(s, session) && s.status !== 'archived' && s.workingCopy.kind === 'worktree' && s.workingCopy.path === workingCopy.path);
 
   return (
     <Popover anchor={anchor} role="dialog" label="Session details" className="details" maxHeight={DETAILS_MAX_HEIGHT} onClose={onClose}>
@@ -75,7 +78,7 @@ export function SessionDetails({ session, project, anchor, onClose, onError }: {
               {removedProject && <RemovedTag />}
             </>
           }
-          facts={[environmentText(environment), project?.forge.repository].filter(Boolean).join(' · ')}
+          facts={[machine?.name, environmentText(environment), project?.forge.repository].filter(Boolean).join(' · ')}
         />
         {hasGit && (
           <DetailsRow
@@ -160,7 +163,7 @@ function WorkingCopyPath({ workingCopy: { kind, path } }: { workingCopy: Session
 function environmentText(environment: EnvironmentStatus | undefined): string {
   if (!environment) return 'Unknown';
   const os = environment.bridge?.os;
-  return environment.id === NATIVE_ENVIRONMENT_ID && os ? `${environment.label} (${osName(os)})` : environment.label;
+  return ownNameOf(environment.id) === NATIVE_ENVIRONMENT_ID && os ? `${environment.label} (${osName(os)})` : environment.label;
 }
 
 function osName(os: string): string {

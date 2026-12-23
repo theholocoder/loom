@@ -6,6 +6,7 @@ import { copyable } from './ContextMenu';
 import { useDates } from './dates';
 import { FullAccessMark } from './FullAccessMark';
 import { ProjectAvatar } from './ProjectAvatar';
+import { MachineTag, useMachineRunning } from './machines';
 import { isBlocked, SessionReason } from './SessionReason';
 import { settingUp, spins, StatusMark, statusOf, type StatusLook } from './Sessions';
 import { isSnoozed } from './Snooze';
@@ -44,6 +45,7 @@ export function SessionCardContent({ session, project, projectRemoved, now, draf
   const mergeRequestNumber = mergeRequest && mergeRequestRef(project.forge.kind, mergeRequest.number);
   const hiddenBranch = branchLeftOut(session, project);
   const branchInRow = !withProjectAndBranch && !hiddenBranch && branch;
+  const machineInRow = !!useMachineRunning(session.id) && !withProjectAndBranch;
   return (
     <>
       <span className="av-badged" title={project.name}>
@@ -71,7 +73,7 @@ export function SessionCardContent({ session, project, projectRemoved, now, draf
             </div>
           )
         ) : (
-          (reasonShown || projectRemoved || issue || mergeRequest || branchInRow || hiddenBranch || setup) && (
+          (reasonShown || projectRemoved || issue || mergeRequest || branchInRow || hiddenBranch || setup || machineInRow) && (
             <div className="l2" {...copyable('branch name', hiddenBranch)}>
               {reasonShown && <SessionReason session={session} />}
               {projectRemoved && <ProjectRemoved />}
@@ -84,12 +86,14 @@ export function SessionCardContent({ session, project, projectRemoved, now, draf
                   {branchInRow && <BranchRef branch={branchInRow} />}
                 </>
               )}
+              {machineInRow && <MachineTag id={session.id} />}
             </div>
           )
         )}
         {withProjectAndBranch && (
           <div className="l2">
             <span className="card-project ellipsis">{project.name}</span>
+            <MachineTag id={session.id} />
             {branch && <BranchRef branch={branch} />}
           </div>
         )}

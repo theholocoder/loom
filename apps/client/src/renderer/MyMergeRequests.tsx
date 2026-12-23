@@ -10,10 +10,11 @@ import { MergeRequestBranches, MergeRequestFacts, MergeRequestOverview, MergeReq
 import { useRead } from './forge-read';
 import { linkedSessions, projectOf, shownMergeRequests } from './my-forge-items';
 import { Checks, EitherChoice, FiltersButton, ItemActions, ItemRow, MyForgeList, notAProject, PlaceFilters, toggled, useView, type ItemState, type SessionStart } from './MyForgeList';
+import { useShownProjects } from './shown-projects';
 
 export function MyMergeRequests({ onOpenSession, onStartSession }: { onOpenSession: (session: Session) => void; onStartSession: StartOnMergeRequest }) {
   const api = useApi();
-  const projects = useTopic('projects') ?? [];
+  const projects = useShownProjects() ?? [];
   const sessions = useTopic('sessions') ?? [];
   const [view, change] = useView(useTopic('settings')?.myMergeRequests ?? DEFAULT_MY_MERGE_REQUESTS_VIEW, (myMergeRequests) => api.invoke('settings.set', { myMergeRequests }), 'My merge requests');
   return (

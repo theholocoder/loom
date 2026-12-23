@@ -1,6 +1,7 @@
 import { CircleStop, Container, ExternalLink, Server as ServerIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { LoomApi, Server, Session } from '../shared/api';
+import { runsHere } from './machines';
 import { useApi, useTopic } from './api';
 import { formatDuration } from './Dashboard';
 import { DetailsRow } from './DetailsRow';
@@ -75,7 +76,7 @@ function ServersGroup({ session, servers, onShowBrowser, onClose, onError }: { s
       </div>
       <ul className="details-list">
         {servers.map((server) => (
-          <ServerRow key={server.key} server={server} name={shortName(server, servers)} now={now} stopping={stopping.has(server.key)} onStop={() => stop([server.key])} onOpenPort={browserOn ? openInPanel : openOutside} onOpenOutside={browserOn ? openOutside : undefined} />
+          <ServerRow key={server.key} server={server} name={shortName(server, servers)} now={now} stopping={stopping.has(server.key)} onStop={() => stop([server.key])} onOpenPort={!runsHere(session) ? undefined : browserOn ? openInPanel : openOutside} onOpenOutside={runsHere(session) && browserOn ? openOutside : undefined} />
         ))}
       </ul>
     </section>
@@ -96,7 +97,7 @@ function lookOf(server: Server) {
     : { Icon: ServerIcon, what: `Local server · pid ${server.pid}`, detail: server.command };
 }
 
-function ServerRow({ server, name, now, stopping, onStop, onOpenPort, onOpenOutside }: { server: Server; name: string; now: number; stopping: boolean; onStop: () => void; onOpenPort: (port: number) => void; onOpenOutside?: (port: number) => void }) {
+function ServerRow({ server, name, now, stopping, onStop, onOpenPort, onOpenOutside }: { server: Server; name: string; now: number; stopping: boolean; onStop: () => void; onOpenPort?: (port: number) => void; onOpenOutside?: (port: number) => void }) {
   const { Icon, what, detail } = lookOf(server);
   const facts = server.startedAt === undefined ? what : `${what} · up ${formatDuration(Math.max(0, now - server.startedAt))}`;
   return (
@@ -111,11 +112,17 @@ function ServerRow({ server, name, now, stopping, onStop, onOpenPort, onOpenOuts
       facts={facts}
     >
       <div className="server-ports">
-        {server.ports.map((port) => (
-          <button key={port} type="button" className="port tech" title={`Open localhost:${port}`} onClick={() => onOpenPort(port)}>
-            :{port}
-          </button>
-        ))}
+        {server.ports.map((port) =>
+          onOpenPort ? (
+            <button key={port} type="button" className="port tech" title={`Open localhost:${port}`} onClick={() => onOpenPort(port)}>
+              :{port}
+            </button>
+          ) : (
+            <span key={port} className="port tech">
+              :{port}
+            </span>
+          ),
+        )}
         {onOpenOutside && server.ports[0] !== undefined && (
           <button type="button" className="icon-btn sm" title="Open in your own browser" aria-label={`Open ${name} in your own browser`} onClick={() => onOpenOutside(server.ports[0]!)}>
             <ExternalLink />

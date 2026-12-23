@@ -4,6 +4,7 @@ import { APPROVAL_MODES, type ApprovalMode, type Project, type Session, type Wor
 import type { Dates } from '../shared/dates';
 import { clockTimeOf, sameDays, WEEKDAYS, WORKING_DAYS, type Recurrence, type Schedule, type ScheduleDraft, type Weekday } from '../shared/schedules';
 import { ProjectSelect } from './ProjectPicker';
+import { runsHere } from './machines';
 import { AgentOptions } from './AgentOptions';
 import { ErrorAlert, useAction } from './action';
 import { agentAmong, readyAgentsOf } from './agents';
@@ -46,7 +47,7 @@ export function couldNotStart({ lastResult }: Schedule): boolean {
 
 export function Schedules({ shownId, onOpenSession }: { shownId?: number; onOpenSession: (session: Session) => void }) {
   const schedules = useTopic('schedules') ?? [];
-  const projects = useTopic('projects') ?? [];
+  const projects = (useTopic('projects') ?? []).filter(runsHere);
   const [form, setForm] = useState<{ editing?: Schedule }>();
   if (form) return <ScheduleForm editing={form.editing} projects={projects} onDone={() => setForm(undefined)} />;
   return (
