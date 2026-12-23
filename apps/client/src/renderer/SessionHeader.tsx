@@ -218,9 +218,9 @@ export function SessionHeader({
         <GlanceStrip {...strip}>
           {hasGit && <BranchChip session={session} project={project} open={details === 'branch'} onToggle={() => toggleDetails('branch')} onError={onError} />}
           <ScheduleChip session={session} />
+          <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
           <MergeRequestChips session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />
           {hasGit && <ChangesChip stat={session.diffStat} onClick={onShowChanges} />}
-          <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
           <UsageChip session={session} project={project} open={popover?.kind === 'usage'} onToggle={() => onPopover(popover?.kind === 'usage' ? undefined : { kind: 'usage' })} />
           <NestedSessionsChip parent={session} onShow={onShowSessions} />
           <SubagentsChip

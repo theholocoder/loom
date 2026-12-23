@@ -91,9 +91,9 @@ describe('the Session header', () => {
 });
 
 describe('the Glance strip', () => {
-  it('shows the branch, the Merge request and its CI, the changes, the issue and the context used, in that order', () => {
+  it('shows the branch, the issue, the Merge request and its CI, the changes and the context used, in that order', () => {
     renderApp();
-    expect(within(glance()).getAllByRole('button').map((b) => b.textContent)).toEqual(['loom/12-invoices-show-the-wrong-currency', '#40', 'CI failed', '4 files+1210−3', '#31', '25%']);
+    expect(within(glance()).getAllByRole('button').map((b) => b.textContent)).toEqual(['loom/12-invoices-show-the-wrong-currency', '#31', '#40', 'CI failed', '4 files+1210−3', '25%']);
   });
 
   it('ends with the chips that come and go, steadiest first: Subagents, servers, then Background commands', () => {
