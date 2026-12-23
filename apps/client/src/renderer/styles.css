@@ -925,7 +925,8 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .mr-head { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; position: relative; }
 .mr-head > .mr-meta:first-child { padding-right: 26px; }
 .mr-head .refresh { position: absolute; top: 10px; right: 10px; }
-.copy-text { all: unset; cursor: copy; border-radius: 4px; padding: 0 3px; margin: 0 -3px; color: inherit; overflow-wrap: anywhere; transition: background .12s, color .12s; }
+button:where(.copy-text) { all: unset; }
+.copy-text { cursor: copy; border-radius: 4px; padding: 0 3px; margin: 0 -3px; color: inherit; overflow-wrap: anywhere; transition: background .12s, color .12s; }
 .copy-text:hover { background: var(--hover); color: var(--text); }
 .copy-text.copied { color: var(--ok); }
 .copy-text.failed { color: var(--err); }
@@ -1206,6 +1207,7 @@ input.toggle:disabled { cursor: not-allowed; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px var(--shadow); font-size: 13px; }
 .toast.failed > svg { color: var(--err); flex: none; }
 .toast .link { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 2px 4px; color: var(--accent); cursor: pointer; font: inherit; font-weight: 600; }
+.chat:focus-visible { outline-offset: -2px; }
 .chat:not([data-keyboard-focus]) { outline: none; }
 
 .welcome { max-width: 620px; margin: 60px auto; padding: 0 24px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }

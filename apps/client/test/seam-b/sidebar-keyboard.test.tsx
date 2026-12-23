@@ -247,6 +247,15 @@ describe('the focus, when its row changes', () => {
     expect(focused()).toBe('Login');
   });
 
+  it('goes from the header of a folded Session tree to the Session it leaves on its own', async () => {
+    const { change } = renderApp([session(1, 'Parent', { treeId: 1 }), session(2, 'Child', { treeId: 1, parentId: 1 }), session(3, 'Alone')]);
+    const [head] = inbox().getAllByRole('button', { name: /Parent/ });
+    fireEvent.click(head!);
+    focus(head!);
+    await change(1, working);
+    expect(focused()).toBe('Child');
+  });
+
   it('stays on the Session when the list reorders or groups by Project', async () => {
     const { change, main } = renderApp(three);
     focus(button('Last'));

@@ -28,8 +28,11 @@ const nothingFocused = () => !document.activeElement || document.activeElement =
 function closest(order: string[], from: string | undefined, items: HTMLElement[]): HTMLElement | undefined {
   const at = from === undefined ? -1 : order.indexOf(from);
   const byKey = new Map(items.map((item) => [item.dataset.sidebarItem!, item]));
-  const near = at < 0 ? [] : [order[at]!, ...order.slice(at + 1), ...order.slice(0, at).reverse()].filter((key) => byKey.has(key));
-  const key = near.find((k) => k === from) ?? near.find((k) => k.startsWith('session-')) ?? near[0];
+  if (from === undefined || at < 0) return items[0];
+  if (byKey.has(from)) return byKey.get(from);
+  if (!from.startsWith('session-')) return items[Math.min(at, items.length - 1)];
+  const near = [...order.slice(at + 1), ...order.slice(0, at).reverse()].filter((key) => byKey.has(key));
+  const key = near.find((k) => k.startsWith('session-')) ?? near[0];
   return key === undefined ? items[0] : byKey.get(key);
 }
 
