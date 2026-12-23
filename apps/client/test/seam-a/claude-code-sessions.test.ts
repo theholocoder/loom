@@ -118,31 +118,31 @@ describe('picking the agent of a new Session', () => {
 });
 
 describe.skipIf(windows)("Claude Code's models and Effort", () => {
-  it("lists the models Claude Code offers in the Project's checkout, by the name it gives them, the Effort levels of the one it runs without a pick", async () => {
-    const { main, project, checkout } = await withClaudeCode();
+  it("lists the models Claude Code offers in the Project's checkout, by the name it gives them, with the Effort levels of each", async () => {
+    const { main, project } = await withClaudeCode();
 
     const listed = await main.api.invoke('projects.models', { id: project.id, agent: 'Claude Code' });
 
     expect(listed).toEqual([
       { id: 'default', name: 'Default (recommended)', efforts: ['default', 'low', 'medium', 'high'], default: true },
-      { id: 'claude-fable-5-2', name: 'Fable 5.2' },
-      { id: 'haiku', name: 'Haiku' },
+      { id: 'claude-fable-5-2', name: 'Fable 5.2', efforts: ['default', 'low', 'high', 'max'] },
+      { id: 'haiku', name: 'Haiku', efforts: [] },
     ]);
-    void checkout;
   });
 
-  it("refuses a Session on a model Claude Code doesn't offer, such as one of OpenCode's, or an Effort it doesn't offer for the model it runs", async () => {
+  it("refuses a Session on a model Claude Code doesn't offer, such as one of OpenCode's, or an Effort it doesn't offer for the model picked", async () => {
     const { main, machine, project } = await withClaudeCode();
     const create = (pick: { model: string; effort?: string }) => main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi', ...pick });
 
     await expect(create({ model: 'anthropic/claude-sonnet-5-5' })).rejects.toThrow("Claude Code doesn't offer anthropic/claude-sonnet-5-5 in this Project.");
     await expect(create({ model: 'default', effort: 'max' })).rejects.toThrow('Claude Code offers no Effort max for Default (recommended).');
+    await expect(create({ model: 'claude-fable-5-2', effort: 'medium' })).rejects.toThrow('Claude Code offers no Effort medium for Fable 5.2.');
 
     expect(await main.api.invoke('sessions.list')).toEqual([]);
     expect(machine.claudeAcpMessages().map((m) => m.message.method)).not.toContain('session/prompt');
   });
 
-  it("takes an Effort for a model other than the one Claude Code runs, whose levels it doesn't list, while the Session's agent is stopped", async () => {
+  it("takes an Effort for a model other than the one Claude Code runs while the Session's agent is stopped", async () => {
     const { main, machine, project } = await withClaudeCode({ turns: [{ chunks: ['One.'] }, { chunks: ['Two.'] }] });
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'One' });
     await waitFor(main.api, 'sessions', session(created.id, finished));
