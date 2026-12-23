@@ -2,11 +2,14 @@ import './browser-panel.css';
 import { Bot, Globe, Hand, RotateCw, Unplug } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Session } from '../shared/api';
-import type { BrowserPage, BrowserProblem, Control } from '../shared/browser';
+import type { BrowserPage, BrowserProblem, Control, PickedElement, Point } from '../shared/browser';
 import { ErrorAlert, useAction } from './action';
 import { AgentHasPage, useLingering } from './AgentHasPage';
 import { useApi, useTopic } from './api';
+import { PageAlertBar } from './PageAlertBar';
 import { PageView } from './PageView';
+import { useSessionPanels } from './panel-context';
+import { PickingBar, PickOnPage, PickTool } from './PickOnPage';
 import { useServers } from './Servers';
 
 const withoutScheme = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
@@ -29,6 +32,25 @@ export function BrowserPanel({ session }: { session: Session }) {
   const open = (address: string) => run(() => api.invoke('browser.open', { id: session.id, address }));
   const reload = () => run(() => api.invoke('browser.reload', { id: session.id }));
   const control = (who: Control) => run(() => api.invoke('browser.control', { id: session.id, control: who }));
+  const { addPicked } = useSessionPanels();
+  const [picking, setPicking] = useState(false);
+  const [overTool, setOverTool] = useState(false);
+  const canPick = !!page && !page.problem && !page.alert;
+  useEffect(() => {
+    if (!canPick) setPicking(false);
+  }, [canPick]);
+  const startPicking = () => {
+    setOverTool(false);
+    setPicking(true);
+  };
+  const pick = (picked: Promise<PickedElement | null>) =>
+    run(async () => {
+      const element = await picked;
+      if (!element) return;
+      setPicking(false);
+      addPicked?.(element);
+    });
+  const scroll = (at: Point, by: Point) => api.invoke('browser.scroll', { id: session.id, at, by }).catch(() => undefined);
   const acting = useLingering(page?.control === 'agent' ? page.acting : undefined);
   if (page === undefined) return null;
   const usable = page && !page.problem;
@@ -36,16 +58,25 @@ export function BrowserPanel({ session }: { session: Session }) {
   return (
     <div className="browser-panel" data-driver={usable ? driver : undefined}>
       <div className="browser-bar" role="toolbar" aria-label="Browser">
+        {picking ? <PickingBar onCancel={() => setPicking(false)} /> : <>
         <AddressBar page={page} driver={usable ? driver : undefined} onOpen={open} onReload={reload} />
         {usable && <ControlButton mine={driver === 'user'} onControl={control} />}
+        </>}
       </div>
       <ErrorAlert error={error} />
+      {usable && page.alert && <PageAlertBar key={`${page.alert.kind}:${page.alert.text}`} alert={page.alert} onAnswer={(answer) => run(() => api.invoke('browser.answer', { id: session.id, answer }))} />}
       {!page ? <NoPage session={session} onOpen={open} /> : page.problem ? <Problem page={page} problem={page.problem} onReload={reload} /> : (
         <PageView
           sessionId={session.id}
+          size={page.size}
+          reach={picking || page.control === 'agent' ? 'page' : 'corner'}
           over={
-            page.control === 'agent' && (
-              <AgentHasPage acting={acting} onTakeControl={() => control('user')} onScroll={(at, by) => void api.invoke('browser.scroll', { id: session.id, at, by }).catch(() => undefined)} />
+            picking ? (
+              <PickOnPage sessionId={session.id} onPick={pick} onScroll={scroll} />
+            ) : page.control === 'agent' ? (
+              <AgentHasPage acting={acting} onTakeControl={() => control('user')} onScroll={(at, by) => void scroll(at, by)} onPick={canPick ? startPicking : undefined} />
+            ) : (
+              canPick && (page.hovered || overTool) && <PickTool onPick={startPicking} onOver={setOverTool} />
             )
           }
         />

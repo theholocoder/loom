@@ -44,6 +44,10 @@ function shown({ page = null, panels = SHOWN, servers = [], browser = true, hand
   return main;
 }
 
+const frame = document.createElement('iframe');
+document.documentElement.append(frame);
+const over = within(frame.contentDocument!.body);
+
 const lastPlace = (main: FakeMain) => main.calls('browser.place').at(-1);
 const address = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Address' });
 
@@ -84,7 +88,7 @@ describe('the Browser Panel', () => {
     const main = shown({ page: PAGE });
     await waitFor(() => expect(lastPlace(main)).toMatchObject({ id: 7, visible: true }));
     act(() => main.publish('panels', HIDDEN_PANELS, { sessionId: session.id }));
-    expect(lastPlace(main)).toEqual({ id: 7, visible: false, over: false });
+    expect(lastPlace(main)).toEqual({ id: 7, visible: false });
   });
 
   it('reloads from the address bar', () => {
@@ -161,9 +165,6 @@ describe('a server in the Glance strip', () => {
 });
 
 describe('who has control of the page', () => {
-  const frame = document.createElement('iframe');
-  document.documentElement.append(frame);
-  const over = within(frame.contentDocument!.body);
   beforeEach(() => void vi.spyOn(window, 'open').mockReturnValue(frame.contentWindow));
 
   it('is the agent, until the user takes it, then gives it back', async () => {
@@ -225,10 +226,140 @@ describe('who has control of the page', () => {
   it('steps aside while Loom draws over the page', async () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 100));
     const main = shown({ page: PAGE });
-    await waitFor(() => expect(lastPlace(main)).toMatchObject({ visible: true, over: true }));
+    await waitFor(() => expect(lastPlace(main)).toMatchObject({ visible: true, over: { width: 100 } }));
 
     fireEvent.click(screen.getByRole('button', { name: 'More for Browser' }));
 
-    await waitFor(() => expect(lastPlace(main)).toMatchObject({ visible: false, over: false }));
+    await waitFor(() => expect(lastPlace(main)).toEqual({ id: 7, visible: false }));
+  });
+});
+
+describe('picking an element', () => {
+  beforeEach(() => void vi.spyOn(window, 'open').mockReturnValue(frame.contentWindow));
+  const GRACE = { tag: 'li "Grace"', page: 'http://localhost:5173/', selector: 'li', html: '<li>Grace</li>' };
+  const box = { x: 10, y: 40, width: 80, height: 20 };
+  const picks = { 'browser.pointAt': () => ({ tag: GRACE.tag, box }), 'browser.pick': () => GRACE };
+  const startsPicking = () => fireEvent.click(over.getByRole('button', { name: 'Pick an element for the agent' }));
+  const status = () => screen.queryByText('Click what the agent should look at');
+
+  it('outlines the element under the pointer, then puts it in the composer as a tag the user can remove', async () => {
+    const main = shown({ page: PAGE, handlers: picks });
+    startsPicking();
+    expect(status()).not.toBeNull();
+    const layer = over.getByTestId('browser-pick');
+
+    fireEvent.pointerMove(layer, { clientX: 12, clientY: 45 });
+    expect((await over.findByText('li "Grace"')).parentElement!.style).toMatchObject({ left: '10px', top: '40px', width: '80px', height: '20px' });
+    fireEvent.wheel(layer, { clientX: 12, clientY: 45, deltaY: 50 });
+    fireEvent.click(layer, { clientX: 12, clientY: 45 });
+
+    const picked = await within(await screen.findByRole('list', { name: 'Comments' })).findByText('li "Grace"');
+    expect(picked).toBeTruthy();
+    expect(main.calls('browser.pick')).toEqual([{ id: session.id, at: { x: 12, y: 45 } }]);
+    expect(main.calls('browser.scroll')).toEqual([{ id: session.id, at: { x: 12, y: 45 }, by: { x: 0, y: 50 } }]);
+    expect(status()).toBeNull();
+    expect(over.queryByTestId('browser-pick')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Prompt' })));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(main.calls('sessions.send')).toEqual([{ id: session.id, prompt: '', comments: [{ element: GRACE }] }]));
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Comments' })).toBeNull());
+
+    startsPicking();
+    fireEvent.click(over.getByTestId('browser-pick'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove the picked element li "Grace"' }));
+    expect(screen.queryByRole('list', { name: 'Comments' })).toBeNull();
+  });
+
+  it('is cancelled with Escape, and ends when an alert blocks the page', () => {
+    const main = shown({ page: PAGE, handlers: picks });
+    startsPicking();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(status()).toBeNull();
+
+    startsPicking();
+    act(() => main.publish('browserPage', { ...PAGE, alert: { kind: 'alert', text: 'Sure?' } }, { sessionId: session.id }));
+    expect(status()).toBeNull();
+    expect(over.queryByRole('button', { name: 'Pick an element for the agent' })).toBeNull();
+    expect(main.calls('browser.pick')).toEqual([]);
+  });
+
+  it('says why it failed, and lets the user pick again', async () => {
+    shown({
+      page: PAGE,
+      handlers: {
+        'browser.pick': () => {
+          throw new Error('The page changed.');
+        },
+      },
+    });
+    startsPicking();
+    fireEvent.click(over.getByTestId('browser-pick'));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('The page changed.');
+    expect(status()).not.toBeNull();
+  });
+
+  it('is offered over the page the user has, while they hover it, in its corner only', async () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 300));
+    const main = shown({ page: { ...PAGE, control: 'user' } });
+    await waitFor(() => expect(lastPlace(main)).toMatchObject({ visible: true }));
+    expect(lastPlace(main)!.over).toBeUndefined();
+
+    act(() => main.publish('browserPage', { ...PAGE, control: 'user', hovered: true }, { sessionId: session.id }));
+    await waitFor(() => expect(lastPlace(main)!.over).toEqual({ x: 342, y: 0, width: 44, height: 44 }));
+    startsPicking();
+
+    await waitFor(() => expect(lastPlace(main)!.over).toEqual({ x: 0, y: 0, width: 400, height: 300 }));
+  });
+});
+
+describe('an alert of the page', () => {
+  const answers = (alert: BrowserPage['alert'], page: Partial<BrowserPage> = {}) => shown({ page: { ...PAGE, ...page, alert } });
+  const box = () => within(screen.getByRole('alertdialog'));
+
+  it('is answered by the user in the Panel, whoever has control', () => {
+    const main = answers({ kind: 'prompt', text: 'Your name?', preset: 'Ada', site: 'localhost' }, { control: 'user' });
+    expect(box().getByText('localhost asks')).toBeTruthy();
+    fireEvent.change(box().getByRole('textbox', { name: 'Answer' }), { target: { value: 'Grace' } });
+    fireEvent.click(box().getByRole('button', { name: 'OK' }));
+    act(() => main.publish('browserPage', { ...PAGE, alert: { kind: 'confirm', text: 'Sure?' } }, { sessionId: session.id }));
+    fireEvent.click(box().getByRole('button', { name: 'Cancel' }));
+    act(() => main.publish('browserPage', { ...PAGE, alert: { kind: 'alert', text: 'Saved' } }, { sessionId: session.id }));
+    expect(box().queryByRole('button', { name: 'Cancel' })).toBeNull();
+    fireEvent.click(box().getByRole('button', { name: 'OK' }));
+
+    expect(main.calls('browser.answer')).toEqual([
+      { id: session.id, answer: { accept: true, text: 'Grace' } },
+      { id: session.id, answer: { accept: false } },
+      { id: session.id, answer: { accept: true } },
+    ]);
+  });
+});
+
+describe('the size of the page', () => {
+  const sizes = () => screen.getAllByRole('menuitemradio').map((item) => `${item.getAttribute('aria-checked') === 'true' ? '✓ ' : ''}${item.textContent}`);
+  const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'More for Browser' }));
+
+  it('is chosen in the Panel’s menu, which shows a size the agent set too', async () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 400, 422));
+    const main = shown({ page: PAGE });
+    openMenu();
+    expect(sizes()).toEqual(['✓ Fill the Panel', 'Phone, 390 × 844', 'Desktop, 1280 × 800']);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Phone, 390 × 844' }));
+
+    act(() => main.publish('browserPage', { ...PAGE, control: 'user', size: { width: 500, height: 844 } }, { sessionId: session.id }));
+    await waitFor(() => expect(lastPlace(main)!.rect).toEqual({ x: 175, y: 50, width: 250, height: 422 }));
+    openMenu();
+    expect(sizes()).toEqual(['Fill the Panel', 'Phone, 390 × 844', 'Desktop, 1280 × 800', '✓ Custom, 500 × 844']);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Fill the Panel' }));
+
+    expect(main.calls('browser.resize')).toEqual([{ id: session.id, size: { width: 390, height: 844 } }, { id: session.id }]);
+  });
+
+  it('is not offered with no page', () => {
+    shown();
+    openMenu();
+    expect(screen.queryByRole('menuitemradio')).toBeNull();
   });
 });
