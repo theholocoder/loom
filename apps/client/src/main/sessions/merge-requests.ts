@@ -8,7 +8,7 @@ import type { SessionGit } from './session-git';
 import type { SessionEnvironment } from './sessions';
 import type { SessionStore } from './session-store';
 import type { Transcripts } from './transcripts';
-import { deleteBranch, keptBranch } from './working-copies';
+import { deleteBranch, isCheckedOut, keptBranch } from './working-copies';
 
 interface MergeRequestLinkage {
   branch: string;
@@ -133,7 +133,8 @@ export class SessionMergeRequests {
     const name = worktreeBranch(session);
     if (!this.deletesMerged(id) || !name || !project) return undefined;
     try {
-      const deleted = await this.deps.inGitQueue(project.id, () => deleteBranch(this.deps.environmentOf(session), project.checkout.path, name));
+      const environment = this.deps.environmentOf(session);
+      const deleted = await this.deps.inGitQueue(project.id, async () => !(await isCheckedOut(environment, project.checkout.path, name)) && (await deleteBranch(environment, project.checkout.path, name)));
       if (!deleted) return undefined;
       this.deps.onCleanup?.({ kind: 'branch-deleted', sessionId: id, branch: name });
       return name;
