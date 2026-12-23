@@ -11,6 +11,10 @@ on:
         description: Upload the builds and their update metadata as workflow artifacts.
         type: boolean
         default: false
+      macos:
+        description: Build for macOS too. GitHub often has no Apple Silicon runner free, and gives up on the job after 15 minutes.
+        type: boolean
+        default: false
     secrets:
       SENTRY_AUTH_TOKEN:
         description: A Sentry token that can upload source maps to the loom project; a release's build uploads them.
@@ -36,16 +40,8 @@ jobs:
               apps/client/dist/Loom-Setup-*.exe
               apps/client/dist/Loom-Setup-*.exe.blockmap
               apps/client/dist/latest.yml
-          - os: macos-latest
-            target: --mac
-            installer: apps/client/dist/Loom-*-arm64.dmg
-            files: apps/client/dist/Loom-*-arm64.dmg
-          - os: macos-15-intel
-            target: --mac
-            installer: apps/client/dist/Loom-*-x64.dmg
-            files: apps/client/dist/Loom-*-x64.dmg
     runs-on: ${{ matrix.os }}
-    steps:
+    steps: &package-steps
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
@@ -93,3 +89,21 @@ jobs:
           path: ${{ matrix.files }}
           if-no-files-found: error
           retention-days: 7
+
+  package-macos:
+    name: Package (${{ matrix.os }})
+    if: inputs.macos
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: --mac
+            installer: apps/client/dist/Loom-*-arm64.dmg
+            files: apps/client/dist/Loom-*-arm64.dmg
+          - os: macos-15-intel
+            target: --mac
+            installer: apps/client/dist/Loom-*-x64.dmg
+            files: apps/client/dist/Loom-*-x64.dmg
+    runs-on: ${{ matrix.os }}
+    steps: *package-steps
