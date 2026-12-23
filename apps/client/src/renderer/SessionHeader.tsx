@@ -436,7 +436,7 @@ function ChecksPopover({ session, anchor, onClose, onError }: { session: Session
   const { ci: lastCi, lastPollAt } = session.babysit ?? {};
   const ciError = ciErrorOf(lastCi);
   const { status: ci, checks = [] } = readCiOf(lastCi) ?? {};
-  const heading = ciError !== undefined ? "Couldn't read the checks" : ci ? CI_HEADINGS[ci] : 'No CI checks';
+  const heading = ciError !== undefined ? "Couldn't read the checks" : ci ? CI_HEADINGS[ci] : checks.length ? "Some checks didn't run" : 'No CI checks';
   const empty = session.babysitOff ? "Loom isn't watching this Merge request, so it can't say how its CI is going." : "Loom hasn't seen any checks on this Merge request.";
   const open = (url: string) => attempt(onError, () => api.invoke('links.open', { url }));
   return (

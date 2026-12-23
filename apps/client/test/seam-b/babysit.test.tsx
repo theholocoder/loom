@@ -222,7 +222,7 @@ describe("the Glance strip's Merge request", () => {
   it.each([
     [{ ci: { status: 'passed', checks: [{ name: 'lint', state: 'passed' }] }, stale: false }, 'CI passed', 'All checks have passed'],
     [{ ci: { status: 'pending', checks: [{ name: 'lint', state: 'pending' }] }, stale: false }, 'CI running', 'Checks are running'],
-    [{ ci: { checks: [{ name: 'old', state: 'not-run' }] }, stale: false }, 'Checks', 'No CI checks'],
+    [{ ci: { checks: [{ name: 'lint', state: 'passed' }, { name: 'package', state: 'not-run' }] }, stale: false }, 'Checks', "Some checks didn't run"],
   ] as const)('heads the checks for what CI is doing', (babysit, name, heading) => {
     open(new FakeMain({ projects: [project], sessions: [session({ babysit: babysit as never })] }));
     fireEvent.click(ciButton(name));
