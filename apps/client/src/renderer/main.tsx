@@ -4,6 +4,7 @@ import type { PreloadedApi } from '../shared/list-changes';
 import { ApiProvider } from './api';
 import { applyAppearance } from './appearance';
 import { App } from './App';
+import { browserPrototype, BrowserPrototypeLayer } from './BrowserPanelPrototype';
 import { connect } from './connect';
 import { startTelemetry } from './telemetry';
 import '@fontsource/inter/400.css';
@@ -29,6 +30,7 @@ import '@fontsource/fira-code/500.css';
 import '@fontsource/source-code-pro/400.css';
 import '@fontsource/source-code-pro/500.css';
 import './styles.css';
+import './browser-panel-prototype.css';
 
 declare global {
   interface Window {
@@ -48,6 +50,7 @@ const render = (systemLocale?: string) => {
     <StrictMode>
       <ApiProvider api={api}>
         <App systemLocale={systemLocale} />
+        {browserPrototype && <BrowserPrototypeLayer />}
       </ApiProvider>
     </StrictMode>,
   );

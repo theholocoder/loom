@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<title>Test page</title>
+<style>
+  body { font: 15px system-ui; margin: 24px; background: #fdf6e3; color: #222; }
+  button, input { font: inherit; padding: 6px 10px; }
+  section { margin: 18px 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  li.late { color: #05a; }
+</style>
+<h1 id="title">Test page</h1>
+<form id="add"><label>Name <input id="name" name="name" autocomplete="off" /></label> <button>Add</button></form>
+<ul id="people"><li>Ada</li><li>Grace</li><li>Linus</li></ul>
+<section>
+  <button id="error">Log an error</button>
+  <a id="popup" href="/popup" target="_blank">Open a popup</a>
+  <a id="download" href="/download">Download a file</a>
+  <button id="locate">Ask for my location</button>
+  <button id="flood">Log errors forever</button>
+  <button id="alert">Show an alert</button>
+</section>
+<p id="clock"></p>
+<div style="height: 900px"></div>
+<button id="bottom">At the bottom</button>
+<script>
+  const on = (id, run) => (document.getElementById(id).onclick = run);
+  document.getElementById('add').onsubmit = (event) => {
+    event.preventDefault();
+    const item = document.createElement('li');
+    item.className = 'late';
+    item.textContent = document.getElementById('name').value;
+    document.getElementById('people').append(item);
+  };
+  on('error', () => console.error('The page says no', 42));
+  on('locate', () => navigator.geolocation.getCurrentPosition(() => {}, (e) => (document.title = `location: ${e.message}`)));
+  on('flood', () => flood(200));
+  on('alert', () => alert('Hello'));
+  on('bottom', () => (document.title = 'bottom'));
+  function flood(batch) {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      for (let i = 0; i < batch; i++) setTimeout(() => { throw new Error('again and again'); });
+      channel.port2.postMessage(0);
+    };
+    channel.port2.postMessage(0);
+  }
+  window.frames_ = 0;
+  (function tick() {
+    window.frames_++;
+    document.getElementById('clock').textContent = `frame ${window.frames_}, ${document.visibilityState}, ${document.hasFocus() ? 'focused' : 'not focused'}`;
+    requestAnimationFrame(tick);
+  })();
+  document.cookie = 'visited=yes; max-age=3600';
+  console.error('An error at startup');
+</script>

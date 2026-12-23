@@ -1,0 +1,15 @@
+const P = proto.pages.get(2);
+if (!P) return 'page is gone';
+const lim = (p, ms=4000) => { const t=performance.now(); return Promise.race([p.then(v=>[v,Math.round(performance.now()-t)],e=>['ERR '+e.message.slice(0,60),0]), new Promise(r=>setTimeout(r,ms,['TIMEOUT',ms]))]); };
+const js = (s) => P.contents.executeJavaScript(s);
+const f0 = await js('frames_'); await wait(1000); const f1 = await js('frames_');
+const vis = await js('document.visibilityState');
+const color = async (png) => { const i = electron.nativeImage.createFromBuffer(png); const s=i.getSize(); if(!s.width) return 'EMPTY'; const b=i.toBitmap(); const o=(5*s.width+5)*4; return [b[o+2],b[o+1],b[o]].join()+' '+s.width+'x'+s.height; };
+const paint = async () => { const c=[1,2,3].map(()=>Math.floor(Math.random()*200)); await js(`document.body.style.background=document.documentElement.style.background='rgb(${c})';0`); return c.join(); };
+const out = { fps: f1-f0, vis };
+let want = await paint(); let r = await lim(proto.screenshot(2)); out.cdpShot = Buffer.isBuffer(r[0]) ? [(await color(r[0])).startsWith(want+' ')?'fresh':'STALE', (await color(r[0])), r[1]+'ms'] : r;
+want = await paint(); r = await lim(P.contents.capturePage(undefined,{stayHidden:true}).then(i=>i.toPNG())); out.capturePage = Buffer.isBuffer(r[0]) ? [(await color(r[0])).startsWith(want+' ')?'fresh':'STALE', (await color(r[0])), r[1]+'ms'] : r;
+r = await lim(proto.type(2,'textbox','Name','x')); out.type = [r[1]+'ms', r[0], await js('document.getElementById("name").value')];
+r = await lim(proto.snapshot(2)); out.tree = [r[0].length ?? r[0], r[1]+'ms'];
+await js('document.getElementById("name").value="";0');
+return out;

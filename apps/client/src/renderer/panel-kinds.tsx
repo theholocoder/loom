@@ -1,7 +1,8 @@
-import { CircleDot, FileDiff, GitPullRequest, Sparkles, SquareTerminal, type LucideIcon } from 'lucide-react';
+import { CircleDot, FileDiff, Globe, GitPullRequest, Sparkles, SquareTerminal, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { usesGit, type Project, type Session, type TerminalInfo } from '../shared/api';
 import { areaOf, PANEL_SPECS, terminalOf, type PanelId, type PanelKind, type PanelKindSpec } from '../shared/panels';
+import { BrowserPanelPrototype, browserPrototype } from './BrowserPanelPrototype';
 import { ChangesView } from './Changes';
 import { IssuePanel } from './IssuePanel';
 import { useTopic } from './api';
@@ -105,6 +106,13 @@ export const PANELS: Record<PanelKind, PanelKindView> = {
       const terminal = terminals?.find((t) => t.id === terminalOf(panel));
       return terminal && <TerminalView key={terminal.id} terminal={terminal} focusPending={control.focus === panel} onFocused={control.onFocused} />;
     },
+  },
+  browser: {
+    ...PANEL_SPECS.browser,
+    label: 'Browser',
+    icon: Globe,
+    offered: () => !!browserPrototype,
+    render: ({ session }) => browserPrototype && <BrowserPanelPrototype session={session.id} />,
   },
 };
 

@@ -7,6 +7,7 @@ import { MIN_WINDOW } from '../shared/window';
 import { AVATAR_IMAGE_TYPES } from '../shared/projects';
 import { systemClock } from './clock';
 import { bridgeBinaryPath } from './environments/bridge-path';
+import { BROWSER_PROTOTYPE, browserPrototypeArguments, startBrowserPrototype } from './browser-panel-prototype';
 import { serveApi } from './ipc';
 import { confinePages, PAGES_BLINK_FEATURES, registerPageScheme, servePages } from './page-frames';
 import { createLoom, type Loom } from './loom';
@@ -53,7 +54,8 @@ function createWindow(look: WindowLook): BrowserWindow {
       contextIsolation: true,
       enableBlinkFeatures: PAGES_BLINK_FEATURES,
       zoomFactor: look.zoom,
-      additionalArguments: telemetry.rendererArguments,
+      additionalArguments: [...telemetry.rendererArguments, ...browserPrototypeArguments],
+      webviewTag: BROWSER_PROTOTYPE,
     },
   });
   const openOutside = (url: string) => {
@@ -68,6 +70,7 @@ function createWindow(look: WindowLook): BrowserWindow {
     openOutside(url);
   });
   confinePages(win);
+  startBrowserPrototype(win);
   const actions: Record<WindowAction, () => void> = {
     reload: () => win.webContents.reload(),
     forceReload: () => win.webContents.reloadIgnoringCache(),

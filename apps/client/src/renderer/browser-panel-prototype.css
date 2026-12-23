@@ -1,0 +1,4 @@
+.browser-prototype-webview { position: fixed; z-index: 2; left: 0; top: 0; width: 800px; height: 600px; visibility: hidden; pointer-events: none; background: #fff; }
+.browser-prototype-webview.shown { visibility: visible; pointer-events: auto; inset: auto; left: anchor(--browser-prototype left); top: anchor(--browser-prototype top); width: anchor-size(--browser-prototype width); height: anchor-size(--browser-prototype height); }
+.browser-prototype-webview[data-drawer='true'] { z-index: 20; }
+body:has(.panel-tab.dragged) .browser-prototype-webview, body.resizing .browser-prototype-webview, body.resizing-rows .browser-prototype-webview { pointer-events: none; }
