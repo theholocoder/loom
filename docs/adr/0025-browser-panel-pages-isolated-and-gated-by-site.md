@@ -72,6 +72,6 @@ This amends ADR 0006: these are more of Loom's own tools.
 
 - The fixes of the last security review have tests, but were not reviewed again.
 - No real Claude Code or OpenCode session has used the browser tools.
-- Windows is not tested.
+- On Windows, only the automated tests have run: nobody has tried it by hand.
 
 If a closed frame still leaks to the agent, the next step isn't another patch. It is a simpler rule, for the user to choose: while the agent has control, Loom doesn't load frames of sites that aren't allowed. Embedded payment, video or sign-in frames would then stay blank until the user allows their site.
