@@ -231,10 +231,14 @@ async function deleteFiles(environment: GitRunner, path: string): Promise<void> 
   }
 }
 
+export async function isCheckedOut(environment: GitRunner, checkout: string, name: string): Promise<boolean> {
+  return (await worktreesOf(environment, checkout)).some((worktree) => !worktree.prunable && worktree.branch === name);
+}
+
 export async function keptBranch(environment: GitRunner, checkout: string, name: string, merged?: string): Promise<EndedBranch> {
   const ref = refOf({ name, remote: false });
   if (!(await hasRef(environment, checkout, ref))) return { state: 'gone' };
-  if ((await worktreesOf(environment, checkout)).some((worktree) => !worktree.prunable && worktree.branch === name)) return { state: 'checked-out' };
+  if (await isCheckedOut(environment, checkout, name)) return { state: 'checked-out' };
   const mergedHere = merged && /^[0-9a-f]{7,64}$/.test(merged) && (await hasRef(environment, checkout, merged)) ? [merged] : [];
   return { state: 'kept', unpushedCommits: await unpushedCommits(environment, checkout, ref, mergedHere) };
 }

@@ -1811,10 +1811,11 @@ export class Sessions {
     const card = { kind: 'merge-request-ended' as const, number: ended.number, url: ended.url, state, ...(branch && { branch }), ...(branch && state === 'merged' && head && { mergedHead: head }) };
     let branchDeleted: string | undefined;
     const deleteBranch: AfterArchive = {
-      steps: this.mergeRequests.deletesMerged(id) ? ['delete-branch'] : [],
+      steps: this.mergeRequests.deletesMerged(id) && !this.worktreeShared(id, this.inTreeBelow(id)) ? ['delete-branch'] : [],
       run: async () => {
         this.archiveProgress.reach(id, 'delete-branch');
         branchDeleted = await this.mergeRequests.deleteMerged(id);
+        if (!branchDeleted) this.archiveProgress.drop(id, 'delete-branch');
       },
     };
     let result: ArchiveResult;

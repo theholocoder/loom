@@ -1,12 +1,15 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { git, until, waitFor } from './harness';
 import { URLS, BRANCH, babysat, sessionOf, endedCards, pollEnded } from './babysit';
 
 const hasBranch = (checkout: string, name: string) => git(checkout, 'branch', '--list', name) !== '';
+const branchErrors = (error: { mock: { calls: unknown[][] } }) => error.mock.calls.filter(([said]) => String(said).startsWith('could not delete the merged branch'));
 
 describe('Delete branch when merged', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('keeps the local branch of a merged Session by default', async () => {
     const { main, id, forge, checkout } = await babysat('gh', {}, { worktree: true });
     forge({ state: 'merged' });
@@ -49,6 +52,57 @@ describe('Delete branch when merged', () => {
     await polled;
     const items = await waitFor(main.api, 'transcript', (all) => endedCards(all).length > 0, { sessionId: id });
     expect(endedCards(items)[0]).toMatchObject({ archived: true, branchDeleted: BRANCH });
+  });
+
+  it('keeps the branch and the worktree another Session still works in, logging no error', async () => {
+    const { main, id, forge, checkout, path, projectId } = await babysat('gh', {}, { worktree: true });
+    await main.api.invoke('settings.set', { deleteMergedBranches: true });
+    const other = await main.api.invoke('sessions.create', { projectId, workingCopy: 'worktree', existing: { worktree: path }, prompt: 'Also this' });
+    await waitFor(main.api, 'sessions', (sessions) => sessionOf(sessions, other.id).status === 'waiting' && !!sessionOf(sessions, other.id).mergeRequest);
+    await main.api.invoke('sessions.setBabysitting', { id: other.id, on: false });
+    const error = vi.spyOn(console, 'error');
+    forge({ state: 'merged' });
+    await pollEnded(main);
+
+    const items = await waitFor(main.api, 'transcript', (all) => endedCards(all).length > 0, { sessionId: id });
+    expect(endedCards(items)[0]).toMatchObject({ state: 'merged', archived: true, branch: BRANCH });
+    expect(endedCards(items)[0]).not.toHaveProperty('branchDeleted');
+    const sessions = await main.api.invoke('sessions.list');
+    expect(sessionOf(sessions, id)).toMatchObject({ status: 'archived', archiving: { steps: ['stop-agent'], done: 1 } });
+    expect(sessionOf(sessions, other.id).status).toBe('waiting');
+    expect(hasBranch(checkout, BRANCH)).toBe(true);
+    expect(existsSync(path)).toBe(true);
+    expect(branchErrors(error)).toEqual([]);
+  });
+
+  it("keeps the branch a worktree Loom didn't make has checked out, logging no error", async () => {
+    const { main, id, forge, checkout } = await babysat('gh', {}, { worktree: true });
+    await main.api.invoke('settings.set', { deleteMergedBranches: true });
+    git(checkout, 'worktree', 'add', '--quiet', '--force', join(checkout, '..', 'elsewhere'), BRANCH);
+    const error = vi.spyOn(console, 'error');
+    forge({ state: 'merged' });
+    await pollEnded(main);
+
+    const items = await waitFor(main.api, 'transcript', (all) => endedCards(all).length > 0, { sessionId: id });
+    expect(endedCards(items)[0]).toMatchObject({ state: 'merged', archived: true, branch: BRANCH });
+    expect(endedCards(items)[0]).not.toHaveProperty('branchDeleted');
+    expect(sessionOf(await main.api.invoke('sessions.list'), id).archiving).toMatchObject({ steps: ['unsaved-work', 'stop-agent', 'remove-worktree'], done: 3 });
+    expect(hasBranch(checkout, BRANCH)).toBe(true);
+    expect(branchErrors(error)).toEqual([]);
+  });
+
+  it('logs a deletion that fails for another reason', async () => {
+    const { main, id, forge, checkout } = await babysat('gh', {}, { worktree: true });
+    await main.api.invoke('settings.set', { deleteMergedBranches: true });
+    writeFileSync(join(checkout, '.git', 'refs', 'heads', `${BRANCH}.lock`), '');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    forge({ state: 'merged' });
+    await pollEnded(main);
+
+    const items = await waitFor(main.api, 'transcript', (all) => endedCards(all).length > 0, { sessionId: id });
+    expect(endedCards(items)[0]).not.toHaveProperty('branchDeleted');
+    expect(hasBranch(checkout, BRANCH)).toBe(true);
+    expect(branchErrors(error)).toHaveLength(1);
   });
 
   it('deletes the kept branch when the user says so from the card', async () => {
