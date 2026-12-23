@@ -49,7 +49,7 @@ const team = (site: string) => `<!doctype html><title>Team</title><body style="m
 <iframe srcdoc="<body style='margin:0'><button style='width:100px;height:40px' onclick='parent.document.title = 1'>Inside</button>" style="position:absolute;left:0;top:100px;width:200px;height:60px;border:5px solid;transform:scale(.5);transform-origin:0 0"></iframe>
 <iframe src="http://${site}/secret" style="position:absolute;left:0;top:200px;width:300px;height:200px;border:0"></iframe>
 <form style="position:absolute;top:420px;height:40px;width:200px"><input name="getAttribute" style="display:none"><input name="children" style="display:none"><p id="${'long'.repeat(5_000)}" style="margin:0 0 0 50px">Kids</p></form>
-<div id="host" style="position:absolute;top:480px;height:40px;width:200px"></div><script>document.querySelector('#host').attachShadow({ mode: 'open' }).innerHTML = '<b style="display:block;height:40px;padding-left:50px"><div>Deep</div><div>do<i>wn</i></div></b>'; for (const type of ['mousemove', 'mousedown', 'pointermove']) addEventListener(type, () => (document.title = 'Touched'))</script>`;
+<div id="host" style="position:absolute;top:480px;height:40px;width:200px"></div><script>document.querySelector('#host').attachShadow({ mode: 'open' }).innerHTML = '<b style="display:block;height:40px;padding-left:50px"><div>Deep</div><div>do<i>wn</i></div></b>'; for (const type of ['mousemove', 'mousedown', 'pointermove']) addEventListener(type, ({ clientX, clientY }) => (document.title = 'Touched: ' + [type, clientX, clientY]))</script>`;
 
 const PAGES: Record<string, string> = {
   '/asks': `<title>Asks</title><button onclick="const name = prompt('Your name?', 'Ada'); document.querySelector('output').append(confirm('Sure, ' + name + '?') ? 'Said yes.' : 'Said no.')">Ask</button><output></output>`,
@@ -518,6 +518,10 @@ test('picks an element without the page knowing, and no more of a site not allow
   await window.getByRole('textbox', { name: 'Address' }).fill(`http://${at('bank.test')}/team`);
   await window.getByRole('textbox', { name: 'Address' }).press('Enter');
   await expect.poll(page).toMatchObject({ url: `http://${at('bank.test')}/team`, loading: false });
+  await window.getByRole('button', { name: 'Give back' }).click();
+  await window.getByRole('button', { name: 'Take control' }).waitFor();
+  await window.waitForTimeout(500);
+  await inPage(`document.title = 'Team'`);
   const theirs = await pick(20, 60);
   expect(theirs).toMatchObject({ tag: 'li "Grace"', page: `http://${at('bank.test')}`, onlyThis: true });
   expect((await colours(theirs.image!)).red).toBeGreaterThan(1_000);
