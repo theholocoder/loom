@@ -6,7 +6,7 @@ import type { Browser, Interruption, OpenPage } from './browser';
 import { wordsOf } from './browser-words';
 import { actionOf, WrongArguments } from './browser-arguments';
 import { ElementGone, NoSuchOption } from './page-action';
-import { pageContent } from './page-content';
+import { IMAGE_IS_CONTENT, pageContent } from './page-content';
 import { linesOf, PageMoved } from './page-tree';
 import type { SiteAccess, SiteAnswer } from './site-access';
 import { PageLate } from './time-limit';
@@ -40,6 +40,7 @@ const NO_PAGE = 'No page is open. Open one with browser_open.';
 
 export class BrowserTools {
   private readonly queues = new Map<number, Promise<unknown>>();
+  private readonly stops = new Map<number, number>();
   private readonly closedPanel = new Set<number>();
   private readonly screenshots = new Map<number, Attachment[]>();
 
@@ -58,6 +59,11 @@ export class BrowserTools {
     this.options.sites.runStarted(sessionId);
   }
 
+  runStopped(sessionId: number): void {
+    this.stops.set(sessionId, (this.stops.get(sessionId) ?? 0) + 1);
+    this.options.browser.runStopped(sessionId);
+  }
+
   whatOf = (sessionId: number, ref: string): string | undefined => this.options.browser.refsOf(sessionId).whatOf(ref);
 
   panelToggled(sessionId: number, shown: boolean): void {
@@ -74,9 +80,11 @@ export class BrowserTools {
   private inTurn(session: Session, act: (until: number) => Promise<ToolAnswer>): Promise<ToolAnswer> {
     const { clock } = this.options;
     const until = clock.now() + CALL_MS;
+    const stops = this.stops.get(session.id);
     const before = this.queues.get(session.id) ?? Promise.resolve();
     const turn = before.then(() =>
       this.attempt(() => {
+        if (this.stops.get(session.id) !== stops) throw new Refusal(STOPPED);
         if (clock.now() >= until) throw new Refusal('This call waited too long behind another one, so Loom did nothing. Call it again if you still need it.');
         return act(until);
       }),
@@ -109,11 +117,11 @@ export class BrowserTools {
 
   private async status(session: Session): Promise<ToolAnswer> {
     const { browser, sites } = this.options;
+    const servers = await this.options.servers(session.id).catch(() => []);
     const state = browser.stateOf(session.id);
     const page = browser.pageOf(session.id);
     const site = page?.site ?? (state ? siteOf(state.url) : undefined);
     const mayRead = sites.may(session.id, site);
-    const servers = await this.options.servers(session.id).catch(() => []);
     const size = page?.view.size();
     return said(
       !state ? NO_PAGE : mayRead ? pageContent([`address: ${page?.view.address() || state.url}`, state.title && `title: ${state.title}`, page?.alert !== undefined && `alert: ${page.alert}`].filter(Boolean).join('\n')) : `site: ${site ?? 'none'}, which the user hasn't allowed you to use yet. Opening or reading it asks them.`,
@@ -147,7 +155,8 @@ export class BrowserTools {
     return said(
       loaded ? 'The page is open. Read it with browser_snapshot.' : `The page is still loading after ${LOAD_WAIT_MS / 1000} seconds. Read what it shows so far with browser_snapshot.`,
       this.closedPanel.has(session.id) && "The user closed the Browser Panel during this run, so it stays closed and the page runs out of their sight. Don't tell them to look at it.",
-      pageContent([`address: ${page?.view.address() || state.url}`, state.title && `title: ${state.title}`, ...errors].filter(Boolean).join('\n')),
+      pageContent([`address: ${page?.view.address() || state.url}`, state.title && `title: ${state.title}`, ...errors.lines].filter(Boolean).join('\n')),
+      ...errors.byLoom,
     );
   }
 
@@ -162,7 +171,9 @@ export class BrowserTools {
     return {
       ...said(
         state.loading && 'The page is still loading.',
-        pageContent([`address: ${page.view.address()}`, state.title && `title: ${state.title}`, ...errors, 'page:', treeSaid(lines)].filter(Boolean).join('\n')),
+        pageContent([`address: ${page.view.address()}`, state.title && `title: ${state.title}`, ...errors.lines, 'page:', treeSaid(lines)].filter(Boolean).join('\n')),
+        ...errors.byLoom,
+        image && IMAGE_IS_CONTENT,
       ),
       ...(image && { image: { mimeType: 'image/png', data: Buffer.from(image).toString('base64') } }),
     };
@@ -187,6 +198,7 @@ export class BrowserTools {
     try {
       const interruption = await Promise.race([acted, interrupted]);
       if (interruption === 'taken') throw new Refusal(TAKEN);
+      if (interruption === 'stopped') throw new Refusal(STOPPED);
       if (interruption === 'gone') this.checkProblem(this.stateOf(session));
     } catch (error) {
       if (error instanceof ElementGone) throw new Refusal(goneSaid(String(args.ref)));
@@ -200,10 +212,12 @@ export class BrowserTools {
     this.checkProblem(state);
     this.checkStillAllowed(session, page);
     const now = page.view.address();
-    const changes = [now !== url && `address: ${now}`, now !== url && state.title && `title: ${state.title}`, page.alert !== undefined && `alert: ${page.alert}`, ...this.errorsOf(session, page)].filter((line): line is string => !!line);
+    const errors = this.errorsOf(session, page);
+    const changes = [now !== url && `address: ${now}`, now !== url && state.title && `title: ${state.title}`, page.alert !== undefined && `alert: ${page.alert}`, ...errors.lines].filter((line): line is string => !!line);
     return said(
       changes.length ? 'Done. What changed:' : "Done. The address didn't change, and the page logged no new error.",
       changes.length > 0 && pageContent(changes.join('\n')),
+      ...errors.byLoom,
       state.loading && 'The page is still loading.',
       page.alert !== undefined && ALERT,
     );
@@ -317,10 +331,11 @@ export class BrowserTools {
     if (problem?.kind === 'unreachable') throw new Refusal(`The page can't be reached: ${problem.why}. Loom opens it from the user's own machine: check that the Server is running and that its port can be reached from there.`);
   }
 
-  private errorsOf(session: Session, page: OpenPage | undefined): string[] {
-    const { lines, missing } = page?.errors.read((site) => site === undefined || this.options.sites.may(session.id, site)) ?? { lines: [], missing: false };
-    if (!lines.length && !missing) return [];
-    return ['errors and failed requests since the last read:', ...lines.map((line) => `- ${line.replaceAll('\n', '\n  ')}`), ...(missing ? ['- (the page had more of them than Loom keeps: some are missing)'] : [])];
+  private errorsOf(session: Session, page: OpenPage | undefined): { lines: string[]; byLoom: string[] } {
+    const { lines, byLoom, missing } = page?.errors.read((site) => site === undefined || this.options.sites.may(session.id, site)) ?? { lines: [], byLoom: [], missing: false };
+    if (!lines.length && !missing) return { lines: [], byLoom };
+    const said = ['errors and failed requests since the last read:', ...lines.map((line) => `- ${line.replaceAll('\n', '\n  ')}`), ...(missing ? ['- (the page had more of them than Loom keeps: some are missing)'] : [])];
+    return { lines: said, byLoom };
   }
 
   private async within(ms: number, work: Promise<void>): Promise<boolean> {
@@ -336,6 +351,8 @@ export class BrowserTools {
 }
 
 const USER_HAS_CONTROL = "The user has control of the page. You can read it, but not use it, until they give it back. Don't try again: end your turn, or carry on with other work.";
+
+const STOPPED = 'The user stopped this turn, so Loom did nothing more in the page.';
 
 const TAKEN = `The user took control of the page while you were using it, so this may be half done. ${USER_HAS_CONTROL}`;
 

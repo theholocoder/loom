@@ -1,5 +1,6 @@
 import type { WebContents } from 'electron';
 import { siteOf } from '../../shared/browser';
+import { allFramesOpen } from './closed-frames';
 import type { PageEvents } from './page';
 import { nodesOf, PageMoved, type AxNode, type PageFrame } from './page-tree';
 import { PageLate, withTimeLimit } from './time-limit';
@@ -79,6 +80,10 @@ export class PageDebugger {
     return frames;
   }
 
+  async mainFrameId(): Promise<string> {
+    return (await this.frameTree())[0]!.frame.id;
+  }
+
   async siteOfFrame(id: string): Promise<string | undefined> {
     const frames = new Map((await this.frameTree()).map(({ frame }) => [frame.id, frame]));
     for (let frame = frames.get(id); frame; frame = frames.get(frame.parentId ?? '')) {
@@ -126,7 +131,10 @@ export class PageDebugger {
       if (type === 'error' || type === 'assert') this.failed(args.map(({ value, description }) => description ?? (typeof value === 'object' ? JSON.stringify(value) : String(value))).join(' '), executionContextId);
     },
     'Log.entryAdded': ({ entry }) => {
-      if (entry.level === 'error') this.failed(entry.url ? `${entry.text} (${entry.url})` : entry.text);
+      if (entry.level !== 'error') return;
+      const said = entry.url ? `${entry.text} (${entry.url})` : entry.text;
+      if (allFramesOpen(this.contents, this.events.mayUse)) this.failed(said);
+      else this.events.failed({ text: said, site: siteOf(entry.url ?? '') ?? '' });
     },
   };
 
@@ -143,7 +151,7 @@ export class PageDebugger {
   }
 
   private failed(text: string, context?: number): void {
-    const site = (context !== undefined && this.sites.get(context)) || siteOf(this.contents.getURL());
+    const site = (context !== undefined && this.sites.get(context)) || siteOf(this.contents.mainFrame.url);
     this.events.failed({ text, ...(site !== undefined && { site }) });
   }
 

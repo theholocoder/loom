@@ -41,6 +41,27 @@ describe('A site that isn’t local', () => {
     expect(browser.page.loaded).toEqual([`${BANK}account?token=1`, LOCAL]);
   });
 
+  it('is asked for again once the page left it, whatever took it there or closed it', async () => {
+    const redirects = (standIn: StandInPage) => (standIn.redirects = { [BANK]: 'https://www.bank.example/' });
+    const { main, id } = await withBrowser({ prepare: redirects, turns: [{ chunks: [opens(BANK), opens('3000'), opens(BANK), 'Done.'] }] });
+
+    await decides(main, id, 'once');
+    await decides(main, id, 'once', { times: 2 });
+
+    expect((await asked(main, id, 3)).map(({ detail }) => detail)).toEqual(['bank.example', 'www.bank.example', 'bank.example']);
+  });
+
+  it('is asked for again once its page was closed', async () => {
+    const { main, id, machine } = await withBrowser({ turns: [{ chunks: [opens(BANK), { hold: 'closed' }, opens(BANK), 'Done.'] }] });
+    await decides(main, id, 'once');
+    await ran(main, id, 1);
+    const panels = await waitFor(main.api, 'panels', () => true, { sessionId: id });
+    await main.api.invoke('sessions.setPanels', { id, panels: { ...panels, side: { panels: ['changes'], shown: 'changes', open: true } } as typeof panels });
+    machine.release('closed');
+
+    expect(await asked(main, id, 2)).toHaveLength(2);
+  });
+
   it('stays allowed for the Session, not for the next one', async () => {
     const { main, ids } = await withBrowser({ sessions: 2, turns: [{ chunks: [opens(BANK), opens('3000'), opens(BANK), 'Done.'] }] });
 

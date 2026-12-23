@@ -1,6 +1,6 @@
 import { nativeImage, screen, session as electronSessions, WebContentsView, type BrowserWindow, type Session, type WebContents, type WebPreferences, type WindowOpenHandlerResponse } from 'electron';
 import { siteOf, type Control, type Point, type Rect } from '../../shared/browser';
-import { ClosedFrames } from './closed-frames';
+import { allFramesOpen, ClosedFrames } from './closed-frames';
 import type { Page, PageEngine, PageEvents, PageSize } from './page';
 import { PageDebugger } from './page-debugger';
 import type { PageAction } from './page-action';
@@ -123,7 +123,7 @@ export class ElectronPages implements PageEngine {
     profile.setDisplayMediaRequestHandler(null);
     profile.on('will-download', (event, item, contents) => {
       event.preventDefault();
-      this.pageOf(contents)?.refused(`a download of ${item.getURL()}`);
+      this.pageOf(contents)?.refused('a download', item.getURL());
     });
     return profile;
   }
@@ -137,6 +137,7 @@ class ElectronPage implements Page {
   private readonly closed: ClosedFrames;
   private popup: PopupWindow | undefined;
   private heldBy: Control = 'agent';
+  private navigations = 0;
 
   constructor(
     private readonly window: BrowserWindow,
@@ -216,7 +217,7 @@ class ElectronPage implements Page {
   }
 
   async mayGo(url: string): Promise<boolean> {
-    const may = await this.events.mayGo(url).catch(() => false);
+    const may = await Promise.resolve(this.events.mayGo(url)).catch(() => false);
     if (!may && !this.contents.isDestroyed()) this.contents.stop();
     return may;
   }
@@ -229,7 +230,7 @@ class ElectronPage implements Page {
     const { cssLayoutViewport: shown } = await this.debugger.send<{ cssLayoutViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number } }>('Page.getLayoutMetrics');
     const clip = { x: shown.pageX, y: shown.pageY, width: shown.clientWidth, height: shown.clientHeight, scale: 1 / screen.getDisplayMatching(this.window.getBounds()).scaleFactor };
     const before = await this.closed.areas();
-    const { data } = await this.debugger.send<{ data: string }>('Page.captureScreenshot', { format: 'png', clip });
+    const { data } = await this.closed.hidden(() => this.debugger.send<{ data: string }>('Page.captureScreenshot', { format: 'png', clip }));
     const areas = [...before, ...(await this.closed.areas())];
     const png = Buffer.from(data, 'base64');
     return areas.length ? blanked(png, areas, shown.clientWidth) : png;
@@ -250,12 +251,28 @@ class ElectronPage implements Page {
   private confine(): void {
     this.contents.setWindowOpenHandler(({ url }) => {
       if (this.heldBy === 'user') return this.opensPopup();
-      this.refused(`a popup to ${url}`);
+      this.refused('a popup', url);
       return { action: 'deny' };
     });
     this.contents.on('focus', () => setTimeout(() => this.heldBy === 'agent' && !this.window.isDestroyed() && this.window.webContents.focus()));
     this.contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
-    onlyWeb(this.contents);
+    confined(this.contents);
+    for (const event of ['will-frame-navigate', 'will-redirect'] as const) this.contents.on(event as 'will-redirect', (navigation) => this.gate(navigation));
+    this.contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => isMainFrame && !isSameDocument && this.navigations++);
+  }
+
+  // A service worker can answer a navigation without a request, which webRequest then never sees.
+  private gate(navigation: Navigation): void {
+    if (!navigation.isMainFrame || navigation.defaultPrevented) return;
+    const { url } = navigation;
+    const may = siteOf(url) !== undefined && this.events.mayGo(url);
+    if (may === true) return;
+    navigation.preventDefault();
+    if (!may) return;
+    const at = this.navigations;
+    void may.then((allowed) => {
+      if (allowed && at === this.navigations && !this.contents.isDestroyed()) void this.contents.loadURL(url).catch(() => undefined);
+    });
   }
 
   private opensPopup(): WindowOpenHandlerResponse {
@@ -264,19 +281,21 @@ class ElectronPage implements Page {
       overrideBrowserWindowOptions: { webPreferences: ISOLATED },
       createWindow: (options) => {
         this.popup?.close();
-        const popup = new PopupWindow(this.window, (options as { webContents?: WebContents }).webContents, ISOLATED);
+        const popup = new PopupWindow(this.window, siteOf(this.address()) === undefined ? '' : new URL(this.address()).origin, (options as { webContents?: WebContents }).webContents, ISOLATED);
         popup.contents.setWindowOpenHandler(() => ({ action: 'deny' }));
         popup.contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
         popup.contents.on('destroyed', () => this.popup === popup && (this.popup = undefined));
-        onlyWeb(popup.contents);
+        confined(popup.contents);
         this.popup = popup;
         return popup.contents;
       },
     };
   }
 
-  refused(what: string): void {
-    this.events.failed({ text: `Loom refused ${what}`, site: siteOf(this.contents.getURL()) });
+  refused(what: string, url = ''): void {
+    const site = siteOf(url);
+    this.events.failed({ text: `Loom refused ${what}${site === undefined ? '' : ` to or from ${site}`}`, site: siteOf(this.address()), byLoom: true });
+    if (site !== undefined && allFramesOpen(this.contents, this.events.mayUse)) this.events.failed({ text: `address of ${what} Loom refused: ${url}`, site: siteOf(this.address()) });
   }
 
   owns(contents: WebContents | null): boolean {
@@ -302,10 +321,21 @@ class ElectronPage implements Page {
   }
 }
 
-function onlyWeb(contents: WebContents): void {
-  const stop = (event: { isMainFrame: boolean; url: string; preventDefault(): void }) => {
+interface Navigation {
+  isMainFrame: boolean;
+  url: string;
+  defaultPrevented: boolean;
+  preventDefault(): void;
+}
+
+function confined(contents: WebContents): void {
+  const stop = (event: Navigation) => {
     if (event.isMainFrame && siteOf(event.url) === undefined) event.preventDefault();
   };
+  contents.on('select-client-certificate', (event, _url, _certificates, choose) => {
+    event.preventDefault();
+    (choose as () => void)();
+  });
   contents.on('will-frame-navigate', stop);
   contents.on('will-redirect', stop);
 }

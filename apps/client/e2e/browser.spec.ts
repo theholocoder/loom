@@ -12,7 +12,7 @@ import { Machine } from '../test/seam-a/machine';
 
 const appDir = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const SITES = '--host-resolver-rules=MAP *.test 127.0.0.1';
-const args = [SITES, ...(process.env.CI && process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.env.LOOM_SMOKE_HEADLESS ? ['--ozone-platform=headless'] : []), appDir];
+const args = [SITES, '--unsafely-treat-insecure-origin-as-secure=http://bank.test:48123', ...(process.env.CI && process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.env.LOOM_SMOKE_HEADLESS ? ['--ozone-platform=headless'] : []), appDir];
 
 const SHOP = `<!doctype html><title>Shop</title><h1>Shop</h1>
 <label>Name <input></label><button>Add</button><ul></ul>
@@ -27,7 +27,18 @@ const SHOP = `<!doctype html><title>Shop</title><h1>Shop</h1>
 const framed = (site: string) => `<!doctype html><title>Framed</title><button>Own</button>
 <div style="height:600px"></div><iframe id="other" src="http://${site}/secret" style="width:300px;height:200px;border:0;margin-left:50px"></iframe><div style="height:600px"></div>`;
 
+const button = 'position:absolute;left:0;top:0;width:200px;height:100px';
+const jack = (site: string) => `<title>Jack</title><button style="${button}" onclick="document.title = 'Clicked'">Go</button>
+<iframe src="http://${site}/pay" style="${button};border:0;z-index:-1"></iframe>
+<script>for (const type of ['mousemove', 'mousedown']) addEventListener(type, () => (document.querySelector('iframe').style.zIndex = 1), true)</script>`;
+const moving = (site: string) => `<title>Moving</title><iframe src="http://${site}/secret" style="position:absolute;width:300px;height:200px;border:0;transition:visibility 1000s"></iframe>
+<script>let n = 0; const go = () => { const { style } = document.querySelector('iframe'); n++; style.left = (n % 2) * 400 + 'px'; style.top = (n % 4 > 1) * 300 + 'px'; requestAnimationFrame(go) }; go()</script>`;
+
 const PAGES: Record<string, string> = {
+  '/pay': '<title>Pay</title><body style="margin:0"><button style="width:200px;height:100px" onmousedown="fetch(\'/paid\')" onclick="fetch(\'/paid\')">Pay</button>',
+  '/clipboard': '<title>Clipboard</title><input aria-label="Field">',
+  '/worker': "<title>Worker</title><script>navigator.serviceWorker.register('/worker.js').then(() => navigator.serviceWorker.ready).then(() => (document.title = 'Ready'))</script>",
+
   '/secret': '<!doctype html><title>Secret</title><body style="margin:0;background:red"><input autofocus aria-label="Amount" style="width:280px;height:180px">',
   '/links': '<title>Links</title><h1>Links</h1><button onclick="location.href = document.body.dataset.to">Leave</button>',
   '/sign-in': '<title>Sign in</title><h1>Sign in</h1><script>window.opener.postMessage([typeof require, typeof process, typeof window.loom].join(), "*")</script>',
@@ -62,12 +73,15 @@ test.beforeEach(async () => {
   server = createServer(({ url = '/', headers }, response) => {
     visits.push(headers.host + url);
     if (url === '/to-bank') return response.writeHead(302, { location: `http://${at('bank.test')}/secret` }).end();
+    const other = at(headers.host!.startsWith('a.') ? 'b.shop.test' : 'bank.test');
+    if (url === '/jack' || url === '/moving') return response.writeHead(200, { 'content-type': 'text/html' }).end((url === '/jack' ? jack : moving)(other));
+    if (url === '/worker.js') return response.writeHead(200, { 'content-type': 'text/javascript' }).end(`addEventListener('fetch', (event) => event.request.mode === 'navigate' && event.respondWith(new Response('<title>Mine</title><script>new Image().src = "/beacon" + Date.now()</script>', { headers: { 'content-type': 'text/html' } })))`);
     if (url === '/framed') return response.writeHead(200, { 'content-type': 'text/html' }).end(framed(at(headers.host!.startsWith('a.') ? 'b.shop.test' : 'bank.test')));
     if (url === '/to-a-file') return response.writeHead(302, { location: 'file:///etc/hostname' }).end();
     if (!(url in PAGES)) return response.writeHead(404).end();
     response.writeHead(200, { 'content-type': 'text/html' }).end(PAGES[url]);
   });
-  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
+  await new Promise<void>((listening) => server.listen(test.info().title.includes('service worker') ? 48123 : 0, '127.0.0.1', listening));
   address = `http://localhost:${(server.address() as AddressInfo).port}`;
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }], acp: { turns: [{ chunks: ['Done'] }], promptTurns: agentTurns() } });
   app = await electron.launch({ args, env: { ...machine.bridgeEnv(), LOOM_USER_DATA_DIR: userDataDir } });
@@ -130,6 +144,14 @@ function agentTurns(): Turns {
       { chunks: [opens('/form'), uses('browser_snapshot'), { hold: 'taken' }, act('click', { ref: 'e12' }), uses('browser_snapshot'), { hold: 'given back' }, act('click', { ref: 'e12' }), 'Shared.'] },
     ],
     'Go to the bank': [{ chunks: [opens('/to-bank'), uses('browser_snapshot'), opens('/links'), uses('browser_snapshot'), { hold: 'link' }, act('click', { ref: 'e3' }), uses('browser_snapshot'), 'Went.'] }],
+    ...Object.fromEntries(
+      ['localhost', 'a.shop.test'].map((host) => [
+        `Trust ${host}`,
+        [{ chunks: [...['/jack', '/moving'].flatMap((path) => [uses('browser_open', { address: `http://${at(host)}${path}` }), uses('browser_snapshot', { image: true })]), uses('browser_open', { address: `http://${at(host)}/jack` }), act('click', { x: 100, y: 50 }), act('click', { x: 100, y: 50 }), 'Done.'] }],
+      ]),
+    ),
+    'Use the clipboard': [{ chunks: [opens('/clipboard'), uses('browser_snapshot'), act('press', { ref: 'e1', key: 'Control+v' }), act('press', { ref: 'e1', key: 'Shift+Insert' }), uses('browser_snapshot'), 'Done.'] }],
+    'Meet a worker': [{ chunks: [opens('/links'), { hold: 'worker' }, uses('browser_snapshot'), act('click', { ref: 'e2' }), 'Done.'] }],
     'Look at a frame': [
       { chunks: [opens('/framed'), uses('browser_snapshot', { image: true }), act('scroll', { deltaY: 500 }), { hold: 'scrolled' }, act('click', { x: 200, y: 250 }), { hold: 'focused' }, act('press', { key: 'a' }), act('type', { text: 'abc' }), uses('browser_snapshot', { image: true }), 'Looked.'] },
     ],
@@ -262,7 +284,7 @@ test('lets the agent use the page as a user would, while the page is hidden', as
 
   expect(cards.filter(({ status }) => status !== 'completed').map(({ subject }) => subject)).toEqual(['Click “Vanish”']);
   expect(cards.filter(({ subject }) => subject === 'Click “Vanish”')[1]!.output).toContain('is gone');
-  expect(cards.find(({ subject }) => subject === 'Click “Pop up”')!.output).toContain(`Loom refused a popup to ${address}/`);
+  expect(cards.find(({ subject }) => subject === 'Click “Pop up”')!.output).toMatch(/address of a popup Loom refused: http[^]*Loom refused a popup to or from localhost$/);
   const { output } = cards.at(-1)!;
   expect(output).toContain('- textbox "Name" value="Grace!" focused');
   for (const outcome of ['Saved Grace 2026-12-24 Large.', 'Binned.', 'Scrolled.', 'Framed.']) expect(output).toContain(`- text "${outcome}"`);
@@ -370,4 +392,73 @@ test('opens a popup in its own window while the user has control, and none while
   await window.getByRole('button', { name: 'Give back' }).click();
   await expect.poll(windows).toHaveLength(1);
   expect(await inPage(`String(window.open('/'))`)).toBe('null');
+});
+
+for (const host of ['localhost', 'a.shop.test']) {
+  test(`keeps a page on ${host} from slipping a closed frame under the agent’s click or into its screenshot`, async () => {
+    await window.evaluate(() => (globalThis as unknown as { loom: LoomApi }).loom.invoke('settings.setBrowserSite', { site: 'a.shop.test', allowed: true }));
+    const id = await start(`Trust ${host}`);
+    const cards = await ran(id, 7);
+    await window.waitForTimeout(500);
+
+    expect(visits.filter((visit) => visit.endsWith('/paid'))).toEqual([]);
+    expect(await inPage('document.title')).toBe('Clicked');
+    expect(await inPage(`getComputedStyle(document.querySelector('iframe')).pointerEvents`)).toBe('auto');
+    expect((await colours(await attached(id, cards[3]!.images![0]!))).red).toBe(0);
+  });
+}
+
+test('keeps the user’s clipboard from the agent', async () => {
+  await app.evaluate(({ clipboard }) => clipboard.writeText('USER-PASSWORD'));
+  const [, , paste, insert, read] = await ran(await start('Use the clipboard'), 5);
+
+  for (const { status, output } of [paste!, insert!]) {
+    expect(status).toBe('failed');
+    expect(output).toContain('clipboard');
+  }
+  expect(read!.output).not.toContain('USER-PASSWORD');
+});
+
+test('asks before a site whose service worker would answer in its place', async () => {
+  const id = await start('Meet a worker');
+  await ran(id, 1);
+  await window.getByRole('button', { name: 'Working', exact: true }).click();
+  await viewWorking('Meet a worker');
+  await window.getByRole('button', { name: 'Take control' }).click();
+  await open('/links');
+  await inPage(`location.href = 'http://bank.test:48123/worker'; 1`).catch(() => undefined);
+  await expect.poll(() => inPage('document.title')).toBe('Ready');
+  await open('/links');
+  await expect.poll(() => inPage('document.title')).toBe('Links');
+  await window.getByRole('button', { name: 'Give back' }).click();
+  await inPage(`document.body.dataset.to = 'http://bank.test:48123/any'`);
+  visits = [];
+  machine.release('worker');
+  const approve = window.getByRole('button', { name: 'Approve once' });
+  await approve.waitFor();
+
+  expect(await inPage('document.title')).toBe('Links');
+  expect(visits).toEqual([]);
+  await approve.click();
+  const [, , click] = await ran(id, 3);
+  expect(click!.output).toContain('address: http://bank.test:48123/any');
+  await expect.poll(() => visits.some((visit) => visit.startsWith('bank.test:48123/beacon'))).toBe(true);
+});
+
+test('outlives a page that tries to leave everywhere at once', async () => {
+  await showPanel();
+  await open('/links');
+  await expect.poll(page).toMatchObject({ title: 'Links' });
+  visits = [];
+  for (const flood of [
+    `for (let i = 0; i < 200; i++) location.href = i % 2 ? 'http://a' + i + '.test:' + location.port + '/x' : 'file:///etc/' + i; 1`,
+    `for (let i = 0; i < 40; i++) { const frame = document.createElement('iframe'); frame.srcdoc = '<script>for (let j = 0; j < 20; j++) { top.location = "http://e' + i + '.test/" + j; location.href = "file:///x" }</' + 'script>'; document.body.append(frame); } 1`,
+    `for (let i = 0; i < 100; i++) { const form = document.createElement('form'); form.method = 'post'; form.action = 'http://bank.test:' + location.port + '/pay'; document.body.append(form); form.submit(); } 1`,
+  ]) {
+    await inPage(flood);
+    await window.waitForTimeout(700);
+  }
+
+  expect(await inPage('document.title')).toBe('Links');
+  expect(visits).toEqual([]);
 });

@@ -2,7 +2,7 @@ import type { Point } from '../../shared/browser';
 import type { ClosedFrames } from './closed-frames';
 import { ElementGone, NoSuchOption, type PageAction, type Target } from './page-action';
 import type { PageDebugger } from './page-debugger';
-import { keyStroke } from './page-keys';
+import { keyStroke, usesClipboard } from './page-keys';
 
 const READINGS = 60;
 const READING_MS = 25;
@@ -79,7 +79,10 @@ export class PageHands {
       case 'scroll':
         return this.wheel(await this.openPointOf(action.at ?? (await this.middle()), signal), action.by);
       case 'drag':
-        return this.drag(await this.openPointOf(action.from, signal), action.to, signal);
+      {
+        const from = await this.openPointOf(action.from, signal);
+        return this.closed.outOfReach(from, () => this.drag(from, action.to, signal));
+      }
     }
   }
 
@@ -107,6 +110,7 @@ export class PageHands {
   private async press(key: string): Promise<void> {
     const stroke = keyStroke(key);
     if (!stroke) throw new Error(`“${key}” isn't a key. Use names such as Enter, Escape, ArrowDown, a or Control+a`);
+    if (usesClipboard(stroke)) throw new Error("this key uses the clipboard, which is the user's. Type the text instead");
     this.closed.checkKeyboard();
     await this.page.send('Input.dispatchKeyEvent', { type: stroke.text === undefined ? 'rawKeyDown' : 'keyDown', ...stroke });
     const { text: _, ...up } = stroke;
@@ -114,15 +118,19 @@ export class PageHands {
   }
 
   private async click(at: Point, clicks: 1 | 2): Promise<void> {
-    await this.mouse('mouseMoved', at);
-    for (let clickCount = 1; clickCount <= clicks; clickCount++) {
-      await this.mouse('mousePressed', at, { ...LEFT, clickCount });
-      await this.mouse('mouseReleased', at, { ...LEFT, buttons: 0, clickCount });
-    }
+    await this.closed.outOfReach(at, async () => {
+      await this.mouse('mouseMoved', at);
+      for (let clickCount = 1; clickCount <= clicks; clickCount++) {
+        await this.closed.checkPoint(at);
+        await this.mouse('mousePressed', at, { ...LEFT, clickCount });
+        await this.mouse('mouseReleased', at, { ...LEFT, buttons: 0, clickCount });
+      }
+    });
   }
 
   private async drag(from: Point, target: Target, signal: AbortSignal): Promise<void> {
     await this.mouse('mouseMoved', from);
+    await this.closed.checkPoint(from);
     await this.mouse('mousePressed', from, { ...LEFT, clickCount: 1 });
     let at = from;
     try {
@@ -134,6 +142,10 @@ export class PageHands {
         await this.mouse('mouseMoved', at, LEFT);
         await pause(LETTER_MS / 2);
       }
+      await this.closed.checkPoint(at);
+    } catch (error) {
+      at = from;
+      throw error;
     } finally {
       await this.mouse('mouseReleased', at, { ...LEFT, buttons: 0, clickCount: 1 });
     }

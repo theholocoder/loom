@@ -565,6 +565,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       whatOf: browserTools.whatOf,
       takeScreenshots: (id) => browserTools.takeScreenshots(id),
       runStarted: (id) => browserTools.runStarted(id),
+      runStopped: (id) => browserTools.runStopped(id),
     },
     delegationInstructions: () => settingsService.value.delegationInstructions,
     agentOn,

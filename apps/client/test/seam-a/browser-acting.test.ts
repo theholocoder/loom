@@ -148,6 +148,19 @@ describe('who has control', () => {
     expect(browser.page.held).toEqual(['agent', 'user', 'agent']);
   });
 
+  it('stops the action under way when the user stops the run', async () => {
+    const { main, id, browser, machine } = await withBrowser({ prepare: shop, turns: [{ chunks: [...looks, { hold: 'act' }, act('click', { ref: 'e2' })] }] });
+    await ran(main, id, 2);
+    let stopped = false;
+    browser.page.onAct = (_, signal) => new Promise((done) => signal.addEventListener('abort', () => ((stopped = true), done())));
+    machine.release('act');
+    await eventually(() => browser.page.did[0]);
+
+    await main.api.invoke('sessions.stop', { id });
+
+    expect(await eventually(() => stopped || undefined)).toBe(true);
+  });
+
   it('stays with the user when they send a prompt', async () => {
     const { main, id } = await withBrowser({ prepare: shop, turns: [{ chunks: looks }, { chunks: [act('click', { ref: 'e2' })] }] });
     await ran(main, id, 2);

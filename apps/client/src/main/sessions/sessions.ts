@@ -106,6 +106,7 @@ export interface BrowserForSessions {
   whatOf(id: number, ref: string): string | undefined;
   takeScreenshots(id: number): Attachment[];
   runStarted(id: number): void;
+  runStopped(id: number): void;
 }
 
 export interface ModelGone {
@@ -1039,6 +1040,7 @@ export class Sessions {
   private interrupt(id: number, run: Run, interruption: Interruption): void {
     run.interruption = interruption;
     this.expireSiteAsks(id);
+    this.options.browser.runStopped(id);
     this.delivering.get(id)?.abort();
     this.live.get(id)?.cancel();
   }

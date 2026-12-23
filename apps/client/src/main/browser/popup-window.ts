@@ -10,7 +10,10 @@ export class PopupWindow {
   private readonly strip: WebContentsView;
   private readonly page: WebContentsView;
 
-  constructor(parent: BrowserWindow, webContents: WebContents | undefined, webPreferences: WebPreferences) {
+  constructor(
+    parent: BrowserWindow,
+    private readonly opener: string,
+    webContents: WebContents | undefined, webPreferences: WebPreferences) {
     this.window = new BaseWindow({ parent, ...SIZE, title: 'Loom', autoHideMenuBar: true });
     this.strip = new WebContentsView({ webPreferences: { sandbox: true, javascript: false, partition: 'loom-browser-strip' } });
     this.page = new WebContentsView(webContents ? { webContents } : { webPreferences });
@@ -32,7 +35,7 @@ export class PopupWindow {
   }
 
   private says(url: string): void {
-    const address = siteOf(url) === undefined ? 'Loading…' : new URL(url).origin;
+    const address = siteOf(url) === undefined ? `Blank page from ${this.opener || 'the page'}` : new URL(url).origin;
     this.window.setTitle(address);
     void this.strip.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(stripOf(address))}`).catch(() => undefined);
   }

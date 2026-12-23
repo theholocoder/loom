@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keyStroke } from '../../src/main/browser/page-keys';
+import { keyStroke, usesClipboard } from '../../src/main/browser/page-keys';
 
 describe('a key the agent presses', () => {
   it.each([
@@ -13,6 +13,10 @@ describe('a key the agent presses', () => {
     ['+', { key: '+', code: '', windowsVirtualKeyCode: 0, modifiers: 0, text: '+' }],
     ['Control++', { key: '+', code: '', windowsVirtualKeyCode: 0, modifiers: 2 }],
   ])('is %s', (name, stroke) => expect(keyStroke(name)).toEqual(stroke));
+
+  it.each(['Control+v', 'Ctrl+Shift+V', 'Meta+c', 'Control+x', 'Shift+Insert', 'Control+Insert', 'Shift+Delete'])('would use the clipboard: %s', (name) => expect(usesClipboard(keyStroke(name)!)).toBe(true));
+
+  it.each(['v', 'Control+a', 'Delete', 'Insert', 'Alt+c'])('leaves the clipboard alone: %s', (name) => expect(usesClipboard(keyStroke(name)!)).toBe(false));
 
   it.each(['', 'Entre', 'Hyper+a', 'Control+'])('is nothing Loom knows: %j', (name) => expect(keyStroke(name)).toBeUndefined());
 });

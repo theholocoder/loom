@@ -27,6 +27,14 @@ const NAMED: Record<string, { key: string; code?: string; vk: number; text?: str
   insert: { key: 'Insert', vk: 45 },
 };
 
+const CLIPBOARD_KEYS = new Set(['v', 'c', 'x', 'insert']);
+
+export function usesClipboard({ key, modifiers }: KeyStroke): boolean {
+  const name = key.toLowerCase();
+  if (modifiers & (MODIFIERS.control! | MODIFIERS.meta!)) return CLIPBOARD_KEYS.has(name);
+  return !!(modifiers & MODIFIERS.shift!) && (name === 'insert' || name === 'delete');
+}
+
 const TYPES_NOTHING = MODIFIERS.control! | MODIFIERS.alt! | MODIFIERS.meta!;
 
 export function keyStroke(typed: string): KeyStroke | undefined {

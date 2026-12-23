@@ -1,8 +1,23 @@
 import type { WebContents, WebFrameMain } from 'electron';
 import { siteOf, type Point, type Rect } from '../../shared/browser';
 import type { PageDebugger } from './page-debugger';
+import { withTimeLimit } from './time-limit';
 
 const ELEMENT = 1;
+const CSS_TIMEOUT_MS = 5_000;
+const APPLIED_MS = 60;
+const FRAMES = 'iframe, frame, object, embed, fencedframe';
+const STILL = 'transition: none !important; animation: none !important;';
+
+// Chromium never takes a user style sheet out again, so its rules wait for a state no display is in: a custom contrast without forced colours.
+const OUT_OF_REACH = [
+  { name: 'forced-colors', value: 'none' },
+  { name: 'prefers-contrast', value: 'custom' },
+];
+const HIDDEN = [...OUT_OF_REACH, { name: 'color-gamut', value: 'rec2020' }];
+const RULES = `
+@media (forced-colors: none) and (prefers-contrast: custom) { ${FRAMES} { pointer-events: none !important; ${STILL} } }
+@media (forced-colors: none) and (prefers-contrast: custom) and (color-gamut: rec2020) { ${FRAMES} { visibility: hidden !important } ::view-transition { display: none !important } }`;
 
 interface DomNode {
   nodeType: number;
@@ -15,6 +30,10 @@ interface DomNode {
   shadowRoots?: DomNode[];
 }
 
+export function allFramesOpen(contents: WebContents, mayUse: (site: string | undefined) => boolean): boolean {
+  return contents.mainFrame.framesInSubtree.every((frame) => mayUse(siteOfLiveFrame(frame)));
+}
+
 export class ClosedFrame extends Error {
   constructor(site: string | undefined) {
     super(`this lands in a frame of ${site ?? 'another site'}, which the user hasn't allowed you to use. To use that site, open it with browser_open: Loom asks them`);
@@ -22,14 +41,18 @@ export class ClosedFrame extends Error {
 }
 
 export class ClosedFrames {
+  private ruled = false;
+
   constructor(
     private readonly contents: WebContents,
     private readonly page: PageDebugger,
     private readonly mayUse: (site: string | undefined) => boolean,
-  ) {}
+  ) {
+    contents.on('did-navigate', () => (this.ruled = false));
+  }
 
   async areas(): Promise<Rect[]> {
-    if (this.allOpen()) return [];
+    if (this.allOpen) return [];
     const { root } = await this.page.send<{ root: DomNode }>('DOM.getDocument', { depth: -1, pierce: true });
     const areas: Rect[] = [];
     for (const owner of this.closedOwners(root)) {
@@ -39,15 +62,46 @@ export class ClosedFrames {
     return areas;
   }
 
-  async checkPoint({ x, y }: Point): Promise<void> {
-    if (this.allOpen()) return;
-    const { cssLayoutViewport: shown } = await this.page.send<{ cssLayoutViewport: { pageX: number; pageY: number } }>('Page.getLayoutMetrics');
-    const at = { x: Math.round(x + shown.pageX), y: Math.round(y + shown.pageY), includeUserAgentShadowDOM: true };
-    const { backendNodeId, frameId } = await this.page.send<{ backendNodeId: number; frameId: string }>('DOM.getNodeForLocation', at);
+  hidden<T>(work: () => Promise<T>): Promise<T> {
+    return this.allOpen ? work() : this.under(HIDDEN, work);
+  }
+
+  async outOfReach<T>(target: Point, work: () => Promise<T>): Promise<T> {
+    if (this.allOpen) return work();
+    await this.checkPoint(target);
+    return (await this.inMainFrame(target)) ? this.under(OUT_OF_REACH, work) : work();
+  }
+
+  private async under<T>(features: { name: string; value: string }[], work: () => Promise<T>): Promise<T> {
+    if (!this.ruled) await withTimeLimit(this.contents.insertCSS(RULES, { cssOrigin: 'user' }), CSS_TIMEOUT_MS);
+    this.ruled = true;
+    await this.page.send('Emulation.setEmulatedMedia', { features });
+    try {
+      await new Promise((applied) => setTimeout(applied, APPLIED_MS));
+      return await work();
+    } finally {
+      if (!this.contents.isDestroyed()) await this.page.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => undefined);
+    }
+  }
+
+  async checkPoint(point: Point): Promise<void> {
+    if (this.allOpen) return;
+    const { backendNodeId, frameId } = await this.nodeAt(point);
     const { node } = await this.page.send<{ node: DomNode }>('DOM.describeNode', { backendNodeId, pierce: true });
     if (holdsFrame(node) && !node.contentDocument) throw new ClosedFrame(undefined);
     const site = await this.page.siteOfFrame(frameId);
     if (!this.mayUse(site)) throw new ClosedFrame(site);
+  }
+
+  private async inMainFrame(point: Point): Promise<boolean> {
+    const [{ frameId }, main] = await Promise.all([this.nodeAt(point), this.page.mainFrameId()]);
+    return frameId === main;
+  }
+
+  private async nodeAt({ x, y }: Point): Promise<{ backendNodeId: number; frameId: string }> {
+    const { cssLayoutViewport: shown } = await this.page.send<{ cssLayoutViewport: { pageX: number; pageY: number } }>('Page.getLayoutMetrics');
+    const at = { x: Math.round(x + shown.pageX), y: Math.round(y + shown.pageY), includeUserAgentShadowDOM: true };
+    return this.page.send('DOM.getNodeForLocation', at);
   }
 
   checkKeyboard(): void {
@@ -57,8 +111,8 @@ export class ClosedFrames {
     if (!this.mayUse(site)) throw new ClosedFrame(site);
   }
 
-  private allOpen(): boolean {
-    return this.contents.mainFrame.framesInSubtree.every((frame) => this.mayUse(siteOfLiveFrame(frame)));
+  private get allOpen(): boolean {
+    return allFramesOpen(this.contents, this.mayUse);
   }
 
   private closedOwners(root: DomNode): number[] {

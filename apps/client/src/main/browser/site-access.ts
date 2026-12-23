@@ -52,8 +52,9 @@ export class SiteAccess {
     return first && { site: first[0], answer: first[1] };
   }
 
-  left(sessionId: number, site: string | undefined): void {
-    if (site !== undefined) this.sessions.get(sessionId)?.once.delete(site);
+  onlyOn(sessionId: number, site: string | undefined): void {
+    const once = this.sessions.get(sessionId)?.once;
+    for (const other of once ?? []) if (other !== site) once!.delete(other);
   }
 
   runStarted(sessionId: number): void {

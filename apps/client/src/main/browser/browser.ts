@@ -14,7 +14,7 @@ export interface BrowserOptions {
   sites: SiteAccess;
 }
 
-export type Interruption = 'taken' | 'alert' | 'gone' | 'left';
+export type Interruption = 'taken' | 'alert' | 'gone' | 'left' | 'stopped';
 
 export interface OpenPage {
   view: Page;
@@ -25,6 +25,7 @@ export interface OpenPage {
   openedBy: Control;
   site?: string;
   stoppedAt?: string;
+  gated: number;
 }
 
 export class Browser {
@@ -46,13 +47,18 @@ export class Browser {
     page.openedBy = by;
     page.stoppedAt = undefined;
     this.change(sessionId, { url: address, problem: undefined });
-    return page.view.load(address).then(() => {
+    return page.view.load(address).then(async () => {
       if (page.address === address) page.openedBy = 'agent';
+      if (page.gated) await this.until(sessionId, (state) => !state?.loading);
     });
   }
 
   callStarted(sessionId: number): void {
     this.calls.set(sessionId, { refused: false });
+  }
+
+  runStopped(sessionId: number): void {
+    this.pages.get(sessionId)?.acting?.abort('stopped' satisfies Interruption);
   }
 
   callEnded(sessionId: number): void {
@@ -126,6 +132,7 @@ export class Browser {
     this.pages.delete(sessionId);
     page?.acting?.abort('gone' satisfies Interruption);
     this.refs.get(sessionId)?.clear();
+    this.options.sites.onlyOn(sessionId, undefined);
     if (this.topics.get(sessionId)?.value) this.topicOf(sessionId).set(null);
     page?.view.close();
   }
@@ -163,7 +170,7 @@ export class Browser {
       navigated: (url, { sameDocument }) =>
         mine(() => {
           const site = siteOf(url);
-          if (site !== page.site) sites.left(sessionId, page.site);
+          if (!sameDocument) sites.onlyOn(sessionId, site);
           page.site = site;
           if (!sites.may(sessionId, site)) page.acting?.abort('left' satisfies Interruption);
           if (!sameDocument) this.refsOf(sessionId).clear();
@@ -172,15 +179,19 @@ export class Browser {
       failed: (error) => errors.add(error),
       failuresLost: () => errors.lost(),
       mayUse: (site) => sites.may(sessionId, site),
-      mayGo: async (url) => this.pages.get(sessionId) === page && (await this.mayGo(sessionId, page, url)),
+      mayGo: (url) => (this.pages.get(sessionId) === page ? this.mayGo(sessionId, page, url) : Promise.resolve(false)),
       alert: (message) =>
         mine(() => {
           page.alert = message;
           if (message !== undefined) page.acting?.abort('alert' satisfies Interruption);
         }),
       titled: (title) => mine(() => this.change(sessionId, { title })),
-      loading: (loading) => mine(() => this.change(sessionId, { loading })),
-      unreachable: (why) => mine(() => this.change(sessionId, { loading: false, problem: { kind: 'unreachable', why } })),
+      loading: (loading) => mine(() => (loading || !page.gated) && this.change(sessionId, { loading })),
+      unreachable: (why) =>
+        mine(() => {
+          sites.onlyOn(sessionId, page.site);
+          this.change(sessionId, { loading: false, problem: { kind: 'unreachable', why } });
+        }),
       crashed: () =>
         mine(() => {
           page.alert = undefined;
@@ -192,10 +203,11 @@ export class Browser {
           this.pages.delete(sessionId);
           page.acting?.abort('gone' satisfies Interruption);
           this.refsOf(sessionId).clear();
+          sites.onlyOn(sessionId, undefined);
           this.change(sessionId, { loading: false, problem: { kind: 'closed' } });
         }),
     });
-    const page: OpenPage = { view, address, errors, openedBy: 'agent' };
+    const page: OpenPage = { view, address, errors, openedBy: 'agent', gated: 0 };
     this.pages.set(sessionId, page);
     const control = this.stateOf(sessionId)?.control ?? 'agent';
     this.topicOf(sessionId).set({ url: address, title: '', loading: true, control });
@@ -203,22 +215,32 @@ export class Browser {
     return page;
   }
 
-  private async mayGo(sessionId: number, page: OpenPage, url: string): Promise<boolean> {
-    const { sites } = this.options;
+  private mayGo(sessionId: number, page: OpenPage, url: string): true | Promise<boolean> {
     const site = siteOf(url);
-    if (site === undefined) return false;
-    if (page.openedBy === 'user' || this.stateOf(sessionId)?.control === 'user' || site === page.site || sites.may(sessionId, site)) return true;
+    if (site === undefined) return Promise.resolve(false);
+    if (page.openedBy === 'user' || this.stateOf(sessionId)?.control === 'user' || site === page.site || this.options.sites.may(sessionId, site)) return true;
+    return this.gate(sessionId, page, site);
+  }
+
+  private async gate(sessionId: number, page: OpenPage, site: string): Promise<boolean> {
+    const { sites } = this.options;
     const call = this.calls.get(sessionId);
     const asks = !!call && !call.refused;
-    if (asks) {
-      await sites.ask(sessionId, site);
-      if (sites.may(sessionId, site)) return true;
-      call.refused = true;
+    page.gated++;
+    this.change(sessionId, { loading: true });
+    try {
+      if (asks) {
+        await sites.ask(sessionId, site);
+        if (sites.may(sessionId, site)) return true;
+        call.refused = true;
+      }
+    } finally {
+      page.gated--;
     }
     page.stoppedAt = site;
-    page.errors.add({ text: `Loom stopped the page from going to ${site}: ${asks ? 'the user has not allowed it' : 'you may not use that site yet. Open it with browser_open to ask the user'}`, site: page.site });
+    page.errors.add({ text: `Loom stopped the page from going to ${site}: ${asks ? 'the user has not allowed it' : 'you may not use that site yet. Open it with browser_open to ask the user'}`, site: page.site, byLoom: true });
     if (page.site === undefined) this.change(sessionId, { loading: false, problem: { kind: 'unreachable', why: `it leads to ${site}, which you haven't allowed the agent to use` } });
-    else this.change(sessionId, { url: page.view.address() });
+    else this.change(sessionId, { url: page.view.address(), loading: page.gated > 0 });
     return false;
   }
 

@@ -19,7 +19,7 @@ export interface PageEvents {
   failuresLost(): void;
   alert(message: string | undefined): void;
   mayUse(site: string | undefined): boolean;
-  mayGo(url: string): Promise<boolean>;
+  mayGo(url: string): true | Promise<boolean>;
 }
 
 export interface Page {
