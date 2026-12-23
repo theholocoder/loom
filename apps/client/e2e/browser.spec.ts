@@ -44,7 +44,17 @@ const SNEAKY: Record<string, (site: string) => string> = {
 <script>let n = 0; const swap = () => { if (n++ > 3) document.querySelector('#closed').style.zIndex = 9; const until = performance.now() + 40; while (performance.now() < until); if (n < 12) setTimeout(swap) }; document.querySelector('iframe').contentWindow.addEventListener('mousemove', swap, { once: true }); addEventListener('mousemove', swap, { once: true })</script>`,
 };
 
+const team = (site: string) => `<!doctype html><title>Team</title><body style="margin:0"><style>#one::before { content: 'Before' }</style>
+<ul style="margin:0;padding:0;list-style:none"><li id="one" style="height:40px">Ada</li><li style="height:40px;background:red" onclick="document.title = 'Clicked'">Grace <!-- secret --><script>1</script><input type="hidden" name="token" value="TOKEN"></li></ul>
+<iframe srcdoc="<body style='margin:0'><button style='width:100px;height:40px' onclick='parent.document.title = 1'>Inside</button>" style="position:absolute;left:0;top:100px;width:200px;height:60px;border:5px solid;transform:scale(.5);transform-origin:0 0"></iframe>
+<iframe src="http://${site}/secret" style="position:absolute;left:0;top:200px;width:300px;height:200px;border:0"></iframe>
+<form style="position:absolute;top:420px;height:40px;width:200px"><input name="getAttribute" style="display:none"></form>
+<div id="host" style="position:absolute;top:480px;height:40px;width:200px"></div><script>document.querySelector('#host').attachShadow({ mode: 'open' }).innerHTML = '<b style="display:block;height:40px;padding-left:50px"><div>Deep</div><div>do<i>wn</i></div></b>'; for (const type of ['mousemove', 'mousedown', 'pointermove']) addEventListener(type, () => (document.title = 'Touched'))</script>`;
+
 const PAGES: Record<string, string> = {
+  '/asks': `<title>Asks</title><button onclick="const name = prompt('Your name?', 'Ada'); document.querySelector('output').append(confirm('Sure, ' + name + '?') ? 'Said yes.' : 'Said no.')">Ask</button><output></output>`,
+  '/nags': "<title>Nags</title><script>setTimeout(() => { for (;;) alert('Again and again'); }, 300)</script>",
+  '/target': `<title>Target</title><output></output><button aria-label="Red" style="position:absolute;left:280px;top:680px;width:60px;height:60px;border:0;background:red" onclick="document.querySelector('output').append('Hit ' + event.clientX + ',' + event.clientY + '. ')"></button>`,
   '/pay': '<title>Pay</title><body style="margin:0"><button style="width:200px;height:100px" onmousedown="fetch(\'/paid\')" onclick="fetch(\'/paid\')">Pay</button>',
   '/clipboard': '<title>Clipboard</title><input aria-label="Field">',
   '/worker': "<title>Worker</title><script>navigator.serviceWorker.register('/worker.js').then(() => navigator.serviceWorker.ready).then(() => (document.title = 'Ready'))</script>",
@@ -84,6 +94,7 @@ test.beforeEach(async () => {
     visits.push(headers.host + url);
     if (url === '/to-bank') return response.writeHead(302, { location: `http://${at('bank.test')}/secret` }).end();
     const other = at(headers.host!.startsWith('a.') ? 'b.shop.test' : 'bank.test');
+    if (url === '/team') return response.writeHead(200, { 'content-type': 'text/html' }).end(team(other));
     if (url in SNEAKY) return response.writeHead(200, { 'content-type': 'text/html' }).end(SNEAKY[url]!(other));
     if (url === '/jack' || url === '/moving') return response.writeHead(200, { 'content-type': 'text/html' }).end((url === '/jack' ? jack : moving)(other));
     if (url === '/worker.js') return response.writeHead(200, { 'content-type': 'text/javascript' }).end(`addEventListener('fetch', (event) => event.request.mode === 'navigate' && event.respondWith(new Response('<title>Mine</title><script>new Image().src = "/beacon" + Date.now()</script>', { headers: { 'content-type': 'text/html' } })))`);
@@ -150,7 +161,50 @@ function agentTurns(): Turns {
         ],
       },
     ],
-    'Ask first': [{ chunks: [opens('/form'), uses('browser_snapshot'), act('click', { ref: 'e13' }), uses('browser_snapshot'), 'Asked.'] }],
+    'Ask first': [
+      {
+        chunks: [opens('/asks'), uses('browser_snapshot'), act('click', { ref: 'e1' }), uses('browser_snapshot'), uses('browser_dialog', { accept: true, text: 'Grace' }), uses('browser_dialog', { accept: false }), uses('browser_snapshot'), opens('/nags'), { hold: 'nagged' }, uses('browser_status'), 'Asked.'],
+      },
+    ],
+    'Run scripts': [
+      {
+        chunks: [
+          opens('/framed'),
+          ...[
+            'document.title',
+            '({ a: [1] })',
+            'void 0',
+            "new Promise((done) => setTimeout(done, 50, 'later'))",
+            "Promise.reject(new Error('no'))",
+            'window',
+            "document.querySelector('iframe').contentDocument",
+            'navigator.clipboard.readText().then(String, String)',
+            "(() => { const field = document.createElement('textarea'); document.body.append(field); field.focus(); return [document.execCommand('paste'), (field.value && 'read') || document.execCommand('copy'), field.value].join(); })()",
+            "String(window.open('/'))",
+            "(() => { const link = document.createElement('a'); link.href = '/links'; link.download = 'links.html'; link.click(); })()",
+            'for (;;);',
+            "location.href = '/links'; new Promise(() => {})",
+          ].map((script) => uses('browser_evaluate', { script })),
+          'Ran.',
+        ],
+      },
+    ],
+    'Look at a phone': [
+      {
+        chunks: [
+          opens('/target'),
+          uses('browser_resize', { width: 390, height: 844 }),
+          { hold: 'sized' },
+          uses('browser_evaluate', { script: '[innerWidth, innerHeight].join()' }),
+          uses('browser_snapshot', { image: true }),
+          act('click', { x: 310, y: 710 }),
+          act('click', { ref: 'e2' }),
+          uses('browser_snapshot'),
+          uses('browser_resize', { fill: true }),
+          'Looked.',
+        ],
+      },
+    ],
     'Share the page': [
       { chunks: [opens('/form'), uses('browser_snapshot'), { hold: 'taken' }, act('click', { ref: 'e12' }), uses('browser_snapshot'), { hold: 'given back' }, act('click', { ref: 'e12' }), 'Shared.'] },
     ],
@@ -211,13 +265,14 @@ async function open(path = '/'): Promise<void> {
   await field.press('Enter');
 }
 
-const page = () =>
+const page = (sessionId = 1) =>
   window.evaluate(
-    () =>
+    (id) =>
       new Promise<BrowserPage | null>((answer) => {
         const loom = (globalThis as unknown as { loom: LoomApi }).loom;
-        const stop = loom.subscribe('browserPage', (value) => (queueMicrotask(() => stop()), answer(value)), { sessionId: 1 });
+        const stop = loom.subscribe('browserPage', (value) => (queueMicrotask(() => stop()), answer(value)), { sessionId: id });
       }),
+    sessionId,
   );
 
 const inPage = <T>(script: string): Promise<T> =>
@@ -323,16 +378,107 @@ test('leaves the page to the user who takes control, until it is given back', as
   expect(await inPage(`document.body.innerText.includes('Vanish')`)).toBe(false);
 });
 
-test('tells the agent that an alert waits for the user', async () => {
-  test.skip(!!process.env.LOOM_SMOKE_HEADLESS, 'a native box needs a display');
-  const alerts: string[] = [];
+test('lets the agent or the user answer an alert, a confirmation and a prompt', async () => {
   // Playwright closes an alert that nothing listens for.
-  app.context().on('dialog', (dialog) => void alerts.push(dialog.message()));
-  const [, , asked, read] = await ran(await start('Ask first'), 4);
+  app.context().on('dialog', () => undefined);
+  const id = await start('Ask first');
+  await viewWorking('Ask first');
+  await expect.poll(() => page(id)).toMatchObject({ alert: { text: 'Again and again' } });
+  machine.release('nagged');
+  const cards = await ran(id, 9);
 
-  expect(alerts).toEqual(['Sure?']);
-  expect(asked!.output).toContain('alert: Sure?');
-  expect(read).toMatchObject({ status: 'failed', output: expect.stringContaining('Only the user can answer it') });
+  expect(cards[2]!.output).toContain('prompt: Your name?\nanswer it holds: Ada');
+  expect(cards[3]).toMatchObject({ status: 'failed', output: expect.stringContaining('Answer it with browser_dialog') });
+  expect(cards[4]!.output).toContain('confirm: Sure, Grace?');
+  expect(cards[5]!.status).toBe('completed');
+  expect(cards[6]!.output).toContain('- text "Said no."');
+  expect(cards[8]!.output).toContain('alert: Again and again');
+
+  await window.getByRole('alertdialog').getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => page(id)).toMatchObject({ alert: { text: 'Again and again' } });
+  await open('/links');
+  await expect.poll(() => page(id)).toMatchObject({ title: 'Links', loading: false });
+  expect((await page(id))!.alert).toBeUndefined();
+  expect((await page(id))!.problem).toBeUndefined();
+
+  await open('/nags');
+  await expect.poll(() => page(id)).toMatchObject({ alert: { text: 'Again and again' } });
+  await window.getByRole('button', { name: 'Reload the page' }).click();
+  await expect.poll(() => page(id), { intervals: [20] }).not.toHaveProperty('alert');
+  await expect.poll(() => page(id)).toMatchObject({ alert: { text: 'Again and again' } });
+});
+
+test('runs the agent’s script in the page, and gives it nothing the page may not have', async () => {
+  await app.evaluate(({ clipboard }) => clipboard.writeText('USER-PASSWORD'));
+  const cards = (await ran(await start('Run scripts'), 14)).slice(1);
+  const outputs = cards.map(({ output }) => output!);
+  const value = (output: string) => /^The script (?:returned|failed):\n<page-content[^>]*>\n([^]*?)\n<\/page-content/.exec(output)?.[1];
+
+  expect(outputs.slice(0, 5).map(value)).toEqual(['Framed', '{\n "a": [\n  1\n ]\n}', 'undefined', 'later', expect.stringContaining('Error: no')]);
+  expect(cards[5]!.output).toContain("can't be written as JSON");
+  expect(value(outputs[6]!)).toBe('null');
+  expect(value(outputs[7]!)).toMatch(/NotAllowedError/);
+  expect(value(outputs[8]!)).toBe('false,false,');
+  expect(value(outputs[9]!)).toBe('null');
+  expect(outputs[9]).toContain('Loom refused a popup');
+  expect(outputs[10]).toContain('Loom refused a download');
+  expect(outputs[11]).toContain("didn't end in time");
+  expect(outputs[12]).toContain('the page changed before the script ended');
+  expect(outputs.join()).not.toContain('USER-PASSWORD');
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('USER-PASSWORD');
+});
+
+test('sizes the page as asked, and clicks and shows it right at that size', async () => {
+  const id = await start('Look at a phone');
+  await ran(id, 2);
+  await viewWorking('Look at a phone');
+  await window.waitForTimeout(500);
+  machine.release('sized');
+  const cards = await ran(id, 8);
+
+  expect(cards[2]!.output).toContain('390,844');
+  const image = await attached(id, cards[3]!.images![0]!);
+  expect(await sizeOf(image)).toEqual({ width: 390, height: 844 });
+  expect((await colours(image)).red).toBe(60 * 60);
+  for (const clicked of [cards[4]!, cards[5]!]) expect(clicked.output).not.toContain('What changed');
+  expect(cards[6]!.output).toMatch(/(- text "Hit (309|310|311),(709|710|711)\."\s+){2}/);
+  expect(cards[7]!.output).toContain('fills the Browser Panel again');
+  expect(await inPage('innerWidth')).not.toBe(390);
+});
+
+test('picks an element without the page knowing, and no more of a site not allowed', async () => {
+  const pick = (x: number, y: number) =>
+    window.evaluate(async (at) => {
+      const loom = (globalThis as unknown as { loom: LoomApi }).loom;
+      const [pointed, picked] = [await loom.invoke('browser.pointAt', { id: 1, at }), await loom.invoke('browser.pick', { id: 1, at })];
+      return { box: pointed?.box, ...picked, image: picked?.image && btoa(String.fromCodePoint(...picked.image)) };
+    }, { x, y });
+  await showPanel();
+  await open('/team');
+  await expect.poll(page).toMatchObject({ title: 'Team', loading: false });
+
+  const { image, ...grace } = await pick(20, 60);
+  expect(grace).toEqual({ tag: 'li "Grace"', box: { x: 0, y: 40, width: expect.any(Number), height: 40 }, page: `${address}/team`, selector: 'li:nth-of-type(2)', html: expect.stringMatching(/^<li [^>]*>Grace <input type="hidden" name="token"><\/li>$/) });
+  expect((await sizeOf(image!)).height).toBe(40);
+  expect((await colours(image!)).red).toBeGreaterThan(1_000);
+  expect(await pick(5, 5)).toMatchObject({ tag: 'li "Ada"', selector: '#one' });
+  expect(await pick(20, 115)).toMatchObject({ tag: 'button "Inside"', box: { x: 2.5, y: 102.5, width: 50, height: 20 }, frame: 'about:srcdoc', selector: 'button' });
+  expect(await pick(20, 430)).toMatchObject({ tag: 'form', selector: 'form' });
+  expect(await pick(20, 490)).toMatchObject({ tag: 'b "Deep down"', selector: '#host >>> b' });
+  const framed = await pick(50, 250);
+  expect(framed).toMatchObject({ tag: 'iframe', html: expect.stringContaining('/secret') });
+  expect(JSON.stringify(framed)).not.toContain('Amount');
+  expect((await colours(framed.image!)).red).toBe(0);
+  expect((await page())!.title).toBe('Team');
+
+  await window.getByRole('button', { name: 'Take control' }).click();
+  await window.getByRole('textbox', { name: 'Address' }).fill(`http://${at('bank.test')}/team`);
+  await window.getByRole('textbox', { name: 'Address' }).press('Enter');
+  await expect.poll(page).toMatchObject({ url: `http://${at('bank.test')}/team`, loading: false });
+  const theirs = await pick(20, 60);
+  expect(theirs).toMatchObject({ tag: 'li "Grace"', page: `http://${at('bank.test')}`, onlyThis: true });
+  expect((await colours(theirs.image!)).red).toBeGreaterThan(1_000);
+  expect((await page())!.title).toBe('Team');
 });
 
 const attached = (id: number, { name, hash }: Attachment) =>
@@ -349,9 +495,15 @@ const colours = (png: string) =>
     return { red: count([0, 0, 255, 255]), grey: count([128, 128, 128, 255]) };
   }, png);
 
+const sizeOf = (png: string) => app.evaluate(({ nativeImage }, data) => nativeImage.createFromBuffer(Buffer.from(data, 'base64')).getSize(), png);
+
 async function viewWorking(title: string): Promise<void> {
   const inbox = window.getByRole('complementary', { name: 'Inbox' });
-  await inbox.getByRole('button', { name: title }).click();
+  const session = inbox.getByRole('button', { name: title });
+  const folded = inbox.getByRole('button', { name: 'Working', exact: true, expanded: false });
+  await session.or(folded).first().waitFor();
+  if (!(await session.isVisible())) await folded.click();
+  await session.click();
 }
 
 test('asks before the agent reaches a site, through a redirect or a link, and sends it nothing until then', async () => {
