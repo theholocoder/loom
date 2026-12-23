@@ -59,7 +59,9 @@ export function MachineAccessDetails() {
         )}
       </Setting>
       <Setting title="One-time code" description="It links one machine, once, and lasts five minutes.">
-        <OneTimeCode access={access} />
+        <div className="one-time-code">
+          <OneTimeCode access={access} />
+        </div>
       </Setting>
       <Setting title="Port" description={`Loom listens on port ${DEFAULT_LINK_PORT} unless you give it another. With another port, a Tailscale name needs it too, such as workstation:4000.`}>
         <TextSetting
@@ -154,7 +156,7 @@ export function LinkedMachines() {
               <th>Machine</th>
               <th>Address</th>
               <th>Status</th>
-              <th>Loom</th>
+              <th>Loom version</th>
               <th />
             </tr>
           </thead>
@@ -219,7 +221,7 @@ function MachineState({ link, name }: { link: LinkState; name: string }) {
       return (
         <span className="row st-disconnected">
           <CircleX className="sm" />
-          <span>{offlineText(link.reason) ?? `Offline since ${dates.full(link.since)}`}</span>
+          <span>{offlineText(link.reason) ?? (link.since === undefined ? 'Offline' : `Offline since ${dates.full(link.since)}`)}</span>
         </span>
       );
     case 'incompatible':

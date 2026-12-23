@@ -276,6 +276,17 @@ describe('a connection that drops', () => {
   });
 });
 
+describe('a machine not reached since Loom started', () => {
+  it("is offline, with no date Loom can't know", async () => {
+    const { clock, laptop, workstation } = await linked();
+    await workstation.stop();
+    await laptop.stop();
+    const again = await startMachine(clock, { userDataDir: laptop.userDataDir });
+    clock.advance(60_000);
+    expect(again.linked()[0]!.link).toEqual({ state: 'offline' });
+  });
+});
+
 describe('removing a link', () => {
   it('cuts the other machine off at once', async () => {
     const { clock, laptop, workstation, api } = await linked();
@@ -444,6 +455,16 @@ describe('attachments sent to a linked machine', () => {
     expect(existsSync(path)).toBe(true);
     await done();
     expect(existsSync(path)).toBe(false);
+  });
+
+  it("aren't held by a command that was refused", async () => {
+    const folder = tempDir('loom-uploads-');
+    const uploads = new Uploads(folder, new ManualClock());
+    const upload = crypto.randomUUID();
+    await uploads.write({ upload, size: 2, offset: 0, data: new Uint8Array(2) });
+    await expect(uploads.attached({ attachments: [{ name: 'a.png', upload }, { name: 'b.png', upload: crypto.randomUUID() }] })).rejects.toThrow('Attach it again');
+    await uploads.discard(upload);
+    expect(readdirSync(folder)).toEqual([]);
   });
 
   it('are all gone once the machine is removed, one just begun included', async () => {

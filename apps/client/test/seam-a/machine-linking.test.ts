@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { createServer, Socket, type AddressInfo } from 'node:net';
+import { createServer, Socket } from 'node:net';
 import { connect as tlsConnect, type ConnectionOptions } from 'node:tls';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as PrivateAddresses from '../../src/main/machines/private-addresses';
 import { loadIdentity } from '../../src/main/machines/identity';
+import { LinkStore } from '../../src/main/machines/link-store';
 import { linkProof, newLinkCode, newNonce, readLinkCode } from '../../src/main/machines/link-code';
 import { ManualClock, tempDir } from './harness';
-import { linkTwo, reachedBack, showCode, startMachine, stranger } from './linked-machines';
+import { linkTwo, reachedBack, showCode, silentAddress, startMachine, stranger } from './linked-machines';
 
 const seenFrom = vi.hoisted(() => ({ address: undefined as string | undefined, apart: 0 }));
 vi.mock('../../src/main/machines/private-addresses', async (original) => {
@@ -16,7 +17,7 @@ vi.mock('../../src/main/machines/private-addresses', async (original) => {
 afterEach(() => Object.assign(seenFrom, { address: undefined, apart: 0 }));
 
 const hello = { protocol: { version: 1, oldest: 1 }, app: '1.0.0', name: 'stranger', features: [], run: randomUUID() };
-const WRONG_CODE = /code is wrong, already used or expired/;
+const WRONG_CODE = /code is wrong, already used or expired, or was tried too often/;
 
 describe('access to a machine', () => {
   it('is off until the user turns it on, and shows where to reach the machine', async () => {
@@ -158,15 +159,46 @@ describe('linking two machines', () => {
   it("doesn't leave access on when Loom quits before the link is made", async () => {
     const clock = new ManualClock();
     const laptop = await startMachine(clock, { name: 'laptop' });
-    const silent = createServer((socket) => socket.on('error', () => {}));
-    await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
-    const { port } = silent.address() as AddressInfo;
-    const linking = laptop.machines.commands['machines.link']({ address: `127.0.0.1:${port}`, code: newLinkCode(), reachesThis: true }).catch(() => {});
+    const address = await silentAddress();
+    const linking = laptop.machines.commands['machines.link']({ address, code: newLinkCode(), reachesThis: true }).catch(() => {});
     await laptop.until(({ access }) => access.on);
     await laptop.stop();
     await linking;
-    await new Promise((resolve) => silent.close(resolve));
     expect((await startMachine(clock, { userDataDir: laptop.userDataDir })).access().on).toBe(false);
+  });
+
+  it.each(['link', 'keepAccess'] as const)('closes access again, and says why, when Loom fails to keep it: %s', async (failing) => {
+    const clock = new ManualClock();
+    const [laptop, workstation] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock)];
+    const code = await showCode(workstation);
+    const real = LinkStore.prototype[failing];
+    const full = vi.spyOn(LinkStore.prototype, failing).mockImplementation(async function (this: LinkStore, ...args: unknown[]) {
+      if (this === (laptop.machines as unknown as { store: LinkStore }).store) throw new Error('the disk is full');
+      return (await (real as (...args: unknown[]) => Promise<never>).apply(this, args)) as never;
+    });
+    await expect(laptop.machines.commands['machines.link']({ address: workstation.address(), code, reachesThis: true })).rejects.toThrow('the disk is full');
+    expect(laptop.access().on).toBe(false);
+    full.mockRestore();
+    const { userDataDir } = laptop;
+    await laptop.stop();
+    expect((await startMachine(clock, { userDataDir })).access().on).toBe(false);
+  });
+
+  it('lets in no machine linked before until the new link is made', async () => {
+    const clock = new ManualClock();
+    const [laptop, tablet] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock, { name: 'tablet' })];
+    await linkTwo(tablet, laptop);
+    const { port } = laptop.access();
+    await laptop.machines.commands['machines.setPort']({ port });
+    await laptop.machines.commands['machines.setAccess']({ on: false });
+    const address = await silentAddress();
+    const linking = laptop.machines.commands['machines.link']({ address, code: newLinkCode(), reachesThis: true }).catch(() => {});
+    await laptop.until(({ access }) => access.on);
+    const caller = await stranger(laptop, clock, await loadIdentity(tablet.userDataDir));
+    caller.send({ type: 'hello', hello });
+    expect(await caller.next()).toEqual({ type: 'refused', reason: 'not-linked' });
+    await laptop.stop();
+    await linking;
   });
 
   it('makes one link at a time', async () => {
@@ -318,7 +350,7 @@ describe('a machine that is not linked', () => {
     expect(await oldest).toBe('closed');
   });
 
-  it.skipIf(process.platform === 'darwin')('is counted and timed for each connection, even from one port to two addresses', async () => {
+  it.runIf(process.platform === 'linux')('is counted and timed for each connection, even from one port to two addresses', async () => {
     const { clock, workstation } = await open();
     const { port } = workstation.access();
     const { pem } = await loadIdentity(tempDir('loom-stranger-'));

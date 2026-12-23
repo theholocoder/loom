@@ -3,6 +3,8 @@ import type { LoomApi } from '../../src/shared/api';
 import type { LinkedMessage, OwnerMessage } from '../../src/main/machines/link-messages';
 import { ServedLoom } from '../../src/main/machines/served-loom';
 import type { OwnerWire } from '../../src/main/machines/listener';
+import { closeAccessAfterRestore } from '../../src/main/machines/link-store';
+import { openDatabase } from '../../src/main/storage/database';
 import { ManualClock, startMain, tempDir, tempMachine, waitFor } from './harness';
 import { linkTwo, StandInLoom, startMachine } from './linked-machines';
 
@@ -39,6 +41,24 @@ describe('two Looms', () => {
     const { access, linked } = await waitFor(api, 'machines', () => true);
     expect(access).toMatchObject({ on: false, addresses: [], code: null });
     expect(linked).toEqual([]);
+  });
+});
+
+describe('a database restored from a snapshot', () => {
+  it('opens no access, since it may hold a link the user removed, and gives new numbers to new links', async () => {
+    const clock = new ManualClock();
+    const laptop = await startMachine(clock, { name: 'laptop' });
+    const workstation = await startMachine(clock);
+    await linkTwo(laptop, workstation, { reachesThis: true });
+    await laptop.stop();
+    const db = await openDatabase(laptop.userDataDir);
+    await closeAccessAfterRestore(db);
+    await db.destroy();
+
+    const restored = await startMachine(clock, { userDataDir: laptop.userDataDir });
+    expect(restored.access().on).toBe(false);
+    await linkTwo(restored, await startMachine(clock, { name: 'tablet' }));
+    expect(restored.linked().at(-1)!.number).toBeGreaterThan(1_000);
   });
 });
 

@@ -158,6 +158,20 @@ export async function cableTo(port: number): Promise<Cable> {
   return { address: `127.0.0.1:${(server.address() as AddressInfo).port}`, leadTo: (port) => (to = port), cut, pull: () => (pulled = true), pullBack: () => (pulledBack = true), plugIn: () => (pulled = pulledBack = false) };
 }
 
+export async function silentAddress(): Promise<string> {
+  const sockets: Socket[] = [];
+  const server = createServer((socket) => {
+    socket.on('error', () => {});
+    sockets.push(socket);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  undo.push(async () => {
+    for (const socket of sockets) socket.destroy();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  return `127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
 export interface Stranger {
   wire: LinkedWire;
   identity: Identity;

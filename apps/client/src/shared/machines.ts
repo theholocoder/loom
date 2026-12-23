@@ -5,7 +5,7 @@ export type OfflineReason = 'refused' | 'other-machine';
 export type LinkState =
   | { state: 'connected' }
   | { state: 'connecting' }
-  | { state: 'offline'; since: number; reason?: OfflineReason }
+  | { state: 'offline'; since?: number; reason?: OfflineReason }
   | { state: 'incompatible'; update: 'this' | 'other' };
 
 export interface LinkedMachine {

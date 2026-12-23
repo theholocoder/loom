@@ -39,5 +39,5 @@ export async function linkWithCode(wire: LinkedWire, code: string, keys: Pick<Li
 }
 
 function wrongCode(): UserError {
-  return new UserError('That code is wrong, already used or expired. Show a new one on the other machine.');
+  return new UserError('That code is wrong, already used or expired, or was tried too often. Show a new one on the other machine.');
 }

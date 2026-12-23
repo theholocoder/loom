@@ -289,7 +289,7 @@ export interface MachineLinksTable {
   number: Generated<number>;
   public_key: string;
   name: string;
-  own_name: string | null;
+  given_name: string | null;
   address: string | null;
   reaches_this: number;
   version: string;

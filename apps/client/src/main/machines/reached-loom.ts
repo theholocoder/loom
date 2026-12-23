@@ -58,6 +58,7 @@ export class ReachedLoom implements LinkedLoom {
   private retryIn = FIRST_RETRY_MS;
   private lostAt: number;
   private metAt = 0;
+  private lastReachedAt: number | undefined;
   private retryTimer: TimerHandle | undefined;
   private offlineTimer: TimerHandle | undefined;
   private stopped = false;
@@ -131,8 +132,7 @@ export class ReachedLoom implements LinkedLoom {
 
   private failed(reason: OfflineReason | undefined): void {
     if (reason) this.goOffline(reason);
-    else if (this.state.state === 'incompatible') this.setState({ state: 'offline', since: this.lostAt });
-    else if (this.state.state === 'offline' && this.state.reason) this.setState({ state: 'offline', since: this.state.since });
+    else if (this.state.state === 'incompatible' || this.state.state === 'offline') this.setState({ state: 'offline', ...this.since });
     this.retryLater();
   }
 
@@ -147,9 +147,9 @@ export class ReachedLoom implements LinkedLoom {
     if (update) {
       wire.close();
       this.clearTimers();
-      this.lostAt = clock.now();
+      this.lostAt = this.lastReachedAt = clock.now();
       this.setState({ state: 'incompatible', update });
-      this.failCalls(() => this.unreachable());
+      this.failCalls((call) => (call.sentTo ? this.unanswered(call) : this.unreachable()));
       this.retry(INCOMPATIBLE_RETRY_MS);
       return;
     }
@@ -179,7 +179,7 @@ export class ReachedLoom implements LinkedLoom {
     this.wire = undefined;
     if (this.stopped) return;
     const { clock } = this.options;
-    this.lostAt = clock.now();
+    this.lostAt = this.lastReachedAt = clock.now();
     if (clock.now() - wire.heardAt >= OFFLINE_AFTER_MS) this.failCalls((call) => this.unanswered(call));
     this.waitForIt();
     if (clock.now() - this.metAt >= STEADY_AFTER_MS) this.retryIn = FIRST_RETRY_MS;
@@ -198,7 +198,7 @@ export class ReachedLoom implements LinkedLoom {
 
   private goOffline(reason?: OfflineReason): void {
     if (this.offlineTimer !== undefined) this.options.clock.clearTimeout(this.offlineTimer);
-    this.setState({ state: 'offline', since: this.lostAt, ...(reason && { reason }) });
+    this.setState({ state: 'offline', ...this.since, ...(reason && { reason }) });
     this.failCalls((call) => this.unanswered(call));
   }
 
@@ -210,6 +210,10 @@ export class ReachedLoom implements LinkedLoom {
 
   private clearTimers(): void {
     for (const timer of [this.retryTimer, this.offlineTimer]) if (timer !== undefined) this.options.clock.clearTimeout(timer);
+  }
+
+  private get since(): { since?: number } {
+    return this.lastReachedAt === undefined ? {} : { since: this.lastReachedAt };
   }
 
   private unlinked(): UserError {

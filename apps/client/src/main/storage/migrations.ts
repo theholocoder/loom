@@ -575,7 +575,7 @@ export const migrations: Migration[] = [
       .addColumn('number', 'integer', (c) => c.primaryKey().autoIncrement())
       .addColumn('public_key', 'text', (c) => c.notNull().unique())
       .addColumn('name', 'text', (c) => c.notNull())
-      .addColumn('own_name', 'text')
+      .addColumn('given_name', 'text')
       .addColumn('address', 'text')
       .addColumn('reaches_this', 'integer', (c) => c.notNull())
       .addColumn('version', 'text', (c) => c.notNull())

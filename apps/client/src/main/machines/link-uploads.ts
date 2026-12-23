@@ -48,10 +48,10 @@ export class Uploads {
       const { upload: id, ...rest } = attachment as { upload: unknown; name: string };
       const upload = typeof id === 'string' ? this.uploads.get(id) : undefined;
       if (!upload || upload.received !== upload.size) throw new UserError(`"${String(rest.name)}" didn't arrive whole. Attach it again.`);
-      upload.inUse = true;
       used.push(id as string);
       return { ...rest, path: upload.path };
     });
+    for (const id of used) this.uploads.get(id)!.inUse = true;
     return { params: { ...params, attachments: found }, done: async () => void (await Promise.all(used.map((id) => this.inTurn(() => this.remove(id))))) };
   }
 

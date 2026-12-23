@@ -2,7 +2,7 @@ import type { MachineNumber } from '../../shared/machine-ids';
 import { UserError } from '../../shared/errors';
 import type { LoomDatabase } from '../storage/database';
 import type { MachineLinksTable } from '../storage/schema';
-import type { Selectable } from 'kysely';
+import { sql, type Selectable } from 'kysely';
 import type { PublicKey } from './identity';
 import type { Hello } from './link-messages';
 
@@ -22,6 +22,17 @@ export interface MachineLink {
   address: string | null;
   reachesThis: boolean;
   version: string;
+}
+
+const NUMBERS_SKIPPED_BY_A_RESTORE = 1_000;
+
+export async function closeAccessAfterRestore(db: LoomDatabase): Promise<void> {
+  const store = await LinkStore.load(db);
+  await store.keepAccess({ on: false });
+  const counted = await sql<{ seq: number }>`select seq from sqlite_sequence where name = 'machine_links'`.execute(db);
+  const next = (counted.rows[0]?.seq ?? 0) + NUMBERS_SKIPPED_BY_A_RESTORE;
+  await sql`delete from sqlite_sequence where name = 'machine_links'`.execute(db);
+  await sql`insert into sqlite_sequence (name, seq) values ('machine_links', ${next})`.execute(db);
 }
 
 export class LinkStore {
@@ -75,14 +86,14 @@ export class LinkStore {
     return this.keep(
       await this.db
         .insertInto('machine_links')
-        .values({ public_key: key, own_name: null, address: null, reaches_this: 0, ...given })
+        .values({ public_key: key, given_name: null, address: null, reaches_this: 0, ...given })
         .onConflict((c) => c.column('public_key').doUpdateSet(given))
         .returningAll()
         .executeTakeFirstOrThrow(),
     );
   }
 
-  async change(number: MachineNumber, change: Partial<Pick<MachineLinksTable, 'name' | 'own_name' | 'address' | 'version'>>): Promise<MachineLink> {
+  async change(number: MachineNumber, change: Partial<Pick<MachineLinksTable, 'name' | 'given_name' | 'address' | 'version'>>): Promise<MachineLink> {
     this.get(number);
     return this.keep(await this.db.updateTable('machine_links').set(change).where('number', '=', number).returningAll().executeTakeFirstOrThrow());
   }
@@ -103,7 +114,7 @@ function linkOf(row: Selectable<MachineLinksTable>): MachineLink {
   return {
     number: row.number,
     publicKey: row.public_key as PublicKey,
-    name: row.own_name ?? row.name,
+    name: row.given_name ?? row.name,
     theirName: row.name,
     address: row.address,
     reachesThis: row.reaches_this === 1,

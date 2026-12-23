@@ -33,6 +33,7 @@ import { Schedules } from './sessions/schedules';
 import { searchConversations } from './sessions/conversation-search';
 import { namer } from './sessions/smart-names';
 import { Notifications, type DesktopNotification } from './notifications';
+import { closeAccessAfterRestore } from './machines/link-store';
 import { Machines, type LinkingOptions } from './machines/machines';
 import { openIn, type Opener } from './sessions/open-in';
 import { Panels } from './sessions/panels';
@@ -106,7 +107,9 @@ export async function createLoom(options: LoomOptions): Promise<Loom> {
   const restore = async () => {
     restoreLatestSnapshot(join(options.userDataDir, DATABASE_FILE), options.userDataDir, options.clock.now());
     try {
-      started = await startLoom(options, await open(), database, updates);
+      const db = await open();
+      await closeAccessAfterRestore(db);
+      started = await startLoom(options, db, database, updates);
     } catch (error) {
       if (error instanceof DatabaseDamagedError) database.set(damaged(options.userDataDir, error));
       throw error;

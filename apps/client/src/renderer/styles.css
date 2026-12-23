@@ -1214,7 +1214,8 @@ input.toggle:disabled { cursor: not-allowed; }
 .address-list { list-style: none; margin: 0; padding: 0; text-align: right; }
 .machine-code { font-size: 16px; letter-spacing: .04em; }
 .machine-code + .muted { margin: 2px 0 6px; font-size: 12px; }
-.setting-control [role="status"] + button { margin-top: 6px; }
+.one-time-code { display: flex; flex-direction: column; align-items: flex-end; }
+.one-time-code [role="status"] + button { margin-top: 6px; }
 .link-machine { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 16px; padding: 6px 0 12px; }
 .link-machine label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
 .link-machine label.check { flex-direction: row; align-items: center; gap: 8px; }

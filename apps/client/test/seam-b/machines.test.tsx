@@ -103,6 +103,7 @@ describe("Settings' Machines page", () => {
       workstation,
       { ...workstation, number: 2, name: 'tower', link: { state: 'connecting' }, version: undefined },
       { ...workstation, number: 3, name: 'mac', link: { state: 'offline', since: Date.now() } },
+      { ...workstation, number: 9, name: 'asleep', link: { state: 'offline' } },
       { ...workstation, number: 4, name: 'old', link: { state: 'incompatible', update: 'other' } },
       { ...workstation, number: 5, name: 'new', link: { state: 'incompatible', update: 'this' } },
       { ...workstation, number: 6, name: 'tablet', address: null, link: null, reachesThis: true },
@@ -113,6 +114,7 @@ describe("Settings' Machines page", () => {
     expect(row('workstation').getByText('0.27.0')).toBeTruthy();
     expect(row('tower').getByText('Connecting')).toBeTruthy();
     expect(row('mac').getByText(/^Offline since/)).toBeTruthy();
+    expect(row('asleep').getByText('Offline')).toBeTruthy();
     expect(row('old').getByText('Update Loom on old')).toBeTruthy();
     expect(row('new').getByText('Update Loom on this machine')).toBeTruthy();
     expect(row('tablet').getByText("This machine can't use it")).toBeTruthy();
