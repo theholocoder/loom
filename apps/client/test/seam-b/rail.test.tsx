@@ -120,7 +120,8 @@ describe("an avatar's hover card", () => {
   const card = () => screen.queryByRole('tooltip');
   const wait = (ms: number) => act(async () => vi.advanceTimersByTime(ms));
   const hover = async (title: string) => {
-    fireEvent.mouseEnter(avatar(title));
+    fireEvent.mouseLeave(avatar(title));
+    fireEvent.mouseMove(avatar(title));
     await wait(1_000);
   };
   const press = (key: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key });
@@ -156,18 +157,18 @@ describe("an avatar's hover card", () => {
 
   it('opens after a delay, then at once on the next avatar', async () => {
     renderRail(three);
-    fireEvent.mouseEnter(avatar('First'));
+    fireEvent.mouseMove(avatar('First'));
     expect(card()).toBeNull();
     await wait(1_000);
     expect(card()!.textContent).toContain('First');
     fireEvent.mouseLeave(avatar('First'));
     expect(card()).toBeNull();
-    fireEvent.mouseEnter(avatar('Middle'));
+    fireEvent.mouseMove(avatar('Middle'));
     expect(card()!.textContent).toContain('Middle');
 
     fireEvent.mouseLeave(avatar('Middle'));
     await wait(1_000);
-    fireEvent.mouseEnter(avatar('Last'));
+    fireEvent.mouseMove(avatar('Last'));
     expect(card()).toBeNull();
     fireEvent.mouseLeave(avatar('Last'));
     await wait(1_000);
@@ -187,13 +188,14 @@ describe("an avatar's hover card", () => {
     fireEvent.scroll(list);
     expect(card()).toBeNull();
 
-    fireEvent.mouseEnter(avatar('First'));
+    fireEvent.mouseLeave(avatar('First'));
+    fireEvent.mouseMove(avatar('First'));
     fireEvent.scroll(list);
     await wait(1_000);
     expect(card()!.textContent).toContain('First');
     fireEvent.click(avatar('First'));
     expect(card()).toBeNull();
-    fireEvent.mouseEnter(avatar('Last'));
+    fireEvent.mouseMove(avatar('Last'));
     fireEvent.click(avatar('Last'));
     await wait(1_000);
     expect(card()).toBeNull();
@@ -236,6 +238,23 @@ describe("an avatar's hover card", () => {
     expect(card()).toBeNull();
   });
 
+  it('stays closed when the list moves an avatar under a resting pointer', async () => {
+    renderRail(three);
+    fireEvent.mouseEnter(avatar('First'));
+    await wait(1_000);
+    expect(card()).toBeNull();
+  });
+
+  it('stays closed when the pointer leaves as it opens', async () => {
+    renderRail(three);
+    fireEvent.mouseMove(avatar('First'));
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+      fireEvent.mouseLeave(avatar('First'));
+    });
+    expect(card()).toBeNull();
+  });
+
   it('stays closed on the focus a click gives', () => {
     focusShows(false);
     renderRail(three);
@@ -244,7 +263,7 @@ describe("an avatar's hover card", () => {
   });
 });
 
-describe('the sidebar shortcuts on an avatar', () => {
+describe('the shortcuts on an avatar', () => {
   const focus = (title: string) => act(() => avatar(title).focus());
 
   it('archive its Session, the focus going to the next one', async () => {
@@ -253,6 +272,14 @@ describe('the sidebar shortcuts on an avatar', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'e' });
     await waitFor(() => expect(avatars()).toEqual(['Middle', 'Last']));
     expect(main.calls('sessions.archive')).toEqual([{ id: 1 }]);
+    expect(document.activeElement).toBe(avatar('Middle'));
+  });
+
+  it('keep the focus on its Session when the sidebar unfolds', () => {
+    renderRail(three);
+    focus('Middle');
+    fireEvent.keyDown(document.activeElement!, { key: 'B', ctrlKey: true, shiftKey: true });
+    expect(sidebar().getByRole('button', { name: 'Collapse the Inbox' })).toBeTruthy();
     expect(document.activeElement).toBe(avatar('Middle'));
   });
 

@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
+import { isUnderOverlay } from './modal-focus';
 import { useWindowLayout } from './WindowLayout';
 
 export type Page = 'projects' | 'merge-requests' | 'issues' | 'schedules' | 'dashboard' | 'settings';
@@ -20,7 +21,7 @@ export function PageWindow({ page, onClose, children }: { page: Page; onClose: (
   useEffect(() => {
     let taken = false;
     const onKeyDownFirst = (event: KeyboardEvent) => {
-      taken = !!document.querySelector('[aria-modal="true"], .popover') || (event.target instanceof Element && !!event.target.closest('.terminal-screen'));
+      taken = isUnderOverlay() || (event.target instanceof Element && !!event.target.closest('.terminal-screen'));
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || taken) return;

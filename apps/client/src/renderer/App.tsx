@@ -43,6 +43,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { forgeName, mergeRequestRef, usesGit, type Project, type Session } from '../shared/api';
 import { MATCH_SYSTEM_LABEL, THEMES, type Theme, type ThemeChoice } from '../shared/appearance';
 import { isTyping } from './escape';
+import { isUnderOverlay } from './modal-focus';
 import { useApi, useTopic } from './api';
 import { useUpdatedToast } from './release-notes';
 import { useAppearance } from './appearance';
@@ -292,7 +293,7 @@ function Workspace() {
   useLayoutEffect(() => {
     if (!showsSession) setSideShown(false);
   }, [showsSession]);
-  const { inboxList, showInbox } = useInboxFold(layout.inboxOpen);
+  const { inboxList, showInbox, railFocus } = useInboxFold(layout.inboxOpen);
   const toggleInbox = () => inbox.setOpen(toggledInbox(layout));
 
   const waiting = inboxOrder(sessions, projectsWithRemoved, groupByProject);
@@ -359,12 +360,11 @@ function Workspace() {
       if (event.target instanceof Element && event.target.closest('.terminal-screen') && !isTerminalShortcut(event, bindings)) return;
       if (isTyping(event.target)) typing.typed(event);
       const ctrl = event.ctrlKey || event.metaKey;
-      const covered = () => !!document.querySelector('[aria-modal="true"], .popover');
       const anywhere = () => ctrl || (!isTyping(event.target) && !typing.holds());
       if (matchesShortcut(bindings.palette, event) && anywhere()) {
         event.preventDefault();
         if (palette) closePalette();
-        else if (!covered()) openPalette();
+        else if (!isUnderOverlay()) openPalette();
         return;
       }
       if (help && matchesShortcut(bindings.help, event) && anywhere()) {
@@ -372,7 +372,7 @@ function Workspace() {
         closeHelp();
         return;
       }
-      if (event.altKey || event.defaultPrevented || (!ctrl && isTyping(event.target)) || covered()) return;
+      if (event.altKey || event.defaultPrevented || (!ctrl && isTyping(event.target)) || isUnderOverlay()) return;
       if (matchesShortcut(bindings.undo, event)) {
         if (!isTyping(event.target) && toast.undo()) event.preventDefault();
         return;
@@ -479,6 +479,7 @@ function Workspace() {
                 groupByProject={groupByProject}
                 selectedId={behind?.id}
                 onSelect={reply}
+                focusAtUnfold={railFocus}
                 command={sidebarCommand}
                 onCommandDone={() => setSidebarCommand(undefined)}
               />

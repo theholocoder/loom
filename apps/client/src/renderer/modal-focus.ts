@@ -30,3 +30,7 @@ export function scrimKeepingFocus(onCancel: () => void) {
 export function isFocusLost(): boolean {
   return !document.activeElement || document.activeElement === document.body;
 }
+
+export function isUnderOverlay(): boolean {
+  return !!document.querySelector('[aria-modal="true"], .popover');
+}

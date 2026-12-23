@@ -151,11 +151,21 @@ export function statusOf(session: Session): { label: string; icon: LucideIcon; c
 }
 
 export function StatusIcon({ session }: { session: Session }) {
-  const { label, icon: Icon, className } = statusOf(session);
+  return <StatusMark {...statusOf(session)} spinning={spins(session)} />;
+}
+
+export interface StatusLook {
+  label: string;
+  icon: LucideIcon;
+  className: string;
+  spinning: boolean;
+}
+
+export function StatusMark({ label, icon: Icon, className, spinning }: StatusLook) {
   const icon = <Icon className="sm" />;
   return (
     <span className={className} title={label} role="img" aria-label={label}>
-      {spins(session) ? <span className="spin">{icon}</span> : icon}
+      {spinning ? <span className="spin">{icon}</span> : icon}
     </span>
   );
 }

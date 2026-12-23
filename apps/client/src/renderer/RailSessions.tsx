@@ -1,10 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { Project, Session } from '../shared/api';
 import { useRemovedProjectIds } from './Archive';
 import { inboxOrder, placedWhereItWas, projectOf, useSidebarCommand, type SidebarCommand } from './Inbox';
 import { ProjectAvatar } from './ProjectAvatar';
 import { CardStatus, cardStatusOf } from './SessionCardContent';
-import { SessionHoverCard, useHoverCard } from './SessionHoverCard';
+import { SessionHoverCard, useHoverCard, type HoverCardOpeners } from './SessionHoverCard';
 import { useSessionMenu } from './SessionMenu';
 import { useDraftedSessionIds } from './Sessions';
 import { emptySidebarList, sidebarItem, sidebarList, useSidebarKeys } from './sidebar-keys';
@@ -17,12 +17,20 @@ export interface RailSessionsProps {
   groupByProject: boolean;
   selectedId: number | undefined;
   onSelect: (session: Session) => void;
+  focusAtUnfold: RefObject<HTMLElement | undefined>;
   command: SidebarCommand | undefined;
   onCommandDone: () => void;
 }
 
-export function RailSessions({ sessions, projectsWithRemoved, groupByProject, selectedId, onSelect, command, onCommandDone }: RailSessionsProps) {
+export function RailSessions({ sessions, projectsWithRemoved, groupByProject, selectedId, onSelect, focusAtUnfold, command, onCommandDone }: RailSessionsProps) {
   const keys = useSidebarKeys();
+  useLayoutEffect(() => {
+    const rail = keys.current!;
+    return () => {
+      const focused = document.activeElement;
+      focusAtUnfold.current = focused instanceof HTMLElement && rail.contains(focused) ? focused : undefined;
+    };
+  }, []);
   const commandDialog = useSidebarCommand(sessions, command, onCommandDone);
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const inbox = inboxOrder(sessions.map(placedWhereItWas), projectsWithRemoved, groupByProject).map((s) => byId.get(s.id)!);
@@ -74,7 +82,7 @@ interface RailSessionProps {
   project: Project;
   selected: boolean;
   onSelect: (session: Session) => void;
-  cardOpeners: ReturnType<ReturnType<typeof useHoverCard>['openers']>;
+  cardOpeners: HoverCardOpeners;
   onCloseCard: () => void;
 }
 

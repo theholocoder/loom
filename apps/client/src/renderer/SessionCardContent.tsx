@@ -7,7 +7,7 @@ import { useDates } from './dates';
 import { FullAccessMark } from './FullAccessMark';
 import { ProjectAvatar } from './ProjectAvatar';
 import { isBlocked, SessionReason } from './SessionReason';
-import { settingUp, spins, statusOf } from './Sessions';
+import { settingUp, spins, StatusMark, statusOf, type StatusLook } from './Sessions';
 import { isSnoozed } from './Snooze';
 import { UnreadDot } from './UnreadDot';
 
@@ -106,7 +106,7 @@ function BranchRef({ branch }: { branch: string }) {
   return <Ref title="Branch" icon={GitBranch} text={branch} copy={copyable('branch name', branch)} branch />;
 }
 
-export function cardStatusOf(session: Session): { label: string; icon: LucideIcon; className: string; spinning: boolean } {
+export function cardStatusOf(session: Session): StatusLook {
   const archive = archivePhase(session);
   if (archive === 'failed') return { label: "Couldn't archive", icon: CircleAlert, className: 'st-failed', spinning: false };
   if (archive) return { label: 'Archiving', icon: LoaderCircle, className: 'st-archived', spinning: true };
@@ -114,13 +114,7 @@ export function cardStatusOf(session: Session): { label: string; icon: LucideIco
 }
 
 export function CardStatus({ session }: { session: Session }) {
-  const { label, icon: Icon, className, spinning } = cardStatusOf(session);
-  const icon = <Icon className="sm" />;
-  return (
-    <span className={className} title={label} role="img" aria-label={label}>
-      {spinning ? <span className="spin">{icon}</span> : icon}
-    </span>
-  );
+  return <StatusMark {...cardStatusOf(session)} />;
 }
 
 function CardTime({ session, now }: { session: Session; now: number }) {

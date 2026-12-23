@@ -1,3 +1,4 @@
+import { isUnderOverlay } from './modal-focus';
 import { PAGE_WINDOW_CLASS } from './PageWindow';
 
 export function isFreeEscape(event: KeyboardEvent): boolean {
@@ -11,5 +12,5 @@ export function isTyping(target: EventTarget | null): boolean {
 }
 
 export function isSessionCovered(): boolean {
-  return !!document.querySelector(`[aria-modal="true"], .popover, .${PAGE_WINDOW_CLASS}`);
+  return isUnderOverlay() || !!document.querySelector(`.${PAGE_WINDOW_CLASS}`);
 }
