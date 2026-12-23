@@ -577,6 +577,16 @@ describe('Session trees in the sidebar', () => {
     expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Cart totals')).toBeTruthy();
   });
 
+  it('shows the Project’s avatar on each Session of a tree, not on its header', () => {
+    renderApp(new FakeMain({ projects: [project], sessions: [root, task(9, 'Cart', { status: 'waiting', waitingReason: 'finished' })], settings: DEFAULT_SETTINGS }));
+
+    const items = within(tree()!).getAllByRole('listitem');
+
+    expect(items).toHaveLength(2);
+    for (const item of items) expect(within(item).getByTitle(project.name).querySelector('.proj-avatar')).not.toBeNull();
+    expect(header().querySelector('.proj-avatar')).toBeNull();
+  });
+
   it('shows a lone Session of a tree in a section as a plain row, its first Session too, and never groups the Archived section', () => {
     const sessions = [root, task(10, 'Payment'), task(8, 'Spec', { status: 'archived', updatedAt: 8 }), task(9, 'Cart', { status: 'archived', updatedAt: 9 })];
     renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));

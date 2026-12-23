@@ -34,11 +34,10 @@ export interface SessionCardContentProps {
   projectRemoved: boolean;
   now: number;
   drafted: boolean;
-  nested?: boolean;
   withProjectAndBranch?: boolean;
 }
 
-export function SessionCardContent({ session, project, projectRemoved, now, drafted, nested = false, withProjectAndBranch = false }: SessionCardContentProps) {
+export function SessionCardContent({ session, project, projectRemoved, now, drafted, withProjectAndBranch = false }: SessionCardContentProps) {
   const { issue, mergeRequest, branch, archiving } = session;
   const setup = settingUp(session);
   const reasonShown = showsReason(session);
@@ -47,19 +46,16 @@ export function SessionCardContent({ session, project, projectRemoved, now, draf
   const branchInRow = !withProjectAndBranch && !hiddenBranch && branch;
   return (
     <>
-      {!nested && (
-        <span className="av-badged" title={project.name}>
-          <ProjectAvatar project={project} size={26} />
-          {!reasonShown && (
-            <span className="av-status">
-              <CardStatus session={session} />
-            </span>
-          )}
-        </span>
-      )}
+      <span className="av-badged" title={project.name}>
+        <ProjectAvatar project={project} size={26} />
+        {!reasonShown && (
+          <span className="av-status">
+            <CardStatus session={session} />
+          </span>
+        )}
+      </span>
       <div className="row-lines">
         <div className="l1">
-          {nested && <CardStatus session={session} />}
           <span className="title grow ellipsis">{session.title}</span>
           {session.worktreeMissing && <WorktreeMissing />}
           {session.pinned && <PinMark />}
@@ -77,7 +73,7 @@ export function SessionCardContent({ session, project, projectRemoved, now, draf
         ) : (
           (reasonShown || projectRemoved || issue || mergeRequest || branchInRow || hiddenBranch || setup) && (
             <div className="l2" {...copyable('branch name', hiddenBranch)}>
-              {reasonShown && <SessionReason session={session} withIcon={!nested} />}
+              {reasonShown && <SessionReason session={session} />}
               {projectRemoved && <ProjectRemoved />}
               {setup ? (
                 <span className={setup === 'failed' ? 'st-setup-failed' : undefined}>{setup === 'failed' ? "Couldn't start" : 'Setting up…'}</span>
