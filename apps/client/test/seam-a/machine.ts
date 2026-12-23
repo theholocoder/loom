@@ -99,7 +99,7 @@ export interface AcpTurn {
     | { tool: ClaudeToolUse }
     | { together: NonNullable<AcpTurn['after']> }
     | { skill: { toolCallId: string; name: string; text: string } }
-    | { loomTool: { name: string; arguments?: Record<string, unknown>; token?: string; unreported?: boolean } }
+    | { loomTool: { name: string; arguments?: Record<string, unknown>; token?: string; unreported?: boolean; from?: string; unawaited?: boolean } }
   >;
   after?: Array<
     | { together: NonNullable<AcpTurn['after']> }
@@ -109,7 +109,7 @@ export interface AcpTurn {
     | { notify: { method: string; params: Record<string, unknown> } }
     | { permission: PermissionToolCall; from?: string }
     | { elicit: { message: string; requestedSchema: Record<string, unknown>; toolCallId?: string }; from?: string }
-    | { loomTool: { name: string; arguments?: Record<string, unknown> } }
+    | { loomTool: { name: string; arguments?: Record<string, unknown>; token?: string; unreported?: boolean; from?: string; unawaited?: boolean } }
   >;
   hold?: string;
   settling?: string;

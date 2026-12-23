@@ -6,7 +6,7 @@ import type { Browser, Interruption, OpenPage } from './browser';
 import { wordsOf } from './browser-words';
 import { actionOf, WrongArguments } from './browser-arguments';
 import { ElementGone, NoSuchOption } from './page-action';
-import { IMAGE_IS_CONTENT, pageContent } from './page-content';
+import { IMAGE_IS_CONTENT, markOf, pageContent } from './page-content';
 import { linesOf, PageMoved } from './page-tree';
 import type { SiteAccess, SiteAnswer } from './site-access';
 import { queue } from '../queue';
@@ -20,6 +20,18 @@ export interface BrowserToolsOptions {
   servers: (sessionId: number) => Promise<Server[]>;
   showPanel: (sessionId: number) => Promise<void>;
   keepScreenshot: (sessionId: number, image: Uint8Array) => Promise<Attachment>;
+  subagentRuns: (sessionId: number) => boolean;
+}
+
+export interface ScreenshotTaker {
+  output?: string;
+  subagent: boolean;
+}
+
+interface Screenshot {
+  image: Attachment;
+  mark: string | undefined;
+  surelyMain: boolean;
 }
 
 type Args = Record<string, unknown>;
@@ -48,14 +60,17 @@ export class BrowserTools {
   private readonly queues = new Map<number, Promise<ToolAnswer>>();
   private readonly stops = new Map<number, number>();
   private readonly closedPanel = new Set<number>();
-  private readonly screenshots = new Map<number, Attachment[]>();
+  private readonly screenshots = new Map<number, Screenshot[]>();
 
   constructor(private readonly options: BrowserToolsOptions) {}
 
   readonly tools: Record<string, (session: Session, args: Args) => Promise<ToolAnswer>> = {
     browser_status: (session) => this.attempt(() => this.status(session)),
     browser_open: this.onPage('browser_open', (...call) => this.open(...call)),
-    browser_snapshot: this.onPage('browser_snapshot', (...call) => this.snapshot(...call)),
+    browser_snapshot: (session, args) => {
+      const surelyMain = !this.options.subagentRuns(session.id);
+      return this.onPage('browser_snapshot', (...call) => this.snapshot(surelyMain, ...call))(session, args);
+    },
     browser_act: this.onPage('browser_act', (...call) => this.act(...call)),
     browser_wait_for: this.onPage('browser_wait_for', (...call) => this.waitFor(...call)),
   };
@@ -81,10 +96,13 @@ export class BrowserTools {
     else this.closedPanel.add(sessionId);
   }
 
-  takeScreenshots(sessionId: number): Attachment[] {
-    const taken = this.screenshots.get(sessionId) ?? [];
-    this.screenshots.delete(sessionId);
-    return taken;
+  takeScreenshots(sessionId: number, { output, subagent }: ScreenshotTaker): Attachment[] {
+    const pending = this.screenshots.get(sessionId) ?? [];
+    const taken = pending.filter(({ mark, surelyMain }) => (mark !== undefined && output?.includes(mark)) || (surelyMain && !subagent));
+    const left = pending.filter((screenshot) => !taken.includes(screenshot));
+    if (left.length) this.screenshots.set(sessionId, left);
+    else this.screenshots.delete(sessionId);
+    return taken.map(({ image }) => image);
   }
 
   private onPage(tool: string, act: (session: Session, args: Args, until: number) => Promise<ToolAnswer>) {
@@ -170,22 +188,26 @@ export class BrowserTools {
     );
   }
 
-  private async snapshot(session: Session, args: Args, until: number): Promise<ToolAnswer> {
+  private async snapshot(surelyMain: boolean, session: Session, args: Args, until: number): Promise<ToolAnswer> {
     const page = await this.allowedPage(session, until);
     const lines = await this.treeOf(session);
     const { image, withheld } = args.image === true ? await this.screenshotOf(page) : {};
     const state = this.stateOf(session);
     this.checkStillAllowed(session, page);
     const errors = this.errorsOf(session, page);
-    if (image) this.screenshots.set(session.id, [...(this.screenshots.get(session.id) ?? []), await this.options.keepScreenshot(session.id, image)]);
+    const answer = said(
+      state.loading && 'The page is still loading.',
+      pageSaid(page.view.address(), state.title, ...errors.lines, 'page:', treeSaid(lines)),
+      ...errors.byLoom,
+      image && IMAGE_IS_CONTENT,
+      withheld,
+    );
+    if (image) {
+      const kept = await this.options.keepScreenshot(session.id, image);
+      this.screenshots.set(session.id, [...(this.screenshots.get(session.id) ?? []), { image: kept, mark: markOf(answer.text), surelyMain }]);
+    }
     return {
-      ...said(
-        state.loading && 'The page is still loading.',
-        pageSaid(page.view.address(), state.title, ...errors.lines, 'page:', treeSaid(lines)),
-        ...errors.byLoom,
-        image && IMAGE_IS_CONTENT,
-        withheld,
-      ),
+      ...answer,
       ...(image && { image: { mimeType: 'image/png', data: Buffer.from(image).toString('base64') } }),
     };
   }

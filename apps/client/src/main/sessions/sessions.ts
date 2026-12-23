@@ -50,6 +50,7 @@ import { RenderedPages } from './rendered-pages';
 import { AgentImages } from './agent-images';
 import { LinkCalls, type LinkTool } from './link-calls';
 import { BrowserCalls } from '../browser/browser-calls';
+import type { ScreenshotTaker } from '../browser/browser-tools';
 import type { SiteAnswer } from '../browser/site-access';
 import { RunCards } from './run-cards';
 import type { Namer, SessionNames } from './smart-names';
@@ -104,7 +105,7 @@ export interface BrowserForSessions {
   on(): boolean;
   tools: NestedSessionToolsOptions['toolsOfAnySession'];
   whatOf(id: number, ref: string): string | undefined;
-  takeScreenshots(id: number): Attachment[];
+  takeScreenshots(id: number, by: ScreenshotTaker): Attachment[];
   runStarted(id: number): void;
   runStopped(id: number): void;
 }
@@ -288,7 +289,7 @@ export class Sessions {
     this.forks = new SessionForks({ store, transcripts, attachments: options.attachments, agentImages: this.agentImages, forksOf: (session) => this.adapterOf(session).forks, inRun: inRunOrAsking });
     this.runCards = new RunCards({ perSession, store, transcripts });
     this.userCommands = new UserCommands({ clock, perSession, store, transcripts, environmentOf, lastEnded: (id, end) => this.lastUserCommandEnded(id, end.kind === 'stopped') });
-    this.browserCalls = new BrowserCalls({ perSession, browser: options.browser });
+    this.browserCalls = new BrowserCalls({ perSession, browser: options.browser, subagentRuns: (id) => this.subagentRuns(id) });
     this.linkCalls = new LinkCalls({ perSession, transcripts, link: (id, tool, named) => this.linkNamed(id, tool, named) });
     this.nestedSessionTools = new NestedSessionTools({
       sessions: () => store.values(),
@@ -455,6 +456,10 @@ export class Sessions {
   find(id: number): Session | undefined {
     const session = this.store.find(id);
     return session && withUserCommandsRunning(session);
+  }
+
+  subagentRuns(id: number): boolean {
+    return this.subagents.running(id) > 0;
   }
 
   async create(params: Commands['sessions.create']['params'], options: { title?: string; parentId?: number } = {}): Promise<Session> {
@@ -2397,7 +2402,7 @@ export class Sessions {
         else this.backgroundCommands.set(id, event.running);
         return this.backgroundChanged(id);
       case 'subagent-event':
-        return this.subagents.event(id, event.subagentId, event.event);
+        return this.subagents.event(id, event.subagentId, 'toolCallId' in event.event ? this.browserCalls.told(id, event.event, event.subagentId) : event.event);
       case 'config':
         return this.configured(id, event.config);
       case 'commands':

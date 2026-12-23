@@ -480,6 +480,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       await panels.set(id, withPanelShown(shown, 'browser', settingsService.value.layout));
     },
     keepScreenshot: async (id, image) => (await attachments.store(id, [{ name: 'Screenshot.png', mimeType: 'image/png', data: image }]))[0]!,
+    subagentRuns: (id) => sessionService.subagentRuns(id),
   });
   const sessionForge = new SessionForge({
     session: sessionOf,

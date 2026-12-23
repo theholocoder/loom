@@ -214,7 +214,7 @@ function acp() {
   };
   const useLoomTool = async (tool) => {
     const toolCallId = `call_loom_${++loomToolCalls}`;
-    const report = (update) => tool.unreported || send({ method: 'session/update', params: { sessionId, update: { toolCallId, ...update } } });
+    const report = (update) => tool.unreported || (tool.from ? notifyOf({ method: 'opencode/session/child_update', params: { ...children.get(tool.from), type: 'update', update: { toolCallId, ...update } } }) : send({ method: 'session/update', params: { sessionId, update: { toolCallId, ...update } } }));
     report({ sessionUpdate: 'tool_call', title: `loom_${tool.name}`, kind: 'other', status: 'pending', rawInput: tool.arguments ?? {} });
     const answer = await callLoomTool(mcpServers, tool);
     report({ sessionUpdate: 'tool_call_update', status: answer.isError ? 'failed' : 'completed', content: [{ type: 'content', content: { type: 'text', text: answer.text } }] });
@@ -357,7 +357,10 @@ function acp() {
           if (text.elicit) await elicit(text.elicit, text.from);
           if (text.permission && !(await askPermission(text.permission, text.from, text.options))) rejected = true;
           if (text.update) send({ method: 'session/update', params: { sessionId, update: text.update } });
-          if (text.loomTool) await useLoomTool(text.loomTool);
+          if (text.loomTool) {
+            const used = useLoomTool(text.loomTool);
+            if (!text.loomTool.unawaited) await used;
+          }
           if (text.notify) notifyOf(text.notify);
           if (text.switchMode) {
             selection = { ...selection, mode: text.switchMode };
