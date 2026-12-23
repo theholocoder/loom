@@ -111,7 +111,7 @@ const shown = () => row().filter((chip) => !chip.classList.contains('folded')).m
 const more = () => strip().querySelector<HTMLElement>(':scope > .more')!;
 const moreButton = () => within(strip()).getByRole('button', { name: /^\+\d+ more$/ });
 const listed = () => [...screen.getByRole('dialog', { name: 'More at a glance' }).querySelectorAll<HTMLElement>('[data-chip]')].map((chip) => chip.dataset.chip);
-const EVERY = ['branch', 'schedule', 'merge-request', 'checks', 'reviews', 'changes', 'issue', 'usage', 'sessions', 'subagents', 'servers', 'commands'];
+const EVERY = ['branch', 'schedule', 'issue', 'merge-request', 'checks', 'reviews', 'changes', 'usage', 'sessions', 'subagents', 'servers', 'commands'];
 
 describe('a Glance strip with every chip', () => {
   it('shows them all, whole, when they fit', () => {
@@ -129,7 +129,7 @@ describe('a Glance strip with every chip', () => {
   });
 
   it.each([
-    [1189, ['branch', 'merge-request', 'checks', 'reviews', 'changes', 'issue', 'usage', 'sessions', 'subagents', 'servers', 'commands']],
+    [1189, ['branch', 'issue', 'merge-request', 'checks', 'reviews', 'changes', 'usage', 'sessions', 'subagents', 'servers', 'commands']],
     [310, ['merge-request', 'checks', 'reviews', 'changes']],
     [309, ['merge-request', 'checks', 'reviews']],
     [170, ['checks', 'reviews']],
