@@ -27,16 +27,17 @@ export function useConversationTail(items: TranscriptItem[], conversation: RefOb
   const firstShownAt =
     from !== undefined ? Math.max(items.findIndex((item) => item.id >= from), 0) : starts.length > TURNS_PER_PAGE ? starts.at(-TURNS_PER_PAGE)! : 0;
   const shown = items.slice(firstShownAt);
+  const isInLastTurn = (itemId: number) => starts.length === 0 || itemId >= items[starts.at(-1)!]!.id;
   const messages = () => [...(conversation.current?.querySelectorAll<HTMLElement>('[data-item-id]') ?? [])];
   const scrollToTurn = (itemId: number) => {
     const all = messages();
     const target = all.filter((m) => Number(m.dataset.itemId) <= itemId).at(-1) ?? all[0];
     target?.scrollIntoView?.({ block: 'start' });
-    foot.followIfThere();
+    foot.settle(isInLastTurn(itemId));
   };
   const scrollToStart = () => {
     if (conversation.current) conversation.current.scrollTop = 0;
-    foot.followIfThere();
+    foot.settle(starts.length <= 1);
   };
   const showFrom = (at: number, then: () => void) => {
     afterShowing.current = then;
@@ -57,11 +58,12 @@ export function useConversationTail(items: TranscriptItem[], conversation: RefOb
     },
     showTurn: (itemId) => {
       const turnAt = starts.findLast((at) => items[at]!.id <= itemId) ?? 0;
-      if (turnAt >= firstShownAt) scrollToTurn(itemId);
-      else showFrom(turnAt, () => scrollToTurn(itemId));
+      const staysShown = from !== undefined || isInLastTurn(itemId);
+      if (turnAt >= firstShownAt && staysShown) scrollToTurn(itemId);
+      else showFrom(Math.min(turnAt, firstShownAt), () => scrollToTurn(itemId));
     },
     showStart: () => {
-      if (firstShownAt === 0) scrollToStart();
+      if (firstShownAt === 0 && (from !== undefined || starts.length <= 1)) scrollToStart();
       else showFrom(0, scrollToStart);
     },
     backToLatest: () => {

@@ -4,7 +4,7 @@ import { formatDuration } from './Dashboard';
 import { isFreeEscape } from './escape';
 import { MessageTime, withDays } from './MessageTimes';
 import { isFocusLost } from './modal-focus';
-import { outlined, type OutlinedTurn, type PromptedTurn } from './outline';
+import { outlined, sameTurn, type OutlinedTurn, type PromptedTurn } from './outline';
 import { dragTo, grab, holdFor, positionOf, targetOf, type Scrub } from './outline-scrub';
 
 const HANDLE_PX = 28;
@@ -46,6 +46,7 @@ export function ConversationOutline({
   const mouseY = useRef<number>(undefined);
   const openAround = useRef<{ turn: number; y: number }>(undefined);
   const dragged = useRef(false);
+  const mouseOutside = useRef(false);
   const drag = useRef<{ scrub?: Scrub; stop: () => void }>(undefined);
   const [pointed, setPointed] = useState<PointedTurn>();
   const [onHandle, setOnHandle] = useState(false);
@@ -55,7 +56,7 @@ export function ConversationOutline({
   const [landed, setLanded] = useState<{ itemId: number }>();
   const [lingering, setLingering] = useState(false);
   const zoomed = zoomedOut && turns.length > 0;
-  const outline = useMemo(() => (zoomed || lingering ? turns.map(outlined) : []), [zoomed || lingering, turns]);
+  const outline = useOutlined(turns, zoomed || lingering);
 
   const placedTurns = (): PlacedTurn[] => {
     const tops = new Map<string, number>();
@@ -63,16 +64,21 @@ export function ConversationOutline({
       const id = element.dataset.itemId!;
       if (!tops.has(id)) tops.set(id, element.offsetTop);
     }
-    return turns.flatMap(({ prompt }, turn) => {
+    const placed = turns.flatMap(({ prompt }, turn) => {
       const top = tops.get(String(prompt.id));
       return top === undefined ? [] : [{ turn, top }];
     });
+    const [firstShown] = tops.keys();
+    const first = placed[0]?.turn ?? turns.length;
+    const startsInTurnBefore = firstShown !== undefined && first > 0 && firstShown !== String(turns[first]?.prompt.id);
+    return startsInTurnBefore ? [{ turn: first - 1, top: 0 }, ...placed] : placed;
   };
   const pointTo = (y: number) => {
     const chat = conversation.current;
     const placed = placedTurns();
     if (!chat || !placed.length) return setPointed(undefined);
-    const at = Math.max(0, placed.findLastIndex(({ top }) => top <= chat.scrollTop + y));
+    const at = zoomed ? placed.findIndex(({ turn }) => turn === here) : Math.max(0, placed.findLastIndex(({ top }) => top <= chat.scrollTop + y));
+    if (at === -1) return;
     const end = placed[at + 1]?.top ?? chat.scrollHeight;
     setPointed({ turn: placed[at]!.turn, top: Math.max(0, placed[at]!.top - chat.scrollTop), bottom: Math.min(chat.clientHeight, end - chat.scrollTop) });
   };
@@ -95,7 +101,7 @@ export function ConversationOutline({
     setLanded({ itemId: id });
   };
   const zoomOutAround = (turn: number, y: number) => {
-    openAround.current = { turn, y };
+    if (!zoomed) openAround.current = { turn, y };
     onZoom(true);
   };
 
@@ -107,6 +113,7 @@ export function ConversationOutline({
     drag.current?.stop();
     drag.current = undefined;
     setScrub(undefined);
+    if (mouseOutside.current) leave();
   };
   const latest = useRef({ goTo, zoomOutAround, pointTo, endDrag, onZoom });
   latest.current = { goTo, zoomOutAround, pointTo, endDrag, onZoom };
@@ -128,9 +135,9 @@ export function ConversationOutline({
     };
     const up = (e: MouseEvent) => {
       const dropped = drag.current?.scrub;
+      if (dropped) mouseY.current = yIn(e);
       latest.current.endDrag();
       if (!dropped) return;
-      mouseY.current = yIn(e);
       if (targetOf(dropped) === dropped.grabbed) latest.current.onZoom(false);
       else latest.current.goTo(targetOf(dropped));
     };
@@ -218,7 +225,8 @@ export function ConversationOutline({
   }, [landed]);
 
   const pointMoved = (event: ReactMouseEvent) => {
-    if (zoomed || drag.current || (event.target instanceof Element && event.target.closest('.turn-handle'))) return;
+    mouseOutside.current = false;
+    if ((zoomed && pointed) || drag.current || (event.target instanceof Element && event.target.closest('.turn-handle'))) return;
     mouseY.current = yIn(event);
     pointTo(mouseY.current);
   };
@@ -226,6 +234,7 @@ export function ConversationOutline({
     if (!zoomed && mouseY.current !== undefined) pointTo(mouseY.current);
   };
   const leave = () => {
+    mouseOutside.current = true;
     if (drag.current) return;
     mouseY.current = undefined;
     setPointed(undefined);
@@ -267,6 +276,19 @@ export function ConversationOutline({
       )}
     </div>
   );
+}
+
+function useOutlined(turns: PromptedTurn[], shown: boolean): OutlinedTurn[] {
+  const known = useRef(new Map<number, { from: PromptedTurn; outlined: OutlinedTurn }>());
+  return useMemo(() => {
+    if (!shown) return [];
+    const entries = turns.map((from) => {
+      const entry = known.current.get(from.prompt.id);
+      return entry && sameTurn(entry.from, from) ? entry : { from, outlined: outlined(from) };
+    });
+    known.current = new Map(entries.map((entry) => [entry.from.prompt.id, entry]));
+    return entries.map((entry) => entry.outlined);
+  }, [turns, shown]);
 }
 
 function OutlineList({

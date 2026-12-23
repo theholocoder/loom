@@ -9,6 +9,7 @@ type Prompt = Extract<TranscriptItem, { kind: 'user' }>;
 export interface PromptedTurn {
   prompt: Prompt;
   items: TranscriptItem[];
+  running: boolean;
 }
 
 export interface OutlinedTurn {
@@ -19,14 +20,18 @@ export interface OutlinedTurn {
   workedMs?: number;
 }
 
-export function promptedTurns(items: TranscriptItem[]): PromptedTurn[] {
-  return turnsOf(items).flatMap((turn) => {
+export function promptedTurns(items: TranscriptItem[], running: boolean): PromptedTurn[] {
+  return turnsOf(items).flatMap((turn, at, turns) => {
     const [first] = turn;
-    return first?.kind === 'user' && !startedByNotifications(first) ? [{ prompt: first, items: turn }] : [];
+    return first?.kind === 'user' && !startedByNotifications(first) ? [{ prompt: first, items: turn, running: running && at === turns.length - 1 }] : [];
   });
 }
 
-export function outlined({ prompt, items }: PromptedTurn): OutlinedTurn {
+export function sameTurn(a: PromptedTurn, b: PromptedTurn): boolean {
+  return a.running === b.running && a.items.length === b.items.length && a.items.every((item, at) => item === b.items[at]);
+}
+
+export function outlined({ prompt, items, running }: PromptedTurn): OutlinedTurn {
   const answer = answerOf(items);
   const said = answer.find((item) => item.kind === 'agent' && item.text.trim() !== '');
   return {
@@ -34,7 +39,7 @@ export function outlined({ prompt, items }: PromptedTurn): OutlinedTurn {
     at: prompt.at,
     asked: askedIn(prompt),
     answered: said?.kind === 'agent' ? firstLine(said.text) : '',
-    workedMs: workedMsOf(items, answer),
+    workedMs: running ? undefined : workedMsOf(items, answer),
   };
 }
 

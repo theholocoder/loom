@@ -268,4 +268,60 @@ describe('the handle of a turn', () => {
     expect(turn(/You are here/).textContent).toContain('Question 3');
     expect(turn(/You left here/).textContent).toContain('Question 5');
   });
+
+  it('answers at once when the drag turns back after overshooting the start', () => {
+    openAt(3 * TURN_HEIGHT);
+    pointAt(310);
+    drag(300, 300 - 10 * 22);
+    expect(target()).toContain('Question 0');
+    fireEvent.mouseMove(window, { clientY: 300 - 8 * 22 });
+
+    expect(target()).toContain('Question 2');
+  });
+
+  it('goes away when a drag ends outside the conversation', () => {
+    openAt(1000);
+    pointAt(210);
+    drag(300, 200);
+    fireEvent.mouseLeave(chat().closest('.conversation')!);
+    fireEvent.mouseUp(window, { clientY: -50 });
+
+    expect(handle()).toBeNull();
+  });
+
+  it('keeps a turn near the end in place while the agent answers', () => {
+    const scrolling = openAt(1400);
+    toggleOutline();
+    fireEvent.click(turn(/Question 7/));
+    fireEvent.scroll(chat());
+    scrolling.resize({ scrollHeight: 2400 });
+
+    expect(chat().scrollTop).toBe(1400);
+  });
+
+  it('belongs to the last prompt when only turns that notifications started are shown', () => {
+    layOutTurns(13);
+    openSession([
+      ...conversationOf(2),
+      ...Array.from({ length: 11 }, (_, n): TranscriptItem[] => [
+        { kind: 'user', id: 4 + 2 * n, text: '', notifications: [{ kind: 'finished', sessionId: 8, title: 'Child' }] },
+        { kind: 'agent', id: 5 + 2 * n, text: 'Noted', streaming: false },
+      ]).flat(),
+    ]);
+    pointAt(100);
+    fireEvent.click(handle()!, { detail: 1 });
+
+    expect(turn(/You are here/).textContent).toContain('Question 1');
+  });
+
+  it('opens around the turn being read, whatever was clicked before', () => {
+    openAt(1000);
+    pointAt(210);
+    fireEvent.click(handle()!, { detail: 1 });
+    drag(300, 260);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    toggleOutline();
+
+    expect(document.activeElement?.textContent).toContain('Question 5');
+  });
 });

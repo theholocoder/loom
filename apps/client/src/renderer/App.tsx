@@ -679,7 +679,7 @@ function paletteActions(app: {
     session && shortcutAction('toggleSideArea', PanelRight, () => app.command('toggleSideArea')),
     hasGit && shortcutAction('toggleDiff', FileDiff, () => app.command('toggleChanges')),
     hasGit && shortcutAction('reviewChanges', Maximize2, () => app.command('reviewChanges')),
-    session && shortcutAction('outline', ListTree, () => app.command('toggleOutline')),
+    session && shortcutAction('toggleOutline', ListTree, () => app.command('toggleOutline')),
     session && shortcutAction('sessionDetails', Info, () => app.command('sessionDetails')),
     session && canMarkUnread(session) && shortcutAction('markUnread', Mail, () => app.command('markUnread')),
     session && canSnooze(session) && { label: 'Snooze this Session…', icon: AlarmClock, run: () => app.command('snooze') },

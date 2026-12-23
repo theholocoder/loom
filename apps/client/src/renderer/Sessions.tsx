@@ -812,6 +812,7 @@ export function SessionView({
     flushSync(() => {
       setPopover(undefined);
       setViewing(subagentId);
+      setZoomedOut(false);
     });
     if (isFocusLost()) focusConversation();
   };
@@ -889,9 +890,10 @@ export function SessionView({
       toggleChanges: async () => panels.toggle('changes'),
       reviewChanges: async () => panels.toggleReview('changes'),
       toggleOutline: async () => {
+        if (zoomedOut) return setZoomedOut(false);
         setViewing(undefined);
         setDelegationFilter('all');
-        setZoomedOut(viewed || delegationFilter !== 'all' ? true : !zoomedOut);
+        setZoomingOut(outlineTurns.length > 0);
       },
       sessionDetails: async () => setPopover((open) => (open?.kind === 'details' ? undefined : { kind: 'details', from: 'title' })),
       toggleTerminal: async () => {
@@ -916,6 +918,12 @@ export function SessionView({
     tail.showTurn(showingTurn);
   }, [showingTurn]);
   useLayoutEffect(foot.goToFoot, [viewing]);
+  const [zoomingOut, setZoomingOut] = useState(false);
+  useLayoutEffect(() => {
+    if (!zoomingOut) return;
+    setZoomingOut(false);
+    setZoomedOut(true);
+  }, [zoomingOut]);
   const shownTurnRequest = useRef<{ itemId: number }>(undefined);
   useEffect(() => {
     if (!turnRequest || turnRequest === shownTurnRequest.current || !items.length) return;
@@ -1086,6 +1094,10 @@ export function SessionView({
       }
     : undefined;
 
+  const filterDelegations = (filter: DelegationFilter) => {
+    setZoomedOut(false);
+    setDelegationFilter(filter);
+  };
   const showInConversation = (itemId: number) => {
     setViewing(undefined);
     setDelegationFilter('all');
@@ -1111,7 +1123,7 @@ export function SessionView({
   const partsOf = (turn: TranscriptItem[], at: number): ConversationPart[] =>
     live(turn, at) || turn.some(subagentRuns) ? groupCalls(turnParts(turn)) : foldWork(turn, (call) => runGoing && call.status === 'running');
   const conversationParts: ShownPart[] = delegates ? delegationParts(shownTurns, partsOf, live) : shownTurns.flatMap(partsOf);
-  const outlineTurns = useMemo(() => promptedTurns(items), [items]);
+  const outlineTurns = useMemo(() => promptedTurns(items, runGoing), [items, runGoing]);
   const needsYou = delegates ? needsYouOf(items) : [];
   const needsYouParts = (): ReactNode => {
     if (needsYou.length === 0) return <p className="needs-you-none">Nothing needs you.</p>;
@@ -1297,7 +1309,7 @@ export function SessionView({
             />
           ) : (
           <>
-          {delegates && <DelegationFilterBar filter={delegationFilter} needing={needsYou.filter((n) => !n.resolved).length} onFilter={setDelegationFilter} />}
+          {delegates && <DelegationFilterBar filter={delegationFilter} needing={needsYou.filter((n) => !n.resolved).length} onFilter={filterDelegations} />}
           <ConversationOutline
             conversation={conversation}
             turns={delegationFilter === 'all' ? outlineTurns : []}
