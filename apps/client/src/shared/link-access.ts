@@ -2,7 +2,7 @@ import type { CommandName, TopicName } from './api';
 
 export type LinkAccess = 'session-machine' | 'this-loom' | 'unavailable';
 
-const COMMAND_ACCESS: Record<CommandName, LinkAccess> = {
+const COMMAND_ACCESS = {
   'environments.list': 'session-machine',
   'environments.detect': 'session-machine',
   'environments.start': 'session-machine',
@@ -60,6 +60,7 @@ const COMMAND_ACCESS: Record<CommandName, LinkAccess> = {
   'sessions.send': 'session-machine',
   'sessions.page': 'session-machine',
   'sessions.pageSource': 'session-machine',
+  'attachments.upload': 'session-machine',
   'sessions.attachment': 'session-machine',
   'sessions.attachmentPath': 'session-machine',
   'sessions.agentImage': 'session-machine',
@@ -140,12 +141,12 @@ const COMMAND_ACCESS: Record<CommandName, LinkAccess> = {
   'schedules.runNow': 'this-loom',
   'schedules.delete': 'this-loom',
   'worktrees.removeLeftover': 'this-loom',
-};
+} as const satisfies Record<CommandName, LinkAccess>;
 
-const TOPIC_ACCESS: Record<TopicName, LinkAccess> = {
+const TOPIC_ACCESS = {
   environments: 'session-machine',
   projects: 'session-machine',
-  removedProjects: 'this-loom',
+  removedProjects: 'session-machine',
   settings: 'this-loom',
   sessions: 'session-machine',
   transcript: 'session-machine',
@@ -170,7 +171,12 @@ const TOPIC_ACCESS: Record<TopicName, LinkAccess> = {
   cleanupNotice: 'this-loom',
   nestedSessionAction: 'this-loom',
   agentRecovered: 'this-loom',
-};
+  machinesInView: 'this-loom',
+} as const satisfies Record<TopicName, LinkAccess>;
+
+export type CommandsWith<A extends LinkAccess> = { [C in CommandName]: (typeof COMMAND_ACCESS)[C] extends A ? C : never }[CommandName];
+
+export type TopicsWith<A extends LinkAccess> = { [T in TopicName]: (typeof TOPIC_ACCESS)[T] extends A ? T : never }[TopicName];
 
 export function commandAccess(command: string): LinkAccess {
   return Object.hasOwn(COMMAND_ACCESS, command) ? COMMAND_ACCESS[command as CommandName] : 'unavailable';

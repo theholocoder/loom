@@ -1,5 +1,6 @@
 import { exec, type BridgeCall, type ExecResult } from '../environments/exec';
-import { GIT_TIMEOUT_MS, parseRemote } from './forge';
+import { originIdentity } from '../../shared/origins';
+import { GIT_TIMEOUT_MS } from './forge';
 
 const NO_SUCH_REMOTE = 2;
 
@@ -25,6 +26,5 @@ export async function originOf(call: BridgeCall, checkout: string): Promise<{ or
   const result = await exec(call, 'git', ['-C', checkout, 'remote', 'get-url', 'origin'], GIT_TIMEOUT_MS);
   if (result.exitCode === NO_SUCH_REMOTE) return { origin: null };
   if (result.exitCode !== 0) return undefined;
-  const remote = parseRemote(result.stdout.trim());
-  return { origin: remote ? `${remote.host}/${remote.repository.toLowerCase()}` : null };
+  return { origin: originIdentity(result.stdout.trim()) };
 }

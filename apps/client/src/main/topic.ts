@@ -17,4 +17,9 @@ export class Topic<T> {
     listener(this.current);
     return () => this.listeners.delete(listener);
   }
+
+  changes(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
 }

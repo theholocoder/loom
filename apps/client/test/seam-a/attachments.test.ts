@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { git, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
+import { MAX_ATTACHMENT_BYTES, type EnvironmentStatus, type Session } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
@@ -319,6 +319,28 @@ unix('attachments in a WSL distro', () => {
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && prompts(machine).length === 2));
     expect(fileURLToPath(prompts(machine)[1]![1]!.uri as string)).toBe(copy);
     expect(statSync(copy).ino).toBe(first.ino);
+  });
+});
+
+describe('an upload', () => {
+  it('is written only to a file of its own, and is gone at the next start', async () => {
+    const userDataDir = tempDir('loom-uploads-');
+    const main = await startMain({ userDataDir });
+    const { path } = await main.api.invoke('attachments.upload', { offset: 0, data: bytes('Hello') });
+    await main.api.invoke('attachments.upload', { path, offset: 5, data: bytes(' there') });
+    expect(readFileSync(path, 'utf8')).toBe('Hello there');
+
+    const elsewhere = join(tempDir('loom-elsewhere-'), 'notes.txt');
+    writeFileSync(elsewhere, 'mine');
+    for (const refused of [elsewhere, join(path, '..', '..', 'loom.db'), join(path, '..', 'notes.txt')]) {
+      await expect(main.api.invoke('attachments.upload', { path: refused, offset: 0, data: bytes('x') })).rejects.toThrow('not an upload');
+    }
+    expect(readFileSync(elsewhere, 'utf8')).toBe('mine');
+    await expect(main.api.invoke('attachments.upload', { path, offset: MAX_ATTACHMENT_BYTES, data: bytes('x') })).rejects.toThrow('An attachment is at most');
+
+    await main.close();
+    await startMain({ userDataDir });
+    expect(existsSync(path)).toBe(false);
   });
 });
 

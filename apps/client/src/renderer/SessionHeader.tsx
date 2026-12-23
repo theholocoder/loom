@@ -12,6 +12,7 @@ import {
   GitPullRequest,
   GitPullRequestCreate,
   Info,
+  LoaderCircle,
   MessageSquare,
   PanelBottom,
   PanelRight,
@@ -31,6 +32,7 @@ import { projectColor } from './ProjectAvatar';
 import { attempt } from './attempt';
 import { ScheduleChip } from './Schedules';
 import { openable, SessionDetails } from './SessionDetails';
+import { MachineTag, runsHere, useMachineRunning } from './machines';
 import { RenameSession, type SessionMenu } from './SessionMenu';
 import { SnoozeMenu } from './Snooze';
 import { ErrorText } from './ErrorText';
@@ -119,13 +121,18 @@ export function SessionHeader({
   const hasGit = usesGit(session, project);
   const details = popover?.kind === 'details' ? popover.from : undefined;
   const toggleDetails = (from: DetailsAnchor) => onPopover(details === from ? undefined : { kind: 'details', from });
+  const machine = useMachineRunning(session.id);
   const canOpen = openable(session);
   const run = (command: 'sessions.openInEditor' | 'sessions.openInTerminal') => attempt(onError, () => api.invoke(command, { id: session.id }));
   const menuSections = (): ContextMenuSection[] => [
     [
       { label: 'Session details…', icon: Info, shortcut: 'sessionDetails', run: () => onPopover({ kind: 'details', from: 'menu' }) },
-      { label: 'Open in editor', icon: CodeXml, shortcut: 'openInEditor', disabled: !canOpen, run: () => run('sessions.openInEditor') },
-      { label: 'Open in terminal', icon: SquareTerminal, disabled: !canOpen, run: () => run('sessions.openInTerminal') },
+      ...(runsHere(session)
+        ? [
+            { label: 'Open in editor', icon: CodeXml, shortcut: 'openInEditor' as const, disabled: !canOpen, run: () => run('sessions.openInEditor') },
+            { label: 'Open in terminal', icon: SquareTerminal, disabled: !canOpen, run: () => run('sessions.openInTerminal') },
+          ]
+        : []),
       ...(hasGit ? [{ label: 'Copy branch name', icon: Copy, disabled: !session.branch, run: () => session.branch && copyText(session.branch) }] : []),
     ],
     ...menu.sections(),
@@ -156,11 +163,18 @@ export function SessionHeader({
               {shownProject.name}
             </span>
           )}
+          <MachineTag id={session.id} />
           {removedProject && <ProjectRemoved />}
           <span className={`${status.className} chip`} role="status" aria-label="Session status" title={status.label}>
             {status.icon}
             {status.label}
           </span>
+          {machine?.reconnecting && (
+            <span className="chip reconnecting" role="status" aria-label="Connection">
+              <LoaderCircle className="sm" aria-hidden="true" />
+              {`Reconnecting to ${machine.name}…`}
+            </span>
+          )}
           {session.worktreeMissing && <WorktreeMissing />}
           {flags}
         </div>

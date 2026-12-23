@@ -31,7 +31,7 @@ export const HIDDEN_PANELS: SessionPanels = { side: { panels: ['changes'], shown
 
 type Handlers = { [C in CommandName]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> };
 
-type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice' | 'nestedSessionAction' | 'agentRecovered' | 'schedules'>;
+type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice' | 'nestedSessionAction' | 'agentRecovered' | 'schedules' | 'machinesInView'>;
 
 const EMPTY: { [T in TopicName]: Topics[T] } = {
   environments: [],
@@ -61,6 +61,7 @@ const EMPTY: { [T in TopicName]: Topics[T] } = {
   nestedSessionAction: null,
   agentRecovered: null,
   schedules: [],
+  machinesInView: [],
 };
 
 export class FakeMain implements LoomApi {
@@ -151,6 +152,9 @@ export class FakeMain implements LoomApi {
       'sessions.skill': () => ({ inCall: true }),
       'sessions.page': () => '',
       'sessions.pageSource': () => '',
+      'attachments.upload': () => {
+        throw new Error('attachments.upload is not scripted');
+      },
       'sessions.attachmentPath': () => {
         throw new Error('sessions.attachmentPath is not scripted');
       },

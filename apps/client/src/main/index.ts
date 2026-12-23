@@ -193,7 +193,7 @@ async function runSelfTest(started: Loom): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   try {
     const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`timed out after ${SELF_TEST_TIMEOUT_MS / 1000} s`)), SELF_TEST_TIMEOUT_MS)));
-    console.log(`Loom ${app.getVersion()} self-test passed: ${await Promise.race([selfTest(started.api), timeout])}`);
+    console.log(`Loom ${app.getVersion()} self-test passed: ${await Promise.race([selfTest(started.ownApi), timeout])}`);
   } catch (error) {
     console.error(`Loom ${app.getVersion()} self-test failed: ${(error as Error).message}`);
     code = 1;
@@ -278,14 +278,14 @@ if (!app.requestSingleInstanceLock()) {
     }
     serveApi(loom.api);
     servePages(loom.api);
-    telemetry.watch(loom.api);
+    telemetry.watch(loom.ownApi);
     if (selfTesting) {
       void runSelfTest(loom);
       return;
     }
     let appearance: Appearance = DEFAULT_APPEARANCE;
     let stopWatching: (() => void)[] | undefined;
-    const api = loom.api;
+    const api = loom.ownApi;
     const currentLook = () => windowLook(appearance, nativeTheme.shouldUseDarkColors);
     let shown = currentLook();
     const showLook = () => {

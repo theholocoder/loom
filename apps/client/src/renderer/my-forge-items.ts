@@ -1,4 +1,5 @@
 import { accountKey, mergeRequestRef, NO_MILESTONE, type Either, type ForgeAccount, type ForgeListSort, type MyIssue, type MyIssuesView, type MyMergeRequest, type MyMergeRequestsView, type Project, type Session } from '../shared/api';
+import { groupIdOf, onePerGroup, type ShownProject } from './shown-projects';
 
 export const OTHER_GROUP = 'other';
 
@@ -33,8 +34,8 @@ export function projectOf(item: ForgeItem, projects: Project[]): Project | undef
   return projects.find(({ forge }) => forge.kind === kind && forge.host?.toLowerCase() === host && forge.repository?.toLowerCase() === repository);
 }
 
-export function groupKeyOf(project: Pick<Project, 'id'> | undefined): string {
-  return project ? `project:${project.id}` : OTHER_GROUP;
+export function groupKeyOf(project: Pick<ShownProject, 'id' | 'groupId'> | undefined): string {
+  return project ? `project:${groupIdOf(project)}` : OTHER_GROUP;
 }
 
 function samePage(a: string, b: string): boolean {
@@ -112,7 +113,7 @@ export function shownIssues(issues: MyIssue[], view: MyIssuesView, { search, pro
 }
 
 export function groupsOf<T extends ForgeItem>(items: T[], projects: Project[]): ItemGroup<T>[] {
-  return [...projects.map((p) => ({ key: groupKeyOf(p), name: p.name })), { key: OTHER_GROUP, name: OTHER_REPOSITORIES }]
+  return [...onePerGroup(projects).map((p) => ({ key: groupKeyOf(p), name: p.name })), { key: OTHER_GROUP, name: OTHER_REPOSITORIES }]
     .map((group) => ({ ...group, items: items.filter((item) => groupKeyOf(projectOf(item, projects)) === group.key) }))
     .filter((group) => group.items.length > 0);
 }

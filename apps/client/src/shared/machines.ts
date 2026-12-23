@@ -23,3 +23,9 @@ export interface Machines {
   access: MachineAccess;
   linked: LinkedMachine[];
 }
+
+export interface MachineInView {
+  number: MachineNumber;
+  name: string;
+  reconnecting: boolean;
+}

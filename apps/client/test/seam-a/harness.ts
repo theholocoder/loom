@@ -10,6 +10,7 @@ import type { AgentAdapter } from '../../src/main/agents/adapter';
 import type { Agent } from '../../src/main/agents/registry';
 import type { PageEngine } from '../../src/main/browser/page';
 import type { Updater } from '../../src/main/updates';
+import type { LinkedLooms } from '../../src/main/machines/linked-looms';
 import type { SqliteDriver } from '../../src/main/storage/sqlite';
 import type { Feedback, LoomApi, TopicArgs, TopicName, Topics } from '../../src/shared/api';
 import { bridgeBinaryPath } from '../../src/main/environments/bridge-path';
@@ -87,6 +88,7 @@ export function launched(machine: Machine, name: string, count = 1): Promise<Edi
 
 export interface MainHarness {
   api: LoomApi;
+  ownApi: LoomApi;
   clock: ManualClock;
   userDataDir: string;
   agentLogsDir: string;
@@ -154,6 +156,7 @@ export async function startMain(
     chooseImage?: (defaultPath?: string) => Promise<string | null>;
     readUsage?: boolean;
     browser?: PageEngine;
+    linkedLooms?: LinkedLooms;
   } = {},
 ): Promise<MainHarness> {
   const ownDir = !options.userDataDir;
@@ -220,6 +223,7 @@ export async function startMain(
     chooseImage: options.chooseImage,
     readUsage: options.readUsage ?? false,
     browser: options.browser,
+    linkedLooms: options.linkedLooms,
     bridgePath: options.bridgePath ?? realBridgePath,
     spawnBridge: (command, args, env) => {
       if (command !== (options.bridgePath ?? realBridgePath)) return spawn(command, args, { stdio: 'pipe', env: { ...machine.bridgeEnv(), ...env } });
@@ -250,6 +254,7 @@ export async function startMain(
   open.push(close);
   return {
     api: loom.api,
+    ownApi: loom.ownApi,
     clock,
     userDataDir,
     agentLogsDir,
