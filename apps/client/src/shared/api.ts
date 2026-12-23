@@ -1,6 +1,8 @@
 import type { Appearance } from './appearance';
 import type { BrowserPage, Control, Point, Rect } from './browser';
 import type { DateSettings } from './dates';
+import type { MachineNumber } from './machine-ids';
+import type { MachineInView } from './machines';
 import type { LayoutSettings, PanelArea, PanelDimension, PanelKind, PanelStack, SessionPanels } from './panels';
 import type { ProjectColor } from './projects';
 import type { Schedule, ScheduleDraft } from './schedules';
@@ -1483,7 +1485,7 @@ export interface Commands {
   'browser.clearData': { params: void; result: void };
   'window.showing': { params: { sessionId: number | null }; result: void };
   'sessions.list': { params: void; result: Session[] };
-  'sessions.searchConversations': { params: { words: string[] }; result: ConversationMatch[] };
+  'sessions.searchConversations': { params: { words: string[]; machine?: MachineNumber }; result: ConversationMatch[] };
   'sessions.create': {
     params: {
       projectId: number;
@@ -1506,6 +1508,7 @@ export interface Commands {
   'sessions.send': { params: { id: number; prompt: string; attachments?: NewAttachment[]; comments?: MessageComment[]; startFresh?: boolean }; result: SendResult };
   'sessions.page': { params: { id: number; itemId: number; key: string }; result: string };
   'sessions.pageSource': { params: { id: number; itemId: number }; result: string };
+  'attachments.upload': { params: { path?: string; offset: number; data: Uint8Array }; result: { path: string } };
   'sessions.attachment': { params: { id: number } & Pick<Attachment, 'name' | 'hash'>; result: Uint8Array };
   'sessions.attachmentPath': { params: { id: number } & Pick<Attachment, 'name' | 'hash'>; result: string };
   'sessions.agentImage': { params: { id: number; itemId: number; index: number }; result: Uint8Array };
@@ -1616,6 +1619,7 @@ export interface Topics {
   cleanupNotice: CleanupNotice | null;
   nestedSessionAction: NestedSessionAction | null;
   agentRecovered: AgentRecovery | null;
+  machinesInView: MachineInView[];
 }
 
 export interface AgentRun {

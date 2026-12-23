@@ -15,3 +15,17 @@ export function machineOf(id: number): MachineNumber {
 export function ownIdOf(id: number): number {
   return id % IDS_PER_MACHINE;
 }
+
+const NAMED_ON_MACHINE = /^machine:(\d+):/;
+
+export function nameOnMachine(machine: MachineNumber, ownName: string): string {
+  return machine === THIS_MACHINE ? ownName : `machine:${machine}:${ownName}`;
+}
+
+export function machineOfName(name: string): MachineNumber {
+  return Number(NAMED_ON_MACHINE.exec(name)?.[1] ?? THIS_MACHINE);
+}
+
+export function ownNameOf(name: string): string {
+  return name.replace(NAMED_ON_MACHINE, '');
+}
