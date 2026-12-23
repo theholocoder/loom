@@ -757,7 +757,7 @@ function RestartToUpdate() {
   if (update?.state !== 'ready') return null;
   const restart = () => api.invoke('update.restart').catch((error: Error) => toast.show({ message: error.message, failed: true }));
   return (
-    <button className="icon-btn update-btn" type="button" title={`Restart to update to Loom ${update.version}, or it installs on the next quit`} aria-label="Restart to update" onClick={() => void restart()}>
+    <button className="icon-btn update-btn" type="button" title={`Loom ${update.version} is downloaded: restart to install it now, or it installs on the next quit`} aria-label="Restart to update" onClick={() => void restart()}>
       <CircleFadingArrowUp />
     </button>
   );

@@ -61,6 +61,22 @@ describe('an update installed', () => {
     expect(updated()).toBeNull();
   });
 
+  it.each([
+    ['together', true],
+    ['later', false],
+  ])('and a notice of leftover worktrees that comes %s are both seen', async (_, together) => {
+    const leftoverWorktrees = [{ projectId: 1, path: '/worktrees/old', branch: 'old' }];
+    const main = renderApp(together ? { about, leftoverWorktrees } : { about });
+    if (!together) act(() => main.publish('leftoverWorktrees', leftoverWorktrees));
+    const seen: (string | null)[] = [];
+    for (let i = 0; i < 2; i++) {
+      seen.push(screen.getByRole('group', { name: 'What was done' }).textContent);
+      await act(async () => fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Dismiss' })));
+    }
+    expect(seen).toEqual(expect.arrayContaining([expect.stringContaining('Loom was updated to 1.2.0.'), expect.stringContaining('leftover worktree')]));
+    expect(screen.queryByRole('group', { name: 'What was done' })).toBeNull();
+  });
+
   it('says why its release notes cannot be opened', async () => {
     const main = new FakeMain({ about }, { 'links.open': () => Promise.reject(new Error('no browser')) });
     render(

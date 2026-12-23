@@ -202,11 +202,11 @@ export function useCleanupNotice(open: (session: Session) => void) {
     const only = ids.length === 1 ? sessions?.find((s) => s.id === ids[0]) : undefined;
     const action = only && { label: 'Open', run: () => open(only) };
     if (notice.kind === 'branch-deleted') {
-      toast.show({ message: `Loom deleted the merged branch ${notice.branch}.`, action });
+      toast.show({ message: `Loom deleted the merged branch ${notice.branch}.`, action, background: true });
       return;
     }
     const what = only ? `“${only.title}”` : `${ids.length} Sessions`;
-    toast.show({ message: `Loom archived ${what}, left Waiting for ${daysText(notice.days)}.`, action });
+    toast.show({ message: `Loom archived ${what}, left Waiting for ${daysText(notice.days)}.`, action, background: true });
   }, [notice]);
 }
 

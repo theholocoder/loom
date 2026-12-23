@@ -93,6 +93,6 @@ export function useLeftoverNotice(review: () => void) {
     if (told.current || !leftovers?.length) return;
     told.current = true;
     const count = leftovers.length === 1 ? 'a leftover worktree' : `${leftovers.length} leftover worktrees`;
-    toast.show({ message: `Loom found ${count} that no Session works in.`, action: { label: 'Review', run: review } });
+    toast.show({ message: `Loom found ${count} that no Session works in.`, action: { label: 'Review', run: review }, background: true });
   }, [leftovers]);
 }

@@ -11,6 +11,6 @@ export function useAgentRecoveredToasts(open: (session: Session) => void) {
     if (!recovery) return;
     const session = sessions?.find((s) => s.id === recovery.sessionId);
     if (!session) return;
-    toast.show({ message: `Loom had to look for ${recovery.agent} again to run “${session.title}”.`, action: { label: 'Open', run: () => open(session) } });
+    toast.show({ message: `Loom had to look for ${recovery.agent} again to run “${session.title}”.`, action: { label: 'Open', run: () => open(session) }, background: true });
   }, [recovery]);
 }

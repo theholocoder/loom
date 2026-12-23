@@ -42,7 +42,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
       setToast(toast);
     };
     const show = (content: ToastContent) => {
-      if (content.background && (shown.current?.undo || shown.current?.failed)) return void waiting.current.push(content);
+      if (content.background && (shown.current?.undo || shown.current?.failed || shown.current?.background)) return void waiting.current.push(content);
       if (content.undo) undoable.current.push(content);
       else undoable.current = [];
       display(content);
