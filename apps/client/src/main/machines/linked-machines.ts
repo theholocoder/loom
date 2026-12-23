@@ -7,9 +7,9 @@ import { Topic } from '../topic';
 import { idsHere } from './id-translation';
 import type { LinkedLoom, LinkedLooms } from './linked-looms';
 import { LIST_TOPICS, type ListTopic } from './routes';
-import { subscribeTo } from './subscribe-safely';
+import { subscribeUnlessRefused } from './subscribe-unless-refused';
 
-export const HIDDEN_AFTER_MS = 60_000;
+const HIDDEN_AFTER_MS = 60_000;
 
 type Lists = { [T in ListTopic]: Topics[T] };
 
@@ -126,7 +126,7 @@ export class LinkedMachines {
       machine.lists = { ...machine.lists, [topic]: list.map((item) => translate(item, ids)) };
       this.publish(topic);
     };
-    return subscribeTo(api, topic, onList, ...([] as unknown as TopicArgs<T>));
+    return subscribeUnlessRefused(api, topic, onList, ...([] as unknown as TopicArgs<T>));
   }
 
   private disconnect(machine: Machine): void {

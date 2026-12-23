@@ -14,7 +14,7 @@ import { ErrorText } from './ErrorText';
 import { THIS_MACHINE } from '../shared/machine-ids';
 import { useApi, useTopic } from './api';
 import { runsHere, useMachineRunning } from './machines';
-import { leadsOf, useShownProjects } from './shown-projects';
+import { onePerGroup, useShownProjects, type ShownProject } from './shown-projects';
 import { useDates } from './dates';
 import { SearchPicker, type Loaded, type PickerOption } from './SearchPicker';
 import { IssuePicker } from './IssuePicker';
@@ -49,7 +49,7 @@ import { ConversationOutline } from './ConversationOutline';
 import { useConversationTail } from './conversation-tail';
 import { promptedTurns } from './outline';
 import { AgentOptions } from './AgentOptions';
-import { agentAmong, readyAgentsOf } from './agents';
+import { agentAmong, readyAgentsOf, useAgentsOff } from './agents';
 import { primaryAgentOf, useAgentCommands, useCheckoutModels, useCheckoutPrimaryAgents, useSessionModels, useSessionPrimaryAgents } from './checkout';
 import { isSnoozed } from './Snooze';
 import { withDays } from './MessageTimes';
@@ -77,6 +77,7 @@ type DraftParts = ReadonlyMap<string, unknown>;
 const draftText = (parts: DraftParts | undefined) => (parts?.get('text') as string | undefined) ?? '';
 const draftFiles = (parts: DraftParts | undefined) => (parts?.get('files') as SentDraft['files'] | undefined) ?? [];
 const draftChoices = (parts: DraftParts | undefined) => parts?.get('choices') as NewSessionChoices | undefined;
+const draftProject = (parts: DraftParts | undefined) => parts?.get('project') as ShownProject | undefined;
 
 function holdsPrompt(parts: DraftParts): boolean {
   const textAnswersQuestion = parts.get(ANSWERED_STEP) !== undefined;
@@ -297,12 +298,11 @@ export function NewSession({
   const [restored] = useState(() => restore?.choices ?? leftOff(drafts.get(NEW_SESSION_DRAFT), projects));
   const [projectId, setProjectId] = useState(restored?.projectId ?? initialProjectId);
   const found = projects.find((p) => p.id === projectId);
-  const lastFound = useRef(found);
-  if (found) lastFound.current = found;
-  const away = !found && lastFound.current && !runsHere(lastFound.current) && lastFound.current.id === projectId ? lastFound.current : undefined;
-  const chosen = found ?? away ?? projects[0];
+  const lastPicked = draftProject(useDraft(NEW_SESSION_DRAFT));
+  const hidden = !found && lastPicked?.id === projectId && isHidden(lastPicked, projects) ? lastPicked : undefined;
+  const chosen = found ?? hidden ?? projects[0];
   const machine = useMachineRunning(chosen?.id ?? THIS_MACHINE);
-  const machineGone = !!away || !!machine?.reconnecting;
+  const machineGone = !!hidden || !!machine?.reconnecting;
   const fork = restored?.fork;
   const [pickedWorkingCopy, setPickedWorkingCopy] = useState<FormWorkingCopy | undefined>(restored?.workingCopy ?? initialWorkingCopy?.workingCopy);
   const [pickedBase, setPickedBase] = useState<ExistingBranch | undefined>(restored?.base);
@@ -338,7 +338,7 @@ export function NewSession({
   const branchErrorId = useId();
   const environments = useTopic('environments');
   const settings = useTopic('settings');
-  const agentsOff = settings?.agentsOff ?? [];
+  const agentsOff = useAgentsOff(chosen?.checkout.environmentId);
   const readyAgents = readyAgentsOf(environments, chosen, agentsOff);
   const [pickedAgent, setPickedAgent] = useState<string | undefined>(restored?.agent);
   const agent = agentAmong(readyAgents, pickedAgent, agentsOff.includes(chosen?.defaultAgent ?? '') ? undefined : chosen?.defaultAgent);
@@ -370,6 +370,9 @@ export function NewSession({
   useEffect(() => {
     if (choices) drafts.keepPart(NEW_SESSION_DRAFT, 'choices', choices);
   }, [keptChoices]);
+  useEffect(() => {
+    if (chosen) drafts.keepPart(NEW_SESSION_DRAFT, 'project', chosen);
+  }, [chosen]);
   const escape = useRef<() => void>(undefined);
   escape.current = () => !draft.trim() && editedBranch === undefined && onLeave();
   useEffect(() => {
@@ -453,7 +456,7 @@ export function NewSession({
               )}
               <span className="setup-key">Project</span>
               <div className="setup-value">
-                {fork ? <b>{chosen.name}</b> : <ProjectSelect projects={leadsOf(projects)} selected={chosen} onChange={pickProject} />}
+                {fork ? <b>{chosen.name}</b> : <ProjectSelect projects={onePerGroup(projects)} selected={chosen} onChange={pickProject} />}
               </div>
               {!noGit && (
                 <>
@@ -638,7 +641,13 @@ function isAsked(item: TranscriptItem): item is Extract<TranscriptItem, { kind: 
 
 function leftOff(parts: DraftParts | undefined, projects: Project[]): NewSessionChoices | undefined {
   const choices = draftChoices(parts);
-  return parts && holdsPrompt(parts) && choices && projects.some((p) => p.id === choices.projectId) ? choices : undefined;
+  const picked = draftProject(parts);
+  const kept = projects.some((p) => p.id === choices?.projectId) || (picked?.id === choices?.projectId && isHidden(picked, projects));
+  return parts && holdsPrompt(parts) && kept ? choices : undefined;
+}
+
+function isHidden(project: Project | undefined, projects: Project[]): boolean {
+  return !!project && !runsHere(project) && !projects.some((p) => p.id === project.id);
 }
 
 function FixedBranch({ name }: { name: string }) {

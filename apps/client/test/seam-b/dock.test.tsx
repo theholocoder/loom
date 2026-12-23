@@ -160,6 +160,20 @@ describe('the dock', () => {
     expect(main.calls('terminals.write')).toEqual([{ id: 1, data: 'ls\r' }]);
   });
 
+  it('starts its screen again when its output is replayed after a reconnection', async () => {
+    const main = renderApp(fakeMain());
+    openSession('Fix login');
+    toggleTerminal();
+    await waitFor(() => expect(screens).toHaveLength(1));
+    const publish = (text: string, replay?: true) => act(() => main.publish('terminalOutput', { data: new TextEncoder().encode(text), ...(replay && { replay }) }, { id: 1 }));
+
+    publish('$ ls', true);
+    publish('$ ls\r\nnotes', true);
+
+    expect(screens[0]!.shown).toBe('$ ls\x1bc$ ls\r\nnotes');
+    expect(main.calls('terminals.resize')).toEqual([{ id: 1, cols: 100, rows: 20 }, { id: 1, cols: 100, rows: 20 }]);
+  });
+
   it('opens more terminals as tabs, closes one with its ×, and hides once the last is gone', async () => {
     const main = renderApp(fakeMain());
     openSession('Fix login');

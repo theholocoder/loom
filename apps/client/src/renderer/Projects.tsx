@@ -6,7 +6,6 @@ import { distroOf, NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { isSlowCheckout } from '../shared/environment-paths';
 import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf } from '../shared/branches';
 import { AVATAR_MAX, avatarError, avatarText, PROJECT_COLOR_NAMES, PROJECT_COLORS, projectNameError, type ProjectColor } from '../shared/projects';
-import { machineOf } from '../shared/machine-ids';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { unsavedWorkSummary } from './Archive';
@@ -18,8 +17,8 @@ import { ForgeMark } from './ForgeMark';
 import { ProjectAvatar, projectColor } from './ProjectAvatar';
 import { Select } from './Popover';
 import { filterProjects } from './ProjectPicker';
-import { runsHere, useMachinesInView, useOwnEnvironments, MachineTag } from './machines';
-import { leadIdOf, leadsOf, useShownProjects, type ShownProject } from './shown-projects';
+import { machineRunning, MachineTag, runsHere, THIS_MACHINE_LABEL, useMachinesInView, useOwnEnvironments } from './machines';
+import { groupIdOf, onePerGroup, useShownProjects, type ShownProject } from './shown-projects';
 import { SaveFeedback, Setting, SettingsCard, TextSetting, useSaving } from './SettingControls';
 import { SHORTCUTS } from './shortcuts';
 import { ErrorAlert, useAction } from './action';
@@ -253,7 +252,7 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
   const api = useApi();
   const projects = useTopic('projects') ?? [];
   const shown = useShownProjects() ?? [];
-  const leads = leadsOf(shown);
+  const leads = onePerGroup(shown);
   const environments = useTopic('environments') ?? [];
   useEffect(() => {
     api.invoke('projects.check').catch((error: unknown) => console.error('Forge detection failed:', error));
@@ -274,7 +273,7 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
   }
   const selected = projects.find((p) => p.id === picked) ?? projects[0];
   const selectedShown = shown.find((p) => p.id === selected?.id);
-  const selectedLead = selectedShown && leadIdOf(selectedShown);
+  const selectedGroup = selectedShown && groupIdOf(selectedShown);
   const listed = filterProjects(leads, filter);
   const page = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);
@@ -318,7 +317,7 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
           {projects.length > 0 && (
             <nav ref={nav} className="settings-nav" aria-label="Projects">
               {listed.map((project) => (
-                <ProjectNavItem key={project.id} project={project} current={project.id === selectedLead} onPick={() => setPicked(project.id)} />
+                <ProjectNavItem key={project.id} project={project} current={project.id === selectedGroup} onPick={() => setPicked(project.id)} />
               ))}
               {listed.length === 0 && <div className="muted project-nav-none">No Project matches “{filter.trim()}”.</div>}
             </nav>
@@ -336,7 +335,7 @@ export function Projects({ adder, onStartSession }: { adder: ProjectAdder; onSta
               </button>
             </div>
           )}
-          {selected && <MachineSwitch projects={shown.filter((p) => leadIdOf(p) === selectedLead)} selected={selected.id} onPick={setPicked} />}
+          {selected && <MachineSwitch projects={shown.filter((p) => groupIdOf(p) === selectedGroup)} selected={selected.id} onPick={setPicked} />}
           {selected ? (
             <ProjectSettings key={selected.id} project={selected} environmentLabel={environmentLabel(selected.checkout.environmentId)} justAdded={addedId === selected.id} onStartSession={() => onStartSession(selected)} />
           ) : (
@@ -374,7 +373,7 @@ function ProjectNavItem({ project, current, onPick }: { project: Project; curren
 function MachineSwitch({ projects, selected, onPick }: { projects: ShownProject[]; selected: number; onPick: (id: number) => void }) {
   const machines = useMachinesInView();
   if (projects.length < 2) return null;
-  const nameOf = (id: number) => machines.find(({ number }) => number === machineOf(id))?.name ?? 'This machine';
+  const nameOf = (id: number) => machineRunning(id, machines)?.name ?? THIS_MACHINE_LABEL;
   return (
     <div className="machine-switch">
       <span className="seg" role="radiogroup" aria-label="Machine">
@@ -757,6 +756,7 @@ function RemoveProject({ project }: { project: Project }) {
                   </>
                 )}
                 {schedules > 0 && `Its ${countText(schedules, 'Schedule')} ${schedules === 1 ? 'is' : 'are'} deleted. `}
+                {!runsHere(project) && 'Its Schedules on that machine are deleted. '}
                 Adding it again offers to restore it.
               </p>
             )}

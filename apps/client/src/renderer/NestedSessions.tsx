@@ -2,6 +2,7 @@ import { Archive, Bell, ChevronRight, CirclePause, GitMerge, GitPullRequestClose
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { NestedSessionAction, NestedSessionNotification, NestedSessionNotificationKind, LoomApi, Session, SessionAskItem, TranscriptItem, UnsavedSession, UnsavedWork } from '../shared/api';
 import { heldBackTogether, NOTIFICATION_HAPPENED, delegationInstructionsError } from '../shared/nested-sessions';
+import { runsHere } from './machines';
 import { useApi, useTopic } from './api';
 import { ApprovalCard } from './Approvals';
 import { QuestionCardInPlace } from './Questions';
@@ -88,7 +89,7 @@ function useStartedByParents(open: (session: Session) => void) {
     const before = known.current;
     known.current = new Set(sessions.map((s) => s.id));
     if (!before) return;
-    const started = sessions.filter((s) => s.parentId !== undefined && !before.has(s.id));
+    const started = sessions.filter((s) => s.parentId !== undefined && !before.has(s.id) && (runsHere(s) || before.has(s.parentId)));
     if (started.length === 0) return;
     const parents = new Set(started.map((s) => s.parentId));
     const parent = parents.size === 1 ? sessions.find((s) => s.id === started[0]!.parentId) : undefined;

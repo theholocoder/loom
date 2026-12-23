@@ -10,7 +10,7 @@ import { ArchiveBar, archivePhase, archiveStepsText, ArchiveStepLine, useArchive
 import { ProjectAvatar } from './ProjectAvatar';
 import { groupKeyOf } from './my-forge-items';
 import { ownIdOf } from '../shared/machine-ids';
-import { leadIdOf, type ShownProject } from './shown-projects';
+import { groupIdOf, type ShownProject } from './shown-projects';
 import { ProjectGroup } from './ProjectGroup';
 import { branchLeftOut, DraftMark, SessionCardContent, sessionCardClass, showsReason } from './SessionCardContent';
 import { NewSessionDraftEntry, settingUp, useDraftedSessionIds, type NewSessionDraft } from './Sessions';
@@ -234,9 +234,9 @@ function treeOrder(list: Session[]): Session[] {
 }
 
 function inboxGroups(entries: Session[], projectsWithRemoved: Project[]): { project: Project; sessions: Session[] }[] {
-  const leadOf = (session: Session) => leadIdOf(projectOf(session.projectId, projectsWithRemoved));
-  return [...new Set(entries.map(leadOf))]
-    .map((id) => ({ project: projectOf(id, projectsWithRemoved), sessions: entries.filter((s) => leadOf(s) === id) }))
+  const groupOf = (session: Session) => groupIdOf(projectOf(session.projectId, projectsWithRemoved));
+  return [...new Set(entries.map(groupOf))]
+    .map((id) => ({ project: projectOf(id, projectsWithRemoved), sessions: entries.filter((s) => groupOf(s) === id) }))
     .sort((a, b) => byProjectName(a.project, b.project));
 }
 

@@ -6,6 +6,8 @@ import type { MachineInView } from '../shared/machines';
 import { useTopic } from './api';
 import { Select } from './Popover';
 
+export const THIS_MACHINE_LABEL = 'This machine';
+
 const NO_MACHINES: MachineInView[] = [];
 
 export function runsHere({ id }: { id: number }): boolean {
@@ -20,8 +22,12 @@ export function useMachinesInView(): MachineInView[] {
   return useTopic('machinesInView') ?? NO_MACHINES;
 }
 
+export function machineRunning(id: number, machines: MachineInView[]): MachineInView | undefined {
+  return machines.find(({ number }) => number === machineOf(id));
+}
+
 export function useMachineRunning(id: number): MachineInView | undefined {
-  return useMachinesInView().find(({ number }) => number === machineOf(id));
+  return machineRunning(id, useMachinesInView());
 }
 
 export function useOwnEnvironments(): EnvironmentStatus[] | undefined {
@@ -56,7 +62,7 @@ export function useMachineFilter(): { shown: (sessions: Session[]) => Session[];
         className="machine-filter"
         icon={<Monitor className="sm" />}
         value={filtered}
-        options={[{ value: ALL_MACHINES, label: 'All machines' }, { value: THIS_MACHINE, label: 'This machine' }, ...machines.map(({ number, name }) => ({ value: number, label: name }))]}
+        options={[{ value: ALL_MACHINES, label: 'All machines' }, { value: THIS_MACHINE, label: THIS_MACHINE_LABEL }, ...machines.map(({ number, name }) => ({ value: number, label: name }))]}
         onChange={setPicked}
       />
     ),

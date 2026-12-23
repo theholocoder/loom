@@ -1,5 +1,5 @@
 import { ChevronDown, Columns2, Ellipsis, Maximize2, Minimize2, PanelBottom, PanelRight, Plus, Rows2, X, type LucideIcon } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import type { Project, Session, TerminalInfo } from '../shared/api';
 import {
   areaOf,
@@ -46,6 +46,7 @@ import { useApi, useTopic } from './api';
 import { addToContextMenu, MenuButton, type ContextMenuSection } from './ContextMenu';
 import { PANELS, usePanelOffering, type PanelBadge, type PanelOffering } from './panel-kinds';
 import { useSessionPanels } from './panel-context';
+import { runsHere } from './machines';
 import { useCoversPage } from './page-cover';
 import { Popover } from './Popover';
 import { ResizeEdge } from './ResizeEdge';
@@ -98,12 +99,13 @@ export interface PanelsControl {
 export function usePanels(sessionId: number, hasGit: boolean): PanelsControl {
   const { sideIsDrawer } = useWindowLayout();
   const api = useApi();
-  const stored = useTopic('panels', { sessionId });
+  const layout = useLayout();
+  const served = useTopic('panels', { sessionId });
+  const stored = useMemo(() => (served && !runsHere({ id: sessionId }) ? inLayout(served, layout.value) : served), [served, sessionId, layout.value]);
   const [local, setLocal] = useState<SessionPanels>();
   useEffect(() => {
     if (stored) setLocal((pending) => (pending && sameSessionPanels(pending, stored) ? undefined : pending));
   }, [stored]);
-  const layout = useLayout();
   const [error, setError] = useState<string>();
   const [focus, setFocus] = useState<PanelId>();
   const [moved, setMoved] = useState<PanelId>();

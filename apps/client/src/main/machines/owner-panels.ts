@@ -13,6 +13,10 @@ export class OwnerPanels {
     const place = before && placeOf(before, 'browser');
     if (!before || !place) return panels;
     const at = stackOf(before[place.area], place.stack).panels.indexOf('browser');
-    return withPanelAt(panels, 'browser', place, { at, shown: false });
+    const area = before[place.area];
+    const wasShown = area.open && stackOf(area, place.stack).shown === 'browser';
+    const served = withoutPanel(before, 'browser')[place.area];
+    const untouched = panels[place.area].open === served.open && stackOf(panels[place.area], place.stack).shown === stackOf(served, place.stack).shown;
+    return withPanelAt(panels, 'browser', place, { at, shown: wasShown && untouched });
   }
 }

@@ -7,27 +7,28 @@ import {
   environment,
   forgeItem,
   holdsNoId,
-  keptOnMachine,
+  archiveResult,
+  attachmentPath,
+  deleteResult,
   optionalEnvironment,
   orNull,
   panels,
   project,
+  removeProjectResult,
   removedProject,
   session,
   subscriptionLimits,
   terminal,
   transcriptItem,
-  withHeldBack,
   withId,
   withProjectId,
   withSessionId,
-  withUnsaved,
   type MachineIds,
   type Translate,
 } from './id-translation';
 
-export type SharedCommand = CommandsWith<'session-machine'>;
-export type SharedTopic = TopicsWith<'session-machine'>;
+type SharedCommand = CommandsWith<'session-machine'>;
+type SharedTopic = TopicsWith<'session-machine'>;
 
 export type ListTopic = Exclude<SharedTopic, keyof TopicParams>;
 export type OwnedTopic = Extract<SharedTopic, keyof TopicParams>;
@@ -85,7 +86,7 @@ function byForgeItem<R>(): OwnerRoute<Commands['forge.issue']['params'], R> {
 
 const byEnvironmentId: OwnerRoute<{ id: string }, void> = { to: 'owner', machine: ({ id }) => machineOfName(id), params: (value, ids) => ({ ...value, id: ids.name(value.id) }), result: holdsNoId };
 
-const withAttachments = <P extends { attachments?: Commands['sessions.send']['params']['attachments'] }>(value: P, ids: MachineIds): P => (value.attachments ? { ...value, attachments: each(keptOnMachine)(value.attachments, ids) } : value);
+const withAttachments = <P extends { attachments?: Commands['sessions.send']['params']['attachments'] }>(value: P, ids: MachineIds): P => (value.attachments ? { ...value, attachments: each(attachmentPath)(value.attachments, ids) } : value);
 
 const newSession: OwnerRoute<Commands['sessions.create']['params'], Commands['sessions.create']['result']> = {
   to: 'owner',
@@ -102,7 +103,7 @@ export const COMMAND_ROUTES: { [C in SharedCommand]: CommandRoute<Commands[C]['p
   'projects.list': { to: 'list', topic: 'projects' },
   'projects.link': byEnvironment((value, ids) => ({ ...optionalEnvironment(value, ids), ...(value.restore !== undefined && { restore: ids.id(value.restore) }) }), project),
   'projects.restorable': byEnvironment(optionalEnvironment, orNull(withId)),
-  'projects.remove': byId(withUnsaved),
+  'projects.remove': byId(removeProjectResult),
   'projects.setBranchPrefix': byId(project),
   'projects.edit': byId(project),
   'projects.avatarImage': byId(holdsNoId),
@@ -149,9 +150,9 @@ export const COMMAND_ROUTES: { [C in SharedCommand]: CommandRoute<Commands[C]['p
   'sessions.sendNow': byId(holdsNoId),
   'sessions.setModel': byId(holdsNoId),
   'sessions.steer': byId(holdsNoId),
-  'sessions.archive': byId(withHeldBack),
+  'sessions.archive': byId(archiveResult),
   'sessions.unarchive': byId(holdsNoId),
-  'sessions.delete': byId(withHeldBack),
+  'sessions.delete': byId(deleteResult),
   'sessions.unsavedWork': byId(holdsNoId),
   'sessions.stopServers': byId(holdsNoId),
   'sessions.worktreeServers': byId(holdsNoId),

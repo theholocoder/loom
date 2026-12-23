@@ -55,14 +55,14 @@ describe('the Sessions of two linked machines whose ids are the same', () => {
   it('list side by side, and each opens its own conversation', async () => {
     const { own, other, api } = await linkedLooms({ laptop: [{ chunks: ['From the laptop'] }], workstation: [{ chunks: ['From the workstation'] }] });
     const local = await start(own.main.ownApi, own.project.id, 'Fix it here');
-    const remote = await start(other.main.ownApi, other.project.id, 'Fix it there');
-    expect(remote.id).toBe(local.id);
+    const linked = await start(other.main.ownApi, other.project.id, 'Fix it there');
+    expect(linked.id).toBe(local.id);
     await waitFor(own.main.ownApi, 'sessions', waiting(local.id, 'finished'));
-    await waitFor(api, 'sessions', waiting(here(remote.id), 'finished'));
+    await waitFor(api, 'sessions', waiting(here(linked.id), 'finished'));
 
     expect((await api.invoke('sessions.list')).map((s) => [s.id, s.projectId, s.title])).toEqual([
       [local.id, own.project.id, 'Fix it here'],
-      [here(remote.id), here(other.project.id), 'Fix it there'],
+      [here(linked.id), here(other.project.id), 'Fix it there'],
     ]);
     expect((await api.invoke('projects.list')).map((p) => [p.id, p.checkout])).toEqual([
       [own.project.id, own.project.checkout],
@@ -70,7 +70,7 @@ describe('the Sessions of two linked machines whose ids are the same', () => {
     ]);
     expect((await api.invoke('environments.list')).map((e) => e.id)).toEqual(['native', envHere('native')]);
     expect(now(api, 'transcript', { sessionId: local.id })).toEqual(now(own.main.ownApi, 'transcript', { sessionId: local.id }));
-    expect(now(api, 'transcript', { sessionId: here(remote.id) }).filter((i) => i.kind === 'agent')).toMatchObject([{ text: 'From the workstation' }]);
+    expect(now(api, 'transcript', { sessionId: here(linked.id) }).filter((i) => i.kind === 'agent')).toMatchObject([{ text: 'From the workstation' }]);
     expect(now(api, 'machinesInView')).toEqual([{ number: WORKSTATION, name: 'Workstation', reconnecting: false }]);
   });
 
@@ -79,18 +79,18 @@ describe('the Sessions of two linked machines whose ids are the same', () => {
     const local = await start(own.main.ownApi, own.project.id, 'Fix it here');
     await waitFor(own.main.ownApi, 'sessions', waiting(local.id, 'finished'));
 
-    const remote = await start(api, here(other.project.id), 'Fix it there');
-    expect(remote).toMatchObject({ projectId: here(other.project.id), title: 'Fix it there' });
-    await waitFor(api, 'transcript', said('Hello'), { sessionId: remote.id });
-    await waitFor(api, 'sessions', waiting(remote.id, 'finished'));
-    await api.invoke('sessions.send', { id: remote.id, prompt: 'And now?' });
-    await waitFor(api, 'transcript', said('Again'), { sessionId: remote.id });
-    await waitFor(api, 'sessions', waiting(remote.id, 'finished'));
-    await api.invoke('sessions.rename', { id: remote.id, title: 'Renamed' });
-    await api.invoke('sessions.pin', { id: remote.id, pinned: true });
-    await api.invoke('sessions.setUnread', { id: remote.id, unread: true });
+    const linked = await start(api, here(other.project.id), 'Fix it there');
+    expect(linked).toMatchObject({ projectId: here(other.project.id), title: 'Fix it there' });
+    await waitFor(api, 'transcript', said('Hello'), { sessionId: linked.id });
+    await waitFor(api, 'sessions', waiting(linked.id, 'finished'));
+    await api.invoke('sessions.send', { id: linked.id, prompt: 'And now?' });
+    await waitFor(api, 'transcript', said('Again'), { sessionId: linked.id });
+    await waitFor(api, 'sessions', waiting(linked.id, 'finished'));
+    await api.invoke('sessions.rename', { id: linked.id, title: 'Renamed' });
+    await api.invoke('sessions.pin', { id: linked.id, pinned: true });
+    await api.invoke('sessions.setUnread', { id: linked.id, unread: true });
     expect(now(other.main.ownApi, 'sessions')).toMatchObject([{ title: 'Renamed', pinned: true, unread: true }]);
-    expect(await api.invoke('sessions.archive', { id: remote.id })).toEqual({ archived: true });
+    expect(await api.invoke('sessions.archive', { id: linked.id })).toEqual({ archived: true });
 
     expect(now(other.main.ownApi, 'sessions')).toMatchObject([{ status: 'archived' }]);
     expect(now(own.main.ownApi, 'sessions')).toMatchObject([{ id: local.id, title: 'Fix it here', status: 'waiting' }]);
@@ -115,24 +115,24 @@ describe('the Sessions of two linked machines whose ids are the same', () => {
     const path = join(tempDir('loom-linked-files-'), 'config.yaml');
     const long = 'timeout: 30s\n'.repeat(200_000);
     writeFileSync(path, long);
-    const remote = await api.invoke('sessions.create', {
+    const linked = await api.invoke('sessions.create', {
       projectId: here(other.project.id),
       workingCopy: 'checkout',
       prompt: 'Read these',
       attachments: [{ name: 'config.yaml', path }, { name: 'empty.txt', data: new Uint8Array() }, { name: 'note.txt', data: new TextEncoder().encode('Hi') }],
     });
-    await waitFor(api, 'sessions', waiting(remote.id, 'finished'));
+    await waitFor(api, 'sessions', waiting(linked.id, 'finished'));
 
-    const sent = now(api, 'transcript', { sessionId: remote.id })[0] as Extract<TranscriptItem, { kind: 'user' }>;
+    const sent = now(api, 'transcript', { sessionId: linked.id })[0] as Extract<TranscriptItem, { kind: 'user' }>;
     expect(sent.attachments!.map(({ name, size }) => [name, size])).toEqual([['config.yaml', long.length], ['empty.txt', 0], ['note.txt', 2]]);
-    expect(new TextDecoder().decode(await api.invoke('sessions.attachment', { id: remote.id, ...sent.attachments![0]! }))).toBe(long);
+    expect(new TextDecoder().decode(await api.invoke('sessions.attachment', { id: linked.id, ...sent.attachments![0]! }))).toBe(long);
 
-    const kept = await api.invoke('sessions.attachmentPath', { id: remote.id, ...sent.attachments![2]! });
-    await api.invoke('sessions.send', { id: remote.id, prompt: 'Again', attachments: [{ name: 'note.txt', path: kept }] });
-    await waitFor(api, 'transcript', said('Read again'), { sessionId: remote.id });
-    const prompts = now(api, 'transcript', { sessionId: remote.id }).filter((i) => i.kind === 'user');
+    const kept = await api.invoke('sessions.attachmentPath', { id: linked.id, ...sent.attachments![2]! });
+    await api.invoke('sessions.send', { id: linked.id, prompt: 'Again', attachments: [{ name: 'note.txt', path: kept }] });
+    await waitFor(api, 'transcript', said('Read again'), { sessionId: linked.id });
+    const prompts = now(api, 'transcript', { sessionId: linked.id }).filter((i) => i.kind === 'user');
     expect(prompts[1]!.attachments).toEqual([sent.attachments![2]]);
-    await expect(api.invoke('sessions.send', { id: remote.id, prompt: 'Gone', attachments: [{ name: 'gone.txt', path: `${path}.gone` }] })).rejects.toThrow('"gone.txt" is not a file to attach.');
+    await expect(api.invoke('sessions.send', { id: linked.id, prompt: 'Gone', attachments: [{ name: 'gone.txt', path: `${path}.gone` }] })).rejects.toThrow('"gone.txt" is not a file to attach.');
   });
 
   it('notify the desktop of the machine that owns them only', async () => {
@@ -163,7 +163,7 @@ describe('the Sessions of two linked machines whose ids are the same', () => {
   });
 });
 
-function remoteSession(change: Partial<Session> = {}): Session {
+function linkedSession(change: Partial<Session> = {}): Session {
   return { id: 1, projectId: 1, title: 'Fix it', workingCopy: { kind: 'checkout', path: '/srv/loom' }, agent: 'OpenCode', status: 'waiting', unread: false, createdAt: 1, updatedAt: 1, ...change };
 }
 
@@ -178,7 +178,7 @@ describe("a linked machine's ids", () => {
   it('are translated wherever a Session, a transcript, a Panel or a result names one', async () => {
     const other = new FakeMain(
       {
-        sessions: [remoteSession({ id: 2, parentId: 1, treeId: 1, scheduleId: 4 })],
+        sessions: [linkedSession({ id: 2, parentId: 1, treeId: 1, scheduleId: 4 })],
         removedProjects: [{ id: 9, name: 'gone', color: 'blue' }],
         subscriptionLimits: [{ agent: 'Claude Code', environmentId: 'native' }],
       },
@@ -216,7 +216,7 @@ describe("a linked machine's ids", () => {
   });
 
   it('keep the items that did not change the same objects, so that only the changes are sent on', async () => {
-    const other = new FakeMain({ sessions: [remoteSession()] });
+    const other = new FakeMain({ sessions: [linkedSession()] });
     const { api } = await linkedTo(other);
     const forked: TranscriptItem = { kind: 'forked', id: 1, sessionId: 1, title: 'Source', length: 2 };
     const seen: TranscriptItem[][] = [];
@@ -230,7 +230,7 @@ describe("a linked machine's ids", () => {
   });
 
   it('never fork a Session of one machine in a Project of another', async () => {
-    const other = new FakeMain({ sessions: [remoteSession()] });
+    const other = new FakeMain({ sessions: [linkedSession()] });
     const { api } = await linkedTo(other);
 
     await expect(api.invoke('sessions.start', { projectId: here(1), workingCopy: 'checkout', prompt: 'Go on', fork: { sessionId: 1, itemId: 2 } })).rejects.toThrow('of one machine in a Session on another');
@@ -239,7 +239,7 @@ describe("a linked machine's ids", () => {
   });
 
   it('name the Terminals in the Panels, without the Browser Panel, which stays open on its own machine', async () => {
-    const other = new FakeMain({ sessions: [remoteSession({ branch: 'main' })], settings: { ...new FakeMain().value('settings'), browser: true } });
+    const other = new FakeMain({ sessions: [linkedSession({ branch: 'main' })], settings: { ...new FakeMain().value('settings'), browser: true } });
     other.publish('terminals', [{ id: 4, sessionId: 1, title: 'Terminal 1' }], { sessionId: 1 });
     const served: SessionPanels = { side: { panels: ['browser', 'changes'], shown: 'browser', open: true }, dock: { panels: ['terminal:4'], shown: 'terminal:4', open: true } };
     other.publish('panels', served, { sessionId: 1 });
@@ -251,11 +251,33 @@ describe("a linked machine's ids", () => {
     await api.invoke('sessions.setPanels', { id: here(1), panels: { ...panels, side: { ...panels.side, open: false } } });
     expect(other.calls('sessions.setPanels')).toEqual([{ id: 1, panels: { side: { panels: ['browser', 'changes'], shown: 'changes', open: false }, dock: served.dock } }]);
   });
+
+  it('leave the Browser Panel shown on its own machine when another area changes', async () => {
+    const other = new FakeMain({ sessions: [linkedSession({ branch: 'main' })], settings: { ...new FakeMain().value('settings'), browser: true } });
+    const side = { panels: ['browser' as const], shown: 'browser' as const, open: true };
+    other.publish('panels', { side, dock: { panels: [], shown: null, open: false } }, { sessionId: 1 });
+    const { api } = await linkedTo(other);
+
+    const panels = now(api, 'panels', { sessionId: here(1) });
+    await api.invoke('sessions.setPanels', { id: here(1), panels: { ...panels, dock: { ...panels.dock, open: true } } });
+
+    expect(other.calls('sessions.setPanels')).toEqual([{ id: 1, panels: { side, dock: { panels: [], shown: null, open: true } } }]);
+  });
+
+  it('name the Environment of a Merge request’s account', async () => {
+    const account = { environmentId: 'native', kind: 'github' as const, host: 'github.com', user: 'ada' };
+    const other = new FakeMain({}, { 'forge.issueTimeline': () => ({ entries: [] }) });
+    const { api } = await linkedTo(other);
+
+    await api.invoke('forge.issueTimeline', { account: { ...account, environmentId: envHere('native') }, repository: 'acme/shop', number: 3 });
+
+    expect(other.calls('forge.issueTimeline')).toMatchObject([{ account, repository: 'acme/shop', number: 3 }]);
+  });
 });
 
 describe('what a linked machine does not offer', () => {
   it('is refused in plain words, and never reaches it', async () => {
-    const other = new FakeMain({ sessions: [remoteSession()] });
+    const other = new FakeMain({ sessions: [linkedSession()] });
     const { api } = await linkedTo(other);
     const refusal = { message: "Loom can't do this from here for a Session on Workstation.", expected: true };
 
@@ -270,7 +292,7 @@ describe('what a linked machine does not offer', () => {
 
 describe('a machine that drops', () => {
   const dropped = async () => {
-    const other = new FakeMain({ sessions: [remoteSession()], projects: [], environments: [] });
+    const other = new FakeMain({ sessions: [linkedSession()], projects: [], environments: [] });
     other.publish('transcript', [{ kind: 'agent', id: 1, text: 'Before', streaming: false }], { sessionId: 1 });
     const linked = await linkedTo(other);
     const transcripts: TranscriptItem[][] = [];
@@ -323,6 +345,18 @@ describe('a machine that drops', () => {
   });
 });
 
+describe('checking for changes', () => {
+  it('reaches every connected machine too', async () => {
+    const other = new FakeMain();
+    const { api } = await linkedTo(other);
+
+    await api.invoke('sessions.check');
+    await api.invoke('projects.check');
+
+    expect(other.invoked.map(({ command }) => command)).toEqual(['sessions.check', 'projects.check']);
+  });
+});
+
 describe('a machine that is slow, or only reaches this one', () => {
   const silent: LoomApi = { invoke: () => new Promise<never>(() => {}), subscribe: () => () => {} };
 
@@ -342,14 +376,14 @@ describe('a machine that is slow, or only reaches this one', () => {
   it('shows nothing of a machine this one has no access to', async () => {
     const links = new InProcessLinks();
     const main = await startMain({ linkedLooms: links });
-    links.link(WORKSTATION, 'Workstation', new FakeMain({ sessions: [remoteSession()] }), null);
+    links.link(WORKSTATION, 'Workstation', new FakeMain({ sessions: [linkedSession()] }), null);
 
     expect(now(main.api, 'sessions')).toEqual([]);
     expect(now(main.api, 'machinesInView')).toEqual([]);
   });
 
   it('keeps working when a linked Loom refuses a topic', async () => {
-    const other = new FakeMain({ sessions: [remoteSession()] });
+    const other = new FakeMain({ sessions: [linkedSession()] });
     const older: LoomApi = {
       invoke: other.invoke,
       subscribe: (topic, ...rest) => {

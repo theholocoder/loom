@@ -8,7 +8,7 @@ import { LinkedMachines } from './linked-machines';
 import { OwnerPanels } from './owner-panels';
 import { COMMAND_ROUTES, LIST_TOPICS, OWNED_TOPICS, UNAVAILABLE_COMMANDS, UNAVAILABLE_TOPICS, type CommandRoute, type ListTopic, type OwnedTopic } from './routes';
 import { sendAttachments } from './send-attachments';
-import { subscribeTo } from './subscribe-safely';
+import { subscribeUnlessRefused } from './subscribe-unless-refused';
 
 type AnyRoute = CommandRoute<unknown, unknown>;
 type OwnedRoute = { machine(params: unknown): MachineNumber; params: Translate<unknown>; value?: Translate<unknown>; item?: Translate<object> };
@@ -117,7 +117,7 @@ export class MergedApi implements LoomApi {
     let stop: Unsubscribe | undefined;
     const stopWatching = this.machines.onConnection(owner, (api) => {
       stop?.();
-      stop = api && subscribeTo(api, topic, (value) => listener(shown(read(value))), ...sent);
+      stop = api && subscribeUnlessRefused(api, topic, (value) => listener(shown(read(value))), ...sent);
     });
     return () => {
       stopWatching();

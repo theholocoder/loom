@@ -737,6 +737,7 @@ function useWorkingCopyChanges(id: number, live: boolean): number {
   useEffect(() => {
     if (!live) return;
     let last: string | undefined;
+    let failed = false;
     let asking = false;
     let stopped = false;
     const check = () => {
@@ -746,11 +747,13 @@ function useWorkingCopyChanges(id: number, live: boolean): number {
         (fingerprint) => {
           asking = false;
           if (stopped) return;
-          if (last !== undefined && fingerprint !== last) setChanges((n) => n + 1);
+          if (failed || (last !== undefined && fingerprint !== last)) setChanges((n) => n + 1);
           last = fingerprint;
+          failed = false;
         },
         () => {
           asking = false;
+          failed = true;
         },
       );
     };

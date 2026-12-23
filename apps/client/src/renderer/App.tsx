@@ -79,7 +79,7 @@ import { useAgentRecoveredToasts } from './AgentRecovery';
 import { useCleanupNotice } from './Archive';
 import { useNestedSessionToasts } from './NestedSessions';
 import { runsHere, useMachineFilter } from './machines';
-import { leadIdOf, leadsOf, useShownProjects, type ShownProject } from './shown-projects';
+import { groupIdOf, onePerGroup, useShownProjects, type ShownProject } from './shown-projects';
 import { canSnooze, isSnoozed } from './Snooze';
 import { ShortcutHelp } from './ShortcutHelp';
 import { BindingsProvider, isTerminalShortcut, matchesShortcut, shortcutLabel, SHORTCUTS, typingGuard, useBindings, type Bindings, type ShortcutName } from './shortcuts';
@@ -295,7 +295,7 @@ function Workspace() {
     );
   };
   const addProject = () => openAddProject();
-  const forgeProjects = leadsOf(projects).filter((p) => p.forge.state === 'available');
+  const forgeProjects = onePerGroup(projects).filter((p) => p.forge.state === 'available');
   const inbox = useInbox();
   const windowSize = useWindowSize();
   const [sideShown, setSideShown] = useState(false);
@@ -713,7 +713,7 @@ function paletteActions(app: {
 }
 
 function currentProjectId(selected: Session | undefined, sessions: Session[], projects: ShownProject[]): number | undefined {
-  const leads = new Map(projects.map((p) => [p.id, leadIdOf(p)]));
+  const leads = new Map(projects.map((p) => [p.id, groupIdOf(p)]));
   const current = selected && leads.get(selected.projectId);
   if (current !== undefined) return current;
   const latest = sessions.filter((s) => leads.has(s.projectId)).reduce<Session | undefined>((latest, s) => (!latest || s.updatedAt > latest.updatedAt ? s : latest), undefined);

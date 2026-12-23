@@ -5,6 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Commands, EnvironmentStatus, Project, Server, Session } from '../../src/shared/api';
 import { idOnMachine, nameOnMachine } from '../../src/shared/machine-ids';
 import type { MachineInView } from '../../src/shared/machines';
+import { DEFAULT_LAYOUT } from '../../src/shared/panels';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
@@ -305,6 +306,29 @@ describe('a machine that drops', () => {
     expect(composer().textContent).toContain('And as JSON');
   });
 
+  it('keeps a held new Session on its Project while the machine is hidden', async () => {
+    const onlyThere = onMachine(DESK, project(4, 'billing', 'git@github.com:acme/billing.git'));
+    const main = start({ projects: [here, onlyThere], sessions: [session(deskId, 'Add export', { projectId: onlyThere.id })] });
+    openFromSidebar('Add export');
+    fireEvent.click(inbox().getByRole('button', { name: 'New Session' }));
+    await typeIn(composer(), 'Do it');
+    fireEvent.click(inbox().getByRole('button', { name: 'Add export' }));
+    act(() => {
+      main.publish('machinesInView', []);
+      main.publish('projects', [here]);
+      main.publish('sessions', [fixLogin]);
+    });
+    fireEvent.click(inbox().getByRole('button', { name: 'New Session draft' }));
+    expect(screen.getByRole('button', { name: 'Project' }).textContent).toContain('billing');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true);
+    act(() => {
+      main.publish('machinesInView', [desk]);
+      main.publish('projects', [here, onlyThere]);
+    });
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(false);
+    expect(composer().textContent).toContain('Do it');
+  });
+
   it('doesn’t send a new Session’s prompt to another machine', async () => {
     const onlyThere = onMachine(DESK, project(4, 'billing', 'git@github.com:acme/billing.git'));
     const main = start({ projects: [here, onlyThere], sessions: [session(deskId, 'Add export', { projectId: onlyThere.id })] });
@@ -319,6 +343,35 @@ describe('a machine that drops', () => {
     expect(screen.getByRole('button', { name: 'Project' }).textContent).toContain('billing');
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true);
     expect(composer().textContent).toContain('Do it');
+  });
+});
+
+describe('a linked Session that was already there', () => {
+  it('raises no “started” toast when its machine connects', () => {
+    const nested = session(deskId + 1, 'Old nested', { projectId: there.id, parentId: deskId, treeId: deskId });
+    const main = start({ sessions: [fixLogin] });
+    act(() => main.publish('sessions', [fixLogin, addExport, nested]));
+    expect(screen.queryByText(/started/)).toBeNull();
+    act(() => main.publish('sessions', [fixLogin, addExport, nested, { ...nested, id: deskId + 2, title: 'New nested' }]));
+    expect(screen.getByText('“Add export” started “New nested”.')).toBeTruthy();
+  });
+});
+
+describe('the Panels of a linked Session', () => {
+  it('stay where this Loom puts them, whatever the layout of their own', () => {
+    const main = start({ settings: { ...DEFAULT_SETTINGS, layout: { ...DEFAULT_LAYOUT, area: { skills: 'dock' } } } });
+    act(() => main.publish('panels', { side: { panels: ['changes', 'skills'], shown: 'skills', open: true }, dock: { panels: [], shown: null, open: false } }, { sessionId: deskId }));
+    openFromSidebar('Add export');
+    expect(within(screen.getByRole('region', { name: 'Dock' })).getByRole('tab', { name: 'Skills' })).toBeTruthy();
+  });
+});
+
+describe('agents turned off on this machine', () => {
+  it('can still be picked for a Project of another', () => {
+    const onlyThere = onMachine(DESK, project(4, 'billing', 'git@github.com:acme/billing.git'));
+    start({ projects: [onlyThere], sessions: [], settings: { ...DEFAULT_SETTINGS, agentsOff: ['OpenCode'] } });
+    fireEvent.click(inbox().getByRole('button', { name: 'New Session' }));
+    expect(composer().getAttribute('aria-placeholder') ?? composer().parentElement!.textContent).toContain('Tell OpenCode what to do');
   });
 });
 

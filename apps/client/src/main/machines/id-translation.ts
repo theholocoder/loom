@@ -1,4 +1,4 @@
-import type { Checkout, ConversationMatch, EnvironmentStatus, ForgeItemRef, NewAttachment, Project, RemovedProject, Session, SubscriptionLimits, TerminalInfo, TranscriptItem, UnsavedSession } from '../../shared/api';
+import type { ArchiveResult, Checkout, ConversationMatch, DeleteResult, EnvironmentStatus, ForgeItemRef, NewAttachment, Project, RemovedProject, RemoveProjectResult, Session, SubscriptionLimits, TerminalInfo, TranscriptItem, UnsavedSession } from '../../shared/api';
 import { UserError } from '../../shared/errors';
 import { idOnMachine, machineOf, machineOfName, nameOnMachine, ownIdOf, ownNameOf, type MachineNumber } from '../../shared/machine-ids';
 import { PANEL_AREAS, terminalOf, terminalPanel, type PanelAreaState, type PanelId, type PanelStackState, type SessionPanels } from '../../shared/panels';
@@ -73,19 +73,15 @@ export const forgeItem: Translate<ForgeItemRef> = (value, ids) => ({ ...value, a
 
 export const optionalEnvironment = <T extends { environmentId?: string }>(value: T, ids: MachineIds): T => ({ ...value, ...(value.environmentId !== undefined && { environmentId: ids.name(value.environmentId) }) });
 
-export const keptOnMachine: Translate<NewAttachment> = (value, ids) => ('path' in value ? { ...value, path: ids.name(value.path) } : value);
+export const attachmentPath: Translate<NewAttachment> = (value, ids) => ('path' in value ? { ...value, path: ids.name(value.path) } : value);
 
-const unsaved: Translate<UnsavedSession> = withSessionId;
+const unsavedSessions: Translate<UnsavedSession[]> = each(withSessionId);
 
-export const withHeldBack = <T extends object>(value: T, ids: MachineIds): T => {
-  const { heldBack } = value as { heldBack?: UnsavedSession[] };
-  return heldBack ? { ...value, heldBack: each(unsaved)(heldBack, ids) } : value;
-};
+export const archiveResult: Translate<ArchiveResult> = (value, ids) => (!value.archived && value.heldBack ? { ...value, heldBack: unsavedSessions(value.heldBack, ids) } : value);
 
-export const withUnsaved = <T extends object>(value: T, ids: MachineIds): T => {
-  const { unsaved: sessions } = value as { unsaved?: UnsavedSession[] };
-  return sessions ? { ...value, unsaved: each(unsaved)(sessions, ids) } : value;
-};
+export const deleteResult: Translate<DeleteResult> = (value, ids) => (!value.deleted && value.heldBack ? { ...value, heldBack: unsavedSessions(value.heldBack, ids) } : value);
+
+export const removeProjectResult: Translate<RemoveProjectResult> = (value, ids) => (value.removed ? value : { ...value, unsaved: unsavedSessions(value.unsaved, ids) });
 
 const panel: Translate<PanelId> = (value, ids) => {
   const id = terminalOf(value);

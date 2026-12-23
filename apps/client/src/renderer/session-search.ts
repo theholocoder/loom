@@ -1,7 +1,7 @@
 import { mergeRequestRef, type ConversationMatch, type Project, type Session } from '../shared/api';
-import { machineOf } from '../shared/machine-ids';
 import type { MachineInView } from '../shared/machines';
-import { leadsOf } from './shown-projects';
+import { machineRunning } from './machines';
+import { onePerGroup } from './shown-projects';
 import { isSnoozed } from './Snooze';
 
 export type Filter = { kind: 'is' | 'project' | 'has' | 'machine'; value: string };
@@ -11,8 +11,9 @@ export interface SessionQuery {
   words: string[];
 }
 
-const TOKEN = /(is|project|has):(?:"([^"]*)"?|(\S*))|(\S+)/gi;
-const TOKEN_WITH_MACHINES = /(is|project|has|machine):(?:"([^"]*)"?|(\S*))|(\S+)/gi;
+const tokenWith = (kinds: string) => new RegExp(`(${kinds}):(?:"([^"]*)"?|(\\S*))|(\\S+)`, 'gi');
+const TOKEN = tokenWith('is|project|has');
+const TOKEN_WITH_MACHINES = tokenWith('is|project|has|machine');
 
 function tokenOf(machines: MachineInView[]): RegExp {
   return machines.length ? TOKEN_WITH_MACHINES : TOKEN;
@@ -46,7 +47,7 @@ export function suggestedFilters(projects: Project[], machines: MachineInView[])
     ...Object.keys(IS_FILTERS).map((value) => `is:${value}`),
     ...['mr', 'issue'].map((value) => `has:${value}`),
     ...machines.map(({ name }) => filterToken({ kind: 'machine', value: name })),
-    ...leadsOf(projects).map((p) => filterToken({ kind: 'project', value: p.name })),
+    ...onePerGroup(projects).map((p) => filterToken({ kind: 'project', value: p.name })),
   ];
 }
 
@@ -67,7 +68,7 @@ export interface SessionHit {
 export function searchSessions(sessions: Session[], projects: Project[], machines: MachineInView[], { filters, words }: SessionQuery, conversations: ConversationMatch[] = []): SessionHit[] {
   const said = new Map(conversations.map((match) => [match.id, match]));
   const projectOf = (s: Session) => projects.find((p) => p.id === s.projectId);
-  const machineNameOf = (s: Session) => machines.find(({ number }) => number === machineOf(s.id))?.name;
+  const machineNameOf = (s: Session) => machineRunning(s.id, machines)?.name;
   const passes = (s: Session, { kind, value }: Filter) => {
     switch (kind) {
       case 'is':
