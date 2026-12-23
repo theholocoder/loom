@@ -280,6 +280,7 @@ describe('in a narrow window', () => {
     openSession();
     const scrolled = recordScrollsIntoView();
     toggleInbox();
+    scrolled.length = 0;
     toggleInbox();
     expect(scrolled).toEqual([]);
     toggleInbox();
@@ -387,9 +388,9 @@ describe('the Inbox', () => {
     const main = renderApp();
     fireEvent.click(within(inbox()).getByRole('button', { name: 'Collapse the Inbox' }));
     expect(inbox().classList.contains('rail')).toBe(true);
-    expect(within(inbox()).queryByRole('button', { name: 'Fix login' })).toBeNull();
+    expect(within(inbox()).queryByRole('button', { name: 'Archived' })).toBeNull();
     expect(inboxWidth()).toBe('48px');
-    expect(within(inbox()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Show the Inbox', 'New Session', 'More ways to start', 'Search Sessions and actions', 'Settings', 'Projects', 'My merge requests', 'My issues', 'Schedules', 'Send feedback', 'Dashboard']);
+    expect(within(inbox()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Show the Inbox', 'New Session', 'More ways to start', 'Search Sessions and actions', 'Fix login', 'Fix billing', 'Settings', 'Projects', 'My merge requests', 'My issues', 'Schedules', 'Send feedback', 'Dashboard']);
     expect(within(inbox()).getByRole('button', { name: 'Show the Inbox' }).getAttribute('aria-description')).toBe('2 in the Inbox');
 
     fireEvent.click(within(inbox()).getByRole('button', { name: 'Show the Inbox' }));

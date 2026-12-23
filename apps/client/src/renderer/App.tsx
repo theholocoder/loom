@@ -66,6 +66,7 @@ import { Projects, useProjectAdder } from './Projects';
 import { DraftsProvider } from './drafts';
 import { NewSession, SessionView, useForkDraft, useNewSessionDraft, useSetupDraftsCleanup, type NewSessionChoices, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
 import type { MessageFork } from './Fork';
+import { RailSessions } from './RailSessions';
 import { useReplaceDraft } from './ReplaceDraft';
 import { awaitsAnswer, canMarkUnread, NewSessionContext } from './SessionMenu';
 import { openable } from './SessionDetails';
@@ -472,7 +473,15 @@ function Workspace() {
               <button className="icon-btn" type="button" title="Search Sessions and actions" aria-label="Search Sessions and actions" aria-haspopup="dialog" onClick={openPalette}>
                 <Search />
               </button>
-              <span className="grow" />
+              <RailSessions
+                sessions={sessions}
+                projectsWithRemoved={projectsWithRemoved}
+                groupByProject={groupByProject}
+                selectedId={behind?.id}
+                onSelect={reply}
+                command={sidebarCommand}
+                onCommandDone={() => setSidebarCommand(undefined)}
+              />
             </>
           )}
           <div ref={inboxList} className="side-fold" hidden={!layout.inboxOpen}>
@@ -485,7 +494,7 @@ function Workspace() {
               newSessionShown={view === 'new-session' && !page}
               onOpenNewSessionDraft={() => openNewSession({ projectId: currentProject })}
               onDiscardNewSessionDraft={discardNewSessionDraft}
-              command={sidebarCommand}
+              command={layout.inboxOpen ? sidebarCommand : undefined}
               onCommandDone={() => setSidebarCommand(undefined)}
             />
           </div>

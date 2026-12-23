@@ -202,7 +202,7 @@ One row of tabs in a **Panel area**, one Panel shown at a time. An area has one,
 _Avoid_: Pane, group, split (the act, not the thing)
 
 **Rail**:
-The sidebar folded to a 48px strip of icons. The user folds it, or a window under 1100px does while it is under 860px or a **Panel** shows in the **Side area** or in **Review mode**; it comes back when that ends. A width or a fold the user chose wins at every size, a sidebar they unfolded in such a window included, and only their choices are kept.
+The sidebar folded to a 48px strip of icons. Between its buttons it lists the **Inbox**'s Sessions in the Inbox's order, one Project avatar each, a **Session tree**'s one by one, with their status icon and unread dot; the open Session shows after them, set apart by a line, when it isn't in the Inbox. Hovering an avatar, or focusing it with the keyboard, shows its hover card: what the Session's row shows in the full sidebar, plus its Project and its branch, to read only. The user folds it, or a window under 1100px does while it is under 860px or a **Panel** shows in the **Side area** or in **Review mode**; it comes back when that ends. A width or a fold the user chose wins at every size, a sidebar they unfolded in such a window included, and only their choices are kept.
 _Avoid_: Collapsed Inbox, mini sidebar
 
 **Side area**:
