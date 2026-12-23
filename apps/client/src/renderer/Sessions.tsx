@@ -348,7 +348,7 @@ export function NewSession({
   const models = useCheckoutModels(chosen?.id, agent);
   const [modelPick, setModel] = useState<string | undefined>(restored?.model);
   const [effortPick, setEffort] = useState<string | undefined>(restored?.effort);
-  const sourceAgentGone = fork !== undefined && pickedAgent !== undefined && pickedAgent !== agent;
+  const sourceAgentGone = !unreachable && fork !== undefined && pickedAgent !== undefined && pickedAgent !== agent;
   const pickedModel = sourceAgentGone ? undefined : modelPick;
   const pickedEffort = sourceAgentGone ? undefined : effortPick;
   const primaryAgents = useCheckoutPrimaryAgents(chosen?.id, agent);

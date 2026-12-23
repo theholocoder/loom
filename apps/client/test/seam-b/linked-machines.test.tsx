@@ -349,6 +349,33 @@ describe('a machine that drops', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true);
   });
 
+  it('keeps the model of a held fork while its machine is hidden', async () => {
+    const agents = ['OpenCode', 'Codex'].map((name) => ({ name, state: 'ready' as const, checking: false, path: name }));
+    const environments = [environment('native'), environment(nameOnMachine(DESK, 'native'), { agents })];
+    const forked = { ...addExport, agent: 'Codex', model: 'gpt-special' };
+    const main = start({ environments, sessions: [fixLogin, forked] }, { 'sessions.start': () => session(9, 'Forked') });
+    act(() => main.publish('transcript', [{ kind: 'user', id: 1, text: 'Export as CSV' }, { kind: 'agent', id: 2, text: 'Done.', streaming: false }, { kind: 'user', id: 3, text: 'And as JSON' }], { sessionId: deskId }));
+    openFromSidebar('Add export');
+    fireEvent.click(within(screen.getByText('And as JSON').closest<HTMLElement>('.msg')!).getByRole('button', { name: 'Fork into a new Session' }));
+    await screen.findByRole('main', { name: 'New Session' });
+    act(() => {
+      main.publish('machinesInView', []);
+      main.publish('sessions', [fixLogin]);
+      main.publish('projects', [here]);
+      main.publish('environments', [environment('native')]);
+    });
+    openFromSidebar('Fix login');
+    act(() => {
+      main.publish('machinesInView', [desk]);
+      main.publish('environments', environments);
+      main.publish('projects', [here, there]);
+      main.publish('sessions', [fixLogin, forked]);
+    });
+    fireEvent.click(inbox().getByRole('button', { name: 'New Session draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(main.invoked.find(({ command }) => command === 'sessions.start')?.params).toMatchObject({ projectId: there.id, agent: 'Codex', model: 'gpt-special' }));
+  });
+
   it('says so when a new Session’s Project was removed on its machine', async () => {
     const onlyThere = onMachine(DESK, project(4, 'billing', 'git@github.com:acme/billing.git'));
     const main = start({ projects: [here, onlyThere], sessions: [session(deskId, 'Add export', { projectId: onlyThere.id })] });
