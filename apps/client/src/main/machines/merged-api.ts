@@ -77,7 +77,7 @@ export class MergedApi implements LoomApi {
       }
       case 'sessions.setPanels': {
         const { id, panels } = params as Commands['sessions.setPanels']['params'];
-        return { id, panels: this.ownerPanels.withItsBrowser(id, panels) };
+        return { id, panels: this.ownerPanels.arrange(id, panels) };
       }
       default:
         return params;
@@ -112,15 +112,17 @@ export class MergedApi implements LoomApi {
   private subscribeOwned(topic: OwnedTopic, owner: MachineNumber, params: unknown, listener: (value: unknown) => void): Unsubscribe {
     const route = OWNED_TOPICS[topic] as unknown as OwnedRoute;
     const read = translated(route, idsHere(owner));
-    const shown = (value: unknown) => (topic === 'panels' ? this.ownerPanels.withoutBrowser((params as TopicParams['panels']).sessionId, value as Topics['panels']) : value);
+    const shown = (value: unknown) => (topic === 'panels' ? this.ownerPanels.shownHere((params as TopicParams['panels']).sessionId, value as Topics['panels']) : value);
     const sent = [route.params(params, idsOnOwner(owner))] as unknown as TopicArgs<OwnedTopic>;
     let stop: Unsubscribe | undefined;
     const stopWatching = this.machines.onConnection(owner, (api) => {
       stop?.();
       stop = api && subscribeUnlessRefused(api, topic, (value) => listener(shown(read(value))), ...sent);
     });
+    const stopArranging = topic === 'panels' && this.ownerPanels.watch((params as TopicParams['panels']).sessionId, listener);
     return () => {
       stopWatching();
+      if (stopArranging) stopArranging();
       stop?.();
     };
   }

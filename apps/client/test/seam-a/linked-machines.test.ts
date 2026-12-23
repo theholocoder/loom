@@ -264,6 +264,27 @@ describe("a linked machine's ids", () => {
     expect(other.calls('sessions.setPanels')).toEqual([{ id: 1, panels: { side, dock: { panels: [], shown: null, open: true } } }]);
   });
 
+  it('keep the Panels as arranged here, when the other Loom places them elsewhere', async () => {
+    const other = new FakeMain({ sessions: [linkedSession({ branch: 'main' })] });
+    const theirs: SessionPanels = { side: { panels: ['changes', 'skills'], shown: 'skills', open: true }, dock: { panels: [], shown: null, open: false } };
+    other.publish('panels', theirs, { sessionId: 1 });
+    const { api } = await linkedTo(other);
+    const seen: SessionPanels[] = [];
+    api.subscribe('panels', (panels) => seen.push(panels), { sessionId: here(1) });
+    const arranged: SessionPanels = { side: { panels: ['changes'], shown: 'changes', open: false }, dock: { panels: ['skills'], shown: 'skills', open: true } };
+
+    await api.invoke('sessions.setPanels', { id: here(1), panels: arranged });
+    other.publish('panels', theirs, { sessionId: 1 });
+    expect(seen.at(-1)).toEqual(arranged);
+
+    other.publish('panels', { ...theirs, side: { ...theirs.side, panels: ['changes', 'skills', 'sessions'] } }, { sessionId: 1 });
+    expect(seen.at(-1)).toEqual({ ...arranged, side: { ...arranged.side, panels: ['changes', 'sessions'] } });
+
+    other.publish('panels', { ...theirs, side: { ...theirs.side, panels: ['changes'], shown: 'changes' } }, { sessionId: 1 });
+    expect(seen.at(-1)).toEqual({ side: arranged.side, dock: { panels: [], shown: null, open: false } });
+    expect(now(api, 'panels', { sessionId: here(1) })).toEqual(seen.at(-1));
+  });
+
   it('name the Environment of a Merge request’s account', async () => {
     const account = { environmentId: 'native', kind: 'github' as const, host: 'github.com', user: 'ada' };
     const other = new FakeMain({}, { 'forge.issueTimeline': () => ({ entries: [] }) });

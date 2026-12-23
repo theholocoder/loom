@@ -1,6 +1,6 @@
 # One LoomApi covers every linked machine, with the machine in each id
 
-A linked **Loom** shows **Sessions** and **Projects** of several machines (ADR 0026), and each database counts its ids from 1. We put the machine in the number: `machine × 2^32 + id`, where this machine is 0. So this machine's ids don't change, one number still names a Session in lists, drafts, tabs and shortcuts, and the renderer keeps one `LoomApi`.
+A linked **Loom** shows **Sessions** and **Projects** of several machines (ADR 0026), and each database counts its ids from 1. We put the machine in the number: `machine × 2^32 + id`, where this machine is 0. So this machine's ids don't change, one number still names a Session in lists, drafts, tabs and shortcuts, and the renderer keeps one `LoomApi`. What is named by a text, an **Environment** or a file kept on its machine, gets a prefix instead: `machine:N:<its own name>`, and nothing for this machine.
 
 The main process of the linked Loom does the rest. It merges the lists of every machine, sends each command and topic to the machine its id names, and translates ids both ways. Between two Looms, only the owning machine's own ids travel. A machine's number is the id of its link in this Loom's database, and is never used again, so an old draft can't reach another machine.
 

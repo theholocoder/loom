@@ -6,7 +6,7 @@ import { archiveRunning, useArchive } from './Archive';
 import { useReopen } from './Reopen';
 import { addToContextMenu, type ContextMenuItem, type ContextMenuSection } from './ContextMenu';
 import { useDelete } from './Delete';
-import { onSameMachine } from './machines';
+import { sharesWorktree } from './machines';
 import { Popover } from './Popover';
 import type { NewSessionWorkingCopy } from './Sessions';
 import { canSnooze, isSnoozed, SnoozeMenu } from './Snooze';
@@ -17,7 +17,7 @@ export const NewSessionContext = createContext<(projectId: number, workingCopy: 
 export function sameWorkingCopy(session: Session, sessions: Session[], project: Project): { label: string; start: NewSessionWorkingCopy } | undefined {
   const { workingCopy, branch } = session;
   if (workingCopy.kind === 'checkout') return { label: project.checkout.noGit ? 'New Session in this folder' : 'New Session in the checkout', start: { workingCopy: 'checkout' } };
-  const there = (s: Session) => onSameMachine(s, session) && s.status !== 'archived' && !s.worktreeMissing && s.workingCopy.kind === 'worktree' && s.workingCopy.path === workingCopy.path;
+  const there = (s: Session) => sharesWorktree(s, session) && s.status !== 'archived' && !s.worktreeMissing;
   if (sessions.some(there) || there(session)) {
     return { label: 'New Session in this worktree', start: { workingCopy: 'existing', existing: { worktree: { path: workingCopy.path, ...(branch ? { branch } : {}) } } } };
   }

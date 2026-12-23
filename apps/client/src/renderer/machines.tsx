@@ -14,7 +14,7 @@ export function runsHere({ id }: { id: number }): boolean {
   return machineOf(id) === THIS_MACHINE;
 }
 
-export function onSameMachine(a: { id: number }, b: { id: number }): boolean {
+function onSameMachine(a: { id: number }, b: { id: number }): boolean {
   return machineOf(a.id) === machineOf(b.id);
 }
 
@@ -30,8 +30,16 @@ export function useMachineRunning(id: number): MachineInView | undefined {
   return machineRunning(id, useMachinesInView());
 }
 
+export function environmentIsHere(id: string): boolean {
+  return machineOfName(id) === THIS_MACHINE;
+}
+
+export function sharesWorktree(a: Session, b: Session): boolean {
+  return onSameMachine(a, b) && a.workingCopy.kind === 'worktree' && b.workingCopy.kind === 'worktree' && a.workingCopy.path === b.workingCopy.path;
+}
+
 export function useOwnEnvironments(): EnvironmentStatus[] | undefined {
-  return useTopic('environments')?.filter(({ id }) => machineOfName(id) === THIS_MACHINE);
+  return useTopic('environments')?.filter(({ id }) => environmentIsHere(id));
 }
 
 export function MachineTag({ id }: { id: number }) {

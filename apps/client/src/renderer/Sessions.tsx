@@ -302,7 +302,7 @@ export function NewSession({
   const hidden = !found && lastPicked?.id === projectId && isHidden(lastPicked, projects) ? lastPicked : undefined;
   const chosen = found ?? hidden ?? projects[0];
   const machine = useMachineRunning(chosen?.id ?? THIS_MACHINE);
-  const machineGone = !!hidden || !!machine?.reconnecting;
+  const unreachable = !!hidden || !!machine?.reconnecting;
   const fork = restored?.fork;
   const [pickedWorkingCopy, setPickedWorkingCopy] = useState<FormWorkingCopy | undefined>(restored?.workingCopy ?? initialWorkingCopy?.workingCopy);
   const [pickedBase, setPickedBase] = useState<ExistingBranch | undefined>(restored?.base);
@@ -520,9 +520,9 @@ export function NewSession({
                   </div>
                 </>
               )}
-              {machineGone && (
+              {unreachable && (
                 <div className="setup-note muted" role="status">
-                  {machine ? `Reconnecting to ${machine.name}…` : "This Project's machine is offline."}
+                  {!machine ? "This Project's machine is offline." : machine.reconnecting ? `Reconnecting to ${machine.name}…` : `This Project is no longer on ${machine.name}. Pick another one.`}
                 </div>
               )}
               {locatingBranch && (
@@ -567,7 +567,7 @@ export function NewSession({
               refreshCommands={refreshCommands}
               canSendEmpty={!!issue && issue.url !== fork?.issueUrl}
               disabled={needsWorktree}
-              held={!!branchError || locatingBranch || machineGone}
+              held={!!branchError || locatingBranch || unreachable}
               remarks={<ErrorAlert error={error} />}
               agentPicker={
                 readyAgents.length > 1 && agent !== undefined ? (

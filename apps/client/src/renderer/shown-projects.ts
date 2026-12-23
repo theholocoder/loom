@@ -13,16 +13,17 @@ function identityOf({ forge }: Project): string | null {
 }
 
 export function shownProjects(projects: Project[]): ShownProject[] {
-  const firsts = new Map<string, Project>();
-  for (const project of projects) {
+  const byIdentity = new Map<string, Project[]>();
+  for (const project of projects.toSorted((a, b) => a.id - b.id)) {
     const identity = identityOf(project);
-    const first = identity === null ? undefined : firsts.get(identity);
-    if (identity !== null && (!first || project.id < first.id)) firsts.set(identity, project);
+    if (identity === null) continue;
+    const same = byIdentity.get(identity) ?? [];
+    if (!same.some(({ id }) => machineOf(id) === machineOf(project.id))) byIdentity.set(identity, [...same, project]);
   }
+  const firstOf = new Map([...byIdentity.values()].flatMap(([first, ...others]) => others.map(({ id }) => [id, first!] as const)));
   return projects.map((project) => {
-    const identity = identityOf(project);
-    const first = identity === null ? undefined : firsts.get(identity);
-    if (!first || machineOf(first.id) === machineOf(project.id)) return project;
+    const first = firstOf.get(project.id);
+    if (!first) return project;
     const { avatar: _avatar, avatarImage: _image, ...own } = project;
     const { id, name, color, avatar, avatarImage } = first;
     return { ...own, name, color, ...(avatar !== undefined && { avatar }), ...(avatarImage !== undefined && { avatarImage }), groupId: id };

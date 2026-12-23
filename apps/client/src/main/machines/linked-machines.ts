@@ -17,6 +17,8 @@ const NO_LISTS: Lists = { environments: [], projects: [], removedProjects: [], s
 
 const TOPICS = Object.keys(LIST_TOPICS) as ListTopic[];
 
+const SESSIONS_BEFORE_PROJECTS = TOPICS.toReversed();
+
 interface Machine {
   number: MachineNumber;
   name: string;
@@ -162,7 +164,7 @@ export class LinkedMachines {
     if (!machine.inView) return;
     machine.inView = false;
     machine.lists = NO_LISTS;
-    for (const topic of TOPICS) this.publish(topic);
+    for (const topic of SESSIONS_BEFORE_PROJECTS) this.publish(topic);
   }
 
   private publish<T extends ListTopic>(topic: T): void {

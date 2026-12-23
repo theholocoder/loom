@@ -211,6 +211,12 @@ describe('one Project on several machines', () => {
     expect(groups()).toEqual(['loom', 'loom-again']);
   });
 
+  it('never merges two Projects of a linked machine either, when this one has the repository too', () => {
+    const second = onMachine(DESK, project(2, 'loom-again', LOOM_ORIGIN));
+    start({ ...grouped, projects: [here, there, second], sessions: [fixLogin, addExport, session(deskId + 1, 'Tidy up', { projectId: second.id })] });
+    expect(groups()).toEqual(['loom', 'loom-again']);
+  });
+
   it('is one choice for a new Session, which starts on this machine', async () => {
     const main = start({}, { 'sessions.start': () => session(9, 'New one') });
     openFromSidebar('Add export');
@@ -327,6 +333,17 @@ describe('a machine that drops', () => {
     });
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(false);
     expect(composer().textContent).toContain('Do it');
+  });
+
+  it('says so when a new Session’s Project was removed on its machine', async () => {
+    const onlyThere = onMachine(DESK, project(4, 'billing', 'git@github.com:acme/billing.git'));
+    const main = start({ projects: [here, onlyThere], sessions: [session(deskId, 'Add export', { projectId: onlyThere.id })] });
+    openFromSidebar('Add export');
+    fireEvent.click(inbox().getByRole('button', { name: 'New Session' }));
+    await typeIn(composer(), 'Do it');
+    act(() => main.publish('projects', [here]));
+    expect(screen.getByText('This Project is no longer on desk. Pick another one.')).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true);
   });
 
   it('doesn’t send a new Session’s prompt to another machine', async () => {

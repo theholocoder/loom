@@ -713,11 +713,11 @@ function paletteActions(app: {
 }
 
 function currentProjectId(selected: Session | undefined, sessions: Session[], projects: ShownProject[]): number | undefined {
-  const leads = new Map(projects.map((p) => [p.id, groupIdOf(p)]));
-  const current = selected && leads.get(selected.projectId);
+  const groupIds = new Map(projects.map((p) => [p.id, groupIdOf(p)]));
+  const current = selected && groupIds.get(selected.projectId);
   if (current !== undefined) return current;
-  const latest = sessions.filter((s) => leads.has(s.projectId)).reduce<Session | undefined>((latest, s) => (!latest || s.updatedAt > latest.updatedAt ? s : latest), undefined);
-  return latest && leads.get(latest.projectId);
+  const latest = sessions.filter((s) => groupIds.has(s.projectId)).reduce<Session | undefined>((latest, s) => (!latest || s.updatedAt > latest.updatedAt ? s : latest), undefined);
+  return latest && groupIds.get(latest.projectId);
 }
 
 function opensOnDraft({ projectId, fromIssue, workingCopy, restore }: NewSessionStart, choices: NewSessionChoices | undefined): boolean {

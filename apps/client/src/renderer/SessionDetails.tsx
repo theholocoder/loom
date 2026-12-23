@@ -9,7 +9,7 @@ import { RemovedTag, useRemovedProject } from './Archive';
 import { baseName } from '../shared/paths';
 import { copyable } from './ContextMenu';
 import { useCopy } from './copy';
-import { onSameMachine, runsHere, useMachineRunning } from './machines';
+import { runsHere, sharesWorktree, useMachineRunning } from './machines';
 import { DetailsRow } from './DetailsRow';
 import { defaultModelOf, listedModels, ModelName } from './ModelPicker';
 import { primaryAgentOf, useSessionModels, useSessionPrimaryAgents } from './checkout';
@@ -40,7 +40,7 @@ export function SessionDetails({ session, project, anchor, onClose, onError }: {
   const worktreeRemoved =
     workingCopy.kind === 'worktree' &&
     session.status === 'archived' &&
-    !sessions?.some((s) => s.id !== session.id && onSameMachine(s, session) && s.status !== 'archived' && s.workingCopy.kind === 'worktree' && s.workingCopy.path === workingCopy.path);
+    !sessions?.some((s) => s.id !== session.id && sharesWorktree(s, session) && s.status !== 'archived');
 
   return (
     <Popover anchor={anchor} role="dialog" label="Session details" className="details" maxHeight={DETAILS_MAX_HEIGHT} onClose={onClose}>
