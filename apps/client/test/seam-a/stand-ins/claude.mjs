@@ -16,7 +16,8 @@ if (args[0] === '--version') {
   const { type, request_id, request } = JSON.parse(readFileSync(0, 'utf8'));
   if (type !== 'control_request' || request.subtype !== 'initialize') process.exit(2);
   const agents = JSON.parse(JSON.stringify(script.agents ?? []).replaceAll('{cwd}', process.cwd()));
-  process.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id, response: { agents } } }) + '\n');
+  const models = (script.acp?.models ?? []).map(({ value, name, efforts }) => ({ value, displayName: name, ...(efforts?.length ? { supportsEffort: true, supportedEffortLevels: efforts } : {}) }));
+  process.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id, response: { agents, models } } }) + '\n');
 } else {
   process.stderr.write(`claude stand-in: unexpected arguments ${JSON.stringify(args)}\n`);
   process.exitCode = 2;

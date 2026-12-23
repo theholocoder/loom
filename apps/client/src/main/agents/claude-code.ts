@@ -3,8 +3,10 @@ import { CLAUDE_CODE_NAME, type AgentCommand, type AgentStatus, type SkillSource
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import { CLAUDE_CODE_LOOM_TOOLS, type AcpAdapter, type AcpProfile, type AcpSteering, type AcpSubagents, type BackgroundCommandNews, type SessionUpdate, type SubagentNews } from './acp-adapter';
 import { askedCommands } from './asked-commands';
+import { claudeCodeEfforts } from './claude-code-efforts';
 import { claudeCodeSubagentTypes } from './claude-code-subagent-types';
 import { claudeCodeUsage, unifiedWindowsReport } from './claude-code-usage';
+import type { AgentEnvironment } from './adapter';
 import type { WrapperInstaller } from './claude-agent-acp';
 import type { Agent, CheckoutOffer, DetectContext } from './registry';
 import { isOlder, parseVersion } from './version';
@@ -228,7 +230,7 @@ export function claudeCodeAgent(wrapper: WrapperInstaller, adapter: AcpAdapter):
     command: CLAUDE_COMMAND,
     adapter,
     detect: (call, context) => detectClaudeCode(call, context, wrapper),
-    probeCheckout: (call, directory, environment) => probeClaudeCheckout(call, directory, adapter.probe(environment, directory)),
+    probeCheckout: (call, directory, environment) => probeClaudeCheckout(call, directory, environment, adapter),
     listSubagentTypes: (_call, directory, environment) => claudeCodeSubagentTypes(environment, directory),
     readSkill: readClaudeSkill,
   };
@@ -273,9 +275,13 @@ async function detectClaudeCode(call: BridgeCall, { bridge, local, report }: Det
   return { ...status, state: 'ready' };
 }
 
-async function probeClaudeCheckout(call: BridgeCall, directory: string, probed: Promise<CheckoutOffer>): Promise<CheckoutOffer> {
-  const [offer, skills] = await Promise.all([probed, claudeSkillsIn(call, directory)]);
-  return { ...offer, commands: offer.commands.map((command) => asSkillIfListed(command, skills.get(command.name))) };
+async function probeClaudeCheckout(call: BridgeCall, directory: string, environment: AgentEnvironment, adapter: AcpAdapter): Promise<CheckoutOffer> {
+  const [offer, skills, efforts] = await Promise.all([adapter.probe(environment, directory), claudeSkillsIn(call, directory), claudeCodeEfforts(environment, directory)]);
+  return {
+    ...offer,
+    models: offer.models.map((model) => ({ ...model, ...(efforts.has(model.id) && { efforts: efforts.get(model.id) }) })),
+    commands: offer.commands.map((command) => asSkillIfListed(command, skills.get(command.name))),
+  };
 }
 
 async function claudeSkillsIn(call: BridgeCall, directory: string): Promise<Map<string, SkillSource>> {
