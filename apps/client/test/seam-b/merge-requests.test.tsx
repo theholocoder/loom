@@ -500,6 +500,7 @@ describe("the Session's Merge request", () => {
     open(main);
     const chip = within(glance()).getByRole('button', { name: '1 review, changes requested: show them' });
     expect(chip.textContent).toBe('1 review');
+    expect(chip.closest('[data-chip]')).toBe(within(glance()).getByRole('button', { name: 'Merge request !12' }).closest('[data-chip]'));
     expect(chip.querySelector('.tone-pending')).not.toBeNull();
 
     fireEvent.click(chip);

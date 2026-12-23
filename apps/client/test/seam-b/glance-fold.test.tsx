@@ -8,8 +8,8 @@ import type { Schedule } from '../../src/shared/schedules';
 import { FakeMain, HIDDEN_PANELS } from './fake-main';
 import { openFromSidebar } from './sidebar';
 
-const WHOLE: Record<string, number> = { branch: 200, schedule: 100, 'merge-request': 60, checks: 90, reviews: 80, changes: 130, issue: 60, usage: 100, sessions: 120, subagents: 100, servers: 80, commands: 160 };
-const COMPACT: Record<string, number> = { ...WHOLE, reviews: 40, changes: 80 };
+const WHOLE: Record<string, number> = { branch: 200, schedule: 100, 'merge-request': 230, changes: 130, issue: 60, usage: 100, sessions: 120, subagents: 100, servers: 80, commands: 160 };
+const COMPACT: Record<string, number> = { ...WHOLE, 'merge-request': 190, changes: 80 };
 const MORE = 40;
 
 let stripWidth = Infinity;
@@ -111,7 +111,7 @@ const shown = () => row().filter((chip) => !chip.classList.contains('folded')).m
 const more = () => strip().querySelector<HTMLElement>(':scope > .more')!;
 const moreButton = () => within(strip()).getByRole('button', { name: /^\+\d+ more$/ });
 const listed = () => [...screen.getByRole('dialog', { name: 'More at a glance' }).querySelectorAll<HTMLElement>('[data-chip]')].map((chip) => chip.dataset.chip);
-const EVERY = ['branch', 'schedule', 'issue', 'merge-request', 'checks', 'reviews', 'changes', 'usage', 'sessions', 'subagents', 'servers', 'commands'];
+const EVERY = ['branch', 'schedule', 'issue', 'merge-request', 'changes', 'usage', 'sessions', 'subagents', 'servers', 'commands'];
 
 describe('a Glance strip with every chip', () => {
   it('shows them all, whole, when they fit', () => {
@@ -129,13 +129,11 @@ describe('a Glance strip with every chip', () => {
   });
 
   it.each([
-    [1189, ['branch', 'issue', 'merge-request', 'checks', 'reviews', 'changes', 'usage', 'sessions', 'subagents', 'servers', 'commands']],
-    [310, ['merge-request', 'checks', 'reviews', 'changes']],
-    [309, ['merge-request', 'checks', 'reviews']],
-    [170, ['checks', 'reviews']],
-    [130, ['checks']],
-    [20, ['checks']],
-  ])('in %ipx, keeps what fits, CI and the reviews last to go', (width, kept) => {
+    [1189, ['branch', 'issue', 'merge-request', 'changes', 'usage', 'sessions', 'subagents', 'servers', 'commands']],
+    [310, ['merge-request', 'changes']],
+    [309, ['merge-request']],
+    [20, ['merge-request']],
+  ])('in %ipx, keeps what fits, the Merge request with its CI and reviews last to go', (width, kept) => {
     renderStrip(width);
     expect(shown()).toEqual(kept);
     expect(moreButton().textContent).toBe(`+${EVERY.length - kept.length}`);
