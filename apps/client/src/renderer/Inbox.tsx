@@ -20,6 +20,7 @@ import { isBlocked, reasonText, SessionReason } from './SessionReason';
 import { isSnoozed, SnoozeButton } from './Snooze';
 import { canMarkUnread, useSessionMenu } from './SessionMenu';
 import { copyable } from './ContextMenu';
+import { emptySidebarList, sidebarItem, sidebarList, useSidebarKeys } from './sidebar-keys';
 import { UnreadDot } from './UnreadDot';
 
 export interface InboxProps {
@@ -34,6 +35,7 @@ export interface InboxProps {
 }
 
 export function InboxList({ sessions: current, projectsWithRemoved, groupByProject, selectedId, onSelect, newSessionShown, onOpenNewSessionDraft, onDiscardNewSessionDraft }: InboxProps) {
+  const keys = useSidebarKeys();
   const now = useNow();
   const drafted = useDraftedSessionIds();
   const sessions = current.map(placedWhereItWas);
@@ -68,7 +70,7 @@ export function InboxList({ sessions: current, projectsWithRemoved, groupByProje
     const open = !collapsed.has(treeId);
     return (
       <div key={`tree-${treeId}`} role="listitem" aria-label={title} className="session-tree">
-        <button type="button" className="session-tree-head" aria-expanded={open} onClick={() => toggleTree(treeId)}>
+        <button type="button" className="session-tree-head" {...sidebarItem(`tree-${treeId}`)} aria-expanded={open} onClick={() => toggleTree(treeId)}>
           <ChevronRight className={`sm chev${open ? ' open' : ''}`} aria-hidden="true" />
           <NestedSessionsIcon className="sm" aria-hidden="true" />
           <span className="grow ellipsis">{title}</span>
@@ -92,11 +94,11 @@ export function InboxList({ sessions: current, projectsWithRemoved, groupByProje
   const holdsViewed = (list: Session[]) => list.some((s) => s.id === selectedId);
   const viewedCard = (label: string, list: Session[]) => holdsViewed(list) && sectionCards(label, list.filter((s) => s.id === selectedId));
   return (
-    <>
+    <div ref={keys} className="side-lists">
       <div className="side-list">
         <NewSessionDraftEntry
           render={(draft) => (
-            <div role="list" aria-label="Drafts">
+            <div role="list" aria-label="Drafts" {...sidebarList('Drafts')}>
               <NewSessionDraftCard
                 draft={draft}
                 project={projectsWithRemoved.find((p) => p.id === draft.projectId)}
@@ -114,15 +116,17 @@ export function InboxList({ sessions: current, projectsWithRemoved, groupByProje
           {blocked > 0 && <span className="blocked-count">{blocked} blocked</span>}
           {entries.length}
         </div>
-        {entries.length === 0 ? <div className="empty">Nothing needs you right now.</div> : groupByProject ? (
-          inboxGroups(entries, projectsWithRemoved).map(({ project, sessions: grouped }) => (
-            <ProjectGroup key={project.id} screen="inbox" group={groupKeyOf(project)} name={project.name} count={grouped.length} unread={grouped.some((s) => s.unread)}>
-              {sectionCards(project.name, grouped)}
-            </ProjectGroup>
-          ))
-        ) : (
-          sectionCards('Inbox', entries)
-        )}
+        <div {...sidebarList('Inbox')}>
+          {entries.length === 0 ? <div key="empty" className="empty" {...emptySidebarList}>Nothing needs you right now.</div> : groupByProject ? (
+            inboxGroups(entries, projectsWithRemoved).map(({ project, sessions: grouped }) => (
+              <ProjectGroup key={project.id} screen="inbox" group={groupKeyOf(project)} name={project.name} count={grouped.length} unread={grouped.some((s) => s.unread)}>
+                {sectionCards(project.name, grouped)}
+              </ProjectGroup>
+            ))
+          ) : (
+            sectionCards('Inbox', entries)
+          )}
+        </div>
       </div>
       <div className="side-bottom">
         <Section label="Pending approval" icon={Hourglass} sessions={pending} opensOn={holdsViewed(pending)}>
@@ -138,7 +142,19 @@ export function InboxList({ sessions: current, projectsWithRemoved, groupByProje
           {sectionCards('Archived', archived, { grouped: false })}
         </Section>
       </div>
-    </>
+      <div className="side-keys">
+        <span>
+          <kbd>↑</kbd>
+          <kbd>↓</kbd> move
+        </span>
+        <span>
+          <kbd>→</kbd> actions
+        </span>
+        <span>
+          <kbd>Enter</kbd> open
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -329,7 +345,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
       title={tooltip}
       onContextMenu={menu.onContextMenu}
     >
-      <button type="button" className="open" aria-label={session.title} aria-current={selected ? 'true' : undefined} onClick={() => onSelect(session)}>
+      <button type="button" className="open" {...sidebarItem(`session-${session.id}`)} aria-label={session.title} aria-current={selected ? 'true' : undefined} onClick={() => onSelect(session)}>
         {!nested && (
           <span className="av-badged" title={project.name}>
             <ProjectAvatar project={project} size={26} />
@@ -483,7 +499,7 @@ function NewSessionDraftCard({ draft, project, selected, onOpen, onDiscard }: { 
   const excerpt = draft.text.trim().split('\n')[0] || draft.files.join(', ');
   return (
     <div role="listitem" aria-label="New Session draft" className={['item', 'B-item', 'draft', selected && 'sel'].filter(Boolean).join(' ')} style={{ '--actions': 1 } as CSSProperties}>
-      <button type="button" className="open" aria-label="New Session draft" aria-current={selected ? 'true' : undefined} onClick={onOpen}>
+      <button type="button" className="open" {...sidebarItem('draft')} aria-label="New Session draft" aria-current={selected ? 'true' : undefined} onClick={onOpen}>
         {project ? (
           <span className="av-badged" title={project.name}>
             <ProjectAvatar project={project} size={26} />
@@ -530,8 +546,8 @@ function Section({ label, icon: Icon, sessions, opensOn = false, shownWhenEmpty 
   if (sessions.length === 0 && !shownWhenEmpty) return null;
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
-    <>
-      <button className="section-head" type="button" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div className="side-section" {...sidebarList(label)}>
+      <button className="section-head" type="button" {...sidebarItem('section')} aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>
         <Chevron className="sm" />
         <Icon className="sm" />
         {label}
@@ -540,6 +556,6 @@ function Section({ label, icon: Icon, sessions, opensOn = false, shownWhenEmpty 
         {sessions.length}
       </button>
       {open ? children : collapsed}
-    </>
+    </div>
   );
 }

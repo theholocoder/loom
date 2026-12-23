@@ -2,7 +2,7 @@ import { createContext, createElement, useContext, useMemo, type ReactNode } fro
 import { bindingsOf, DEFAULT_KEYBINDINGS, isSymbol, SHORTCUTS, type Bindings, type Shortcut, type ShortcutEntry } from '../shared/shortcuts';
 import { useTopic } from './api';
 
-export { SHORTCUTS, shortcutLabel, type Bindings, type Shortcut, type ShortcutEntry, type ShortcutName } from '../shared/shortcuts';
+export { ariaShortcut, SHORTCUTS, shortcutLabel, type Bindings, type Shortcut, type ShortcutEntry, type ShortcutName } from '../shared/shortcuts';
 
 export function matchesShortcut(shortcut: Shortcut | undefined, event: KeyboardEvent): boolean {
   if (!shortcut || event.altKey || !!shortcut.ctrl !== (event.ctrlKey || event.metaKey)) return false;

@@ -538,6 +538,7 @@ function PanelStackView({
             {
               label: 'Review mode',
               icon: Maximize2,
+              shortcut: panel === 'changes' ? ('reviewChanges' as const) : undefined,
               run: () => {
                 control.show(panel);
                 control.toggleReview(panel);

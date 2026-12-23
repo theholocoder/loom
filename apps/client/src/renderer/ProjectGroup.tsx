@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import { createContext, useContext, useState, type ReactNode } from 'react';
+import { sidebarItem } from './sidebar-keys';
 import { UnreadDot } from './UnreadDot';
 
 export type GroupedScreen = 'inbox' | 'issues' | 'merge-requests';
@@ -37,7 +38,7 @@ export function ProjectGroup({ screen, group, name, count, unread = false, child
   return (
     <section className="project-group" aria-label={name}>
       <h2>
-        <button type="button" aria-expanded={!folded} onClick={() => groups.setFolded(screen, group, !folded)}>
+        <button type="button" {...sidebarItem(`group-${group}`)} aria-expanded={!folded} onClick={() => groups.setFolded(screen, group, !folded)}>
           <ChevronRight className={`sm chev${folded ? '' : ' open'}`} aria-hidden="true" />
           <span className="grow ellipsis">{name}</span>
           {folded && unread && <UnreadDot />}

@@ -119,8 +119,8 @@ export function SessionHeader({
   const run = (command: 'sessions.openInEditor' | 'sessions.openInTerminal') => attempt(onError, () => api.invoke(command, { id: session.id }));
   const menuSections = (): ContextMenuSection[] => [
     [
-      { label: 'Session details…', icon: Info, run: () => onPopover({ kind: 'details', from: 'menu' }) },
-      { label: 'Open in editor', icon: CodeXml, disabled: !canOpen, run: () => run('sessions.openInEditor') },
+      { label: 'Session details…', icon: Info, shortcut: 'sessionDetails', run: () => onPopover({ kind: 'details', from: 'menu' }) },
+      { label: 'Open in editor', icon: CodeXml, shortcut: 'openInEditor', disabled: !canOpen, run: () => run('sessions.openInEditor') },
       { label: 'Open in terminal', icon: SquareTerminal, disabled: !canOpen, run: () => run('sessions.openInTerminal') },
       ...(hasGit ? [{ label: 'Copy branch name', icon: Copy, disabled: !session.branch, run: () => session.branch && copyText(session.branch) }] : []),
     ],

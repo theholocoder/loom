@@ -233,3 +233,45 @@ describe('the shortcuts as the user has them', () => {
     expect(openSessionTitle()).toBe('Session 1');
   });
 });
+
+describe('the keys in menus', () => {
+  const keysIn = (name: string) =>
+    Object.fromEntries(
+      within(screen.getByRole('menu', { name }))
+        .getAllByRole('menuitem')
+        .flatMap((item) => {
+          const keys = item.querySelector('kbd')?.textContent;
+          return keys ? [[item.getAttribute('aria-label'), [keys, item.getAttribute('aria-keyshortcuts')]]] : [];
+        }),
+    );
+  const openContextMenu = () => fireEvent.contextMenu(screen.getByRole('listitem', { name: 'Session 1' }));
+
+  it('are each action’s own, on a row and in the Session header', () => {
+    renderApp();
+    openContextMenu();
+    expect(keysIn('Context menu')).toEqual({ Archive: ['E', 'E'], 'Mark unread': ['U', 'U'] });
+    press('Escape');
+    press('j', {}, document.body);
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(keysIn('Session actions')).toEqual({ 'Session details…': ['Ctrl I', 'Control+I'], 'Open in editor': ['Ctrl Shift E', 'Control+Shift+E'], Archive: ['E', 'E'], 'Mark unread': ['U', 'U'] });
+  });
+
+  it('are the remapped ones, and none for a removed one', () => {
+    renderApp({ remapped: { archive: { key: 'x', ctrl: true, shift: true }, markUnread: null }, singleKeys: true });
+    openContextMenu();
+    expect(keysIn('Context menu')).toEqual({ Archive: ['Ctrl Shift X', 'Control+Shift+X'] });
+  });
+
+  it('are none for the single keys turned off', () => {
+    renderApp({ remapped: {}, singleKeys: false });
+    openContextMenu();
+    expect(keysIn('Context menu')).toEqual({});
+  });
+
+  it('leave out Archive on a Session awaiting an answer, which the key doesn’t archive', () => {
+    const main = renderApp();
+    act(() => main.publish('sessions', [{ ...session(1), waitingReason: 'question' }]));
+    openContextMenu();
+    expect(keysIn('Context menu')).toEqual({ 'Mark unread': ['U', 'U'] });
+  });
+});

@@ -23,6 +23,10 @@ export function shortcutLabel({ key, ctrl, shift }: Shortcut): string {
   return [ctrl && 'Ctrl', shift && !isSymbol(key) && 'Shift', name].filter(Boolean).join(' ');
 }
 
+export function ariaShortcut(shortcut: Shortcut): string {
+  return shortcutLabel(shortcut).replace(/^Ctrl/, 'Control').replaceAll(' ', '+');
+}
+
 export function sameShortcut(a: Shortcut, b: Shortcut): boolean {
   return a.key === b.key && !!a.ctrl === !!b.ctrl && (isSymbol(a.key) || !!a.shift === !!b.shift);
 }

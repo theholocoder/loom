@@ -27,6 +27,10 @@ export function canMarkUnread(session: Session): boolean {
   return session.status !== 'archived' && !archiveRunning(session) && !session.worktreeMissing && !session.unread;
 }
 
+export function awaitsAnswer(session: Session): boolean {
+  return session.status === 'waiting' && (session.waitingReason === 'approval' || session.waitingReason === 'question');
+}
+
 export interface SessionMenu {
   onContextMenu: (event: ReactMouseEvent) => void;
   sections: () => ContextMenuSection[];
@@ -60,12 +64,12 @@ export function useSessionMenu(session: Session, onError: (message: string) => v
     const archived = session.status === 'archived';
     const archiveOrReopen: ContextMenuItem = archived
       ? { label: 'Reopen', icon: ArchiveRestore, disabled: !project, run: () => void reopener.reopen(session).catch(fail) }
-      : { label: 'Archive', icon: Archive, run: () => void archiver.archive(session).catch(fail) };
+      : { label: 'Archive', icon: Archive, shortcut: awaitsAnswer(session) ? undefined : 'archive', run: () => void archiver.archive(session).catch(fail) };
     return [
       [{ label: same?.label ?? 'New Session here', icon: MessageSquarePlus, disabled: !same, run: () => same && newSession(session.projectId, same.start) }, ...(archived ? [] : [pin, snooze])],
       [
         { label: 'Rename…', icon: Pencil, disabled: !project, open: (anchor, close) => <RenameSession anchor={anchor} session={session} onClose={close} onError={onError} /> },
-        { label: 'Mark unread', icon: Mail, disabled: !canMarkUnread(session), run: () => void api.invoke('sessions.setUnread', { id: session.id, unread: true }).catch(fail) },
+        { label: 'Mark unread', icon: Mail, shortcut: 'markUnread', disabled: !canMarkUnread(session), run: () => void api.invoke('sessions.setUnread', { id: session.id, unread: true }).catch(fail) },
       ],
       [
         archiveOrReopen,
