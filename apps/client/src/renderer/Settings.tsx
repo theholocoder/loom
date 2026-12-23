@@ -462,6 +462,30 @@ function ClearBrowserData() {
   );
 }
 
+function BrowserSites() {
+  const api = useApi();
+  const { browserSites } = useTopic('settings') ?? DEFAULT_SETTINGS;
+  const { busy, error, run } = useAction();
+  if (!browserSites.length) return <p className="muted">None yet. When an agent asks to use a site, “Approve always” adds it here.</p>;
+  return (
+    <>
+      <ul className="site-list" aria-label="Sites always allowed">
+        {browserSites.map((site) => (
+          <li key={site}>
+            <span className="tech ellipsis" title={site}>
+              {site}
+            </span>
+            <button className="icon-btn sm" type="button" title="Remove" aria-label={`Remove ${site}`} disabled={busy} onClick={() => void run(() => api.invoke('settings.setBrowserSite', { site, allowed: false }))}>
+              <X className="sm" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <ErrorAlert error={error} />
+    </>
+  );
+}
+
 const NestedSessionsOn = onOffSetting((s) => s.nestedSessions, (api, on) => api.invoke('settings.set', { nestedSessions: on }));
 const PreReleases = onOffSetting((s) => s.preReleases, (api, on) => api.invoke('settings.set', { preReleases: on }));
 const DeleteMergedBranches = onOffSetting((s) => s.deleteMergedBranches, (api, on) => api.invoke('settings.set', { deleteMergedBranches: on }));
@@ -1136,6 +1160,14 @@ const SECTIONS: SettingsSection[] = [
         description: 'A Browser Panel in each Session, with a page you and the agent share. The agent can open the app it works on, look at it and use it while you watch.',
         keywords: 'web page preview localhost panel',
         Control: BrowserOn,
+      },
+      {
+        title: 'Sites always allowed',
+        description: 'The sites every Session’s agent may use without asking you. Pages served on this machine are always allowed. A site you remove is asked for again.',
+        keywords: 'browser site approval always tailscale host allow',
+        wide: true,
+        shownWhen: (settings) => settings.browser,
+        Control: BrowserSites,
       },
       {
         title: 'Browser data',

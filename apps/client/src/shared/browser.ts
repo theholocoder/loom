@@ -37,6 +37,10 @@ export function siteOf(address: string): string | undefined {
   return hostname.replace(/\.$/, '');
 }
 
+export function isSite(value: unknown): value is string {
+  return typeof value === 'string' && siteOf(`https://${value}`) === value;
+}
+
 export function isLocalSite(site: string): boolean {
   return site === 'localhost' || site.endsWith('.localhost') || site === '[::1]' || (IPV4.test(site) && site.startsWith('127.'));
 }

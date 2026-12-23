@@ -1279,6 +1279,8 @@ input.toggle:disabled { cursor: not-allowed; }
 .welcome h2 { font-size: 13px; font-weight: 650; margin: 18px 0 0; color: var(--muted); }
 .environment-check { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .environment-check .row { gap: 8px; flex-wrap: wrap; }
+.site-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.site-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .agent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 
 .theme-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }

@@ -5,13 +5,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import type { EnvironmentStatus, LoomApi, ToolItem, TranscriptItem } from '../src/shared/api';
+import type { Attachment, EnvironmentStatus, LoomApi, ToolItem, TranscriptItem } from '../src/shared/api';
 import type { PreloadedApi } from '../src/shared/list-changes';
 import type { BrowserPage } from '../src/shared/browser';
 import { Machine } from '../test/seam-a/machine';
 
 const appDir = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
-const args = [...(process.env.CI && process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.env.LOOM_SMOKE_HEADLESS ? ['--ozone-platform=headless'] : []), appDir];
+const SITES = '--host-resolver-rules=MAP *.test 127.0.0.1';
+const args = [SITES, ...(process.env.CI && process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.env.LOOM_SMOKE_HEADLESS ? ['--ozone-platform=headless'] : []), appDir];
 
 const SHOP = `<!doctype html><title>Shop</title><h1>Shop</h1>
 <label>Name <input></label><button>Add</button><ul></ul>
@@ -23,7 +24,13 @@ const SHOP = `<!doctype html><title>Shop</title><h1>Shop</h1>
   };
 </script>`;
 
+const framed = (site: string) => `<!doctype html><title>Framed</title><button>Own</button>
+<div style="height:600px"></div><iframe id="other" src="http://${site}/secret" style="width:300px;height:200px;border:0;margin-left:50px"></iframe><div style="height:600px"></div>`;
+
 const PAGES: Record<string, string> = {
+  '/secret': '<!doctype html><title>Secret</title><body style="margin:0;background:red"><input autofocus aria-label="Amount" style="width:280px;height:180px">',
+  '/links': '<title>Links</title><h1>Links</h1><button onclick="location.href = document.body.dataset.to">Leave</button>',
+  '/sign-in': '<title>Sign in</title><h1>Sign in</h1><script>window.opener.postMessage([typeof require, typeof process, typeof window.loom].join(), "*")</script>',
   '/': SHOP,
   '/form': `<!doctype html><title>Form</title><script>window.say = (text) => document.querySelector('output').append(text + '. ');</script>
 <input aria-label="Name" value="Ada"><input aria-label="Day" type="date"><select aria-label="Size"><option>Small</option><option>Large</option></select>
@@ -44,13 +51,18 @@ let userDataDir: string;
 let machine: Machine;
 let server: Server;
 let address: string;
+let visits: string[];
 let app: ElectronApplication;
 let window: Page;
 
 test.beforeEach(async () => {
   userDataDir = mkdtempSync(join(tmpdir(), 'loom-browser-'));
   machine = new Machine();
-  server = createServer(({ url = '/' }, response) => {
+  visits = [];
+  server = createServer(({ url = '/', headers }, response) => {
+    visits.push(headers.host + url);
+    if (url === '/to-bank') return response.writeHead(302, { location: `http://${at('bank.test')}/secret` }).end();
+    if (url === '/framed') return response.writeHead(200, { 'content-type': 'text/html' }).end(framed(at(headers.host!.startsWith('a.') ? 'b.shop.test' : 'bank.test')));
     if (url === '/to-a-file') return response.writeHead(302, { location: 'file:///etc/hostname' }).end();
     if (!(url in PAGES)) return response.writeHead(404).end();
     response.writeHead(200, { 'content-type': 'text/html' }).end(PAGES[url]);
@@ -76,6 +88,8 @@ test.afterEach(async () => {
   server?.close();
   for (const folder of [userDataDir, machine.dir]) rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
+
+const at = (host: string) => `${host}:${new URL(address).port}`;
 
 type Turns = NonNullable<NonNullable<Parameters<Machine['installOpencode']>[0]['acp']>['promptTurns']>;
 
@@ -114,6 +128,13 @@ function agentTurns(): Turns {
     'Ask first': [{ chunks: [opens('/form'), uses('browser_snapshot'), act('click', { ref: 'e13' }), uses('browser_snapshot'), 'Asked.'] }],
     'Share the page': [
       { chunks: [opens('/form'), uses('browser_snapshot'), { hold: 'taken' }, act('click', { ref: 'e12' }), uses('browser_snapshot'), { hold: 'given back' }, act('click', { ref: 'e12' }), 'Shared.'] },
+    ],
+    'Go to the bank': [{ chunks: [opens('/to-bank'), uses('browser_snapshot'), opens('/links'), uses('browser_snapshot'), { hold: 'link' }, act('click', { ref: 'e3' }), uses('browser_snapshot'), 'Went.'] }],
+    'Look at a frame': [
+      { chunks: [opens('/framed'), uses('browser_snapshot', { image: true }), act('scroll', { deltaY: 500 }), { hold: 'scrolled' }, act('click', { x: 200, y: 250 }), { hold: 'focused' }, act('press', { key: 'a' }), act('type', { text: 'abc' }), uses('browser_snapshot', { image: true }), 'Looked.'] },
+    ],
+    'Look at a near frame': [
+      { chunks: [uses('browser_open', { address: `http://${at('a.shop.test')}/framed` }), uses('browser_snapshot', { image: true }), act('scroll', { deltaY: 500 }), { hold: 'scrolled' }, act('click', { x: 200, y: 250 }), { hold: 'focused' }, act('press', { key: 'a' }), act('type', { text: 'abc' }), uses('browser_snapshot', { image: true }), 'Looked.'] },
     ],
     'Check the stuck page': [{ chunks: [opens('/stuck'), { hold: 'stuck' }, uses('browser_snapshot'), opens('/'), uses('browser_snapshot'), 'Checked.'] }],
   };
@@ -167,7 +188,7 @@ const page = () =>
 
 const inPage = <T>(script: string): Promise<T> =>
   app.evaluate(({ webContents, session }, code) => {
-    const own = webContents.getAllWebContents().find((contents) => contents.session !== session.defaultSession);
+    const own = webContents.getAllWebContents().findLast((contents) => contents.session === session.fromPartition('persist:loom-browser'));
     return own!.executeJavaScript(code) as Promise<never>;
   }, script) as Promise<T>;
 
@@ -273,4 +294,80 @@ test('tells the agent that an alert waits for the user', async () => {
 
   expect(asked!.output).toContain('alert: Sure?');
   expect(read).toMatchObject({ status: 'failed', output: expect.stringContaining('Only the user can answer it') });
+});
+
+const attached = (id: number, { name, hash }: Attachment) =>
+  window.evaluate(async (what) => btoa(String.fromCodePoint(...(await (globalThis as unknown as { loom: LoomApi }).loom.invoke('sessions.attachment', what)))), { id, name, hash });
+
+const colours = (png: string) =>
+  app.evaluate(({ nativeImage }, data) => {
+    const pixels = nativeImage.createFromBuffer(Buffer.from(data, 'base64')).toBitmap();
+    const count = (colour: number[]) => {
+      let found = 0;
+      for (let at = 0; at < pixels.length; at += 4) if (colour.every((part, i) => pixels[at + i] === part)) found++;
+      return found;
+    };
+    return { red: count([0, 0, 255, 255]), grey: count([128, 128, 128, 255]) };
+  }, png);
+
+async function viewWorking(title: string): Promise<void> {
+  const inbox = window.getByRole('complementary', { name: 'Inbox' });
+  await inbox.getByRole('button', { name: title }).click();
+}
+
+test('asks before the agent reaches a site, through a redirect or a link, and sends it nothing until then', async () => {
+  const id = await start('Go to the bank');
+  await viewWorking('Go to the bank');
+  await expect(window.getByRole('group', { name: 'Approval request' })).toContainText('bank.test');
+  expect(visits.filter((visit) => visit.startsWith('bank'))).toEqual([]);
+  await window.getByRole('button', { name: 'Approve once' }).click();
+  const [opened, read, , links] = await ran(id, 4);
+  expect(opened!.output).toContain(`address: http://${at('bank.test')}/secret`);
+  expect(read!.output).toContain('- textbox "Amount"');
+  expect(links!.output).toContain('- heading "Links"');
+  visits = [];
+  await inPage(`document.body.dataset.to = 'http://${at('bank.test')}/secret'`);
+  machine.release('link');
+  await window.getByRole('button', { name: 'Deny' }).click();
+  const cards = await ran(id, 6);
+
+  expect(visits).toEqual([]);
+  expect(cards[4]!.output).toContain('Loom stopped the page from going to bank.test: the user has not allowed it');
+  expect(await inPage('document.title')).toBe('Links');
+});
+
+for (const [prompt, own] of [['Look at a frame', 'localhost'], ['Look at a near frame', 'a.shop.test']] as const) {
+  test(`keeps the agent out of a frame of a site it may not use, on ${own}`, async () => {
+    await window.evaluate(() => (globalThis as unknown as { loom: LoomApi }).loom.invoke('settings.setBrowserSite', { site: 'a.shop.test', allowed: true }));
+    const id = await start(prompt);
+    await ran(id, 3);
+    await window.waitForTimeout(500);
+    machine.release('scrolled');
+    await ran(id, 4);
+    await inPage(`document.querySelector('iframe').focus()`);
+    await window.waitForTimeout(300);
+    machine.release('focused');
+    const cards = await ran(id, 7);
+
+    expect(cards.map(({ status }) => status)).toEqual(['completed', 'completed', 'completed', 'failed', 'failed', 'failed', 'completed']);
+    for (const { output } of cards.slice(3, 6)) expect(output).toContain("the user hasn't allowed you to use");
+    for (const { output } of [cards[1]!, cards[6]!]) expect(output).not.toContain('Amount');
+    const [above, whole] = await Promise.all([cards[1]!, cards[6]!].map(async ({ images }) => colours(await attached(id, images![0]!))));
+    expect(above).toEqual({ red: 0, grey: expect.any(Number) });
+    expect(whole).toEqual({ red: 0, grey: 300 * 200 });
+  });
+}
+
+test('opens a popup in its own window while the user has control, and none while the agent has it', async () => {
+  await showPanel();
+  await open('/links');
+  await expect.poll(page).toMatchObject({ title: 'Links' });
+  await window.getByRole('button', { name: 'Take control' }).click();
+  await inPage(`window.said = new Promise((done) => addEventListener('message', ({ data }) => done(data))); window.opened = window.open('http://${at('login.test')}/sign-in'); 1`);
+  expect(await inPage('window.said')).toBe('undefined,undefined,undefined');
+  const windows = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().map((one) => one.getTitle()));
+  await expect.poll(windows).toContain(`http://${at('login.test')}`);
+  await window.getByRole('button', { name: 'Give back' }).click();
+  await expect.poll(windows).toHaveLength(1);
+  expect(await inPage(`String(window.open('/'))`)).toBe('null');
 });

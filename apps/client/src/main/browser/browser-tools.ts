@@ -1,5 +1,5 @@
 import type { Attachment, Server, Session } from '../../shared/api';
-import { addressOf, isLocalSite, siteOf, type BrowserPage } from '../../shared/browser';
+import { addressOf, siteOf, type BrowserPage } from '../../shared/browser';
 import type { Clock, TimerHandle } from '../clock';
 import type { ToolAnswer } from '../environments/bridge-connection';
 import type { Browser, Interruption, OpenPage } from './browser';
@@ -8,10 +8,12 @@ import { actionOf, WrongArguments } from './browser-arguments';
 import { ElementGone, NoSuchOption } from './page-action';
 import { pageContent } from './page-content';
 import { linesOf, PageMoved } from './page-tree';
+import type { SiteAccess, SiteAnswer } from './site-access';
 import { PageLate } from './time-limit';
 
 export interface BrowserToolsOptions {
   browser: Browser;
+  sites: SiteAccess;
   clock: Clock;
   on: () => boolean;
   servers: (sessionId: number) => Promise<Server[]>;
@@ -21,6 +23,7 @@ export interface BrowserToolsOptions {
 
 type Args = Record<string, unknown>;
 
+const CALL_MS = 7 * 60_000;
 const LOAD_WAIT_MS = 15_000;
 const MAX_TREE = 40_000;
 const MAX_LISTED_SERVERS = 20;
@@ -44,14 +47,15 @@ export class BrowserTools {
 
   readonly tools: Record<string, (session: Session, args: Args) => Promise<ToolAnswer>> = {
     browser_status: (session) => this.attempt(() => this.status(session)),
-    browser_open: (session, args) => this.inTurn(session, () => this.showing(session, 'browser_open', args, () => this.open(session, args))),
-    browser_snapshot: (session, args) => this.inTurn(session, () => this.showing(session, 'browser_snapshot', args, () => this.snapshot(session, args))),
-    browser_act: (session, args) => this.inTurn(session, () => this.showing(session, 'browser_act', args, () => this.act(session, args))),
-    browser_wait_for: (session, args) => this.inTurn(session, () => this.showing(session, 'browser_wait_for', args, () => this.waitFor(session, args))),
+    browser_open: (session, args) => this.inTurn(session, (until) => this.showing(session, 'browser_open', args, () => this.open(session, args, until))),
+    browser_snapshot: (session, args) => this.inTurn(session, (until) => this.showing(session, 'browser_snapshot', args, () => this.snapshot(session, args, until))),
+    browser_act: (session, args) => this.inTurn(session, (until) => this.showing(session, 'browser_act', args, () => this.act(session, args, until))),
+    browser_wait_for: (session, args) => this.inTurn(session, (until) => this.showing(session, 'browser_wait_for', args, () => this.waitFor(session, args, until))),
   };
 
   runStarted(sessionId: number): void {
     this.closedPanel.delete(sessionId);
+    this.options.sites.runStarted(sessionId);
   }
 
   whatOf = (sessionId: number, ref: string): string | undefined => this.options.browser.refsOf(sessionId).whatOf(ref);
@@ -67,9 +71,16 @@ export class BrowserTools {
     return taken;
   }
 
-  private inTurn(session: Session, act: () => Promise<ToolAnswer>): Promise<ToolAnswer> {
+  private inTurn(session: Session, act: (until: number) => Promise<ToolAnswer>): Promise<ToolAnswer> {
+    const { clock } = this.options;
+    const until = clock.now() + CALL_MS;
     const before = this.queues.get(session.id) ?? Promise.resolve();
-    const turn = before.then(() => this.attempt(act));
+    const turn = before.then(() =>
+      this.attempt(() => {
+        if (clock.now() >= until) throw new Refusal('This call waited too long behind another one, so Loom did nothing. Call it again if you still need it.');
+        return act(until);
+      }),
+    );
     this.queues.set(session.id, turn);
     void turn.then(() => this.queues.get(session.id) === turn && this.queues.delete(session.id));
     return turn;
@@ -87,21 +98,25 @@ export class BrowserTools {
   private async showing(session: Session, tool: string, args: Args, act: () => Promise<ToolAnswer>): Promise<ToolAnswer> {
     const { browser } = this.options;
     if (browser.stateOf(session.id)?.control === 'agent') browser.shows(session.id, wordsOf(tool, args, (ref) => this.whatOf(session.id, ref)).doing);
+    browser.callStarted(session.id);
     try {
       return await act();
     } finally {
+      browser.callEnded(session.id);
       browser.shows(session.id, undefined);
     }
   }
 
   private async status(session: Session): Promise<ToolAnswer> {
-    const { browser } = this.options;
+    const { browser, sites } = this.options;
     const state = browser.stateOf(session.id);
     const page = browser.pageOf(session.id);
+    const site = page?.site ?? (state ? siteOf(state.url) : undefined);
+    const mayRead = sites.may(session.id, site);
     const servers = await this.options.servers(session.id).catch(() => []);
     const size = page?.view.size();
     return said(
-      state ? pageContent([`address: ${state.url}`, state.title && `title: ${state.title}`, page?.alert !== undefined && `alert: ${page.alert}`].filter(Boolean).join('\n')) : NO_PAGE,
+      !state ? NO_PAGE : mayRead ? pageContent([`address: ${page?.view.address() || state.url}`, state.title && `title: ${state.title}`, page?.alert !== undefined && `alert: ${page.alert}`].filter(Boolean).join('\n')) : `site: ${site ?? 'none'}, which the user hasn't allowed you to use yet. Opening or reading it asks them.`,
       state && `state: ${stateSaid(state)}`,
       state && `control: ${state.control === 'user' ? `the user. ${USER_HAS_CONTROL}` : 'you'}`,
       size && `size: ${size.width} x ${size.height}`,
@@ -110,53 +125,55 @@ export class BrowserTools {
     );
   }
 
-  private async open(session: Session, args: Args): Promise<ToolAnswer> {
+  private async open(session: Session, args: Args, until: number): Promise<ToolAnswer> {
     const { browser } = this.options;
     const asked = typeof args.address === 'number' ? String(args.address) : args.address;
     if (typeof asked !== 'string') throw new Refusal('Give the address to open, such as http://localhost:3000, or a port, such as 3000.');
     const address = addressOf(asked);
-    this.checkSite(address);
     this.checkControl(session);
-    const page = browser.pageOf(session.id);
-    if (page?.alert !== undefined) throw new Refusal(ALERT);
+    if (browser.pageOf(session.id)?.alert !== undefined) throw new Refusal(ALERT);
+    await this.askFor(session, siteOf(address)!, until);
+    this.checkControl(session);
+    if (browser.pageOf(session.id)?.alert !== undefined) throw new Refusal(ALERT);
     if (!this.closedPanel.has(session.id)) await this.options.showPanel(session.id);
-    const loaded = await this.within(LOAD_WAIT_MS, browser.open(session.id, address));
+    const loaded = await this.loaded(session, until, browser.open(session.id, address, 'agent'));
     if (browser.stateOf(session.id)?.control === 'user') throw new Refusal(TAKEN);
+    const page = browser.pageOf(session.id);
+    if (page?.stoppedAt !== undefined) throw new Refusal(`This address leads to ${page.stoppedAt}, which the user hasn't allowed you to use, so Loom didn't go there. Don't try another way: tell the user, or carry on with other work.`);
     const state = this.stateOf(session);
     this.checkProblem(state);
-    this.checkSite(state.url);
-    const errors = this.errorsOf(browser.pageOf(session.id));
+    if (page?.site !== undefined) this.checkStillAllowed(session, page);
+    const errors = this.errorsOf(session, page);
     return said(
       loaded ? 'The page is open. Read it with browser_snapshot.' : `The page is still loading after ${LOAD_WAIT_MS / 1000} seconds. Read what it shows so far with browser_snapshot.`,
       this.closedPanel.has(session.id) && "The user closed the Browser Panel during this run, so it stays closed and the page runs out of their sight. Don't tell them to look at it.",
-      pageContent([`address: ${state.url}`, state.title && `title: ${state.title}`, ...errors].filter(Boolean).join('\n')),
+      pageContent([`address: ${page?.view.address() || state.url}`, state.title && `title: ${state.title}`, ...errors].filter(Boolean).join('\n')),
     );
   }
 
-  private async snapshot(session: Session, args: Args): Promise<ToolAnswer> {
-    const page = this.readyPage(session);
-    this.checkSite(this.stateOf(session).url);
+  private async snapshot(session: Session, args: Args, until: number): Promise<ToolAnswer> {
+    const page = await this.allowedPage(session, until);
     const lines = await this.treeOf(session);
     const image = args.image === true ? await page.view.screenshot() : undefined;
     const state = this.stateOf(session);
-    this.checkSite(state.url);
-    const errors = this.errorsOf(page);
+    this.checkStillAllowed(session, page);
+    const errors = this.errorsOf(session, page);
     if (image) this.screenshots.set(session.id, [...(this.screenshots.get(session.id) ?? []), await this.options.keepScreenshot(session.id, image)]);
     return {
       ...said(
         state.loading && 'The page is still loading.',
-        pageContent([`address: ${state.url}`, state.title && `title: ${state.title}`, ...errors, 'page:', treeSaid(lines)].filter(Boolean).join('\n')),
+        pageContent([`address: ${page.view.address()}`, state.title && `title: ${state.title}`, ...errors, 'page:', treeSaid(lines)].filter(Boolean).join('\n')),
       ),
       ...(image && { image: { mimeType: 'image/png', data: Buffer.from(image).toString('base64') } }),
     };
   }
 
-  private async act(session: Session, args: Args): Promise<ToolAnswer> {
+  private async act(session: Session, args: Args, until: number): Promise<ToolAnswer> {
     const { browser } = this.options;
-    const page = this.readyPage(session);
-    const { url } = this.stateOf(session);
-    this.checkSite(url);
     this.checkControl(session);
+    const page = await this.allowedPage(session, until);
+    this.checkControl(session);
+    const url = page.view.address();
     const refs = browser.refsOf(session.id);
     const action = actionOf(args, (ref) => {
       const found = refs.find(ref);
@@ -165,7 +182,7 @@ export class BrowserTools {
     });
     const acting = (page.acting = new AbortController());
     const interrupted = new Promise<Interruption>((stop) => acting.signal.addEventListener('abort', () => stop(acting.signal.reason as Interruption)));
-    const acted = page.view.act(action, acting.signal).then(() => this.settled(session));
+    const acted = page.view.act(action, acting.signal).then(() => this.settled(session, until));
     acted.catch(() => undefined);
     try {
       const interruption = await Promise.race([acted, interrupted]);
@@ -181,8 +198,9 @@ export class BrowserTools {
     }
     const state = this.stateOf(session);
     this.checkProblem(state);
-    this.checkSite(state.url);
-    const changes = [state.url !== url && `address: ${state.url}`, state.url !== url && state.title && `title: ${state.title}`, page.alert !== undefined && `alert: ${page.alert}`, ...this.errorsOf(page)].filter((line): line is string => !!line);
+    this.checkStillAllowed(session, page);
+    const now = page.view.address();
+    const changes = [now !== url && `address: ${now}`, now !== url && state.title && `title: ${state.title}`, page.alert !== undefined && `alert: ${page.alert}`, ...this.errorsOf(session, page)].filter((line): line is string => !!line);
     return said(
       changes.length ? 'Done. What changed:' : "Done. The address didn't change, and the page logged no new error.",
       changes.length > 0 && pageContent(changes.join('\n')),
@@ -191,12 +209,12 @@ export class BrowserTools {
     );
   }
 
-  private async settled(session: Session): Promise<undefined> {
-    await this.within(LOAD_WAIT_MS, this.options.browser.until(session.id, (state) => !state?.loading));
+  private async settled(session: Session, until: number): Promise<undefined> {
+    await this.loaded(session, until, this.options.browser.until(session.id, (state) => !state?.loading));
     return undefined;
   }
 
-  private async waitFor(session: Session, args: Args): Promise<ToolAnswer> {
+  private async waitFor(session: Session, args: Args, callEnds: number): Promise<ToolAnswer> {
     const { clock } = this.options;
     const text = typeof args.text === 'string' ? args.text.trim() : '';
     const element = typeof args.element === 'string' ? args.element.trim() : '';
@@ -205,8 +223,9 @@ export class BrowserTools {
     const seconds = typeof args.seconds === 'number' && args.seconds > 0 ? Math.min(args.seconds, MAX_WAIT_S) : WAIT_S;
     const until = clock.now() + seconds * 1000;
     const there = async () => {
-      this.checkSite(this.readyState(session).url);
-      if (address) return this.stateOf(session).url.includes(address);
+      if (this.readyPage(session).site === undefined) return undefined;
+      const page = await this.allowedPage(session, callEnds);
+      if (address) return page.view.address().includes(address);
       const lines = await this.treeOf(session).catch((error: unknown) => {
         if (error instanceof PageMoved) return undefined;
         throw error;
@@ -226,13 +245,19 @@ export class BrowserTools {
     const page = this.readyPage(session);
     const refs = this.options.browser.refsOf(session.id);
     const frames = await page.view.read();
-    this.checkSite(frames[0]?.url ?? '');
-    return linesOf(frames.filter(({ url }) => this.mayUse(url)), (node) => refs.refOf(node));
+    this.checkStillAllowed(session, page);
+    const { sites } = this.options;
+    if (!frames[0] || !sites.may(session.id, siteOf(frames[0].url))) throw new PageMoved('the page changed while Loom read it: read it again');
+    return linesOf(frames.filter(({ url }) => sites.may(session.id, siteOf(url))), (node) => refs.refOf(node));
   }
 
-  private readyState(session: Session): BrowserPage {
-    this.readyPage(session);
-    return this.stateOf(session);
+  private async allowedPage(session: Session, until: number): Promise<OpenPage> {
+    const { site } = this.readyPage(session);
+    if (site === undefined) throw new Refusal('The page shows nothing yet. Wait for it with browser_wait_for, or open an address with browser_open.');
+    await this.askFor(session, site, until);
+    const page = this.readyPage(session);
+    this.checkStillAllowed(session, page);
+    return page;
   }
 
   private readyPage(session: Session): OpenPage {
@@ -247,15 +272,37 @@ export class BrowserTools {
     if (this.options.browser.stateOf(session.id)?.control === 'user') throw new Refusal(USER_HAS_CONTROL);
   }
 
-  private checkSite(address: string): void {
-    if (this.mayUse(address)) return;
-    const site = siteOf(address);
-    throw new Refusal(`You can only use pages served on this machine, such as localhost, not ${site ?? 'this page'}.`);
+  private checkStillAllowed(session: Session, { site }: OpenPage): void {
+    if (this.options.sites.may(session.id, site)) return;
+    throw new Refusal(`The page is now on ${site ?? 'no site'}, which the user hasn't allowed you to use. Reading it with browser_snapshot asks them.`);
   }
 
-  private mayUse(address: string): boolean {
-    const site = siteOf(address);
-    return site !== undefined && isLocalSite(site);
+  private async askFor(session: Session, site: string, until: number): Promise<void> {
+    const { sites, browser } = this.options;
+    if (sites.may(session.id, site)) return;
+    const doing = browser.stateOf(session.id)?.acting;
+    browser.shows(session.id, undefined);
+    const answer = await this.answered(site, sites.ask(session.id, site), until);
+    browser.shows(session.id, doing);
+    if (answer.decision === 'deny') throw new Refusal(`The user refused to let you use ${site}. Don't try to reach it another way in this turn.${answer.message ? ` They said: ${answer.message}` : ''}`);
+    if (answer.decision === 'unasked') throw new Refusal(`You need the user's go-ahead to use ${site}, and they can't be asked now. Tell them in your answer.`);
+  }
+
+  private async answered(site: string, asked: Promise<SiteAnswer>, until: number): Promise<SiteAnswer> {
+    let answer: SiteAnswer | undefined;
+    const work = asked.then((given) => void (answer = given));
+    await this.within(Math.max(0, until - this.options.clock.now()), work);
+    if (answer) return answer;
+    throw new Refusal(`The user hasn't answered yet whether you may use ${site}. The request stays open: carry on with other work, or call again to wait for their answer.`);
+  }
+
+  private async loaded(session: Session, until: number, work: Promise<void>): Promise<boolean> {
+    for (;;) {
+      if (await this.within(LOAD_WAIT_MS, work)) return true;
+      const asking = this.options.sites.asking(session.id);
+      if (!asking) return false;
+      await this.answered(asking.site, asking.answer, until);
+    }
   }
 
   private stateOf(session: Session): BrowserPage {
@@ -270,8 +317,8 @@ export class BrowserTools {
     if (problem?.kind === 'unreachable') throw new Refusal(`The page can't be reached: ${problem.why}. Loom opens it from the user's own machine: check that the Server is running and that its port can be reached from there.`);
   }
 
-  private errorsOf(page: OpenPage | undefined): string[] {
-    const { lines, missing } = page?.errors.read((site) => site === undefined || isLocalSite(site)) ?? { lines: [], missing: false };
+  private errorsOf(session: Session, page: OpenPage | undefined): string[] {
+    const { lines, missing } = page?.errors.read((site) => site === undefined || this.options.sites.may(session.id, site)) ?? { lines: [], missing: false };
     if (!lines.length && !missing) return [];
     return ['errors and failed requests since the last read:', ...lines.map((line) => `- ${line.replaceAll('\n', '\n  ')}`), ...(missing ? ['- (the page had more of them than Loom keeps: some are missing)'] : [])];
   }

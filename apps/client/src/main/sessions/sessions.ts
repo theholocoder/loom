@@ -1,6 +1,6 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
-import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, canRunUserCommands, hasNothingToSend, stopsBackgroundCommands, withUserCommandsRunning, type AgentConfig, type AgentRecovery, type AgentRun, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type FeedbackItem, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type NestedSessionEvent, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, canRunUserCommands, hasNothingToSend, stopsBackgroundCommands, withUserCommandsRunning, type AgentConfig, type AgentRecovery, type AgentRun, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ApprovalState, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type FeedbackItem, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type NestedSessionEvent, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
 import { heldBackTogether, type HeldBack } from '../../shared/nested-sessions';
 import { issueBranch, namedByModel, suggestBranch } from '../../shared/branches';
 import { SessionForks, type GivenContext, type NativeFork } from './session-forks';
@@ -50,6 +50,7 @@ import { RenderedPages } from './rendered-pages';
 import { AgentImages } from './agent-images';
 import { LinkCalls, type LinkTool } from './link-calls';
 import { BrowserCalls } from '../browser/browser-calls';
+import type { SiteAnswer } from '../browser/site-access';
 import { RunCards } from './run-cards';
 import type { Namer, SessionNames } from './smart-names';
 import { baseNamed, checkBranch, checkExisting, checkIssue, checkPick, CONTINUE_AFTER_STOP_PROMPT, CONTINUE_PROMPT, continueAfterErrorPrompt, issuePrompt, mergeRequestPrompt, isSlashCommand, messageOf, promptText, sentByParent, titleOf, type Message } from './session-inputs';
@@ -96,6 +97,8 @@ export interface SessionsOptions {
   onNestedSessionAction: (action: NestedSessionAction) => void;
   onAgentRecovered?: (recovery: AgentRecovery) => void;
 }
+
+const APPROVAL_STATES: Record<ApprovalDecision, ApprovalState> = { once: 'approved', session: 'approved-session', always: 'approved-always', deny: 'denied' };
 
 export interface BrowserForSessions {
   on(): boolean;
@@ -212,6 +215,8 @@ export class Sessions {
   private readonly removing = new Set<number>();
   private readonly asks: Map<number, Map<number, string>>;
   private readonly grants: Map<number, Set<ApprovalCategory>>;
+  private readonly siteAsks = new Map<string, (answer: SiteAnswer) => void>();
+  private sitesAsked = 0;
   private readonly approvedCalls: Map<number, Set<string>>;
   private readonly denyMessages: Map<number, string>;
   private readonly switching: Map<number, Promise<void>>;
@@ -1033,6 +1038,7 @@ export class Sessions {
 
   private interrupt(id: number, run: Run, interruption: Interruption): void {
     run.interruption = interruption;
+    this.expireSiteAsks(id);
     this.delivering.get(id)?.abort();
     this.live.get(id)?.cancel();
   }
@@ -1346,12 +1352,18 @@ export class Sessions {
     if (item.state !== 'asked' || requestId === undefined) throw new UserError('The agent is no longer asking for this approval.');
     if (decision !== 'once' && decision !== 'session' && decision !== 'always' && decision !== 'deny') throw new Error(`"${String(decision)}" is not a decision on an Approval request.`);
     if (decision === 'session' && item.defaultBranch) throw new UserError(`A push to ${item.defaultBranch}, the default branch, always asks: approve it once, or deny it.`);
-    if (decision === 'session' && !item.category) throw new UserError("Loom can't tell what kind of action this is, so it can only be approved once.");
+    if (decision === 'session' && !item.category && item.actionKind !== 'site') throw new UserError("Loom can't tell what kind of action this is, so it can only be approved once.");
     if (decision === 'always' && !item.always) throw new UserError("The agent doesn't offer to always allow this: approve it once, or for this Session.");
     if (message !== undefined && typeof message !== 'string') throw new Error('A message to the agent must be text.');
     const agent = this.live.get(id);
+    const said = message?.trim();
+    if (this.siteAsks.has(requestId)) {
+      if (said) this.resetAutoPrompts(id);
+      this.settleAsk(id, itemId, { ...item, state: APPROVAL_STATES[decision], ...(decision === 'deny' && said && { message: said }) });
+      this.answerSite(requestId, decision === 'deny' ? { decision, message: said } : { decision });
+      return;
+    }
     if (decision === 'deny') {
-      const said = message?.trim();
       if (said) {
         this.denyMessages.set(id, [this.denyMessages.get(id), said].filter(Boolean).join('\n\n'));
         this.resetAutoPrompts(id);
@@ -1361,8 +1373,7 @@ export class Sessions {
       return;
     }
     this.approveCall(id, item.toolCallId);
-    const state = decision === 'session' ? 'approved-session' : decision === 'always' ? 'approved-always' : 'approved';
-    this.settleAsk(id, itemId, { ...item, state });
+    this.settleAsk(id, itemId, { ...item, state: APPROVAL_STATES[decision] });
     agent?.answer(requestId, { kind: 'approval', approved: true, ...(decision === 'always' && { always: true }) });
     if (decision !== 'session') return;
     const category = item.category!;
@@ -1412,6 +1423,31 @@ export class Sessions {
     );
   }
 
+  askSite(id: number, site: string): Promise<SiteAnswer> {
+    if (!this.inRun(id) || this.runs.get(id)?.interruption) return Promise.resolve({ decision: 'unasked' });
+    return new Promise((answer) => {
+      const requestId = `loom:site:${++this.sitesAsked}`;
+      this.siteAsks.set(requestId, answer);
+      this.ask(id, requestId, { kind: 'approval', title: `Use ${site} in the browser`, tool: 'Browser', actionKind: 'site', detail: site, always: true, state: 'asked' });
+    });
+  }
+
+  private expireSiteAsks(id: number): void {
+    for (const [seq, requestId] of [...(this.asks.get(id) ?? [])]) {
+      const card = this.transcripts.of(id).value[seq];
+      if (card?.kind !== 'approval' || !this.siteAsks.has(requestId)) continue;
+      this.settleAsk(id, seq, { ...card, state: 'expired' });
+      this.answerSite(requestId, { decision: 'unasked' });
+    }
+  }
+
+  private answerSite(requestId: string, answer: SiteAnswer): boolean {
+    const asked = this.siteAsks.get(requestId);
+    this.siteAsks.delete(requestId);
+    asked?.(answer);
+    return asked !== undefined;
+  }
+
   private denyApprovals(id: number): void {
     const asked = this.asks.get(id);
     if (!asked) return;
@@ -1421,7 +1457,7 @@ export class Sessions {
       if (card?.kind !== 'approval') continue;
       asked.delete(seq);
       this.transcripts.replace(id, { ...card, state: 'denied' });
-      agent?.answer(requestId, { kind: 'approval', approved: false });
+      if (!this.answerSite(requestId, { decision: 'deny' })) agent?.answer(requestId, { kind: 'approval', approved: false });
     }
     if (asked.size === 0) this.asks.delete(id);
   }
@@ -2626,7 +2662,9 @@ export class Sessions {
     this.agentRuns.get(id)?.set(null);
     this.transcripts.endStreaming(id);
     const items = this.transcripts.of(id).value;
-    const kept = new Map([...(this.asks.get(id) ?? [])].filter(([seq]) => this.fromRunningSubagent(id, items[seq])));
+    const asked = [...(this.asks.get(id) ?? [])];
+    const kept = new Map(asked.filter(([seq]) => this.fromRunningSubagent(id, items[seq])));
+    for (const [seq, requestId] of asked) if (!kept.has(seq)) this.answerSite(requestId, { decision: 'unasked' });
     if (kept.size) this.asks.set(id, kept);
     else this.asks.delete(id);
     this.approvedCalls.delete(id);

@@ -24,6 +24,7 @@ import type { ToolCall } from './environments/bridge-connection';
 import { Browser } from './browser/browser';
 import { BrowserTools } from './browser/browser-tools';
 import type { PageEngine } from './browser/page';
+import { SiteAccess } from './browser/site-access';
 import { Projects } from './projects/projects';
 import { MyForge } from './projects/my-forge';
 import { Attachments } from './sessions/attachments';
@@ -459,10 +460,17 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     onChange: (sessionId) => panels.terminalsChanged(sessionId),
   });
-  const browser = new Browser({ engine: options.browser, on: () => settingsService.value.browser, session: sessionOf });
+  const sites = new SiteAccess({
+    fullAccess: (id) => !!sessionOf(id)?.fullAccess,
+    always: () => settingsService.value.browserSites,
+    allowAlways: (site) => settingsService.run('settings.setBrowserSite', { site, allowed: true }),
+    ask: (id, site) => sessionService.askSite(id, site),
+  });
+  const browser = new Browser({ engine: options.browser, on: () => settingsService.value.browser, session: sessionOf, sites });
   const attachments = new Attachments(options.userDataDir);
   const browserTools = new BrowserTools({
     browser,
+    sites,
     clock: options.clock,
     on: () => settingsService.value.browser,
     servers: (id) => servers.list(id),
@@ -757,7 +765,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       return changed;
     },
     'settings.systemLocale': () => options.systemLocale || ownLocale(),
-    'browser.open': ({ id, address }) => void browser.open(id, address),
+    'browser.open': ({ id, address }) => void browser.open(id, address, 'user'),
     'browser.reload': ({ id }) => browser.reload(id),
     'browser.control': ({ id, control }) => browser.control(id, control),
     'browser.scroll': ({ id, at, by }) => browser.scroll(id, at, by),

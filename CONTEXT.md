@@ -120,7 +120,7 @@ _Avoid_: Upload
 An **Attachment**'s name in brackets in a message's text, `[image.png]`, saying which Attachment a sentence means. The agent gets the Attachment right after its first Reference; an Attachment with none comes after the whole text. Removing an Attachment from the composer removes its References too.
 
 **Approval request**:
-The agent paused before an action that reaches beyond its **Session**'s own branch and working copy, until the user approves or denies it. A guardrail against mistakes, not a security boundary. Only the agent's actions ask: one the user starts in Loom themselves, such as squashing and merging the **Merge request** from its **Panel**, is confirmed in its own dialog instead, and turning **Auto-merge** on is the confirmation of the merge it leads to. It shows the folder a command runs in when that isn't the working copy. Approving one for the Session approves every later request of its category in that Session, except a push to the default branch, which always asks; the request says which category.
+The agent paused before an action that reaches beyond its **Session**'s own branch and working copy, until the user approves or denies it. A guardrail against mistakes, not a security boundary. Only the agent's actions ask: one the user starts in Loom themselves, such as squashing and merging the **Merge request** from its **Panel**, is confirmed in its own dialog instead, and turning **Auto-merge** on is the confirmation of the merge it leads to. It shows the folder a command runs in when that isn't the working copy. For a site the agent wants to use in the **Browser Panel**, it can also be approved always, for every Session, until removed in Settings. Approving one for the Session approves every later request of its category in that Session, except a push to the default branch, which always asks; the request says which category.
 _Avoid_: Permission prompt, confirmation
 
 **Approval mode**:
@@ -191,8 +191,16 @@ Loom squashing and merging a **Session**'s **Merge request** without the user on
 _Avoid_: Merge when green, merge when pipeline succeeds
 
 **Panel**:
-One tool shown in a tab beside an open **Session**'s conversation: a Session's **Nested sessions**, Changes, the **Merge request**, the issue, the skills its agent used, a **Terminal**. Each kind has its own size, wherever it sits, and every Terminal shares one.
+One tool shown in a tab beside an open **Session**'s conversation: a Session's **Nested sessions**, Changes, the **Merge request**, the issue, the skills its agent used, a **Terminal**, the **Browser Panel**. Each kind has its own size, wherever it sits, and every Terminal shares one.
 _Avoid_: Applet, widget, view, tab (the tab is only its handle)
+
+**Browser Panel**:
+The **Panel** showing a web page that the user and the agent share, one page per **Session**. The agent opens, reads and uses it with Loom's tools while the user watches, and either has **control** of it. It reaches pages served on this machine freely; the agent's use of any other site, by its exact host name, is an **Approval request**. All Sessions share one browser profile, apart from the user's own browser. The page keeps running while the Panel is hidden, and ends when the Panel closes. An experiment, off until turned on in Settings.
+_Avoid_: Preview, webview, browser tab
+
+**Control** (Browser Panel):
+Who may use the page in a **Browser Panel**: the agent, which has it at first, or the user. The user takes it with **Take control**, even in the middle of an action, and returns it with **Give back**; sending a prompt doesn't return it. While the agent has control the user can still scroll the page; while the user has control the agent can only read it.
+_Avoid_: Ownership, lock, focus
 
 **Panel area**:
 A place an open **Session**'s **Panels** sit, as tabs. There are two: the **Side area** and the **Dock**. A Panel can be moved, or its tab dragged, from one to the other. Either can be split into two **Panel stacks**.

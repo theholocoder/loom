@@ -107,23 +107,16 @@ describe('the browser tools', () => {
     expect(open!.output).toContain('state: loaded\ncontrol: you\nsize: 800 x 600');
   });
 
-  it('refuse a site that isn’t local, a page taken to one, and a frame of one', async () => {
-    const { main, id, browser, machine } = await withBrowser({ prepare: shop, turns: [{ chunks: [uses('browser_open', { address: 'https://example.com' }), opens, { hold: 'away' }, reads, { hold: 'framed' }, reads] }] });
-    const refused = 'You can only use pages served on this machine, such as localhost, not example.com.';
-    await ran(main, id, 2);
-    browser.page.events.navigated('https://example.com/', { sameDocument: false });
-    machine.release('away');
-    await ran(main, id, 3);
-    browser.page.events.navigated('http://localhost:3000/', { sameDocument: false });
+  it('leave out a frame of a site the user hasn’t allowed', async () => {
+    const { main, id, browser, machine } = await withBrowser({ prepare: shop, turns: [{ chunks: [opens, { hold: 'framed' }, reads] }] });
+    await ran(main, id, 1);
     browser.page.frames = [{ url: 'https://example.com/', owner: 13, nodes: [{ id: 99, role: 'heading', name: 'Secret', depth: 0 }] }];
     machine.release('framed');
 
-    const cards = await ran(main, id, 4);
+    const [, read] = await ran(main, id, 2);
 
-    expect(cards[0]).toMatchObject({ status: 'failed', output: refused });
-    expect(cards[2]).toMatchObject({ status: 'failed', output: refused });
-    expect(cards[3]!.output).not.toContain('Secret');
-    expect(browser.pages).toHaveLength(1);
+    expect(read!.status).toBe('completed');
+    expect(read!.output).not.toContain('Secret');
   });
 
   it('say an alert blocks the page, that it crashed, or that it can’t be reached', async () => {

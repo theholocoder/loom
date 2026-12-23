@@ -79,6 +79,15 @@ export class PageDebugger {
     return frames;
   }
 
+  async siteOfFrame(id: string): Promise<string | undefined> {
+    const frames = new Map((await this.frameTree()).map(({ frame }) => [frame.id, frame]));
+    for (let frame = frames.get(id); frame; frame = frames.get(frame.parentId ?? '')) {
+      const site = siteOf(frame.url);
+      if (site !== undefined) return site;
+    }
+    return undefined;
+  }
+
   private async frameTree(): Promise<FrameTree[]> {
     const { frameTree } = await this.send<{ frameTree: FrameTree }>('Page.getFrameTree');
     const found: FrameTree[] = [];

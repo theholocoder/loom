@@ -235,7 +235,8 @@ var browserTools = []map[string]any{{
 	"title": "Open page",
 	"_meta": loadedUpFront,
 	"description": "Open a page in this Session's Browser Panel, where the user sees it next to the conversation. There is one page: this replaces what it shows, and opening the same address again reloads it. " +
-		"Use it for the app you are working on, served on this machine. It answers once the page has loaded; then read it with browser_snapshot.",
+		"Use it for the app you are working on, here or on another machine of the user's, such as one on their Tailscale network. A site that isn't served on this machine asks the user first: the call waits for their answer. " +
+		"It answers once the page has loaded; then read it with browser_snapshot.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{

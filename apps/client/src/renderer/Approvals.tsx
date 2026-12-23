@@ -22,6 +22,8 @@ function actionKindOf(item: ApprovalItem): ApprovalActionKind | undefined {
 function titleOf(item: ApprovalItem, actionKind: ApprovalActionKind | undefined): string {
   const files = item.detail.includes('\n') ? 'these files' : 'this file';
   switch (actionKind) {
+    case 'site':
+      return 'Let the agent use this site?';
     case 'command':
       return 'Run this command?';
     case 'change':
@@ -46,7 +48,7 @@ export function ApprovalCard({ item, label = 'Approval request', from, onDecide 
   const category = item.category ? APPROVAL_CATEGORIES[item.category] : undefined;
   const scopeId = useId();
   const actionKind = actionKindOf(item);
-  const forSession = category && !item.defaultBranch ? category : undefined;
+  const forSession = category && !item.defaultBranch ? category : actionKind === 'site' ? { label: item.detail, scope: item.detail } : undefined;
   const decide = (decision: ApprovalDecision) => run(() => onDecide(decision, decision === 'deny' && message.trim() ? message.trim() : undefined));
   return (
     <AskCard label={label} icon={<ShieldAlert className="sm" />} title={titleOf(item, actionKind)} asked={asked} state={STATES[item.state]} chip={category?.label} from={from}>
@@ -55,6 +57,7 @@ export function ApprovalCard({ item, label = 'Approval request', from, onDecide 
         {item.folder && <p className="approval-folder">{`in ${item.folder}`}</p>}
         <pre className={actionKind === 'command' ? 'approval-command' : undefined}>{item.detail}</pre>
       </div>
+      {actionKind === 'site' && asked && <p className="ask-hint">It can read what this site shows and act on it, with the sign-ins the Browser Panel keeps.</p>}
       {item.defaultBranch && asked && <p className="muted ask-hint">{`A push to ${item.defaultBranch}, the default branch, always asks.`}</p>}
       {!asked && item.message && <p className="ask-hint">{`Told the agent: ${item.message}`}</p>}
       {asked && (
@@ -70,14 +73,14 @@ export function ApprovalCard({ item, label = 'Approval request', from, onDecide 
               </button>
             )}
             {item.always && (
-              <button type="button" title="Let the agent stop asking for this; how long it remembers is up to the agent" disabled={busy} onClick={() => void decide('always')}>
+              <button type="button" title={actionKind === 'site' ? 'Every Session’s agent may use this site, until you remove it in Settings' : 'Let the agent stop asking for this; how long it remembers is up to the agent'} disabled={busy} onClick={() => void decide('always')}>
                 Approve always
               </button>
             )}
           </div>
           {forSession && (
             <p className="muted ask-hint" id={scopeId}>
-              {`“For this Session” approves every request on ${forSession.scope}.`}
+              {actionKind === 'site' ? '“Once” lasts until the page leaves this site.' : `“For this Session” approves every request on ${forSession.scope}.`}
             </p>
           )}
           <div className="approval-deny">

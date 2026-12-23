@@ -1,4 +1,5 @@
 import type { Point } from '../../shared/browser';
+import type { ClosedFrames } from './closed-frames';
 import { ElementGone, NoSuchOption, type PageAction, type Target } from './page-action';
 import type { PageDebugger } from './page-debugger';
 import { keyStroke } from './page-keys';
@@ -37,7 +38,10 @@ export class PageHands {
   private pressing = false;
   private scrolling: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly page: PageDebugger) {}
+  constructor(
+    private readonly page: PageDebugger,
+    private readonly closed: ClosedFrames,
+  ) {}
 
   async act(action: PageAction, signal: AbortSignal): Promise<void> {
     this.pressing = true;
@@ -59,9 +63,9 @@ export class PageHands {
   private async perform(action: PageAction, signal: AbortSignal): Promise<void> {
     switch (action.kind) {
       case 'click':
-        return this.click(await this.pointOf(action.at, signal), action.double ? 2 : 1);
+        return this.click(await this.openPointOf(action.at, signal), action.double ? 2 : 1);
       case 'hover':
-        return this.mouse('mouseMoved', await this.pointOf(action.at, signal));
+        return this.mouse('mouseMoved', await this.openPointOf(action.at, signal));
       case 'type':
         return this.type(action, signal);
       case 'press':
@@ -73,17 +77,18 @@ export class PageHands {
         return;
       }
       case 'scroll':
-        return this.wheel(action.at ? await this.pointOf(action.at, signal) : await this.middle(), action.by);
+        return this.wheel(await this.openPointOf(action.at ?? (await this.middle()), signal), action.by);
       case 'drag':
-        return this.drag(await this.pointOf(action.from, signal), action.to, signal);
+        return this.drag(await this.openPointOf(action.from, signal), action.to, signal);
     }
   }
 
   private async type({ at, text, replace }: Extract<PageAction, { kind: 'type' }>, signal: AbortSignal): Promise<void> {
     if (at) {
       if ('node' in at && (await this.call<boolean>(at.node, setPicked, text))) return;
-      await this.click(await this.pointOf(at, signal), 1);
+      await this.click(await this.openPointOf(at, signal), 1);
     }
+    this.closed.checkKeyboard();
     if (replace) {
       await this.page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2, commands: ['selectAll'] });
       await this.page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 });
@@ -93,6 +98,7 @@ export class PageHands {
     const atOnce = Math.max(1, Math.ceil(letters.length / (TYPING_MS / LETTER_MS)));
     for (let from = 0; from < letters.length; from += atOnce) {
       signal.throwIfAborted();
+      this.closed.checkKeyboard();
       await this.page.send('Input.insertText', { text: letters.slice(from, from + atOnce).join('') });
       await pause(LETTER_MS);
     }
@@ -101,6 +107,7 @@ export class PageHands {
   private async press(key: string): Promise<void> {
     const stroke = keyStroke(key);
     if (!stroke) throw new Error(`“${key}” isn't a key. Use names such as Enter, Escape, ArrowDown, a or Control+a`);
+    this.closed.checkKeyboard();
     await this.page.send('Input.dispatchKeyEvent', { type: stroke.text === undefined ? 'rawKeyDown' : 'keyDown', ...stroke });
     const { text: _, ...up } = stroke;
     await this.page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...up });
@@ -120,6 +127,7 @@ export class PageHands {
     let at = from;
     try {
       const to = 'node' in target ? await this.centreOf(target.node) : target;
+      await this.closed.checkPoint(to);
       for (let step = 1; step <= DRAG_STEPS; step++) {
         signal.throwIfAborted();
         at = { x: from.x + ((to.x - from.x) * step) / DRAG_STEPS, y: from.y + ((to.y - from.y) * step) / DRAG_STEPS };
@@ -137,6 +145,12 @@ export class PageHands {
 
   private async wheel({ x, y }: Point, by: Point): Promise<void> {
     await this.page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: by.x, deltaY: by.y });
+  }
+
+  private async openPointOf(target: Target, signal: AbortSignal): Promise<Point> {
+    const at = await this.pointOf(target, signal);
+    await this.closed.checkPoint(at);
+    return at;
   }
 
   private async pointOf(target: Target, signal: AbortSignal): Promise<Point> {

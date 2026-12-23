@@ -1,10 +1,12 @@
-import { screen, session as electronSessions, WebContentsView, type BrowserWindow, type Session, type WebContents, type WebPreferences, type WindowOpenHandlerResponse } from 'electron';
+import { nativeImage, screen, session as electronSessions, WebContentsView, type BrowserWindow, type Session, type WebContents, type WebPreferences, type WindowOpenHandlerResponse } from 'electron';
 import { siteOf, type Control, type Point, type Rect } from '../../shared/browser';
+import { ClosedFrames } from './closed-frames';
 import type { Page, PageEngine, PageEvents, PageSize } from './page';
 import { PageDebugger } from './page-debugger';
 import type { PageAction } from './page-action';
 import { PageHands } from './page-hands';
 import type { PageFrame } from './page-tree';
+import { PopupWindow } from './popup-window';
 import { withTimeLimit } from './time-limit';
 
 const PARTITION = 'persist:loom-browser';
@@ -30,6 +32,7 @@ const SIZE_BEFORE_SHOWN = { x: 0, y: 0, width: 1280, height: 800 };
 const ERR_ABORTED = -3;
 const CAPTURE_TIMEOUT_MS = 5_000;
 const SETTLE_MS = 150;
+const GREY = Buffer.from([128, 128, 128, 255]);
 
 export class ElectronPages implements PageEngine {
   private profile: Session | undefined;
@@ -106,6 +109,11 @@ export class ElectronPages implements PageEngine {
   private guardedProfile(): Session {
     if (this.profile) return this.profile;
     const profile = (this.profile = electronSessions.fromPartition(PARTITION));
+    profile.webRequest.onBeforeRequest({ urls: ['<all_urls>'], types: ['mainFrame'] }, ({ webContents, url }, decide) => {
+      const page = this.pageOf(webContents ?? null);
+      if (!page) return decide({});
+      void page.mayGo(url).then((may) => decide({ cancel: !may }));
+    });
     profile.setPermissionRequestHandler((contents, permission, decide) => {
       this.pageOf(contents)?.refused(`the page's request to use ${permission}`);
       decide(false);
@@ -126,6 +134,8 @@ class ElectronPage implements Page {
   private readonly contents: WebContents;
   private readonly debugger: PageDebugger;
   private readonly hands: PageHands;
+  private readonly closed: ClosedFrames;
+  private popup: PopupWindow | undefined;
   private heldBy: Control = 'agent';
 
   constructor(
@@ -137,7 +147,7 @@ class ElectronPage implements Page {
     this.view = new WebContentsView({ webPreferences: ISOLATED });
     this.contents = this.view.webContents;
     this.debugger = new PageDebugger(this.contents, events);
-    this.hands = new PageHands(this.debugger);
+    this.hands = new PageHands(this.debugger, (this.closed = new ClosedFrames(this.contents, this.debugger, events.mayUse)));
     this.view.setVisible(false);
     this.view.setBounds(SIZE_BEFORE_SHOWN);
     const { contentView } = window;
@@ -195,8 +205,20 @@ class ElectronPage implements Page {
   hold(who: Control): void {
     const had = this.heldBy;
     this.heldBy = who;
+    if (who === 'agent') this.popup?.close();
     if (who === 'user') this.contents.focus();
     else if (had === 'user' && this.contents.isFocused()) this.window.webContents.focus();
+  }
+
+  address(): string {
+    const { url } = this.contents.mainFrame;
+    return siteOf(url) === undefined ? '' : url;
+  }
+
+  async mayGo(url: string): Promise<boolean> {
+    const may = await this.events.mayGo(url).catch(() => false);
+    if (!may && !this.contents.isDestroyed()) this.contents.stop();
+    return may;
   }
 
   read(): Promise<PageFrame[]> {
@@ -206,11 +228,15 @@ class ElectronPage implements Page {
   async screenshot(): Promise<Uint8Array> {
     const { cssLayoutViewport: shown } = await this.debugger.send<{ cssLayoutViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number } }>('Page.getLayoutMetrics');
     const clip = { x: shown.pageX, y: shown.pageY, width: shown.clientWidth, height: shown.clientHeight, scale: 1 / screen.getDisplayMatching(this.window.getBounds()).scaleFactor };
+    const before = await this.closed.areas();
     const { data } = await this.debugger.send<{ data: string }>('Page.captureScreenshot', { format: 'png', clip });
-    return Buffer.from(data, 'base64');
+    const areas = [...before, ...(await this.closed.areas())];
+    const png = Buffer.from(data, 'base64');
+    return areas.length ? blanked(png, areas, shown.clientWidth) : png;
   }
 
   close(): void {
+    this.popup?.close();
     if (!this.contents.isDestroyed()) this.contents.close();
   }
 
@@ -223,17 +249,30 @@ class ElectronPage implements Page {
 
   private confine(): void {
     this.contents.setWindowOpenHandler(({ url }) => {
+      if (this.heldBy === 'user') return this.opensPopup();
       this.refused(`a popup to ${url}`);
       return { action: 'deny' };
     });
     this.contents.on('focus', () => setTimeout(() => this.heldBy === 'agent' && !this.window.isDestroyed() && this.window.webContents.focus()));
     this.contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
-    this.contents.on('will-frame-navigate', (event) => {
-      if (event.isMainFrame && siteOf(event.url) === undefined) event.preventDefault();
-    });
-    this.contents.on('will-redirect', (event) => {
-      if (event.isMainFrame && siteOf(event.url) === undefined) event.preventDefault();
-    });
+    onlyWeb(this.contents);
+  }
+
+  private opensPopup(): WindowOpenHandlerResponse {
+    return {
+      action: 'allow',
+      overrideBrowserWindowOptions: { webPreferences: ISOLATED },
+      createWindow: (options) => {
+        this.popup?.close();
+        const popup = new PopupWindow(this.window, (options as { webContents?: WebContents }).webContents, ISOLATED);
+        popup.contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        popup.contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+        popup.contents.on('destroyed', () => this.popup === popup && (this.popup = undefined));
+        onlyWeb(popup.contents);
+        this.popup = popup;
+        return popup.contents;
+      },
+    };
   }
 
   refused(what: string): void {
@@ -261,6 +300,26 @@ class ElectronPage implements Page {
       events.closed();
     });
   }
+}
+
+function onlyWeb(contents: WebContents): void {
+  const stop = (event: { isMainFrame: boolean; url: string; preventDefault(): void }) => {
+    if (event.isMainFrame && siteOf(event.url) === undefined) event.preventDefault();
+  };
+  contents.on('will-frame-navigate', stop);
+  contents.on('will-redirect', stop);
+}
+
+function blanked(png: Buffer, areas: Rect[], pageWidth: number): Uint8Array {
+  const { width, height } = nativeImage.createFromBuffer(png).getSize();
+  const pixels = nativeImage.createFromBuffer(png).toBitmap();
+  const scale = width / pageWidth;
+  for (const area of areas) {
+    const [left, right] = [area.x, area.x + area.width].map((x, i) => Math.min(width, Math.max(0, (i ? Math.ceil : Math.floor)(x * scale)))) as [number, number];
+    const [top, bottom] = [area.y, area.y + area.height].map((y, i) => Math.min(height, Math.max(0, (i ? Math.ceil : Math.floor)(y * scale)))) as [number, number];
+    for (let row = top; row < bottom; row++) pixels.fill(GREY, (row * width + left) * GREY.length, (row * width + right) * GREY.length);
+  }
+  return nativeImage.createFromBitmap(pixels, { width, height }).toPNG();
 }
 
 function placeView(window: BrowserWindow, view: WebContentsView, rect: Rect | undefined, visible: boolean): void {

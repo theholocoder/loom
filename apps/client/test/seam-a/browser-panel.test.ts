@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SESSION_PANELS, panelsIn } from '../../src/shared/panels';
 import { waitFor } from './harness';
-import { pageOf, WITH_BROWSER, withBrowser } from './browser';
+import { loaded, pageOf, WITH_BROWSER, withBrowser } from './browser';
 
 describe('the page of a Session', () => {
   it('is off until the experiment is turned on', async () => {
@@ -16,6 +16,7 @@ describe('the page of a Session', () => {
     const { main, id, browser } = await withBrowser();
 
     await main.api.invoke('browser.open', { id, address: 'localhost:3000' });
+    await loaded(main, id);
     browser.page.events.titled('Shop');
     expect(await pageOf(main, id)).toEqual({ url: 'http://localhost:3000/', title: 'Shop', loading: false, control: 'agent' });
     await main.api.invoke('browser.open', { id, address: 'localhost:3000/cart' });
@@ -35,6 +36,7 @@ describe('the page of a Session', () => {
   it('says when it crashed, closed itself or can’t be reached, and opens again on reload', async () => {
     const { main, id, browser } = await withBrowser();
     await main.api.invoke('browser.open', { id, address: '3000' });
+    await loaded(main, id);
 
     browser.page.events.crashed();
     expect((await pageOf(main, id))?.problem).toEqual({ kind: 'crashed' });
@@ -45,6 +47,7 @@ describe('the page of a Session', () => {
     expect((await pageOf(main, id))?.problem).toEqual({ kind: 'closed' });
     await main.api.invoke('browser.reload', { id });
     expect(browser.pages).toHaveLength(2);
+    await loaded(main, id);
 
     browser.page.events.unreachable('ERR_CONNECTION_REFUSED');
     expect((await pageOf(main, id))?.problem).toEqual({ kind: 'unreachable', why: 'ERR_CONNECTION_REFUSED' });

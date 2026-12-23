@@ -18,6 +18,8 @@ export interface PageEvents {
   failed(error: PageError): void;
   failuresLost(): void;
   alert(message: string | undefined): void;
+  mayUse(site: string | undefined): boolean;
+  mayGo(url: string): Promise<boolean>;
 }
 
 export interface Page {
@@ -26,6 +28,7 @@ export interface Page {
   place(rect: Rect | undefined, visible: boolean): void;
   still(): Promise<Uint8Array>;
   close(): void;
+  address(): string;
   size(): PageSize;
   act(action: PageAction, signal: AbortSignal): Promise<void>;
   scroll(at: Point, by: Point): Promise<void>;

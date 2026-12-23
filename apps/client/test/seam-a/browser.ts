@@ -12,18 +12,45 @@ export class StandInPage implements Page {
   placed: Array<{ rect?: Rect; visible: boolean }> = [];
   closed = false;
 
-  constructor(readonly events: PageEvents) {}
+  readonly events: PageEvents;
+
+  constructor(events: PageEvents) {
+    this.events = {
+      ...events,
+      navigated: (url, to) => {
+        this.url = url;
+        events.navigated(url, to);
+      },
+    };
+  }
 
   tree: PageFrame['nodes'] = [];
   frames: PageFrame[] = [];
   url = '';
   unreachable: string | undefined;
 
+  redirects: Record<string, string> = {};
+
+  address(): string {
+    return this.url;
+  }
+
   async load(url: string): Promise<void> {
     this.loaded.push(url);
     this.events.loading(true);
     if (this.unreachable) return this.events.unreachable(this.unreachable);
-    this.url = url;
+    await this.goes(url);
+  }
+
+  async goes(to: string): Promise<void> {
+    this.events.loading(true);
+    if (!(await this.events.mayGo(to))) return this.events.loading(false);
+    const next = this.redirects[to];
+    if (next !== undefined) return this.goes(next);
+    this.arrives(to);
+  }
+
+  arrives(url: string): void {
     this.events.navigated(url, { sameDocument: false });
     this.events.loading(false);
   }
@@ -116,6 +143,8 @@ export async function withBrowser({ turns = [{ chunks: ['Done.'] }], on = true, 
 }
 
 export const pageOf = (main: MainHarness, sessionId: number) => waitFor(main.api, 'browserPage', () => true, { sessionId });
+
+export const loaded = (main: MainHarness, sessionId: number) => waitFor(main.api, 'browserPage', (page) => page?.loading === false, { sessionId });
 
 type Chunk = NonNullable<AcpTurn['chunks']>[number];
 

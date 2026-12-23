@@ -1,18 +1,20 @@
 import type { Session } from '../../shared/api';
-import { addressOf, type BrowserPage, type Control, type Point, type Rect } from '../../shared/browser';
+import { addressOf, siteOf, type BrowserPage, type Control, type Point, type Rect } from '../../shared/browser';
 import { UserError } from '../../shared/errors';
 import { Topic } from '../topic';
 import type { Page, PageEngine } from './page';
 import { PageErrors } from './page-errors';
 import { PageRefs } from './page-refs';
+import type { SiteAccess } from './site-access';
 
 export interface BrowserOptions {
   engine: PageEngine | undefined;
   on: () => boolean;
   session: (id: number) => Session | undefined;
+  sites: SiteAccess;
 }
 
-export type Interruption = 'taken' | 'alert' | 'gone';
+export type Interruption = 'taken' | 'alert' | 'gone' | 'left';
 
 export interface OpenPage {
   view: Page;
@@ -20,12 +22,16 @@ export interface OpenPage {
   errors: PageErrors;
   alert?: string;
   acting?: AbortController;
+  openedBy: Control;
+  site?: string;
+  stoppedAt?: string;
 }
 
 export class Browser {
   private readonly pages = new Map<number, OpenPage>();
   private readonly topics = new Map<number, Topic<BrowserPage | null>>();
   private readonly refs = new Map<number, PageRefs>();
+  private readonly calls = new Map<number, { refused: boolean }>();
 
   constructor(private readonly options: BrowserOptions) {}
 
@@ -33,12 +39,24 @@ export class Browser {
     return this.topicOf(sessionId).subscribe(listener);
   }
 
-  open(sessionId: number, typed: string): Promise<void> {
+  open(sessionId: number, typed: string, by: Control): Promise<void> {
     const address = addressOf(typed);
     const page = this.pages.get(sessionId) ?? this.start(sessionId, address);
     page.address = address;
+    page.openedBy = by;
+    page.stoppedAt = undefined;
     this.change(sessionId, { url: address, problem: undefined });
-    return page.view.load(address);
+    return page.view.load(address).then(() => {
+      if (page.address === address) page.openedBy = 'agent';
+    });
+  }
+
+  callStarted(sessionId: number): void {
+    this.calls.set(sessionId, { refused: false });
+  }
+
+  callEnded(sessionId: number): void {
+    this.calls.delete(sessionId);
   }
 
   stateOf(sessionId: number): BrowserPage | null {
@@ -59,7 +77,7 @@ export class Browser {
     const state = this.topicOf(sessionId).value;
     if (!state) return;
     const page = this.pages.get(sessionId);
-    if (!page || state.problem?.kind === 'unreachable') return void this.open(sessionId, page?.address ?? state.url);
+    if (!page || state.problem?.kind === 'unreachable') return void this.open(sessionId, page?.address ?? state.url, 'user');
     this.change(sessionId, { problem: undefined });
     page.view.reload();
   }
@@ -117,8 +135,8 @@ export class Browser {
   }
 
   sessionsChanged(sessions: Session[]): void {
-    if (this.topics.size === 0) return;
     const alive = new Set(sessions.filter((session) => session.status !== 'archived').map((session) => session.id));
+    this.options.sites.keepOnly(alive);
     for (const id of [...this.topics.keys()]) if (!alive.has(id)) this.close(id);
   }
 
@@ -132,7 +150,7 @@ export class Browser {
   }
 
   private start(sessionId: number, address: string): OpenPage {
-    const { engine, on, session } = this.options;
+    const { engine, on, session, sites } = this.options;
     if (!on() || !engine) throw new UserError('The browser is turned off in Settings.');
     const of = session(sessionId);
     if (!of) throw new Error(`unknown Session ${sessionId}`);
@@ -144,11 +162,17 @@ export class Browser {
     const view = engine.open({
       navigated: (url, { sameDocument }) =>
         mine(() => {
+          const site = siteOf(url);
+          if (site !== page.site) sites.left(sessionId, page.site);
+          page.site = site;
+          if (!sites.may(sessionId, site)) page.acting?.abort('left' satisfies Interruption);
           if (!sameDocument) this.refsOf(sessionId).clear();
-          this.change(sessionId, { url, problem: undefined });
+          this.change(sessionId, { url, problem: undefined, ...(!sameDocument && { title: '' }) });
         }),
       failed: (error) => errors.add(error),
       failuresLost: () => errors.lost(),
+      mayUse: (site) => sites.may(sessionId, site),
+      mayGo: async (url) => this.pages.get(sessionId) === page && (await this.mayGo(sessionId, page, url)),
       alert: (message) =>
         mine(() => {
           page.alert = message;
@@ -171,12 +195,31 @@ export class Browser {
           this.change(sessionId, { loading: false, problem: { kind: 'closed' } });
         }),
     });
-    const page: OpenPage = { view, address, errors };
+    const page: OpenPage = { view, address, errors, openedBy: 'agent' };
     this.pages.set(sessionId, page);
     const control = this.stateOf(sessionId)?.control ?? 'agent';
     this.topicOf(sessionId).set({ url: address, title: '', loading: true, control });
     view.hold(control);
     return page;
+  }
+
+  private async mayGo(sessionId: number, page: OpenPage, url: string): Promise<boolean> {
+    const { sites } = this.options;
+    const site = siteOf(url);
+    if (site === undefined) return false;
+    if (page.openedBy === 'user' || this.stateOf(sessionId)?.control === 'user' || site === page.site || sites.may(sessionId, site)) return true;
+    const call = this.calls.get(sessionId);
+    const asks = !!call && !call.refused;
+    if (asks) {
+      await sites.ask(sessionId, site);
+      if (sites.may(sessionId, site)) return true;
+      call.refused = true;
+    }
+    page.stoppedAt = site;
+    page.errors.add({ text: `Loom stopped the page from going to ${site}: ${asks ? 'the user has not allowed it' : 'you may not use that site yet. Open it with browser_open to ask the user'}`, site: page.site });
+    if (page.site === undefined) this.change(sessionId, { loading: false, problem: { kind: 'unreachable', why: `it leads to ${site}, which you haven't allowed the agent to use` } });
+    else this.change(sessionId, { url: page.view.address() });
+    return false;
   }
 
   private change(sessionId: number, change: Partial<BrowserPage>): void {

@@ -1002,6 +1002,7 @@ export interface Settings extends Appearance, DateSettings {
   myIssues: MyIssuesView;
   nestedSessions: boolean;
   browser: boolean;
+  browserSites: string[];
   delegationInstructions: string;
   preReleases: boolean;
 }
@@ -1172,7 +1173,7 @@ export interface DelegationReport {
 
 export type QuestionItem = { kind: 'question'; id: number; message: string; fields: QuestionField[]; state: QuestionState; answer?: Answer; subagent?: AskingSubagent };
 
-export type ApprovalActionKind = 'command' | 'change' | 'delete' | 'move' | 'read' | 'tool';
+export type ApprovalActionKind = 'site' | 'command' | 'change' | 'delete' | 'move' | 'read' | 'tool';
 
 export type ApprovalItem = {
   kind: 'approval';
@@ -1467,6 +1468,7 @@ export interface Commands {
   'settings.setAgentOn': { params: { agent: string; on: boolean }; result: Settings };
   'settings.setAgentPath': { params: { agent: string; environmentId: string; path: string }; result: Settings };
   'settings.setKeybinding': { params: { name: ShortcutName; shortcut: Shortcut | null | 'default' }; result: Settings };
+  'settings.setBrowserSite': { params: { site: string; allowed: boolean }; result: Settings };
   'settings.setSingleKeyShortcuts': { params: { on: boolean }; result: Settings };
   'settings.resetKeybindings': { params: void; result: Settings };
   'settings.systemLocale': { params: void; result: string };
