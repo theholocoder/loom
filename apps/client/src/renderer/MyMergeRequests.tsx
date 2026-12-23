@@ -1,21 +1,17 @@
-import { CircleAlert, CircleCheck, ExternalLink, GitPullRequest, GitPullRequestDraft } from 'lucide-react';
+import { CircleAlert, CircleCheck, CircleX, Clock, GitPullRequest, GitPullRequestDraft } from 'lucide-react';
 import { useId, useState } from 'react';
-import { CHECKS_FILTERS, DEFAULT_MY_MERGE_REQUESTS_VIEW, forgeName, MERGE_REQUEST_ROLES, mergeRequestRef, type ChecksFilter, type MergeRequestRole, type MyMergeRequest, type MyMergeRequestsView, type Session } from '../shared/api';
+import { CHECKS_FILTERS, DEFAULT_MY_MERGE_REQUESTS_VIEW, forgeName, MERGE_REQUEST_ROLE_FILTERS, mergeRequestRef, type ChecksFilter, type MergeRequestRoleFilter, type MyMergeRequest, type MyMergeRequestsView, type Project, type Session } from '../shared/api';
 import { ErrorAlert } from './action';
 import { useApi, useTopic } from './api';
 import { attempt } from './attempt';
-import { useDates } from './dates';
-import { ForgeMark } from './ForgeMark';
-import { CHECK_STATES } from './MergeRequestLooks';
 import { MergeRequestDiffView } from './MergeRequestDiff';
 import { useBranchRecheck } from './MergeReadiness';
 import { MergeRequestBranches, MergeRequestFacts, MergeRequestOverview, MergeRequestTabs, RefreshMergeRequest, type MergeRequestTab } from './MergeRequestPanel';
 import { useRead } from './forge-read';
-import { isLinked, linkedSessions, shownMergeRequests } from './my-forge-items';
-import { Checks, EitherChoice, FiltersButton, LinkedChip, MyForgeList, OpenSession, PlaceFilters, toggled, useView } from './MyForgeList';
-import { useNow } from './now';
+import { linkedSessions, projectOf, shownMergeRequests } from './my-forge-items';
+import { Checks, EitherChoice, FiltersButton, ItemActions, ItemRow, MyForgeList, notAProject, PlaceFilters, toggled, useView, type ItemState, type SessionStart } from './MyForgeList';
 
-export function MyMergeRequests({ onOpenSession }: { onOpenSession: (session: Session) => void }) {
+export function MyMergeRequests({ onOpenSession, onStartSession }: { onOpenSession: (session: Session) => void; onStartSession: StartOnMergeRequest }) {
   const api = useApi();
   const projects = useTopic('projects') ?? [];
   const sessions = useTopic('sessions') ?? [];
@@ -29,9 +25,9 @@ export function MyMergeRequests({ onOpenSession }: { onOpenSession: (session: Se
       sort={view.sort}
       onSort={(sort) => change({ sort })}
       shown={(items, search) => shownMergeRequests(items, view, { search, projects, sessions })}
+      tabs={(items, search) => <RoleTabs role={view.role} count={(role) => shownMergeRequests(items, { ...view, role }, { search, projects, sessions }).length} onChange={(role) => change({ role })} />}
       filters={(listed) => (
-        <FiltersButton active={activeFilters(view)} onClear={() => change({ ...DEFAULT_MY_MERGE_REQUESTS_VIEW, sort: view.sort })}>
-          <Checks<MergeRequestRole> legend="Role" choices={MERGE_REQUEST_ROLES} chosen={view.roles} onToggle={(role, on) => change({ roles: toggled(view.roles, role, on) })} />
+        <FiltersButton active={activeFilters(view)} onClear={() => change({ ...DEFAULT_MY_MERGE_REQUESTS_VIEW, sort: view.sort, role: view.role })}>
           <EitherChoice legend="Draft" value={view.draft} onChange={(draft) => change({ draft })} />
           <Checks<ChecksFilter> legend="Checks" choices={CHECKS_FILTERS} chosen={view.checks} onToggle={(check, on) => change({ checks: toggled(view.checks, check, on) })} />
           <EitherChoice legend="Approved" value={view.approved} onChange={(approved) => change({ approved })} />
@@ -40,63 +36,69 @@ export function MyMergeRequests({ onOpenSession }: { onOpenSession: (session: Se
           <PlaceFilters items={listed?.items} accounts={listed?.accounts ?? []} projects={projects} hiddenGroups={view.hiddenGroups} hiddenAccounts={view.hiddenAccounts} onChange={change} />
         </FiltersButton>
       )}
-      row={(mergeRequest) => <Row mergeRequest={mergeRequest} linked={sessions.some((s) => isLinked(s, mergeRequest, 'mergeRequest'))} />}
-      detail={(mergeRequest) => <Detail mergeRequest={mergeRequest} sessions={linkedSessions(mergeRequest, sessions, 'mergeRequest')} onOpenSession={onOpenSession} />}
+      row={(mergeRequest) => <Row mergeRequest={mergeRequest} />}
+      detail={(mergeRequest) => <Detail mergeRequest={mergeRequest} start={startOn(mergeRequest, projectOf(mergeRequest, projects), onStartSession)} sessions={linkedSessions(mergeRequest, sessions, 'mergeRequest')} onOpenSession={onOpenSession} />}
     />
   );
 }
 
-function Row({ mergeRequest, linked }: { mergeRequest: MyMergeRequest; linked: boolean }) {
-  const dates = useDates();
-  const now = useNow();
-  const check = mergeRequest.checks && CHECK_STATES[mergeRequest.checks];
+function RoleTabs({ role, count, onChange }: { role: MergeRequestRoleFilter; count: (role: MergeRequestRoleFilter) => number; onChange: (role: MergeRequestRoleFilter) => void }) {
   return (
-    <>
-      <span className="my-row-title">
-        {mergeRequest.draft ? <GitPullRequestDraft className="sm muted" aria-label="Draft" /> : <GitPullRequest className="sm tone-passed" aria-hidden />}
-        {mergeRequest.title}
-      </span>
-      <span className="my-row-meta muted">
-        <ForgeMark kind={mergeRequest.account.kind} />
-        <span className="tech">
-          {mergeRequest.repository}
-          {mergeRequestRef(mergeRequest.account.kind, mergeRequest.number)}
-        </span>
-        <span>by {mergeRequest.author}</span>
-        <span title={dates.full(mergeRequest.updatedAt)}>updated {dates.ago(mergeRequest.updatedAt, now)}</span>
-      </span>
-      <span className="my-row-badges">
-        {mergeRequest.roles.map((role) => (
-          <span key={role} className="chip">
-            {MERGE_REQUEST_ROLES[role]}
-          </span>
+    <div className="my-tabs">
+      <span className="seg" role="radiogroup" aria-label="Which merge requests">
+        {(Object.entries(MERGE_REQUEST_ROLE_FILTERS) as [MergeRequestRoleFilter, string][]).map(([value, label]) => (
+          <button key={value} type="button" role="radio" className={value === role ? 'on' : undefined} aria-checked={value === role} onClick={() => onChange(value)}>
+            {label} {count(value)}
+          </button>
         ))}
-        {mergeRequest.draft && <span className="chip">Draft</span>}
-        {check && (
-          <span className="chip" title={`Checks: ${check.label}`}>
-            {check.icon}
-            {check.label}
-          </span>
-        )}
-        {mergeRequest.approved && (
-          <span className="chip">
-            <CircleCheck className="sm tone-passed" />
-            Approved
-          </span>
-        )}
-        {mergeRequest.conflicts && (
-          <span className="chip">
-            <CircleAlert className="sm tone-failed" />
-            Conflicts
-          </span>
-        )}
-        {linked && <LinkedChip />}
       </span>
-    </>
+    </div>
   );
 }
 
-function Detail({ mergeRequest, sessions, onOpenSession }: { mergeRequest: MyMergeRequest; sessions: Session[]; onOpenSession: (session: Session) => void }) {
+const STATES = {
+  conflicts: { label: 'Conflicts', icon: <CircleAlert className="sm" />, tone: 'tone-failed' },
+  failed: { label: 'CI failed', icon: <CircleX className="sm" />, tone: 'tone-failed' },
+  pending: { label: 'CI running', icon: <Clock className="sm" />, tone: 'tone-pending' },
+  approved: { label: 'Approved', icon: <CircleCheck className="sm" />, tone: 'tone-passed' },
+  draft: { label: 'Draft', icon: <GitPullRequestDraft className="sm" />, tone: 'muted' },
+  passed: { label: 'Passed', icon: <CircleCheck className="sm" />, tone: 'tone-passed' },
+  open: { label: 'Open', icon: <GitPullRequest className="sm" />, tone: 'tone-passed' },
+} satisfies Record<string, ItemState>;
+
+function statesOf({ conflicts, checks, approved, draft }: MyMergeRequest): [ItemState, ...ItemState[]] {
+  const holds: Record<Exclude<keyof typeof STATES, 'open'>, boolean> = { conflicts, failed: checks === 'failed', pending: checks === 'pending', approved, draft, passed: checks === 'passed' };
+  const [first, ...rest] = (Object.keys(holds) as (keyof typeof holds)[]).filter((state) => holds[state]).map((state) => STATES[state]);
+  return first ? [first, ...rest] : [STATES.open];
+}
+
+function Row({ mergeRequest }: { mergeRequest: MyMergeRequest }) {
+  const states = statesOf(mergeRequest);
+  return <ItemRow item={mergeRequest} reference={mergeRequestRef(mergeRequest.account.kind, mergeRequest.number)} state={states[0]} about={states.map(({ label }) => label)} />;
+}
+
+function promptFor({ account, number, title, url, roles }: MyMergeRequest): string {
+  const reviewing = roles.every((role) => role === 'review-requested');
+  const task = reviewing
+    ? 'Its branch is checked out here. Review it and tell me what should change before it is merged. Don\'t edit, push or post anything.'
+    : 'Its branch is checked out here. Read its reviews and checks, then fix what stops it from being merged.';
+  return `Merge request ${mergeRequestRef(account.kind, number)}: ${title}\n${url}\n\n${task}`;
+}
+
+export interface MergeRequestStart {
+  branch: string;
+  prompt: string;
+}
+
+type StartOnMergeRequest = (project: Project, start: MergeRequestStart) => void;
+
+function startOn(mergeRequest: MyMergeRequest, project: Project | undefined, onStartSession: StartOnMergeRequest): SessionStart {
+  if (!project) return notAProject(mergeRequest);
+  if (mergeRequest.fromFork) return { refused: "Its branch is in a fork, so Loom can't start a Session on it." };
+  return { run: () => onStartSession(project, { branch: mergeRequest.sourceBranch, prompt: promptFor(mergeRequest) }) };
+}
+
+function Detail({ mergeRequest, start, sessions, onOpenSession }: { mergeRequest: MyMergeRequest; start: SessionStart; sessions: Session[]; onOpenSession: (session: Session) => void }) {
   const api = useApi();
   const ids = useId();
   const [tab, setTab] = useState<MergeRequestTab>('overview');
@@ -152,14 +154,7 @@ function Detail({ mergeRequest, sessions, onOpenSession }: { mergeRequest: MyMer
           </div>
         )}
       </div>
-      <footer className="mr-foot">
-        <button type="button" onClick={() => open(mergeRequest.url)}>
-          <ExternalLink className="sm" />
-          Open on {forge}
-        </button>
-        <OpenSession sessions={sessions} onOpenSession={onOpenSession} />
-        <ErrorAlert error={actionError} />
-      </footer>
+      <ItemActions sessions={sessions} start={start} onOpenSession={onOpenSession} forge={forge} onOpenForge={() => open(mergeRequest.url)} error={actionError} />
     </div>
   );
 }
@@ -174,7 +169,6 @@ function AccountDiff({ mergeRequest, generation, onRefresh }: { mergeRequest: My
 function activeFilters(view: MyMergeRequestsView): number {
   const defaults = DEFAULT_MY_MERGE_REQUESTS_VIEW;
   return [
-    view.roles.length !== defaults.roles.length,
     view.draft !== 'any',
     view.checks.length !== defaults.checks.length,
     view.approved !== 'any',

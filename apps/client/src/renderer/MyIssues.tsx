@@ -1,16 +1,15 @@
-import { CircleDot, ExternalLink, Milestone, Play } from 'lucide-react';
+import { CircleDot } from 'lucide-react';
 import { useState } from 'react';
 import { DEFAULT_MY_ISSUES_VIEW, forgeName, NO_MILESTONE, type Issue, type MyIssue, type MyIssuesView, type Project, type Session } from '../shared/api';
 import { ErrorAlert } from './action';
 import { useApi, useTopic } from './api';
 import { attempt } from './attempt';
-import { useDates } from './dates';
-import { ForgeMark } from './ForgeMark';
 import { useRead } from './forge-read';
 import { IssueContent } from './IssuePanel';
-import { isLinked, linkedSessions, projectOf, shownIssues } from './my-forge-items';
-import { Checks, EitherChoice, FiltersButton, LinkedChip, MyForgeList, OpenSession, PlaceFilters, toggled, useView, type MyForgeListing } from './MyForgeList';
-import { useNow } from './now';
+import { linkedSessions, projectOf, shownIssues } from './my-forge-items';
+import { Checks, EitherChoice, FiltersButton, ItemActions, ItemRow, MyForgeList, notAProject, PlaceFilters, toggled, useView, type ItemState, type MyForgeListing } from './MyForgeList';
+
+const OPEN: ItemState = { label: 'Open', icon: <CircleDot className="sm" />, tone: 'tone-passed' };
 
 export function MyIssues({ onOpenSession, onStartSession }: { onOpenSession: (session: Session) => void; onStartSession: (project: Project, issue: Issue) => void }) {
   const api = useApi();
@@ -27,44 +26,9 @@ export function MyIssues({ onOpenSession, onStartSession }: { onOpenSession: (se
       onSort={(sort) => change({ sort })}
       shown={(items, search) => shownIssues(items, view, { search, projects, sessions })}
       filters={(listed) => <Filters view={view} listed={listed} projects={projects} onChange={change} />}
-      row={(issue) => <Row issue={issue} linked={sessions.some((s) => isLinked(s, issue, 'issue'))} />}
+      row={(issue) => <ItemRow item={issue} reference={`#${issue.number}`} state={OPEN} about={[OPEN.label, ...(issue.milestone ? [`Milestone ${issue.milestone}`] : []), ...issue.labels]} />}
       detail={(issue) => <Detail issue={issue} project={projectOf(issue, projects)} sessions={linkedSessions(issue, sessions, 'issue')} onOpenSession={onOpenSession} onStartSession={onStartSession} />}
     />
-  );
-}
-
-function Row({ issue, linked }: { issue: MyIssue; linked: boolean }) {
-  const dates = useDates();
-  const now = useNow();
-  return (
-    <>
-      <span className="my-row-title">
-        <CircleDot className="sm tone-passed" aria-hidden />
-        {issue.title}
-      </span>
-      <span className="my-row-meta muted">
-        <ForgeMark kind={issue.account.kind} />
-        <span className="tech">
-          {issue.repository}#{issue.number}
-        </span>
-        <span>by {issue.author}</span>
-        <span title={dates.full(issue.updatedAt)}>updated {dates.ago(issue.updatedAt, now)}</span>
-      </span>
-      <span className="my-row-badges">
-        {issue.milestone && (
-          <span className="chip" title="Milestone">
-            <Milestone className="sm" />
-            {issue.milestone}
-          </span>
-        )}
-        {issue.labels.map((label) => (
-          <span key={label} className="chip">
-            {label}
-          </span>
-        ))}
-        {linked && <LinkedChip />}
-      </span>
-    </>
   );
 }
 
@@ -79,20 +43,14 @@ function Detail({ issue, project, sessions, onOpenSession, onStartSession }: { i
   return (
     <div className="issue-panel">
       <IssueContent number={number} reference={`${repository}#${number}`} forgeName={forge} read={read} onRefresh={() => setGeneration((n) => n + 1)} onOpen={open} />
-      <footer className="mr-foot">
-        <button type="button" onClick={() => open(issue.url)}>
-          <ExternalLink className="sm" />
-          Open on {forge}
-        </button>
-        <OpenSession sessions={sessions} onOpenSession={onOpenSession} />
-        {project && (
-          <button type="button" onClick={() => onStartSession(project, { number, title: read.value?.title ?? issue.title, body: read.value?.body ?? '', url: issue.url })}>
-            <Play className="sm" />
-            Start Session
-          </button>
-        )}
-        <ErrorAlert error={actionError} />
-      </footer>
+      <ItemActions
+        sessions={sessions}
+        start={project ? { run: () => onStartSession(project, { number, title: read.value?.title ?? issue.title, body: read.value?.body ?? '', url: issue.url }) } : notAProject(issue)}
+        onOpenSession={onOpenSession}
+        forge={forge}
+        onOpenForge={() => open(issue.url)}
+        error={actionError}
+      />
     </div>
   );
 }

@@ -480,9 +480,11 @@ export function sameAccount(a: ForgeAccount, b: ForgeAccount): boolean {
   return a.kind === b.kind && a.host === b.host && a.user === b.user;
 }
 
-export const MERGE_REQUEST_ROLES = { authored: 'Authored', assigned: 'Assigned', 'review-requested': 'Review requested' } as const;
+export type MergeRequestRole = 'authored' | 'assigned' | 'review-requested';
 
-export type MergeRequestRole = keyof typeof MERGE_REQUEST_ROLES;
+export const MERGE_REQUEST_ROLE_FILTERS = { all: 'All', 'review-requested': 'To review', authored: 'Mine', assigned: 'Assigned' } as const satisfies Record<MergeRequestRole | 'all', string>;
+
+export type MergeRequestRoleFilter = keyof typeof MERGE_REQUEST_ROLE_FILTERS;
 
 export type ChecksState = 'passed' | 'failed' | 'pending';
 
@@ -495,6 +497,8 @@ export interface MyMergeRequest extends ForgeLink {
   createdAt: number;
   updatedAt: number;
   roles: MergeRequestRole[];
+  sourceBranch: string;
+  fromFork: boolean;
   checks?: ChecksState;
   approved: boolean;
   conflicts: boolean;
@@ -526,7 +530,7 @@ export type ChecksFilter = keyof typeof CHECKS_FILTERS;
 
 export interface MyMergeRequestsView {
   sort: ForgeListSort;
-  roles: MergeRequestRole[];
+  role: MergeRequestRoleFilter;
   draft: Either;
   checks: ChecksFilter[];
   approved: Either;
@@ -538,7 +542,7 @@ export interface MyMergeRequestsView {
 
 export const DEFAULT_MY_MERGE_REQUESTS_VIEW: MyMergeRequestsView = {
   sort: 'updated',
-  roles: ['authored', 'assigned', 'review-requested'],
+  role: 'all',
   draft: 'any',
   checks: ['passed', 'failed', 'pending', 'none'],
   approved: 'any',

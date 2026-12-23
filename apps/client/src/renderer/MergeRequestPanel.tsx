@@ -35,7 +35,7 @@ export function mergeRequestCanReview(state: PanelState): boolean {
 
 const VERDICTS: Record<ReviewVerdict, { label: string; className: string }> = {
   approved: { label: 'Approved', className: 'chip verdict approved' },
-  'changes-requested': { label: 'Changes requested', className: 'chip verdict changes' },
+  'changes-requested': { label: 'Changes requested', className: 'chip verdict changes-requested' },
   commented: { label: 'Commented', className: 'chip verdict' },
   dismissed: { label: 'Dismissed', className: 'chip verdict' },
 };

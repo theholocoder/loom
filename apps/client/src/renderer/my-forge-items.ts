@@ -88,7 +88,7 @@ export function shownMergeRequests(mergeRequests: MyMergeRequest[], view: MyMerg
     view,
     projects,
     (m) =>
-      m.roles.some((role) => view.roles.includes(role)) &&
+      (view.role === 'all' || m.roles.includes(view.role)) &&
       either(view.draft, m.draft) &&
       view.checks.includes(m.checks ?? 'none') &&
       either(view.approved, m.approved) &&

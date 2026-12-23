@@ -89,7 +89,7 @@ export function NewSessionDraftEntry({ render }: { render: (draft: NewSessionDra
   return render({ text: draftText(parts), files: draftFiles(parts).map((file) => file.name), projectId: draftChoices(parts)?.projectId });
 }
 
-export function useNewSessionDraft(): { held: () => { choices?: NewSessionChoices } | undefined; take: () => DraftParts | undefined; putBack: (parts: DraftParts) => void } {
+export function useNewSessionDraft(): { held: () => { choices?: NewSessionChoices } | undefined; take: () => DraftParts | undefined; putBack: (parts: DraftParts) => void; fill: (text: string, choices: NewSessionChoices) => void } {
   const drafts = useDraftKeeper();
   return {
     held: () => {
@@ -98,6 +98,7 @@ export function useNewSessionDraft(): { held: () => { choices?: NewSessionChoice
     },
     take: () => drafts.take(NEW_SESSION_DRAFT),
     putBack: (parts) => drafts.keep(NEW_SESSION_DRAFT, Object.fromEntries(parts)),
+    fill: (text, choices) => drafts.keep(NEW_SESSION_DRAFT, { text, caret: text.length, files: [], choices }),
   };
 }
 
@@ -207,6 +208,16 @@ function existingOptions(branches: Branches): PickerOption<ExistingPick>[] {
   ];
 }
 
+function whereBranchIs(pick: ExistingPick | undefined, branches: Branches | undefined): ExistingPick | 'checkout' | undefined {
+  if (!pick || 'worktree' in pick || !branches) return pick;
+  const { name } = pick.branch;
+  if (branches.checkoutBranch === name) return 'checkout';
+  const worktree = branches.worktrees.find((listed) => listed.branch === name);
+  if (worktree) return { worktree };
+  const branch = branches.existing.find((listed) => listed.name === name);
+  return branch ? { branch } : pick;
+}
+
 function existingKey(pick: ExistingPick): { key: string; label: string } {
   return 'worktree' in pick
     ? { key: `worktree:${pick.worktree.path}`, label: pick.worktree.branch ?? 'detached HEAD' }
@@ -274,16 +285,19 @@ export function NewSession({
   const branches = listed && 'value' in listed ? listed.value : undefined;
   const unlisted = listed && 'error' in listed ? listed : undefined;
   const forkedIn = fork && forkPlace(fork, branches);
-  const existing = forkedIn === 'worktree' ? { worktree: fork!.worktree! } : pickedExisting;
+  const pickedPlace = whereBranchIs(pickedExisting, branches);
+  const pickedInCheckout = pickedWorkingCopy === 'existing' && pickedPlace === 'checkout';
+  const existing = forkedIn === 'worktree' ? { worktree: fork!.worktree! } : pickedPlace === 'checkout' ? undefined : pickedPlace;
   const offersExisting = !branches || !!existing || existingOptions(branches).length > 0;
   const offersWorktrees = !noGit && (!branches || branches.bases.length > 0 || offersExisting);
   const workingCopyInProject = (): WorkingCopyChoice => {
-    const wanted = !offersWorktrees ? 'checkout' : ((pickedWorkingCopy === 'copy' ? undefined : pickedWorkingCopy) ?? chosen?.defaultWorkingCopy ?? 'worktree');
+    const wanted = !offersWorktrees || pickedInCheckout ? 'checkout' : ((pickedWorkingCopy === 'copy' ? undefined : pickedWorkingCopy) ?? chosen?.defaultWorkingCopy ?? 'worktree');
     return wanted === 'existing' && !offersExisting ? 'worktree' : wanted;
   };
   const workingCopy: FormWorkingCopy = forkedIn === 'checkout' ? 'checkout' : forkedIn === 'worktree' ? (pickedWorkingCopy === 'copy' ? 'copy' : 'existing') : workingCopyInProject();
   const makesBranch = workingCopy === 'worktree' || workingCopy === 'copy';
   const needsWorktree = workingCopy === 'existing' && !existing;
+  const locatingBranch = !listed && workingCopy === 'existing' && !!existing && 'branch' in existing && existing.branch.remote;
   const stale = workingCopy === 'checkout' || forkedIn ? undefined : branches?.fetchError;
   const base = pickedBase ?? branches?.defaultBase;
   const [draft, setDraft] = useState('');
@@ -324,7 +338,7 @@ export function NewSession({
   const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const kept = useDraft(NEW_SESSION_DRAFT);
   const holdsDraft = !!kept && holdsPrompt(kept);
-  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, fork, workingCopy: offersWorktrees ? workingCopy : pickedWorkingCopy, base: pickedBase, existing: pickedExisting, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent, approvalMode: pickedMode };
+  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, fork, workingCopy: offersWorktrees && !pickedInCheckout ? workingCopy : pickedWorkingCopy, base: pickedBase, existing: pickedExisting, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent, approvalMode: pickedMode };
   const keptChoices = JSON.stringify(choices);
   useEffect(() => {
     if (choices) drafts.keepPart(NEW_SESSION_DRAFT, 'choices', choices);
@@ -354,6 +368,10 @@ export function NewSession({
     setPickedPrimaryAgent(undefined);
     setError(undefined);
     setFocusRequest((n) => n + 1);
+  };
+  const pickWorkingCopy = (choice: FormWorkingCopy) => {
+    if (pickedPlace === 'checkout') setExisting(undefined);
+    setPickedWorkingCopy(choice);
   };
   const addProject = useAddProjectThenPick((project) => pickProject(project.id));
 
@@ -416,7 +434,7 @@ export function NewSession({
                   <div className="setup-value">
                     <span className="seg" role="radiogroup" aria-label="Work in">
                       {(forkedIn ? forkWorkingCopies(forkedIn, branches?.checkoutBranch) : workingCopyChoices(offersWorktrees, offersExisting, branches?.checkoutBranch)).map((choice) => (
-                        <button key={choice.value} type="button" role="radio" title={choice.label} className={choice.value === workingCopy ? 'on' : undefined} aria-checked={choice.value === workingCopy} onClick={() => setPickedWorkingCopy(choice.value)}>
+                        <button key={choice.value} type="button" role="radio" title={choice.label} className={choice.value === workingCopy ? 'on' : undefined} aria-checked={choice.value === workingCopy} onClick={() => pickWorkingCopy(choice.value)}>
                           {choice.label}
                         </button>
                       ))}
@@ -472,6 +490,11 @@ export function NewSession({
                   </div>
                 </>
               )}
+              {locatingBranch && (
+                <div className="setup-note muted" role="status">
+                  Looking for the branch…
+                </div>
+              )}
               {branchError && (
                 <div className="setup-note err" role="alert" id={branchErrorId}>
                   <ErrorText text={branchError} />
@@ -509,7 +532,7 @@ export function NewSession({
               refreshCommands={refreshCommands}
               canSendEmpty={!!issue && issue.url !== fork?.issueUrl}
               disabled={needsWorktree}
-              held={!!branchError}
+              held={!!branchError || locatingBranch}
               remarks={<ErrorAlert error={error} />}
               agentPicker={
                 readyAgents.length > 1 && agent !== undefined ? (

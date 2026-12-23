@@ -63,7 +63,7 @@ export function ReviewNote({ thread, reviews, where, onAsk }: { thread: ReviewTh
           {where ?? 'on the Merge request'}
           {first.at !== undefined && ` · ${dates.ago(first.at, now)}`}
         </span>
-        {thread.changesRequested && <span className="chip verdict changes">Changes requested</span>}
+        {thread.changesRequested && <span className="chip verdict changes-requested">Changes requested</span>}
         <button type="button" className="icon-btn xs" title={`Open on ${forge}`} aria-label={`Open the comment by ${first.author} on ${forge}`} onClick={() => reviews.onOpen(first.url)}>
           <ExternalLink />
         </button>

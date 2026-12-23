@@ -2,8 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { ForgeAccount, MergeRequestDetails, MyMergeRequest, MyMergeRequests, Project, Session } from '../../src/shared/api';
+import type { Branches, ForgeAccount, MergeRequestDetails, MyMergeRequest, MyMergeRequests, Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+import { newSessionButton, pickedProject } from './new-session';
+import { promptText, typeIn } from './prompt';
 
 afterEach(cleanup);
 
@@ -29,6 +31,8 @@ const mergeRequest = (over: Partial<MyMergeRequest> & Pick<MyMergeRequest, 'numb
   createdAt: 1_000,
   updatedAt: 1_000,
   roles: ['authored'],
+  sourceBranch: `branch-${over.number}`,
+  fromFork: false,
   approved: false,
   conflicts: false,
   ...over,
@@ -106,8 +110,6 @@ describe('My merge requests', () => {
     expect(within(loom).getAllByRole('button', { pressed: false }).map((b) => b.querySelector('.my-row-title')?.textContent)).toEqual(['Add retries', 'New header']);
     const other = within(view).getByRole('region', { name: 'Other repositories' });
     expect(within(other).getByRole('button', { name: /Fix login/ })).toBeTruthy();
-    expect(within(loom).getByRole('button', { name: /Add retries/ }).textContent).toMatch(/Failed/);
-    expect(within(loom).getByRole('button', { name: /New header/ }).textContent).toMatch(/Review requested.*Approved/);
   });
 
   it('searches the listed merge requests by title, reference, repository and author', async () => {
@@ -135,9 +137,10 @@ describe('My merge requests', () => {
 
     fireEvent.click(within(view).getByRole('button', { name: 'Filters' }));
     const filters = screen.getByRole('dialog', { name: 'Filters' });
-    fireEvent.click(within(within(filters).getByRole('group', { name: 'Role' })).getByRole('checkbox', { name: 'Review requested' }));
+    expect(within(filters).queryByRole('group', { name: 'Role' })).toBeNull();
+    fireEvent.click(within(within(filters).getByRole('group', { name: 'Approved' })).getByRole('radio', { name: 'No' }));
     await waitFor(() => expect(titles(view)).toEqual(['Add retries', 'Fix login']));
-    expect(main.calls('settings.set')).toContainEqual({ myMergeRequests: { roles: ['authored', 'assigned'] } });
+    expect(main.calls('settings.set')).toContainEqual({ myMergeRequests: { approved: 'no' } });
     expect(within(view).getByRole('button', { name: 'Filters (1)' })).toBeTruthy();
 
     fireEvent.click(within(within(filters).getByRole('group', { name: 'Project' })).getByRole('checkbox', { name: 'Other repositories' }));
@@ -219,5 +222,179 @@ describe('My merge requests', () => {
 
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Retries' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'My merge requests' })).toBeNull());
+  });
+
+  it('shows each as a title and short date, then a reference, author and its most pressing state, with every state on hover', async () => {
+    const now = Date.now();
+    const rows = [
+      mergeRequest({ number: 1, title: 'Clash', conflicts: true, checks: 'failed', approved: true, draft: true, updatedAt: now - 2 * 86_400_000 }),
+      mergeRequest({ number: 2, title: 'Red', checks: 'failed', approved: true, updatedAt: now - 3 * 86_400_000 }),
+      mergeRequest({ number: 3, title: 'Running', checks: 'pending', approved: true, updatedAt: now - 4 * 86_400_000 }),
+      mergeRequest({ number: 4, title: 'Reviewed', checks: 'passed', approved: true, draft: true, updatedAt: now - 5 * 86_400_000 }),
+      mergeRequest({ number: 5, title: 'Unfinished', checks: 'passed', draft: true, updatedAt: now - 5.1 * 86_400_000 }),
+      mergeRequest({ number: 6, title: 'Green', checks: 'passed', updatedAt: now - 5.2 * 86_400_000 }),
+      mergeRequest({ number: 7, title: 'Bare', updatedAt: now - 5.3 * 86_400_000 }),
+    ];
+    const view = openScreen(new FakeMain({ projects: [project] }, { 'forge.myMergeRequests': () => ({ ...listed, mergeRequests: rows }) }));
+    await within(view).findByRole('button', { name: /Clash/ });
+
+    const states = [...view.querySelectorAll<HTMLElement>('.my-row-state')];
+    expect(states.map((state) => state.textContent)).toEqual(['Conflicts', 'CI failed', 'CI running', 'Approved', 'Draft', 'Passed', 'Open']);
+    expect(states[0]!.title).toBe('Conflicts · CI failed · Approved · Draft');
+    const row = within(view).getByRole('button', { name: /Clash/ });
+    expect(row.textContent).toBe('LOClash2dloom#1 · octocatConflicts');
+  });
+
+  it('marks one outside every Project with the initials of its owner', async () => {
+    const view = openScreen(new FakeMain({ projects: [project] }, { 'forge.myMergeRequests': () => listed }));
+
+    expect((await within(view).findByRole('button', { name: /Fix login/ })).querySelector('.proj-avatar.no-project')?.textContent).toBe('AC');
+  });
+
+  it('keeps only those of one role, counting what each role holds after the search, and keeps the choice', async () => {
+    const both = mergeRequest({ number: 20, title: 'Both ways', roles: ['authored', 'assigned'] });
+    const main = new FakeMain({ projects: [project] }, { 'forge.myMergeRequests': () => ({ ...listed, mergeRequests: [...listed.mergeRequests, both] }) });
+    const view = openScreen(main);
+    const tabs = within(await within(view).findByRole('radiogroup', { name: 'Which merge requests' }));
+    expect(tabs.getAllByRole('radio').map((tab) => tab.textContent)).toEqual(['All 4', 'To review 1', 'Mine 2', 'Assigned 2']);
+
+    fireEvent.click(tabs.getByRole('radio', { name: 'To review 1' }));
+    expect(titles(view)).toEqual(['New header']);
+    expect(main.calls('settings.set')).toContainEqual({ myMergeRequests: { role: 'review-requested' } });
+    fireEvent.click(tabs.getByRole('radio', { name: 'Mine 2' }));
+    expect(titles(view)).toEqual(['Add retries', 'Both ways']);
+    fireEvent.click(tabs.getByRole('radio', { name: 'Assigned 2' }));
+    expect(titles(view)).toEqual(['Fix login', 'Both ways']);
+
+    fireEvent.change(within(view).getByRole('searchbox', { name: 'Search merge requests' }), { target: { value: 'header' } });
+    expect(within(view).getByText('No merge request matches.')).toBeTruthy();
+    fireEvent.click(tabs.getByRole('radio', { name: 'All 1' }));
+    expect(titles(view)).toEqual(['New header']);
+  });
+});
+
+describe('Start Session on a merge request', () => {
+  const branches: Branches = { defaultBase: { name: 'main', remote: true }, bases: [{ name: 'main', remote: true }], existing: [], worktrees: [], checkoutBranch: 'main' };
+
+  async function start(main: FakeMain, title: RegExp) {
+    const view = openScreen(main);
+    fireEvent.click(await within(view).findByRole('button', { name: title }));
+    fireEvent.click(await within(view).findByRole('button', { name: 'Start Session' }));
+    return screen.findByRole('main', { name: 'New Session' });
+  }
+
+  const listing = (over: Partial<Branches>, projects = [project]) => new FakeMain({ projects }, { 'forge.myMergeRequests': () => listed, 'forge.mergeRequest': () => details, 'projects.branches': () => ({ ...branches, ...over }) });
+  const picked = (pane: HTMLElement) => within(pane).getAllByRole('radio', { checked: true })[0]?.textContent;
+  const existingBranch = (pane: HTMLElement) => within(pane).getByRole('button', { name: 'Existing branch' });
+  const send = (pane: HTMLElement) => fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
+  const sendable = (pane: HTMLElement) => waitFor(() => expect((within(pane).getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false));
+
+  it.each([
+    ['only on origin', { existing: [{ name: 'branch-12', remote: true }] }, 'origin/branch-12', { branch: { name: 'branch-12', remote: true } }],
+    ['here', { existing: [{ name: 'branch-12', remote: false }] }, 'branch-12', { branch: { name: 'branch-12', remote: false } }],
+    ['checked out in a worktree', { worktrees: [{ path: '/w/12', branch: 'branch-12' }] }, 'branch-12', { worktree: '/w/12' }],
+  ])('works on its own branch when it is %s, with a prompt to edit', async (_where, listedBranches, label, existing) => {
+    const main = listing(listedBranches);
+    const pane = await start(main, /Add retries/);
+
+    expect(pickedProject(pane)).toBe('loom');
+    expect(picked(pane)).toBe('Existing branch');
+    await sendable(pane);
+    expect(existingBranch(pane).textContent).toBe(label);
+    const prompt = within(pane).getByRole('textbox', { name: 'Prompt' });
+    expect(promptText(prompt)).toContain(`Merge request #12: Add retries\n${retries.url}`);
+    typeIn(prompt, 'Only fix the test');
+    send(pane);
+    await waitFor(() => expect(main.calls('sessions.start')).toEqual([expect.objectContaining({ projectId: 1, workingCopy: 'worktree', existing, prompt: 'Only fix the test' })]));
+  });
+
+  it("works in the Project's checkout when its branch is checked out there, and still lets the user pick another branch", async () => {
+    const main = listing({ checkoutBranch: 'branch-12', existing: [{ name: 'spike', remote: false }] });
+    const pane = await start(main, /Add retries/);
+
+    await waitFor(() => expect(picked(pane)).toBe('Checkout (branch-12)'));
+    fireEvent.click(within(pane).getByRole('radio', { name: 'Existing branch' }));
+    expect(picked(pane)).toBe('Existing branch');
+    expect(existingBranch(pane).textContent).toBe('Pick a branch');
+    fireEvent.click(within(pane).getByRole('radio', { name: 'Checkout (branch-12)' }));
+    send(pane);
+    await waitFor(() => expect(main.calls('sessions.start')).toEqual([expect.objectContaining({ workingCopy: 'checkout' })]));
+    expect(main.calls('sessions.start')[0]).not.toHaveProperty('existing');
+  });
+
+  it('holds Send until Loom knows where the branch is', async () => {
+    let answer: (branches: Branches) => void = () => {};
+    const main = new FakeMain({ projects: [project] }, { 'forge.myMergeRequests': () => listed, 'forge.mergeRequest': () => details, 'projects.branches': () => new Promise<Branches>((resolve) => (answer = resolve)) });
+    const pane = await start(main, /Add retries/);
+
+    expect((within(pane).getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(pane).getByText('Looking for the branch…')).toBeTruthy();
+    answer({ ...branches, worktrees: [{ path: '/w/12', branch: 'branch-12' }] });
+    await sendable(pane);
+    expect(within(pane).queryByText('Looking for the branch…')).toBeNull();
+  });
+
+  it('asks for a review, with no edits, when the user is only asked to review it', async () => {
+    const pane = await start(listing({}), /New header/);
+
+    expect(promptText(within(pane).getByRole('textbox', { name: 'Prompt' }))).toMatch(/Merge request #4: New header[^]*Review it[^]*Don't edit, push or post anything/);
+  });
+
+  it('asks before it replaces an unsent prompt', async () => {
+    const main = listing({ existing: [{ name: 'branch-12', remote: true }] });
+    const view = openScreen(main);
+    fireEvent.click(await within(view).findByRole('button', { name: /Add retries/ }));
+    fireEvent.click(within(view).getByRole('button', { name: 'Close My merge requests' }));
+    fireEvent.click(newSessionButton());
+    typeIn(screen.getByRole('textbox', { name: 'Prompt' }), 'Half a thought');
+
+    fireEvent.click(screen.getByRole('button', { name: 'My merge requests' }));
+    const again = screen.getByRole('dialog', { name: 'My merge requests' });
+    fireEvent.click(await within(again).findByRole('button', { name: /Add retries/ }));
+    fireEvent.click(await within(again).findByRole('button', { name: 'Start Session' }));
+    const asked = await screen.findByRole('alertdialog', { name: 'Replace your unsent prompt?' });
+    expect(promptText(screen.getByRole('textbox', { name: 'Prompt', hidden: true }))).toBe('Half a thought');
+
+    fireEvent.click(within(asked).getByRole('button', { name: 'Replace' }));
+    const pane = await screen.findByRole('main', { name: 'New Session' });
+    await waitFor(() => expect(promptText(within(pane).getByRole('textbox', { name: 'Prompt' }))).toContain('Merge request #12'));
+    expect(picked(pane)).toBe('Existing branch');
+  });
+
+  it("says why it can't, for a repository that isn't a Project or a branch in a fork", async () => {
+    const forked = { ...retries, fromFork: true };
+    const view = openScreen(new FakeMain({ projects: [project] }, { 'forge.myMergeRequests': () => ({ ...listed, mergeRequests: [forked, elsewhere] }) }));
+
+    fireEvent.click(await within(view).findByRole('button', { name: /Add retries/ }));
+    expect(within(view).getByText("Its branch is in a fork, so Loom can't start a Session on it.")).toBeTruthy();
+    expect(within(view).queryByRole('button', { name: 'Start Session' })).toBeNull();
+    fireEvent.click(within(view).getByRole('button', { name: /Fix login/ }));
+    expect(within(view).getByText("acme/api isn't a Project: add it to start a Session on this.")).toBeTruthy();
+    expect(within(view).queryByRole('button', { name: 'Start Session' })).toBeNull();
+  });
+
+  it.each([
+    ['a Session links it', 'waiting', 'Open Session'],
+    ['only an archived Session links it', 'archived', 'Start Session'],
+    ['no Session links it', undefined, 'Start Session'],
+  ] as const)('fills one button when %s', async (_when, status, filled) => {
+    const sessions = status ? [session(1, { status, mergeRequest: { number: 12, url: retries.url } })] : [];
+    const view = openScreen(new FakeMain({ projects: [project], sessions }, { 'forge.myMergeRequests': () => listed }));
+    fireEvent.click(await within(view).findByRole('button', { name: /Add retries/ }));
+
+    expect([...view.querySelectorAll('.mr-foot .primary')].map((button) => button.textContent)).toEqual([filled]);
+    expect(within(view).queryAllByRole('button', { name: 'Open Session' })).toHaveLength(status ? 1 : 0);
+    expect(within(view).getByRole('button', { name: 'Start Session' })).toBeTruthy();
+  });
+
+  it("shows a review that asks for changes without the Changes Panel's class", async () => {
+    const reviews: MergeRequestDetails['reviews'] = [{ author: 'bob', verdict: 'changes-requested', body: 'A few things', url: `${retries.url}#r1`, comments: [] }];
+    const view = openScreen(new FakeMain({ projects: [project] }, { 'forge.myMergeRequests': () => listed, 'forge.mergeRequest': () => ({ ...details, reviews }) }));
+    fireEvent.click(await within(view).findByRole('button', { name: /Add retries/ }));
+
+    const review = await within(view).findByRole('article', { name: /Review by bob/ }).catch(() => view);
+    const verdict = [...review.querySelectorAll('.chip.verdict')].find((chip) => chip.textContent === 'Changes requested');
+    expect(verdict?.classList.contains('changes-requested')).toBe(true);
+    expect(view.querySelector('.changes')).toBeNull();
   });
 });

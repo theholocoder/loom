@@ -19,8 +19,8 @@ describe('My merge requests', () => {
     machine.installForgeCli('gh', {
       signedInHosts: ['github.com'],
       mine: [
-        { number: 12, url: 'https://github.com/acme/api/pull/12', repository: 'acme/api', title: 'Add retries', roles: ['authored', 'assigned'], draft: true, createdAt: '2026-11-01T10:00:00Z', updatedAt: '2026-11-03T10:00:00Z', checks: 'FAILURE', conflicts: true },
-        { number: 4, url: 'https://github.com/acme/web/pull/4', repository: 'acme/web', title: 'New header', roles: ['review-requested'], author: 'alice', checks: 'PENDING', approved: true },
+        { number: 12, url: 'https://github.com/acme/api/pull/12', repository: 'acme/api', title: 'Add retries', roles: ['authored', 'assigned'], draft: true, createdAt: '2026-11-01T10:00:00Z', updatedAt: '2026-11-03T10:00:00Z', checks: 'FAILURE', conflicts: true, branch: 'retries' },
+        { number: 4, url: 'https://github.com/acme/web/pull/4', repository: 'acme/web', title: 'New header', roles: ['review-requested'], author: 'alice', checks: 'PENDING', approved: true, branch: 'header', fromFork: true },
       ],
     });
     const main = await started(machine);
@@ -40,6 +40,8 @@ describe('My merge requests', () => {
           createdAt: Date.parse('2026-11-01T10:00:00Z'),
           updatedAt: Date.parse('2026-11-03T10:00:00Z'),
           roles: ['authored', 'assigned'],
+          sourceBranch: 'retries',
+          fromFork: false,
           checks: 'failed',
           approved: false,
           conflicts: true,
@@ -55,6 +57,8 @@ describe('My merge requests', () => {
           createdAt: Date.parse('2026-11-01T00:00:00Z'),
           updatedAt: Date.parse('2026-11-01T00:00:00Z'),
           roles: ['review-requested'],
+          sourceBranch: 'header',
+          fromFork: true,
           checks: 'pending',
           approved: true,
           conflicts: false,
@@ -68,7 +72,7 @@ describe('My merge requests', () => {
     const machine = tempMachine();
     machine.installForgeCli('glab', {
       signedInHosts: ['gitlab.example.org'],
-      mine: [{ number: 7, url: 'https://gitlab.example.org/acme/api/-/merge_requests/7', repository: 'acme/api', title: 'Fix login', roles: ['review-requested'], author: 'bob', checks: 'SUCCESS', approved: true }],
+      mine: [{ number: 7, url: 'https://gitlab.example.org/acme/api/-/merge_requests/7', repository: 'acme/api', title: 'Fix login', roles: ['review-requested'], author: 'bob', checks: 'SUCCESS', approved: true, branch: 'login', fromFork: true }],
     });
     const main = await started(machine);
 
@@ -77,7 +81,7 @@ describe('My merge requests', () => {
     expect(accounts).toEqual([gitlab]);
     expect(failures).toEqual([]);
     expect(mergeRequests).toEqual([
-      expect.objectContaining({ account: gitlab, number: 7, repository: 'acme/api', title: 'Fix login', author: 'bob', roles: ['review-requested'], checks: 'passed', approved: true, conflicts: false }),
+      expect.objectContaining({ account: gitlab, number: 7, repository: 'acme/api', title: 'Fix login', author: 'bob', roles: ['review-requested'], sourceBranch: 'login', fromFork: true, checks: 'passed', approved: true, conflicts: false }),
     ]);
   });
 

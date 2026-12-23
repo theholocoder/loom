@@ -197,6 +197,8 @@ export interface ScriptedMine {
   checks?: string;
   approved?: boolean;
   conflicts?: boolean;
+  branch?: string;
+  fromFork?: boolean;
 }
 
 export interface ScriptedActivity {

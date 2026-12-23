@@ -279,7 +279,7 @@ if (args[0] === '--version') {
   process.exit(1);
 }
 
-function asGitHubMine({ number, url, repository, title, draft = false, author = 'octocat', createdAt = '2026-11-01T00:00:00Z', updatedAt = createdAt, checks, approved = false, conflicts = false }) {
+function asGitHubMine({ number, url, repository, title, draft = false, author = 'octocat', createdAt = '2026-11-01T00:00:00Z', updatedAt = createdAt, checks, approved = false, conflicts = false, branch = `branch-${number}`, fromFork = false }) {
   return {
     number,
     url,
@@ -291,12 +291,14 @@ function asGitHubMine({ number, url, repository, title, draft = false, author = 
     repository: { nameWithOwner: repository },
     reviewDecision: approved ? 'APPROVED' : 'REVIEW_REQUIRED',
     mergeable: conflicts ? 'CONFLICTING' : 'MERGEABLE',
+    headRefName: branch,
+    isCrossRepository: fromFork,
     commits: { nodes: [{ commit: { statusCheckRollup: checks ? { state: checks } : null } }] },
   };
 }
 
-function asGitLabMine({ number, url, repository, title, draft = false, author = 'octocat', createdAt = '2026-11-01T00:00:00Z', updatedAt = createdAt, checks, approved = false, conflicts = false }) {
-  return { iid: String(number), webUrl: url, title, draft, createdAt, updatedAt, author: { username: author }, project: { fullPath: repository }, approved, conflicts, headPipeline: checks ? { status: checks } : null };
+function asGitLabMine({ number, url, repository, title, draft = false, author = 'octocat', createdAt = '2026-11-01T00:00:00Z', updatedAt = createdAt, checks, approved = false, conflicts = false, branch = `branch-${number}`, fromFork = false }) {
+  return { iid: String(number), webUrl: url, title, draft, createdAt, updatedAt, author: { username: author }, project: { fullPath: repository }, approved, conflicts, sourceBranch: branch, sourceProjectId: fromFork ? 2 : 1, targetProjectId: 1, headPipeline: checks ? { status: checks } : null };
 }
 
 function asGitHubIssue({ number, url, repository, title, author = 'octocat', createdAt = '2026-11-01T00:00:00Z', updatedAt = createdAt, labels = [], milestone }) {

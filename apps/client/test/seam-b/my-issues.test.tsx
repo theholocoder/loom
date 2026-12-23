@@ -77,7 +77,7 @@ describe('My issues', () => {
     await waitFor(() => expect(titles(view)).toEqual(['Fix the login bug', 'Update channels', 'Dark mode']));
     expect(within(view).queryAllByRole('region')).toEqual([]);
     expect(within(within(view).getByRole('button', { name: /Dark mode/ })).getByTitle('loom').textContent).toBe('LO');
-    expect(view.querySelectorAll('.proj-avatar')).toHaveLength(2);
+    expect([...view.querySelectorAll('.proj-avatar')].map((avatar) => avatar.textContent)).toEqual(['LO', 'AC', 'LO']);
   });
 
   it('folds a Project’s group to its count, and keeps it folded when the screen is opened again', async () => {
@@ -99,14 +99,15 @@ describe('My issues', () => {
     expect(titles(again)).toEqual(['Fix the login bug', 'Dark mode', 'Update channels']);
   });
 
-  it('lists the issues under their Project when grouped, the rest under Other repositories, with their labels and milestone', async () => {
+  it('lists the issues under their Project when grouped, the rest under Other repositories, their labels and milestone on hover', async () => {
     const main = new FakeMain({ projects: [loom] }, { 'forge.myIssues': () => listed });
     await main.invoke('settings.set', { groupByProject: true });
     const view = openScreen(main);
 
     const group = await within(view).findByRole('region', { name: 'loom' });
     expect(titles(group)).toEqual(['Fix the login bug', 'Dark mode']);
-    expect(within(group).getByRole('button', { name: /Fix the login bug/ }).textContent).toMatch(/v2.*bug/);
+    expect(within(group).getByRole('button', { name: /Fix the login bug/ }).textContent).toMatch(/loom#31 · octocatOpen$/);
+    expect(within(group).getByRole('button', { name: /Fix the login bug/ }).querySelector<HTMLElement>('.my-row-state')?.title).toBe('Open · Milestone v2 · bug');
     expect(within(within(view).getByRole('region', { name: 'Other repositories' })).getByRole('button', { name: /Update channels/ })).toBeTruthy();
   });
 
@@ -186,7 +187,7 @@ describe('My issues', () => {
     await waitFor(() => expect(main.calls('sessions.start')).toEqual([expect.objectContaining({ projectId: 1, issue: { number: 31, title: 'Fix the login bug', body: 'Login fails **twice**.', url: loginBug.url } })]));
   });
 
-  it("offers no Start Session for an issue outside every Project's repository", async () => {
+  it("says why it offers no Start Session for an issue outside every Project's repository", async () => {
     const main = new FakeMain({ projects: [loom] }, { 'forge.myIssues': () => listed, 'forge.issue': () => ({ ...details, number: 150, url: elsewhere.url, title: 'Update channels' }) });
     const view = openScreen(main);
 
@@ -194,6 +195,7 @@ describe('My issues', () => {
 
     await within(view).findByRole('button', { name: 'Open on GitLab' });
     expect(within(view).queryByRole('button', { name: 'Start Session' })).toBeNull();
+    expect(within(view).getByText("acme/api isn't a Project: add it to start a Session on this.")).toBeTruthy();
   });
 
   it('opens the Session that links the issue, or picks one of several, active ones first', async () => {
@@ -215,6 +217,7 @@ describe('My issues', () => {
     const main = new FakeMain({ projects: [loom], sessions: [session(1, { issue: { number: 150, url: 'https://gitlab.example.org/acme/api/-/issues/150' } })] }, { 'forge.myIssues': () => listed });
     const view = openScreen(main);
 
-    expect((await within(view).findByRole('button', { name: /Update channels/ })).textContent).toMatch(/Session/);
+    fireEvent.click(await within(view).findByRole('button', { name: /Update channels/ }));
+    expect(within(view).getByRole('button', { name: 'Open Session' })).toBeTruthy();
   });
 });
