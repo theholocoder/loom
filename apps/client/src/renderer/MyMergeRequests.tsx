@@ -80,8 +80,8 @@ function Row({ mergeRequest }: { mergeRequest: MyMergeRequest }) {
 function promptFor({ account, number, title, url, roles }: MyMergeRequest): string {
   const reviewing = roles.every((role) => role === 'review-requested');
   const task = reviewing
-    ? 'Its branch is checked out here: pull it first if origin has newer commits. Review it and tell me what should change before it is merged. Don\'t edit, push or post anything.'
-    : 'Its branch is checked out here: pull it first if origin has newer commits. Read its reviews and checks, then fix what stops it from being merged.';
+    ? 'Its branch is checked out here, maybe behind origin: bring it up to date first, keeping any local commits. Review it and tell me what should change before it is merged. Don\'t edit, push or post anything.'
+    : 'Its branch is checked out here, maybe behind origin: bring it up to date first, keeping any local commits. Read its reviews and checks, then fix what stops it from being merged.';
   return `Merge request ${mergeRequestRef(account.kind, number)}: ${title}\n${url}\n\n${task}`;
 }
 

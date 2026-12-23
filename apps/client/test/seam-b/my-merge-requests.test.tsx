@@ -360,6 +360,31 @@ describe('Start Session on a merge request', () => {
     expect(await screen.findByRole('alertdialog', { name: 'Replace your unsent prompt?' })).toBeTruthy();
   });
 
+  it('leaves the prompt it filled in, and its branch, out of a Session started from elsewhere', async () => {
+    const other: Project = { ...project, id: 2, name: 'web', forge: { state: 'unsupported', checking: false } };
+    const issue = { account: github, number: 15, title: 'Add CSV export', url: 'https://github.com/theholocoder/loom/issues/15', repository: 'theholocoder/loom', author: 'octocat', createdAt: 1, updatedAt: 1, labels: [] };
+    const main = new FakeMain({ projects: [project, other] }, { 'forge.myMergeRequests': () => listed, 'forge.myIssues': () => ({ accounts: [github], issues: [issue], failures: [] }), 'projects.branches': () => ({ ...branches, existing: [{ name: 'branch-12', remote: true }] }) });
+    await start(main, /Add retries/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'My issues' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Add CSV export/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start Session' }));
+    const fromIssue = await screen.findByRole('main', { name: 'New Session' });
+    expect(promptText(within(fromIssue).getByRole('textbox', { name: 'Prompt' }))).toBe('');
+    expect(picked(fromIssue)).toBe('New worktree');
+
+    fireEvent.click(screen.getByRole('button', { name: 'My merge requests' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Add retries/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start Session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Projects' }));
+    fireEvent.click(dialog.getByRole('button', { name: /^(WE)?web/ }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Start a Session' }));
+    const fromProject = await screen.findByRole('main', { name: 'New Session' });
+    expect(pickedProject(fromProject)).toBe('web');
+    expect(promptText(within(fromProject).getByRole('textbox', { name: 'Prompt' }))).toBe('');
+  });
+
   it('asks before it replaces an unsent prompt', async () => {
     const main = listing({ existing: [{ name: 'branch-12', remote: true }] });
     const view = openScreen(main);

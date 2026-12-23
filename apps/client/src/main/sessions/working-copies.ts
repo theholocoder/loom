@@ -95,9 +95,8 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
 }
 
 async function catchUpWithOrigin(environment: GitRunner, checkout: string, name: string): Promise<void> {
-  const [here, there] = [refOf({ name, remote: false }), refOf({ name, remote: true })];
-  if ((await git(environment, ['-C', checkout, 'merge-base', '--is-ancestor', here, there])).exitCode !== 0) return;
-  await gitOrThrow(environment, ['-C', checkout, 'update-ref', here, there], `Couldn't bring "${name}" up to date with origin`);
+  // Unlike update-ref, fetch refuses to move a branch that has diverged or that a worktree is rebasing.
+  await git(environment, ['-C', checkout, 'fetch', '--quiet', '--no-tags', '.', `${refOf({ name, remote: true })}:${refOf({ name, remote: false })}`]);
 }
 
 async function startOfBranch(environment: GitRunner, { checkout, defaultBranch }: NewWorktree, wanted: ExistingBranch | undefined, fetched: Fetched): Promise<{ from: string; base: string }> {

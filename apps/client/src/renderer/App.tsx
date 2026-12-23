@@ -232,15 +232,14 @@ function Workspace() {
   };
   const startNewSession = (start: NewSessionStart) => {
     const held = draft.held();
+    if (held && opensOnDraft(start, held.choices)) return openNewSession(start);
     const open = () => {
+      draft.take();
       if (start.prompt !== undefined && start.restore?.choices) draft.fill(start.prompt, start.restore.choices);
       openNewSession(start);
     };
-    if (!held || opensOnDraft(start, held.choices)) return open();
-    replacing.ask('Starting another Session', () => {
-      draft.take();
-      open();
-    });
+    if (held) replacing.ask('Starting another Session', open);
+    else open();
   };
   const startNewSessionOn = (projectId: number, workingCopy: NewSessionWorkingCopy) => startNewSession({ projectId, workingCopy });
   const currentProject = currentProjectId(selected, sessions, projects);

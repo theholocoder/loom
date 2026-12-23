@@ -62,6 +62,23 @@ describe('a worktree Session in an existing worktree', () => {
     expect(await startOn('diverged')).toBe(ours);
   });
 
+  it("doesn't move a branch the user is rebasing", async () => {
+    const { machine, checkout } = machineWithClone();
+    const elsewhere = machine.folder('elsewhere');
+    git(checkout, 'worktree', 'add', '--quiet', '--detach', elsewhere);
+    git(checkout, 'branch', '--no-track', 'behind');
+    machine.commit(elsewhere, 'theirs.txt', 'theirs\n');
+    git(elsewhere, 'push', '--quiet', 'origin', 'HEAD:refs/heads/behind');
+    git(elsewhere, 'switch', '--quiet', 'behind');
+    const before = git(checkout, 'rev-parse', 'refs/heads/behind');
+    git(elsewhere, '-c', 'sequence.editor=echo break >', 'rebase', '--quiet', '-i', '--force-rebase', '--root');
+    expect(git(checkout, 'worktree', 'list')).toContain('detached');
+    const { main, project } = await withProject(machine, checkout);
+
+    await expect(main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', existing: { branch: { name: 'behind', remote: true } }, prompt: 'Review it' })).rejects.toThrow("Couldn't create the worktree");
+    expect(git(checkout, 'rev-parse', 'refs/heads/behind')).toBe(before);
+  });
+
   it("rejects a folder that isn't one of the checkout's other worktrees, making nothing", async () => {
     const { machine, checkout } = machineWithClone();
     const { main, project } = await withProject(machine, checkout);
