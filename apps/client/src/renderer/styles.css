@@ -1085,13 +1085,12 @@ button.ready-row:hover { background: var(--hover); }
 .rail-inbox + .rail-open { border-top: 1px solid var(--line); }
 .rail-session { display: flex; justify-content: center; width: 100%; padding: 7px 0; border: 0; border-radius: 0; background: none; }
 .rail-session:hover { background: var(--hover); }
-.rail-session[aria-current="true"] { background: var(--sel); box-shadow: inset 3px 0 0 var(--accent); }
+.rail-session[aria-current="true"] { background: var(--sel); }
 .rail-session .av-status { pointer-events: none; }
 .rail-session:hover .av-status { background: var(--hover); }
 .rail-session[aria-current="true"] .av-status { background: var(--sel); }
 .rail-session .unread-dot { position: absolute; top: -3px; right: -3px; box-shadow: 0 0 0 2px var(--panel); }
-.session-hover-card { position: fixed; z-index: 40; width: min(340px, calc(100vw - 72px)); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel2); box-shadow: 0 8px 24px var(--shadow); pointer-events: none; }
-.session-hover-card.blocked { box-shadow: inset 3px 0 0 var(--blocked), 0 8px 24px var(--shadow); }
+.B-item.session-hover-card { position: fixed; z-index: 40; width: min(340px, calc(100vw - 72px)); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel2); box-shadow: 0 8px 24px var(--shadow); pointer-events: none; }
 .session-hover-card > .open { align-items: flex-start; }
 .session-hover-card .l1 { align-items: first baseline; }
 .session-hover-card .l1 > :is(.pin-mark, .draft-mark, .full-access-mark) { transform: translateY(2px); }
