@@ -141,11 +141,6 @@ export interface SelectOption<T> {
   className?: string;
 }
 
-export interface SelectAction {
-  label: ReactNode;
-  run: () => void;
-}
-
 export function Select<T extends string | number>({
   label,
   value,
@@ -156,7 +151,6 @@ export function Select<T extends string | number>({
   className,
   variant = 'field',
   disabled = false,
-  action,
   note,
 }: {
   label: string;
@@ -168,7 +162,6 @@ export function Select<T extends string | number>({
   className?: string;
   variant?: 'field' | 'compact';
   disabled?: boolean;
-  action?: SelectAction;
   note?: string;
 }) {
   const id = useId();
@@ -216,21 +209,6 @@ export function Select<T extends string | number>({
               )}
             </button>
           ))}
-          {action && (
-            <button
-              type="button"
-              role="option"
-              aria-selected={false}
-              className="option-action"
-              onClick={() => {
-                setOpen(false);
-                trigger.current?.focus();
-                action.run();
-              }}
-            >
-              {action.label}
-            </button>
-          )}
           {note && (
             <p id={noteId} className="select-note">
               {note}

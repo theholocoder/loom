@@ -47,26 +47,6 @@ describe('Select', () => {
   });
 });
 
-describe('a Select action', () => {
-  it('ends the list, runs instead of picking a value, and closes with focus back on the trigger', () => {
-    const onChange = vi.fn();
-    const run = vi.fn();
-    render(<Select label="Letter" value="a" options={[{ value: 'a', label: 'Alpha' }]} onChange={onChange} action={{ label: 'Add a letter…', run }} />);
-    const trigger = screen.getByRole('button', { name: 'Letter' });
-    fireEvent.click(trigger);
-    const options = screen.getAllByRole('option');
-    expect(options.map((o) => o.textContent)).toEqual(['Alpha', 'Add a letter…']);
-    expect(options[1]!.getAttribute('aria-selected')).toBe('false');
-
-    fireEvent.click(options[1]!);
-
-    expect(run).toHaveBeenCalledOnce();
-    expect(onChange).not.toHaveBeenCalled();
-    expect(screen.queryByRole('listbox')).toBeNull();
-    expect(document.activeElement).toBe(trigger);
-  });
-});
-
 describe('popover theme', () => {
   const dir = resolve(__dirname, '../../src/renderer');
   const css = readFileSync(resolve(dir, 'popover.css'), 'utf8');

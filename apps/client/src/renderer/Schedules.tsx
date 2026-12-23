@@ -1,9 +1,9 @@
-import { Bot, CalendarClock, CalendarPlus, CirclePlay, FolderTree, Pause, Pencil, Play, ShieldCheck, ShieldOff, SquarePen, Trash2, TriangleAlert } from 'lucide-react';
+import { Bot, CalendarClock, CalendarPlus, CirclePlay, Pause, Pencil, Play, ShieldCheck, ShieldOff, SquarePen, Trash2, TriangleAlert } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { APPROVAL_MODES, type ApprovalMode, type Project, type Session, type WorkingCopyKind } from '../shared/api';
 import type { Dates } from '../shared/dates';
 import { clockTimeOf, sameDays, WEEKDAYS, WORKING_DAYS, type Recurrence, type Schedule, type ScheduleDraft, type Weekday } from '../shared/schedules';
-import { ProjectSelect } from './AddProject';
+import { ProjectSelect } from './ProjectPicker';
 import { AgentOptions } from './AgentOptions';
 import { ErrorAlert, useAction } from './action';
 import { agentAmong, readyAgentsOf } from './agents';
@@ -257,7 +257,7 @@ function ScheduleForm({ editing, projects, onDone }: { editing: Schedule | undef
         </SettingsCard>
         <SettingsCard id={`${ids.form}-runs`} icon={Bot} title="Runs">
           <Setting title="Project">
-            <ProjectSelect icon={<FolderTree className="sm" />} projects={projects} value={project.id} onChange={pickProject} />
+            <ProjectSelect projects={projects} selected={project} onChange={pickProject} />
           </Setting>
           {!noGit && (
             <Setting title="Working copy">

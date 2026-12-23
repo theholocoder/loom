@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
-import { fromTheNewMenu, pickedProject, startNewSession } from './new-session';
+import { fromTheNewMenu, pickedProject, pickProject, startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { caretIn, promptText, typeIn } from './prompt';
 
@@ -218,8 +218,7 @@ describe("discarding New Session's draft", () => {
     renderTwo();
     open('Fix login');
     const pane = startNewSession();
-    fireEvent.click(within(pane).getByRole('button', { name: 'Project' }));
-    fireEvent.click(screen.getByRole('option', { name: 'web' }));
+    pickProject(pane, 'web');
     fireEvent.click(within(pane).getByRole('button', { name: 'Link an issue…' }));
     fireEvent.click(await screen.findByRole('option', { name: /Fix the login bug/ }));
     fireEvent.change(within(pane).getByRole('textbox', { name: 'Branch' }), { target: { value: 'loom/mine' } });
