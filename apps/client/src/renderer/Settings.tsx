@@ -1,5 +1,5 @@
 import { withoutUndefined } from '../shared/objects';
-import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, Download, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Star, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
+import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, Download, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, Laptop, Link, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Star, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { agentWarning } from '../shared/agent-warnings';
 import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, type AgentState, type AgentStatus, type HelperModelSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
@@ -18,6 +18,7 @@ import { useCheckoutModels } from './checkout';
 import { effortsOf, ModelPickers } from './ModelPicker';
 import { Select } from './Popover';
 import { LeftoverWorktrees } from './LeftoverWorktrees';
+import { LinkedMachines, LinkMachine, MachineAccessDetails, MachineAccessSetting, MachineNameSetting } from './MachinesSettings';
 import { ModelPrices } from './ModelPrices';
 import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
 import { ErrorAlert, useAction } from './action';
@@ -755,6 +756,8 @@ const APPEARANCE_ID = 'appearance';
 
 const SESSIONS_PAGE: SettingsPage = { id: 'sessions', title: 'Sessions', icon: MessagesSquare };
 
+const MACHINES_PAGE: SettingsPage = { id: 'machines', title: 'Machines', icon: Laptop };
+
 export const GIT_PAGE_ID = 'git';
 
 const GIT_PAGE: SettingsPage = { id: GIT_PAGE_ID, title: 'Git', icon: GitBranch };
@@ -1119,6 +1122,38 @@ const SECTIONS: SettingsSection[] = [
     keywords: 'bridge agent opencode reload shell',
     settings: [],
     Body: EnvironmentsTable,
+  },
+  {
+    id: 'machine-access',
+    title: 'This machine',
+    icon: Laptop,
+    page: MACHINES_PAGE,
+    description: 'Use the Sessions of this machine from your other ones, over a local network or Tailscale. Link your own machines only, never someone else’s: a linked machine can run commands on this one, as you.',
+    keywords: 'machines remote network tailscale link code address port laptop workstation ssh',
+    settings: [
+      { title: 'Name', description: 'What your other machines call this one.', Control: MachineNameSetting },
+      { title: 'Access to this machine', description: 'Off, Loom doesn’t listen on the network, and no machine can use this one.', Control: MachineAccessSetting },
+    ],
+    Body: MachineAccessDetails,
+  },
+  {
+    id: 'link-machine',
+    title: 'Link a machine',
+    icon: Link,
+    page: MACHINES_PAGE,
+    description: 'Turn on access on your other machine, show a code there, and type its address and code here. This machine can then use that one.',
+    keywords: 'machines remote network tailscale add laptop workstation',
+    settings: [],
+    Body: LinkMachine,
+  },
+  {
+    id: 'linked-machines',
+    title: 'Linked machines',
+    icon: Laptop,
+    page: MACHINES_PAGE,
+    keywords: 'machines remote network tailscale remove rename address version laptop workstation',
+    settings: [],
+    Body: LinkedMachines,
   },
   {
     id: UPDATES_ID,

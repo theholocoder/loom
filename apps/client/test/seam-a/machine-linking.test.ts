@@ -1,0 +1,267 @@
+import { randomUUID } from 'node:crypto';
+import { createServer, Socket } from 'node:net';
+import { connect as tlsConnect } from 'node:tls';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type * as PrivateAddresses from '../../src/main/machines/private-addresses';
+import { loadIdentity } from '../../src/main/machines/identity';
+import { linkProof, newLinkCode, newNonce, readLinkCode } from '../../src/main/machines/link-code';
+import { ManualClock } from './harness';
+import { linkIs, linkTwo, showCode, startMachine, stranger } from './linked-machines';
+
+const seenFrom = vi.hoisted(() => ({ address: undefined as string | undefined }));
+vi.mock('../../src/main/machines/private-addresses', async (original) => {
+  const real = await original<typeof PrivateAddresses>();
+  return { ...real, isPrivateAddress: (address: string | undefined) => real.isPrivateAddress(seenFrom.address ?? address) };
+});
+afterEach(() => (seenFrom.address = undefined));
+
+const hello = { protocol: { version: 1, oldest: 1 }, app: '1.0.0', name: 'stranger', features: [], run: randomUUID() };
+const WRONG_CODE = /code is wrong, already used or expired/;
+
+describe('access to a machine', () => {
+  it('is off until the user turns it on, and shows where to reach the machine', async () => {
+    const machine = await startMachine(new ManualClock());
+    expect(machine.access()).toMatchObject({ on: false, addresses: [], code: null });
+    await expect(machine.machines.commands['machines.newCode']()).rejects.toThrow('Turn on access');
+
+    await showCode(machine);
+    expect(machine.access()).toMatchObject({ on: true, name: 'workstation' });
+    expect(machine.access().code!.code).toMatch(/^\w{4}-\w{4}-\w{4}-\w{4}$/);
+  });
+
+  it('is kept across a restart', async () => {
+    const clock = new ManualClock();
+    const before = await startMachine(clock);
+    await showCode(before);
+    await before.stop();
+    const after = await startMachine(clock, { userDataDir: before.userDataDir });
+    expect(after.access().on).toBe(true);
+    await linkTwo(await startMachine(clock, { name: 'laptop' }), after);
+  });
+
+  it('closes the port when turned off', async () => {
+    const clock = new ManualClock();
+    const machine = await startMachine(clock);
+    await showCode(machine);
+    const { port } = machine.access();
+    await machine.machines.commands['machines.setAccess']({ on: false });
+    expect(machine.access()).toMatchObject({ on: false, code: null });
+    const code = await new Promise((resolve) => new Socket().once('error', (error: NodeJS.ErrnoException) => resolve(error.code)).connect(port, '127.0.0.1'));
+    expect(code).toBe('ECONNREFUSED');
+  });
+
+  it('says when another program has its port, and starts once the port is free', async () => {
+    const clock = new ManualClock();
+    const machine = await startMachine(clock);
+    const other = createServer();
+    await new Promise<void>((resolve) => other.listen(0, resolve));
+    const { port } = other.address() as { port: number };
+    await machine.machines.commands['machines.setPort']({ port });
+    await machine.machines.commands['machines.setAccess']({ on: true });
+    expect(machine.access().problem).toContain(`Another program uses port ${port}`);
+    await expect(machine.machines.commands['machines.newCode']()).rejects.toThrow('Another program');
+
+    await new Promise((resolve) => other.close(resolve));
+    clock.advance(30_000);
+    await machine.until(({ access }) => access.problem === undefined);
+    await linkTwo(await startMachine(clock, { name: 'laptop' }), machine);
+  });
+});
+
+describe('linking two machines', () => {
+  it('gives the one that typed the code access to the one that showed it, and not the other way', async () => {
+    const clock = new ManualClock();
+    const [laptop, workstation] = [await startMachine(clock, { name: 'laptop', appVersion: '1.2.0' }), await startMachine(clock, { appVersion: '1.1.0' })];
+    await linkTwo(laptop, workstation);
+
+    expect(laptop.linked()).toEqual([{ number: 1, name: 'workstation', address: workstation.address(), link: { state: 'connected' }, version: '1.1.0', reachesThis: false }]);
+    expect(workstation.linked()).toEqual([{ number: 1, name: 'laptop', address: null, link: null, version: '1.2.0', reachesThis: true }]);
+    expect(workstation.machines.get(1)).toBeUndefined();
+    expect(laptop.access().on).toBe(false);
+    expect(workstation.access()).toMatchObject({ code: null, codeEnded: 'used' });
+  });
+
+  it('gives access the other way too when asked, and turns access on for the machine that asks', async () => {
+    const clock = new ManualClock();
+    const [laptop, workstation] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock)];
+    const toWorkstation = await linkTwo(laptop, workstation, { reachesThis: true });
+    const met = workstation.until(linkIs('connected'));
+    clock.advance(1_000);
+    await met;
+
+    expect(laptop.access().on).toBe(true);
+    expect(laptop.linked()).toMatchObject([{ reachesThis: true }]);
+    expect(workstation.linked()).toMatchObject([{ reachesThis: true, address: laptop.address() }]);
+    laptop.loom.commands['sessions.list'] = () => ['on the laptop'];
+    workstation.loom.commands['sessions.list'] = () => ['on the workstation'];
+    expect(await workstation.machines.get(1)!.api.invoke('sessions.list')).toEqual(['on the laptop']);
+    expect(await toWorkstation.invoke('sessions.list')).toEqual(['on the workstation']);
+  });
+
+  it('refuses a wrong code, and leaves access to this machine as it was', async () => {
+    const clock = new ManualClock();
+    const [laptop, workstation] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock)];
+    await showCode(workstation);
+    await expect(laptop.machines.commands['machines.link']({ address: workstation.address(), code: newLinkCode(), reachesThis: true })).rejects.toThrow(WRONG_CODE);
+    expect(laptop.access()).toMatchObject({ on: false });
+    expect([...laptop.linked(), ...workstation.linked()]).toEqual([]);
+    expect(workstation.access().code).not.toBeNull();
+  });
+
+  it('refuses a code already used, and one that expired', async () => {
+    const clock = new ManualClock();
+    const [laptop, workstation, tablet] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock), await startMachine(clock, { name: 'tablet' })];
+    const code = await showCode(workstation);
+    const link = (from: typeof laptop, typed: string) => from.machines.commands['machines.link']({ address: workstation.address(), code: typed, reachesThis: false });
+    await link(laptop, code);
+    await expect(link(tablet, code)).rejects.toThrow(WRONG_CODE);
+
+    const late = await showCode(workstation);
+    clock.advance(5 * 60_000);
+    expect(workstation.access()).toMatchObject({ code: null, codeEnded: 'expired' });
+    await expect(link(tablet, late)).rejects.toThrow(WRONG_CODE);
+    expect(workstation.linked()).toHaveLength(1);
+  });
+
+  it('ends the code after five wrong tries', async () => {
+    const clock = new ManualClock();
+    const [laptop, workstation] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock)];
+    const code = await showCode(workstation);
+    const link = (typed: string) => laptop.machines.commands['machines.link']({ address: workstation.address(), code: typed, reachesThis: false });
+    for (let tried = 0; tried < 5; tried++) await expect(link(newLinkCode())).rejects.toThrow(WRONG_CODE);
+    expect(workstation.access()).toMatchObject({ code: null, codeEnded: 'tries' });
+    await expect(link(code)).rejects.toThrow(WRONG_CODE);
+  });
+
+  it('refuses an address that is wrong, public, or its own', async () => {
+    const clock = new ManualClock();
+    const workstation = await startMachine(clock);
+    const code = await showCode(workstation);
+    const link = (address: string, typed = code) => workstation.machines.commands['machines.link']({ address, code: typed, reachesThis: false });
+    await expect(link('https://workstation')).rejects.toThrow('Type an address');
+    await expect(link('8.8.8.8')).rejects.toThrow("isn't on a private network");
+    await expect(link(workstation.address())).rejects.toThrow('address of this machine');
+    await expect(link('127.0.0.1:1')).rejects.toThrow("can't reach");
+    await expect(link(workstation.address(), '1234')).rejects.toThrow('16 letters and digits');
+    expect(workstation.access().code).not.toBeNull();
+  });
+
+  it('keeps the number of a machine linked again, and never gives a removed one to another', async () => {
+    const clock = new ManualClock();
+    const [laptop, workstation, desktop] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock), await startMachine(clock, { name: 'desktop' })];
+    await linkTwo(laptop, workstation);
+    await linkTwo(laptop, workstation);
+    expect(laptop.linked().map(({ number }) => number)).toEqual([1]);
+
+    await laptop.machines.commands['machines.remove']({ number: 1 });
+    await linkTwo(laptop, desktop);
+    expect(laptop.linked()).toMatchObject([{ name: 'desktop' }]);
+    expect(laptop.linked()[0]!.number).toBeGreaterThan(1);
+  });
+
+  it('keeps a name the user gave, and otherwise follows the one the machine gives itself', async () => {
+    const clock = new ManualClock();
+    const [laptop, workstation] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock)];
+    await linkTwo(laptop, workstation);
+    await laptop.machines.commands['machines.rename']({ number: 1, name: ' Big one ' });
+    expect(laptop.linked()[0]!.name).toBe('Big one');
+    await workstation.machines.commands['machines.renameThis']({ name: 'tower' });
+    await linkTwo(laptop, workstation);
+    expect(laptop.linked()[0]!.name).toBe('Big one');
+    await laptop.machines.commands['machines.rename']({ number: 1, name: '' });
+    expect(laptop.linked()[0]!.name).toBe('tower');
+  });
+});
+
+describe('a machine that is not linked', () => {
+  async function open() {
+    const clock = new ManualClock();
+    const workstation = await startMachine(clock);
+    const code = await showCode(workstation);
+    return { clock, workstation, code, peer: await stranger(workstation, clock) };
+  }
+
+  it('is refused, and told nothing about the machine', async () => {
+    const { peer } = await open();
+    peer.send({ type: 'hello', hello });
+    expect(await peer.next()).toEqual({ type: 'refused', reason: 'not-linked' });
+    expect(await peer.next()).toBe('closed');
+  });
+
+  it.each([{ type: 'command', id: randomUUID(), command: 'sessions.list' }, { type: 'subscribe', id: 1, topic: 'sessions' }, { type: 'chunk', id: randomUUID(), upload: randomUUID(), size: 1, offset: 0, data: new Uint8Array(1) }])('can only try to link: $type', async (message) => {
+    const { peer, workstation } = await open();
+    peer.send(message);
+    expect(await peer.next()).toEqual({ type: 'refused', reason: 'not-linked' });
+    expect(workstation.loom.invoked).toEqual([]);
+    expect(workstation.loom.subscribed).toEqual([]);
+  });
+
+  it("can't use the code of a link made by a machine in the middle", async () => {
+    const { peer, workstation, code } = await open();
+    const laptop = await loadIdentity((await startMachine(new ManualClock())).userDataDir);
+    const nonce = newNonce();
+    peer.send({ type: 'link', nonce });
+    const challenge = await peer.next();
+    if (challenge === 'closed' || challenge.type !== 'challenge') throw new Error('no challenge');
+    const showing = (await loadIdentity(workstation.userDataDir)).publicKey;
+    peer.send({ type: 'proof', proof: linkProof(readLinkCode(code)!, 'connecting', { connecting: laptop.publicKey, showing, connectingNonce: nonce, showingNonce: challenge.nonce }) });
+    expect(await peer.next()).toEqual({ type: 'refused', reason: 'code' });
+  });
+
+  it("isn't linked before it accepts, though its code is used", async () => {
+    const { peer, workstation, code } = await open();
+    const nonce = newNonce();
+    peer.send({ type: 'link', nonce });
+    const challenge = await peer.next();
+    if (challenge === 'closed' || challenge.type !== 'challenge') throw new Error('no challenge');
+    const showing = (await loadIdentity(workstation.userDataDir)).publicKey;
+    peer.send({ type: 'proof', proof: linkProof(readLinkCode(code)!, 'connecting', { connecting: peer.identity.publicKey, showing, connectingNonce: nonce, showingNonce: challenge.nonce }) });
+    expect(await peer.next()).toMatchObject({ type: 'proven' });
+    peer.send({ type: 'command', id: randomUUID(), command: 'sessions.list' });
+    peer.wire.close();
+    expect(workstation.linked()).toEqual([]);
+    expect(workstation.access().codeEnded).toBe('used');
+  });
+
+  it('is closed when it sends a big message or stays silent', async () => {
+    const { clock, workstation, peer } = await open();
+    peer.send({ type: 'link', nonce: newNonce() });
+    await peer.next();
+    peer.wire.trust(() => {});
+    const closed = new Promise<void>((resolve) => peer.wire.whenClosed(resolve));
+    peer.send({ type: 'proof', proof: 'a'.repeat(5_000) });
+    await closed;
+
+    const silent = await stranger(workstation, clock);
+    const dropped = silent.next();
+    clock.advance(10_000);
+    expect(await dropped).toBe('closed');
+  });
+
+  it('is refused without a certificate, and below TLS 1.3', async () => {
+    const { workstation } = await open();
+    const outcome = (options: object) =>
+      new Promise<string>((resolve) => {
+        const socket = tlsConnect({ host: '127.0.0.1', port: workstation.access().port, rejectUnauthorized: false, ...options });
+        socket.on('error', () => {});
+        socket.on('data', () => resolve('answered'));
+        socket.on('close', () => resolve('closed'));
+      });
+    expect(await outcome({})).toBe('closed');
+    const { pem } = await loadIdentity(workstation.userDataDir);
+    expect(await outcome({ key: pem, cert: pem, minVersion: 'TLSv1.2', maxVersion: 'TLSv1.2' })).toBe('closed');
+  });
+
+  it('is one of a few at a time from one address', async () => {
+    const { clock, workstation, peer } = await open();
+    const others = [await stranger(workstation, clock), await stranger(workstation, clock), await stranger(workstation, clock)];
+    await expect(stranger(workstation, clock)).rejects.toThrow("can't reach");
+    for (const { wire } of [peer, ...others]) wire.close();
+  });
+
+  it('is refused from an address that is not private, before it can say anything', async () => {
+    const { clock, workstation } = await open();
+    seenFrom.address = '::ffff:8.8.8.8';
+    await expect(stranger(workstation, clock)).rejects.toThrow("can't reach");
+  });
+});

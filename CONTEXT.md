@@ -42,6 +42,10 @@ _Avoid_: Lead report, triage, priority, importance
 **Client**:
 The desktop application on a developer's machine, where Sessions, codebases and agents live. It is all of Loom: there is no server.
 
+**Linked machine**:
+Another machine of the same person whose Loom this one can use, or that can use this one, over a private network. A link starts with a one-time code shown on one machine and typed on the other, gives access one way unless the user asks for both, and is managed in Settings. Each machine's Loom keeps owning its own **Projects** and **Sessions**.
+_Avoid_: Remote, host, server, peer, paired device
+
 **Environment**:
 Where a **Project** checkout's development work runs on a **Client** machine: the machine's native OS, or one WSL distro on Windows. The agent, git and the **Forge** CLIs of that checkout's **Sessions** all run inside it.
 _Avoid_: Host, runtime, target

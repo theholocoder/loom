@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import type { LoomApi } from '../../src/shared/api';
+import type { GuestMessage, OwnerMessage } from '../../src/main/machines/link-messages';
+import { Guest } from '../../src/main/machines/guest';
+import type { OwnerWire } from '../../src/main/machines/listener';
+import { ManualClock, startMain, tempDir, tempMachine, waitFor } from './harness';
+import { StandInLoom } from './linked-machines';
+
+const linking = { port: 0 };
+
+async function codeOn(api: LoomApi): Promise<{ code: string; address: string }> {
+  await api.invoke('machines.setAccess', { on: true });
+  await api.invoke('machines.newCode');
+  const { access } = await waitFor(api, 'machines', ({ access }) => access.code !== null);
+  return { code: access.code!.code, address: `127.0.0.1:${access.port}` };
+}
+
+describe('two Looms', () => {
+  it('link from their Settings, and each keeps the link across a restart', async () => {
+    const userDataDir = tempDir('loom-linked-');
+    const machine = tempMachine();
+    const laptop = await startMain({ linking, userDataDir, machine });
+    const workstation = await startMain({ linking });
+    await workstation.api.invoke('machines.renameThis', { name: 'workstation' });
+
+    const { code, address } = await codeOn(workstation.api);
+    await laptop.api.invoke('machines.link', { address, code, reachesThis: false });
+    await waitFor(laptop.api, 'machines', ({ linked }) => linked[0]?.link?.state === 'connected');
+    await waitFor(workstation.api, 'machines', ({ linked }) => linked[0]?.reachesThis === true);
+
+    await laptop.close();
+    const again = await startMain({ linking, userDataDir, machine });
+    const { linked } = await waitFor(again.api, 'machines', ({ linked }) => linked[0]?.link?.state === 'connected');
+    expect(linked).toMatchObject([{ number: 1, name: 'workstation', address }]);
+  });
+
+  it('start with no access and no port open', async () => {
+    const { api } = await startMain({ linking });
+    const { access, linked } = await waitFor(api, 'machines', () => true);
+    expect(access).toMatchObject({ on: false, addresses: [], code: null });
+    expect(linked).toEqual([]);
+  });
+});
+
+describe('a linked machine on a slow connection', () => {
+  it('gets only the latest value once it catches up, and all of the terminal output', () => {
+    const loom = new StandInLoom();
+    const sent: OwnerMessage[] = [];
+    let receive: (message: GuestMessage) => void = () => {};
+    let drained = new Set<() => void>();
+    const wire = {
+      congested: false,
+      whenClosed: () => {},
+      whenDrained: (run: () => void) => drained.add(run),
+      send: (message: OwnerMessage) => sent.push(message),
+      trust: (listener: typeof receive) => (receive = listener),
+      close: () => {},
+    };
+    new Guest(loom.api, new ManualClock(), tempDir('loom-uploads-')).serve(wire as unknown as OwnerWire);
+    receive({ type: 'subscribe', id: 1, topic: 'sessions' });
+    receive({ type: 'subscribe', id: 2, topic: 'terminalOutput', params: { id: 7 } });
+    receive({ type: 'subscribe', id: 3, topic: 'transcript', params: { sessionId: 7 } });
+    sent.length = 0;
+
+    wire.congested = true;
+    for (const value of [['a'], ['b'], ['c']]) {
+      loom.topic('sessions').set(value);
+      loom.topic('terminalOutput', { id: 7 }).set(value);
+      loom.topic('transcript', { sessionId: 7 }).set(value);
+    }
+    wire.congested = false;
+    const waiting = drained;
+    drained = new Set();
+    for (const run of waiting) run();
+
+    expect(sent.filter((message) => message.type === 'value' && message.id === 1)).toEqual([{ type: 'value', id: 1, value: ['c'] }]);
+    expect(sent.filter((message) => message.type === 'value' && message.id === 2)).toHaveLength(3);
+    expect(sent.filter((message) => message.type === 'value' && message.id === 3)).toEqual([{ type: 'value', id: 3, value: { length: 1, changed: [[0, 'c']] } }]);
+  });
+});

@@ -1,0 +1,146 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { App } from '../../src/renderer/App';
+import { ApiProvider } from '../../src/renderer/api';
+import type { LinkedMachine, MachineAccess } from '../../src/shared/machines';
+import { FakeMain } from './fake-main';
+import { settingsPage } from './settings-page';
+
+afterEach(cleanup);
+
+const off: MachineAccess = { on: false, name: 'laptop', port: 24618, addresses: [], code: null };
+const on: MachineAccess = { ...off, on: true, addresses: ['192.168.1.20', '100.64.0.7'] };
+const workstation: LinkedMachine = { number: 1, name: 'workstation', address: '192.168.1.30', link: { state: 'connected' }, version: '0.27.0', reachesThis: false };
+
+function openMachines(access: MachineAccess = off, linked: LinkedMachine[] = [], handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
+  const main = new FakeMain({ machines: { access, linked } }, handlers);
+  render(
+    <ApiProvider api={main}>
+      <App />
+    </ApiProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  settingsPage('Machines');
+  return main;
+}
+
+const card = (name: string) => within(screen.getByRole('region', { name }));
+const row = (name: string) => within(screen.getByRole('button', { name: `Remove ${name}` }).closest('tr')!);
+
+describe("Settings' Machines page", () => {
+  it('says whom it is for and what a linked machine can do, and shows nothing to connect to while access is off', () => {
+    openMachines();
+    expect(card('This machine').getByText(/Link your own machines only.*can run commands on this one/)).toBeTruthy();
+    expect((card('This machine').getByRole('checkbox', { name: 'Access to this machine' }) as HTMLInputElement).checked).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Show a code' })).toBeNull();
+    expect(card('Linked machines').getByText('None yet.')).toBeTruthy();
+  });
+
+  it('turns access on, and shows the addresses and a code to copy', async () => {
+    const main = openMachines();
+    fireEvent.click(card('This machine').getByRole('checkbox', { name: 'Access to this machine' }));
+    await waitFor(() => expect(main.calls('machines.setAccess')).toEqual([{ on: true }]));
+    main.publish('machines', { access: on, linked: [] });
+    await screen.findByRole('button', { name: 'Copy address 192.168.1.20' });
+    expect(screen.getByRole('button', { name: 'Copy address 100.64.0.7' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show a code' }));
+    await waitFor(() => expect(main.calls('machines.newCode')).toHaveLength(1));
+    main.publish('machines', { access: { ...on, code: { code: 'ABCD-EFGH-JKMN-PQRS', expiresAt: Date.now() + 60_000 } }, linked: [] });
+    await screen.findByRole('button', { name: 'Copy code ABCD-EFGH-JKMN-PQRS' });
+    main.publish('machines', { access: { ...on, codeEnded: 'tries' }, linked: [] });
+    await screen.findByText('The code was typed wrong too many times.');
+    expect(screen.queryByText('ABCD-EFGH-JKMN-PQRS')).toBeNull();
+  });
+
+  it('says why the machine takes no links, and offers no code then', () => {
+    openMachines({ ...on, problem: 'Another program uses port 24618. Close it, or give Loom another port.' });
+    expect(screen.getByRole('alert').textContent).toContain('Another program uses port 24618');
+    expect((screen.getByRole('button', { name: 'Show a code' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('changes the port, and refuses one that does not exist', async () => {
+    const main = openMachines(on);
+    const port = screen.getByRole('textbox', { name: 'Port' });
+    fireEvent.change(port, { target: { value: '70000' } });
+    fireEvent.blur(port);
+    await screen.findByText('A port is a whole number from 1 to 65535.');
+    fireEvent.change(port, { target: { value: '4000' } });
+    fireEvent.blur(port);
+    await waitFor(() => expect(main.calls('machines.setPort')).toEqual([{ port: 4000 }]));
+  });
+
+  it('links a machine, with access the other way only when asked', async () => {
+    const main = openMachines();
+    const form = card('Link a machine');
+    const button = form.getByRole('button', { name: 'Link machine' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    const other = form.getByRole('checkbox', { name: /Let that machine use this one too. This turns on access to this machine./ }) as HTMLInputElement;
+    expect(other.checked).toBe(false);
+    fireEvent.change(form.getByRole('textbox', { name: 'Address' }), { target: { value: '192.168.1.30' } });
+    fireEvent.change(form.getByRole('textbox', { name: 'One-time code' }), { target: { value: 'ABCD-EFGH-JKMN-PQRS' } });
+    fireEvent.click(button);
+    await waitFor(() => expect(main.calls('machines.link')).toEqual([{ address: '192.168.1.30', code: 'ABCD-EFGH-JKMN-PQRS', reachesThis: false }]));
+    await waitFor(() => expect((form.getByRole('textbox', { name: 'One-time code' }) as HTMLInputElement).value).toBe(''));
+  });
+
+  it('keeps what was typed when linking fails, and says why', async () => {
+    openMachines(off, [], {
+      'machines.link': () => {
+        throw new Error('That code is wrong, already used or expired.');
+      },
+    });
+    const form = card('Link a machine');
+    fireEvent.change(form.getByRole('textbox', { name: 'Address' }), { target: { value: 'tower' } });
+    fireEvent.change(form.getByRole('textbox', { name: 'One-time code' }), { target: { value: 'ABCD' } });
+    fireEvent.click(form.getByRole('button', { name: 'Link machine' }));
+    await form.findByText(/That code is wrong/);
+    expect((form.getByRole('textbox', { name: 'Address' }) as HTMLInputElement).value).toBe('tower');
+  });
+
+  it('lists each linked machine with its state and version', () => {
+    openMachines(on, [
+      workstation,
+      { ...workstation, number: 2, name: 'tower', link: { state: 'connecting' }, version: undefined },
+      { ...workstation, number: 3, name: 'mac', link: { state: 'offline', since: Date.now() } },
+      { ...workstation, number: 4, name: 'old', link: { state: 'incompatible', update: 'other' } },
+      { ...workstation, number: 5, name: 'new', link: { state: 'incompatible', update: 'this' } },
+      { ...workstation, number: 6, name: 'tablet', address: null, link: null, reachesThis: true },
+      { ...workstation, number: 7, name: 'moved', link: { state: 'offline', since: 0, reason: 'other-machine' } },
+      { ...workstation, number: 8, name: 'strict', link: { state: 'offline', since: 0, reason: 'refused' } },
+    ]);
+    expect(row('workstation').getByText('Connected')).toBeTruthy();
+    expect(row('workstation').getByText('0.27.0')).toBeTruthy();
+    expect(row('tower').getByText('Connecting')).toBeTruthy();
+    expect(row('mac').getByText(/^Offline since/)).toBeTruthy();
+    expect(row('old').getByText('Update Loom on old')).toBeTruthy();
+    expect(row('new').getByText('Update Loom on this machine')).toBeTruthy();
+    expect(row('tablet').getByText("This machine can't use it")).toBeTruthy();
+    expect(row('tablet').getByText('Can use this machine')).toBeTruthy();
+    expect(row('moved').getByText(/Another machine answers at this address/)).toBeTruthy();
+    expect(row('strict').getByText(/refuses this machine/)).toBeTruthy();
+  });
+
+  it('renames a machine and corrects its address', async () => {
+    const main = openMachines(off, [workstation]);
+    const change = (label: string, value: string) => {
+      const field = screen.getByRole('textbox', { name: label });
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
+    };
+    change('Name of workstation', 'Big one');
+    change('Address of workstation', '192.168.1.31');
+    await waitFor(() => expect(main.calls('machines.rename')).toEqual([{ number: 1, name: 'Big one' }]));
+    expect(main.calls('machines.setAddress')).toEqual([{ number: 1, address: '192.168.1.31' }]);
+  });
+
+  it('removes a machine once confirmed', async () => {
+    const main = openMachines(off, [workstation]);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove workstation' }));
+    const dialog = within(screen.getByRole('alertdialog', { name: 'Remove workstation?' }));
+    expect(main.calls('machines.remove')).toEqual([]);
+    fireEvent.click(dialog.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(main.calls('machines.remove')).toEqual([{ number: 1 }]));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+});

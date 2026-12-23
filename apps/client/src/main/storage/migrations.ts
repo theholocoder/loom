@@ -569,4 +569,15 @@ export const migrations: Migration[] = [
     const value = JSON.stringify({ width: width === 360 ? null : width, open: open === true ? null : open });
     await db.updateTable('settings').set({ value }).where('key', '=', 'inbox').execute();
   },
+  async (db) => {
+    await db.schema
+      .createTable('machine_links')
+      .addColumn('number', 'integer', (c) => c.primaryKey().autoIncrement())
+      .addColumn('public_key', 'text', (c) => c.notNull().unique())
+      .addColumn('name', 'text', (c) => c.notNull())
+      .addColumn('own_name', 'text')
+      .addColumn('address', 'text')
+      .addColumn('reaches_this', 'integer', (c) => c.notNull())
+      .execute();
+  },
 ];

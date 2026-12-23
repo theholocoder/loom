@@ -33,6 +33,7 @@ import { Schedules } from './sessions/schedules';
 import { searchConversations } from './sessions/conversation-search';
 import { namer } from './sessions/smart-names';
 import { Notifications, type DesktopNotification } from './notifications';
+import { Machines, type LinkingOptions } from './machines/machines';
 import { openIn, type Opener } from './sessions/open-in';
 import { Panels } from './sessions/panels';
 import { SessionForge } from './sessions/session-forge';
@@ -78,6 +79,7 @@ export interface LoomOptions {
   sendFeedback?: (feedback: Feedback) => void;
   readUsage?: boolean;
   browser?: PageEngine;
+  linking?: LinkingOptions;
 }
 
 export interface Loom {
@@ -665,7 +667,9 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     });
   };
 
-  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits: knownLimits.topic, leftoverWorktrees, schedules: scheduleList, cleanupNotice, nestedSessionAction, agentRecovered };
+  const machines = await Machines.load({ ...options.linking, db, userDataDir: options.userDataDir, appVersion: options.appVersion, clock: options.clock });
+
+  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits: knownLimits.topic, leftoverWorktrees, schedules: scheduleList, cleanupNotice, nestedSessionAction, agentRecovered, machines: machines.topic };
   const paramTopics: { [T in keyof TopicParams]: (params: TopicParams[T], listener: (value: Topics[T]) => void) => () => void } = {
     transcript: ({ sessionId }, listener) => sessionService.subscribeTranscript(sessionId, listener),
     agentRun: ({ sessionId }, listener) => sessionService.subscribeAgentRun(sessionId, listener),
@@ -899,6 +903,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'schedules.runNow': (params) => scheduler.runNow(params),
     'schedules.delete': (params) => scheduler.delete(params),
     'worktrees.findLeftovers': () => findLeftovers(),
+    ...machines.commands,
     'worktrees.removeLeftover': async (params) => {
       const result = await sessionService.removeLeftover(params);
       if (result.removed) refreshLeftovers();
@@ -924,9 +929,12 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
   };
 
+  void machines.start(api).catch((error: unknown) => console.error('could not start the links to other machines:', error));
+
   return {
     api,
     close: async () => {
+      await machines.stop();
       unwatchFirstReady();
       await adoptingDefaultAgent;
       updates.stop();
