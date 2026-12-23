@@ -1,10 +1,12 @@
+import { copyFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { LoomApi } from '../../src/shared/api';
 import type { LinkedMessage, OwnerMessage } from '../../src/main/machines/link-messages';
 import { ServedLoom } from '../../src/main/machines/served-loom';
 import type { OwnerWire } from '../../src/main/machines/listener';
-import { closeAccessAfterRestore } from '../../src/main/machines/link-store';
-import { openDatabase } from '../../src/main/storage/database';
+import { DATABASE_FILE } from '../../src/main/storage/database';
+import { restoreLatestSnapshot, snapshotsDir } from '../../src/main/storage/snapshots';
 import { ManualClock, startMain, tempDir, tempMachine, waitFor } from './harness';
 import { linkTwo, StandInLoom, startMachine } from './linked-machines';
 
@@ -45,20 +47,51 @@ describe('two Looms', () => {
 });
 
 describe('a database restored from a snapshot', () => {
-  it('opens no access, since it may hold a link the user removed, and gives new numbers to new links', async () => {
-    const clock = new ManualClock();
+  async function snapshotOfLinks(clock: ManualClock) {
     const laptop = await startMachine(clock, { name: 'laptop' });
-    const workstation = await startMachine(clock);
-    await linkTwo(laptop, workstation, { reachesThis: true });
+    await linkTwo(laptop, await startMachine(clock), { reachesThis: true });
+    await linkTwo(await startMachine(clock, { name: 'tablet' }), laptop);
     await laptop.stop();
-    const db = await openDatabase(laptop.userDataDir);
-    await closeAccessAfterRestore(db);
-    await db.destroy();
+    const { userDataDir } = laptop;
+    mkdirSync(snapshotsDir(userDataDir));
+    copyFileSync(join(userDataDir, DATABASE_FILE), join(snapshotsDir(userDataDir), '2026-01-01T00-00-00-000Z-v46.db'));
+    return userDataDir;
+  }
+  const restore = (userDataDir: string, clock: ManualClock) => restoreLatestSnapshot(join(userDataDir, DATABASE_FILE), userDataDir, clock.now());
 
-    const restored = await startMachine(clock, { userDataDir: laptop.userDataDir });
-    expect(restored.access().on).toBe(false);
-    await linkTwo(restored, await startMachine(clock, { name: 'tablet' }));
-    expect(restored.linked().at(-1)!.number).toBeGreaterThan(1_000);
+  it('lets no machine in, since it may hold a link the user removed', async () => {
+    const clock = new ManualClock();
+    const userDataDir = await snapshotOfLinks(clock);
+    restore(userDataDir, clock);
+
+    const laptop = await startMachine(clock, { userDataDir });
+    expect(laptop.access().on).toBe(false);
+    expect(laptop.linked().map(({ name, reachesThis }) => ({ name, reachesThis }))).toEqual([{ name: 'workstation', reachesThis: false }]);
+  });
+
+  it('gives a new link a number no link had before, however often it is restored', async () => {
+    const clock = new ManualClock();
+    const userDataDir = await snapshotOfLinks(clock);
+    const numbers: number[] = [];
+    for (let restored = 0; restored < 2; restored++) {
+      restore(userDataDir, clock);
+      const laptop = await startMachine(clock, { userDataDir });
+      await linkTwo(laptop, await startMachine(clock, { name: 'phone' }));
+      numbers.push(laptop.linked().at(-1)!.number);
+      await laptop.stop();
+    }
+    expect(numbers).toEqual([1_001, 2_001]);
+  });
+
+  it('keeps the access the user turns on again later', async () => {
+    const clock = new ManualClock();
+    const userDataDir = await snapshotOfLinks(clock);
+    restore(userDataDir, clock);
+    const laptop = await startMachine(clock, { userDataDir });
+    await laptop.machines.commands['machines.setAccess']({ on: true });
+    await laptop.stop();
+
+    expect((await startMachine(clock, { userDataDir })).access().on).toBe(true);
   });
 });
 

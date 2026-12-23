@@ -219,11 +219,11 @@ describe('a connection that drops', () => {
     const { clock, laptop, workstation, cable, api } = await linked();
     workstation.loom.commands['sessions.send'] = () => new Promise(() => {});
     const sent = api.invoke('sessions.send', { id: 1, prompt: 'Go' }).catch((error: unknown) => error);
+    const since = clock.now();
     cable.pull();
     const lost = laptop.until(linkIs('connecting'));
     clock.advance(40_000);
     await lost;
-    const since = clock.now();
     const waiting = api.invoke('sessions.pin', { id: 1, pinned: true }).catch((error: unknown) => error);
     clock.advance(60_000);
     expect(laptop.linked()[0]!.link).toEqual({ state: 'offline', since });

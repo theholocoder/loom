@@ -10,6 +10,7 @@ import { machineName } from '../../shared/machine-names';
 import type { LinkedMachine, LinkMachineParams, Machines as MachinesValue } from '../../shared/machines';
 import type { Clock, TimerHandle } from '../clock';
 import type { LoomDatabase } from '../storage/database';
+import { restoresSoFar } from '../storage/snapshots';
 import { Topic } from '../topic';
 import { answersWithin, dial } from './dial';
 import { ServedLoom } from './served-loom';
@@ -80,7 +81,7 @@ export class Machines implements LinkedLooms {
   }
 
   static async load(options: MachinesOptions): Promise<Machines> {
-    return new Machines(options, await LinkStore.load(options.db));
+    return new Machines(options, await LinkStore.load(options.db, restoresSoFar(options.userDataDir)));
   }
 
   async start(api: LoomApi): Promise<void> {
@@ -172,10 +173,17 @@ export class Machines implements LinkedLooms {
 
   private async setAccess(on: boolean): Promise<void> {
     this.accessWhileLinking = false;
-    if (!on) await this.stopListening();
-    await this.store.keepAccess({ on });
-    if (on) await this.listen();
-    this.publish();
+    try {
+      if (on) {
+        await this.store.keepAccess({ on });
+        await this.listen();
+      } else {
+        await this.stopListening();
+        await this.store.closeAccess();
+      }
+    } finally {
+      this.publish();
+    }
   }
 
   private async setPort(port: number): Promise<void> {

@@ -179,7 +179,8 @@ export class ReachedLoom implements LinkedLoom {
     this.wire = undefined;
     if (this.stopped) return;
     const { clock } = this.options;
-    this.lostAt = this.lastReachedAt = clock.now();
+    this.lostAt = clock.now();
+    this.lastReachedAt = wire.heardAt;
     if (clock.now() - wire.heardAt >= OFFLINE_AFTER_MS) this.failCalls((call) => this.unanswered(call));
     this.waitForIt();
     if (clock.now() - this.metAt >= STEADY_AFTER_MS) this.retryIn = FIRST_RETRY_MS;

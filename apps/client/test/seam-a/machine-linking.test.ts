@@ -184,6 +184,17 @@ describe('linking two machines', () => {
     expect((await startMachine(clock, { userDataDir })).access().on).toBe(false);
   });
 
+  it('shows access off, with nobody let in, when Loom fails to keep that it was turned off', async () => {
+    const laptop = await startMachine(new ManualClock(), { name: 'laptop' });
+    await laptop.machines.commands['machines.setAccess']({ on: true });
+    const full = vi.spyOn(LinkStore.prototype, 'keepAccess').mockRejectedValue(new Error('the disk is full'));
+    await expect(laptop.machines.commands['machines.setAccess']({ on: false })).rejects.toThrow('the disk is full');
+    full.mockRestore();
+    expect(laptop.access()).toMatchObject({ on: false, addresses: [] });
+    await laptop.machines.commands['machines.setAccess']({ on: true });
+    expect(laptop.access().on).toBe(true);
+  });
+
   it('lets in no machine linked before until the new link is made', async () => {
     const clock = new ManualClock();
     const [laptop, tablet] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock, { name: 'tablet' })];

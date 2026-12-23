@@ -17,4 +17,4 @@ better-sqlite3's Linux prebuild needs glibc 2.34, and Loom supports Linux back t
 
 ## Amendment: one database per machine, also when Looms are linked (#618)
 
-A linked Loom (ADR 0026) never opens or copies another machine's database. It asks the Loom that owns it, whose main process stays the only writer. About a linked machine, a Loom stores only its name, its address, its public key and the Projects last used on it.
+A linked Loom (ADR 0026) never opens or copies another machine's database. It asks the Loom that owns it, whose main process stays the only writer. About a linked machine, a Loom stores only its names (its own and the one the user gave it), its address, its public key, its Loom version, whether it may reach this machine, and the Projects last used on it.

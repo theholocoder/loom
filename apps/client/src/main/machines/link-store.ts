@@ -7,6 +7,7 @@ import type { PublicKey } from './identity';
 import type { Hello } from './link-messages';
 
 const ACCESS_KEY = 'machineAccess';
+const RESTORES_KEY = 'machineRestoresSettled';
 
 export interface Access {
   on: boolean;
@@ -24,15 +25,35 @@ export interface MachineLink {
   version: string;
 }
 
-const NUMBERS_SKIPPED_BY_A_RESTORE = 1_000;
+const NUMBERS_PER_RESTORE = 1_000;
 
-export async function closeAccessAfterRestore(db: LoomDatabase): Promise<void> {
-  const store = await LinkStore.load(db);
-  await store.keepAccess({ on: false });
-  const counted = await sql<{ seq: number }>`select seq from sqlite_sequence where name = 'machine_links'`.execute(db);
-  const next = (counted.rows[0]?.seq ?? 0) + NUMBERS_SKIPPED_BY_A_RESTORE;
-  await sql`delete from sqlite_sequence where name = 'machine_links'`.execute(db);
-  await sql`insert into sqlite_sequence (name, seq) values ('machine_links', ${next})`.execute(db);
+async function settleRestores(db: LoomDatabase, restores: number): Promise<void> {
+  const settled = await db.selectFrom('settings').select('value').where('key', '=', RESTORES_KEY).executeTakeFirst();
+  if (restores === Number(settled?.value ?? 0)) return;
+  await db.transaction().execute(async (trx) => {
+    await trx.deleteFrom('machine_links').where('address', 'is', null).execute();
+    await trx.updateTable('machine_links').set({ reaches_this: 0 }).execute();
+    await keepSetting(trx, ACCESS_KEY, { ...(await accessIn(trx)), on: false });
+    const counted = await sql<{ seq: number }>`select seq from sqlite_sequence where name = 'machine_links'`.execute(trx);
+    const last = Math.max(counted.rows[0]?.seq ?? 0, restores * NUMBERS_PER_RESTORE);
+    await sql`delete from sqlite_sequence where name = 'machine_links'`.execute(trx);
+    await sql`insert into sqlite_sequence (name, seq) values ('machine_links', ${last})`.execute(trx);
+    await keepSetting(trx, RESTORES_KEY, restores);
+  });
+}
+
+async function accessIn(db: LoomDatabase): Promise<Access> {
+  const kept = await db.selectFrom('settings').select('value').where('key', '=', ACCESS_KEY).executeTakeFirst();
+  return kept ? (JSON.parse(kept.value) as Access) : { on: false };
+}
+
+async function keepSetting(db: LoomDatabase, key: string, kept: unknown): Promise<void> {
+  const value = JSON.stringify(kept);
+  await db
+    .insertInto('settings')
+    .values({ key, value })
+    .onConflict((c) => c.column('key').doUpdateSet({ value }))
+    .execute();
 }
 
 export class LinkStore {
@@ -42,10 +63,10 @@ export class LinkStore {
     private readonly links: Map<MachineNumber, MachineLink>,
   ) {}
 
-  static async load(db: LoomDatabase): Promise<LinkStore> {
-    const access = await db.selectFrom('settings').select('value').where('key', '=', ACCESS_KEY).executeTakeFirst();
+  static async load(db: LoomDatabase, restores: number): Promise<LinkStore> {
+    await settleRestores(db, restores);
     const rows = await db.selectFrom('machine_links').selectAll().orderBy('number').execute();
-    return new LinkStore(db, access ? (JSON.parse(access.value) as Access) : { on: false }, new Map(rows.map((row) => [row.number, linkOf(row)])));
+    return new LinkStore(db, await accessIn(db), new Map(rows.map((row) => [row.number, linkOf(row)])));
   }
 
   get access(): Access {
@@ -54,13 +75,13 @@ export class LinkStore {
 
   async keepAccess(change: Partial<Access>): Promise<void> {
     const access = { ...this.kept, ...change };
-    const value = JSON.stringify(access);
-    await this.db
-      .insertInto('settings')
-      .values({ key: ACCESS_KEY, value })
-      .onConflict((c) => c.column('key').doUpdateSet({ value }))
-      .execute();
+    await keepSetting(this.db, ACCESS_KEY, access);
     this.kept = access;
+  }
+
+  async closeAccess(): Promise<void> {
+    this.kept = { ...this.kept, on: false };
+    await this.keepAccess({ on: false });
   }
 
   all(): MachineLink[] {
