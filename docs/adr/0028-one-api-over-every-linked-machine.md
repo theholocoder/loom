@@ -1,0 +1,24 @@
+# One LoomApi covers every linked machine, with the machine in each id
+
+A linked **Loom** shows **Sessions** and **Projects** of several machines (ADR 0026), and each database counts its ids from 1. We put the machine in the number: `machine × 2^32 + id`, where this machine is 0. So this machine's ids don't change, one number still names a Session in lists, drafts, tabs and shortcuts, and the renderer keeps one `LoomApi`.
+
+The main process of the linked Loom does the rest. It merges the lists of every machine, sends each command and topic to the machine its id names, and translates ids both ways. Between two Looms, only the owning machine's own ids travel. A machine's number is the id of its link in this Loom's database, and is never used again, so an old draft can't reach another machine.
+
+`shared/link-access.ts` sorts every command and topic into one group, and fails to compile when one is missing:
+
+- `session-machine`: open to links, and sent to the machine that owns the Session or the Project.
+- `this-loom`: always answered by the Loom the user is looking at.
+- `unavailable`: refused for another machine's Sessions.
+
+A Loom serves its links from its own API, never from the merged one: a machine linked to it reaches its Sessions, and not those of the machines it is linked to. It refuses every command and topic outside `session-machine`.
+
+## Transport
+
+The two Looms speak TLS 1.3, from Node, each with a self-signed certificate over a key it made once. They ignore names and authorities, and compare the public key with the one kept when they linked. The one-time code has 80 random bits. Each side proves that it knows the code with an HMAC over both public keys, so a machine in the middle can neither use its own key nor guess the code offline.
+
+## Considered options
+
+- **An object with a machine and an id, everywhere:** every component, key, setting and test that holds a Session id would change, for the same result.
+- **One `LoomApi` per machine in the renderer:** each list, shortcut and search would merge the machines itself.
+- **A short code with a password-authenticated key exchange:** easier to type, but Node has none, and we don't want to write one.
+- **Our own encryption over TCP:** more code to get wrong than a certificate.
