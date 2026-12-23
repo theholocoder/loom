@@ -376,6 +376,7 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .icon-btn.fetch-warning { flex: none; color: var(--wait); }
 .popover.fetch-warning-popover { width: 360px; padding: 10px 12px; gap: 8px; font-size: 13px; }
 .popover.fetch-warning-popover > button { align-self: flex-start; }
+.ctoolbar :is(.pick, .full-access-mark) { line-height: 20px; }
 .ctoolbar .pick { white-space: nowrap; }
 .ctoolbar .grow ~ .send { margin-left: auto; }
 .ctoolbar .send ~ .send { margin-left: 0; }
