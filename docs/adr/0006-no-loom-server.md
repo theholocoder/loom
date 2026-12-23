@@ -20,3 +20,7 @@ A second one joined it (#200): `link_issue`, which links the issue it names to t
 ## Amendment: a tool that turns Babysit on
 
 Agents watched their Merge request themselves with a background task, which kept the Session **Working** although **Babysit** already watched it. `babysit_merge_request` gives them something to call instead. The Client answers it, as it does `show_image` (ADR 0022): it links the open Merge request on the current branch without waiting for the turn to end, turns Babysit on, and says whether news starts the agent's next turn or goes to the user. It never turns auto-prompt on: that stays the user's choice. Claude Code loads it up front, since its description is what tells the agent not to poll.
+
+## Amendment: a user's own Looms can link (#618)
+
+One user can link the Looms on their own machines, and use the Sessions of one from another (ADR 0026, ADR 0027). There is still no Loom account, no server that we or a team host, and nothing shared between teammates. Each Loom keeps its own Projects, Sessions, settings and usage, and nothing syncs between them. Version coupling comes back, but only between linked Looms.
