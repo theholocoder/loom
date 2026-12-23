@@ -127,6 +127,18 @@ export function InboxList({ sessions: current, projectsWithRemoved, groupByProje
             sectionCards('Inbox', entries)
           )}
         </div>
+        <div className="side-keys">
+          <span>
+            <kbd>↑</kbd>
+            <kbd>↓</kbd> move
+          </span>
+          <span>
+            <kbd>→</kbd> actions
+          </span>
+          <span>
+            <kbd>Enter</kbd> open
+          </span>
+        </div>
       </div>
       <div className="side-bottom">
         <Section label="Pending approval" icon={Hourglass} sessions={pending} opensOn={holdsViewed(pending)}>
@@ -141,18 +153,6 @@ export function InboxList({ sessions: current, projectsWithRemoved, groupByProje
         <Section label="Archived" icon={Archive} sessions={archived} shownWhenEmpty collapsed={viewedCard('Archived', archived)}>
           {sectionCards('Archived', archived, { grouped: false })}
         </Section>
-      </div>
-      <div className="side-keys">
-        <span>
-          <kbd>↑</kbd>
-          <kbd>↓</kbd> move
-        </span>
-        <span>
-          <kbd>→</kbd> actions
-        </span>
-        <span>
-          <kbd>Enter</kbd> open
-        </span>
       </div>
     </div>
   );

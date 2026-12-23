@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { isFocusLost } from './modal-focus';
 
 const CONTROLS = 'button, summary, a[href]';
 const OVERLAYS = '[role="dialog"], [role="alertdialog"], .popover';
@@ -23,7 +24,7 @@ const actionsOf = (item: Element) => {
   const row = item.closest('.item');
   return row ? controlsIn(row).filter((control) => control !== item) : [];
 };
-const nothingFocused = () => !document.activeElement || document.activeElement === document.body;
+const canHoldFocus = (element: HTMLElement) => element.isConnected && !element.matches(':disabled');
 
 function closest(order: string[], from: string | undefined, items: HTMLElement[]): HTMLElement | undefined {
   const at = from === undefined ? -1 : order.indexOf(from);
@@ -62,10 +63,10 @@ export function useSidebarKeys(): RefObject<HTMLDivElement | null> {
     };
 
     const keepFocus = () => {
-      if (!focused || !nothingFocused()) return;
+      if (!focused || !isFocusLost()) return;
       const { element, list: name, item } = focused;
       if (element.isConnected) {
-        focused = undefined;
+        if (canHoldFocus(element)) focused = undefined;
         return;
       }
       const list = lists().find((l) => l.dataset.sidebarList === name) ?? lists().find((l) => l.dataset.sidebarList === 'Inbox');
@@ -85,7 +86,7 @@ export function useSidebarKeys(): RefObject<HTMLDivElement | null> {
     const onFocusOut = ({ target }: FocusEvent) => {
       const element = target as HTMLElement;
       queueMicrotask(() => {
-        if (element.isConnected && document.activeElement !== element && !sidebar.contains(document.activeElement)) focused = undefined;
+        if (canHoldFocus(element) && document.activeElement !== element && !sidebar.contains(document.activeElement)) focused = undefined;
       });
     };
 

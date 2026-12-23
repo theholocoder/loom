@@ -38,7 +38,7 @@ const working = { status: 'working', waitingReason: undefined } as const;
 const archived = { status: 'archived', waitingReason: undefined } as const;
 const three = [session(1, 'First'), session(2, 'Middle'), session(3, 'Last')];
 
-function renderApp(sessions: Session[], { groupByProject = false }: { groupByProject?: boolean } = {}) {
+function renderApp(sessions: Session[], { groupByProject = false, ...handlers }: { groupByProject?: boolean } & ConstructorParameters<typeof FakeMain>[1] = {}) {
   const main: FakeMain = new FakeMain(
     { projects: [project(1, 'loom'), project(2, 'billing-api')], sessions, settings: { ...DEFAULT_SETTINGS, groupByProject } },
     {
@@ -47,6 +47,7 @@ function renderApp(sessions: Session[], { groupByProject = false }: { groupByPro
         return { archived: true };
       },
       'sessions.snooze': ({ id, until }) => change(id, { snoozedUntil: until ?? undefined }),
+      ...handlers,
     },
   );
   const publish = (next: Session[]) => act(async () => main.publish('sessions', next));
@@ -71,6 +72,12 @@ const tabStops = () =>
     [...list.querySelectorAll<HTMLElement>('button, a[href], summary, [tabindex]')].filter((el) => el.tabIndex >= 0).map((el) => el.getAttribute('aria-label') ?? el.textContent),
   );
 const shownTitle = () => within(screen.getByRole('region', { name: 'Session header' })).getByRole('heading').textContent;
+
+function blurAsChromiumDoes(turnedOff: HTMLButtonElement) {
+  turnedOff.disabled = false;
+  turnedOff.blur();
+  turnedOff.disabled = true;
+}
 
 describe('the sidebar lists in the Tab order', () => {
   it('are one stop each, however many Sessions and actions they hold', async () => {
@@ -245,6 +252,22 @@ describe('the focus, when its row changes', () => {
     focus(button('Invoices'));
     await change(1, working);
     expect(focused()).toBe('Login');
+  });
+
+  it('goes to the next Session once one is deleted, though its dialog’s button lost the focus when it turned off', async () => {
+    let deleted = () => {};
+    const { main } = renderApp(three, { 'sessions.delete': ({ id }) => new Promise((done) => (deleted = () => (main.publish('sessions', three.filter((s) => s.id !== id)), done({ deleted: true })))) });
+    focus(button('Middle'));
+    fireEvent.contextMenu(document.activeElement!);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete…' }));
+    const confirm = await within(await screen.findByRole('alertdialog')).findByRole('button', { name: 'Delete' });
+    focus(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(true));
+    await act(async () => blurAsChromiumDoes(confirm as HTMLButtonElement));
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => deleted());
+    await waitFor(() => expect(focused()).toBe('Last'));
   });
 
   it('goes from the header of a folded Session tree to the Session it leaves on its own', async () => {
