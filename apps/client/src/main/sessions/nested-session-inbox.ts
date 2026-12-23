@@ -1,5 +1,6 @@
 import type { NestedSessionNotification, Session } from '../../shared/api';
 import { NOTIFIED_TURNS_MAX } from '../../shared/nested-sessions';
+import { withArchiveUndone } from './nested-session-notifications';
 import type { PerSession } from './per-session';
 import type { SessionStore } from './session-store';
 import type { Transcripts } from './transcripts';
@@ -36,6 +37,10 @@ export class NestedSessionInbox {
     if (!notification || !parent || parent.status === 'archived') return;
     this.hold(parent.id, [...(this.held.get(parent.id) ?? []), notification]);
     this.schedule(parent.id);
+  }
+
+  archiveUndone({ id, parentId }: Session): void {
+    if (parentId !== undefined) this.hold(parentId, withArchiveUndone(this.held.get(parentId) ?? [], id));
   }
 
   waiting(id: number): void {

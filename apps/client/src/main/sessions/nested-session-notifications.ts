@@ -1,4 +1,4 @@
-import type { FeedbackItem, NestedSessionNotification, NestedSessionNotificationKind, Session, TranscriptItem, WaitingReason } from '../../shared/api';
+import type { EndedMergeRequestState, FeedbackItem, NestedSessionEvent, NestedSessionNotification, Session, TranscriptItem, WaitingReason } from '../../shared/api';
 import { withoutUndefined } from '../../shared/objects';
 import { isSlashCommand } from './session-inputs';
 
@@ -16,9 +16,26 @@ const FEEDBACK: Record<FeedbackItem['kind'], string> = {
   behind: 'its target branch moved on',
 };
 
-const UNSAVED_WORK = "its Merge request ended, but Loom didn't archive it: its worktree has unsaved work";
+type MergeRequestEndedEvent = Extract<NestedSessionEvent, { kind: EndedMergeRequestState }>;
+type ArchivedEvent = Extract<NestedSessionEvent, { kind: 'archived' }>;
+type DetailedEvent = Exclude<NestedSessionEvent, MergeRequestEndedEvent | ArchivedEvent>;
 
-const HAPPENED: Record<Exclude<NestedSessionNotificationKind, 'message'>, string> = {
+const ENDED: Record<EndedMergeRequestState, string> = {
+  merged: 'merged',
+  closed: 'closed without merging',
+};
+
+const ENDED_ARCHIVE: Record<NonNullable<MergeRequestEndedEvent['archive']>, string> = {
+  done: ', and Loom archived it',
+  'unsaved-work': ", but Loom didn't archive it: its worktree has unsaved work",
+};
+
+const ARCHIVED_BY: Record<ArchivedEvent['by'], string> = {
+  user: 'was archived by the user',
+  loom: 'was archived by Loom, after being left Waiting',
+};
+
+const HAPPENED: Record<Exclude<DetailedEvent['kind'], 'message'>, string> = {
   finished: 'finished',
   failed: 'failed',
   question: 'asked a question, which only the user answers',
@@ -28,8 +45,25 @@ const HAPPENED: Record<Exclude<NestedSessionNotificationKind, 'message'>, string
 
 type Prompt = Extract<TranscriptItem, { kind: 'user' }>;
 
-function notificationAbout(session: Session, kind: NestedSessionNotificationKind, detail?: string): NestedSessionNotification {
-  return withoutUndefined({ sessionId: session.id, title: session.title, kind, detail });
+function notificationAbout(session: Session, kind: DetailedEvent['kind'], detail?: string): NestedSessionNotification {
+  return eventNotification(session, { kind, detail });
+}
+
+export function eventNotification(session: Session, event: NestedSessionEvent): NestedSessionNotification {
+  return withoutUndefined({ sessionId: session.id, title: session.title, ...event });
+}
+
+export function archiveFailedNotification(session: Session, state: EndedMergeRequestState, number: number, error: string): NestedSessionNotification {
+  return notificationAbout(session, 'failed', `its Merge request #${number} was ${ENDED[state]}, but Loom couldn't archive it: ${error}`);
+}
+
+export function withArchiveUndone(notifications: NestedSessionNotification[], sessionId: number): NestedSessionNotification[] {
+  return notifications.flatMap((notification) => {
+    if (notification.sessionId !== sessionId) return [notification];
+    if (notification.kind === 'archived') return [];
+    if (notification.kind !== 'merged' && notification.kind !== 'closed') return [notification];
+    return [withoutUndefined({ ...notification, archive: undefined })];
+  });
 }
 
 function asked<K extends 'question' | 'approval'>(items: TranscriptItem[], kind: K): Extract<TranscriptItem, { kind: K }> | undefined {
@@ -54,8 +88,6 @@ export function notificationOf(session: Session, reason: WaitingReason, items: T
       return notificationAbout(session, 'approval', asked(items, 'approval')?.title);
     case 'feedback':
       return notificationAbout(session, 'babysit', feedbackNews(items));
-    case 'unsaved-work':
-      return notificationAbout(session, 'babysit', UNSAVED_WORK);
     default:
       return undefined;
   }
@@ -65,10 +97,19 @@ export function messageNotification(session: Session, text: string): NestedSessi
   return notificationAbout(session, 'message', text);
 }
 
-function lineOf({ sessionId, title, kind, detail }: NestedSessionNotification): string {
-  const session = `Nested session ${sessionId} “${title}”`;
-  const said = kind === 'message' ? `The user wrote to your ${session}` : `Your ${session} ${HAPPENED[kind]}`;
-  return detail ? `${said}: ${detail}` : `${said}.`;
+function lineOf(notification: NestedSessionNotification): string {
+  const session = `Nested session ${notification.sessionId} “${notification.title}”`;
+  switch (notification.kind) {
+    case 'merged':
+    case 'closed':
+      return `Your ${session} had its Merge request #${notification.number} ${ENDED[notification.kind]}${notification.archive ? ENDED_ARCHIVE[notification.archive] : ''}.`;
+    case 'archived':
+      return `Your ${session} ${ARCHIVED_BY[notification.by]}.`;
+    default: {
+      const said = notification.kind === 'message' ? `The user wrote to your ${session}` : `Your ${session} ${HAPPENED[notification.kind]}`;
+      return notification.detail ? `${said}: ${notification.detail}` : `${said}.`;
+    }
+  }
 }
 
 export function notificationsPrompt(notifications: NestedSessionNotification[], text: string, heading = USERS_MESSAGE): string {

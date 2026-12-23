@@ -1151,14 +1151,14 @@ export interface AskingSubagent {
   description: string;
 }
 
-export type NestedSessionNotificationKind = 'finished' | 'failed' | 'question' | 'approval' | 'babysit' | 'message';
+export type NestedSessionEvent =
+  | { kind: 'finished' | 'failed' | 'question' | 'approval' | 'babysit' | 'message'; detail?: string }
+  | { kind: EndedMergeRequestState; number: number; archive?: 'done' | 'unsaved-work' }
+  | { kind: 'archived'; by: 'user' | 'loom' };
 
-export interface NestedSessionNotification {
-  sessionId: number;
-  title: string;
-  kind: NestedSessionNotificationKind;
-  detail?: string;
-}
+export type NestedSessionNotificationKind = NestedSessionEvent['kind'];
+
+export type NestedSessionNotification = { sessionId: number; title: string } & NestedSessionEvent;
 
 export const REPORT_ATTENTIONS = ['none', 'update', 'needs'] as const;
 export type ReportAttention = (typeof REPORT_ATTENTIONS)[number];

@@ -225,6 +225,20 @@ describe('Nested session notifications in the Parent session’s conversation', 
     expect(within(screen.getByRole('region', { name: 'Session header' })).getByText('Cart')).toBeTruthy();
   });
 
+  it('say when a Session had its Merge request merged or closed, or was archived', () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
+    openSession(root);
+    const notifications = [
+      { sessionId: 8, title: 'Cart', kind: 'merged' as const, number: 12, archive: 'done' as const },
+      { sessionId: 9, title: 'Payment', kind: 'closed' as const, number: 13, archive: 'done' as const },
+      { sessionId: 10, title: 'Totals', kind: 'archived' as const, by: 'user' as const },
+    ];
+    act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Redesign the checkout' }, { kind: 'user', id: 1, text: '', notifications, report: { attention: 'needs', note: 'Pick what is next.' } }], { sessionId: root.id }));
+
+    const conversation = within(screen.getByRole('main', { name: 'Session' }));
+    expect(conversation.getAllByText(/^(had its Merge request (merged|closed without merging)|was archived)$/).map((line) => line.parentElement!.textContent)).toEqual(['Carthad its Merge request merged', 'Paymenthad its Merge request closed without merging', 'Totalswas archived']);
+  });
+
   it('sit above the message the user sent with them', () => {
     const main = renderApp(new FakeMain({ projects: [project], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
     openSession(root);

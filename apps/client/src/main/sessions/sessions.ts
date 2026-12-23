@@ -1,6 +1,6 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
-import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, canRunUserCommands, hasNothingToSend, stopsBackgroundCommands, withUserCommandsRunning, type AgentConfig, type AgentRecovery, type AgentRun, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type FeedbackItem, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, canRunUserCommands, hasNothingToSend, stopsBackgroundCommands, withUserCommandsRunning, type AgentConfig, type AgentRecovery, type AgentRun, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type FeedbackItem, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type NestedSessionEvent, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
 import { heldBackTogether, type HeldBack } from '../../shared/nested-sessions';
 import { issueBranch, namedByModel, suggestBranch } from '../../shared/branches';
 import { SessionForks, type GivenContext, type NativeFork } from './session-forks';
@@ -26,7 +26,7 @@ import { launchRecovering, type RecoveringEnvironment } from './agent-recovery';
 import { NestedSessionTools, type NestedSessionRequest, type MessageDelivery, type StartedSession } from './nested-session-tools';
 import { delegationInstructions } from './delegation-instructions';
 import { SESSION_INSTRUCTIONS } from './session-instructions';
-import { messageNotification, notificationOf, promptTextOf } from './nested-session-notifications';
+import { archiveFailedNotification, eventNotification, messageNotification, notificationOf, promptTextOf } from './nested-session-notifications';
 import type { ToolAnswer, ToolCall } from '../environments/bridge-connection';
 import type { AgentCommand, AskingSubagent, ErrorSource, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
 import { Topic } from '../topic';
@@ -131,10 +131,15 @@ type Interruption = { sendNow?: number };
 type Run = { background?: true; interruption?: Interruption };
 const OUTPUT_PUBLISHED_EVERY_MS = 1000;
 const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed', 'closed', 'question-asked']);
-type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; asks?: string; error?: string };
+type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; asks?: string; error?: string; parentTold?: true };
 type LastRun = { waitingReason: 'finished' } | { waitingReason: 'error'; error: string };
 type Failure = { source: ErrorSource; evenIfWaiting?: boolean; limitResetsAt?: number };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
+
+interface ArchiveOptions {
+  after?: AfterArchive;
+  parentHears?: NestedSessionEvent;
+}
 
 interface AfterArchive {
   steps: ArchiveStep[];
@@ -244,6 +249,7 @@ export class Sessions {
       autoArchive: options.autoArchive,
       leftWaiting: (session) => this.isLeftWaiting(session),
       archive: (id) => this.archive({ id }),
+      tellParent: (id) => this.tellParent(id, { kind: 'archived', by: 'loom' }),
       addItem: (id, item) => transcripts.add(id, item),
       onCleanup: options.onCleanup,
     });
@@ -273,7 +279,7 @@ export class Sessions {
       changes: (id) => this.diff(id),
       send: (id, text) => this.sendFromParent(id, text),
       stop: (id) => this.stopRun(id, { stopsUserCommands: false }),
-      archive: (id) => this.archiveAsUser({ id }),
+      archive: (id) => this.archiveAsked({ id }),
       report: (parentId, report) => this.reportTurn(parentId, report),
       onAction: (action) => options.onNestedSessionAction(action),
       toolsOfAnySession: {
@@ -1439,7 +1445,7 @@ export class Sessions {
     if (session.worktreeMissing) throw new UserError("This Session's worktree is missing; it can only be archived.");
   }
 
-  async archive({ id, discard = false, commitWork = false }: CloseSessionParams, after?: AfterArchive): Promise<ArchiveResult> {
+  async archive({ id, discard = false, commitWork = false }: CloseSessionParams, options: ArchiveOptions = {}): Promise<ArchiveResult> {
     const session = this.store.get(id);
     if (awaitsWorktree(session)) {
       if (!setupFailed(session.setup!)) throw new UserError(SETTING_UP);
@@ -1448,12 +1454,16 @@ export class Sessions {
     }
     if (this.deleting.has(id)) throw new UserError('This Session is being deleted.');
     if (this.reopening.has(id)) throw new UserError('This Session is being reopened.');
-    return this.archiveTracked(id, { discard, commitWork }, { after });
+    return this.archiveTracked(id, { discard, commitWork }, options);
   }
 
-  async archiveAsUser(params: CloseSessionParams): Promise<ArchiveResult> {
+  archiveAsUser(params: CloseSessionParams): Promise<ArchiveResult> {
+    return this.archiveAsked(params, { parentHears: { kind: 'archived', by: 'user' } });
+  }
+
+  private async archiveAsked(params: CloseSessionParams, options?: ArchiveOptions): Promise<ArchiveResult> {
     this.assertSetUp(params.id);
-    const result = await this.archive(params);
+    const result = await this.archive(params, options);
     if (result.archived && this.store.has(params.id)) {
       const { mergeRequest } = this.store.get(params.id);
       const card = (await this.transcripts.load(params.id)).value.findLast((item): item is MergeRequestEnded => item.kind === 'merge-request-ended');
@@ -1465,15 +1475,17 @@ export class Sessions {
     return result;
   }
 
-  private async archiveTracked(id: number, unsaved: UnsavedHandling, progress?: { after?: AfterArchive }): Promise<ArchiveResult> {
+  private async archiveTracked(id: number, unsaved: UnsavedHandling, progress?: ArchiveOptions): Promise<ArchiveResult> {
     const behindAnother = this.archiving.has(id);
     const tracked = progress && !behindAnother;
     while (this.archiving.has(id)) await this.archiving.get(id)!.catch(() => {});
     if (tracked) this.beginArchiveProgress(id, unsaved, progress.after?.steps ?? []);
+    const wasArchived = this.store.find(id)?.status === 'archived';
     const archiving = this.archiveThen(id, unsaved, progress?.after);
     this.archiving.set(id, archiving);
     try {
       const result = await archiving;
+      if (result.archived && !wasArchived && progress?.parentHears) this.tellParent(id, progress.parentHears);
       if (tracked) {
         if (result.archived) this.archiveProgress.done(id);
         else this.archiveProgress.clear(id);
@@ -1485,6 +1497,11 @@ export class Sessions {
     } finally {
       this.archiving.delete(id);
     }
+  }
+
+  private tellParent(id: number, event: NestedSessionEvent): void {
+    const session = this.store.get(id);
+    this.nestedSessionInbox.tell(session, eventNotification(session, event));
   }
 
   private async archiveThen(id: number, unsaved: UnsavedHandling, after: AfterArchive | undefined): Promise<ArchiveResult> {
@@ -1820,18 +1837,21 @@ export class Sessions {
     };
     let result: ArchiveResult;
     try {
-      result = await this.archive({ id }, state === 'merged' ? deleteBranch : undefined);
+      result = await this.archive({ id }, { ...(state === 'merged' && { after: deleteBranch }), parentHears: { kind: state, number: ended.number, archive: 'done' } });
     } catch (error) {
       if (this.shuttingDown) return false;
       const message = (error as Error).message;
       this.transcripts.add(id, { ...card, archived: false });
       this.transcripts.add(id, { kind: 'error', message, source: 'archive' });
-      this.setStatus(id, { status: 'waiting', waitingReason: 'error', error: message });
+      this.setStatus(id, { status: 'waiting', waitingReason: 'error', error: message, parentTold: true });
+      const session = this.store.get(id);
+      this.nestedSessionInbox.tell(session, archiveFailedNotification(session, state, ended.number, message));
       return true;
     }
     if (!result.archived) {
       this.transcripts.add(id, { ...card, archived: false, unsavedWork: result.unsavedWork });
-      this.setStatus(id, { status: 'waiting', waitingReason: 'unsaved-work' });
+      this.setStatus(id, { status: 'waiting', waitingReason: 'unsaved-work', parentTold: true });
+      this.tellParent(id, { kind: state, number: ended.number, archive: 'unsaved-work' });
       return true;
     }
     this.transcripts.add(id, { ...card, archived: true, ...(branchDeleted && { branchDeleted }) });
@@ -2448,10 +2468,10 @@ export class Sessions {
     return true;
   }
 
-  private news(id: number, reason: WaitingReason): void {
+  private news(id: number, reason: WaitingReason, parentTold = false): void {
     const session = this.store.get(id);
     if (withUserCommandsRunning(session) === session) this.options.onNews?.(id, reason);
-    this.nestedSessionInbox.tell(session, notificationOf(session, reason, this.transcripts.loaded(id)?.value ?? []));
+    if (!parentTold) this.nestedSessionInbox.tell(session, notificationOf(session, reason, this.transcripts.loaded(id)?.value ?? []));
   }
 
   private takesNotifications(id: number): boolean {
@@ -2582,7 +2602,7 @@ export class Sessions {
     return !!subagent && this.subagents.find(id, subagent.id)?.status === 'running';
   }
 
-  private setStatus(id: number, { status, waitingReason, asks, error }: StatusChange): void {
+  private setStatus(id: number, { status, waitingReason, asks, error, parentTold }: StatusChange): void {
     const updatedAt = this.options.clock.now();
     const unread = status === 'waiting';
     const was = this.store.get(id);
@@ -2591,7 +2611,10 @@ export class Sessions {
       this.store.write((trx) => trx.updateTable('sessions').set((eb) => ({ stuck_count: eb('stuck_count', '+', 1) })).where('id', '=', id).execute());
     }
     if (status === 'archived' && was.status !== 'archived') this.store.saveRowOnly(id, { archived_at: updatedAt });
-    if (status !== 'archived' && was.status === 'archived') this.store.saveRowOnly(id, { archived_at: null });
+    if (status !== 'archived' && was.status === 'archived') {
+      this.store.saveRowOnly(id, { archived_at: null });
+      this.nestedSessionInbox.archiveUndone(was);
+    }
     this.snoozes.clearWake(id);
     this.limitContinues.clear(id);
     const movesOn = status === 'working' || (was.status === 'archived' && status !== 'archived');
@@ -2601,7 +2624,7 @@ export class Sessions {
     this.watchStuck(id);
     const reason = waitingReason ?? 'finished';
     const again = was.status === 'waiting' && was.waitingReason === reason && reason !== 'feedback';
-    if (status === 'waiting' && was.status !== 'archived' && !again) this.news(id, reason);
+    if (status === 'waiting' && was.status !== 'archived' && !again) this.news(id, reason, parentTold);
     if (status === 'waiting') this.nestedSessionInbox.waiting(id);
   }
 
