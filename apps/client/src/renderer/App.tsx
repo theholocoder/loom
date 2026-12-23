@@ -119,6 +119,7 @@ interface NewSessionStart {
   fromIssue?: boolean;
   workingCopy?: NewSessionWorkingCopy;
   restore?: NewSessionRestore;
+  prompt?: string;
 }
 
 interface NewSessionForm extends NewSessionStart {
@@ -231,11 +232,14 @@ function Workspace() {
   };
   const startNewSession = (start: NewSessionStart) => {
     const held = draft.held();
-    if (!held || opensOnDraft(start, held.choices)) return openNewSession(start);
-    replacing.ask('Starting another Session', () => {
+    if (held && opensOnDraft(start, held.choices)) return openNewSession(start);
+    const open = () => {
       draft.take();
+      if (start.prompt !== undefined && start.restore?.choices) draft.fill(start.prompt, start.restore.choices);
       openNewSession(start);
-    });
+    };
+    if (held) replacing.ask('Starting another Session', open);
+    else open();
   };
   const startNewSessionOn = (projectId: number, workingCopy: NewSessionWorkingCopy) => startNewSession({ projectId, workingCopy });
   const currentProject = currentProjectId(selected, sessions, projects);
@@ -510,7 +514,7 @@ function Workspace() {
         </div>
         {page && (
           <PageWindow page={page.name} onClose={closePage}>
-            {page.name === 'settings' ? <Settings key={page.settingsPage} startAt={page.settingsPage} /> : page.name === 'dashboard' ? <Dashboard onOpenSession={select} /> : page.name === 'schedules' ? <Schedules shownId={page.scheduleId} onOpenSession={select} /> : page.name === 'merge-requests' ? <MyMergeRequests onOpenSession={select} /> : page.name === 'issues' ? <MyIssues onOpenSession={select} onStartSession={(project, issue) => startNewSession({ projectId: project.id, restore: { choices: { projectId: project.id, issue } } })} /> : <Projects adder={adder} onStartSession={(project) => startNewSession({ projectId: project.id })} />}
+            {page.name === 'settings' ? <Settings key={page.settingsPage} startAt={page.settingsPage} /> : page.name === 'dashboard' ? <Dashboard onOpenSession={select} /> : page.name === 'schedules' ? <Schedules shownId={page.scheduleId} onOpenSession={select} /> : page.name === 'merge-requests' ? <MyMergeRequests onOpenSession={select} onStartSession={(project, { branch, prompt }) => startNewSession({ projectId: project.id, prompt, restore: { choices: { projectId: project.id, workingCopy: 'existing', existing: { branch: { name: branch, remote: true } } } } })} /> : page.name === 'issues' ? <MyIssues onOpenSession={select} onStartSession={(project, issue) => startNewSession({ projectId: project.id, restore: { choices: { projectId: project.id, issue } } })} /> : <Projects adder={adder} onStartSession={(project) => startNewSession({ projectId: project.id })} />}
           </PageWindow>
         )}
         {pickingForIssue && (

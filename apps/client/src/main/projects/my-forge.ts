@@ -162,7 +162,7 @@ const GITHUB_MERGE_REQUESTS = oneLine(`query(${variablesOf(ROLE_ALIASES)}) {
   reviewRequested: search(query: "is:pr is:open archived:false review-requested:@me", type: ISSUE, first: ${LISTED}, after: $reviewRequestedAfter) @include(if: $reviewRequested) { ${PAGE} }
 }
 fragment mine on PullRequest {
-  number url title isDraft createdAt updatedAt author { login } repository { nameWithOwner } reviewDecision mergeable
+  number url title isDraft createdAt updatedAt author { login } repository { nameWithOwner } reviewDecision mergeable headRefName isCrossRepository
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
 }`);
 
@@ -175,7 +175,7 @@ const GITLAB_MERGE_REQUESTS = oneLine(`query(${variablesOf(ROLE_ALIASES)}) {
   }
 }
 fragment mine on MergeRequest {
-  iid webUrl title draft createdAt updatedAt author { username } project { fullPath } approved conflicts headPipeline { status }
+  iid webUrl title draft createdAt updatedAt author { username } project { fullPath } approved conflicts sourceBranch sourceProjectId targetProjectId headPipeline { status }
 }`);
 
 const ISSUE_ALIASES = ['assigned'] as const;
@@ -209,6 +209,8 @@ interface GitHubMine {
   repository: { nameWithOwner: string };
   reviewDecision: string | null;
   mergeable: string;
+  headRefName: string;
+  isCrossRepository: boolean;
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
 }
 
@@ -223,6 +225,9 @@ interface GitLabMine {
   project: { fullPath: string };
   approved: boolean;
   conflicts: boolean;
+  sourceBranch: string;
+  sourceProjectId: number | null;
+  targetProjectId: number;
   headPipeline: { status: string } | null;
 }
 
@@ -335,6 +340,8 @@ function fromGitHub(account: ForgeAccount, pull: GitHubMine, role: MergeRequestR
     createdAt: Date.parse(pull.createdAt),
     updatedAt: Date.parse(pull.updatedAt),
     roles: [role],
+    sourceBranch: pull.headRefName,
+    fromFork: pull.isCrossRepository,
     ...(checks ? { checks } : {}),
     approved: pull.reviewDecision === 'APPROVED',
     conflicts: pull.mergeable === 'CONFLICTING',
@@ -367,6 +374,8 @@ function fromGitLab(account: ForgeAccount, request: GitLabMine, role: MergeReque
     createdAt: Date.parse(request.createdAt),
     updatedAt: Date.parse(request.updatedAt),
     roles: [role],
+    sourceBranch: request.sourceBranch,
+    fromFork: request.sourceProjectId !== request.targetProjectId,
     ...(checks ? { checks } : {}),
     approved: request.approved,
     conflicts: request.conflicts,

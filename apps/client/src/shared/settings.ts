@@ -1,4 +1,4 @@
-import { CHECKS_FILTERS, DEFAULT_MY_ISSUES_VIEW, DEFAULT_MY_MERGE_REQUESTS_VIEW, FORGE_LIST_SORTS, MERGE_REQUEST_ROLES, DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, DEFAULT_DIFF_COLLAPSED_PATTERNS, DEFAULT_DIFF_VIEW, DEFAULT_NOTIFICATIONS, DEFAULT_SMART_NAMES, isApprovalMode, isUsageChipLimit, isUsageRange, MODEL_PRICE_KINDS, modelKey, type ApprovalSetting, type Either, type CommandName, type Commands, type HelperModelSettings, type ModelPrice, type Settings } from './api';
+import { CHECKS_FILTERS, DEFAULT_MY_ISSUES_VIEW, DEFAULT_MY_MERGE_REQUESTS_VIEW, FORGE_LIST_SORTS, MERGE_REQUEST_ROLE_FILTERS, DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, DEFAULT_DIFF_COLLAPSED_PATTERNS, DEFAULT_DIFF_VIEW, DEFAULT_NOTIFICATIONS, DEFAULT_SMART_NAMES, isApprovalMode, isUsageChipLimit, isUsageRange, MODEL_PRICE_KINDS, modelKey, type ApprovalSetting, type Either, type CommandName, type Commands, type HelperModelSettings, type ModelPrice, type Settings } from './api';
 import { DEFAULT_APPEARANCE, isAccent, isDarkTheme, isDensity, isFontSize, isLightTheme, isMonoFont, isThemeChoice, isUiFont } from './appearance';
 import { checkTrueOrFalse } from './checks';
 import { splitCommandLine } from './command-line';
@@ -84,7 +84,7 @@ const SETTINGS = {
     DEFAULT_MY_MERGE_REQUESTS_VIEW,
     {
       sort: oneOf(keyOf(FORGE_LIST_SORTS), 'a sort My merge requests offers'),
-      roles: listOf(keyOf(MERGE_REQUEST_ROLES), 'a role in a merge request'),
+      role: oneOf(keyOf(MERGE_REQUEST_ROLE_FILTERS), 'a role in a merge request'),
       draft: oneOf(isEither, 'any, yes or no'),
       checks: listOf(keyOf(CHECKS_FILTERS), 'a state of checks'),
       approved: oneOf(isEither, 'any, yes or no'),

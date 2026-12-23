@@ -1,12 +1,14 @@
-import { MessagesSquare, RotateCw, Search, SlidersHorizontal } from 'lucide-react';
+import { MessagesSquare, Plus, RotateCw, Search, SlidersHorizontal } from 'lucide-react';
 import { Fragment, useId, useRef, useState, type ReactNode } from 'react';
 import { accountKey, FORGE_LIST_SORTS, type Either, type ForgeAccount, type ForgeAccountFailure, type ForgeListSort, type Project, type Session } from '../shared/api';
 import { ErrorAlert } from './action';
 import { useTopic } from './api';
+import { useDates } from './dates';
 import { useRead } from './forge-read';
+import { useNow } from './now';
 import { groupsOf, itemKey, projectOf, type ForgeItem } from './my-forge-items';
 import { Popover, Select } from './Popover';
-import { ProjectAvatar } from './ProjectAvatar';
+import { NoProjectAvatar, ProjectAvatar } from './ProjectAvatar';
 import { ProjectGroup, type GroupedScreen } from './ProjectGroup';
 
 export interface MyForgeListing<T extends ForgeItem> {
@@ -23,6 +25,7 @@ export function MyForgeList<T extends ForgeItem>({
   sort,
   onSort,
   shown,
+  tabs,
   filters,
   row,
   detail,
@@ -34,6 +37,7 @@ export function MyForgeList<T extends ForgeItem>({
   sort: ForgeListSort;
   onSort: (sort: ForgeListSort) => void;
   shown: (items: T[], search: string) => T[];
+  tabs?: (items: T[], search: string) => ReactNode;
   filters: (listed: MyForgeListing<T> | undefined) => ReactNode;
   row: (item: T) => ReactNode;
   detail: (item: T) => ReactNode;
@@ -55,10 +59,12 @@ export function MyForgeList<T extends ForgeItem>({
         return (
           <li key={itemKey(item)}>
             <button type="button" className={itemKey(item) === selectedKey ? 'my-row on' : 'my-row'} aria-pressed={itemKey(item) === selectedKey} onClick={() => setSelectedKey(itemKey(item))}>
-              {project && (
+              {project ? (
                 <span title={project.name}>
-                  <ProjectAvatar project={project} size={22} />
+                  <ProjectAvatar project={project} size={AVATAR_SIZE} />
                 </span>
+              ) : (
+                <NoProjectAvatar name={item.repository.split('/')[0]!} size={AVATAR_SIZE} />
               )}
               <span className="my-row-text">{row(item)}</span>
             </button>
@@ -100,6 +106,7 @@ export function MyForgeList<T extends ForgeItem>({
       ))}
       <div className="my-split">
         <div className="my-items">
+          {listed && listed.items.length > 0 && tabs?.(listed.items, search)}
           {!listed ? (
             loading && (
               <p className="muted" role="status">
@@ -131,23 +138,79 @@ export function MyForgeList<T extends ForgeItem>({
   );
 }
 
-export function LinkedChip() {
+const AVATAR_SIZE = 24;
+
+export interface ItemState {
+  label: string;
+  icon: ReactNode;
+  tone: 'tone-passed' | 'tone-failed' | 'tone-pending' | 'muted';
+}
+
+export function ItemRow({ item, reference, state, about }: { item: ForgeItem; reference: string; state: ItemState; about: string[] }) {
+  const dates = useDates();
+  const now = useNow();
   return (
-    <span className="chip" title="A Session links it">
-      <MessagesSquare className="sm" />
-      Session
-    </span>
+    <>
+      <span className="my-row-line">
+        <span className="my-row-title ellipsis" title={item.title}>
+          {item.title}
+        </span>
+        <time className="time" dateTime={new Date(item.updatedAt).toISOString()} title={`Updated ${dates.full(item.updatedAt)}`}>
+          {dates.agoShort(item.updatedAt, now)}
+        </time>
+      </span>
+      <span className="my-row-line muted">
+        <span className="ellipsis" title={`${item.repository}${reference} by ${item.author}`}>
+          {item.repository.split('/').at(-1)}
+          {reference} · {item.author}
+        </span>
+        <span className={`my-row-state ${state.tone}`} title={about.join(' · ')}>
+          {state.icon}
+          {state.label}
+        </span>
+      </span>
+    </>
   );
 }
 
-export function OpenSession({ sessions, onOpenSession }: { sessions: Session[]; onOpenSession: (session: Session) => void }) {
+export type SessionStart = { run: () => void } | { refused: string };
+
+export function notAProject(item: ForgeItem): SessionStart {
+  return { refused: `${item.repository} isn't a Project: add it to start a Session on this.` };
+}
+
+export function ItemActions({ sessions, start, onOpenSession, forge, onOpenForge, error }: { sessions: Session[]; start: SessionStart; onOpenSession: (session: Session) => void; forge: string; onOpenForge: () => void; error: string | undefined }) {
+  const starts = 'run' in start;
+  const opensFirst = !starts || sessions.some((session) => session.status !== 'archived');
+  const openSession = <OpenSession sessions={sessions} primary={opensFirst} onOpenSession={onOpenSession} />;
+  return (
+    <footer className="mr-foot">
+      {opensFirst && openSession}
+      {starts && (
+        <button type="button" className={opensFirst ? undefined : 'primary'} onClick={start.run}>
+          <Plus className="sm" />
+          Start Session
+        </button>
+      )}
+      {!opensFirst && openSession}
+      <button type="button" onClick={onOpenForge}>
+        Open on {forge}
+      </button>
+      {!starts && <p className="muted no-start">{start.refused}</p>}
+      <ErrorAlert error={error} />
+    </footer>
+  );
+}
+
+function OpenSession({ sessions, primary, onOpenSession }: { sessions: Session[]; primary: boolean; onOpenSession: (session: Session) => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const [only] = sessions;
   if (!only) return null;
+  const className = primary ? 'primary' : undefined;
   if (sessions.length === 1) {
     return (
-      <button type="button" onClick={() => onOpenSession(only)}>
+      <button type="button" className={className} onClick={() => onOpenSession(only)}>
         <MessagesSquare className="sm" />
         Open Session
       </button>
@@ -155,7 +218,7 @@ export function OpenSession({ sessions, onOpenSession }: { sessions: Session[]; 
   }
   return (
     <>
-      <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button ref={trigger} type="button" className={className} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         <MessagesSquare className="sm" />
         Open Session…
       </button>

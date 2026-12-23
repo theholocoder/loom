@@ -10,8 +10,8 @@ describe("My merge requests' sort and filters", () => {
     const main = await startMain({ userDataDir });
     expect((await waitFor(main.api, 'settings', () => true)).myMergeRequests).toEqual(DEFAULT_MY_MERGE_REQUESTS_VIEW);
 
-    const changed = await main.api.invoke('settings.set', { myMergeRequests: { sort: 'oldest', roles: ['review-requested'], draft: 'no', hiddenGroups: ['other'] } });
-    expect(changed.myMergeRequests).toEqual({ ...DEFAULT_MY_MERGE_REQUESTS_VIEW, sort: 'oldest', roles: ['review-requested'], draft: 'no', hiddenGroups: ['other'] });
+    const changed = await main.api.invoke('settings.set', { myMergeRequests: { sort: 'oldest', role: 'review-requested', draft: 'no', hiddenGroups: ['other'] } });
+    expect(changed.myMergeRequests).toEqual({ ...DEFAULT_MY_MERGE_REQUESTS_VIEW, sort: 'oldest', role: 'review-requested', draft: 'no', hiddenGroups: ['other'] });
     await main.close();
 
     const again = await startMain({ userDataDir });
@@ -22,7 +22,7 @@ describe("My merge requests' sort and filters", () => {
   it('refuses a sort or a role Loom does not offer', async () => {
     const main = await startMain({ userDataDir: tempDir('loom-my-merge-requests-') });
     await expect(main.api.invoke('settings.set', { myMergeRequests: { sort: 'stars' as never } })).rejects.toThrow('not a sort My merge requests offers');
-    await expect(main.api.invoke('settings.set', { myMergeRequests: { roles: ['owner' as never] } })).rejects.toThrow('not a role in a merge request');
+    await expect(main.api.invoke('settings.set', { myMergeRequests: { role: 'owner' as never } })).rejects.toThrow('not a role in a merge request');
     await main.close();
   });
 
@@ -30,7 +30,7 @@ describe("My merge requests' sort and filters", () => {
     const userDataDir = tempDir('loom-my-merge-requests-');
     await (await startMain({ userDataDir })).close();
     const db = new Database(join(userDataDir, 'loom.db'));
-    db.prepare('insert into settings (key, value) values (?, ?)').run('myMergeRequests', JSON.stringify({ sort: 'stars', draft: 'yes' }));
+    db.prepare('insert into settings (key, value) values (?, ?)').run('myMergeRequests', JSON.stringify({ sort: 'stars', roles: ['authored', 'assigned'], draft: 'yes' }));
     db.close();
 
     const main = await startMain({ userDataDir });

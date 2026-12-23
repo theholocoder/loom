@@ -78,6 +78,7 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
     }
     if (holder) throw new UserError(`"${name}" is checked out in ${holder.path}; work there instead`);
     path = worktree.at ?? (await freeFolder(environment, place, name));
+    if (local && remote) await catchUpWithOrigin(environment, checkout, name);
     const add = local ? [path, name] : ['--track', '-b', name, path, `origin/${name}`];
     await gitOrThrow(environment, ['-C', checkout, 'worktree', 'add', '--quiet', ...add], "Couldn't create the worktree");
     created = !local;
@@ -91,6 +92,11 @@ export async function createWorktree(environment: GitEnvironment, worktree: NewW
     throw error;
   }
   return { path, branch };
+}
+
+async function catchUpWithOrigin(environment: GitRunner, checkout: string, name: string): Promise<void> {
+  // Unlike update-ref, fetch refuses to move a branch that has diverged or that a worktree is rebasing.
+  await git(environment, ['-C', checkout, 'fetch', '--quiet', '--no-tags', '.', `${refOf({ name, remote: true })}:${refOf({ name, remote: false })}`]);
 }
 
 async function startOfBranch(environment: GitRunner, { checkout, defaultBranch }: NewWorktree, wanted: ExistingBranch | undefined, fetched: Fetched): Promise<{ from: string; base: string }> {

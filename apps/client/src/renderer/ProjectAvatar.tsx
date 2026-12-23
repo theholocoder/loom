@@ -22,6 +22,14 @@ export function ProjectAvatar({ project, size }: { project: Pick<Project, 'id' |
   );
 }
 
+export function NoProjectAvatar({ name, size }: { name: string; size: number }) {
+  return (
+    <span className="proj-avatar no-project" aria-hidden style={{ width: size, height: size, fontSize: size * 0.38 }}>
+      {avatarText({ name })}
+    </span>
+  );
+}
+
 const images = new Map<string, Promise<string | undefined>>();
 
 function imageUrl(api: LoomApi, id: number, version: string): Promise<string | undefined> {

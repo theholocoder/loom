@@ -230,6 +230,25 @@ describe("a Session's right-click menu", () => {
     expect(main.invoked.filter((i) => i.command === 'sessions.start')).toEqual([]);
   });
 
+  it.each([
+    ['a worktree', { worktrees: [{ path: '/wt/old', branch: 'loom/old' }], checkoutBranch: 'main' }, 'Existing branch', { workingCopy: 'worktree', existing: { worktree: '/wt/old' } }],
+    ['the checkout', { worktrees: [], checkoutBranch: 'loom/old' }, 'Checkout (loom/old)', { workingCopy: 'checkout' }],
+  ])("starts a new Session on an archived Session's branch where it now is, in %s", async (_where, place, workIn, params) => {
+    const main = renderApp([session({ title: 'Old', status: 'archived', waitingReason: undefined, branch: 'loom/old' })], {
+      'projects.branches': () => ({ bases: [{ name: 'main', remote: true }], existing: [], ...place }),
+      'sessions.start': () => session({ title: 'Again' }),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Old' }));
+    pick('New Session on this branch');
+    await screen.findByRole('radio', { name: `Checkout (${place.checkoutBranch})` });
+    expect(screen.getByRole('radio', { name: workIn }).getAttribute('aria-checked')).toBe('true');
+    const composer = screen.getByRole('form', { name: 'Composer' });
+    typeIn(within(composer).getByRole('textbox', { name: 'Prompt' }), 'Again');
+    fireEvent.click(within(composer).getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(invoked(main, 'sessions.start')).toEqual([expect.objectContaining(params)]));
+  });
+
   it('closes on Escape, giving focus back', () => {
     renderApp([session({ title: 'Fix login' })]);
     const open = within(card('Fix login')).getByRole('button', { name: 'Fix login' });
