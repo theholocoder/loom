@@ -155,6 +155,7 @@ describe("the Glance strip's Merge request", () => {
     open(new FakeMain({ projects: [project], sessions: [session({ babysit: { ci: { status: 'pending', checks: [] }, lastPollAt: at, stale: false } })] }));
 
     expect(ciButton('CI running').textContent).toBe('CI running');
+    expect(ciButton('CI running').closest('[data-chip]')).toBe(within(glance()).getByRole('button', { name: 'Merge request #12' }).closest('[data-chip]'));
     const checked = `Checked ${new Dates(ownLocale()).time(at)}`;
     expect(glance().textContent).not.toContain('Checked');
     fireEvent.click(ciButton('CI running'));

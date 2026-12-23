@@ -880,10 +880,11 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .subagent-trail > .subagent-status { line-height: 24px; }
 .subagent-state { display: inline-flex; align-items: center; gap: 4px; flex: none; line-height: 24px; color: var(--muted); }
 .subagent-state.running { color: var(--work); } .subagent-state.completed { color: var(--ok); } .subagent-state.failed { color: var(--err); }
-.glance { padding: 0 16px 8px 20px; border-bottom: 1px solid var(--line); flex: none; }
+.glance { padding: 0 16px 8px 20px; border-bottom: 1px solid var(--line); flex: none; container-type: inline-size; }
 .glance-row { display: flex; align-items: center; gap: 6px; width: max-content; }
 .g-chip { --frame-radius: 12px; display: inline-flex; align-items: stretch; height: 26px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 12.5px; overflow: hidden; flex: none; max-width: 100%; }
 .g-chip > button { display: inline-flex; align-items: center; min-width: 0; border: 0; border-radius: 0; background: none; padding: 0 10px; gap: 5px; color: var(--text); white-space: nowrap; cursor: pointer; font: inherit; }
+.g-chip > button ~ button { border-left: 1px solid var(--line); }
 .g-chip > button:hover, .g-chip > button[aria-expanded="true"] { background: var(--hover); }
 .g-chip > .g-static { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; color: var(--muted); white-space: nowrap; }
 .g-chip.quiet > button { color: var(--muted); }
@@ -893,6 +894,7 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .g-chip[hidden], .g-chip.folded > button, .g-chip.folded > .g-static { display: none; }
 .g-chip.folded { display: contents; }
 .glance-row.compact > .g-chip:not(.more) .noun, .glance-row.compact > .g-chip:not(.more) .files, .glance-row.compact > .g-chip:not(.more) .diff-stat > svg { display: none; }
+@container (max-width: 300px) { .glance-row > .g-chip .ci-label { display: none; } }
 .popover.glance-more { min-width: 0; padding: 8px; }
 .glance-more > div { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; outline: none; }
 .meter { display: inline-block; width: 44px; height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; }

@@ -219,7 +219,7 @@ export function SessionHeader({
           {hasGit && <BranchChip session={session} project={project} open={details === 'branch'} onToggle={() => toggleDetails('branch')} onError={onError} />}
           <ScheduleChip session={session} />
           <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
-          <MergeRequestChips session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />
+          <MergeRequestChip session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />
           {hasGit && <ChangesChip stat={session.diffStat} onClick={onShowChanges} />}
           <UsageChip session={session} project={project} open={popover?.kind === 'usage'} onToggle={() => onPopover(popover?.kind === 'usage' ? undefined : { kind: 'usage' })} />
           <NestedSessionsChip parent={session} onShow={onShowSessions} />
@@ -359,7 +359,7 @@ const CI_LOOKS: Record<BabysitCi, { label: string; icon: ReactNode; tone: string
 
 const CI_HEADINGS: Record<BabysitCi, string> = { passed: 'All checks have passed', failed: 'Some checks failed', pending: 'Checks are running' };
 
-function MergeRequestChips({
+function MergeRequestChip({
   session,
   project,
   popover,
@@ -375,7 +375,7 @@ function MergeRequestChips({
   onError: (message: string | undefined) => void;
 }) {
   const ciTrigger = useRef<HTMLButtonElement>(null);
-  const ciAnchor = useChipAnchor('checks', ciTrigger);
+  const ciAnchor = useChipAnchor('merge-request', ciTrigger);
   const { mergeRequest, mergeRequestState: state } = session;
   if (!mergeRequest && !canActOnForge(session, project)) return null;
   const ref = mergeRequest && mergeRequestRef(project?.forge.kind, mergeRequest.number);
@@ -389,48 +389,44 @@ function MergeRequestChips({
   const discussion = discussed && (discussed.reviews ? countText(discussed.reviews, 'review') : countText(discussed.comments, 'comment'));
   const [discussionCount, discussionNoun] = discussion?.split(' ') ?? [];
   return (
-    <>
-      <GlanceChip id="merge-request" quiet={!mergeRequest}>
-        <button type="button" title={ref ? `Merge request ${ref}` : 'No Merge request yet'} aria-label={ref ? `Merge request ${ref}` : 'No Merge request yet'} aria-controls="session-side" onClick={() => onShow()}>
-          {mergeRequest ? (
-            <>
-              {ended ? <span className={ended.tone}>{ended.icon}</span> : <GitPullRequest className="sm" />}
-              <span className="tech">{ref}</span>
-              {ended && <span className={ended.tone}>{ended.label}</span>}
-            </>
-          ) : (
-            <>
-              <GitPullRequestCreate className="sm" />
-              Merge request
-            </>
-          )}
-        </button>
-      </GlanceChip>
+    <GlanceChip id="merge-request" quiet={!mergeRequest}>
+      <button type="button" title={ref ? `Merge request ${ref}` : 'No Merge request yet'} aria-label={ref ? `Merge request ${ref}` : 'No Merge request yet'} aria-controls="session-side" onClick={() => onShow()}>
+        {mergeRequest ? (
+          <>
+            {ended ? <span className={ended.tone}>{ended.icon}</span> : <GitPullRequest className="sm" />}
+            <span className="tech">{ref}</span>
+            {ended && <span className={ended.tone}>{ended.label}</span>}
+          </>
+        ) : (
+          <>
+            <GitPullRequestCreate className="sm" />
+            Merge request
+          </>
+        )}
+      </button>
       {showsCi && (
-        <GlanceChip id="checks">
-          <button ref={ciTrigger} type="button" title={session.babysit?.stale ? `${ciLook.label} (may be out of date)` : ciLook.label} aria-haspopup="dialog" aria-expanded={popover?.kind === 'checks'} onClick={() => onPopover(popover?.kind === 'checks' ? undefined : { kind: 'checks' })}>
+        <>
+          <button ref={ciTrigger} type="button" title={session.babysit?.stale ? `${ciLook.label} (may be out of date)` : ciLook.label} aria-label={ciLook.label} aria-haspopup="dialog" aria-expanded={popover?.kind === 'checks'} onClick={() => onPopover(popover?.kind === 'checks' ? undefined : { kind: 'checks' })}>
             <span className={`row ${ciLook.tone}`}>
               {ciLook.icon}
-              {ciLook.label}
+              <span className="ci-label">{ciLook.label}</span>
             </span>
           </button>
           {popover?.kind === 'checks' && <ChecksPopover session={session} anchor={ciAnchor} onClose={() => onPopover(undefined)} onError={onError} />}
-        </GlanceChip>
+        </>
       )}
       {discussed && (
-        <GlanceChip id="reviews">
-          <button type="button" title={discussed.changesRequested ? `${discussion}, changes requested` : discussion} aria-label={`${discussion}${discussed.changesRequested ? ', changes requested' : ''}: show them`} aria-controls="session-side" onClick={() => onShow('reviews')}>
-            <span className={discussed.changesRequested ? 'row tone-pending' : 'row'}>
-              <MessageSquare className="sm" />
-              <span>
-                {discussionCount}
-                <span className="noun"> {discussionNoun}</span>
-              </span>
+        <button type="button" title={discussed.changesRequested ? `${discussion}, changes requested` : discussion} aria-label={`${discussion}${discussed.changesRequested ? ', changes requested' : ''}: show them`} aria-controls="session-side" onClick={() => onShow('reviews')}>
+          <span className={discussed.changesRequested ? 'row tone-pending' : 'row'}>
+            <MessageSquare className="sm" />
+            <span>
+              {discussionCount}
+              <span className="noun"> {discussionNoun}</span>
             </span>
-          </button>
-        </GlanceChip>
+          </span>
+        </button>
       )}
-    </>
+    </GlanceChip>
   );
 }
 

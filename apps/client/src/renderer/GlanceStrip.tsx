@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode, type RefObject } from 'react';
 import { Popover } from './Popover';
 
-const FOLDED_FIRST_TO_LAST = ['schedule', 'issue', 'branch', 'commands', 'servers', 'usage', 'subagents', 'sessions', 'changes', 'merge-request', 'reviews', 'checks'] as const;
+const FOLDED_FIRST_TO_LAST = ['schedule', 'issue', 'branch', 'commands', 'servers', 'usage', 'subagents', 'sessions', 'changes', 'merge-request'] as const;
 export type GlanceChipId = (typeof FOLDED_FIRST_TO_LAST)[number];
 
 interface GlanceFit {
