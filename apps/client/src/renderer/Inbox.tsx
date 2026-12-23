@@ -1,25 +1,22 @@
-import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, GitPullRequest, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, Pencil, Pin, X, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Archive, ChevronDown, ChevronRight, ExternalLink, GitPullRequestCreate, Hourglass, Inbox as InboxIcon, LoaderCircle, Mail, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { mergeRequestRef, readCiOf, type BabysitCi, type Project, type Session } from '../shared/api';
+import { mergeRequestRef, type Project, type Session } from '../shared/api';
 import { countText } from '../shared/counted';
-import { branchSaysMore } from '../shared/branches';
 import { byProjectName, PROJECT_COLOR_NAMES } from '../shared/projects';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
-import { useDates } from './dates';
-import { FullAccessMark } from './FullAccessMark';
 import { useNow } from './now';
-import { ArchiveBar, archivePhase, archiveStepsText, ArchiveStepLine, ProjectRemoved, useArchive, useRemovedProjectIds, WorktreeMissing } from './Archive';
+import { ArchiveBar, archivePhase, archiveStepsText, ArchiveStepLine, useArchive, useRemovedProjectIds } from './Archive';
 import { ProjectAvatar } from './ProjectAvatar';
 import { groupKeyOf } from './my-forge-items';
 import { ProjectGroup } from './ProjectGroup';
-import { NewSessionDraftEntry, settingUp, StatusIcon, useDraftedSessionIds, type NewSessionDraft } from './Sessions';
+import { branchLeftOut, DraftMark, SessionCardContent, sessionCardClass, showsReason } from './SessionCardContent';
+import { NewSessionDraftEntry, settingUp, useDraftedSessionIds, type NewSessionDraft } from './Sessions';
 import { NestedSessionsIcon } from './NestedSessions';
 import { SessionDots } from './NestedSessionsPanel';
-import { isBlocked, reasonText, SessionReason } from './SessionReason';
+import { isBlocked, reasonText } from './SessionReason';
 import { isSnoozed, SnoozeButton } from './Snooze';
 import { canArchiveByShortcut, canMarkUnread, useMarkUnread, useSessionMenu } from './SessionMenu';
-import { copyable } from './ContextMenu';
 import { emptySidebarList, sidebarItem, sidebarList, useSidebarKeys } from './sidebar-keys';
 import { useToast } from './Toast';
 import { UnreadDot } from './UnreadDot';
@@ -48,20 +45,7 @@ export function InboxList({ sessions: current, projectsWithRemoved, groupByProje
   const drafted = useDraftedSessionIds();
   const sessions = current.map(placedWhereItWas);
   const asItIs = new Map(current.map((s) => [s.id, s]));
-  const archiver = useArchive();
-  const markUnread = useMarkUnread();
-  const toast = useToast();
-  useEffect(() => {
-    if (!command) return;
-    onCommandDone();
-    const session = asItIs.get(command.sessionId);
-    if (!session) return;
-    const { applies, run } = {
-      archive: { applies: canArchiveByShortcut, run: archiver.archive },
-      markUnread: { applies: canMarkUnread, run: markUnread },
-    }[command.run];
-    if (applies(session)) run(session).catch((e: unknown) => toast.show({ message: (e as Error).message, failed: true }));
-  }, [command]);
+  const commandDialog = useSidebarCommand(current, command, onCommandDone);
   const removedIds = useRemovedProjectIds();
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
   const toggleTree = (treeId: number) =>
@@ -117,7 +101,7 @@ export function InboxList({ sessions: current, projectsWithRemoved, groupByProje
   const viewedCard = (label: string, list: Session[]) => holdsViewed(list) && sectionCards(label, list.filter((s) => s.id === selectedId));
   return (
     <div ref={keys} className="side-lists">
-      {archiver.dialog}
+      {commandDialog}
       <div className="side-list">
         <NewSessionDraftEntry
           render={(draft) => (
@@ -179,6 +163,24 @@ export function InboxList({ sessions: current, projectsWithRemoved, groupByProje
       </div>
     </div>
   );
+}
+
+export function useSidebarCommand(sessions: Session[], command: SidebarCommand | undefined, onDone: () => void): ReactNode {
+  const archiver = useArchive();
+  const markUnread = useMarkUnread();
+  const toast = useToast();
+  useEffect(() => {
+    if (!command) return;
+    onDone();
+    const session = sessions.find((s) => s.id === command.sessionId);
+    if (!session) return;
+    const { applies, run } = {
+      archive: { applies: canArchiveByShortcut, run: archiver.archive },
+      markUnread: { applies: canMarkUnread, run: markUnread },
+    }[command.run];
+    if (applies(session)) run(session).catch((e: unknown) => toast.show({ message: (e as Error).message, failed: true }));
+  }, [command]);
+  return archiver.dialog;
 }
 
 export function useProjectsWithRemoved(projects: Project[]): Project[] {
@@ -283,7 +285,7 @@ function pinnedFirst(sessions: Session[]): Session[] {
   return [...sessions].sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
 }
 
-function projectOf(id: number, projects: Project[]): Project {
+export function projectOf(id: number, projects: Project[]): Project {
   return projects.find((p) => p.id === id) ?? unknownProject(id);
 }
 
@@ -315,7 +317,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
   }, [selected, session.status, session.snoozedUntil]);
   const snoozed = isSnoozed(session);
   const waiting = session.status === 'waiting';
-  const { issue, mergeRequest, branch } = session;
+  const { mergeRequest } = session;
   const setup = settingUp(session);
   const mergeRequestNumber = mergeRequest && mergeRequestRef(project.forge.kind, mergeRequest.number);
   const archiver = useArchive();
@@ -350,14 +352,9 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
         <Action key="archive" label="Archive" icon={Archive} onClick={archiveNow} />,
         canMarkUnread(session) && <Action key="unread" label="Mark unread" icon={Mail} onClick={withRowError(() => api.invoke('sessions.setUnread', { id: session.id, unread: true }))} />,
       ].filter(Boolean);
-  const blocked = !archiving && isBlocked(session);
-  const showsReason = waiting && !archiving && !setup;
-  const showsBranch = !!branch && (!waiting || session.workingCopy.kind === 'checkout' || branchSaysMore(branch, session, project.branchPrefix));
-  const hiddenBranch = showsBranch || archiving ? undefined : branch;
-  const tooltip = archiving ? (archive === 'done' ? undefined : archiveStepsText(archiving)) : [showsReason && reasonText(session), hiddenBranch && `Branch: ${hiddenBranch}`].filter(Boolean).join('\n') || undefined;
-  const className = ['item', 'B-item', session.unread && 'unread', selected && 'sel', snoozing && 'menu-open', blocked && `blocked blocked-${session.waitingReason}`, nested && 'nested', setup === 'running' && 'setting-up', archive && `archive-${archive}`]
-    .filter(Boolean)
-    .join(' ');
+  const hiddenBranch = branchLeftOut(session, project);
+  const tooltip = archiving ? (archive === 'done' ? undefined : archiveStepsText(archiving)) : [showsReason(session) && reasonText(session), hiddenBranch && `Branch: ${hiddenBranch}`].filter(Boolean).join('\n') || undefined;
+  const className = [sessionCardClass(session), selected && 'sel', snoozing && 'menu-open', nested && 'nested'].filter(Boolean).join(' ');
   return (
     <div
       ref={card}
@@ -369,51 +366,7 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
       onContextMenu={menu.onContextMenu}
     >
       <button type="button" className="open" {...sidebarItem(`session-${session.id}`)} aria-label={session.title} aria-current={selected ? 'true' : undefined} onClick={() => onSelect(session)}>
-        {!nested && (
-          <span className="av-badged" title={project.name}>
-            <ProjectAvatar project={project} size={26} />
-            {!showsReason && (
-              <span className="av-status">
-                <CardStatus session={session} />
-              </span>
-            )}
-          </span>
-        )}
-        <div className="row-lines">
-          <div className="l1">
-            {nested && <CardStatus session={session} />}
-            <span className="title grow ellipsis">{session.title}</span>
-            {session.worktreeMissing && <WorktreeMissing />}
-            {session.pinned && <PinMark />}
-            {drafted && <DraftMark />}
-            {session.unread && <UnreadDot />}
-            {session.fullAccess && <FullAccessMark />}
-            <CardTime session={session} now={now} />
-          </div>
-          {archiving ? (
-            archive !== 'failed' && (
-              <div className="l2">
-                <ArchiveStepLine progress={archiving} />
-              </div>
-            )
-          ) : (
-            (showsReason || projectRemoved || issue || mergeRequest || branch || setup) && (
-              <div className="l2" {...copyable('branch name', hiddenBranch)}>
-                {showsReason && <SessionReason session={session} withIcon={!nested} />}
-                {projectRemoved && <ProjectRemoved />}
-                {setup ? (
-                  <span className={setup === 'failed' ? 'st-setup-failed' : undefined}>{setup === 'failed' ? "Couldn't start" : 'Setting up…'}</span>
-                ) : (
-                  <>
-                    {issue && <Ref title="Issue" icon={CircleDot} text={`#${issue.number}`} />}
-                    {mergeRequestNumber && <MergeRequestRef session={session} text={mergeRequestNumber} />}
-                    {showsBranch && <Ref title="Branch" icon={GitBranch} text={branch} copy={copyable('branch name', branch)} branch />}
-                  </>
-                )}
-              </div>
-            )
-          )}
-        </div>
+        <SessionCardContent session={session} project={project} projectRemoved={projectRemoved} now={now} drafted={drafted} nested={nested} />
       </button>
       {archiving && archive === 'failed' && (
         <div className="l2 archive-failure">
@@ -441,81 +394,12 @@ function SessionCard({ session, project, projectRemoved = false, now, selected, 
   );
 }
 
-function CardStatus({ session }: { session: Session }) {
-  const archive = archivePhase(session);
-  if (archive === 'failed') {
-    return (
-      <span className="st-failed" title="Couldn't archive" role="img" aria-label="Couldn't archive">
-        <CircleAlert className="sm" />
-      </span>
-    );
-  }
-  if (archive !== 'running' && archive !== 'done') return <StatusIcon session={session} />;
-  return (
-    <span className="st-archived" title="Archiving" role="img" aria-label="Archiving">
-      <span className="spin">
-        <LoaderCircle className="sm" />
-      </span>
-    </span>
-  );
-}
-
-function CardTime({ session, now }: { session: Session; now: number }) {
-  const dates = useDates();
-  const snoozed = isSnoozed(session);
-  const at = snoozed ? session.snoozedUntil! : session.updatedAt;
-  const full = dates.full(at);
-  const { text, title, className } = snoozed
-    ? { text: `until ${dates.upcoming(at, now)}`, title: `Comes back ${full}`, className: 'time' }
-    : session.status === 'working'
-      ? { text: elapsed(now - at), title: `Working since ${full}`, className: 'time elapsed' }
-      : session.status === 'archived'
-        ? { text: dates.day(at, now), title: `Archived ${full}`, className: 'time' }
-        : { text: dates.agoShort(at, now), title: `Waiting since ${full}`, className: 'time' };
-  return (
-    <time className={className} dateTime={new Date(at).toISOString()} title={title}>
-      {text}
-    </time>
-  );
-}
-
-const CI_LOOKS: Record<BabysitCi, { icon: LucideIcon; label: string }> = {
-  pending: { icon: LoaderCircle, label: 'CI running' },
-  passed: { icon: CircleCheck, label: 'CI passed' },
-  failed: { icon: CircleX, label: 'CI failed' },
-};
-
-function MergeRequestRef({ session, text }: { session: Session; text: string }) {
-  const ci = readCiOf(session.babysit?.ci)?.status;
-  if (!ci) return <Ref title="Merge request" icon={GitPullRequest} text={text} />;
-  const { icon, label } = CI_LOOKS[ci];
-  return <Ref title={`Merge request, ${label}`} icon={icon} text={text} className={`ci-${ci}`} />;
-}
-
-function Ref({ title, icon: Icon, text, copy, branch = false, className }: { title: string; icon: LucideIcon; text: string; copy?: ReturnType<typeof copyable>; branch?: boolean; className?: string }) {
-  return (
-    <span className={[branch ? 'row ellipsis branch-ref' : 'row ref', className].filter(Boolean).join(' ')} title={title} {...copy}>
-      <Icon className="sm" />
-      <span className="tech ellipsis">{text}</span>
-    </span>
-  );
-}
-
 function Action({ label, icon: Icon, onClick }: { label: string; icon: LucideIcon; onClick: () => void }) {
   return (
     <button className="icon-btn sm" type="button" title={label} aria-label={label} onClick={onClick}>
       <Icon />
     </button>
   );
-}
-
-const MINUTE = 60_000;
-
-function elapsed(ms: number): string {
-  if (ms < MINUTE) return '<1m';
-  const minutes = Math.floor(ms / MINUTE);
-  if (minutes < 60) return `${minutes}m`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
 function NewSessionDraftCard({ draft, project, selected, onOpen, onDiscard }: { draft: NewSessionDraft; project: Project | undefined; selected: boolean; onOpen: () => void; onDiscard: () => void }) {
@@ -542,22 +426,6 @@ function NewSessionDraftCard({ draft, project, selected, onOpen, onDiscard }: { 
         <Action label="Discard the draft" icon={X} onClick={onDiscard} />
       </div>
     </div>
-  );
-}
-
-function DraftMark() {
-  return (
-    <span className="draft-mark" title="Unsent draft" role="img" aria-label="Draft">
-      <Pencil className="sm" />
-    </span>
-  );
-}
-
-function PinMark() {
-  return (
-    <span className="pin-mark" title="Pinned" role="img" aria-label="Pinned">
-      <Pin className="sm" />
-    </span>
   );
 }
 

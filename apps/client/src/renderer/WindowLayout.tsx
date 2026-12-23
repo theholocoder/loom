@@ -60,9 +60,10 @@ function stillFocusable(list: HTMLElement | null, was: HTMLElement): HTMLElement
   return moved ?? list?.querySelector<HTMLElement>('[data-sidebar-list] [tabindex="0"]');
 }
 
-export function useInboxFold(open: boolean): { inboxList: RefObject<HTMLDivElement | null>; showInbox: RefObject<HTMLButtonElement | null> } {
+export function useInboxFold(open: boolean): { inboxList: RefObject<HTMLDivElement | null>; showInbox: RefObject<HTMLButtonElement | null>; railFocus: RefObject<HTMLElement | undefined> } {
   const inboxList = useRef<HTMLDivElement>(null);
   const showInbox = useRef<HTMLButtonElement>(null);
+  const railFocus = useRef<HTMLElement>(undefined);
   const atFold = useRef<{ selected: ReturnType<typeof selectedCard>; focused: HTMLElement | undefined }>(undefined);
   useLayoutEffect(() => {
     const focused = document.activeElement;
@@ -77,9 +78,11 @@ export function useInboxFold(open: boolean): { inboxList: RefObject<HTMLDivEleme
     if (!was) return;
     atFold.current = undefined;
     if (was.selected.card !== selected.card || was.selected.at !== selected.at) selected.card?.scrollIntoView?.({ block: 'nearest' });
-    if (focused === document.body && was.focused) stillFocusable(inboxList.current, was.focused)?.focus({ preventScroll: was.focused.isConnected });
+    const returnTo = railFocus.current ?? was.focused;
+    railFocus.current = undefined;
+    if (focused === document.body && returnTo) stillFocusable(inboxList.current, returnTo)?.focus({ preventScroll: returnTo.isConnected });
   }, [open]);
-  return { inboxList, showInbox };
+  return { inboxList, showInbox, railFocus };
 }
 
 export interface WindowPanes extends WindowLayout {
