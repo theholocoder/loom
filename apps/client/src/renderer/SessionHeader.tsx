@@ -406,10 +406,10 @@ function MergeRequestChip({
       </button>
       {showsCi && (
         <>
-          <button ref={ciTrigger} type="button" title={session.babysit?.stale ? `${ciLook.label} (may be out of date)` : ciLook.label} aria-haspopup="dialog" aria-expanded={popover?.kind === 'checks'} onClick={() => onPopover(popover?.kind === 'checks' ? undefined : { kind: 'checks' })}>
+          <button ref={ciTrigger} type="button" title={session.babysit?.stale ? `${ciLook.label} (may be out of date)` : ciLook.label} aria-label={ciLook.label} aria-haspopup="dialog" aria-expanded={popover?.kind === 'checks'} onClick={() => onPopover(popover?.kind === 'checks' ? undefined : { kind: 'checks' })}>
             <span className={`row ${ciLook.tone}`}>
               {ciLook.icon}
-              {ciLook.label}
+              <span className="ci-label">{ciLook.label}</span>
             </span>
           </button>
           {popover?.kind === 'checks' && <ChecksPopover session={session} anchor={ciAnchor} onClose={() => onPopover(undefined)} onError={onError} />}
