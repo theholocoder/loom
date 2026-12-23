@@ -64,7 +64,7 @@ export function BrowserPanel({ session }: { session: Session }) {
         </>}
       </div>
       <ErrorAlert error={error} />
-      {usable && page.alert && <PageAlertBar key={`${page.alert.kind}:${page.alert.text}`} alert={page.alert} onAnswer={(answer) => run(() => api.invoke('browser.answer', { id: session.id, answer }))} />}
+      {usable && page.alert && <PageAlertBar key={page.alert.id} alert={page.alert} onAnswer={(alert, answer) => run(() => api.invoke('browser.answer', { id: session.id, alert, answer }))} />}
       {!page ? <NoPage session={session} onOpen={open} /> : page.problem ? <Problem page={page} problem={page.problem} onReload={reload} /> : (
         <PageView
           sessionId={session.id}

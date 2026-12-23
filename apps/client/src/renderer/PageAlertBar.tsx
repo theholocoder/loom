@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { siteSaid, type AlertAnswer, type PageAlert } from '../shared/browser';
 
-export function PageAlertBar({ alert, onAnswer }: { alert: PageAlert; onAnswer: (answer: AlertAnswer) => void }) {
+export function PageAlertBar({ alert, onAnswer }: { alert: PageAlert; onAnswer: (alert: number, answer: AlertAnswer) => void }) {
   const [text, setText] = useState(alert.preset ?? '');
   const [who, what] = [useId(), useId()];
   const prompts = alert.kind === 'prompt';
@@ -13,7 +13,7 @@ export function PageAlertBar({ alert, onAnswer }: { alert: PageAlert; onAnswer: 
       aria-describedby={what}
       onSubmit={(event) => {
         event.preventDefault();
-        onAnswer({ accept: true, ...(prompts && { text }) });
+        onAnswer(alert.id, { accept: true, ...(prompts && { text }) });
       }}
     >
       <strong id={who}>{`${alert.site === undefined ? 'The page' : siteSaid(alert.site)} ${alert.kind === 'alert' ? 'says' : 'asks'}`}</strong>
@@ -22,7 +22,7 @@ export function PageAlertBar({ alert, onAnswer }: { alert: PageAlert; onAnswer: 
       <div className="row">
         <span className="grow" />
         {alert.kind !== 'alert' && (
-          <button type="button" onClick={() => onAnswer({ accept: false })}>
+          <button type="button" onClick={() => onAnswer(alert.id, { accept: false })}>
             Cancel
           </button>
         )}

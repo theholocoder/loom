@@ -1,7 +1,7 @@
 import type { WebContents, WebFrameMain } from 'electron';
 import type { AlertAnswer } from '../../shared/browser';
 import { siteOfLiveFrame } from './closed-frames';
-import type { PageEvents } from './page';
+import type { AlertSaid, PageEvents } from './page';
 
 const MAX_TEXT = 5_000;
 
@@ -16,6 +16,11 @@ interface Dialog {
 
 type Answered = (accept: boolean, text: string) => void;
 
+interface OpenAlert {
+  said: AlertSaid;
+  answered: Answered;
+}
+
 // Electron makes prompt() throw in a page's main frame, but not in the frames inside it.
 export const PROMPT_AGAIN = `if (window === top) window.prompt = function prompt(message, preset) {
   const frame = document.createElement('iframe');
@@ -29,7 +34,8 @@ export const PROMPT_AGAIN = `if (window === top) window.prompt = function prompt
 };`;
 
 export class PageAlerts {
-  private answered: Answered | undefined;
+  // A frame of another site runs apart from its page, so both can wait for an answer at once.
+  private waiting: OpenAlert[] = [];
   private leaving = false;
 
   constructor(
@@ -40,38 +46,42 @@ export class PageAlerts {
     const electron = contents as unknown as NodeJS.EventEmitter;
     electron.removeAllListeners('-run-dialog');
     electron.on('-run-dialog', (dialog: Dialog, answered: Answered) => this.opened(dialog, answered));
-    electron.on('-cancel-dialogs', () => this.answer({ accept: false }));
+    electron.on('-cancel-dialogs', () => this.dismissAll());
     contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
-      if (!isMainFrame || isSameDocument || !this.answered) return;
+      if (!isMainFrame || isSameDocument || !this.open) return;
       this.leaving = true;
-      this.answer({ accept: false });
+      this.dismissAll();
     });
     contents.on('did-navigate', () => (this.leaving = false));
     contents.on('did-fail-load', (_event, _code, _description, _url, isMainFrame) => isMainFrame && (this.leaving = false));
-    contents.on('render-process-gone', () => this.gone());
+    contents.on('render-process-gone', () => this.dismissAll());
   }
 
   get open(): boolean {
-    return this.answered !== undefined;
+    return this.waiting.length > 0;
   }
 
   answer({ accept, text = '' }: AlertAnswer): void {
-    const { answered } = this;
-    this.gone();
-    answered?.(accept, text);
+    const answered = this.waiting.shift();
+    if (!answered) return;
+    this.events.alert(this.waiting[0]?.said);
+    answered.answered(accept, text);
   }
 
   private opened({ frame, dialogType, messageText, defaultPromptText }: Dialog, answered: Answered): void {
     const kind = KINDS.find((known) => known === dialogType);
     if (!kind || this.leaving) return answered(false, '');
-    this.answered = answered;
-    const site = frame ? siteOfLiveFrame(frame) : undefined;
-    this.events.alert({ kind, text: messageText.slice(0, MAX_TEXT), ...(kind === 'prompt' && { preset: defaultPromptText.slice(0, MAX_TEXT) }), ...(site !== undefined && { site }) });
+    const site = (frame && siteOfLiveFrame(frame)) ?? '';
+    const said = { kind, text: messageText.slice(0, MAX_TEXT), ...(kind === 'prompt' && { preset: defaultPromptText.slice(0, MAX_TEXT) }), site };
+    this.waiting.push({ said, answered });
+    if (this.waiting.length === 1) this.events.alert(said);
   }
 
-  private gone(): void {
-    if (!this.answered) return;
-    this.answered = undefined;
+  private dismissAll(): void {
+    if (!this.open) return;
+    const dismissed = this.waiting;
+    this.waiting = [];
     this.events.alert(undefined);
+    for (const { answered } of dismissed) answered(false, '');
   }
 }

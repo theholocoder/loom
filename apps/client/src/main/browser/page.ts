@@ -5,6 +5,8 @@ import type { PageFrame } from './page-tree';
 
 export type Evaluated = { value: string } | { thrown: string };
 
+export type AlertSaid = Omit<PageAlert, 'id'>;
+
 export interface PageEvents {
   navigated(url: string, to: { sameDocument: boolean }): void;
   titled(title: string): void;
@@ -14,7 +16,7 @@ export interface PageEvents {
   closed(): void;
   failed(error: PageError): void;
   failuresLost(): void;
-  alert(alert: PageAlert | undefined): void;
+  alert(alert: AlertSaid | undefined): void;
   hovered(hovered: boolean): void;
   mayUse(site: string | undefined): boolean;
   mayGo(url: string): true | Promise<boolean>;
@@ -30,7 +32,7 @@ export interface Page {
   size(): PageSize;
   act(action: PageAction, signal: AbortSignal): Promise<void>;
   scroll(at: Point, by: Point): Promise<void>;
-  evaluate(script: string): Promise<Evaluated>;
+  evaluate(script: string, signal: AbortSignal): Promise<Evaluated>;
   pointAt(at: Point): Promise<PointedElement | null>;
   pick(at: Point): Promise<PickedElement | null>;
   answer(answer: AlertAnswer): Promise<void>;

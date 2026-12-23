@@ -156,7 +156,7 @@ class ElectronPage implements Page {
   ) {
     this.view = new WebContentsView({ webPreferences: ISOLATED });
     this.contents = this.view.webContents;
-    this.debugger = new PageDebugger(this.contents, events);
+    this.debugger = new PageDebugger(this.contents, events, () => this.alerts.open);
     this.hands = new PageHands(this.debugger, (this.closed = new ClosedFrames(this.contents, this.debugger, events.mayUse)));
     this.picker = new PagePicker(this.contents, this.debugger, events.mayUse);
     this.closedToPick = new ClosedFrames(this.contents, this.debugger, (site) => events.mayUse(site) || site === siteOf(this.address()));
@@ -216,8 +216,8 @@ class ElectronPage implements Page {
     return this.settling(() => this.hands.act(action, signal));
   }
 
-  evaluate(script: string): Promise<Evaluated> {
-    return this.settling(() => this.debugger.evaluate(script));
+  evaluate(script: string, signal: AbortSignal): Promise<Evaluated> {
+    return this.settling(() => this.debugger.evaluate(script, signal));
   }
 
   answer(answer: AlertAnswer): Promise<void> {

@@ -765,7 +765,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'browser.control': ({ id, control }) => browser.control(id, control),
     'browser.pointAt': ({ id, at }) => browser.pointAt(id, at),
     'browser.pick': ({ id, at }) => browser.pick(id, at),
-    'browser.answer': ({ id, answer }) => browser.answer(id, answer),
+    'browser.answer': ({ id, alert, answer }) => browser.answer(id, alert, answer),
     'browser.resize': ({ id, size }) => browser.resize(id, size),
     'browser.scroll': ({ id, at, by }) => browser.scroll(id, at, by),
     'browser.place': ({ id, rect, visible, over }) => browser.place(id, { rect, visible, over }),

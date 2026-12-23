@@ -18,6 +18,7 @@ export interface BrowserPage {
 }
 
 export interface PageAlert {
+  id: number;
   kind: 'alert' | 'confirm' | 'prompt';
   text: string;
   preset?: string;

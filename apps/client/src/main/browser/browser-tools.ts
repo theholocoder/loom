@@ -11,7 +11,7 @@ import { IMAGE_IS_CONTENT, markOf, pageContent } from './page-content';
 import { linesOf, PageMoved } from './page-tree';
 import type { SiteAccess, SiteAnswer } from './site-access';
 import { queue } from '../queue';
-import { PageLate } from './time-limit';
+import { PageBusy, PageLate } from './time-limit';
 
 export interface BrowserToolsOptions {
   browser: Browser;
@@ -178,7 +178,10 @@ export class BrowserTools {
     this.checkControl(session);
     this.checkNoAlert(session);
     if (!this.closedPanel.has(session.id)) await this.options.showPanel(session.id);
-    const loaded = await this.loaded(session, until, browser.open(session.id, address, 'agent'));
+    const opened = new AbortController();
+    const opening = browser.open(session.id, address, 'agent');
+    const alerted = browser.until(session.id, (state) => !!state?.alert, opened.signal);
+    const loaded = await this.loaded(session, until, Promise.race([opening, alerted])).finally(() => opened.abort());
     if (browser.stateOf(session.id)?.control === 'user') throw new Refusal(TAKEN);
     const page = browser.pageOf(session.id);
     if (page?.stoppedAt !== undefined) throw new Refusal(`This address leads to ${siteSaid(page.stoppedAt)}, which the user hasn't allowed you to use, so Loom didn't go there. Don't try another way: tell the user, or carry on with other work.`);
@@ -186,11 +189,13 @@ export class BrowserTools {
     this.checkProblem(state);
     if (page?.site !== undefined) this.checkStillAllowed(session, page);
     const errors = this.errorsOf(session, page);
+    const alert = page && state.alert;
     return said(
-      loaded ? 'The page is open. Read it with browser_snapshot.' : `The page is still loading after ${LOAD_WAIT_MS / 1000} seconds. Read what it shows so far with browser_snapshot.`,
+      alert ? 'The page opened an alert, which holds it until it is answered.' : loaded ? 'The page is open. Read it with browser_snapshot.' : `The page is still loading after ${LOAD_WAIT_MS / 1000} seconds. Read what it shows so far with browser_snapshot.`,
       this.closedPanel.has(session.id) && "The user closed the Browser Panel during this run, so it stays closed and the page runs out of their sight. Don't tell them to look at it.",
-      pageSaid(page?.view.address() || state.url, state.title, ...errors.lines),
+      pageSaid(page?.view.address() || state.url, state.title, alert && this.alertSaid(session, page, alert), ...errors.lines),
       ...errors.byLoom,
+      alert && this.alertBlocks(session),
     );
   }
 
@@ -294,13 +299,14 @@ export class BrowserTools {
     const url = page.view.address();
     let ran: { done: Evaluated } | undefined;
     try {
-      ran = await this.during(session, page, until, () => page.view.evaluate(script));
+      ran = await this.during(session, page, until, (signal) => page.view.evaluate(script, signal));
     } catch (error) {
+      if (error instanceof PageBusy) throw new Refusal("The page was too busy to start the script, so Loom didn't run it. Try again.");
       if (error instanceof PageLate) throw new Refusal("The script didn't end in time. It may have done part of its work, or still be waiting: read the page before you run it again.");
       throw error;
     }
     const changes = this.changedSince(url, session, page);
-    if (!ran) return said('The script was cut short, so its value is lost.', ...changes);
+    if (!ran) return said("The page opened an alert before the script ended, so its value is lost. If the script had started, it goes on once the alert is answered.", ...changes);
     const thrown = 'thrown' in ran.done;
     const value = 'thrown' in ran.done ? ran.done.thrown : ran.done.value;
     return { ...said(thrown ? 'The script failed:' : 'The script returned:', pageContent(valueSaid(value)), ...changes), isError: thrown };

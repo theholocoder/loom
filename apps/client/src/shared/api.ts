@@ -1487,7 +1487,7 @@ export interface Commands {
   'browser.control': { params: { id: number; control: Control }; result: void };
   'browser.pointAt': { params: { id: number; at: Point }; result: PointedElement | null };
   'browser.pick': { params: { id: number; at: Point }; result: PickedElement | null };
-  'browser.answer': { params: { id: number; answer: AlertAnswer }; result: void };
+  'browser.answer': { params: { id: number; alert: number; answer: AlertAnswer }; result: void };
   'browser.resize': { params: { id: number; size?: PageSize }; result: void };
   'browser.scroll': { params: { id: number; at: Point; by: Point }; result: void };
   'browser.place': { params: { id: number; rect?: Rect; visible: boolean; over?: Rect }; result: void };

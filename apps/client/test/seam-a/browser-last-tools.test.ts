@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PageMoved } from '../../src/main/browser/page-tree';
-import { PageLate } from '../../src/main/browser/time-limit';
+import { PageBusy, PageLate } from '../../src/main/browser/time-limit';
 import { eventually, waitFor } from './harness';
-import { pageOf, ran, withBrowser } from './browser';
+import { pageOf, ran, withBrowser, type StandInPage } from './browser';
 import { loomTool } from './nested-sessions';
 
 const opens = loomTool('browser_open', { address: '3000' });
@@ -35,11 +35,27 @@ describe('browser_evaluate', () => {
 
   it.each([
     [new PageLate('late'), "The script didn't end in time."],
+    [new PageBusy('busy'), "so Loom didn't run it"],
     [new PageMoved('the page changed before the script ended, so its value is lost'), 'the page changed before the script ended'],
   ])('says plainly why it has no value: %s', async (failure, why) => {
     const { main, id } = await withBrowser({ prepare: (page) => (page.onEvaluate = () => Promise.reject(failure)), turns: [{ chunks: [opens, runs()] }] });
 
     expect((await ran(main, id, 2))[1]).toMatchObject({ status: 'failed', output: expect.stringContaining(why) as string });
+  });
+
+  it('says that the alert the script opened holds it, and that its value is lost', async () => {
+    const { main, id, browser, machine } = await withBrowser({ turns: [{ chunks: [opens, { hold: 'run' }, runs('confirm("Sure?")')] }] });
+    await ran(main, id, 1);
+    browser.page.onEvaluate = () => {
+      browser.page.events.alert({ kind: 'confirm', text: 'Sure?' });
+      return new Promise(() => {});
+    };
+    machine.release('run');
+
+    const { output } = (await ran(main, id, 2))[1]!;
+
+    expect(output).toContain('The page opened an alert before the script ended');
+    expect(output).toContain('confirm: Sure?');
   });
 
   it('is refused while the user has control, and keeps the value from the agent when they take it meanwhile', async () => {
@@ -121,6 +137,24 @@ describe('browser_resize', () => {
 });
 
 describe('browser_dialog', () => {
+  it('is offered as soon as an alert holds up the page being opened', async () => {
+    const prepare = (page: StandInPage) => {
+      page.onAnswer = () => page.events.loading(false);
+      page.load = async (url) => {
+        page.events.navigated(url, { sameDocument: false });
+        page.events.alert({ kind: 'alert', text: 'Welcome' });
+        await new Promise(() => {});
+      };
+    };
+    const { main, id, browser } = await withBrowser({ prepare, turns: [{ chunks: [opens, answers(true)] }] });
+
+    const [opened, answered] = await ran(main, id, 2);
+
+    expect(opened).toMatchObject({ status: 'completed', output: expect.stringMatching(/^The page opened an alert[^]*alert: Welcome[^]*Answer it with browser_dialog/) as string });
+    expect(answered!.status).toBe('completed');
+    expect(browser.page.answers).toEqual([{ accept: true }]);
+  });
+
   it('answers the alert the agent read, with a text for a prompt', async () => {
     const { main, id, browser, machine } = await withBrowser({ turns: [{ chunks: [opens, { hold: 'asks' }, loomTool('browser_status'), answers(true, 'Grace'), answers(true, 'Ada'), answers(true)] }] });
     await ran(main, id, 1);
@@ -129,7 +163,7 @@ describe('browser_dialog', () => {
       browser.page.events.alert({ kind: 'prompt', text: 'And hers?', preset: 'Ada' });
     };
     browser.page.events.alert({ kind: 'prompt', text: 'Your name?' });
-    expect((await pageOf(main, id))?.alert).toEqual({ kind: 'prompt', text: 'Your name?' });
+    expect((await pageOf(main, id))?.alert).toEqual({ id: expect.any(Number) as number, kind: 'prompt', text: 'Your name?' });
     machine.release('asks');
 
     const [, status, first, second, none] = await ran(main, id, 5);
@@ -171,7 +205,10 @@ describe('browser_dialog', () => {
     expect(framed).toMatchObject({ status: 'failed', output: expect.stringContaining('comes from a frame of bank.test') as string });
     for (const { output } of [status!, framed!]) expect(output).not.toContain('Pay 100?');
 
-    await main.api.invoke('browser.answer', { id, answer: { accept: true } });
+    const shown = (await pageOf(main, id))!.alert!.id;
+    await main.api.invoke('browser.answer', { id, alert: shown - 1, answer: { accept: true } });
+    expect(browser.page.answers).toEqual([]);
+    await main.api.invoke('browser.answer', { id, alert: shown, answer: { accept: true } });
     expect(browser.page.answers).toEqual([{ accept: true }]);
     await main.api.invoke('browser.control', { id, control: 'user' });
     browser.page.events.alert({ kind: 'alert', text: 'Saved' });

@@ -278,7 +278,7 @@ describe('picking an element', () => {
     expect(status()).toBeNull();
 
     startsPicking();
-    act(() => main.publish('browserPage', { ...PAGE, alert: { kind: 'alert', text: 'Sure?' } }, { sessionId: session.id }));
+    act(() => main.publish('browserPage', { ...PAGE, alert: { id: 1, kind: 'alert', text: 'Sure?' } }, { sessionId: session.id }));
     expect(status()).toBeNull();
     expect(over.queryByRole('button', { name: 'Pick an element for the agent' })).toBeNull();
     expect(main.calls('browser.pick')).toEqual([]);
@@ -319,20 +319,20 @@ describe('an alert of the page', () => {
   const box = () => within(screen.getByRole('alertdialog'));
 
   it('is answered by the user in the Panel, whoever has control', () => {
-    const main = answers({ kind: 'prompt', text: 'Your name?', preset: 'Ada', site: 'localhost' }, { control: 'user' });
+    const main = answers({ id: 1, kind: 'prompt', text: 'Your name?', preset: 'Ada', site: 'localhost' }, { control: 'user' });
     expect(box().getByText('localhost asks')).toBeTruthy();
     fireEvent.change(box().getByRole('textbox', { name: 'Answer' }), { target: { value: 'Grace' } });
     fireEvent.click(box().getByRole('button', { name: 'OK' }));
-    act(() => main.publish('browserPage', { ...PAGE, alert: { kind: 'confirm', text: 'Sure?' } }, { sessionId: session.id }));
+    act(() => main.publish('browserPage', { ...PAGE, alert: { id: 2, kind: 'confirm', text: 'Sure?' } }, { sessionId: session.id }));
     fireEvent.click(box().getByRole('button', { name: 'Cancel' }));
-    act(() => main.publish('browserPage', { ...PAGE, alert: { kind: 'alert', text: 'Saved' } }, { sessionId: session.id }));
+    act(() => main.publish('browserPage', { ...PAGE, alert: { id: 3, kind: 'alert', text: 'Saved' } }, { sessionId: session.id }));
     expect(box().queryByRole('button', { name: 'Cancel' })).toBeNull();
     fireEvent.click(box().getByRole('button', { name: 'OK' }));
 
     expect(main.calls('browser.answer')).toEqual([
-      { id: session.id, answer: { accept: true, text: 'Grace' } },
-      { id: session.id, answer: { accept: false } },
-      { id: session.id, answer: { accept: true } },
+      { id: session.id, alert: 1, answer: { accept: true, text: 'Grace' } },
+      { id: session.id, alert: 2, answer: { accept: false } },
+      { id: session.id, alert: 3, answer: { accept: true } },
     ]);
   });
 });

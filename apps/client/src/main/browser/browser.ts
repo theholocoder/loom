@@ -33,6 +33,7 @@ export class Browser {
   private readonly pages = new Map<number, OpenPage>();
   private readonly topics = new Map<number, Topic<BrowserPage | null>>();
   private readonly refs = new Map<number, PageRefs>();
+  private alerts = 0;
   private readonly calls = new Map<number, { refused: boolean; asking?: string }>();
 
   constructor(private readonly options: BrowserOptions) {}
@@ -119,8 +120,8 @@ export class Browser {
     return state?.alert || state?.problem ? undefined : this.pages.get(sessionId);
   }
 
-  async answer(sessionId: number, answer: AlertAnswer): Promise<void> {
-    await this.pages.get(sessionId)?.view.answer(answer);
+  async answer(sessionId: number, alert: number, answer: AlertAnswer): Promise<void> {
+    if (this.stateOf(sessionId)?.alert?.id === alert) await this.pages.get(sessionId)?.view.answer(answer);
   }
 
   async resize(sessionId: number, size: PageSize | undefined): Promise<void> {
@@ -132,13 +133,14 @@ export class Browser {
     this.change(sessionId, { acting });
   }
 
-  async until(sessionId: number, holds: (page: BrowserPage | null) => boolean): Promise<void> {
+  async until(sessionId: number, holds: (page: BrowserPage | null) => boolean, given?: AbortSignal): Promise<void> {
     await new Promise<void>((done) => {
       const stop = this.subscribe(sessionId, (page) => {
         if (!holds(page)) return;
         done();
         queueMicrotask(() => stop());
       });
+      given?.addEventListener('abort', () => stop());
     });
   }
 
@@ -207,7 +209,7 @@ export class Browser {
       mayGo: (url) => (this.pages.get(sessionId) === page ? this.mayGo(sessionId, page, url) : Promise.resolve(false)),
       alert: (alert) =>
         mine(() => {
-          this.change(sessionId, { alert });
+          this.change(sessionId, { alert: alert && { ...alert, id: ++this.alerts } });
           if (alert) page.acting?.abort('alert' satisfies Interruption);
         }),
       hovered: (hovered) => mine(() => this.stateOf(sessionId)?.hovered !== (hovered || undefined) && this.change(sessionId, { hovered: hovered || undefined })),

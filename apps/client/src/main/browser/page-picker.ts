@@ -15,11 +15,14 @@ export type DescribedElement = FoundElement & Pick<PickedElement, 'selector' | '
 
 function lookAt(x: number, y: number, maxHtml: number): (FoundElement & { selector?: string; html?: string; frame?: string }) | null {
   const MAX_NAME = 40;
+  const MAX_ID = 100;
+  const MAX_SELECTOR = 1_000;
   const own = <T extends object, A extends unknown[], R>(method: (this: T, ...args: A) => R) => (on: T, ...args: A): R => method.apply(on, args);
   const boxOf = own(Element.prototype.getBoundingClientRect);
   const attribute = own(Element.prototype.getAttribute);
   const rootOf = own(Node.prototype.getRootNode);
   const parentOf = own(Object.getOwnPropertyDescriptor(Node.prototype, 'parentElement')!.get as (this: Element) => Element | null);
+  const childrenOf = own(Object.getOwnPropertyDescriptor(Element.prototype, 'children')!.get as (this: Element) => HTMLCollection);
   const nameOf = own(Object.getOwnPropertyDescriptor(Element.prototype, 'localName')!.get as (this: Element) => string);
   const shadowOf = own(Object.getOwnPropertyDescriptor(Element.prototype, 'shadowRoot')!.get as (this: Element) => ShadowRoot | null);
   const inside = (root: Node) => (selector: string) => (root instanceof ShadowRoot ? DocumentFragment.prototype.querySelectorAll.call(root, selector) : root.nodeType === Node.DOCUMENT_NODE ? Document.prototype.querySelectorAll.call(root, selector) : []);
@@ -54,7 +57,7 @@ function lookAt(x: number, y: number, maxHtml: number): (FoundElement & { select
   }
   if (!found) return null;
 
-  const kind = nameOf(found);
+  const kind = nameOf(found).slice(0, MAX_NAME);
   const textOf = (element: Element): string => {
     const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     let text = '';
@@ -84,8 +87,9 @@ function lookAt(x: number, y: number, maxHtml: number): (FoundElement & { select
     let selector = '';
     for (let step: Element | null = element; step; step = parentOf(step)) {
       const id = attribute(step, 'id');
-      const same = [...(parentOf(step)?.children ?? [])].filter((sibling) => nameOf(sibling) === nameOf(step!));
-      const own = id && find(`#${CSS.escape(id)}`).length === 1 ? `#${CSS.escape(id)}` : `${CSS.escape(nameOf(step))}${same.length > 1 ? `:nth-of-type(${same.indexOf(step) + 1})` : ''}`;
+      const parent = parentOf(step);
+      const same = [...(parent ? childrenOf(parent) : [])].filter((sibling) => nameOf(sibling) === nameOf(step!));
+      const own = id && id.length <= MAX_ID && find(`#${CSS.escape(id)}`).length === 1 ? `#${CSS.escape(id)}` : `${CSS.escape(nameOf(step))}${same.length > 1 ? `:nth-of-type(${same.indexOf(step) + 1})` : ''}`;
       selector = selector ? `${own} > ${selector}` : own;
       if (find(selector).length === 1) break;
     }
@@ -94,7 +98,7 @@ function lookAt(x: number, y: number, maxHtml: number): (FoundElement & { select
   const inert = document.implementation.createHTMLDocument('');
   const holder = inert.createElement('div');
   holder.append(inert.importNode(found, true));
-  for (const noise of holder.querySelectorAll('script, style, noscript, link, meta')) noise.remove();
+  for (const noise of holder.querySelectorAll('script, style, noscript, template, link, meta')) noise.remove();
   const comments = inert.createTreeWalker(holder, NodeFilter.SHOW_COMMENT);
   const dropped: Node[] = [];
   while (comments.nextNode()) dropped.push(comments.currentNode);
@@ -102,7 +106,7 @@ function lookAt(x: number, y: number, maxHtml: number): (FoundElement & { select
   for (const field of holder.querySelectorAll('input')) if (['hidden', 'password'].includes(field.getAttribute('type')?.toLowerCase() ?? '')) field.removeAttribute('value');
   for (const framed of holder.querySelectorAll('iframe')) framed.removeAttribute('srcdoc');
   const html = holder.innerHTML;
-  return { ...looked, selector: selectorOf(found), html: html.length > maxHtml ? `${html.slice(0, maxHtml)}… (cut)` : html, ...(frame !== undefined && { frame }) };
+  return { ...looked, selector: selectorOf(found).slice(0, MAX_SELECTOR), html: html.length > maxHtml ? `${html.slice(0, maxHtml)}… (cut)` : html, ...(frame !== undefined && { frame }) };
 }
 
 export class PagePicker {

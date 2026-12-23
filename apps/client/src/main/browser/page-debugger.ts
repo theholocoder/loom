@@ -4,11 +4,13 @@ import { allFramesOpen } from './closed-frames';
 import type { Evaluated, PageEvents } from './page';
 import { PROMPT_AGAIN } from './page-alerts';
 import { nodesOf, PageMoved, type AxNode, type PageFrame } from './page-tree';
-import { PageLate, withTimeLimit } from './time-limit';
+import { PageBusy, PageLate, withTimeLimit } from './time-limit';
 
 const COMMAND_TIMEOUT_MS = 5_000;
 const EVALUATE_TIMEOUT_MS = 10_000;
 const EVALUATE_ANSWER_MS = 500;
+const EVALUATE_START_MS = 1_000;
+const HELD_UP = 'Loom: the page was busy';
 const EVENTS_PER_SECOND = 200;
 const PAUSE_MS = 2_000;
 const MAX_FRAMES = 50;
@@ -33,8 +35,6 @@ interface World {
 }
 
 interface DebuggerEvents {
-  'Page.javascriptDialogOpening': object;
-  'Page.javascriptDialogClosed': object;
   'Runtime.executionContextCreated': { context: World };
   'Runtime.executionContextsCleared': object;
   'Runtime.exceptionThrown': { exceptionDetails: { text: string; exception?: RemoteObject; executionContextId?: number } };
@@ -53,11 +53,11 @@ export class PageDebugger {
   private second = { at: 0, count: 0 };
   private paused = false;
   private late = false;
-  private dialog = false;
 
   constructor(
     private readonly contents: WebContents,
     private readonly events: PageEvents,
+    private readonly asks: () => boolean,
   ) {
     contents.debugger.on('message', (_event, method, params) => this.heard(method as keyof DebuggerEvents, params as never));
     contents.debugger.on('detach', () => (this.ready = undefined));
@@ -123,10 +123,13 @@ export class PageDebugger {
     return turn;
   }
 
-  async evaluate(expression: string): Promise<Evaluated> {
+  async evaluate(source: string, signal: AbortSignal): Promise<Evaluated> {
     const world = this.worlds.get(await this.mainFrameId());
     if (!world) throw new PageMoved('the page is changing, or logging too many errors at once. Try again');
     if (!this.events.mayUse(siteOf(world.origin) ?? siteOf(this.contents.mainFrame.url))) throw new PageMoved('the page went to another site');
+    signal.throwIfAborted();
+    // The page may be too busy to start the script, and nothing can take it back once sent: held up, it must not run after the user took control.
+    const expression = `if (Date.now() > ${Date.now() + EVALUATE_START_MS}) throw ${JSON.stringify(HELD_UP)}; ${source}`;
     const script = { expression, uniqueContextId: world.uniqueId, returnByValue: true, awaitPromise: true, silent: true, userGesture: false, timeout: EVALUATE_TIMEOUT_MS };
     const answer = this.contents.debugger.sendCommand('Runtime.evaluate', script) as Promise<{ result: RemoteObject; exceptionDetails?: { text: string; exception?: RemoteObject } }>;
     const { result, exceptionDetails } = await withTimeLimit(answer, EVALUATE_TIMEOUT_MS + EVALUATE_ANSWER_MS).catch((error: Error) => {
@@ -135,6 +138,7 @@ export class PageDebugger {
       if (/reference chain is too long|could not be cloned|returned by value/i.test(error.message)) throw new Error("the value can't be written as JSON. Return only the parts you need", { cause: error });
       throw error;
     });
+    if (exceptionDetails?.exception?.value === HELD_UP) throw new PageBusy('the page was too busy to start the script');
     if (exceptionDetails) return { thrown: exceptionDetails.exception?.description ?? String(exceptionDetails.exception?.value ?? exceptionDetails.text) };
     return { value: typeof result.value === 'string' ? result.value : (result.unserializableValue ?? JSON.stringify(result.value, undefined, 1) ?? 'undefined') };
   }
@@ -181,14 +185,12 @@ export class PageDebugger {
       return result as T;
     });
     return withTimeLimit(answer, COMMAND_TIMEOUT_MS, () => {
-      this.late = !this.dialog;
+      this.late = !this.asks();
       return new PageLate("the page didn't answer");
     });
   }
 
   private readonly hears: { [K in keyof DebuggerEvents]: (params: DebuggerEvents[K]) => void } = {
-    'Page.javascriptDialogOpening': () => (this.dialog = true),
-    'Page.javascriptDialogClosed': () => (this.dialog = false),
     'Runtime.executionContextCreated': ({ context }) => {
       this.sites.set(context.id, siteOf(context.origin) ?? '');
       const { isDefault, frameId } = context.auxData ?? {};

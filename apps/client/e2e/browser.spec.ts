@@ -45,15 +45,16 @@ const SNEAKY: Record<string, (site: string) => string> = {
 };
 
 const team = (site: string) => `<!doctype html><title>Team</title><body style="margin:0"><style>#one::before { content: 'Before' }</style>
-<ul style="margin:0;padding:0;list-style:none"><li id="one" style="height:40px">Ada</li><li style="height:40px;background:red" onclick="document.title = 'Clicked'">Grace <!-- secret --><script>1</script><input type="hidden" name="token" value="TOKEN"></li></ul>
+<ul style="margin:0;padding:0;list-style:none"><li id="one" style="height:40px">Ada</li><li style="height:40px;background:red" onclick="document.title = 'Clicked'">Grace <!-- secret --><script>1</script><input type="hidden" name="token" value="TOKEN"><template><!-- secret --><script>1</script><input type="hidden" value="TOKEN"></template></li></ul>
 <iframe srcdoc="<body style='margin:0'><button style='width:100px;height:40px' onclick='parent.document.title = 1'>Inside</button>" style="position:absolute;left:0;top:100px;width:200px;height:60px;border:5px solid;transform:scale(.5);transform-origin:0 0"></iframe>
 <iframe src="http://${site}/secret" style="position:absolute;left:0;top:200px;width:300px;height:200px;border:0"></iframe>
-<form style="position:absolute;top:420px;height:40px;width:200px"><input name="getAttribute" style="display:none"></form>
+<form style="position:absolute;top:420px;height:40px;width:200px"><input name="getAttribute" style="display:none"><input name="children" style="display:none"><p id="${'long'.repeat(5_000)}" style="margin:0 0 0 50px">Kids</p></form>
 <div id="host" style="position:absolute;top:480px;height:40px;width:200px"></div><script>document.querySelector('#host').attachShadow({ mode: 'open' }).innerHTML = '<b style="display:block;height:40px;padding-left:50px"><div>Deep</div><div>do<i>wn</i></div></b>'; for (const type of ['mousemove', 'mousedown', 'pointermove']) addEventListener(type, () => (document.title = 'Touched'))</script>`;
 
 const PAGES: Record<string, string> = {
   '/asks': `<title>Asks</title><button onclick="const name = prompt('Your name?', 'Ada'); document.querySelector('output').append(confirm('Sure, ' + name + '?') ? 'Said yes.' : 'Said no.')">Ask</button><output></output>`,
   '/nags': "<title>Nags</title><script>setTimeout(() => { for (;;) alert('Again and again'); }, 300)</script>",
+  '/busy': '<title>Busy</title><button onclick="const end = Date.now() + 4000; while (Date.now() < end);">Work</button>',
   '/target': `<title>Target</title><output></output><button aria-label="Red" style="position:absolute;left:280px;top:680px;width:60px;height:60px;border:0;background:red" onclick="document.querySelector('output').append('Hit ' + event.clientX + ',' + event.clientY + '. ')"></button>`,
   '/pay': '<title>Pay</title><body style="margin:0"><button style="width:200px;height:100px" onmousedown="fetch(\'/paid\')" onclick="fetch(\'/paid\')">Pay</button>',
   '/clipboard': '<title>Clipboard</title><input aria-label="Field">',
@@ -94,6 +95,8 @@ test.beforeEach(async () => {
     visits.push(headers.host + url);
     if (url === '/to-bank') return response.writeHead(302, { location: `http://${at('bank.test')}/secret` }).end();
     const other = at(headers.host!.startsWith('a.') ? 'b.shop.test' : 'bank.test');
+    if (url === '/two-alerts') return response.writeHead(200, { 'content-type': 'text/html' }).end(`<title>Two</title><iframe src="http://${other}/alerts"></iframe><script>onload = () => setTimeout(() => (alert('From the page'), (document.title = 'Answered')), 100)</script>`);
+    if (url === '/alerts') return response.writeHead(200, { 'content-type': 'text/html' }).end("<script>setTimeout(() => alert('From the frame'), 700)</script>");
     if (url === '/team') return response.writeHead(200, { 'content-type': 'text/html' }).end(team(other));
     if (url in SNEAKY) return response.writeHead(200, { 'content-type': 'text/html' }).end(SNEAKY[url]!(other));
     if (url === '/jack' || url === '/moving') return response.writeHead(200, { 'content-type': 'text/html' }).end((url === '/jack' ? jack : moving)(other));
@@ -205,6 +208,7 @@ function agentTurns(): Turns {
         ],
       },
     ],
+    'Meet a busy page': [{ chunks: [opens('/busy'), { hold: 'busy' }, uses('browser_evaluate', { script: "document.title = 'Ran'" }), 'Met.'] }],
     'Share the page': [
       { chunks: [opens('/form'), uses('browser_snapshot'), { hold: 'taken' }, act('click', { ref: 'e12' }), uses('browser_snapshot'), { hold: 'given back' }, act('click', { ref: 'e12' }), 'Shared.'] },
     ],
@@ -428,6 +432,35 @@ test('runs the agent’s script in the page, and gives it nothing the page may n
   expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('USER-PASSWORD');
 });
 
+test('starts no script once the user has taken control of a page too busy to run it', async () => {
+  const id = await start('Meet a busy page');
+  await viewWorking('Meet a busy page');
+  await ran(id, 1);
+  await expect.poll(() => page(id)).toMatchObject({ title: 'Busy', loading: false });
+  await inPage(`setTimeout(() => document.querySelector('button').click())`);
+  await window.waitForTimeout(200);
+  machine.release('busy');
+  await window.waitForTimeout(1_000);
+  await window.getByRole('button', { name: 'Take control' }).click();
+  expect((await ran(id, 2))[1]).toMatchObject({ status: 'failed', output: expect.stringContaining('The user') });
+
+  await window.waitForTimeout(5_000);
+  expect(await inPage('document.title')).toBe('Busy');
+});
+
+test('answers the alerts of a page and of a frame in it one after the other', async () => {
+  await showPanel();
+  await open('/two-alerts');
+  await expect.poll(page).toMatchObject({ alert: { text: 'From the page', site: 'localhost' } });
+  await window.waitForTimeout(1_000);
+  expect(await page()).toMatchObject({ alert: { text: 'From the page' } });
+  await window.getByRole('alertdialog').getByRole('button', { name: 'OK' }).click();
+  await expect.poll(page).toMatchObject({ alert: { text: 'From the frame', site: 'bank.test' } });
+  await window.getByRole('alertdialog').getByRole('button', { name: 'OK' }).click();
+  await expect.poll(page).toMatchObject({ title: 'Answered' });
+  expect((await page())!.alert).toBeUndefined();
+});
+
 test('sizes the page as asked, and clicks and shows it right at that size', async () => {
   const id = await start('Look at a phone');
   await ran(id, 2);
@@ -463,8 +496,18 @@ test('picks an element without the page knowing, and no more of a site not allow
   expect((await colours(image!)).red).toBeGreaterThan(1_000);
   expect(await pick(5, 5)).toMatchObject({ tag: 'li "Ada"', selector: '#one' });
   expect(await pick(20, 115)).toMatchObject({ tag: 'button "Inside"', box: { x: 2.5, y: 102.5, width: 50, height: 20 }, frame: 'about:srcdoc', selector: 'button' });
-  expect(await pick(20, 430)).toMatchObject({ tag: 'form', selector: 'form' });
+  expect(await pick(20, 430)).toMatchObject({ tag: 'form "Kids"', selector: 'form' });
+  expect(await pick(60, 425)).toMatchObject({ tag: 'p "Kids"', selector: 'p' });
   expect(await pick(20, 490)).toMatchObject({ tag: 'b "Deep down"', selector: '#host >>> b' });
+
+  await window.evaluate(() => (globalThis as unknown as { loom: LoomApi }).loom.invoke('browser.resize', { id: 1, size: { width: 1600, height: 3000 } }));
+  const scale = (await pick(1, 1)).box!.width / 1600;
+  expect(scale).toBeLessThan(0.5);
+  const small = await pick(20 * scale, 60 * scale);
+  expect(small).toMatchObject({ tag: 'li "Grace"', box: { y: expect.closeTo(40 * scale), height: expect.closeTo(40 * scale) } });
+  expect(await sizeOf(small.image!)).toEqual({ width: 1600, height: 40 });
+  await window.evaluate(() => (globalThis as unknown as { loom: LoomApi }).loom.invoke('browser.resize', { id: 1 }));
+
   const framed = await pick(50, 250);
   expect(framed).toMatchObject({ tag: 'iframe', html: expect.stringContaining('/secret') });
   expect(JSON.stringify(framed)).not.toContain('Amount');
