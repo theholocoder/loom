@@ -31,12 +31,13 @@ export function useConversationFoot(chat: RefObject<HTMLElement | null>): Conver
     const release = () => {
       holding = false;
     };
+    const inPage = () => view.querySelector('iframe:hover') !== null || (document.activeElement instanceof HTMLIFrameElement && view.contains(document.activeElement));
     const onScroll = () => {
       const below = view.scrollHeight - view.scrollTop - view.clientHeight;
       const wentUp = view.scrollTop < lastTop.current;
       lastTop.current = view.scrollTop;
       if (wentUp ? below < 1 : below <= (parseFloat(getComputedStyle(view).paddingBottom) || 0) + AT_FOOT_PX) following.current = true;
-      else if (wentUp && holding) stopFollowing();
+      else if (wentUp && (holding || inPage())) stopFollowing();
     };
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY < 0) stopFollowing();

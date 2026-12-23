@@ -65,8 +65,9 @@ const FRAME_SCRIPT = `(() => {
   let frameWidth = innerWidth;
   const report = (height) => {
     sent = height;
-    scrolls ||= height > ${MAX_PAGE_HEIGHT} || growthsWithFrame > ${MAX_GROWTHS_WITH_FRAME};
-    send({ loom: 'height', height: scrolls ? Math.min(height, ${SCROLLING_PAGE_HEIGHT}) : height });
+    const tooHigh = height > ${MAX_PAGE_HEIGHT};
+    scrolls ||= height > ${SCROLLING_PAGE_HEIGHT} && growthsWithFrame > (tooHigh ? 0 : ${MAX_GROWTHS_WITH_FRAME});
+    send({ loom: 'height', height: scrolls || tooHigh ? Math.min(height, ${SCROLLING_PAGE_HEIGHT}) : height });
   };
   const measure = () => {
     const height = contentHeight();
@@ -83,8 +84,10 @@ const FRAME_SCRIPT = `(() => {
   addEventListener('load', measure);
   addEventListener('resize', () => {
     const height = contentHeight();
-    growthsWithFrame = innerWidth === frameWidth && height > sent ? growthsWithFrame + 1 : 0;
+    const sameWidth = innerWidth === frameWidth;
     frameWidth = innerWidth;
+    growthsWithFrame = sameWidth && !scrolls && height > sent ? growthsWithFrame + 1 : 0;
+    if (sameWidth && height >= sent) scrolls = false;
     report(height);
   });
   const href = (node) => /^(a|area)$/.test(node.localName) ? node.getAttribute('href') ?? node.getAttribute('xlink:href') : null;
