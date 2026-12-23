@@ -1,6 +1,7 @@
 import type { WebContents, WebFrameMain } from 'electron';
 import { siteOf, type Point, type Rect } from '../../shared/browser';
 import type { PageDebugger } from './page-debugger';
+import { boundsOf, hasNoLayout } from './page-geometry';
 import { PageMoved } from './page-tree';
 import { withTimeLimit } from './time-limit';
 
@@ -122,8 +123,8 @@ export class ClosedFrames {
   }
 
   private async nodeAt({ x, y }: Point): Promise<{ backendNodeId: number; frameId: string }> {
-    const { cssLayoutViewport: shown } = await this.page.send<{ cssLayoutViewport: { pageX: number; pageY: number } }>('Page.getLayoutMetrics');
-    const at = { x: Math.round(x + shown.pageX), y: Math.round(y + shown.pageY), includeUserAgentShadowDOM: true };
+    const shown = await this.page.viewport();
+    const at = { x: Math.round(x + shown.x), y: Math.round(y + shown.y), includeUserAgentShadowDOM: true };
     return this.page.send('DOM.getNodeForLocation', at);
   }
 
@@ -161,13 +162,7 @@ function siteOfLiveFrame(frame: WebFrameMain): string | undefined {
   return siteOf(frame.origin) ?? siteOf(frame.url) ?? (frame.parent ? siteOfLiveFrame(frame.parent) : undefined);
 }
 
-function boundsOf(quad: number[]): Rect {
-  const [xs, ys] = [quad.filter((_, i) => i % 2 === 0), quad.filter((_, i) => i % 2 === 1)];
-  const [x, y] = [Math.min(...xs), Math.min(...ys)];
-  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
-}
-
 const noArea = (error: Error): { quads: number[][] } => {
-  if (/could not compute content quads|does not have a layout object/i.test(error.message)) return { quads: [] };
+  if (hasNoLayout(error)) return { quads: [] };
   throw error;
 };

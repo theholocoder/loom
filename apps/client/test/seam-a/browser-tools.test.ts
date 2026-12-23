@@ -3,8 +3,8 @@ import { PageLate } from '../../src/main/browser/time-limit';
 import { BROWSER_INSTRUCTIONS, SESSION_INSTRUCTIONS } from '../../src/main/sessions/session-instructions';
 import { DEFAULT_SESSION_PANELS, panelsIn } from '../../src/shared/panels';
 import { eventually, processEnded, waitFor, type MainHarness } from './harness';
-import { mcpEnv } from './nested-sessions';
-import { pageOf, ran, uses, withBrowser, type StandInPage } from './browser';
+import { loomTool, mcpEnv } from './nested-sessions';
+import { pageOf, ran, withBrowser, type StandInPage } from './browser';
 
 const shop = (page: StandInPage) => {
   page.tree = [
@@ -13,8 +13,8 @@ const shop = (page: StandInPage) => {
     { id: 13, role: 'button', name: 'Add', depth: 0 },
   ];
 };
-const opens = uses('browser_open', { address: '3000' });
-const reads = uses('browser_snapshot');
+const opens = loomTool('browser_open', { address: '3000' });
+const reads = loomTool('browser_snapshot');
 const browserOn = (machine: { acpMessages(): Parameters<typeof mcpEnv>[0][] }) => machine.acpMessages().flatMap((m) => (m.message.method === 'session/new' || m.message.method === 'session/resume' ? [mcpEnv(m).some(({ name, value }) => name === 'LOOM_BROWSER' && value === '1')] : []));
 const sidePanels = async (main: MainHarness, sessionId: number) => {
   const { side } = await waitFor(main.api, 'panels', () => true, { sessionId });
@@ -62,7 +62,7 @@ describe('the browser tools', () => {
   });
 
   it('give the agent the screenshot it asks for, and show it to the user', async () => {
-    const { main, id } = await withBrowser({ prepare: shop, turns: [{ chunks: [opens, uses('browser_snapshot', { image: true })] }] });
+    const { main, id } = await withBrowser({ prepare: shop, turns: [{ chunks: [opens, loomTool('browser_snapshot', { image: true })] }] });
 
     const [opened, read] = await ran(main, id, 2);
 
@@ -78,7 +78,7 @@ describe('the browser tools', () => {
       shop(page);
       page.screenshot = () => Promise.reject(new PageLate("the page didn't answer"));
     };
-    const { main, id } = await withBrowser({ prepare: unsure, turns: [{ chunks: [opens, uses('browser_snapshot', { image: true })] }] });
+    const { main, id } = await withBrowser({ prepare: unsure, turns: [{ chunks: [opens, loomTool('browser_snapshot', { image: true })] }] });
 
     const [, read] = await ran(main, id, 2);
 
@@ -114,7 +114,7 @@ describe('the browser tools', () => {
   });
 
   it('say what the page is, with the Session’s Servers, even with none open', async () => {
-    const { main, id } = await withBrowser({ prepare: shop, turns: [{ chunks: [uses('browser_status'), opens, uses('browser_status')] }] });
+    const { main, id } = await withBrowser({ prepare: shop, turns: [{ chunks: [loomTool('browser_status'), opens, loomTool('browser_status')] }] });
 
     const [none, , open] = await ran(main, id, 3);
 
@@ -136,7 +136,7 @@ describe('the browser tools', () => {
   });
 
   it('say an alert blocks the page, that it crashed, or that it can’t be reached', async () => {
-    const { main, id, browser, machine } = await withBrowser({ prepare: shop, turns: [{ chunks: [opens, { hold: 'alert' }, reads, uses('browser_status'), { hold: 'crash' }, reads, { hold: 'gone' }, opens] }] });
+    const { main, id, browser, machine } = await withBrowser({ prepare: shop, turns: [{ chunks: [opens, { hold: 'alert' }, reads, loomTool('browser_status'), { hold: 'crash' }, reads, { hold: 'gone' }, opens] }] });
     await ran(main, id, 1);
     browser.page.events.alert('Sure?');
     machine.release('alert');

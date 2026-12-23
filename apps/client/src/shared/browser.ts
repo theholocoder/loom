@@ -1,4 +1,5 @@
 import { UserError } from './errors';
+import { isWebLink } from './links';
 
 export type BrowserProblem = { kind: 'crashed' } | { kind: 'closed' } | { kind: 'unreachable'; why: string };
 
@@ -31,10 +32,7 @@ const SCHEME = /^[a-z][a-z0-9+.-]*:(?!\d)/i;
 const IPV4 = /^\d+\.\d+\.\d+\.\d+$/;
 
 export function siteOf(address: string): string | undefined {
-  if (!URL.canParse(address)) return undefined;
-  const { protocol, hostname } = new URL(address);
-  if (protocol !== 'http:' && protocol !== 'https:') return undefined;
-  return hostname.replace(/\.$/, '');
+  return isWebLink(address) ? new URL(address).hostname.replace(/\.$/, '') : undefined;
 }
 
 export function siteSaid(site: string | undefined): string {

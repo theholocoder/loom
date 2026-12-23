@@ -1,4 +1,5 @@
 import type { ScriptCall } from '../agents/adapter';
+import { loomToolOf } from './loom-tool-name';
 import type { PerSession } from './per-session';
 import type { ToolEvent, Transcripts } from './transcripts';
 
@@ -49,8 +50,8 @@ export class LinkCalls {
 }
 
 function linkToolOf(title: string): LinkTool | undefined {
-  const tool = /^(?:mcp__)?loom(?:__|[_.:-])link_(merge_request|issue)$/i.exec(title.trim())?.[1]?.toLowerCase();
-  return tool === 'merge_request' ? 'merge-request' : tool === 'issue' ? 'issue' : undefined;
+  const tool = loomToolOf(title);
+  return tool === 'link_merge_request' ? 'merge-request' : tool === 'link_issue' ? 'issue' : undefined;
 }
 
 function linkToolInput(input: string | undefined): string | undefined {

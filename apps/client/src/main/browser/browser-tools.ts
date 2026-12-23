@@ -9,6 +9,7 @@ import { ElementGone, NoSuchOption } from './page-action';
 import { IMAGE_IS_CONTENT, pageContent } from './page-content';
 import { linesOf, PageMoved } from './page-tree';
 import type { SiteAccess, SiteAnswer } from './site-access';
+import { queue } from '../queue';
 import { PageLate } from './time-limit';
 
 export interface BrowserToolsOptions {
@@ -33,14 +34,18 @@ const MAX_WAIT_S = 60;
 const LOOK_AGAIN_MS = 300;
 
 const erred = (text: string): ToolAnswer => ({ text, isError: true });
-const said = (...lines: (string | undefined | null | false)[]): ToolAnswer => ({ text: lines.filter(Boolean).join('\n'), isError: false });
+type Line = string | undefined | null | false;
+
+const linesSaid = (...lines: Line[]) => lines.filter(Boolean).join('\n');
+const said = (...lines: Line[]): ToolAnswer => ({ text: linesSaid(...lines), isError: false });
+const pageSaid = (address: string, title: string, ...more: Line[]) => pageContent(linesSaid(`address: ${address}`, title && `title: ${title}`, ...more));
 
 class Refusal extends Error {}
 
 const NO_PAGE = 'No page is open. Open one with browser_open.';
 
 export class BrowserTools {
-  private readonly queues = new Map<number, Promise<unknown>>();
+  private readonly queues = new Map<number, Promise<ToolAnswer>>();
   private readonly stops = new Map<number, number>();
   private readonly closedPanel = new Set<number>();
   private readonly screenshots = new Map<number, Attachment[]>();
@@ -49,11 +54,15 @@ export class BrowserTools {
 
   readonly tools: Record<string, (session: Session, args: Args) => Promise<ToolAnswer>> = {
     browser_status: (session) => this.attempt(() => this.status(session)),
-    browser_open: (session, args) => this.inTurn(session, (until) => this.showing(session, 'browser_open', args, () => this.open(session, args, until))),
-    browser_snapshot: (session, args) => this.inTurn(session, (until) => this.showing(session, 'browser_snapshot', args, () => this.snapshot(session, args, until))),
-    browser_act: (session, args) => this.inTurn(session, (until) => this.showing(session, 'browser_act', args, () => this.act(session, args, until))),
-    browser_wait_for: (session, args) => this.inTurn(session, (until) => this.showing(session, 'browser_wait_for', args, () => this.waitFor(session, args, until))),
+    browser_open: this.onPage('browser_open', (...call) => this.open(...call)),
+    browser_snapshot: this.onPage('browser_snapshot', (...call) => this.snapshot(...call)),
+    browser_act: this.onPage('browser_act', (...call) => this.act(...call)),
+    browser_wait_for: this.onPage('browser_wait_for', (...call) => this.waitFor(...call)),
   };
+
+  on(): boolean {
+    return this.options.on();
+  }
 
   runStarted(sessionId: number): void {
     this.closedPanel.delete(sessionId);
@@ -78,25 +87,25 @@ export class BrowserTools {
     return taken;
   }
 
+  private onPage(tool: string, act: (session: Session, args: Args, until: number) => Promise<ToolAnswer>) {
+    return (session: Session, args: Args) => this.inTurn(session, (until) => this.showing(session, tool, args, () => act(session, args, until)));
+  }
+
   private inTurn(session: Session, act: (until: number) => Promise<ToolAnswer>): Promise<ToolAnswer> {
     const { clock } = this.options;
     const until = clock.now() + CALL_MS;
     const stops = this.stops.get(session.id);
-    const before = this.queues.get(session.id) ?? Promise.resolve();
-    const turn = before.then(() =>
+    return queue(this.queues, session.id, () =>
       this.attempt(() => {
         if (this.stops.get(session.id) !== stops) throw new Refusal(STOPPED);
         if (clock.now() >= until) throw new Refusal('This call waited too long behind another one, so Loom did nothing. Call it again if you still need it.');
         return act(until);
       }),
     );
-    this.queues.set(session.id, turn);
-    void turn.then(() => this.queues.get(session.id) === turn && this.queues.delete(session.id));
-    return turn;
   }
 
   private async attempt(act: () => Promise<ToolAnswer>): Promise<ToolAnswer> {
-    if (!this.options.on()) return erred('Loom refused this call: the browser is turned off in Settings.');
+    if (!this.on()) return erred('Loom refused this call: the browser is turned off in Settings.');
     try {
       return await act();
     } catch (error) {
@@ -125,7 +134,7 @@ export class BrowserTools {
     const mayRead = sites.may(session.id, site);
     const size = page?.view.size();
     return said(
-      !state ? NO_PAGE : mayRead ? pageContent([`address: ${page?.view.address() || state.url}`, state.title && `title: ${state.title}`, page?.alert !== undefined && `alert: ${page.alert}`].filter(Boolean).join('\n')) : `site: ${site ?? 'none'}, which the user hasn't allowed you to use yet. Opening or reading it asks them.`,
+      !state ? NO_PAGE : mayRead ? pageSaid(page?.view.address() || state.url, state.title, page?.alert !== undefined && `alert: ${page.alert}`) : `site: ${site ?? 'none'}, which the user hasn't allowed you to use yet. Opening or reading it asks them.`,
       state && `state: ${stateSaid(state)}`,
       state && `control: ${state.control === 'user' ? `the user. ${USER_HAS_CONTROL}` : 'you'}`,
       size && `size: ${size.width} x ${size.height}`,
@@ -156,7 +165,7 @@ export class BrowserTools {
     return said(
       loaded ? 'The page is open. Read it with browser_snapshot.' : `The page is still loading after ${LOAD_WAIT_MS / 1000} seconds. Read what it shows so far with browser_snapshot.`,
       this.closedPanel.has(session.id) && "The user closed the Browser Panel during this run, so it stays closed and the page runs out of their sight. Don't tell them to look at it.",
-      pageContent([`address: ${page?.view.address() || state.url}`, state.title && `title: ${state.title}`, ...errors.lines].filter(Boolean).join('\n')),
+      pageSaid(page?.view.address() || state.url, state.title, ...errors.lines),
       ...errors.byLoom,
     );
   }
@@ -172,7 +181,7 @@ export class BrowserTools {
     return {
       ...said(
         state.loading && 'The page is still loading.',
-        pageContent([`address: ${page.view.address()}`, state.title && `title: ${state.title}`, ...errors.lines, 'page:', treeSaid(lines)].filter(Boolean).join('\n')),
+        pageSaid(page.view.address(), state.title, ...errors.lines, 'page:', treeSaid(lines)),
         ...errors.byLoom,
         image && IMAGE_IS_CONTENT,
         withheld,
@@ -198,9 +207,9 @@ export class BrowserTools {
     const url = page.view.address();
     const refs = browser.refsOf(session.id);
     const action = actionOf(args, (ref) => {
-      const found = refs.find(ref);
-      if (!found) throw new Refusal(goneSaid(ref));
-      return found.node;
+      const node = refs.find(ref);
+      if (node === undefined) throw new Refusal(goneSaid(ref));
+      return node;
     });
     const acting = (page.acting = new AbortController());
     const interrupted = new Promise<Interruption>((stop) => acting.signal.addEventListener('abort', () => stop(acting.signal.reason as Interruption)));

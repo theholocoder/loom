@@ -18,7 +18,7 @@ const models = [
   { providerID: 'anthropic', id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', variants: ['low', 'high'] },
   { providerID: 'anthropic', id: 'claude-fable-5-2', name: 'Claude Fable 5.2', variants: ['high', 'max'] },
 ];
-export const loomTool = (name: string, args: Record<string, unknown>) => ({ loomTool: { name, arguments: args } });
+export const loomTool = (name: string, args: Record<string, unknown> = {}) => ({ loomTool: { name, arguments: args } });
 export const startSession = (args: Record<string, unknown>) => loomTool('start_session', args);
 export const toolOutputs = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'tool' && i.title.startsWith('loom_') ? [{ status: i.status, output: i.output ?? '' }] : []));
 export const turnDone = (main: MainHarness, id: number) => waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Done.'), { sessionId: id });

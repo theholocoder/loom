@@ -10,6 +10,10 @@ export function PageView({ sessionId, over }: { sessionId: number; over?: ReactN
   const host = useRef<HTMLDivElement>(null);
   const [still, setStill] = useState<string>();
   const [hidden, setHidden] = useState(false);
+  const hasOver = useRef(false);
+  useLayoutEffect(() => {
+    hasOver.current = !!over;
+  }, [over]);
   useLayoutEffect(() => {
     let frame = 0;
     let placed = '';
@@ -17,7 +21,7 @@ export function PageView({ sessionId, over }: { sessionId: number; over?: ReactN
     let covered = false;
     let picture: string | undefined;
     const call = (work: Promise<unknown>) => void work.catch((error: unknown) => console.warn('could not place the page:', error));
-    const hide = () => call(api.invoke('browser.place', { id: sessionId, visible: false }));
+    const hide = () => call(api.invoke('browser.place', { id: sessionId, visible: false, over: false }));
     const forget = () => {
       if (picture) URL.revokeObjectURL(picture);
       picture = undefined;
@@ -48,13 +52,15 @@ export function PageView({ sessionId, over }: { sessionId: number; over?: ReactN
       frame = requestAnimationFrame(follow);
       const page = host.current;
       if (!page) return;
-      if (isCovered(page) !== covered) void (covered ? reveal() : cover());
-      if (covered) return;
       const { x, y, width, height } = page.getBoundingClientRect();
-      const at = `${x} ${y} ${width} ${height} ${window.devicePixelRatio}`;
+      const rect = { x, y, width, height };
+      if (isCovered(page, rect) !== covered) void (covered ? reveal() : cover());
+      if (covered) return;
+      const over = hasOver.current;
+      const at = `${x} ${y} ${width} ${height} ${window.devicePixelRatio} ${over}`;
       if (at === placed) return;
       placed = at;
-      call(api.invoke('browser.place', { id: sessionId, rect: { x, y, width, height }, visible: true }));
+      call(api.invoke('browser.place', { id: sessionId, rect, visible: true, over }));
     };
     follow();
     return () => {
@@ -69,7 +75,7 @@ export function PageView({ sessionId, over }: { sessionId: number; over?: ReactN
   return (
     <div ref={host} className="browser-page">
       {still && <img alt="" src={still} />}
-      {over && !hidden && <PageOverlay host={host}>{over}</PageOverlay>}
+      {over && !hidden && <PageOverlay>{over}</PageOverlay>}
     </div>
   );
 }

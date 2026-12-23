@@ -252,7 +252,6 @@ export class FakeMain implements LoomApi {
       'browser.control': () => {},
       'browser.scroll': () => {},
       'browser.place': () => {},
-      'browser.overlay': () => {},
       'browser.still': () => new Uint8Array([1]),
       'browser.clearData': () => {},
       'about.dismissUpdated': () => this.publish('about', { ...this.value('about'), updated: false }),
@@ -278,11 +277,12 @@ export class FakeMain implements LoomApi {
     const [{ sessionId }] = params as TopicArgs<'panels'>;
     const session = this.value('sessions').find((s) => s.id === sessionId);
     const hasGit = !session || usesGit(session, this.value('projects').find((p) => p.id === session.projectId));
-    return servedPanels(value as SessionPanels, this.value('settings').layout, (id) => !running.has(id), hasGit) as Topics[T];
+    const { layout, browser } = this.value('settings');
+    return servedPanels(value as SessionPanels, { layout, ended: (id) => !running.has(id), usesGit: hasGit, browserOn: browser }) as Topics[T];
   }
 
-  calls(command: CommandName): unknown[] {
-    return this.invoked.filter((i) => i.command === command).map((i) => i.params);
+  calls<C extends CommandName>(command: C): Commands[C]['params'][] {
+    return this.invoked.filter((i) => i.command === command).map((i) => i.params as Commands[C]['params']);
   }
 
   private settingsCommands(): Pick<Handlers, keyof typeof SETTINGS_COMMANDS> {

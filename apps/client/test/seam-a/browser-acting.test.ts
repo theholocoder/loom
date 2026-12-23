@@ -3,7 +3,8 @@ import { ElementGone, NoSuchOption } from '../../src/main/browser/page-action';
 import { PageLate } from '../../src/main/browser/time-limit';
 import type { BrowserPage } from '../../src/shared/browser';
 import { eventually, type MainHarness } from './harness';
-import { pageOf, ran, uses, withBrowser, type StandInPage } from './browser';
+import { pageOf, ran, withBrowser, type StandInPage } from './browser';
+import { loomTool } from './nested-sessions';
 
 const shop = (page: StandInPage) => {
   page.tree = [
@@ -12,8 +13,8 @@ const shop = (page: StandInPage) => {
     { id: 13, role: 'combobox', name: 'Size', depth: 0 },
   ];
 };
-const looks = [uses('browser_open', { address: '3000' }), uses('browser_snapshot')];
-const act = (action: string, args: Record<string, unknown> = {}) => uses('browser_act', { action, ...args });
+const looks = [loomTool('browser_open', { address: '3000' }), loomTool('browser_snapshot')];
+const act = (action: string, args: Record<string, unknown> = {}) => loomTool('browser_act', { action, ...args });
 
 describe('browser_act', () => {
   it('does each action on the element of a reference, named in the conversation', async () => {
@@ -123,7 +124,7 @@ describe('browser_act', () => {
 
 describe('who has control', () => {
   it('stops the agent’s action when the user takes it, and refuses the next, though the agent can still read', async () => {
-    const { main, id, browser, machine } = await withBrowser({ prepare: shop, turns: [{ chunks: [...looks, { hold: 'act' }, act('type', { ref: 'e1', text: 'Grace' }), act('click', { ref: 'e2' }), uses('browser_open', { address: '3000' }), uses('browser_snapshot'), uses('browser_wait_for', { text: 'Add' }), uses('browser_status'), { hold: 'back' }, act('click', { ref: 'e2' })] }] });
+    const { main, id, browser, machine } = await withBrowser({ prepare: shop, turns: [{ chunks: [...looks, { hold: 'act' }, act('type', { ref: 'e1', text: 'Grace' }), act('click', { ref: 'e2' }), loomTool('browser_open', { address: '3000' }), loomTool('browser_snapshot'), loomTool('browser_wait_for', { text: 'Add' }), loomTool('browser_status'), { hold: 'back' }, act('click', { ref: 'e2' })] }] });
     await ran(main, id, 2);
     let stopped: unknown;
     browser.page.onAct = (_action, signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject((stopped = signal.reason))));
@@ -193,7 +194,7 @@ describe('browser_wait_for', () => {
   it('waits for a text, an element or an address to be there or gone', async () => {
     const { main, id, browser, machine } = await withBrowser({
       prepare: shop,
-      turns: [{ chunks: [...looks, uses('browser_wait_for', { element: 'button "Add"' }), { hold: 'wait' }, uses('browser_wait_for', { text: 'Saved', seconds: 60 }), uses('browser_wait_for', { text: 'Saved', gone: true, seconds: 60 }), uses('browser_wait_for', { address: '/orders/', seconds: 60 })] }],
+      turns: [{ chunks: [...looks, loomTool('browser_wait_for', { element: 'button "Add"' }), { hold: 'wait' }, loomTool('browser_wait_for', { text: 'Saved', seconds: 60 }), loomTool('browser_wait_for', { text: 'Saved', gone: true, seconds: 60 }), loomTool('browser_wait_for', { address: '/orders/', seconds: 60 })] }],
     });
     await ran(main, id, 3);
     ticks(main);
@@ -212,7 +213,7 @@ describe('browser_wait_for', () => {
   });
 
   it('gives up after its time, and refuses to wait for nothing', async () => {
-    const { main, id } = await withBrowser({ prepare: shop, turns: [{ chunks: [...looks, uses('browser_wait_for', { text: 'Saved', seconds: 0.2 }), uses('browser_wait_for')] }] });
+    const { main, id } = await withBrowser({ prepare: shop, turns: [{ chunks: [...looks, loomTool('browser_wait_for', { text: 'Saved', seconds: 0.2 }), loomTool('browser_wait_for')] }] });
     ticks(main);
 
     const [late, nothing] = (await ran(main, id, 4)).slice(2);

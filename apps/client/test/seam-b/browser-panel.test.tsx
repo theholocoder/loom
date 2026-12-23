@@ -44,8 +44,7 @@ function shown({ page = null, panels = SHOWN, servers = [], browser = true, hand
   return main;
 }
 
-const asked = <C extends keyof Commands>(main: FakeMain, command: C) => main.invoked.filter((c) => c.command === command).map((c) => c.params as Commands[C]['params']);
-const lastPlace = (main: FakeMain) => asked(main, 'browser.place').at(-1);
+const lastPlace = (main: FakeMain) => main.calls('browser.place').at(-1);
 const address = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Address' });
 
 describe('the Browser Panel', () => {
@@ -61,7 +60,7 @@ describe('the Browser Panel', () => {
     fireEvent.focus(address());
     fireEvent.change(address(), { target: { value: 'devbox:8080' } });
     fireEvent.submit(address().form!);
-    expect(asked(main, 'browser.open')).toEqual([
+    expect(main.calls('browser.open')).toEqual([
       { id: 7, address: '5173' },
       { id: 7, address: 'devbox:8080' },
     ]);
@@ -85,14 +84,14 @@ describe('the Browser Panel', () => {
     const main = shown({ page: PAGE });
     await waitFor(() => expect(lastPlace(main)).toMatchObject({ id: 7, visible: true }));
     act(() => main.publish('panels', HIDDEN_PANELS, { sessionId: session.id }));
-    expect(lastPlace(main)).toEqual({ id: 7, visible: false });
+    expect(lastPlace(main)).toEqual({ id: 7, visible: false, over: false });
   });
 
   it('reloads from the address bar', () => {
     const main = shown({ page: PAGE });
     expect(address().value).toBe('localhost:5173');
     fireEvent.click(screen.getByRole('button', { name: 'Reload the page' }));
-    expect(asked(main, 'browser.reload')).toEqual([{ id: 7 }]);
+    expect(main.calls('browser.reload')).toEqual([{ id: 7 }]);
   });
 
   it.each([
@@ -103,7 +102,7 @@ describe('the Browser Panel', () => {
     const main = shown({ page: { ...PAGE, problem } });
     expect(screen.getByRole('alert').textContent).toContain(title);
     fireEvent.click(screen.getByRole('button', { name: again }));
-    expect(asked(main, 'browser.reload')).toEqual([{ id: 7 }]);
+    expect(main.calls('browser.reload')).toEqual([{ id: 7 }]);
   });
 });
 
@@ -145,19 +144,19 @@ describe('a server in the Glance strip', () => {
     const main = shown({ servers: [server], panels: HIDDEN_PANELS });
     openServers();
     fireEvent.click(screen.getByRole('button', { name: ':5173' }));
-    await waitFor(() => expect(asked(main, 'sessions.setPanels').at(-1)?.panels.side).toMatchObject({ shown: 'browser', open: true }));
-    expect(asked(main, 'browser.open')).toEqual([{ id: 7, address: '5173' }]);
+    await waitFor(() => expect(main.calls('sessions.setPanels').at(-1)?.panels.side).toMatchObject({ shown: 'browser', open: true }));
+    expect(main.calls('browser.open')).toEqual([{ id: 7, address: '5173' }]);
 
     openServers();
     fireEvent.click(screen.getByRole('button', { name: 'Open vite in your own browser' }));
-    expect(asked(main, 'links.open')).toEqual([{ url: 'http://localhost:5173' }]);
+    expect(main.calls('links.open')).toEqual([{ url: 'http://localhost:5173' }]);
   });
 
   it('opens in the user’s own browser while the experiment is off', () => {
     const main = shown({ servers: [server], browser: false, panels: HIDDEN_PANELS });
     openServers();
     fireEvent.click(screen.getByRole('button', { name: ':5173' }));
-    expect(asked(main, 'links.open')).toEqual([{ url: 'http://localhost:5173' }]);
+    expect(main.calls('links.open')).toEqual([{ url: 'http://localhost:5173' }]);
   });
 });
 
@@ -177,7 +176,7 @@ describe('who has control of the page', () => {
     expect(over.queryByTestId('browser-veil')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Give back' }));
 
-    expect(asked(main, 'browser.control')).toEqual([
+    expect(main.calls('browser.control')).toEqual([
       { id: session.id, control: 'user' },
       { id: session.id, control: 'agent' },
     ]);
@@ -212,8 +211,8 @@ describe('who has control of the page', () => {
     fireEvent.pointerDown(veil);
     fireEvent.click(over.getByRole('button', { name: 'Take control' }));
 
-    expect(asked(main, 'browser.scroll')).toEqual([{ id: session.id, at: { x: 5, y: 6 }, by: { x: 0, y: 120 } }]);
-    expect(asked(main, 'browser.control')).toEqual([{ id: session.id, control: 'user' }]);
+    expect(main.calls('browser.scroll')).toEqual([{ id: session.id, at: { x: 5, y: 6 }, by: { x: 0, y: 120 } }]);
+    expect(main.calls('browser.control')).toEqual([{ id: session.id, control: 'user' }]);
   });
 
   it('is not offered with no page, or one that is gone', () => {
@@ -226,10 +225,10 @@ describe('who has control of the page', () => {
   it('steps aside while Loom draws over the page', async () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 100));
     const main = shown({ page: PAGE });
-    await waitFor(() => expect(asked(main, 'browser.overlay').at(-1)?.visible).toBe(true));
+    await waitFor(() => expect(lastPlace(main)).toMatchObject({ visible: true, over: true }));
 
     fireEvent.click(screen.getByRole('button', { name: 'More for Browser' }));
 
-    await waitFor(() => expect(asked(main, 'browser.overlay').at(-1)).toEqual({ visible: false }));
+    await waitFor(() => expect(lastPlace(main)).toMatchObject({ visible: false, over: false }));
   });
 });

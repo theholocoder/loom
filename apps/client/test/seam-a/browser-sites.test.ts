@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ApprovalDecision, ApprovalItem } from '../../src/shared/api';
-import { ran, uses, withBrowser, type StandInPage } from './browser';
+import { ran, withBrowser, type StandInPage } from './browser';
+import { loomTool } from './nested-sessions';
 import { eventually, waitFor, type MainHarness } from './harness';
 
 const BANK = 'https://bank.example/';
@@ -9,9 +10,9 @@ const LOCAL = 'http://localhost:3000/';
 const page = (standIn: StandInPage) => {
   standIn.tree = [{ id: 11, role: 'button', name: 'Pay', depth: 0 }];
 };
-const opens = (address: string) => uses('browser_open', { address });
-const reads = uses('browser_snapshot');
-const clicks = uses('browser_act', { action: 'click', ref: 'e1' });
+const opens = (address: string) => loomTool('browser_open', { address });
+const reads = loomTool('browser_snapshot');
+const clicks = loomTool('browser_act', { action: 'click', ref: 'e1' });
 
 async function asked(main: MainHarness, id: number, times = 1): Promise<ApprovalItem[]> {
   const of = (items: { kind: string }[]) => items.filter((item): item is ApprovalItem => item.kind === 'approval');
@@ -100,7 +101,7 @@ describe('A site that isn’t local', () => {
   });
 
   it('is asked for before the agent reads or uses a page the user took there', async () => {
-    const { main, id, browser, machine } = await withBrowser({ prepare: page, turns: [{ chunks: [opens('3000'), reads, { hold: 'gone' }, uses('browser_status'), clicks, reads, 'Done.'] }] });
+    const { main, id, browser, machine } = await withBrowser({ prepare: page, turns: [{ chunks: [opens('3000'), reads, { hold: 'gone' }, loomTool('browser_status'), clicks, reads, 'Done.'] }] });
     await ran(main, id, 2);
     await main.api.invoke('browser.control', { id, control: 'user' });
     await main.api.invoke('browser.open', { id, address: `${BANK}account?token=1` });

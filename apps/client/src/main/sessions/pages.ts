@@ -1,6 +1,7 @@
 import { localImagePath } from '../../shared/image-paths';
 import type { BridgeCall } from '../environments/exec';
 import { READ_FILE_TIMEOUT_MS } from './local-files';
+import { loomToolOf } from './loom-tool-name';
 
 export const MAX_PAGE_BYTES = 1024 * 1024;
 const MAX_PAGE_TITLE = 200;
@@ -21,7 +22,7 @@ export interface PageFile {
 export type AskedPage = RenderedPage | PageFile;
 
 export function isRenderTool(name: string): boolean {
-  return /^(?:mcp__)?loom(?:__|[_.:-])render_html$/i.test(name.trim());
+  return loomToolOf(name) === 'render_html';
 }
 
 export function askedPageIn(input: string | undefined): AskedPage | undefined {

@@ -303,8 +303,9 @@ export function withGitPanelsOf(panels: SessionPanels, before: SessionPanels): S
   }, panels);
 }
 
-export function servedPanels(panels: SessionPanels, layout: LayoutSettings, ended: (terminal: number) => boolean, usesGit: boolean): SessionPanels {
-  return inLayout(withoutTerminals(usesGit ? panels : withoutGitPanels(panels), ended), layout);
+export function servedPanels(panels: SessionPanels, { layout, ended, usesGit, browserOn }: { layout: LayoutSettings; ended: (terminal: number) => boolean; usesGit: boolean; browserOn: boolean }): SessionPanels {
+  const offered = browserOn ? panels : withoutPanel(panels, 'browser');
+  return inLayout(withoutTerminals(usesGit ? offered : withoutGitPanels(offered), ended), layout);
 }
 
 export function inLayout(panels: SessionPanels, layout: LayoutSettings): SessionPanels {

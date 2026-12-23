@@ -146,6 +146,8 @@ type Run = { background?: true; interruption?: Interruption };
 const OUTPUT_PUBLISHED_EVERY_MS = 1000;
 const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed', 'closed', 'question-asked']);
 type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; asks?: string; error?: string };
+type AgentRequestId = string;
+type Asker = AgentRequestId | ((answer: SiteAnswer) => void);
 type LastRun = { waitingReason: 'finished' } | { waitingReason: 'error'; error: string };
 type Failure = { source: ErrorSource; evenIfWaiting?: boolean; limitResetsAt?: number };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
@@ -214,10 +216,8 @@ export class Sessions {
   private readonly mergeRequestEnding = new Set<number>();
   private readonly archivedFrom: Map<number, Pick<StatusChange, 'waitingReason' | 'error'>>;
   private readonly removing = new Set<number>();
-  private readonly asks: Map<number, Map<number, string>>;
+  private readonly asks: Map<number, Map<number, Asker>>;
   private readonly grants: Map<number, Set<ApprovalCategory>>;
-  private readonly siteAsks = new Map<string, (answer: SiteAnswer) => void>();
-  private sitesAsked = 0;
   private readonly approvedCalls: Map<number, Set<string>>;
   private readonly denyMessages: Map<number, string>;
   private readonly switching: Map<number, Promise<void>>;
@@ -288,7 +288,7 @@ export class Sessions {
     this.forks = new SessionForks({ store, transcripts, attachments: options.attachments, agentImages: this.agentImages, forksOf: (session) => this.adapterOf(session).forks, inRun: inRunOrAsking });
     this.runCards = new RunCards({ perSession, store, transcripts });
     this.userCommands = new UserCommands({ clock, perSession, store, transcripts, environmentOf, lastEnded: (id, end) => this.lastUserCommandEnded(id, end.kind === 'stopped') });
-    this.browserCalls = new BrowserCalls({ perSession, whatOf: options.browser.whatOf, takeScreenshots: (id) => options.browser.takeScreenshots(id) });
+    this.browserCalls = new BrowserCalls({ perSession, browser: options.browser });
     this.linkCalls = new LinkCalls({ perSession, transcripts, link: (id, tool, named) => this.linkNamed(id, tool, named) });
     this.nestedSessionTools = new NestedSessionTools({
       sessions: () => store.values(),
@@ -450,6 +450,11 @@ export class Sessions {
 
   list(): Session[] {
     return this.store.list().map(withUserCommandsRunning);
+  }
+
+  find(id: number): Session | undefined {
+    const session = this.store.find(id);
+    return session && withUserCommandsRunning(session);
   }
 
   async create(params: Commands['sessions.create']['params'], options: { title?: string; parentId?: number } = {}): Promise<Session> {
@@ -1321,7 +1326,7 @@ export class Sessions {
     const item = items[itemId];
     if (item?.kind !== 'question') throw new Error('There is no such question in this Session.');
     const requestId = this.asks.get(id)?.get(itemId);
-    if (item.state !== 'asked' || requestId === undefined) throw new UserError('The agent is no longer asking this question.');
+    if (item.state !== 'asked' || typeof requestId !== 'string') throw new UserError('The agent is no longer asking this question.');
     const values = answer === null ? null : checkAnswer(item.fields, answer);
     this.settleAsk(id, itemId, answer === null ? { ...item, state: 'dismissed' } : { ...item, state: 'answered', answer: values! });
     this.live.get(id)?.answer(requestId, { kind: 'question', answer: values });
@@ -1338,7 +1343,7 @@ export class Sessions {
       if (this.store.get(other).projectId !== projectId) continue;
       for (const [seq, requestId] of [...asked.entries()]) {
         const card = this.transcripts.of(other).value[seq];
-        if (card?.kind !== 'trust') continue;
+        if (card?.kind !== 'trust' || typeof requestId !== 'string') continue;
         this.settleAsk(other, seq, { ...card, state: trusted ? 'trusted' : 'untrusted' });
         this.live.get(other)?.answer(requestId, { kind: 'trust', trusted });
       }
@@ -1350,8 +1355,8 @@ export class Sessions {
     this.store.get(id);
     const item = (await this.transcripts.load(id)).value[itemId];
     if (item?.kind !== 'approval') throw new Error('There is no such Approval request in this Session.');
-    const requestId = this.asks.get(id)?.get(itemId);
-    if (item.state !== 'asked' || requestId === undefined) throw new UserError('The agent is no longer asking for this approval.');
+    const asker = this.asks.get(id)?.get(itemId);
+    if (item.state !== 'asked' || asker === undefined) throw new UserError('The agent is no longer asking for this approval.');
     if (decision !== 'once' && decision !== 'session' && decision !== 'always' && decision !== 'deny') throw new Error(`"${String(decision)}" is not a decision on an Approval request.`);
     if (decision === 'session' && item.defaultBranch) throw new UserError(`A push to ${item.defaultBranch}, the default branch, always asks: approve it once, or deny it.`);
     if (decision === 'session' && !item.category && item.actionKind !== 'site') throw new UserError("Loom can't tell what kind of action this is, so it can only be approved once.");
@@ -1359,10 +1364,10 @@ export class Sessions {
     if (message !== undefined && typeof message !== 'string') throw new Error('A message to the agent must be text.');
     const agent = this.live.get(id);
     const said = message?.trim();
-    if (this.siteAsks.has(requestId)) {
+    if (typeof asker === 'function') {
       if (said) this.resetAutoPrompts(id);
       this.settleAsk(id, itemId, { ...item, state: APPROVAL_STATES[decision], ...(decision === 'deny' && said && { message: said }) });
-      this.answerSite(requestId, decision === 'deny' ? { decision, message: said } : { decision });
+      asker(decision === 'deny' ? { decision, message: said } : { decision });
       return;
     }
     if (decision === 'deny') {
@@ -1371,12 +1376,12 @@ export class Sessions {
         this.resetAutoPrompts(id);
       }
       this.settleAsk(id, itemId, { ...item, state: 'denied', ...(said ? { message: said } : {}) });
-      agent?.answer(requestId, { kind: 'approval', approved: false });
+      agent?.answer(asker, { kind: 'approval', approved: false });
       return;
     }
     this.approveCall(id, item.toolCallId);
     this.settleAsk(id, itemId, { ...item, state: APPROVAL_STATES[decision] });
-    agent?.answer(requestId, { kind: 'approval', approved: true, ...(decision === 'always' && { always: true }) });
+    agent?.answer(asker, { kind: 'approval', approved: true, ...(decision === 'always' && { always: true }) });
     if (decision !== 'session') return;
     const category = item.category!;
     const grants = this.grants.get(id) ?? new Set();
@@ -1428,38 +1433,30 @@ export class Sessions {
   askSite(id: number, site: string): Promise<SiteAnswer> {
     if (!this.inRun(id) || this.runs.get(id)?.interruption) return Promise.resolve({ decision: 'unasked' });
     return new Promise((answer) => {
-      const requestId = `loom:site:${++this.sitesAsked}`;
-      this.siteAsks.set(requestId, answer);
-      this.ask(id, requestId, { kind: 'approval', title: `Use ${site} in the browser`, tool: 'Browser', actionKind: 'site', detail: site, always: true, state: 'asked' });
+      this.ask(id, answer, { kind: 'approval', title: `Use ${site} in the browser`, tool: 'Browser', actionKind: 'site', detail: site, always: true, state: 'asked' });
     });
   }
 
   private expireSiteAsks(id: number): void {
-    for (const [seq, requestId] of [...(this.asks.get(id) ?? [])]) {
+    for (const [seq, asker] of [...(this.asks.get(id) ?? [])]) {
       const card = this.transcripts.of(id).value[seq];
-      if (card?.kind !== 'approval' || !this.siteAsks.has(requestId)) continue;
+      if (card?.kind !== 'approval' || typeof asker !== 'function') continue;
       this.settleAsk(id, seq, { ...card, state: 'expired' });
-      this.answerSite(requestId, { decision: 'unasked' });
+      asker({ decision: 'unasked' });
     }
-  }
-
-  private answerSite(requestId: string, answer: SiteAnswer): boolean {
-    const asked = this.siteAsks.get(requestId);
-    this.siteAsks.delete(requestId);
-    asked?.(answer);
-    return asked !== undefined;
   }
 
   private denyApprovals(id: number): void {
     const asked = this.asks.get(id);
     if (!asked) return;
     const agent = this.live.get(id);
-    for (const [seq, requestId] of [...asked.entries()]) {
+    for (const [seq, asker] of [...asked.entries()]) {
       const card = this.transcripts.of(id).value[seq];
       if (card?.kind !== 'approval') continue;
       asked.delete(seq);
       this.transcripts.replace(id, { ...card, state: 'denied' });
-      if (!this.answerSite(requestId, { decision: 'deny' })) agent?.answer(requestId, { kind: 'approval', approved: false });
+      if (typeof asker === 'function') asker({ decision: 'deny' });
+      else agent?.answer(asker, { kind: 'approval', approved: false });
     }
     if (asked.size === 0) this.asks.delete(id);
   }
@@ -2558,13 +2555,13 @@ export class Sessions {
     return !this.inRun(id) && !this.archiving.has(id) && !this.deleting.has(id) && !this.removing.has(session.projectId);
   }
 
-  private ask(id: number, requestId: string, card: AskCard): void {
+  private ask(id: number, asker: Asker, card: AskCard): void {
     this.transcripts.endStreaming(id);
     this.transcripts.add(id, card);
     const seq = this.transcripts.of(id).value.length - 1;
     let asked = this.asks.get(id);
     if (!asked) this.asks.set(id, (asked = new Map()));
-    asked.set(seq, requestId);
+    asked.set(seq, asker);
     this.setStatus(id, { status: 'waiting', ...askedBy(card) });
   }
 
@@ -2666,7 +2663,7 @@ export class Sessions {
     const items = this.transcripts.of(id).value;
     const asked = [...(this.asks.get(id) ?? [])];
     const kept = new Map(asked.filter(([seq]) => this.fromRunningSubagent(id, items[seq])));
-    for (const [seq, requestId] of asked) if (!kept.has(seq)) this.answerSite(requestId, { decision: 'unasked' });
+    for (const [seq, asker] of asked) if (!kept.has(seq) && typeof asker === 'function') asker({ decision: 'unasked' });
     if (kept.size) this.asks.set(id, kept);
     else this.asks.delete(id);
     this.approvedCalls.delete(id);

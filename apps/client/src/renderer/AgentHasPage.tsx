@@ -17,11 +17,9 @@ export function useLingering(sentence: string | undefined): string | undefined {
 
 export function AgentHasPage({ acting, onTakeControl, onScroll }: { acting: string | undefined; onTakeControl: () => void; onScroll: (at: Point, by: Point) => void }) {
   const [nudges, setNudges] = useState(0);
-  const [nudged, setNudged] = useState(false);
   useEffect(() => {
     if (!nudges) return;
-    setNudged(true);
-    const end = setTimeout(() => setNudged(false), NUDGE_LASTS_MS);
+    const end = setTimeout(() => setNudges(0), NUDGE_LASTS_MS);
     return () => clearTimeout(end);
   }, [nudges]);
   return (
@@ -32,7 +30,7 @@ export function AgentHasPage({ acting, onTakeControl, onScroll }: { acting: stri
         onPointerDown={() => setNudges((times) => times + 1)}
         onWheel={({ clientX, clientY, deltaX, deltaY }) => onScroll({ x: clientX, y: clientY }, { x: deltaX, y: deltaY })}
       />
-      {nudged ? (
+      {nudges > 0 ? (
         <div className="browser-caption nudge" role="status">
           <Bot className="sm" />
           <span className="ellipsis">The agent has control</span>

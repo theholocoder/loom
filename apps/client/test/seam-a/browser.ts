@@ -5,6 +5,7 @@ import type { PageFrame } from '../../src/main/browser/page-tree';
 import type { Control, Point, Rect } from '../../src/shared/browser';
 import { startMain, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
 import { DEFAULT_SESSION_PANELS, withPanelAt, type SessionPanels } from '../../src/shared/panels';
+import { signedIn } from './nested-sessions';
 
 export class StandInPage implements Page {
   readonly loaded: string[] = [];
@@ -131,7 +132,7 @@ export const WITH_BROWSER: SessionPanels = withPanelAt(DEFAULT_SESSION_PANELS, '
 export async function withBrowser({ turns = [{ chunks: ['Done.'] }], on = true, sessions = 1, prepare }: { turns?: AcpTurn[]; on?: boolean; sessions?: number; prepare?: (page: StandInPage) => void } = {}) {
   const machine = tempMachine();
   const checkout = machine.gitClone(machine.gitOrigin('shop', 'main'), 'shop');
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }], acp: { turns } });
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
   const browser = new StandInBrowser(prepare);
   const main = await startMain({ machine, browser });
   await waitFor(main.api, 'environments', (all) => all.some((e) => e.agents?.some((a) => a.state === 'ready')));
@@ -145,10 +146,6 @@ export async function withBrowser({ turns = [{ chunks: ['Done.'] }], on = true, 
 export const pageOf = (main: MainHarness, sessionId: number) => waitFor(main.api, 'browserPage', () => true, { sessionId });
 
 export const loaded = (main: MainHarness, sessionId: number) => waitFor(main.api, 'browserPage', (page) => page?.loading === false, { sessionId });
-
-type Chunk = NonNullable<AcpTurn['chunks']>[number];
-
-export const uses = (name: string, args: Record<string, unknown> = {}): Chunk => ({ loomTool: { name, arguments: args } });
 
 export const toolCards = (items: TranscriptItem[]): ToolItem[] => items.filter((item): item is ToolItem => item.kind === 'tool');
 

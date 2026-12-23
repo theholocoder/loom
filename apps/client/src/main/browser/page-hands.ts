@@ -1,8 +1,9 @@
 import type { Point } from '../../shared/browser';
 import type { ClosedFrames } from './closed-frames';
+import { boundsOf, hasNoLayout } from './page-geometry';
 import { ElementGone, NoSuchOption, type PageAction, type Target } from './page-action';
 import type { PageDebugger } from './page-debugger';
-import { keyStroke, usesClipboard } from './page-keys';
+import { keyStroke, usesClipboard, type KeyStroke } from './page-keys';
 
 const READINGS = 60;
 const READING_MS = 25;
@@ -95,8 +96,7 @@ export class PageHands {
     }
     this.closed.checkKeyboard();
     if (replace) {
-      await this.page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2, commands: ['selectAll'] });
-      await this.page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 });
+      await this.strike(keyStroke('Control+a')!, { commands: ['selectAll'] });
       if (text === '') return this.press('Delete');
     }
     const letters = [...text];
@@ -114,7 +114,11 @@ export class PageHands {
     if (!stroke) throw new Error(`“${key}” isn't a key. Use names such as Enter, Escape, ArrowDown, a or Control+a`);
     if (usesClipboard(stroke)) throw new Error("this key uses the clipboard, which is the user's. Type the text instead");
     this.closed.checkKeyboard();
-    await this.page.send('Input.dispatchKeyEvent', { type: stroke.text === undefined ? 'rawKeyDown' : 'keyDown', ...stroke });
+    await this.strike(stroke);
+  }
+
+  private async strike(stroke: KeyStroke, more: object = {}): Promise<void> {
+    await this.page.send('Input.dispatchKeyEvent', { type: stroke.text === undefined ? 'rawKeyDown' : 'keyDown', ...stroke, ...more });
     const { text: _, ...up } = stroke;
     await this.page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...up });
   }
@@ -191,20 +195,15 @@ export class PageHands {
     const { quads } = await this.onNode<{ quads: number[][] }>('DOM.getContentQuads', node);
     const quad = quads[0];
     if (!quad) throw new Error("the element isn't visible");
-    const { width, height } = await this.viewport();
-    const [xs, ys] = [quad.filter((_, i) => i % 2 === 0), quad.filter((_, i) => i % 2 === 1)];
-    const middle = (values: number[], end: number) => (Math.max(0, Math.min(...values)) + Math.min(end, Math.max(...values))) / 2;
-    return { x: middle(xs, width), y: middle(ys, height) };
+    const { width, height } = await this.page.viewport();
+    const bounds = boundsOf(quad);
+    const middle = (from: number, length: number, end: number) => (Math.max(0, from) + Math.min(end, from + length)) / 2;
+    return { x: middle(bounds.x, bounds.width, width), y: middle(bounds.y, bounds.height, height) };
   }
 
   private async middle(): Promise<Point> {
-    const { width, height } = await this.viewport();
+    const { width, height } = await this.page.viewport();
     return { x: width / 2, y: height / 2 };
-  }
-
-  private async viewport(): Promise<{ width: number; height: number }> {
-    const { cssLayoutViewport } = await this.page.send<{ cssLayoutViewport: { clientWidth: number; clientHeight: number } }>('Page.getLayoutMetrics');
-    return { width: cssLayoutViewport.clientWidth, height: cssLayoutViewport.clientHeight };
   }
 
   private async call<T>(node: number, run: (this: Element, given: string) => T, given: string): Promise<T> {
@@ -219,7 +218,7 @@ export class PageHands {
     } catch (error) {
       const why = (error as Error).message;
       if (/no node with given id|node is detached|could not find node|does not belong to the document/i.test(why)) throw new ElementGone(why);
-      if (/does not have a layout object|could not compute content quads/i.test(why)) throw new Error("the element isn't visible", { cause: error });
+      if (hasNoLayout(error as Error)) throw new Error("the element isn't visible", { cause: error });
       if (/not focusable/i.test(why)) throw new Error("the element can't take the keyboard", { cause: error });
       throw error;
     }

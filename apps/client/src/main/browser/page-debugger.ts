@@ -1,5 +1,5 @@
 import type { WebContents } from 'electron';
-import { siteOf } from '../../shared/browser';
+import { siteOf, type Rect } from '../../shared/browser';
 import { allFramesOpen } from './closed-frames';
 import type { PageEvents } from './page';
 import { nodesOf, PageMoved, type AxNode, type PageFrame } from './page-tree';
@@ -78,6 +78,11 @@ export class PageDebugger {
     const after = new Map((await this.frameTree()).map(({ frame }) => [frame.id, frame.loaderId]));
     if (before.some(({ frame }) => after.get(frame.id) !== frame.loaderId)) throw new PageMoved('the page changed while Loom read it: read it again');
     return frames;
+  }
+
+  async viewport(): Promise<Rect> {
+    const { cssLayoutViewport: shown } = await this.send<{ cssLayoutViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number } }>('Page.getLayoutMetrics');
+    return { x: shown.pageX, y: shown.pageY, width: shown.clientWidth, height: shown.clientHeight };
   }
 
   async mainFrameId(): Promise<string> {

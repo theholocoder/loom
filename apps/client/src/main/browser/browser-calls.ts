@@ -1,14 +1,12 @@
 import type { Attachment } from '../../shared/api';
+import { loomToolOf } from '../sessions/loom-tool-name';
 import type { PerSession } from '../sessions/per-session';
 import { wordsOf } from './browser-words';
 import type { RecordedCall, ToolEvent } from '../sessions/transcripts';
 
-const BROWSER_TOOL = /^(?:mcp__)?loom(?:__|[_.:-])(browser_[a-z_]+)$/i;
-
 export interface BrowserCallsDeps {
   perSession: PerSession;
-  whatOf: (sessionId: number, ref: string) => string | undefined;
-  takeScreenshots: (sessionId: number) => Attachment[];
+  browser: { whatOf(sessionId: number, ref: string): string | undefined; takeScreenshots(sessionId: number): Attachment[] };
 }
 
 export class BrowserCalls {
@@ -23,23 +21,24 @@ export class BrowserCalls {
     const calls = this.calls.get(id) ?? new Map<string, string>();
     const tool = browserToolOf(name) ?? browserToolOf(title) ?? calls.get(toolCallId);
     if (!tool && !scriptCalls?.some((call) => browserToolOf(call.name))) return event;
-    const images = status === 'completed' || status === 'failed' ? this.deps.takeScreenshots(id) : [];
+    const images = status === 'completed' || status === 'failed' ? this.deps.browser.takeScreenshots(id) : [];
     const shown = images.length ? { images } : {};
     if (!tool) return { ...event, ...shown };
     const first = !calls.has(toolCallId);
     calls.set(toolCallId, tool);
     this.calls.set(id, calls);
-    return { ...event, name: 'Browser', ...((first || input !== undefined) && { subject: wordsOf(tool, argumentsIn(input), (ref) => this.deps.whatOf(id, ref)).did }), ...shown };
+    return { ...event, name: 'Browser', ...((first || input !== undefined) && { subject: wordsOf(tool, argumentsIn(input), (ref) => this.deps.browser.whatOf(id, ref)).did }), ...shown };
   }
 
   endRun(id: number): void {
     this.calls.delete(id);
-    this.deps.takeScreenshots(id);
+    this.deps.browser.takeScreenshots(id);
   }
 }
 
 function browserToolOf(name: string | undefined): string | undefined {
-  return BROWSER_TOOL.exec(name?.trim() ?? '')?.[1]?.toLowerCase();
+  const tool = loomToolOf(name);
+  return tool?.startsWith('browser_') ? tool : undefined;
 }
 
 function argumentsIn(input: string | undefined): Record<string, unknown> {

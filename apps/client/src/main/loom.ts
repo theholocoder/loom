@@ -434,7 +434,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const refreshLeftovers = () => inBackground(findLeftovers().catch((error: unknown) => console.error('could not look for leftover worktrees:', error)));
   const openSession = new Topic<OpenSessionRequest | null>(null);
   let showing: number | null = null;
-  const sessionOf = (id: number) => sessionService.list().find((s) => s.id === id);
+  const sessionOf = (id: number) => sessionService.find(id);
   const listedModelName: ListedModelName = (agent, model) =>
     modelNameIn(
       sessionService.list().flatMap((s) => (s.agent === agent ? (s.agentConfig?.models ?? []) : [])),
@@ -559,14 +559,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     projectTrust: { get: (id) => projectService.trusted(id), set: (id, trusted) => projectService.setTrusted(id, trusted) },
     approvals: () => settingsService.value.approvals,
     nestedSessions: () => settingsService.value.nestedSessions,
-    browser: {
-      on: () => settingsService.value.browser,
-      tools: browserTools.tools,
-      whatOf: browserTools.whatOf,
-      takeScreenshots: (id) => browserTools.takeScreenshots(id),
-      runStarted: (id) => browserTools.runStarted(id),
-      runStopped: (id) => browserTools.runStopped(id),
-    },
+    browser: browserTools,
     delegationInstructions: () => settingsService.value.delegationInstructions,
     agentOn,
     namedIssue: (projectId, issue) => projectService.namedIssue(projectId, issue),
@@ -770,8 +763,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'browser.reload': ({ id }) => browser.reload(id),
     'browser.control': ({ id, control }) => browser.control(id, control),
     'browser.scroll': ({ id, at, by }) => browser.scroll(id, at, by),
-    'browser.place': ({ id, rect, visible }) => browser.place(id, rect, visible),
-    'browser.overlay': ({ rect, visible }) => browser.overlay(rect, visible),
+    'browser.place': ({ id, rect, visible, over }) => browser.place(id, { rect, visible, over }),
     'browser.still': ({ id }) => browser.still(id),
     'browser.clearData': () => browser.clearData(),
     'window.showing': ({ sessionId }) => {

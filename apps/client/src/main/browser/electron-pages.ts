@@ -227,13 +227,13 @@ class ElectronPage implements Page {
   }
 
   async screenshot(): Promise<Uint8Array> {
-    const { cssLayoutViewport: shown } = await this.debugger.send<{ cssLayoutViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number } }>('Page.getLayoutMetrics');
-    const clip = { x: shown.pageX, y: shown.pageY, width: shown.clientWidth, height: shown.clientHeight, scale: 1 / screen.getDisplayMatching(this.window.getBounds()).scaleFactor };
+    const shown = await this.debugger.viewport();
+    const clip = { ...shown, scale: 1 / screen.getDisplayMatching(this.window.getBounds()).scaleFactor };
     const before = await this.closed.areas();
     const { data } = await this.closed.hidden(() => this.debugger.send<{ data: string }>('Page.captureScreenshot', { format: 'png', clip }));
     const areas = [...before, ...(await this.closed.areas())];
     const png = Buffer.from(data, 'base64');
-    return areas.length ? blanked(png, areas, shown.clientWidth) : png;
+    return areas.length ? blanked(png, areas, shown.width) : png;
   }
 
   close(): void {
@@ -343,8 +343,9 @@ function confined(contents: WebContents): void {
 }
 
 function blanked(png: Buffer, areas: Rect[], pageWidth: number): Uint8Array {
-  const { width, height } = nativeImage.createFromBuffer(png).getSize();
-  const pixels = nativeImage.createFromBuffer(png).toBitmap();
+  const image = nativeImage.createFromBuffer(png);
+  const { width, height } = image.getSize();
+  const pixels = image.toBitmap();
   const scale = width / pageWidth;
   for (const area of areas) {
     const [left, right] = [area.x, area.x + area.width].map((x, i) => Math.min(width, Math.max(0, (i ? Math.ceil : Math.floor)(x * scale)))) as [number, number];

@@ -1,4 +1,4 @@
-import { checkSessionPanels, DEFAULT_SESSION_PANELS, sameSessionPanels, servedPanels, withGitPanelsOf, withoutPanel, withoutTerminals, type LayoutSettings, type SessionPanels } from '../../shared/panels';
+import { checkSessionPanels, DEFAULT_SESSION_PANELS, sameSessionPanels, servedPanels, withGitPanelsOf, withoutTerminals, type LayoutSettings, type SessionPanels } from '../../shared/panels';
 import type { LoomDatabase } from '../storage/database';
 
 export interface PanelsOptions {
@@ -76,7 +76,7 @@ export class Panels {
   }
 
   private applied(sessionId: number, panels: SessionPanels): SessionPanels {
-    return servedPanels(this.options.browser() ? panels : withoutPanel(panels, 'browser'), this.options.layout(), (id) => this.options.ended(id), this.options.usesGit(sessionId));
+    return servedPanels(panels, { layout: this.options.layout(), ended: (id) => this.options.ended(id), usesGit: this.options.usesGit(sessionId), browserOn: this.options.browser() });
   }
 
   private publish(sessionId: number): void {

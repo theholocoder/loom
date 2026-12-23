@@ -115,12 +115,9 @@ export class Browser {
     });
   }
 
-  place(sessionId: number, rect: Rect | undefined, visible: boolean): void {
+  place(sessionId: number, { rect, visible, over }: { rect?: Rect; visible: boolean; over: boolean }): void {
     this.pages.get(sessionId)?.view.place(rect, visible);
-  }
-
-  overlay(rect: Rect | undefined, visible: boolean): void {
-    this.options.engine?.overlay(rect, visible);
+    this.options.engine?.overlay(rect, visible && over);
   }
 
   async still(sessionId: number): Promise<Uint8Array | null> {
@@ -145,6 +142,7 @@ export class Browser {
     const alive = new Set(sessions.filter((session) => session.status !== 'archived').map((session) => session.id));
     this.options.sites.keepOnly(alive);
     for (const id of [...this.topics.keys()]) if (!alive.has(id)) this.close(id);
+    for (const id of [...this.refs.keys()]) if (!alive.has(id)) this.refs.delete(id);
   }
 
   switched(): void {

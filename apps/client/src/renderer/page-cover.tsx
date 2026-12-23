@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type HTMLAttributes, type RefObject } from 'react';
+import type { Rect } from '../shared/browser';
 
 type Reach = 'under' | 'outside' | 'everywhere';
 
@@ -18,14 +19,13 @@ export function useCoversPage(element: RefObject<HTMLElement | null>, { reach = 
   }, [element, reach, when]);
 }
 
-export function isCovered(page: HTMLElement): boolean {
-  const at = page.getBoundingClientRect();
+export function isCovered(page: HTMLElement, at: Rect): boolean {
   return [...covers].some(({ element: { current: cover }, reach }) => {
     if (reach === 'everywhere') return true;
     if (!cover || cover.contains(page)) return false;
     if (reach === 'outside') return true;
     const over = cover.getBoundingClientRect();
-    return over.left < at.right && over.right > at.left && over.top < at.bottom && over.bottom > at.top;
+    return over.left < at.x + at.width && over.right > at.x && over.top < at.y + at.height && over.bottom > at.y;
   });
 }
 

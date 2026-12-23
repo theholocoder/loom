@@ -1478,8 +1478,7 @@ export interface Commands {
   'browser.reload': { params: { id: number }; result: void };
   'browser.control': { params: { id: number; control: Control }; result: void };
   'browser.scroll': { params: { id: number; at: Point; by: Point }; result: void };
-  'browser.place': { params: { id: number; rect?: Rect; visible: boolean }; result: void };
-  'browser.overlay': { params: { rect?: Rect; visible: boolean }; result: void };
+  'browser.place': { params: { id: number; rect?: Rect; visible: boolean; over: boolean }; result: void };
   'browser.still': { params: { id: number }; result: Uint8Array | null };
   'browser.clearData': { params: void; result: void };
   'window.showing': { params: { sessionId: number | null }; result: void };
