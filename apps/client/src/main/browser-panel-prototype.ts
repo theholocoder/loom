@@ -218,7 +218,7 @@ export class BrowserPrototype {
     this.change(page, { picking: on });
     await this.cdp(page, 'Overlay.setInspectMode', {
       mode: on ? 'searchForNode' : 'none',
-      highlightConfig: on ? { showInfo: true, contentColor: { r: 90, g: 140, b: 255, a: 0.35 }, borderColor: { r: 90, g: 140, b: 255, a: 1 } } : {},
+      highlightConfig: on ? { showInfo: true, showAccessibilityInfo: false, contentColor: { r: 90, g: 140, b: 255, a: 0.35 }, borderColor: { r: 90, g: 140, b: 255, a: 1 } } : {},
     });
   }
 
