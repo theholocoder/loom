@@ -28,9 +28,9 @@ export function ProjectPicker(choice: ProjectChoice) {
         aria-modal="true"
         aria-label="Pick a Project"
         onKeyDown={(event) => {
-          if (event.key === 'Escape') onClose();
-          else if (event.key !== 'Tab') return;
+          if (event.key !== 'Escape') return;
           event.preventDefault();
+          onClose();
         }}
       >
         <ProjectOptions {...choice} />
@@ -54,7 +54,7 @@ export function ProjectSelect({ projects, selected, onChange }: { projects: Proj
         <ChevronDown className="chev" aria-hidden />
       </button>
       {open && (
-        <Popover anchor={trigger} role="dialog" label="Project" className="project-options project-popover" maxHeight={400} onClose={() => setOpen(false)}>
+        <Popover anchor={trigger} role="dialog" label="Project" className="project-options project-popover" maxHeight={400} keepSide onClose={() => setOpen(false)}>
           <ProjectOptions
             projects={projects}
             highlightedId={selected.id}
@@ -102,10 +102,11 @@ function ProjectOptions({ projects, highlightedId, onPick, onClose }: ProjectCho
   });
 
   const onFilterKey = (event: KeyboardEvent) => {
+    if (event.nativeEvent.isComposing) return event.stopPropagation();
     if (event.key === 'ArrowDown') setActive(stepIndex(highlighted + 1, count));
     else if (event.key === 'ArrowUp') setActive(stepIndex(highlighted - 1, count));
     else if (event.key === 'Enter') choose(highlighted);
-    else return;
+    else if (event.key !== 'Tab') return;
     event.preventDefault();
     event.stopPropagation();
   };
