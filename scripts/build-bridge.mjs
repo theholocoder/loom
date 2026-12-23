@@ -10,6 +10,8 @@ const { version } = JSON.parse(readFileSync(join(root, 'apps/client/package.json
 const targets = [
   { platform: 'linux', arch: 'x64', goos: 'linux', goarch: 'amd64' },
   { platform: 'win32', arch: 'x64', goos: 'windows', goarch: 'amd64' },
+  { platform: 'darwin', arch: 'arm64', goos: 'darwin', goarch: 'arm64' },
+  { platform: 'darwin', arch: 'x64', goos: 'darwin', goarch: 'amd64' },
 ];
 
 const selected = process.argv.includes('--all')

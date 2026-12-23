@@ -77,7 +77,11 @@ export function Settings({ startAt }: { startAt?: string }) {
   const toast = useToast();
   const showEssentials = (useTopic('settings') ?? DEFAULT_SETTINGS).showEssentials;
   const searching = query.trim() !== '';
-  const sections = useMemo(() => (showEssentials && !searching ? [...ESSENTIALS, ...SECTIONS] : SECTIONS), [showEssentials, searching]);
+  const updatesOff = useTopic('update')?.state === 'off';
+  const sections = useMemo(() => {
+    const all = updatesOff ? SECTIONS.map((section) => (section.id === UPDATES_ID ? UPDATES_BY_HAND : section)) : SECTIONS;
+    return showEssentials && !searching ? [...ESSENTIALS, ...all] : all;
+  }, [showEssentials, searching, updatesOff]);
   const shown = useMemo(() => matching(sections, query), [sections, query]);
   const page = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState(startAt);
@@ -771,6 +775,17 @@ const AGENTS_SECTION: SettingsSection = {
   Body: AgentSettings,
 };
 
+const UPDATES_ID = 'updates';
+
+const UPDATES_BY_HAND: SettingsSection = {
+  id: UPDATES_ID,
+  title: 'Updates',
+  icon: Download,
+  description: 'This Loom does not update itself. Download each new version from Loom’s releases page on GitHub, and install it by hand.',
+  keywords: 'version upgrade release pre-releases prerelease beta',
+  settings: [],
+};
+
 const SECTIONS: SettingsSection[] = [
   {
     id: 'new-sessions',
@@ -1059,7 +1074,7 @@ const SECTIONS: SettingsSection[] = [
     Body: EnvironmentsTable,
   },
   {
-    id: 'updates',
+    id: UPDATES_ID,
     title: 'Updates',
     icon: Download,
     keywords: 'version upgrade release',

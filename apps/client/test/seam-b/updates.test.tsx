@@ -113,3 +113,12 @@ describe('"Get pre-releases" in Settings', () => {
     await waitFor(() => expect(box.checked).toBe(true));
   });
 });
+
+it('Settings promises no updates in a Loom that does not update itself', () => {
+  renderApp({ update: { state: 'off' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  settingsPage('Updates');
+  expect(screen.getByText(/does not update itself/)).toBeTruthy();
+  expect(screen.queryByRole('checkbox', { name: 'Get pre-releases' })).toBeNull();
+  expect(restart()).toBeNull();
+});

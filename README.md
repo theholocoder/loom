@@ -110,7 +110,7 @@ Loom has no server and no account of its own. It drives the agents you already h
 
 ## Requirements
 
-- **Linux** (x64, glibc 2.28 or newer: RHEL 8, Ubuntu 20.04, Debian 10 and later) or **Windows** (x64). On Windows, a Project can live on Windows itself or in a WSL distro, where Loom installs and updates its own bridge. macOS is not supported yet.
+- **Linux** (x64, glibc 2.28 or newer: RHEL 8, Ubuntu 20.04, Debian 10 and later) or **Windows** (x64). On Windows, a Project can live on Windows itself or in a WSL distro, where Loom installs and updates its own bridge. Builds for **macOS** (Apple Silicon and Intel) are experimental: see [macOS](#macos-experimental).
 - **git**.
 - At least one agent, installed and signed in:
   - **[Claude Code](https://claude.com/claude-code)** 2.1.332 or newer (`claude auth login`). Loom downloads the ACP wrapper it drives Claude Code through (about 107 MB, once per version), so there is nothing else to install.
@@ -119,7 +119,7 @@ Loom has no server and no account of its own. It drives the agents you already h
 
 ## Installation
 
-Download the latest release from the [releases page](https://github.com/theholocoder/loom/releases). Loom checks for a new version every hour and downloads it in the background; it installs when Loom quits, or at once from "Restart to update" in the sidebar.
+Download the latest release from the [releases page](https://github.com/theholocoder/loom/releases). On Linux and Windows, Loom checks for a new version every hour and downloads it in the background; it installs when Loom quits, or at once from "Restart to update" in the sidebar.
 
 ### Linux
 
@@ -143,6 +143,23 @@ If it refuses to start with an error about FUSE, install FUSE 2: `libfuse2` on D
 ### Windows
 
 Run the installer: it installs Loom for your user only, without admin rights, and starts it.
+
+### macOS (experimental)
+
+The macOS builds are new and barely tested, and Apple has not checked them: Loom has no Apple Developer certificate yet. They need macOS 13 or newer.
+
+1. Download the `dmg` for your Mac: `Loom-<version>-arm64.dmg` for Apple Silicon (M1 and later), `Loom-<version>-x64.dmg` for Intel.
+2. Open it and drag Loom to Applications.
+3. Open Loom. macOS blocks it the first time.
+4. In System Settings > Privacy & Security, click **Open Anyway** next to the message about Loom.
+
+If macOS says instead that Loom is damaged, remove the mark it puts on downloads, then open Loom again:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Loom.app
+```
+
+Loom does not update itself on macOS. To install a new version, download its `dmg`, replace Loom in Applications, and allow it again the same way.
 
 ### From source
 

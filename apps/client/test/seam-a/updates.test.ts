@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, waitFor } from './harness';
-import { UPDATE_CHECK_INTERVAL_MS, type Updater } from '../../src/main/updates';
+import { UPDATE_CHECK_INTERVAL_MS, updatesItself, type Updater } from '../../src/main/updates';
 
 class StandInUpdater implements Updater {
   checks: Array<(version: string | null) => void> = [];
@@ -26,7 +26,28 @@ class StandInUpdater implements Updater {
   }
 }
 
+describe('Loom updates itself', () => {
+  it.each([
+    ['a Windows build', true, { packaged: true, platform: 'win32', env: {} }],
+    ['an AppImage', true, { packaged: true, platform: 'linux', env: { APPIMAGE: '/home/me/loom' } }],
+    ['a Linux build outside an AppImage', false, { packaged: true, platform: 'linux', env: {} }],
+    ['a macOS build', false, { packaged: true, platform: 'darwin', env: {} }],
+    ['development', false, { packaged: false, platform: 'win32', env: {} }],
+    ['the self-test', false, { packaged: true, platform: 'win32', env: { LOOM_SELF_TEST: '1' } }],
+    ['LOOM_NO_UPDATES', false, { packaged: true, platform: 'win32', env: { LOOM_NO_UPDATES: '1' } }],
+  ] as const)('in %s: %s', (_, updates, build) => {
+    expect(updatesItself(build)).toBe(updates);
+  });
+});
+
 describe('updates', () => {
+  it('are off without an updater', async () => {
+    const main = await startMain();
+
+    expect(await main.api.invoke('update.status')).toEqual({ state: 'off' });
+    await expect(main.api.invoke('update.restart')).rejects.toThrow(/no update/);
+  });
+
   it('are looked for at startup, and an update downloaded is offered', async () => {
     const updater = new StandInUpdater();
     const main = await startMain({ updater });

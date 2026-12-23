@@ -19,7 +19,7 @@ import { selfTest } from './self-test';
 import { startTelemetry } from './telemetry';
 import { localWrapper, type ReleaseSource, type WrapperRelease } from './agents/claude-agent-acp';
 import type { SqliteDriver } from './storage/sqlite';
-import type { Updater } from './updates';
+import { updatesItself, type Updater } from './updates';
 import type { Session } from '../shared/api';
 import { applicationMenu, windowShortcut, type MenuContext, type WindowAction } from './window-menu';
 
@@ -147,8 +147,7 @@ async function loadAutoUpdater(): Promise<AppUpdater> {
 }
 
 function releaseUpdater(): Updater | undefined {
-  if (!app.isPackaged || selfTesting || process.env.LOOM_NO_UPDATES) return undefined;
-  if (process.platform === 'linux' && !process.env.APPIMAGE) return undefined;
+  if (!updatesItself({ packaged: app.isPackaged, platform: process.platform, env: process.env })) return undefined;
   let loading: Promise<AppUpdater> | undefined;
   const loaded = () => (loading ??= loadAutoUpdater());
   return {
