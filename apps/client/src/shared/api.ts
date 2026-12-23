@@ -1388,7 +1388,7 @@ export interface UsageStatus {
 
 export const TOP_SESSIONS = 10;
 
-export type UpdateStatus = { state: 'none' } | { state: 'ready'; version: string };
+export type UpdateStatus = { state: 'off' } | { state: 'none' } | { state: 'ready'; version: string };
 
 export interface About {
   version: string;

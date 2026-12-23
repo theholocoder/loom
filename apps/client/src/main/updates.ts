@@ -10,8 +10,15 @@ export interface Updater {
   quitAndInstall(): Promise<void>;
 }
 
+export function updatesItself({ packaged, platform, env }: { packaged: boolean; platform: NodeJS.Platform; env: NodeJS.ProcessEnv }): boolean {
+  if (!packaged || env.LOOM_SELF_TEST || env.LOOM_NO_UPDATES) return false;
+  // macOS only installs an update signed with a Developer ID, which Loom's builds are not.
+  if (platform === 'darwin') return false;
+  return platform !== 'linux' || !!env.APPIMAGE;
+}
+
 export class Updates {
-  readonly status = new Topic<UpdateStatus>({ state: 'none' });
+  readonly status: Topic<UpdateStatus>;
   private checking = false;
   private preReleases = false;
   private timer: TimerHandle | undefined;
@@ -20,7 +27,9 @@ export class Updates {
   constructor(
     private readonly updater: Updater | undefined,
     private readonly clock: Clock,
-  ) {}
+  ) {
+    this.status = new Topic<UpdateStatus>({ state: updater ? 'none' : 'off' });
+  }
 
   start(): void {
     if (!this.updater || this.stopped) return;

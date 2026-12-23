@@ -1,5 +1,6 @@
-# Official builds: a Linux x64 AppImage and a Windows x64 per-user NSIS
-# installer, both unsigned, with the loom-bridge binary in their resources.
+# Official builds: a Linux x64 AppImage, a Windows x64 per-user NSIS installer,
+# and an experimental macOS dmg for arm64 and one for x64, all unsigned (the
+# macOS ones only ad hoc), with the loom-bridge binary in their resources.
 # Built by .github/workflows/package.yml after `pnpm build` and
 # `pnpm bridge:build`; see docs/development.md "Releasing".
 appId: io.github.theholocoder.loom
@@ -55,6 +56,26 @@ nsis:
   oneClick: true
   perMachine: false
   artifactName: Loom-Setup-${version}.exe
+
+mac:
+  # No arch: each dmg is built, and self-tested, on a machine of its own architecture.
+  target: dmg
+  category: public.app-category.developer-tools
+  icon: resources/icon.png
+  # Ad hoc: there is no Developer ID certificate, and Apple Silicon runs nothing
+  # unsigned. The hardened runtime only serves notarization, and with an ad-hoc
+  # signature its library validation refuses Electron's own frameworks.
+  identity: '-'
+  hardenedRuntime: false
+  files:
+    - '!**/node_modules/better-sqlite3/prebuilds/!(darwin-${arch}).node'
+  extraResources:
+    - from: ../../bridge/dist/loom-bridge-darwin-${arch}
+      to: bridge/loom-bridge-darwin-${arch}
+dmg:
+  artifactName: Loom-${version}-${arch}.dmg
+  # Only updates read it, and Loom doesn't update itself on macOS.
+  writeUpdateInfo: false
 
 # A beta's metadata is latest*.yml too: with a `beta` channel in its
 # app-update.yml, a beta that no longer gets pre-releases would look for

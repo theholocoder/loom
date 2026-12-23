@@ -44,7 +44,7 @@ screenshots:
     pnpm --filter @loom/client build
     cd apps/client && node e2e/screenshots.ts
 
-# Build this machine's installer (Linux AppImage or Windows NSIS) into apps/client/dist
+# Build this machine's installer (Linux AppImage, Windows NSIS or macOS dmg) into apps/client/dist
 package:
     pnpm bridge:build
     pnpm --filter @loom/client package

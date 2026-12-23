@@ -188,8 +188,8 @@ jobs:
           merge-multiple: true
 
       # electron-updater reads these to find the release: without them it updates nobody.
-      - name: Check the update metadata is there
-        run: ls release/latest.yml release/latest-linux.yml release/Loom-*-x86_64.AppImage release/Loom-Setup-*.exe release/Loom-Setup-*.exe.blockmap
+      - name: Check the builds and their update metadata are there
+        run: ls release/latest.yml release/latest-linux.yml release/Loom-*-x86_64.AppImage release/Loom-Setup-*.exe release/Loom-Setup-*.exe.blockmap release/Loom-*-arm64.dmg release/Loom-*-x64.dmg
 
       - name: Create the GitHub Release
         if: ${{ !inputs.dry_run }}
