@@ -3,6 +3,7 @@ import { isAbsolute, join } from 'node:path';
 import { bytesLabel, MAX_ATTACHMENT_BYTES, MAX_MESSAGE_ATTACHMENT_BYTES, type NewAttachment } from '../../shared/api';
 import { UserError } from '../../shared/errors';
 import type { Clock } from '../clock';
+import type { Chunk } from './link-messages';
 
 export const UPLOADS_FOLDER = 'link-uploads';
 
@@ -10,9 +11,9 @@ const MAX_OPEN_UPLOADS = 40;
 
 const IDLE_UPLOAD_MS = 60 * 60_000;
 
-export const UPLOAD_CHUNK_BYTES = 1024 * 1024;
+const UPLOAD_CHUNK_BYTES = 1024 * 1024;
 
-export type SentAttachment = { name: string; mimeType?: string } & ({ upload: string } | { data: Uint8Array });
+type SentAttachment = { name: string; mimeType?: string } & ({ upload: string } | { data: Uint8Array });
 
 interface Upload {
   path: string;
@@ -20,18 +21,13 @@ interface Upload {
   size: number;
   received: number;
   touchedAt: number;
-}
-
-interface Chunk {
-  upload: string;
-  size: number;
-  offset: number;
-  data: Uint8Array;
+  inUse: boolean;
 }
 
 export class Uploads {
   private readonly uploads = new Map<string, Upload>();
   private writing: Promise<unknown> = Promise.resolve();
+  private closed = false;
 
   constructor(
     private readonly folder: string,
@@ -52,18 +48,24 @@ export class Uploads {
       const { upload: id, ...rest } = attachment as { upload: unknown; name: string };
       const upload = typeof id === 'string' ? this.uploads.get(id) : undefined;
       if (!upload || upload.received !== upload.size) throw new UserError(`"${String(rest.name)}" didn't arrive whole. Attach it again.`);
+      upload.inUse = true;
       used.push(id as string);
       return { ...rest, path: upload.path };
     });
-    return { params: { ...params, attachments: found }, done: async () => void (await Promise.all(used.map((id) => this.discard(id)))) };
+    return { params: { ...params, attachments: found }, done: async () => void (await Promise.all(used.map((id) => this.inTurn(() => this.remove(id))))) };
   }
 
   discard(id: string): Promise<void> {
-    return this.inTurn(() => this.remove(id));
+    return this.inTurn(async () => {
+      if (!this.uploads.get(id)?.inUse) await this.remove(id);
+    });
   }
 
   async clear(): Promise<void> {
-    await Promise.all([...this.uploads.keys()].map((id) => this.discard(id)));
+    this.closed = true;
+    await this.inTurn(async () => {
+      for (const id of [...this.uploads.keys()]) await this.remove(id);
+    });
   }
 
   private async remove(id: string): Promise<void> {
@@ -71,7 +73,7 @@ export class Uploads {
     if (!upload) return;
     this.uploads.delete(id);
     await upload.file.close().catch(() => {});
-    await rm(upload.path, { force: true });
+    await rm(upload.path, { force: true }).catch(() => {});
   }
 
   private inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -93,15 +95,16 @@ export class Uploads {
   }
 
   private async begin(id: string, size: number, offset: number): Promise<Upload> {
+    if (this.closed) throw new UserError('This machine is no longer linked.');
     if (offset > 0) throw new UserError("An attachment didn't arrive whole. Attach it again.");
     if (size > MAX_ATTACHMENT_BYTES) throw new UserError(`An attachment can be at most ${bytesLabel(MAX_ATTACHMENT_BYTES)}.`);
     const idleSince = this.clock.now() - IDLE_UPLOAD_MS;
-    for (const [idle, { touchedAt }] of this.uploads) if (touchedAt < idleSince) await this.remove(idle);
+    for (const [idle, { touchedAt, inUse }] of this.uploads) if (touchedAt < idleSince && !inUse) await this.remove(idle);
     const promised = [...this.uploads.values()].reduce((total, upload) => total + upload.size, size);
     if (this.uploads.size >= MAX_OPEN_UPLOADS || promised > 2 * MAX_MESSAGE_ATTACHMENT_BYTES) throw new UserError('Too many attachments are being sent at once. Try again in a moment.');
     await mkdir(this.folder, { recursive: true });
     const path = join(this.folder, id);
-    const upload: Upload = { path, file: await open(path, 'wx', 0o600), size, received: 0, touchedAt: this.clock.now() };
+    const upload: Upload = { path, file: await open(path, 'wx', 0o600), size, received: 0, touchedAt: this.clock.now(), inUse: false };
     this.uploads.set(id, upload);
     return upload;
   }

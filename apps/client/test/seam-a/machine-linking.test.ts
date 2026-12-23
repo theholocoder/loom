@@ -1,19 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { createServer, Socket } from 'node:net';
-import { connect as tlsConnect } from 'node:tls';
+import { createServer, Socket, type AddressInfo } from 'node:net';
+import { connect as tlsConnect, type ConnectionOptions } from 'node:tls';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as PrivateAddresses from '../../src/main/machines/private-addresses';
 import { loadIdentity } from '../../src/main/machines/identity';
 import { linkProof, newLinkCode, newNonce, readLinkCode } from '../../src/main/machines/link-code';
-import { ManualClock } from './harness';
+import { ManualClock, tempDir } from './harness';
 import { linkTwo, reachedBack, showCode, startMachine, stranger } from './linked-machines';
 
-const seenFrom = vi.hoisted(() => ({ address: undefined as string | undefined, apart: undefined as number | undefined }));
+const seenFrom = vi.hoisted(() => ({ address: undefined as string | undefined, apart: 0 }));
 vi.mock('../../src/main/machines/private-addresses', async (original) => {
   const real = await original<typeof PrivateAddresses>();
-  return { ...real, isPrivateAddress: (address: string | undefined) => real.isPrivateAddress(seenFrom.address ?? address), networkOf: (address: string) => (seenFrom.apart === undefined ? real.networkOf(address) : `network ${seenFrom.apart++}`) };
+  return { ...real, isPrivateAddress: (address: string | undefined) => real.isPrivateAddress(seenFrom.address ?? address), plainAddress: (address: string) => (seenFrom.apart ? `machine ${seenFrom.apart++}` : real.plainAddress(address)) };
 });
-afterEach(() => Object.assign(seenFrom, { address: undefined, apart: undefined }));
+afterEach(() => Object.assign(seenFrom, { address: undefined, apart: 0 }));
 
 const hello = { protocol: { version: 1, oldest: 1 }, app: '1.0.0', name: 'stranger', features: [], run: randomUUID() };
 const WRONG_CODE = /code is wrong, already used or expired/;
@@ -155,6 +155,20 @@ describe('linking two machines', () => {
     await showCode(laptop);
   });
 
+  it("doesn't leave access on when Loom quits before the link is made", async () => {
+    const clock = new ManualClock();
+    const laptop = await startMachine(clock, { name: 'laptop' });
+    const silent = createServer((socket) => socket.on('error', () => {}));
+    await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+    const { port } = silent.address() as AddressInfo;
+    const linking = laptop.machines.commands['machines.link']({ address: `127.0.0.1:${port}`, code: newLinkCode(), reachesThis: true }).catch(() => {});
+    await laptop.until(({ access }) => access.on);
+    await laptop.stop();
+    await linking;
+    await new Promise((resolve) => silent.close(resolve));
+    expect((await startMachine(clock, { userDataDir: laptop.userDataDir })).access().on).toBe(false);
+  });
+
   it('makes one link at a time', async () => {
     const clock = new ManualClock();
     const [laptop, workstation] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock)];
@@ -210,58 +224,58 @@ describe('a machine that is not linked', () => {
     const clock = new ManualClock();
     const workstation = await startMachine(clock);
     const code = await showCode(workstation);
-    return { clock, workstation, code, peer: await stranger(workstation, clock) };
+    return { clock, workstation, code, caller: await stranger(workstation, clock) };
   }
 
   it('is refused, and told nothing about the machine', async () => {
-    const { peer } = await open();
-    peer.send({ type: 'hello', hello });
-    expect(await peer.next()).toEqual({ type: 'refused', reason: 'not-linked' });
-    expect(await peer.next()).toBe('closed');
+    const { caller } = await open();
+    caller.send({ type: 'hello', hello });
+    expect(await caller.next()).toEqual({ type: 'refused', reason: 'not-linked' });
+    expect(await caller.next()).toBe('closed');
   });
 
   it.each([{ type: 'command', id: randomUUID(), command: 'sessions.list' }, { type: 'subscribe', id: 1, topic: 'sessions' }, { type: 'chunk', id: randomUUID(), upload: randomUUID(), size: 1, offset: 0, data: new Uint8Array(1) }])('can only try to link: $type', async (message) => {
-    const { peer, workstation } = await open();
-    peer.send(message);
-    expect(await peer.next()).toEqual({ type: 'refused', reason: 'not-linked' });
+    const { caller, workstation } = await open();
+    caller.send(message);
+    expect(await caller.next()).toEqual({ type: 'refused', reason: 'not-linked' });
     expect(workstation.loom.invoked).toEqual([]);
     expect(workstation.loom.subscribed).toEqual([]);
   });
 
   it("can't use the code of a link made by a machine in the middle", async () => {
-    const { peer, workstation, code } = await open();
+    const { caller, workstation, code } = await open();
     const laptop = await loadIdentity((await startMachine(new ManualClock())).userDataDir);
     const nonce = newNonce();
-    peer.send({ type: 'link', nonce });
-    const challenge = await peer.next();
+    caller.send({ type: 'link', nonce });
+    const challenge = await caller.next();
     if (challenge === 'closed' || challenge.type !== 'challenge') throw new Error('no challenge');
     const showing = (await loadIdentity(workstation.userDataDir)).publicKey;
-    peer.send({ type: 'proof', proof: linkProof(readLinkCode(code)!, 'connecting', { connecting: laptop.publicKey, showing, connectingNonce: nonce, showingNonce: challenge.nonce }) });
-    expect(await peer.next()).toEqual({ type: 'refused', reason: 'code' });
+    caller.send({ type: 'proof', proof: linkProof(readLinkCode(code)!, 'connecting', { connecting: laptop.publicKey, showing, connectingNonce: nonce, showingNonce: challenge.nonce }) });
+    expect(await caller.next()).toEqual({ type: 'refused', reason: 'code' });
   });
 
   it("isn't linked before it accepts, though its code is used", async () => {
-    const { peer, workstation, code } = await open();
+    const { caller, workstation, code } = await open();
     const nonce = newNonce();
-    peer.send({ type: 'link', nonce });
-    const challenge = await peer.next();
+    caller.send({ type: 'link', nonce });
+    const challenge = await caller.next();
     if (challenge === 'closed' || challenge.type !== 'challenge') throw new Error('no challenge');
     const showing = (await loadIdentity(workstation.userDataDir)).publicKey;
-    peer.send({ type: 'proof', proof: linkProof(readLinkCode(code)!, 'connecting', { connecting: peer.identity.publicKey, showing, connectingNonce: nonce, showingNonce: challenge.nonce }) });
-    expect(await peer.next()).toMatchObject({ type: 'proven' });
-    peer.send({ type: 'command', id: randomUUID(), command: 'sessions.list' });
-    peer.wire.close();
+    caller.send({ type: 'proof', proof: linkProof(readLinkCode(code)!, 'connecting', { connecting: caller.identity.publicKey, showing, connectingNonce: nonce, showingNonce: challenge.nonce }) });
+    expect(await caller.next()).toMatchObject({ type: 'proven' });
+    caller.send({ type: 'command', id: randomUUID(), command: 'sessions.list' });
+    caller.wire.close();
     expect(workstation.linked()).toEqual([]);
     expect(workstation.access().codeEnded).toBe('used');
   });
 
   it('is closed when it sends a big message or stays silent', async () => {
-    const { clock, workstation, peer } = await open();
-    peer.send({ type: 'link', nonce: newNonce() });
-    await peer.next();
-    peer.wire.trust(() => {});
-    const closed = new Promise<void>((resolve) => peer.wire.whenClosed(resolve));
-    peer.send({ type: 'proof', proof: 'a'.repeat(5_000) });
+    const { clock, workstation, caller } = await open();
+    caller.send({ type: 'link', nonce: newNonce() });
+    await caller.next();
+    caller.wire.trust(() => {});
+    const closed = new Promise<void>((resolve) => caller.wire.whenClosed(resolve));
+    caller.send({ type: 'proof', proof: 'a'.repeat(5_000) });
     await closed;
 
     const silent = await stranger(workstation, clock);
@@ -297,15 +311,34 @@ describe('a machine that is not linked', () => {
     warn.mockRestore();
   });
 
-  it('is one of a few at a time from one address', async () => {
-    const { clock, workstation, peer } = await open();
-    const others = [await stranger(workstation, clock), await stranger(workstation, clock), await stranger(workstation, clock)];
-    await expect(stranger(workstation, clock)).rejects.toThrow("can't reach");
-    for (const { wire } of [peer, ...others]) wire.close();
+  it('has a few places from one address: the oldest goes', async () => {
+    const { clock, workstation, caller } = await open();
+    const oldest = caller.next();
+    for (let held = 0; held < 4; held++) await stranger(workstation, clock);
+    expect(await oldest).toBe('closed');
+  });
+
+  it.skipIf(process.platform === 'darwin')('is counted and timed for each connection, even from one port to two addresses', async () => {
+    const { clock, workstation } = await open();
+    const { port } = workstation.access();
+    const { pem } = await loadIdentity(tempDir('loom-stranger-'));
+    const from = async (host: string, localPort?: number) => {
+      const socket = tlsConnect({ host, port, localAddress: '127.0.0.1', localPort, key: pem, cert: pem, rejectUnauthorized: false } as ConnectionOptions);
+      socket.on('error', () => {});
+      await new Promise((resolve) => socket.once('secureConnect', resolve));
+      return socket;
+    };
+    const first = await from('127.0.0.1');
+    const second = await from('127.0.0.2', first.localPort);
+    const closed = new Promise((resolve) => second.once('close', resolve));
+    first.destroy();
+    await stranger(workstation, clock);
+    clock.advance(10_000);
+    await closed;
   });
 
   it("can't keep the others out by holding every place: the oldest goes", async () => {
-    seenFrom.apart = 0;
+    seenFrom.apart = 1;
     const clock = new ManualClock();
     const [laptop, workstation] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock)];
     await showCode(workstation);

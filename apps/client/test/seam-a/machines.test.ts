@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LoomApi } from '../../src/shared/api';
-import type { GuestMessage, OwnerMessage } from '../../src/main/machines/link-messages';
-import { Guest } from '../../src/main/machines/guest';
+import type { LinkedMessage, OwnerMessage } from '../../src/main/machines/link-messages';
+import { ServedLoom } from '../../src/main/machines/served-loom';
 import type { OwnerWire } from '../../src/main/machines/listener';
 import { ManualClock, startMain, tempDir, tempMachine, waitFor } from './harness';
 import { linkTwo, StandInLoom, startMachine } from './linked-machines';
@@ -54,11 +54,34 @@ describe('a linked machine that is offline', () => {
   });
 });
 
+describe('a value too big for another machine', () => {
+  it('is left out, and the next one arrives whole', async () => {
+    const clock = new ManualClock();
+    const laptop = await startMachine(clock, { name: 'laptop' });
+    const workstation = await startMachine(clock);
+    const api = await linkTwo(laptop, workstation);
+    const [first, second] = [{ id: 1 }, { id: 2 }];
+    const topic = workstation.loom.topic('transcript', { sessionId: 1 });
+    topic.set([first]);
+    const got: unknown[] = [];
+    let more = () => {};
+    const next = () => new Promise<void>((resolve) => (more = resolve));
+    const one = next();
+    api.subscribe('transcript', (list) => (got.push(list), more()), { sessionId: 1 });
+    await one;
+    const two = next();
+    topic.set([first, new Uint8Array(65 * 1024 * 1024)]);
+    topic.set([first, second]);
+    await two;
+    expect(got).toEqual([[first], [first, second]]);
+  });
+});
+
 describe('a linked machine on a slow connection', () => {
   it('gets only the latest value once it catches up, and all of the terminal output', () => {
     const loom = new StandInLoom();
     const sent: OwnerMessage[] = [];
-    let receive: (message: GuestMessage) => void = () => {};
+    let receive: (message: LinkedMessage) => void = () => {};
     let drained = new Set<() => void>();
     const wire = {
       congested: false,
@@ -68,7 +91,7 @@ describe('a linked machine on a slow connection', () => {
       trust: (listener: typeof receive) => (receive = listener),
       close: () => {},
     };
-    new Guest(loom.api, new ManualClock(), tempDir('loom-uploads-')).serve(wire as unknown as OwnerWire);
+    new ServedLoom(loom.api, new ManualClock(), tempDir('loom-uploads-')).serve(wire as unknown as OwnerWire);
     receive({ type: 'subscribe', id: 1, topic: 'sessions' });
     receive({ type: 'subscribe', id: 2, topic: 'terminalOutput', params: { id: 7 } });
     receive({ type: 'subscribe', id: 3, topic: 'transcript', params: { sessionId: 7 } });

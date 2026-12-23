@@ -3,7 +3,7 @@ import { afterEach } from 'vitest';
 import type { CommandName, LoomApi, TopicName } from '../../src/shared/api';
 import { UserError } from '../../src/shared/errors';
 import type { LinkedMachine, LinkState, Machines as MachinesValue } from '../../src/shared/machines';
-import { dial, type GuestWire } from '../../src/main/machines/dial';
+import { dial, type LinkedWire } from '../../src/main/machines/dial';
 import { loadIdentity, type Identity } from '../../src/main/machines/identity';
 import type { OwnerMessage } from '../../src/main/machines/link-messages';
 import { Machines, type LinkingOptions } from '../../src/main/machines/machines';
@@ -122,6 +122,7 @@ export async function reachedBack(clock: ManualClock, machine: TestMachine): Pro
 
 export interface Cable {
   address: string;
+  leadTo(port: number): void;
   cut(): void;
   pull(): void;
   pullBack(): void;
@@ -129,18 +130,19 @@ export interface Cable {
 }
 
 export async function cableTo(port: number): Promise<Cable> {
+  let to = port;
   const pairs = new Set<[Socket, Socket]>();
   let pulled = false;
   let pulledBack = false;
   const server: Server = createServer((near) => {
-    const far = connect(port, '127.0.0.1');
+    const far = connect(to, '127.0.0.1');
     const pair: [Socket, Socket] = [near, far];
     pairs.add(pair);
-    for (const [from, to] of [pair, [far, near] as const]) {
-      from.on('data', (chunk) => void (pulled || (pulledBack && from === far) || to.write(chunk)));
+    for (const [from, into] of [pair, [far, near] as const]) {
+      from.on('data', (chunk) => void (pulled || (pulledBack && from === far) || into.write(chunk)));
       from.on('error', () => {});
       from.on('close', () => {
-        if (!pulled) to.destroy();
+        if (!pulled) into.destroy();
         pairs.delete(pair);
       });
     }
@@ -153,11 +155,11 @@ export async function cableTo(port: number): Promise<Cable> {
     cut();
     await new Promise((resolve) => server.close(resolve));
   });
-  return { address: `127.0.0.1:${(server.address() as AddressInfo).port}`, cut, pull: () => (pulled = true), pullBack: () => (pulledBack = true), plugIn: () => (pulled = pulledBack = false) };
+  return { address: `127.0.0.1:${(server.address() as AddressInfo).port}`, leadTo: (port) => (to = port), cut, pull: () => (pulled = true), pullBack: () => (pulledBack = true), plugIn: () => (pulled = pulledBack = false) };
 }
 
 export interface Stranger {
-  wire: GuestWire;
+  wire: LinkedWire;
   identity: Identity;
   send(message: object): void;
   next(): Promise<OwnerMessage | 'closed'>;

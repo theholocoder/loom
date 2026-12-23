@@ -61,7 +61,7 @@ export function MachineAccessDetails() {
       <Setting title="One-time code" description="It links one machine, once, and lasts five minutes.">
         <OneTimeCode access={access} />
       </Setting>
-      <Setting title="Port" description={`Loom listens on port ${DEFAULT_LINK_PORT} unless you give it another. With another port, type it after the address, such as 192.168.1.20:4000.`}>
+      <Setting title="Port" description={`Loom listens on port ${DEFAULT_LINK_PORT} unless you give it another. With another port, a Tailscale name needs it too, such as workstation:4000.`}>
         <TextSetting
           label="Port"
           stored={String(access.port)}
@@ -233,7 +233,7 @@ function MachineState({ link, name }: { link: LinkState; name: string }) {
 }
 
 function offlineText(reason: Extract<LinkState, { state: 'offline' }>['reason']): string | undefined {
-  if (reason === 'refused') return 'It refuses this machine. Turn on access there, or link it again.';
+  if (reason === 'refused') return 'It no longer accepts this machine. Link it again.';
   if (reason === 'other-machine') return 'Another machine answers at this address. Correct the address.';
   return undefined;
 }

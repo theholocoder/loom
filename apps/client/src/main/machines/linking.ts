@@ -1,5 +1,5 @@
 import { UserError } from '../../shared/errors';
-import type { GuestWire } from './dial';
+import type { LinkedWire } from './dial';
 import type { PublicKey } from './identity';
 import { linkProof, newNonce, sameProof, type LinkCode, type LinkExchange } from './link-code';
 import type { Hello } from './link-messages';
@@ -24,7 +24,7 @@ export async function showCodeTo({ wire, key, address }: Caller, connectingNonce
   return accepted.type === 'accept' ? accepted : undefined;
 }
 
-export async function linkWithCode(wire: GuestWire, code: string, keys: Pick<LinkExchange, 'connecting' | 'showing'>, accept: Accepted): Promise<Hello> {
+export async function linkWithCode(wire: LinkedWire, code: string, keys: Pick<LinkExchange, 'connecting' | 'showing'>, accept: Accepted): Promise<Hello> {
   const connectingNonce = newNonce();
   wire.send({ type: 'link', nonce: connectingNonce });
   const challenge = await wire.next();

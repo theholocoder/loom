@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { createServer } from 'node:tls';
 import { describe, expect, it } from 'vitest';
@@ -82,20 +83,20 @@ describe('what a linked machine may use', () => {
   it("refuses on the owning Loom what isn't open to links, whatever the other side asks", async () => {
     const { clock, laptop, workstation } = await linked();
     await laptop.stop();
-    const peer = await stranger(workstation, clock, await loadIdentity(laptop.userDataDir));
+    const caller = await stranger(workstation, clock, await loadIdentity(laptop.userDataDir));
     const run = '123e4567-e89b-42d3-a456-426614174000';
-    peer.send({ type: 'hello', hello: { protocol: { version: 1, oldest: 1 }, app: '1.0.0', name: 'laptop', features: [], run } });
-    expect(await peer.next()).toMatchObject({ type: 'hello' });
+    caller.send({ type: 'hello', hello: { protocol: { version: 1, oldest: 1 }, app: '1.0.0', name: 'laptop', features: [], run } });
+    expect(await caller.next()).toMatchObject({ type: 'hello' });
     for (const command of ['dialogs.chooseFolder', 'settings.set', 'sessions.openInTerminal', 'machines.newCode', 'database.restoreLatestSnapshot', 'toString']) {
-      peer.send({ type: 'command', id: crypto.randomUUID(), command, params: {} });
-      expect(await peer.next()).toMatchObject({ type: 'answer', answer: { error: "This isn't available from another machine.", expected: true } });
+      caller.send({ type: 'command', id: crypto.randomUUID(), command, params: {} });
+      expect(await caller.next()).toMatchObject({ type: 'answer', answer: { error: "This isn't available from another machine.", expected: true } });
     }
     for (const [id, topic] of ['settings', 'machines', 'usage', 'constructor'].entries()) {
-      peer.send({ type: 'subscribe', id, topic });
-      expect(await peer.next()).toEqual({ type: 'ended', id });
+      caller.send({ type: 'subscribe', id, topic });
+      expect(await caller.next()).toEqual({ type: 'ended', id });
     }
-    peer.send({ type: 'command', id: crypto.randomUUID(), command: 'sessions.send', params: { id: 1, prompt: 'x', attachments: [{ name: 'passwd', path: '/etc/passwd' }] } });
-    expect(await peer.next()).toMatchObject({ type: 'answer', answer: { expected: true } });
+    caller.send({ type: 'command', id: crypto.randomUUID(), command: 'sessions.send', params: { id: 1, prompt: 'x', attachments: [{ name: 'passwd', path: '/etc/passwd' }] } });
+    expect(await caller.next()).toMatchObject({ type: 'answer', answer: { expected: true } });
     expect(workstation.loom.invoked).toEqual([]);
     expect(workstation.loom.subscribed).toEqual([]);
   });
@@ -196,13 +197,7 @@ describe('a connection that drops', () => {
   });
 
   it("doesn't send a command again to a Loom that restarted, since it may have run", async () => {
-    const { clock, laptop, workstation, api } = await linked();
-    const { port } = workstation.access();
-    await workstation.machines.commands['machines.setPort']({ port });
-    await laptop.until(linkIs('connecting'));
-    await laptop.machines.commands['machines.setAddress']({ number: 1, address: `127.0.0.1:${port}` });
-    await laptop.until(linkIs('connected'));
-
+    const { clock, laptop, workstation, cable, api } = await linked();
     const started = held<void>();
     workstation.loom.commands['sessions.send'] = () => {
       started.release();
@@ -214,6 +209,7 @@ describe('a connection that drops', () => {
     await workstation.stop();
     await lost;
     const again = await startMachine(clock, { userDataDir: workstation.userDataDir });
+    cable.leadTo(again.access().port);
     await reconnected(clock, laptop);
     expect(((await asked) as Error).message).toContain('restarted before it answered');
     expect(again.loom.invoked).toEqual([]);
@@ -350,13 +346,9 @@ describe('a machine with another key at the same address', () => {
 
 describe('a linked machine that misbehaves', () => {
   it('is left at once when it sends nonsense with its first words', async () => {
-    const clock = new ManualClock();
-    const laptop = await startMachine(clock, { name: 'laptop' });
-    const workstation = await startMachine(clock);
-    const api = await linkTwo(laptop, workstation);
+    const { clock, laptop, workstation, cable, api } = await linked();
     api.subscribe('transcript', () => {}, { sessionId: 1 });
     const identity = await loadIdentity(workstation.userDataDir);
-    const { port } = workstation.access();
     await workstation.stop();
     await laptop.until(linkIs('connecting'));
 
@@ -367,7 +359,8 @@ describe('a linked machine that misbehaves', () => {
       socket.on('close', () => closed.release());
       socket.once('data', () => socket.write(Buffer.concat([{ type: 'hello', hello }, { type: 'value', id: 1, value: 'nonsense' }].map((message) => encodeLinkFrame(message, 4096)))));
     });
-    await new Promise<void>((resolve) => impostor.listen(port, resolve));
+    await new Promise<void>((resolve) => impostor.listen(0, resolve));
+    cable.leadTo((impostor.address() as AddressInfo).port);
     clock.advance(1_000);
     await closed.promise;
     await laptop.machines.commands['machines.remove']({ number: 1 });
@@ -439,6 +432,29 @@ describe('attachments sent to a linked machine', () => {
     expect(received[2]!.bytes.equals(pasted)).toBe(true);
     for (const { path } of received) if (path) expect(existsSync(path)).toBe(false);
     expect(readdirSync(join(workstation.userDataDir, 'link-uploads'))).toEqual([]);
+  });
+
+  it('stay until the command that uses them ends, even when the linked Loom gave up on it', async () => {
+    const uploads = new Uploads(tempDir('loom-uploads-'), new ManualClock());
+    const upload = crypto.randomUUID();
+    await uploads.write({ upload, size: 2, offset: 0, data: new Uint8Array(2) });
+    const { params, done } = await uploads.attached({ attachments: [{ name: 'a.png', upload }] });
+    const [{ path }] = (params as { attachments: [{ path: string }] }).attachments;
+    await uploads.discard(upload);
+    expect(existsSync(path)).toBe(true);
+    await done();
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it('are all gone once the machine is removed, one just begun included', async () => {
+    const folder = tempDir('loom-uploads-');
+    const uploads = new Uploads(folder, new ManualClock());
+    const chunk = () => uploads.write({ upload: crypto.randomUUID(), size: 4, offset: 0, data: new Uint8Array(2) });
+    const begun = chunk().catch(() => {});
+    await uploads.clear();
+    await begun;
+    expect(readdirSync(folder)).toEqual([]);
+    await expect(chunk()).rejects.toThrow('no longer linked');
   });
 
   it('say to attach again when the owning Loom restarted halfway', async () => {

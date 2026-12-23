@@ -6,9 +6,9 @@ import { sentAsChanges, withListChange, type ListChange } from '../../shared/lis
 import { parseMachineAddress } from '../../shared/machine-address';
 import type { LinkedMachine, LinkState, OfflineReason } from '../../shared/machines';
 import type { Clock, TimerHandle } from '../clock';
-import { answersWithin, dial, OtherMachine, type GuestWire } from './dial';
+import { answersWithin, dial, OtherMachine, type LinkedWire } from './dial';
 import type { Identity } from './identity';
-import { loomToUpdate, type Answer, type GuestMessage, type Hello } from './link-messages';
+import { loomToUpdate, type Answer, type CallMessage, type Hello } from './link-messages';
 import type { MachineLink } from './link-store';
 import { sendAttachments } from './link-uploads';
 import type { LinkedLoom } from './linked-looms';
@@ -30,8 +30,6 @@ interface ReachedLoomOptions {
   onChange: () => void;
 }
 
-type CallMessage = Extract<GuestMessage, { type: 'command' | 'chunk' }>;
-
 interface PendingCall {
   message: CallMessage;
   resolve: (result: unknown) => void;
@@ -50,7 +48,7 @@ export class ReachedLoom implements LinkedLoom {
   readonly api: LoomApi;
   private state: LinkState = { state: 'connecting' };
   private offered: ReadonlySet<string> = new Set();
-  private wire: GuestWire | undefined;
+  private wire: LinkedWire | undefined;
   private run: string | undefined;
   private readonly calls = new Map<string, PendingCall>();
   private readonly subscriptions = new Map<number, Subscription>();
@@ -142,7 +140,7 @@ export class ReachedLoom implements LinkedLoom {
     this.retryTimer = this.options.clock.setTimeout(() => void this.connect(), ms);
   }
 
-  private met(wire: GuestWire, hello: Hello): void {
+  private met(wire: LinkedWire, hello: Hello): void {
     const { clock } = this.options;
     this.options.onHello(hello);
     const update = loomToUpdate(this.options.hello().protocol, hello.protocol);
@@ -166,7 +164,7 @@ export class ReachedLoom implements LinkedLoom {
     wire.trust((message) => {
       if (message.type === 'answer') this.answered(message.id, message.answer);
       else if (message.type === 'value') this.published(message.id, message.value);
-      else if (message.type === 'ended') console.warn(`a linked machine ended the topic "${this.subscriptions.get(message.id)?.topic}"`);
+      else if (message.type === 'ended') console.warn(`a linked machine refused the topic "${this.subscriptions.get(message.id)?.topic}"`);
     });
     if (wire.closed) return;
     for (const upload of this.discarded) wire.send({ type: 'discard', upload });
@@ -176,7 +174,7 @@ export class ReachedLoom implements LinkedLoom {
     this.setState({ state: 'connected' });
   }
 
-  private dropped(wire: GuestWire): void {
+  private dropped(wire: LinkedWire): void {
     if (this.wire !== wire) return;
     this.wire = undefined;
     if (this.stopped) return;

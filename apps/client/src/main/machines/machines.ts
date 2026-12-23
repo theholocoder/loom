@@ -12,7 +12,7 @@ import type { Clock, TimerHandle } from '../clock';
 import type { LoomDatabase } from '../storage/database';
 import { Topic } from '../topic';
 import { answersWithin, dial } from './dial';
-import { Guest } from './guest';
+import { ServedLoom } from './served-loom';
 import { loadIdentity, type Identity, type PublicKey } from './identity';
 import { LinkCode, readLinkCode } from './link-code';
 import { LINK_FEATURES, LINK_PROTOCOL, loomToUpdate, type Hello, type Protocol } from './link-messages';
@@ -46,7 +46,7 @@ type MachineCommandName = Extract<keyof Commands, `machines.${string}`>;
 export class Machines implements LinkedLooms {
   readonly topic: Topic<MachinesValue>;
   readonly commands: { [C in MachineCommandName]: (params: Commands[C]['params']) => Promise<Commands[C]['result']> };
-  private readonly guests = new Map<MachineNumber, Guest>();
+  private readonly served = new Map<MachineNumber, ServedLoom>();
   private readonly reached = new Map<MachineNumber, ReachedLoom>();
   private readonly listeners = new Set<(looms: readonly LinkedLoom[]) => void>();
   private readonly code: LinkCode;
@@ -59,7 +59,7 @@ export class Machines implements LinkedLooms {
   private upkeep: TimerHandle | undefined;
   private changes: Promise<unknown> = Promise.resolve();
   private linking = false;
-  private accessSwitches = 0;
+  private lending = false;
 
   private constructor(
     private readonly options: MachinesOptions,
@@ -87,7 +87,7 @@ export class Machines implements LinkedLooms {
     this.api = api;
     await rm(join(this.options.userDataDir, UPLOADS_FOLDER), { recursive: true, force: true }).catch(() => {});
     await this.inTurn(async () => {
-      if (this.store.access.on) await this.listen();
+      if (this.accessOn) await this.listen();
       for (const { number, address } of this.store.all()) if (address !== null) await this.reach(number);
     });
   }
@@ -100,7 +100,7 @@ export class Machines implements LinkedLooms {
     await this.changes;
     for (const loom of this.reached.values()) loom.stop();
     await this.stopListening();
-    await Promise.all([...this.guests.values()].map((guest) => guest.leave()));
+    await Promise.all([...this.served.values()].map((loom) => loom.leave()));
   }
 
   get(machine: MachineNumber): LinkedLoom | undefined {
@@ -111,6 +111,10 @@ export class Machines implements LinkedLooms {
     this.listeners.add(listener);
     listener([...this.reached.values()]);
     return () => this.listeners.delete(listener);
+  }
+
+  private get accessOn(): boolean {
+    return this.store.access.on || this.lending;
   }
 
   private get port(): number {
@@ -126,10 +130,10 @@ export class Machines implements LinkedLooms {
     const { code, ended } = this.code.state;
     return {
       access: {
-        on: this.store.access.on,
+        on: this.accessOn,
         name: this.ownName,
         port,
-        addresses: this.store.access.on ? ownPrivateAddresses().map((host) => machineAddressText({ host, port })) : [],
+        addresses: this.accessOn ? ownPrivateAddresses().map((host) => machineAddressText({ host, port })) : [],
         code,
         ...(ended && { codeEnded: ended }),
         ...(this.problem !== undefined && { problem: this.problem }),
@@ -166,7 +170,7 @@ export class Machines implements LinkedLooms {
   }
 
   private async setAccess(on: boolean): Promise<void> {
-    this.accessSwitches++;
+    this.lending = false;
     await this.store.keepAccess({ on });
     if (on) await this.listen();
     else await this.stopListening();
@@ -176,7 +180,7 @@ export class Machines implements LinkedLooms {
   private async setPort(port: number): Promise<void> {
     if (!isPort(port)) throw new UserError(PORT_RULE);
     await this.store.keepAccess({ port });
-    if (this.store.access.on) {
+    if (this.accessOn) {
       await this.stopListening();
       await this.listen();
     }
@@ -190,7 +194,7 @@ export class Machines implements LinkedLooms {
   }
 
   private newCode(): void {
-    if (!this.store.access.on || !this.listener) throw new UserError(this.problem ?? 'Turn on access to this machine first.');
+    if (!this.accessOn || !this.listener) throw new UserError(this.problem ?? 'Turn on access to this machine first.');
     this.code.show();
   }
 
@@ -207,7 +211,7 @@ export class Machines implements LinkedLooms {
     this.upkeep = this.options.clock.setTimeout(() => {
       this.upkeep = undefined;
       void this.inTurn(async () => {
-        if (this.store.access.on) await this.listen();
+        if (this.accessOn) await this.listen();
         if (JSON.stringify(this.value().access) !== JSON.stringify(this.topic.value.access)) this.publish();
       }).catch(() => {});
     }, UPKEEP_MS);
@@ -232,22 +236,22 @@ export class Machines implements LinkedLooms {
     const { wire, key } = caller;
     const first = await wire.next();
     if (first.type === 'link') return this.linkFrom(caller, first.nonce);
-    const link = this.store.access.on ? this.store.allowed(key) : undefined;
+    const link = this.accessOn ? this.store.allowed(key) : undefined;
     if (first.type !== 'hello' || !link) return wire.sendLast({ type: 'refused', reason: 'not-linked' });
     wire.send({ type: 'hello', hello: this.hello() });
     if (loomToUpdate(this.hello().protocol, first.hello.protocol)) return this.heard(link.number, first.hello);
     caller.known();
-    this.guestOf(link.number).serve(wire);
+    this.servedLoom(link.number).serve(wire);
     this.heard(link.number, first.hello);
   }
 
-  private guestOf(number: MachineNumber): Guest {
-    const known = this.guests.get(number);
+  private servedLoom(number: MachineNumber): ServedLoom {
+    const known = this.served.get(number);
     if (known) return known;
     const { clock, userDataDir } = this.options;
-    const guest = new Guest(this.api!, clock, join(userDataDir, UPLOADS_FOLDER));
-    this.guests.set(number, guest);
-    return guest;
+    const loom = new ServedLoom(this.api!, clock, join(userDataDir, UPLOADS_FOLDER));
+    this.served.set(number, loom);
+    return loom;
   }
 
   private async linkFrom(caller: Caller, nonce: string): Promise<void> {
@@ -278,18 +282,23 @@ export class Machines implements LinkedLooms {
   }
 
   private async givingAccess(link: (port: number) => Promise<void>): Promise<void> {
-    const wasOn = this.store.access.on;
-    const { port, switches } = await this.inTurn(async () => {
-      if (!wasOn) await this.setAccess(true);
-      return { port: this.listener?.port, switches: this.accessSwitches };
+    const port = await this.inTurn(async () => {
+      if (!this.accessOn) {
+        this.lending = true;
+        await this.listen();
+        this.publish();
+      }
+      return this.listener?.port;
     });
     try {
       if (port === undefined) throw new UserError(this.problem ?? "Loom can't give access to this machine.");
       await link(port);
     } catch (error) {
-      await this.inTurn(async () => {
-        if (!wasOn && this.accessSwitches === switches) await this.setAccess(false);
-      });
+      if (!this.closing.signal.aborted) {
+        await this.inTurn(async () => {
+          if (this.lending) await this.setAccess(false);
+        });
+      }
       throw error;
     }
   }
@@ -303,7 +312,11 @@ export class Machines implements LinkedLooms {
     try {
       if (key === identity.publicKey) throw new UserError('That is the address of this machine. Type the one of the other machine.');
       const hello = await linkWithCode(wire, code, { connecting: identity.publicKey, showing: key }, { hello: this.hello(), ...(port !== undefined && { port }) });
-      await this.inTurn(() => this.keepLink(key, hello, { address: machineAddressText(address), ...(port !== undefined && { reachesThis: true }) }));
+      await this.inTurn(async () => {
+        if (this.lending) await this.store.keepAccess({ on: true });
+        this.lending = false;
+        await this.keepLink(key, hello, { address: machineAddressText(address), ...(port !== undefined && { reachesThis: true }) });
+      });
     } catch (error) {
       if (error instanceof WireClosed) throw new UserError('The other machine closed the connection. Show a new code there, and try again.');
       throw error;
@@ -372,12 +385,10 @@ export class Machines implements LinkedLooms {
   private async remove(number: MachineNumber): Promise<void> {
     this.store.get(number);
     await this.store.remove(number);
-    const loom = this.reached.get(number);
-    const guest = this.guests.get(number);
-    loom?.stop();
+    this.reached.get(number)?.stop();
     this.reached.delete(number);
-    this.guests.delete(number);
-    const left = guest?.leave();
+    const left = this.served.get(number)?.leave();
+    this.served.delete(number);
     this.publish();
     await left;
   }

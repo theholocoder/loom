@@ -2,13 +2,12 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { CodeEnd } from '../../shared/machines';
 import type { Clock, TimerHandle } from '../clock';
 import type { PublicKey } from './identity';
-import { networkOf } from './private-addresses';
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_BYTES = 10;
 const CODE_LENGTH = 16;
 const CODE_LASTS_MS = 5 * 60_000;
-const MAX_TRIES_PER_NETWORK = 5;
+const MAX_TRIES_PER_ADDRESS = 5;
 const MAX_TRIES = 1_000;
 
 export interface LinkExchange {
@@ -78,12 +77,11 @@ export class LinkCode {
   use(address: string, proof: string, exchange: LinkExchange): string | undefined {
     if (this.shown && this.clock.now() >= this.shown.expiresAt) this.end('expired');
     if (!this.shown) return undefined;
-    const network = networkOf(address);
-    const tries = this.shown.triesFrom.get(network) ?? 0;
-    if (tries >= MAX_TRIES_PER_NETWORK) return undefined;
+    const tries = this.shown.triesFrom.get(address) ?? 0;
+    if (tries >= MAX_TRIES_PER_ADDRESS) return undefined;
     const code = readLinkCode(this.shown.code)!;
     if (!sameProof(proof, linkProof(code, 'connecting', exchange))) {
-      this.shown.triesFrom.set(network, tries + 1);
+      this.shown.triesFrom.set(address, tries + 1);
       if (++this.shown.tries >= MAX_TRIES) this.end('tries');
       return undefined;
     }

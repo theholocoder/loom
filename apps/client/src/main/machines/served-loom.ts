@@ -4,7 +4,7 @@ import { listChange, sentAsChanges } from '../../shared/list-changes';
 import { answer, failure } from '../answer';
 import type { Clock } from '../clock';
 import { FrameTooLarge } from './link-frames';
-import type { Answer, GuestMessage } from './link-messages';
+import type { Answer, CallMessage, LinkedMessage } from './link-messages';
 import { Uploads } from './link-uploads';
 import type { OwnerWire } from './listener';
 
@@ -17,9 +17,7 @@ interface AnsweredCall {
   at?: number;
 }
 
-type Call = Extract<GuestMessage, { type: 'command' | 'chunk' }>;
-
-export class Guest {
+export class ServedLoom {
   private readonly calls = new Map<string, AnsweredCall>();
   private readonly uploads: Uploads;
   private wire: OwnerWire | undefined;
@@ -65,7 +63,7 @@ export class Guest {
     await this.uploads.clear();
   }
 
-  private call(wire: OwnerWire, message: Call): void {
+  private call(wire: OwnerWire, message: CallMessage): void {
     const known = this.calls.get(message.id);
     if (known) {
       known.wire = wire;
@@ -82,7 +80,7 @@ export class Guest {
     });
   }
 
-  private async run(message: Call): Promise<Answer> {
+  private async run(message: CallMessage): Promise<Answer> {
     if (message.type === 'chunk') {
       return this.uploads.write(message).then(() => ({}), failure);
     }
@@ -116,7 +114,7 @@ function sendAnswer(wire: OwnerWire, id: string, answer: Answer): void {
   }
 }
 
-function subscribe(api: LoomApi, wire: OwnerWire, subscriptions: Map<number, Unsubscribe>, { id, topic: name, params }: Extract<GuestMessage, { type: 'subscribe' }>): void {
+function subscribe(api: LoomApi, wire: OwnerWire, subscriptions: Map<number, Unsubscribe>, { id, topic: name, params }: Extract<LinkedMessage, { type: 'subscribe' }>): void {
   if (subscriptions.has(id) || subscriptions.size >= MAX_SUBSCRIPTIONS || topicAccess(name) !== 'session-machine') return wire.send({ type: 'ended', id });
   const topic = name as TopicName;
   let ended = false;
@@ -125,13 +123,14 @@ function subscribe(api: LoomApi, wire: OwnerWire, subscriptions: Map<number, Uns
     ended = true;
     unsubscribe?.();
   };
-  const send = (value: unknown) => {
-    if (ended) return;
+  const send = (value: unknown): boolean => {
+    if (ended) return false;
     try {
       wire.send({ type: 'value', id, value });
+      return true;
     } catch {
-      end();
-      wire.send({ type: 'ended', id });
+      console.warn(`a value of the topic "${topic}" was too big to send to a linked machine`);
+      return false;
     }
   };
   const publish = topic === 'terminalOutput' ? send : latestOnly(wire, topic, send);
@@ -146,15 +145,13 @@ function subscribe(api: LoomApi, wire: OwnerWire, subscriptions: Map<number, Uns
   }
 }
 
-function latestOnly(wire: OwnerWire, topic: TopicName, send: (value: unknown) => void): (value: unknown) => void {
+function latestOnly(wire: OwnerWire, topic: TopicName, send: (value: unknown) => boolean): (value: unknown) => void {
   let sent: readonly unknown[] = [];
   let latest: unknown;
   const sendLatest = () => {
-    if (!sentAsChanges(topic)) return send(latest);
+    if (!sentAsChanges(topic)) return void send(latest);
     const list = latest as readonly unknown[];
-    const change = listChange(sent, list);
-    sent = list;
-    send(change);
+    sent = send(listChange(sent, list)) ? list : [];
   };
   return (value) => {
     latest = value;

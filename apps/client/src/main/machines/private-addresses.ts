@@ -35,17 +35,6 @@ export function isPrivateAddress(address: string | undefined): boolean {
   return version === 6 && PRIVATE_IPV6.check(unzoned, 'ipv6');
 }
 
-export function networkOf(address: string): string {
-  const [unzoned = ''] = address.split('%');
-  if (isIP(unzoned) !== 6) return address;
-  const groups = new URL(`http://[${unzoned}]`).hostname.slice(1, -1).split('::');
-  const [start = '', end] = groups;
-  const before = start ? start.split(':') : [];
-  const after = end ? end.split(':') : [];
-  const all = [...before, ...Array.from({ length: end === undefined ? 0 : 8 - before.length - after.length }, () => '0'), ...after];
-  return all.slice(0, 4).join(':');
-}
-
 export async function privateAddressesOf(host: string): Promise<string[]> {
   const found = isIP(host)
     ? [host]

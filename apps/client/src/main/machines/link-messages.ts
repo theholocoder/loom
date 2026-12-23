@@ -39,7 +39,7 @@ interface LinkingAnswers {
   refused: { reason: Refusal };
 }
 
-interface GuestMessages extends LinkingMessages {
+interface LinkedMessages extends LinkingMessages {
   hello: { hello: Hello };
   command: { id: string; command: string; params?: object };
   got: { id: string };
@@ -60,7 +60,9 @@ interface OwnerMessages extends LinkingAnswers {
 
 type MessageOf<M> = { [T in keyof M]: { type: T } & M[T] }[keyof M];
 
-export type GuestMessage = MessageOf<GuestMessages>;
+export type LinkedMessage = MessageOf<LinkedMessages>;
+export type CallMessage = Extract<LinkedMessage, { type: 'command' | 'chunk' }>;
+export type Chunk = Omit<Extract<LinkedMessage, { type: 'chunk' }>, 'type' | 'id'>;
 export type OwnerMessage = MessageOf<OwnerMessages>;
 
 type Read<T> = (value: unknown) => T | undefined;
@@ -99,7 +101,7 @@ const answer: Read<Answer> = (value) => {
   return typeof given.error === 'string' ? { error: given.error, expected: given.expected === true } : undefined;
 };
 
-const GUEST_SHAPES: Shapes<GuestMessages> = {
+const LINKED_SHAPES: Shapes<LinkedMessages> = {
   hello: { hello },
   link: { nonce: digest },
   proof: { proof: digest },
@@ -145,7 +147,7 @@ function reader<M>(shapes: Shapes<M>): (value: unknown) => MessageOf<M> | 'unkno
   };
 }
 
-export const readGuestMessage = reader<GuestMessages>(GUEST_SHAPES);
+export const readLinkedMessage = reader<LinkedMessages>(LINKED_SHAPES);
 export const readOwnerMessage = reader<OwnerMessages>(OWNER_SHAPES);
 
 export function loomToUpdate(own: Protocol, other: Protocol): 'this' | 'other' | undefined {

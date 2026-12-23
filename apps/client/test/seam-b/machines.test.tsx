@@ -118,7 +118,7 @@ describe("Settings' Machines page", () => {
     expect(row('tablet').getByText("This machine can't use it")).toBeTruthy();
     expect(row('tablet').getByText('Can use this machine')).toBeTruthy();
     expect(row('moved').getByText(/Another machine answers at this address/)).toBeTruthy();
-    expect(row('strict').getByText(/refuses this machine/)).toBeTruthy();
+    expect(row('strict').getByText(/no longer accepts this machine/)).toBeTruthy();
   });
 
   it('shows the name and the address as Loom kept them', async () => {

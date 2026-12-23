@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PublicKey } from '../../src/main/machines/identity';
 import { LinkCode, linkProof, newLinkCode, readLinkCode, type LinkExchange } from '../../src/main/machines/link-code';
 import { encodeLinkFrame, LinkFrameDecoder } from '../../src/main/machines/link-frames';
-import { loomToUpdate, readGuestMessage, readOwnerMessage } from '../../src/main/machines/link-messages';
+import { loomToUpdate, readLinkedMessage, readOwnerMessage } from '../../src/main/machines/link-messages';
 import { ManualClock } from './harness';
 
 const LIMIT = 1024 * 1024;
@@ -64,13 +64,13 @@ describe('the frames between two Looms', () => {
 
 describe('the messages between two Looms', () => {
   it('are kept to the fields Loom knows', () => {
-    expect(readGuestMessage({ type: 'command', id, command: 'sessions.send', params: { id: 1 }, extra: true })).toEqual({ type: 'command', id, command: 'sessions.send', params: { id: 1 } });
+    expect(readLinkedMessage({ type: 'command', id, command: 'sessions.send', params: { id: 1 }, extra: true })).toEqual({ type: 'command', id, command: 'sessions.send', params: { id: 1 } });
     expect(readOwnerMessage({ type: 'answer', id, answer: { result: null } })).toEqual({ type: 'answer', id, answer: { result: null } });
   });
 
   it('are ignored when a newer Loom sends a type this one lacks', () => {
-    expect(readGuestMessage({ type: 'teleport' })).toBe('unknown');
-    expect(readGuestMessage({ type: 'toString' })).toBe('unknown');
+    expect(readLinkedMessage({ type: 'teleport' })).toBe('unknown');
+    expect(readLinkedMessage({ type: 'toString' })).toBe('unknown');
   });
 
   it.each([
@@ -89,7 +89,7 @@ describe('the messages between two Looms', () => {
     { type: 'hello', hello: { protocol: { version: '1', oldest: 1 }, app: '1.0.0', name: 'laptop', run: id } },
     { type: 'hello', hello: { protocol: { version: 1, oldest: 1 }, app: '1.0.0', name: '\u0000 \u202e', run: id } },
   ])('are refused with the wrong shape: %j', (message) => {
-    expect(() => readGuestMessage(message)).toThrow();
+    expect(() => readLinkedMessage(message)).toThrow();
   });
 
   it('say which Loom to update when they are too far apart', () => {
@@ -157,13 +157,6 @@ describe('a one-time code', () => {
     for (let tried = 0; tried < 5; tried++) expect(code.use('192.168.1.66', '00'.repeat(32), exchange)).toBeUndefined();
     expect(code.use('192.168.1.66', right, exchange)).toBeUndefined();
     expect(code.use('192.168.1.20', right, exchange)).toBeDefined();
-  });
-
-  it('counts the addresses one IPv6 machine can take as one', () => {
-    const { code, typed } = shown();
-    for (let tried = 0; tried < 5; tried++) code.use(`fd00:1:2:3::${tried}`, '00'.repeat(32), exchange);
-    expect(code.use('fd00:1:2:3:4:5:6:7', linkProof(typed, 'connecting', exchange), exchange)).toBeUndefined();
-    expect(code.use('fd00:1:2:4::1', linkProof(typed, 'connecting', exchange), exchange)).toBeDefined();
   });
 
   it('ends after too many wrong tries from everywhere', () => {

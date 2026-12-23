@@ -1141,7 +1141,7 @@ const SECTIONS: SettingsSection[] = [
     title: 'Link a machine',
     icon: Link,
     page: MACHINES_PAGE,
-    description: 'Turn on access on your other machine, show a code there, and type its address and code here. This machine can then use that one.',
+    description: 'On your other machine, turn on access and show a code, then type its address and code here. This machine can then use that one. Only link machines that are yours.',
     keywords: 'machines remote network tailscale add laptop workstation',
     settings: [],
     Body: LinkMachine,

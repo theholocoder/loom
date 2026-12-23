@@ -3,16 +3,16 @@ import { UserError } from '../../shared/errors';
 import type { MachineAddress } from '../../shared/machine-address';
 import type { Clock } from '../clock';
 import { publicKeyText, type Identity, type PublicKey } from './identity';
-import { readOwnerMessage, type GuestMessage, type OwnerMessage } from './link-messages';
+import { readOwnerMessage, type LinkedMessage, type OwnerMessage } from './link-messages';
 import { privateAddressesOf } from './private-addresses';
 import { Wire } from './wire';
 
 const DIAL_TIMEOUT_MS = 10_000;
 
-export type GuestWire = Wire<GuestMessage, OwnerMessage>;
+export type LinkedWire = Wire<LinkedMessage, OwnerMessage>;
 
 export interface Dialled {
-  wire: GuestWire;
+  wire: LinkedWire;
   key: PublicKey;
 }
 
@@ -41,7 +41,7 @@ export async function dial({ host, port }: MachineAddress, wanted: PublicKey | '
     found?.wire.close();
   }
   if (other) throw new OtherMachine(`Another machine answers at ${host}. Correct the address.`);
-  throw new UserError(`Loom can't reach ${host}. Check that the machine is on, that its Loom accepts links, and that its firewall lets Loom in.`);
+  throw new UserError(`Loom can't reach ${host}. Check that the machine is on, that access is on in its Settings, and that its firewall lets Loom in.`);
 }
 
 export function answersWithin(ms: number, { wire }: Dialled, clock: Clock): () => void {

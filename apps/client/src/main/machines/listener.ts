@@ -4,15 +4,15 @@ import { UserError } from '../../shared/errors';
 import type { Clock, TimerHandle } from '../clock';
 import { shownKey, tlsOptions } from './dial';
 import type { Identity, PublicKey } from './identity';
-import { readGuestMessage, type GuestMessage, type OwnerMessage } from './link-messages';
-import { isPrivateAddress, networkOf, plainAddress } from './private-addresses';
+import { readLinkedMessage, type LinkedMessage, type OwnerMessage } from './link-messages';
+import { isPrivateAddress, plainAddress } from './private-addresses';
 import { Wire } from './wire';
 
 const KNOWN_WITHIN_MS = 10_000;
 const MAX_UNKNOWN = 16;
-const MAX_UNKNOWN_PER_NETWORK = 4;
+const MAX_UNKNOWN_PER_ADDRESS = 4;
 
-export type OwnerWire = Wire<OwnerMessage, GuestMessage>;
+export type OwnerWire = Wire<OwnerMessage, LinkedMessage>;
 
 export interface Caller {
   wire: OwnerWire;
@@ -22,7 +22,7 @@ export interface Caller {
 }
 
 interface UnknownCaller {
-  network: string;
+  address: string;
   timer: TimerHandle;
   drop(): void;
 }
@@ -69,50 +69,56 @@ export class LinkListener {
 
   private admit(socket: Socket): boolean {
     const { remoteAddress } = socket;
-    const network = networkOf(plainAddress(remoteAddress ?? ''));
-    const fromNetwork = [...this.unknown.values()].filter((caller) => caller.network === network).length;
-    if (this.stopped || !isPrivateAddress(remoteAddress) || fromNetwork >= MAX_UNKNOWN_PER_NETWORK) {
+    if (this.stopped || !isPrivateAddress(remoteAddress)) {
       socket.destroy();
       return false;
     }
-    if (this.unknown.size >= MAX_UNKNOWN) this.dropOldest();
-    const caller = callerOf(socket);
+    const address = plainAddress(remoteAddress!);
+    this.makeRoom(address);
+    const connection = connectionOf(socket);
+    const drop = () => socket.destroy();
+    const caller: UnknownCaller = { address, drop, timer: this.clock.setTimeout(drop, KNOWN_WITHIN_MS) };
     this.sockets.add(socket);
-    const drop = () => {
-      this.known(caller);
-      socket.destroy();
-    };
-    this.unknown.set(caller, { network, drop, timer: this.clock.setTimeout(drop, KNOWN_WITHIN_MS) });
+    this.unknown.set(connection, caller);
     socket.on('error', () => {});
     socket.on('close', () => {
       this.sockets.delete(socket);
-      this.known(caller);
+      if (this.unknown.get(connection) === caller) this.known(connection);
+      else this.clock.clearTimeout(caller.timer);
     });
     return true;
   }
 
-  private dropOldest(): void {
-    const [oldest] = this.unknown.values();
-    oldest?.drop();
+  private makeRoom(address: string): void {
+    const held = new Map<string, [string, UnknownCaller][]>();
+    for (const entry of this.unknown) held.set(entry[1].address, [...(held.get(entry[1].address) ?? []), entry]);
+    const own = held.get(address) ?? [];
+    const most = [...held.values()].reduce((longest, callers) => (callers.length > longest.length ? callers : longest), own);
+    const crowd = own.length >= MAX_UNKNOWN_PER_ADDRESS ? own : this.unknown.size >= MAX_UNKNOWN ? most : [];
+    const [oldest] = crowd;
+    if (!oldest) return;
+    const [connection, caller] = oldest;
+    this.known(connection);
+    caller.drop();
   }
 
-  private known(caller: string): void {
-    const found = this.unknown.get(caller);
+  private known(connection: string): void {
+    const found = this.unknown.get(connection);
     if (!found) return;
     this.clock.clearTimeout(found.timer);
-    this.unknown.delete(caller);
+    this.unknown.delete(connection);
   }
 
   private secured(socket: TLSSocket, onCall: (caller: Caller) => void): void {
     const key = shownKey(socket);
     if (this.stopped || !key || !socket.remoteAddress) return void socket.destroy();
-    const caller = callerOf(socket);
-    onCall({ wire: new Wire(socket, this.clock, readGuestMessage), key, address: plainAddress(socket.remoteAddress), known: () => this.known(caller) });
+    const connection = connectionOf(socket);
+    onCall({ wire: new Wire(socket, this.clock, readLinkedMessage), key, address: plainAddress(socket.remoteAddress), known: () => this.known(connection) });
   }
 }
 
-function callerOf({ remoteAddress, remotePort }: Socket): string {
-  return `${remoteAddress} ${remotePort}`;
+function connectionOf({ remoteAddress, remotePort, localAddress, localPort }: Socket): string {
+  return `${remoteAddress} ${remotePort} ${localAddress} ${localPort}`;
 }
 
 function cannotListen(port: number, error: NodeJS.ErrnoException): UserError {
