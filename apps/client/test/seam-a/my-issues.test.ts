@@ -112,7 +112,8 @@ describe('My issues', () => {
 
     const details = await main.api.invoke('forge.issue', { account: gitlab, repository: 'acme/api', number: 12 });
 
-    expect(details).toEqual(expect.objectContaining({ number: 12, title: 'Flaky login', body: 'It fails.', labels: ['bug'], comments: [expect.objectContaining({ author: 'bob', body: 'Seen it too.' })] }));
+    expect(details).toEqual(expect.objectContaining({ number: 12, title: 'Flaky login', body: 'It fails.', labels: ['bug'] }));
+    expect(await main.api.invoke('forge.issueTimeline', { account: gitlab, repository: 'acme/api', number: 12 })).toEqual({ entries: [expect.objectContaining({ author: 'bob', body: 'Seen it too.' })] });
     for (const args of machine.forgeCliInvocations('glab').filter((a) => a[0] === 'api' && a[1] !== 'graphql')) expect(args).toEqual(expect.arrayContaining(['--hostname', 'gitlab.example.org']));
   });
 

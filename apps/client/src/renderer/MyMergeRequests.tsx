@@ -106,7 +106,14 @@ function Detail({ mergeRequest, start, sessions, onOpenSession }: { mergeRequest
   const [generation, setGeneration] = useState(0);
   const { account, repository, number } = mergeRequest;
   const read = useRead(() => api.invoke('forge.mergeRequest', { account, repository, number }), [api, generation]);
-  const refresh = useBranchRecheck(read, () => setGeneration((n) => n + 1));
+  const [timelineGeneration, setTimelineGeneration] = useState(0);
+  const reloadTimeline = () => setTimelineGeneration((n) => n + 1);
+  const timeline = useRead(() => api.invoke('forge.mergeRequestTimeline', { account, repository, number }), [api, timelineGeneration]);
+  const recheck = useBranchRecheck(read, () => setGeneration((n) => n + 1));
+  const refresh = () => {
+    recheck();
+    reloadTimeline();
+  };
   const details = read.value;
   const forge = forgeName(account.kind);
   const ref = mergeRequestRef(account.kind, number);
@@ -150,7 +157,7 @@ function Detail({ mergeRequest, start, sessions, onOpenSession }: { mergeRequest
           </div>
         ) : (
           <div role="tabpanel" id={`${ids}-overview`} aria-labelledby={`${ids}-tab-overview`}>
-            <MergeRequestOverview details={details} ci={details?.ci} forgeName={forge} ended={!!details && details.state !== 'open'} onOpen={open} />
+            <MergeRequestOverview details={details} timeline={timeline} onRetryTimeline={reloadTimeline} ci={details?.ci} forgeName={forge} ended={!!details && details.state !== 'open'} onOpen={open} />
           </div>
         )}
       </div>

@@ -1,13 +1,14 @@
 import { UserError } from '../../shared/errors';
-import type { ForgeKind, ForgeStatus, Issue, IssueDetails } from '../../shared/api';
+import type { ForgeKind, ForgeStatus, Issue, IssueDetails, Timeline } from '../../shared/api';
 import { FORGE_CLI } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import { forgeItemNamed, isPageOf, isWebLink, type ForgeItemName } from './merge-requests';
 import { onGitLab, runJson, runJsonList, workingCopyOf, type GitLabPlace } from './forge-cli';
+import { readGitHubTimeline } from './github-timeline';
+import { readGitLabTimeline } from './gitlab-timeline';
 import { timeOf } from './merge-request-activity';
 
 const ISSUES_LISTED = 100;
-const COMMENTS_READ = 100;
 
 function issueForge(forge: ForgeStatus | undefined): { kind: ForgeKind; host: string; repository: string } {
   if (forge?.state === 'unknown') throw new UserError("Loom hasn't checked this Project's Forge yet.");
@@ -106,34 +107,48 @@ interface GitLabIssue {
   user_notes_count: number;
 }
 
-interface GitHubIssueComment {
-  html_url: string;
-  body?: string | null;
-  user?: { login: string } | null;
-  created_at?: string;
+interface IssuePlace {
+  kind: ForgeKind;
+  host: string;
+  repository: string;
+  gitLab: GitLabPlace;
 }
 
-interface GitLabIssueNote {
-  id: number;
-  body: string;
-  system: boolean;
-  author?: { username: string } | null;
-  created_at?: string;
-}
-
-export async function readIssue(call: BridgeCall, status: ForgeStatus | undefined, workingCopy: string, number: number): Promise<IssueDetails> {
-  const forge = issueForge(status);
-  return forge.kind === 'github' ? readGitHubIssue(call, forge.host, forge.repository, number) : readGitLabIssue(call, forge.repository, { workingCopy }, number);
+export function readIssue(call: BridgeCall, status: ForgeStatus | undefined, workingCopy: string, number: number): Promise<IssueDetails> {
+  return readAt(call, { ...issueForge(status), gitLab: { workingCopy } }, number);
 }
 
 export function readIssueOn(call: BridgeCall, { kind, host }: { kind: ForgeKind; host: string }, repository: string, number: number): Promise<IssueDetails> {
-  return kind === 'github' ? readGitHubIssue(call, host, repository, number) : readGitLabIssue(call, repository, { host }, number);
+  return readAt(call, { kind, host, repository, gitLab: { host } }, number);
 }
 
-async function readGitHubIssue(call: BridgeCall, host: string, repository: string, number: number): Promise<IssueDetails> {
-  const path = `repos/${repository}/issues/${number}`;
-  const run = (target: string) => runJson(call, 'github', ['api', target, '--hostname', host]);
-  const [issue, comments] = (await issueAndComments(run(path), run(`${path}/comments?per_page=${COMMENTS_READ}`))) as [GitHubIssue, GitHubIssueComment[]];
+export async function readIssueTimeline(call: BridgeCall, status: ForgeStatus | undefined, workingCopy: string, number: number): Promise<Timeline> {
+  return readTimelineAt(call, { ...issueForge(status), gitLab: { workingCopy } }, number);
+}
+
+export function readIssueTimelineOn(call: BridgeCall, { kind, host }: { kind: ForgeKind; host: string }, repository: string, number: number): Promise<Timeline> {
+  return readTimelineAt(call, { kind, host, repository, gitLab: { host } }, number);
+}
+
+function readAt(call: BridgeCall, place: IssuePlace, number: number): Promise<IssueDetails> {
+  return place.kind === 'github' ? readGitHubIssue(call, place, number) : readGitLabIssue(call, place, number);
+}
+
+async function readTimelineAt(call: BridgeCall, place: IssuePlace, number: number): Promise<Timeline> {
+  if (place.kind === 'gitlab') return readGitLabTimeline(call, place.gitLab, place.repository, 'issues', number);
+  try {
+    return await readGitHubTimeline(call, place.host, place.repository, 'issue', number);
+  } catch (error) {
+    // GitHub's REST API follows an issue transferred to another repository, its GraphQL API doesn't.
+    const issue = await readGitHubIssue(call, place, number);
+    const repository = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/issues\//.exec(issue.url)?.[1];
+    if (!repository || repository.toLowerCase() === place.repository.toLowerCase()) throw error;
+    return readGitHubTimeline(call, place.host, repository, 'issue', issue.number);
+  }
+}
+
+async function readGitHubIssue(call: BridgeCall, { host, repository }: IssuePlace, number: number): Promise<IssueDetails> {
+  const issue = (await runJson(call, 'github', ['api', `repos/${repository}/issues/${number}`, '--hostname', host])) as GitHubIssue;
   // GitHub's issues API gives its pull requests too.
   if (issue.pull_request) throw new UserError(`#${number} is a pull request on GitHub, not an issue.`);
   return {
@@ -146,14 +161,11 @@ async function readGitHubIssue(call: BridgeCall, host: string, repository: strin
     ...timeOf(issue.created_at),
     body: issue.body ?? '',
     commentCount: issue.comments,
-    comments: comments.map((comment) => ({ author: comment.user?.login ?? 'ghost', body: comment.body ?? '', ...timeOf(comment.created_at), url: comment.html_url })),
   };
 }
 
-async function readGitLabIssue(call: BridgeCall, repository: string, place: GitLabPlace, number: number): Promise<IssueDetails> {
-  const path = `projects/${encodeURIComponent(repository)}/issues/${number}`;
-  const run = (args: string[]) => runJson(call, 'gitlab', onGitLab(place, repository, args), workingCopyOf(place));
-  const [issue, notes] = (await issueAndComments(run(['api', path]), run(['api', `${path}/notes`, '--method', 'GET', '-f', 'sort=asc', '-f', 'order_by=created_at', '-f', `per_page=${COMMENTS_READ}`]))) as [GitLabIssue, GitLabIssueNote[]];
+async function readGitLabIssue(call: BridgeCall, place: IssuePlace, number: number): Promise<IssueDetails> {
+  const issue = (await runJson(call, 'gitlab', onGitLab(place.gitLab, place.repository, ['api', `projects/${encodeURIComponent(place.repository)}/issues/${number}`]), workingCopyOf(place.gitLab))) as GitLabIssue;
   return {
     number: issue.iid,
     url: issue.web_url,
@@ -164,11 +176,5 @@ async function readGitLabIssue(call: BridgeCall, repository: string, place: GitL
     ...timeOf(issue.created_at),
     body: issue.description ?? '',
     commentCount: issue.user_notes_count,
-    comments: notes.filter((note) => !note.system).map((note) => ({ author: note.author?.username ?? 'ghost', body: note.body, ...timeOf(note.created_at), url: `${issue.web_url}#note_${note.id}` })),
   };
-}
-
-async function issueAndComments(issue: Promise<unknown>, comments: Promise<unknown>): Promise<[unknown, unknown]> {
-  comments.catch(() => undefined);
-  return [await issue, await comments];
 }

@@ -38,11 +38,12 @@ function Detail({ issue, project, sessions, onOpenSession, onStartSession }: { i
   const [generation, setGeneration] = useState(0);
   const { account, repository, number } = issue;
   const read = useRead(() => api.invoke('forge.issue', { account, repository, number }), [api, generation]);
+  const timeline = useRead(() => api.invoke('forge.issueTimeline', { account, repository, number }), [api, generation]);
   const forge = forgeName(account.kind);
   const open = (url: string) => attempt(setActionError, () => api.invoke('links.open', { url }));
   return (
     <div className="issue-panel">
-      <IssueContent number={number} reference={`${repository}#${number}`} forgeName={forge} read={read} onRefresh={() => setGeneration((n) => n + 1)} onOpen={open} />
+      <IssueContent number={number} reference={`${repository}#${number}`} forgeName={forge} read={read} timeline={timeline} onRefresh={() => setGeneration((n) => n + 1)} onOpen={open} />
       <ItemActions
         sessions={sessions}
         start={project ? { run: () => onStartSession(project, { number, title: read.value?.title ?? issue.title, body: read.value?.body ?? '', url: issue.url }) } : notAProject(issue)}

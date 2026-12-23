@@ -1,9 +1,9 @@
-import { FORGE_CLI, sameAccount, type ChecksState, type ForgeAccount, type ForgeAccountFailure, type ForgeItemRef, type ForgeKind, type IssueDetails, type MergeRequestDetails, type MergeRequestDiff, type MergeRequestRole, type MyIssue, type MyIssues, type MyMergeRequest, type MyMergeRequests } from '../../shared/api';
-import { readIssueOn } from './issues';
+import { FORGE_CLI, sameAccount, type ChecksState, type ForgeAccount, type ForgeAccountFailure, type ForgeItemRef, type ForgeKind, type IssueDetails, type MergeRequestDetails, type MergeRequestDiff, type MergeRequestRole, type MyIssue, type MyIssues, type MyMergeRequest, type MyMergeRequests, type Timeline } from '../../shared/api';
+import { readIssueOn, readIssueTimelineOn } from './issues';
 import { UserError } from '../../shared/errors';
 import { exec, type BridgeCall } from '../environments/exec';
 import { runJson } from './forge-cli';
-import { readMergeRequestOn } from './merge-request-details';
+import { readMergeRequestOn, readMergeRequestTimelineOn } from './merge-request-details';
 import { readMergeRequestDiffOn } from './merge-request-diff';
 
 const AUTH_STATUS_TIMEOUT_MS = 15_000;
@@ -35,6 +35,11 @@ export class MyForge {
     return readMergeRequestOn(call, account, ref.repository, ref.number);
   }
 
+  async mergeRequestTimeline(ref: ForgeItemRef): Promise<Timeline> {
+    const { call, account } = this.readable(ref);
+    return readMergeRequestTimelineOn(call, account, ref.repository, ref.number);
+  }
+
   async mergeRequestDiff(ref: ForgeItemRef): Promise<MergeRequestDiff> {
     const { call, account } = this.readable(ref);
     return readMergeRequestDiffOn(call, account, ref.repository, ref.number);
@@ -43,6 +48,11 @@ export class MyForge {
   async issue(ref: ForgeItemRef): Promise<IssueDetails> {
     const { call, account } = this.readable(ref);
     return readIssueOn(call, account, ref.repository, ref.number);
+  }
+
+  async issueTimeline(ref: ForgeItemRef): Promise<Timeline> {
+    const { call, account } = this.readable(ref);
+    return readIssueTimelineOn(call, account, ref.repository, ref.number);
   }
 
   private async mine<T extends { url: string; account: ForgeAccount }>(list: (call: BridgeCall, account: ForgeAccount) => Promise<Mine<T>>, merge: (known: T, found: T) => T): Promise<{ accounts: ForgeAccount[]; items: T[]; failures: ForgeAccountFailure[] }> {

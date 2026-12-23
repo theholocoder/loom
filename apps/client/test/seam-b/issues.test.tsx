@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Issue, IssueDetails, Project, Session } from '../../src/shared/api';
+import type { Issue, IssueDetails, Timeline, Project, Session } from '../../src/shared/api';
 import { startNewSession } from './new-session';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
@@ -237,9 +237,12 @@ describe('the Issue Panel', () => {
     at: Date.now() - 3 * 60 * 60_000,
     body: 'Signing in with **SSO** returns a 500.',
     commentCount: 2,
-    comments: [
-      { author: 'mlefort', body: 'Only with *Okta*, not Google.', at: Date.now() - 2 * 60 * 60_000, url: `${loginBug.url}#issuecomment-501` },
-      { author: 'aduval', body: 'Logs attached.', url: `${loginBug.url}#issuecomment-502` },
+  };
+  const timeline: Timeline = {
+    entries: [
+      { type: 'comment', author: 'mlefort', body: 'Only with *Okta*, not Google.', at: Date.now() - 2 * 60 * 60_000, url: `${loginBug.url}#issuecomment-501`, replies: [{ author: 'bob', body: 'Same here.', url: `${loginBug.url}#issuecomment-503` }] },
+      { type: 'event', kind: 'people', actor: 'aduval', text: 'assigned bob', at: Date.now() - 60 * 60_000 },
+      { type: 'comment', author: 'aduval', body: 'Logs attached.', url: `${loginBug.url}#issuecomment-502`, replies: [] },
     ],
   };
   const panel = () => {
@@ -263,32 +266,76 @@ describe('the Issue Panel', () => {
     expect(main.invoked.some((i) => i.command === 'links.open')).toBe(false);
   });
 
-  it('shows its comments, oldest first, each opening on the Forge', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [fromIssue] }, { 'sessions.issue': () => details }));
+  it('shows its comments, their replies nested, and its events, oldest first, each comment opening on the Forge', async () => {
+    const main = renderApp(new FakeMain({ projects: [project], sessions: [fromIssue] }, { 'sessions.issue': () => details, 'sessions.issueTimeline': () => timeline }));
     openSession(fromIssue.title);
 
     const shown = panel();
-    const comments = await within(shown).findByRole('region', { name: 'Comments' });
-    const [first, second] = within(comments).getAllByRole('listitem');
+    const comments = await within(shown).findByRole('region', { name: 'Activity' });
+    await within(comments).findByRole('listitem', { name: 'Comment by mlefort' });
+    const [first, event, second] = [...comments.querySelector('ul')!.children] as HTMLElement[];
+    expect(within(within(first!).getByRole('list', { name: 'Replies to mlefort' })).getByRole('listitem', { name: 'Reply by bob' }).textContent).toContain('Same here.');
+    expect(event!.textContent).toBe('aduval assigned bob1 h ago');
     expect(first!.getAttribute('aria-label')).toBe('Comment by mlefort');
     expect(within(first!).getByText('2 h ago')).toBeTruthy();
     expect(within(first!).getByText('Okta').tagName).toBe('EM');
     expect(second!.getAttribute('aria-label')).toBe('Comment by aduval');
     expect(within(second!).getByText('Logs attached.')).toBeTruthy();
-    expect(within(shown).queryByText(/Only the first/)).toBeNull();
+    expect(within(shown).queryByText(/Only the latest/)).toBeNull();
 
     fireEvent.click(within(first!).getByRole('button', { name: 'Open the comment by mlefort' }));
     expect(main.invoked).toContainEqual({ command: 'links.open', params: { url: `${loginBug.url}#issuecomment-501` } });
   });
 
-  it('says when only its first comments show', async () => {
-    renderApp(new FakeMain({ projects: [project], sessions: [fromIssue] }, { 'sessions.issue': () => ({ ...details, commentCount: 130 }) }));
+  it('shows the issue while its activity is still read', async () => {
+    let answer: ((read: Timeline) => void) | undefined;
+    renderApp(new FakeMain({ projects: [project], sessions: [fromIssue] }, { 'sessions.issue': () => details, 'sessions.issueTimeline': () => new Promise<Timeline>((resolve) => (answer = resolve)) }));
     openSession(fromIssue.title);
 
     const shown = panel();
-    await within(shown).findByRole('region', { name: 'Comments' });
+    expect((await within(shown).findByText('SSO')).tagName).toBe('STRONG');
+    expect(within(shown).getByText('Reading its activity from GitHub…')).toBeTruthy();
+
+    act(() => answer!(timeline));
+    expect(await within(shown).findByRole('listitem', { name: 'Comment by mlefort' })).toBeTruthy();
+    expect(within(shown).queryByText('Reading its activity from GitHub…')).toBeNull();
+  });
+
+  it('keeps the activity it shows when reading it again fails, and says why', async () => {
+    let fails = false;
+    renderApp(new FakeMain({ projects: [project], sessions: [fromIssue] }, {
+      'sessions.issue': () => details,
+      'sessions.issueTimeline': () => {
+        if (fails) throw new Error('error connecting to github.com');
+        return timeline;
+      },
+    }));
+    openSession(fromIssue.title);
+    const shown = panel();
+    await within(shown).findByRole('listitem', { name: 'Comment by mlefort' });
+
+    fails = true;
+    fireEvent.click(within(shown).getByRole('button', { name: 'Refresh the issue' }));
+    const alert = await within(shown).findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't read its activity from GitHub: error connecting to github.com");
+    expect(within(shown).getByRole('listitem', { name: 'Comment by mlefort' })).toBeTruthy();
+
+    fails = false;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(within(shown).queryByRole('alert')).toBeNull());
+  });
+
+  it.each([
+    ['older', 'Only the latest activity shows here; open it on GitHub for the rest.'],
+    ['unread', "Some of its activity couldn't be read; open it on GitHub to see it all."],
+  ] as const)('says when some of its activity is missing: %s', async (missing, said) => {
+    renderApp(new FakeMain({ projects: [project], sessions: [fromIssue] }, { 'sessions.issue': () => ({ ...details, commentCount: 130 }), 'sessions.issueTimeline': () => ({ ...timeline, missing }) }));
+    openSession(fromIssue.title);
+
+    const shown = panel();
+    await within(shown).findByRole('region', { name: 'Activity' });
     expect(within(shown).getByText('130 comments')).toBeTruthy();
-    expect(within(shown).getByText('Only the first 2 comments show here; open it on GitHub for the rest.')).toBeTruthy();
+    expect(await within(shown).findByText(said)).toBeTruthy();
   });
 
   it('opens it on the Forge, and unlinks it, closing the Panel', async () => {
@@ -312,7 +359,7 @@ describe('the Issue Panel', () => {
 
   it('says it is closed, and on GitLab, opens it there', async () => {
     const gitlab: Project = { ...project, forge: { state: 'available', checking: false, kind: 'gitlab', repository: 'acme/billing-api' } };
-    renderApp(new FakeMain({ projects: [gitlab], sessions: [fromIssue] }, { 'sessions.issue': () => ({ ...details, state: 'closed', labels: [], commentCount: 0, comments: [], body: '' }) }));
+    renderApp(new FakeMain({ projects: [gitlab], sessions: [fromIssue] }, { 'sessions.issue': () => ({ ...details, state: 'closed', labels: [], commentCount: 0, body: '' }) }));
     openSession(fromIssue.title);
 
     const shown = panel();
@@ -320,7 +367,7 @@ describe('the Issue Panel', () => {
     expect(within(shown).queryByRole('list', { name: 'Labels' })).toBeNull();
     expect(within(shown).getByText('0 comments')).toBeTruthy();
     expect(within(shown).getByText('No description.')).toBeTruthy();
-    expect(within(shown).getByText('No comments yet.')).toBeTruthy();
+    expect(await within(shown).findByText('No activity yet.')).toBeTruthy();
     expect(within(shown).getByRole('button', { name: 'Open on GitLab' })).toBeTruthy();
   });
 

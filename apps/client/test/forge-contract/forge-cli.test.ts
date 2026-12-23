@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { listIssues, readIssue } from '../../src/main/projects/issues';
+import { listIssues, readIssue, readIssueTimeline } from '../../src/main/projects/issues';
 import { readMergeRequestDetails } from '../../src/main/projects/merge-request-details';
 import type { BridgeCall, ExecResult } from '../../src/main/environments/exec';
 import { FORGE_CLI, type ForgeKind } from '../../src/shared/api';
@@ -104,7 +104,8 @@ for (const kind of ['github', 'gitlab'] as const) {
       expect(typeof issue.at).toBe('number');
       expect(typeof issue.body).toBe('string');
       expect(Number.isInteger(issue.commentCount)).toBe(true);
-      for (const comment of issue.comments) {
+      const timeline = await readIssueTimeline(local, forge, workingCopy, first!.number);
+      for (const comment of timeline.entries.filter((entry) => entry.type === 'comment')) {
         expect(typeof comment.author).toBe('string');
         expect(typeof comment.body).toBe('string');
         expect(typeof comment.at).toBe('number');
@@ -112,16 +113,21 @@ for (const kind of ['github', 'gitlab'] as const) {
       }
 
       const scriptedIssue = { number: first!.number, title: 'T', body: 'B', url: 'https://example.org/1', labels: ['bug'], comments: [{ id: 1, author: 'a', body: 'C' }] };
-      const read = ran.find(({ args }) => args[0] === 'api' && !/\/(comments|notes)(\?|$)/.test(args[1]!))!;
+      const read = ran.find(({ args }) => args[0] === 'api' && /\/issues\/\d+$/.test(args[1]!))!;
       record(`${cli}-issue.json`, read.args, read.stdout);
       const scripted = await standInRun(cli, { signedInHosts: [host], issues: [scriptedIssue] }, read.args);
       expect(Object.keys(JSON.parse(read.stdout) as object)).toEqual(expect.arrayContaining(Object.keys(JSON.parse(scripted.stdout) as object)));
 
-      const commentsRead = ran.find(({ args }) => args[0] === 'api' && /\/(comments|notes)(\?|$)/.test(args[1]!))!;
-      record(`${cli}-issue-comments.json`, commentsRead.args, commentsRead.stdout);
-      const [realComment] = JSON.parse(commentsRead.stdout) as object[];
+      const timelineRead = ran.find(({ args }) => args[0] === 'api' && (kind === 'github' ? args[1] === 'graphql' : args[1]!.endsWith('/discussions')))!;
+      const bodyOf = (stdout: string) => (kind === 'github' ? stdout : stdout.slice(stdout.search(/\r?\n\r?\n/)));
+      record(`${cli}-issue-timeline.json`, timelineRead.args, bodyOf(timelineRead.stdout));
+      const commentIn = (stdout: string) => {
+        const json = JSON.parse(bodyOf(stdout)) as { data?: { repository: { issue: { read: { nodes: { __typename: string }[] } } } } } & { notes: { system: boolean }[] }[];
+        return kind === 'github' ? json.data!.repository.issue.read.nodes.find((node) => node.__typename === 'IssueComment') : json.flatMap(({ notes }) => notes).find((note) => !note.system);
+      };
+      const realComment = commentIn(timelineRead.stdout);
       if (realComment) {
-        const [scriptedComment] = JSON.parse((await standInRun(cli, { signedInHosts: [host], issues: [scriptedIssue] }, commentsRead.args)).stdout) as object[];
+        const scriptedComment = commentIn((await standInRun(cli, { signedInHosts: [host], issues: [scriptedIssue] }, timelineRead.args)).stdout);
         expect(Object.keys(realComment)).toEqual(expect.arrayContaining(Object.keys(scriptedComment!)));
       }
     });

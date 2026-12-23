@@ -371,19 +371,44 @@ export type ReviewVerdict = 'approved' | 'changes-requested' | 'commented' | 'di
 export interface MergeRequestReview {
   author: string;
   verdict: ReviewVerdict;
-  body: string;
   at?: number;
   url: string;
-  comments: MergeRequestComment[];
 }
 
-export interface MergeRequestComment {
+export interface ForgeComment {
   author: string;
   body: string;
   path?: string;
   line?: number;
   at?: number;
   url: string;
+}
+
+export interface CommentThread extends ForgeComment {
+  replies: ForgeComment[];
+}
+
+export type TimelineEventKind = 'people' | 'label' | 'milestone' | 'mention' | 'title' | 'commits' | 'branch' | 'draft' | 'review' | 'closed' | 'reopened' | 'merged' | 'other';
+
+export interface TimelineEvent {
+  kind: TimelineEventKind;
+  actor: string;
+  text: string;
+  link?: { label: string; url: string };
+  at?: number;
+}
+
+export interface TimelineReview extends MergeRequestReview {
+  body: string;
+  comments: CommentThread[];
+}
+
+export type TimelineEntry = ({ type: 'comment' } & CommentThread) | ({ type: 'review' } & TimelineReview) | ({ type: 'event' } & TimelineEvent);
+
+export interface Timeline {
+  entries: TimelineEntry[];
+  missing?: 'older' | 'unread' | 'replies';
+  updatedAt?: number;
 }
 
 export type BranchProblem = 'conflicts' | 'behind';
@@ -417,7 +442,7 @@ export interface MergeRequestDetails extends ForgeLink {
   branch: BranchProblem | 'mergeable' | 'unknown';
   approval: ApprovalNeed;
   reviews: MergeRequestReview[];
-  comments: MergeRequestComment[];
+  updatedAt?: number;
 }
 
 export interface MergeRequestDiffFile extends DiffFile, FileDiff {}
@@ -460,13 +485,6 @@ export interface ForgeLink {
 export interface Issue extends ForgeLink {
   title: string;
   body: string;
-}
-
-export interface IssueComment {
-  author: string;
-  body: string;
-  at?: number;
-  url: string;
 }
 
 export interface ForgeAccount {
@@ -607,7 +625,6 @@ export interface IssueDetails extends ForgeLink {
   at?: number;
   body: string;
   commentCount: number;
-  comments: IssueComment[];
 }
 
 export interface Branches {
@@ -1429,9 +1446,11 @@ export interface Commands {
   'projects.branches': { params: { id: number }; result: Branches };
   'forge.myMergeRequests': { params: void; result: MyMergeRequests };
   'forge.mergeRequest': { params: ForgeItemRef; result: MergeRequestDetails };
+  'forge.mergeRequestTimeline': { params: ForgeItemRef; result: Timeline };
   'forge.mergeRequestDiff': { params: ForgeItemRef; result: MergeRequestDiff };
   'forge.myIssues': { params: void; result: MyIssues };
   'forge.issue': { params: ForgeItemRef; result: IssueDetails };
+  'forge.issueTimeline': { params: ForgeItemRef; result: Timeline };
   'projects.check': { params: void; result: void };
   'projects.initGit': { params: { id: number }; result: Project };
   'projects.models': { params: { id: number; agent?: string }; result: ModelChoice[] };
@@ -1501,6 +1520,7 @@ export interface Commands {
   'sessions.fixMergeRequest': { params: { id: number; problems: MergeRequestProblem[] }; result: void };
   'sessions.linkMergeRequest': { params: { id: number; mergeRequest: string }; result: void };
   'sessions.mergeRequest': { params: { id: number }; result: MergeRequestDetails };
+  'sessions.mergeRequestTimeline': { params: { id: number }; result: Timeline };
   'sessions.mergeRequestDiff': { params: { id: number }; result: MergeRequestDiff };
   'sessions.squashAndMerge': { params: { id: number; title: string; head: string }; result: { state?: MergeRequestState } };
   'sessions.sendFeedback': { params: { id: number; itemId: number }; result: void };
@@ -1533,6 +1553,7 @@ export interface Commands {
   'sessions.linkIssue': { params: { id: number; issue: ForgeLink }; result: void };
   'sessions.unlinkIssue': { params: { id: number }; result: void };
   'sessions.issue': { params: { id: number }; result: IssueDetails };
+  'sessions.issueTimeline': { params: { id: number }; result: Timeline };
   'sessions.setPanels': { params: { id: number; panels: SessionPanels }; result: void };
   'sessions.setUnread': { params: { id: number; unread: boolean }; result: boolean };
   'sessions.snooze': { params: { id: number; until: number | null }; result: void };

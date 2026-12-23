@@ -1,7 +1,7 @@
-import type { BabysitCheck, BabysitCheckState, FeedbackCheck, FeedbackItem, ForgeStatus, MergeRequestCi, MergeRequestState, ReadCi, ReviewCount, ReviewThread, UnreadableCi } from '../../shared/api';
+import type { BabysitCheck, BabysitCheckState, FeedbackCheck, FeedbackItem, ForgeStatus, MergeRequestCi, MergeRequestState, ReadCi, ReviewCount, ReviewThread, UnreadableCi, MergeRequestReview, ReviewVerdict } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
 import { isExpected, UserError } from '../../shared/errors';
-import { runJson } from './forge-cli';
+import { gitHubItemQuery, runJson } from './forge-cli';
 
 const EXCERPT_LENGTH = 400;
 
@@ -167,9 +167,7 @@ interface GitHubResponse {
 }
 
 async function readGitHub(call: BridgeCall, host: string, repository: string, number: number): Promise<MergeRequestActivity> {
-  const slash = repository.indexOf('/');
-  const args = ['api', 'graphql', '--hostname', host, '-f', `query=${GITHUB_QUERY}`, '-f', `owner=${repository.slice(0, slash)}`, '-f', `name=${repository.slice(slash + 1)}`, '-F', `number=${number}`];
-  const { data } = (await runJson(call, 'github', args)) as GitHubResponse;
+  const { data } = (await runJson(call, 'github', gitHubItemQuery(host, repository, number, GITHUB_QUERY))) as GitHubResponse;
   const pull = data.repository.pullRequest;
   const own = data.viewer.login.toLowerCase();
   const others = <T extends GitHubAuthored>(list: T[]) => list.filter((entry) => entry.author?.login.toLowerCase() !== own);
@@ -302,7 +300,7 @@ export interface GitLabMergeRequest {
   head_pipeline?: { id: number; project_id?: number; status: string; sha?: string; ref?: string } | null;
   web_url: string;
 }
-interface GitLabNote {
+export interface GitLabNote {
   id: number;
   body: string;
   system: boolean;
@@ -311,6 +309,9 @@ interface GitLabNote {
   position?: { new_path?: string; old_path?: string; new_line?: number | null; old_line?: number | null };
   resolvable?: boolean;
   resolved?: boolean;
+}
+export interface GitLabApprovedBy {
+  approved_by: { user: { username: string } }[];
 }
 interface GitLabDiscussion {
   id: string;
@@ -327,7 +328,7 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
     run(['api', `${project}/merge_requests/${number}/notes?per_page=100`]),
     run(['api', `${project}/merge_requests/${number}/discussions?per_page=100`]),
     run(['api', `${project}/merge_requests/${number}/approvals`]),
-  ])) as [GitLabMergeRequest, { username: string }, GitLabNote[], GitLabDiscussion[], { approved_by: { user: { username: string } }[] }];
+  ])) as [GitLabMergeRequest, { username: string }, GitLabNote[], GitLabDiscussion[], GitLabApprovedBy];
   const discussions = [...firstDiscussions];
   for (let page = 2; forMerging && discussions.length === (page - 1) * 100; page++) {
     discussions.push(...((await run(['api', `${project}/merge_requests/${number}/discussions`, '--method', 'GET', '-f', 'per_page=100', '-f', `page=${page}`])) as GitLabDiscussion[]));
@@ -337,10 +338,10 @@ async function readGitLab(call: BridgeCall, repository: string, workingCopy: str
   const url = request.web_url;
   const byOthers = (note: GitLabNote) => !note.system && note.author.username.toLowerCase() !== own;
 
-  const feedbackOf = (note: GitLabNote): KeyedFeedback => {
-    const path = note.position?.new_path ?? note.position?.old_path;
-    return { key: `note:${note.id}`, item: { kind: 'comment', author: note.author.username, ...(path ? { path } : {}), ...lineOf(note.position?.new_line ?? note.position?.old_line), excerpt: excerptOf(note.body), url: `${url}#note_${note.id}` } };
-  };
+  const feedbackOf = (note: GitLabNote): KeyedFeedback => ({
+    key: `note:${note.id}`,
+    item: { kind: 'comment', author: note.author.username, ...placeOf(note), excerpt: excerptOf(note.body), url: `${url}#note_${note.id}` },
+  });
   const feedback = notes.filter(byOthers).reverse().map(feedbackOf);
   const openDiscussions = discussions.filter(({ notes }) => notes.some((note) => note.resolvable && !note.resolved) && notes.some(byOthers));
   const requestingChanges = (reviewers ?? []).filter(({ state }) => state === 'requested_changes');
@@ -398,7 +399,7 @@ const GITLAB_UP_TO_DATE = new Set(['mergeable', 'conflict']);
 
 const GITLAB_CHECKING = new Set(['unchecked', 'checking', 'preparing']);
 
-interface GitLabReviewer {
+export interface GitLabReviewer {
   user: { username: string };
   state?: string;
 }
@@ -489,9 +490,33 @@ function codeOf(hunk: string | undefined): { code?: string } {
   return last && /^[ +-]/.test(last) ? { code: last.slice(1) } : {};
 }
 
+const GITHUB_VERDICTS: Record<string, ReviewVerdict> = { APPROVED: 'approved', CHANGES_REQUESTED: 'changes-requested', COMMENTED: 'commented', DISMISSED: 'dismissed' };
+
+export function gitHubVerdict({ state, body }: { state: string; body: string }, comments: number): ReviewVerdict | undefined {
+  const verdict = GITHUB_VERDICTS[state];
+  return verdict === 'commented' && !body.trim() && !comments ? undefined : verdict;
+}
+
+export function gitLabVerdicts({ approved_by }: GitLabApprovedBy, reviewers: GitLabReviewer[], url: string): MergeRequestReview[] {
+  return [
+    ...approved_by.map(({ user }): MergeRequestReview => ({ author: user.username, verdict: 'approved', url })),
+    ...reviewers.filter(({ state }) => state === 'requested_changes').map(({ user }): MergeRequestReview => ({ author: user.username, verdict: 'changes-requested', url })),
+  ];
+}
+
+export function placeOf({ position }: Pick<GitLabNote, 'position'>): { path?: string; line?: number } {
+  const path = position?.new_path ?? position?.old_path;
+  return path ? { path, ...lineOf(position?.new_line ?? position?.old_line) } : {};
+}
+
 export function timeOf(text: string | null | undefined): { at?: number } {
   const at = text ? Date.parse(text) : NaN;
   return Number.isNaN(at) ? {} : { at };
+}
+
+export function updatedAtOf(text: string | null | undefined): { updatedAt?: number } {
+  const { at } = timeOf(text);
+  return at === undefined ? {} : { updatedAt: at };
 }
 
 export function lineOf(line: number | null | undefined): { line?: number } {

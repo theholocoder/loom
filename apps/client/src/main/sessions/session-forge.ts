@@ -1,8 +1,8 @@
 import { UserError } from '../../shared/errors';
-import type { ForgeLink, ForgeStatus, IssueDetails, MergeRequestDetails, MergeRequestDiff, MergeRequestState, Project, Session } from '../../shared/api';
+import type { ForgeLink, ForgeStatus, IssueDetails, MergeRequestDetails, MergeRequestDiff, MergeRequestState, Project, Session, Timeline } from '../../shared/api';
 import type { BridgeCall } from '../environments/exec';
-import { issueNamedOrRefused, readIssue, readNamedIssue } from '../projects/issues';
-import { readMergeRequestDetails } from '../projects/merge-request-details';
+import { issueNamedOrRefused, readIssue, readIssueTimeline, readNamedIssue } from '../projects/issues';
+import { readMergeRequestDetails, readMergeRequestTimeline } from '../projects/merge-request-details';
 import { readMergeRequestDiff } from '../projects/merge-request-diff';
 import { replyToReviewThread, resolveReviewThread, squashAndMerge, viewMergeRequest } from '../projects/merge-requests';
 
@@ -28,6 +28,11 @@ export class SessionForge {
   async mergeRequest({ id }: { id: number }): Promise<MergeRequestDetails> {
     const { call, forge, checkout, number } = this.mergeRequestRead(this.get(id));
     return readMergeRequestDetails(call, forge, checkout, number);
+  }
+
+  async mergeRequestTimeline({ id }: { id: number }): Promise<Timeline> {
+    const { call, forge, checkout, number } = this.mergeRequestRead(this.get(id));
+    return readMergeRequestTimeline(call, forge, checkout, number);
   }
 
   async mergeRequestDiff({ id }: { id: number }): Promise<MergeRequestDiff> {
@@ -64,10 +69,13 @@ export class SessionForge {
   }
 
   async issue({ id }: { id: number }): Promise<IssueDetails> {
-    const session = this.get(id);
-    if (!session.issue) throw new UserError('This Session has no issue.');
-    const { call, forge, workingCopy } = this.forgeRead(session);
-    return readIssue(call, forge, workingCopy, session.issue.number);
+    const { call, forge, workingCopy, number } = this.issueRead(this.get(id));
+    return readIssue(call, forge, workingCopy, number);
+  }
+
+  async issueTimeline({ id }: { id: number }): Promise<Timeline> {
+    const { call, forge, workingCopy, number } = this.issueRead(this.get(id));
+    return readIssueTimeline(call, forge, workingCopy, number);
   }
 
   async linkNamedIssue(id: number, issue: string): Promise<void> {
@@ -85,6 +93,11 @@ export class SessionForge {
   private mergeRequestRead(session: Session): ForgeRead & { number: number } {
     if (!session.mergeRequest) throw new UserError('This Session has no Merge request.');
     return { ...this.forgeRead(session), number: session.mergeRequest.number };
+  }
+
+  private issueRead(session: Session): ForgeRead & { number: number } {
+    if (!session.issue) throw new UserError('This Session has no issue.');
+    return { ...this.forgeRead(session), number: session.issue.number };
   }
 
   private forgeRead(session: Session): ForgeRead {

@@ -695,9 +695,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'projects.branches': ({ id }) => sessionService.branches(id),
     'forge.myMergeRequests': () => myForge.mergeRequests(),
     'forge.mergeRequest': (params) => myForge.mergeRequest(params),
+    'forge.mergeRequestTimeline': (params) => myForge.mergeRequestTimeline(params),
     'forge.mergeRequestDiff': (params) => myForge.mergeRequestDiff(params),
     'forge.myIssues': () => myForge.issues(),
     'forge.issue': (params) => myForge.issue(params),
+    'forge.issueTimeline': (params) => myForge.issueTimeline(params),
     'projects.check': () => projectService.checkCheckouts(),
     'projects.initGit': ({ id }) => projectService.initGit(id),
     'projects.models': ({ id, agent }) => listModels(id, agent),
@@ -773,6 +775,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.fixMergeRequest': (params) => babysitter.fixProblems(params),
     'sessions.linkMergeRequest': (params) => sessionService.linkMergeRequest(params),
     'sessions.mergeRequest': (params) => sessionForge.mergeRequest(params),
+    'sessions.mergeRequestTimeline': (params) => sessionForge.mergeRequestTimeline(params),
     'sessions.mergeRequestDiff': (params) => sessionForge.mergeRequestDiff(params),
     'sessions.squashAndMerge': async (params) => {
       const result = await sessionForge.squashAndMerge(params);
@@ -805,6 +808,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.linkIssue': (params) => sessionService.linkIssue(params),
     'sessions.unlinkIssue': (params) => sessionService.unlinkIssue(params),
     'sessions.issue': (params) => sessionForge.issue(params),
+    'sessions.issueTimeline': (params) => sessionForge.issueTimeline(params),
     'sessions.setPanels': async ({ id, panels: state }) => {
       if (!sessionService.list().some((s) => s.id === id)) throw new Error(`unknown Session ${id}`);
       await settingsService.kept();
