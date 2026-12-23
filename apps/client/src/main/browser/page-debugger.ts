@@ -1,0 +1,148 @@
+import type { WebContents } from 'electron';
+import { siteOf } from '../../shared/browser';
+import type { PageEvents } from './page';
+import { nodesOf, type AxNode, type PageFrame } from './page-tree';
+import { withTimeLimit } from './time-limit';
+
+const COMMAND_TIMEOUT_MS = 5_000;
+const EVENTS_PER_SECOND = 200;
+const PAUSE_MS = 2_000;
+const MAX_FRAMES = 50;
+
+interface FrameTree {
+  frame: { id: string; loaderId: string; url: string };
+  childFrames?: FrameTree[];
+}
+
+interface RemoteObject {
+  value?: unknown;
+  description?: string;
+}
+
+interface DebuggerEvents {
+  'Page.javascriptDialogOpening': { message: string };
+  'Page.javascriptDialogClosed': object;
+  'Runtime.executionContextCreated': { context: { id: number; origin: string } };
+  'Runtime.executionContextsCleared': object;
+  'Runtime.exceptionThrown': { exceptionDetails: { text: string; exception?: RemoteObject; executionContextId?: number } };
+  'Runtime.consoleAPICalled': { type: string; args: RemoteObject[]; executionContextId: number };
+  'Log.entryAdded': { entry: { level: string; text: string; url?: string } };
+}
+
+const LOUD = ['Runtime', 'Log'];
+
+export class PageDebugger {
+  private ready: Promise<void> | undefined;
+  private readonly sites = new Map<number, string>();
+  private second = { at: 0, count: 0 };
+  private paused = false;
+  private late = false;
+
+  constructor(
+    private readonly contents: WebContents,
+    private readonly events: PageEvents,
+  ) {
+    contents.debugger.on('message', (_event, method, params) => this.heard(method as keyof DebuggerEvents, params as never));
+    contents.debugger.on('detach', () => (this.ready = undefined));
+  }
+
+  get stuck(): boolean {
+    return this.late;
+  }
+
+  attach(): Promise<void> {
+    return (this.ready ??= this.start().catch((error: unknown) => {
+      this.ready = undefined;
+      throw error;
+    }));
+  }
+
+  async send<T = object>(method: string, params: object = {}): Promise<T> {
+    await this.attach();
+    return this.command<T>(method, params);
+  }
+
+  async frames(): Promise<PageFrame[]> {
+    const before = await this.frameTree();
+    const frames: PageFrame[] = [];
+    for (const [at, { frame }] of before.entries()) {
+      const { nodes } = await this.send<{ nodes: AxNode[] }>('Accessibility.getFullAXTree', { frameId: frame.id });
+      const owner = at === 0 ? undefined : (await this.send<{ backendNodeId: number }>('DOM.getFrameOwner', { frameId: frame.id })).backendNodeId;
+      frames.push({ url: frame.url, ...(owner !== undefined && { owner }), nodes: nodesOf(nodes) });
+    }
+    const after = new Map((await this.frameTree()).map(({ frame }) => [frame.id, frame.loaderId]));
+    if (before.some(({ frame }) => after.get(frame.id) !== frame.loaderId)) throw new Error('the page changed while Loom read it. Read it again.');
+    return frames;
+  }
+
+  private async frameTree(): Promise<FrameTree[]> {
+    const { frameTree } = await this.send<{ frameTree: FrameTree }>('Page.getFrameTree');
+    const found: FrameTree[] = [];
+    for (const pending = [frameTree]; pending.length && found.length < MAX_FRAMES; ) {
+      const next = pending.shift()!;
+      found.push(next);
+      pending.push(...(next.childFrames ?? []));
+    }
+    return found;
+  }
+
+  private async start(): Promise<void> {
+    if (!this.contents.debugger.isAttached()) this.contents.debugger.attach('1.3');
+    for (const domain of ['Page', 'DOM', 'Accessibility', ...LOUD]) await this.command(`${domain}.enable`);
+  }
+
+  private command<T>(method: string, params: object = {}): Promise<T> {
+    const answer = this.contents.debugger.sendCommand(method, params).then((result: unknown) => {
+      this.late = false;
+      return result as T;
+    });
+    return withTimeLimit(answer, COMMAND_TIMEOUT_MS, () => {
+      this.late = true;
+      return new Error("the page didn't answer.");
+    });
+  }
+
+  private readonly hears: { [K in keyof DebuggerEvents]: (params: DebuggerEvents[K]) => void } = {
+    'Page.javascriptDialogOpening': ({ message }) => this.events.alert(message),
+    'Page.javascriptDialogClosed': () => this.events.alert(undefined),
+    'Runtime.executionContextCreated': ({ context }) => this.sites.set(context.id, siteOf(context.origin) ?? ''),
+    'Runtime.executionContextsCleared': () => this.sites.clear(),
+    'Runtime.exceptionThrown': ({ exceptionDetails: { text, exception, executionContextId } }) => this.failed(exception?.description ?? text, executionContextId),
+    'Runtime.consoleAPICalled': ({ type, args, executionContextId }) => {
+      if (type === 'error' || type === 'assert') this.failed(args.map(({ value, description }) => description ?? (typeof value === 'object' ? JSON.stringify(value) : String(value))).join(' '), executionContextId);
+    },
+    'Log.entryAdded': ({ entry }) => {
+      if (entry.level === 'error') this.failed(entry.url ? `${entry.text} (${entry.url})` : entry.text);
+    },
+  };
+
+  private heard<K extends keyof DebuggerEvents>(method: K, params: DebuggerEvents[K]): void {
+    const hear = this.hears[method];
+    if (!hear) return;
+    if (LOUD.some((domain) => method.startsWith(`${domain}.`)) && this.floods()) return;
+    hear(params);
+  }
+
+  private failed(text: string, context?: number): void {
+    const site = (context !== undefined && this.sites.get(context)) || siteOf(this.contents.getURL());
+    this.events.failed({ text, ...(site !== undefined && { site }) });
+  }
+
+  private floods(): boolean {
+    if (this.paused) return true;
+    const at = Math.floor(Date.now() / 1000);
+    this.second = this.second.at === at ? { at, count: this.second.count + 1 } : { at, count: 1 };
+    if (this.second.count <= EVENTS_PER_SECOND) return false;
+    this.paused = true;
+    this.events.failuresLost();
+    for (const domain of LOUD) void this.command(`${domain}.disable`).catch(() => undefined);
+    setTimeout(() => void this.listenAgain(), PAUSE_MS);
+    return true;
+  }
+
+  private async listenAgain(): Promise<void> {
+    if (this.contents.isDestroyed()) return;
+    this.paused = false;
+    for (const what of ['Runtime.discardConsoleEntries', 'Log.clear', ...LOUD.map((domain) => `${domain}.enable`)]) await this.command(what).catch(() => undefined);
+  }
+}

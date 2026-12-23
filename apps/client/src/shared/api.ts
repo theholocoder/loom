@@ -1252,6 +1252,7 @@ export type TranscriptItem =
       diffs?: ToolDiff[];
       truncated?: boolean;
       subagentId?: string;
+      images?: Attachment[];
     }
   | QuestionItem
   | { kind: 'trust'; id: number; message: string; state: TrustState }

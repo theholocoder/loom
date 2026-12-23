@@ -18,6 +18,7 @@ import {
   panelsIn,
   panelSize,
   placeOf,
+  withPanelShown,
   splitDimensionOf,
   stackOf,
   stacksShown,
@@ -139,7 +140,7 @@ export function usePanels(sessionId: number, hasGit: boolean): PanelsControl {
   const show = (panel: PanelId, layoutNow = layout.value) => {
     if (reviewing.current === panel || lacksGit(panel)) return;
     if (reviewing.current && (areaOf(latest.current, panel) ?? panelArea(layoutNow, kindOf(panel))) === 'side') setReview(undefined);
-    const next = update((state) => showing(inLayout(state, layoutNow), panel, layoutNow));
+    const next = update((state) => withPanelShown(inLayout(state, layoutNow), panel, layoutNow));
     if (sideIsDrawer && next && panelsIn(next.side).includes(panel)) setDrawerOpen(true);
   };
   const sideShownIn = (state: SessionPanels) => state.side.open && (!sideIsDrawer || drawerOpen);
@@ -189,7 +190,7 @@ export function usePanels(sessionId: number, hasGit: boolean): PanelsControl {
     const was = panelPlace(layout.value, kind);
     const next = samePlace(was, to) ? layout.value : layout.setPlace(kind, to);
     if (reviewing.current && ((to.area === 'side' && from.area !== 'side') || reviewing.current === panel)) setReview(undefined);
-    update((state) => showing(inLayout(withPanelAt(state, panel, to, { at, shown: true }), next), panel, next));
+    update((state) => withPanelShown(inLayout(withPanelAt(state, panel, to, { at, shown: true }), next), panel, next));
     if (sideIsDrawer && from.area !== to.area) setDrawerOpen(to.area === 'side');
     setMoved(panel);
   }
@@ -310,14 +311,6 @@ function useLayout(): {
       return next;
     },
   };
-}
-
-function showing(state: SessionPanels, panel: PanelId, layout: LayoutSettings): SessionPanels {
-  const at = placeOf(state, panel);
-  if (!at) return withPanelAt(state, panel, panelPlace(layout, kindOf(panel)), { shown: true });
-  const area = state[at.area];
-  const stack = stackOf(area, at.stack);
-  return { ...state, [at.area]: at.stack === 'first' ? { ...area, shown: panel, open: true } : { ...area, open: true, second: { ...stack, shown: panel } } };
 }
 
 function useLargest(area: PanelAreaName): number {

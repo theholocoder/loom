@@ -235,6 +235,17 @@ describe("how a Session's agent worked", () => {
       expect(within(chat()).getByText('ran pnpm test')).toBeTruthy();
     });
 
+    it('shows the screenshots the agent took in the browser, without opening the run', async () => {
+      const taken = { name: 'Screenshot.png', mimeType: 'image/png', size: 3, hash: 'c'.repeat(64) };
+      const { chat, show, main } = openSession(working, { 'sessions.attachment': () => new Uint8Array([1, 2, 3]) });
+
+      show(call(1, { name: 'Browser', subject: 'Open localhost:3000' }), call(2, { name: 'Browser', subject: 'Read the page and take a screenshot', images: [taken] }), { kind: 'agent', id: 3, text: 'It works.', streaming: false });
+
+      expect(run().textContent).toContain('Used the browser 2 times');
+      expect(await within(within(chat()).getByRole('list', { name: 'Screenshots' })).findByRole('button', { name: 'Open Screenshot.png' })).toBeTruthy();
+      expect(main.calls('sessions.attachment')).toEqual([{ id: 7, name: taken.name, hash: taken.hash }]);
+    });
+
     it('counts its failed calls, and ends failed only when its last call failed', () => {
       const { show } = openSession();
 

@@ -1,6 +1,9 @@
-import { session as electronSessions, WebContentsView, type BrowserWindow, type Session, type WebContents, type WebPreferences } from 'electron';
+import { screen, session as electronSessions, WebContentsView, type BrowserWindow, type Session, type WebContents, type WebPreferences } from 'electron';
 import { siteOf, type Rect } from '../../shared/browser';
-import type { Page, PageEngine, PageEvents } from './page';
+import type { Page, PageEngine, PageEvents, PageSize } from './page';
+import { PageDebugger } from './page-debugger';
+import type { PageFrame } from './page-tree';
+import { withTimeLimit } from './time-limit';
 
 const PARTITION = 'persist:loom-browser';
 
@@ -72,6 +75,7 @@ export class ElectronPages implements PageEngine {
 class ElectronPage implements Page {
   private readonly view: WebContentsView;
   private readonly contents: WebContents;
+  private readonly debugger: PageDebugger;
 
   constructor(
     private readonly window: BrowserWindow,
@@ -80,6 +84,7 @@ class ElectronPage implements Page {
   ) {
     this.view = new WebContentsView({ webPreferences: ISOLATED });
     this.contents = this.view.webContents;
+    this.debugger = new PageDebugger(this.contents, events);
     this.view.setVisible(false);
     this.view.setBounds(SIZE_BEFORE_SHOWN);
     window.contentView.addChildView(this.view);
@@ -87,8 +92,10 @@ class ElectronPage implements Page {
     this.report();
   }
 
-  load(url: string): void {
-    this.contents.loadURL(url).catch(() => undefined);
+  async load(url: string): Promise<void> {
+    if (this.debugger.stuck) await this.endRenderer();
+    this.debugger.attach().catch(() => undefined);
+    await this.contents.loadURL(url).catch(() => undefined);
   }
 
   reload(): void {
@@ -106,12 +113,35 @@ class ElectronPage implements Page {
   }
 
   async still(): Promise<Uint8Array> {
-    const image = await withTimeLimit(this.contents.capturePage(), CAPTURE_TIMEOUT_MS, 'The page did not answer.');
+    const image = await withTimeLimit(this.contents.capturePage(), CAPTURE_TIMEOUT_MS, () => new Error('The page did not answer.'));
     return image.toPNG();
+  }
+
+  size(): PageSize {
+    const { width, height } = this.view.getBounds();
+    return { width, height };
+  }
+
+  read(): Promise<PageFrame[]> {
+    return this.debugger.frames();
+  }
+
+  async screenshot(): Promise<Uint8Array> {
+    const { cssLayoutViewport: shown } = await this.debugger.send<{ cssLayoutViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number } }>('Page.getLayoutMetrics');
+    const clip = { x: shown.pageX, y: shown.pageY, width: shown.clientWidth, height: shown.clientHeight, scale: 1 / screen.getDisplayMatching(this.window.getBounds()).scaleFactor };
+    const { data } = await this.debugger.send<{ data: string }>('Page.captureScreenshot', { format: 'png', clip });
+    return Buffer.from(data, 'base64');
   }
 
   close(): void {
     if (!this.contents.isDestroyed()) this.contents.close();
+  }
+
+  private endRenderer(): Promise<void> {
+    return new Promise((ended) => {
+      this.contents.once('render-process-gone', () => ended());
+      this.contents.forcefullyCrashRenderer();
+    });
   }
 
   private confine(): void {
@@ -127,8 +157,8 @@ class ElectronPage implements Page {
 
   private report(): void {
     const { contents, events } = this;
-    contents.on('did-navigate', (_event, url) => events.navigated(url));
-    contents.on('did-navigate-in-page', (_event, url, isMainFrame) => isMainFrame && events.navigated(url));
+    contents.on('did-navigate', (_event, url) => events.navigated(url, { sameDocument: false }));
+    contents.on('did-navigate-in-page', (_event, url, isMainFrame) => isMainFrame && events.navigated(url, { sameDocument: true }));
     contents.on('page-title-updated', (_event, title) => events.titled(title));
     contents.on('did-start-loading', () => events.loading(true));
     contents.on('did-stop-loading', () => events.loading(false));
@@ -142,10 +172,4 @@ class ElectronPage implements Page {
       events.closed();
     });
   }
-}
-
-export function withTimeLimit<T>(work: Promise<T>, ms: number, late: string): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const limit = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(late)), ms)));
-  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
 }

@@ -272,6 +272,14 @@ export function withPanelAt(panels: SessionPanels, panel: PanelId, place: PanelP
   return { ...next, [place.area]: { ...withStack(area, place.stack, { panels: list, shown: shown ? panel : (stack.shown ?? panel) }), open: area.open || shown } };
 }
 
+export function withPanelShown(panels: SessionPanels, panel: PanelId, layout: LayoutSettings): SessionPanels {
+  const at = placeOf(panels, panel);
+  if (!at) return withPanelAt(panels, panel, panelPlace(layout, kindOf(panel)), { shown: true });
+  const area = panels[at.area];
+  const stack = stackOf(area, at.stack);
+  return { ...panels, [at.area]: at.stack === 'first' ? { ...area, shown: panel, open: true } : { ...area, open: true, second: { ...stack, shown: panel } } };
+}
+
 const GIT_PANELS: readonly PanelKind[] = ['changes', 'merge-request', 'issue'];
 
 export function isGitPanel(panel: PanelId): boolean {

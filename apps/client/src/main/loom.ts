@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import type { AgentRecovery, HelperModelSettings, AgentStatus, Checkout, CleanupNotice, Commands, NestedSessionAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { awaitsWorktree, helperModelOn, modelNameIn, usesGit, withoutGitDetails } from '../shared/api';
-import { placeOf } from '../shared/panels';
+import { placeOf, withPanelShown } from '../shared/panels';
 import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
 import { AcpAdapter } from './agents/acp-adapter';
@@ -22,6 +22,7 @@ import { attachmentsDirOf, tempDirOf } from './environments/folders';
 import { BridgeNotInstalled, Environment, type SpawnBridge } from './environments/environment';
 import type { ToolCall } from './environments/bridge-connection';
 import { Browser } from './browser/browser';
+import { BrowserTools } from './browser/browser-tools';
 import type { PageEngine } from './browser/page';
 import { Projects } from './projects/projects';
 import { MyForge } from './projects/my-forge';
@@ -316,7 +317,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
         autoArchive: () => void sessionService.archiveLeftWaiting(),
         agentsOff: () => adoptFirstReady(),
         modelPrices: () => usageSync.repriced(),
-        browser: () => browser.switched(),
+        browser: () => {
+          browser.switched();
+          sessionService.loomToolsSwitched();
+        },
         nestedSessions: () => sessionService.nestedSessionsSwitched(),
         preReleases: () => updates.setPreReleases(settingsService.value.preReleases),
       },
@@ -456,6 +460,19 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     onChange: (sessionId) => panels.terminalsChanged(sessionId),
   });
   const browser = new Browser({ engine: options.browser, on: () => settingsService.value.browser, session: sessionOf });
+  const attachments = new Attachments(options.userDataDir);
+  const browserTools = new BrowserTools({
+    browser,
+    clock: options.clock,
+    on: () => settingsService.value.browser,
+    servers: (id) => servers.list(id),
+    showPanel: async (id) => {
+      const shown = panels.of(id);
+      if (placeOf(shown, 'browser') && browser.pageOf(id)) return;
+      await panels.set(id, withPanelShown(shown, 'browser', settingsService.value.layout));
+    },
+    keepScreenshot: async (id, image) => (await attachments.store(id, [{ name: 'Screenshot.png', mimeType: 'image/png', data: image }]))[0]!,
+  });
   const sessionForge = new SessionForge({
     session: sessionOf,
     project: (id) => projectService.get(id),
@@ -534,6 +551,13 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     projectTrust: { get: (id) => projectService.trusted(id), set: (id, trusted) => projectService.setTrusted(id, trusted) },
     approvals: () => settingsService.value.approvals,
     nestedSessions: () => settingsService.value.nestedSessions,
+    browser: {
+      on: () => settingsService.value.browser,
+      tools: browserTools.tools,
+      whatOf: browserTools.whatOf,
+      takeScreenshots: (id) => browserTools.takeScreenshots(id),
+      runStarted: (id) => browserTools.runStarted(id),
+    },
     delegationInstructions: () => settingsService.value.delegationInstructions,
     agentOn,
     namedIssue: (projectId, issue) => projectService.namedIssue(projectId, issue),
@@ -542,7 +566,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     deleteMergedBranches: () => settingsService.value.deleteMergedBranches,
     autoArchive: () => settingsService.value.autoArchive,
     approvalModeDefault: () => settingsService.value.approvalModeDefault,
-    attachments: new Attachments(options.userDataDir),
+    attachments,
     offered: async (projectId, agent) => {
       const environment = environmentById(environmentIdOf(projectId));
       if (!environment) throw new Error(`unknown Environment for Project ${projectId}`);
@@ -733,7 +757,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       return changed;
     },
     'settings.systemLocale': () => options.systemLocale || ownLocale(),
-    'browser.open': ({ id, address }) => browser.open(id, address),
+    'browser.open': ({ id, address }) => void browser.open(id, address),
     'browser.reload': ({ id }) => browser.reload(id),
     'browser.place': ({ id, rect, visible }) => browser.place(id, rect, visible),
     'browser.still': ({ id }) => browser.still(id),
@@ -826,8 +850,12 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.setPanels': async ({ id, panels: state }) => {
       if (!sessionService.list().some((s) => s.id === id)) throw new Error(`unknown Session ${id}`);
       await settingsService.kept();
+      const had = placeOf(panels.of(id), 'browser') !== undefined;
       await panels.set(id, state);
-      if (!placeOf(panels.of(id), 'browser')) browser.close(id);
+      const has = placeOf(panels.of(id), 'browser') !== undefined;
+      if (had === has) return;
+      browserTools.panelToggled(id, has);
+      if (!has) browser.close(id);
     },
     'sessions.openInEditor': ({ id, file }) => openInSession(id, 'editor', file),
     'sessions.openInTerminal': ({ id }) => openInSession(id, 'terminal'),

@@ -411,7 +411,7 @@ function callLoomTool(servers, { name, arguments: args = {}, token }) {
       const reply = JSON.parse(line);
       if (reply.id !== 2) return;
       child.stdin.end();
-      resolve(reply.error ? { text: reply.error.message, isError: true } : { text: reply.result.content.map((c) => c.text).join(''), isError: reply.result.isError === true });
+      resolve(reply.error ? { text: reply.error.message, isError: true } : { text: reply.result.content.map((c) => c.text ?? `[${c.mimeType} ${Buffer.from(c.data, 'base64')}]`).join(''), isError: reply.result.isError === true });
     });
     write({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'opencode' } } });
     write({ method: 'notifications/initialized' });

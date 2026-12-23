@@ -19,6 +19,7 @@ export interface ToolCall {
 export interface ToolAnswer {
   text: string;
   isError: boolean;
+  image?: { mimeType: string; data: string };
 }
 
 export type AnswerToolCall = (call: ToolCall) => Promise<ToolAnswer>;

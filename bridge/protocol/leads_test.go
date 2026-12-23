@@ -56,6 +56,20 @@ func TestRelaysALeadsToolCallToMainAndMainsAnswerBack(t *testing.T) {
 	}
 }
 
+func TestRelaysTheImageOfAnAnswer(t *testing.T) {
+	p := startBridge(t)
+	answered := ask(leadAddress(t, p), leadcall.Call{Token: "session-token", Tool: "browser_snapshot"})
+	call := p.nextEvent()["params"].(map[string]any)["call"]
+	data := strings.Repeat("aW1h", 1<<20)
+	p.call(2, "lead.answer", map[string]any{"call": call, "text": "the page", "isError": false, "image": map[string]any{"mimeType": "image/png", "data": data}})
+
+	answer := answerOf(t, answered)
+
+	if answer.Image == nil || answer.Image.MimeType != "image/png" || answer.Image.Data != data {
+		t.Errorf("the answer's image didn't come through whole")
+	}
+}
+
 func TestWaitsForMainsAnswerAsLongAsTheCallAllows(t *testing.T) {
 	p := startBridge(t)
 	answered := ask(leadAddress(t, p), leadcall.Call{Token: "lead-token", Tool: "start_session", TimeoutMs: 2000})

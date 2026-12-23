@@ -28,6 +28,12 @@ func (c Call) ConnectionTimeout() time.Duration {
 type Answer struct {
 	Text    string `json:"text"`
 	IsError bool   `json:"isError"`
+	Image   *Image `json:"image,omitempty"`
+}
+
+type Image struct {
+	MimeType string `json:"mimeType"`
+	Data     string `json:"data"`
 }
 
 const DefaultAnswerTimeout = time.Minute

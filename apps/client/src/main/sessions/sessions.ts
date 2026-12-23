@@ -23,9 +23,9 @@ import { actionKindOf, classifyApproval, folderToShow, mayPush, type ApprovalCon
 import { checkAttachments, type Attachments } from './attachments';
 import { Subagents } from './subagents';
 import { launchRecovering, type RecoveringEnvironment } from './agent-recovery';
-import { NestedSessionTools, type NestedSessionRequest, type MessageDelivery, type StartedSession } from './nested-session-tools';
+import { NestedSessionTools, type NestedSessionRequest, type NestedSessionToolsOptions, type MessageDelivery, type StartedSession } from './nested-session-tools';
 import { delegationInstructions } from './delegation-instructions';
-import { SESSION_INSTRUCTIONS } from './session-instructions';
+import { BROWSER_INSTRUCTIONS, SESSION_INSTRUCTIONS } from './session-instructions';
 import { archiveFailedNotification, eventNotification, messageNotification, notificationOf, promptTextOf, withoutArchive } from './nested-session-notifications';
 import type { ToolAnswer, ToolCall } from '../environments/bridge-connection';
 import type { AgentCommand, AskingSubagent, ErrorSource, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
@@ -49,6 +49,7 @@ import { NestedSessionInbox } from './nested-session-inbox';
 import { RenderedPages } from './rendered-pages';
 import { AgentImages } from './agent-images';
 import { LinkCalls, type LinkTool } from './link-calls';
+import { BrowserCalls } from '../browser/browser-calls';
 import { RunCards } from './run-cards';
 import type { Namer, SessionNames } from './smart-names';
 import { baseNamed, checkBranch, checkExisting, checkIssue, checkPick, CONTINUE_AFTER_STOP_PROMPT, CONTINUE_PROMPT, continueAfterErrorPrompt, issuePrompt, mergeRequestPrompt, isSlashCommand, messageOf, promptText, sentByParent, titleOf, type Message } from './session-inputs';
@@ -76,6 +77,7 @@ export interface SessionsOptions {
   approvalModeDefault: () => ApprovalMode;
   approvals: () => ApprovalPolicy;
   nestedSessions: () => boolean;
+  browser: BrowserForSessions;
   delegationInstructions: () => string;
   agentOn: (agent: string) => boolean;
   namedIssue: (projectId: number, issue: string) => Promise<Issue>;
@@ -93,6 +95,14 @@ export interface SessionsOptions {
   namer?: Namer;
   onNestedSessionAction: (action: NestedSessionAction) => void;
   onAgentRecovered?: (recovery: AgentRecovery) => void;
+}
+
+export interface BrowserForSessions {
+  on(): boolean;
+  tools: NestedSessionToolsOptions['toolsOfAnySession'];
+  whatOf(id: number, ref: string): string | undefined;
+  takeScreenshots(id: number): Attachment[];
+  runStarted(id: number): void;
 }
 
 export interface ModelGone {
@@ -179,6 +189,7 @@ export class Sessions {
   private readonly agentImages: AgentImages;
   private readonly forks: SessionForks;
   private readonly linkCalls: LinkCalls;
+  private readonly browserCalls: BrowserCalls;
   private readonly runCards: RunCards;
   private readonly userCommands: UserCommands;
   private readonly nestedSessionTools: NestedSessionTools;
@@ -189,7 +200,7 @@ export class Sessions {
   private readonly closing: Map<number, Promise<void>>;
   private readonly launching: Map<number, Promise<AgentSession | undefined>>;
   private readonly toolsChanged = new Set<number>();
-  private readonly toolsLaunched: Map<number, boolean>;
+  private readonly toolsLaunched: Map<number, string>;
   private readonly archiving = new Map<number, Promise<unknown>>();
   private readonly deleting = new Map<number, Promise<unknown>>();
   private readonly nestedStarts = new Map<number, Set<Promise<unknown>>>();
@@ -271,10 +282,12 @@ export class Sessions {
     this.forks = new SessionForks({ store, transcripts, attachments: options.attachments, agentImages: this.agentImages, forksOf: (session) => this.adapterOf(session).forks, inRun: inRunOrAsking });
     this.runCards = new RunCards({ perSession, store, transcripts });
     this.userCommands = new UserCommands({ clock, perSession, store, transcripts, environmentOf, lastEnded: (id, end) => this.lastUserCommandEnded(id, end.kind === 'stopped') });
+    this.browserCalls = new BrowserCalls({ perSession, whatOf: options.browser.whatOf, takeScreenshots: (id) => options.browser.takeScreenshots(id) });
     this.linkCalls = new LinkCalls({ perSession, transcripts, link: (id, tool, named) => this.linkNamed(id, tool, named) });
     this.nestedSessionTools = new NestedSessionTools({
       sessions: () => store.values(),
       on: () => options.nestedSessions(),
+      browserOn: () => options.browser.on(),
       hasNoGit: (projectId) => this.hasNoGit(projectId),
       start: (parent, request) => this.startNestedSession(parent, request),
       transcript: (id) => this.transcriptItems(id),
@@ -288,6 +301,7 @@ export class Sessions {
         show_image: (session, args) => this.agentImages.attach(session, args),
         render_html: (session, args) => this.pages.readFile(session, args),
         babysit_merge_request: (session) => this.babysitMergeRequest(session.id),
+        ...options.browser.tools,
       },
     });
     this.live = perSession.map();
@@ -2033,15 +2047,23 @@ export class Sessions {
     this.store.update(id, { title: trimmed });
   }
 
-  nestedSessionsSwitched(): void {
+  loomToolsSwitched(): void {
     for (const id of this.live.keys()) this.restartIfToolsChanged(id);
+  }
+
+  nestedSessionsSwitched(): void {
+    this.loomToolsSwitched();
     for (const { id } of this.list()) this.nestedSessionInbox.waiting(id);
   }
 
   private restartIfToolsChanged(id: number): void {
-    if (this.toolsLaunched.get(id) === this.options.nestedSessions()) return;
+    if (this.toolsLaunched.get(id) === this.toolsOffered()) return;
     this.toolsChanged.add(id);
     this.restartForTools(id);
+  }
+
+  private toolsOffered(): string {
+    return [this.options.nestedSessions() && 'nested sessions', this.options.browser.on() && 'browser'].filter(Boolean).join(', ');
   }
 
   private restartForTools(id: number, { startingRun = false } = {}): void {
@@ -2050,7 +2072,7 @@ export class Sessions {
     if (!startingRun && (this.inRun(id) || this.betweenRuns.has(id))) return;
     if (this.switching.has(id) || this.runningInBackground(id) > 0) return;
     this.toolsChanged.delete(id);
-    this.closeAgent(id, 'restart its agent with the Nested session tools switched');
+    this.closeAgent(id, "restart its agent with Loom's tools switched");
   }
 
   linkIssue({ id, issue }: Commands['sessions.linkIssue']['params']): void {
@@ -2241,11 +2263,13 @@ export class Sessions {
   }
 
   private loomToolsOf(session: Session, bridgeAddress: string | undefined): Pick<LoomTools, 'env' | 'instructions'> {
-    const on = this.options.nestedSessions();
-    this.toolsLaunched.set(session.id, on);
-    if (!on) return { ...(bridgeAddress && { env: this.nestedSessionTools.env(session, bridgeAddress) }), instructions: SESSION_INSTRUCTIONS };
+    this.toolsLaunched.set(session.id, this.toolsOffered());
     const usersInstructions = this.options.project(session.projectId)?.delegationInstructions || this.options.delegationInstructions() || undefined;
-    const instructions = `${SESSION_INSTRUCTIONS}\n\n${delegationInstructions(usersInstructions)}`;
+    const instructions = [
+      SESSION_INSTRUCTIONS,
+      ...(this.options.browser.on() ? [BROWSER_INSTRUCTIONS] : []),
+      ...(this.options.nestedSessions() ? [delegationInstructions(usersInstructions)] : []),
+    ].join('\n\n');
     return { ...(bridgeAddress && { env: this.nestedSessionTools.env(session, bridgeAddress) }), instructions };
   }
 
@@ -2271,7 +2295,7 @@ export class Sessions {
       throw new UserError(this.store.has(id) ? 'This Session is archived.' : 'This Session was deleted.');
     }
     this.live.set(id, agent);
-    if (this.toolsLaunched.get(id) !== this.options.nestedSessions()) this.toolsChanged.add(id);
+    if (this.toolsLaunched.get(id) !== this.toolsOffered()) this.toolsChanged.add(id);
     if (agent.id !== this.store.get(id).agentSessionId) this.usage.newConversation(id, fork?.costFrom);
     this.store.update(id, { agentSessionId: agent.id, canStopSubagents: agent.stopSubagent ? true : undefined });
     if (fork) this.forks.handedOver(id);
@@ -2536,7 +2560,7 @@ export class Sessions {
   }
 
   private toolReported(id: number, event: ToolEvent): void {
-    this.pages.toolReported(id, event);
+    this.pages.toolReported(id, this.browserCalls.told(id, event));
     this.linkCalls.notice(id, event);
   }
 
@@ -2593,6 +2617,7 @@ export class Sessions {
 
   private startRun(id: number, run: Run = {}): void {
     this.runs.set(id, run);
+    this.options.browser.runStarted(id);
     this.restartWorkingTime(id);
   }
 
@@ -2608,6 +2633,7 @@ export class Sessions {
     this.denyMessages.delete(id);
     this.linkCalls.endRun(id);
     this.pages.endRun(id);
+    this.browserCalls.endRun(id);
     this.agentImages.endRun(id);
     this.runCards.endRun(id);
     this.transcripts.endGoingItems(id, kept);

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import type { EnvironmentStatus, LoomApi } from '../src/shared/api';
+import type { EnvironmentStatus, LoomApi, ToolItem, TranscriptItem } from '../src/shared/api';
+import type { PreloadedApi } from '../src/shared/list-changes';
 import type { BrowserPage } from '../src/shared/browser';
 import { Machine } from '../test/seam-a/machine';
 
@@ -25,6 +26,9 @@ const SHOP = `<!doctype html><title>Shop</title><h1>Shop</h1>
 const PAGES: Record<string, string> = {
   '/': SHOP,
   '/closes': '<title>Closes</title><script>if (!localStorage.closed) setTimeout(() => window.close(), 300, (localStorage.closed = 1))</script>',
+  '/errors': '<title>Errors</title><h1>Errors</h1><script>const again = () => (console.error("again and again " + Math.random()), setTimeout(again)); for (let i = 0; i < 20; i++) again()</script>',
+  '/missing': '<title>Missing</title><h1>Missing</h1><img src="/not-there.png"><script>setTimeout(() => cart.add(1))</script>',
+  '/stuck': '<title>Stuck</title><h1>Stuck</h1><script>setTimeout(() => { for (;;); }, 500)</script>',
 };
 
 let userDataDir: string;
@@ -37,13 +41,14 @@ let window: Page;
 test.beforeEach(async () => {
   userDataDir = mkdtempSync(join(tmpdir(), 'loom-browser-'));
   machine = new Machine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }], acp: { turns: [{ chunks: ['Done'] }] } });
   server = createServer(({ url = '/' }, response) => {
     if (url === '/to-a-file') return response.writeHead(302, { location: 'file:///etc/hostname' }).end();
-    response.writeHead(200, { 'content-type': 'text/html' }).end(PAGES[url] ?? '');
+    if (!(url in PAGES)) return response.writeHead(404).end();
+    response.writeHead(200, { 'content-type': 'text/html' }).end(PAGES[url]);
   });
   await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
   address = `http://localhost:${(server.address() as AddressInfo).port}`;
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }], acp: { turns: [{ chunks: ['Done'] }], promptTurns: agentTurns() } });
   app = await electron.launch({ args, env: { ...machine.bridgeEnv(), LOOM_USER_DATA_DIR: userDataDir } });
   window = await app.firstWindow({ timeout: 20_000 });
   if (process.env.LOOM_SMOKE_HEADLESS) await window.setViewportSize({ width: 1400, height: 900 });
@@ -55,9 +60,6 @@ test.beforeEach(async () => {
     await loom.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Build the shop' });
   }, machine.gitRepo('shop'));
   await window.getByRole('complementary', { name: 'Inbox' }).getByRole('button', { name: 'Build the shop' }).click();
-  await window.getByRole('button', { name: 'Show the Side area' }).click();
-  await window.getByRole('button', { name: 'Add a Panel to the Side area' }).click();
-  await window.getByRole('menuitem', { name: 'Browser' }).click();
 });
 
 test.afterEach(async () => {
@@ -65,6 +67,50 @@ test.afterEach(async () => {
   server?.close();
   for (const folder of [userDataDir, machine.dir]) rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
+
+type Turns = NonNullable<NonNullable<Parameters<Machine['installOpencode']>[0]['acp']>['promptTurns']>;
+
+const uses = (name: string, args: Record<string, unknown> = {}) => ({ loomTool: { name, arguments: args } });
+const opens = (path: string) => uses('browser_open', { address: address + path });
+
+function agentTurns(): Turns {
+  return {
+    'Check the shop': [{ chunks: [opens('/'), uses('browser_snapshot', { image: true }), 'Checked.'] }],
+    'Check the errors': [{ chunks: [opens('/missing'), uses('browser_snapshot'), opens('/errors'), uses('browser_snapshot'), 'Checked.'] }],
+    'Check the stuck page': [{ chunks: [opens('/stuck'), { hold: 'stuck' }, uses('browser_snapshot'), opens('/'), uses('browser_snapshot'), 'Checked.'] }],
+  };
+}
+
+async function start(prompt: string): Promise<number> {
+  const id = await window.evaluate(async (text) => {
+    const loom = (globalThis as unknown as { loom: LoomApi }).loom;
+    return (await loom.invoke('sessions.create', { projectId: 1, workingCopy: 'checkout', prompt: text })).id;
+  }, prompt);
+  return id;
+}
+
+async function ran(sessionId: number, calls: number): Promise<ToolItem[]> {
+  await expect.poll(async () => (await toolCards(sessionId)).filter(({ status }) => status !== 'running').length, { timeout: 40_000 }).toBeGreaterThanOrEqual(calls);
+  return toolCards(sessionId);
+}
+
+const toolCards = (sessionId: number) =>
+  window.evaluate(
+    (id) =>
+      new Promise<ToolItem[]>((answer) => {
+        const loom = (globalThis as unknown as { loom: PreloadedApi }).loom;
+        const items = new Map<number, TranscriptItem>();
+        const stop = loom.subscribe('transcript', ({ changed }) => changed.forEach(([index, item]) => items.set(index, item)), { sessionId: id });
+        setTimeout(() => (stop(), answer([...items.values()].filter((item) => item.kind === 'tool'))), 200);
+      }),
+    sessionId,
+  );
+
+async function showPanel(): Promise<void> {
+  await window.getByRole('button', { name: 'Show the Side area' }).click();
+  await window.getByRole('button', { name: 'Add a Panel to the Side area' }).click();
+  await window.getByRole('menuitem', { name: 'Browser' }).click();
+}
 
 async function open(path = '/'): Promise<void> {
   const field = window.getByRole('textbox', { name: 'Address' });
@@ -88,6 +134,7 @@ const inPage = <T>(script: string): Promise<T> =>
   }, script) as Promise<T>;
 
 test('shows a local page, out of reach of Loom and of the machine', async () => {
+  await showPanel();
   await open();
   await expect.poll(page).toMatchObject({ url: `${address}/`, title: 'Shop', loading: false });
 
@@ -104,6 +151,7 @@ test('shows a local page, out of reach of Loom and of the machine', async () => 
 });
 
 test('says that a page closed itself or crashed, and opens it again', async () => {
+  await showPanel();
   await open('/closes');
   await expect(window.getByText('The page closed itself')).toBeVisible();
   await window.getByRole('button', { name: 'Open it again' }).click();
@@ -115,4 +163,37 @@ test('says that a page closed itself or crashed, and opens it again', async () =
   await expect(window.getByText('The page crashed')).toBeVisible();
   await window.getByRole('button', { name: 'Open it again' }).click();
   await expect.poll(() => inPage('document.title')).toBe('Shop');
+});
+
+test('lets the agent open and read a page through the bridge, and shows it to the user', async () => {
+  const [opened, read] = await ran(await start('Check the shop'), 2);
+
+  expect(opened).toMatchObject({ subject: `Open ${address}/`, status: 'completed' });
+  expect(read!.output).toMatch(/- heading "Shop" level=1 \[ref=e1\]\n[\s\S]*- textbox "Name" \[ref=e\d+\]\n- button "Add" \[ref=e\d+\]/);
+  expect(read!.output).toContain('[image/png ');
+  await window.getByRole('complementary', { name: 'Inbox' }).getByRole('button', { name: 'Check the shop' }).click();
+  await expect(window.getByRole('textbox', { name: 'Address' })).toHaveValue(new RegExp(new URL(address).host));
+  await window.getByRole('button', { name: 'Worked · 2 calls' }).click();
+  await expect(window.getByRole('button', { name: 'Open Screenshot.png' })).toBeVisible();
+});
+
+test('gives the agent the errors of a page, and outlives an endless loop of them', async () => {
+  const [, missing, , errors] = await ran(await start('Check the errors'), 4);
+
+  expect(missing!.output).toContain('ReferenceError: cart is not defined');
+  expect(missing!.output).toContain(`404 (Not Found) (${address}/not-there.png)`);
+  expect(errors!.output).toContain('- heading "Errors"');
+  expect(errors!.output).toContain('some are missing');
+});
+
+test('tells the agent when the page is stuck, and opens another', async () => {
+  const id = await start('Check the stuck page');
+  await ran(id, 1);
+  await window.waitForTimeout(1_000);
+  machine.release('stuck');
+  const [, stuck, , read] = await ran(id, 4);
+
+  expect(stuck!.status).toBe('failed');
+  expect(stuck!.output).toContain("didn't answer");
+  expect(read!.output).toContain('- heading "Shop"');
 });

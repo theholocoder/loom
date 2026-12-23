@@ -1,7 +1,8 @@
-import { Brain, ChevronRight, Circle, CircleCheck, CircleCheckBig, CircleDot, CircleSlash, FilePen, FileText, Globe, ListTodo, LoaderCircle, OctagonX, Search, Sparkles, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react';
+import { AppWindow, Brain, ChevronRight, Circle, CircleCheck, CircleCheckBig, CircleDot, CircleSlash, FilePen, FileText, Globe, ListTodo, LoaderCircle, OctagonX, Search, Sparkles, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { toolLine, type PlanStatus, type SkillText as SkillTextRead, type ToolDiff, type ToolItem, type TranscriptItem } from '../shared/api';
 import { useApi } from './api';
+import { AttachmentList } from './Attachments';
 import { useTheme } from './appearance';
 import { TextDiffView } from './FileDiffView';
 import { Markdown } from './Markdown';
@@ -89,8 +90,14 @@ export function ToolCard({ item, sessionId }: { item: ToolItem; sessionId: numbe
       >
         <ToolDetail item={item} />
       </Fold>
+      <ToolImages calls={[item]} sessionId={sessionId} />
     </div>
   );
+}
+
+function ToolImages({ calls, sessionId }: { calls: ToolItem[]; sessionId: number }) {
+  const images = calls.flatMap((call) => call.images ?? []);
+  return images.length > 0 && <AttachmentList sessionId={sessionId} attachments={images} label="Screenshots" />;
 }
 
 function SkillCard({ item, sessionId }: { item: ToolItem; sessionId: number }) {
@@ -217,7 +224,7 @@ export function withRuns<P>(parts: P[], callOf: (part: P) => ToolItem | undefine
   return out;
 }
 
-type Category = 'read' | 'search' | 'run' | 'edit' | 'fetch' | 'other';
+type Category = 'read' | 'search' | 'run' | 'edit' | 'fetch' | 'browse' | 'other';
 
 const CATEGORY: Record<Category, { icon: LucideIcon; label: string; says: (n: number) => string }> = {
   read: { icon: FileText, label: 'Read', says: (n) => `read ${n} ${n === 1 ? 'file' : 'files'}` },
@@ -225,12 +232,14 @@ const CATEGORY: Record<Category, { icon: LucideIcon; label: string; says: (n: nu
   run: { icon: SquareTerminal, label: 'Ran commands', says: (n) => `ran ${n} ${n === 1 ? 'command' : 'commands'}` },
   edit: { icon: FilePen, label: 'Edited', says: (n) => `edited ${n} ${n === 1 ? 'file' : 'files'}` },
   fetch: { icon: Globe, label: 'Fetched', says: (n) => `fetched ${n} ${n === 1 ? 'page' : 'pages'}` },
+  browse: { icon: AppWindow, label: 'Used the browser', says: (n) => (n === 1 ? 'used the browser once' : `used the browser ${n} times`) },
   other: { icon: Wrench, label: 'Other tools', says: (n) => `${n} other ${n === 1 ? 'call' : 'calls'}` },
 };
 
 function categoryOf(call: ToolItem): Category {
   const kind = call.toolKind ?? '';
   const name = (call.name ?? '').toLowerCase();
+  if (name === 'browser') return 'browse';
   if (call.command !== undefined || kind === 'execute' || name === 'bash' || name === 'shell') return 'run';
   if (kind === 'edit' || kind === 'delete' || kind === 'move' || call.diffs?.length || /edit|write|patch/.test(name)) return 'edit';
   if (kind === 'read' || name === 'read' || name === 'list') return 'read';
@@ -257,7 +266,7 @@ function summaryOf(calls: ToolItem[]): { categories: Category[]; text: string } 
   return { categories: [...counted.keys()], text: text.charAt(0).toUpperCase() + text.slice(1) };
 }
 
-export function ToolRunCard({ run, live }: { run: ToolRun['run']; live: boolean }) {
+export function ToolRunCard({ run, live, sessionId }: { run: ToolRun['run']; live: boolean; sessionId: number }) {
   const [open, setOpen] = useState(false);
   const calls = run.filter((m): m is ToolItem => m.kind === 'tool');
   const last = calls.at(-1)!;
@@ -297,6 +306,7 @@ export function ToolRunCard({ run, live }: { run: ToolRun['run']; live: boolean 
       >
         {run.map((member) => (member.kind === 'tool' ? <ToolRow key={member.id} item={member} /> : <ThoughtRow key={member.id} item={member} />))}
       </Fold>
+      <ToolImages calls={calls} sessionId={sessionId} />
     </div>
   );
 }
