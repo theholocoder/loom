@@ -18,65 +18,74 @@ function renderApp(initial: ConstructorParameters<typeof FakeMain>[0] = {}) {
 }
 
 const inbox = () => screen.getByRole('complementary', { name: 'Inbox' });
-const restart = () => within(inbox()).queryByRole('button', { name: /Restart to update/ });
+const restart = () => within(within(inbox()).getByRole('navigation')).queryByRole('button', { name: 'Restart to update' });
+const ready = { state: 'ready', version: '1.2.0' } as const;
 
 describe('an update downloaded', () => {
-  it('offers "Restart to update" in the sidebar footer, naming the version, and restarts on click', () => {
+  it('offers "Restart to update" just before the Dashboard, naming the version, and restarts on click', () => {
     const main = renderApp();
     expect(restart()).toBeNull();
 
-    act(() => main.publish('update', { state: 'ready', version: '1.2.0' }));
-    const button = within(within(inbox()).getByRole('navigation')).getByRole('button', { name: /Restart to update/ });
-    expect(button.title).toContain('1.2.0');
-    fireEvent.click(button);
-    expect(main.invoked.filter((i) => i.command === 'update.restart')).toHaveLength(1);
+    act(() => main.publish('update', ready));
+    expect(restart()!.title).toContain('1.2.0');
+    expect(restart()!.nextElementSibling).toBe(within(inbox()).getByRole('button', { name: 'Dashboard' }));
+    fireEvent.click(restart()!);
+    expect(main.calls('update.restart')).toHaveLength(1);
   });
 
   it('is offered in the collapsed Inbox too', () => {
     const main = renderApp();
-    act(() => main.publish('update', { state: 'ready', version: '1.2.0' }));
+    act(() => main.publish('update', ready));
     fireEvent.click(within(inbox()).getByRole('button', { name: 'Collapse the Inbox' }));
     fireEvent.click(restart()!);
-    expect(main.invoked.filter((i) => i.command === 'update.restart')).toHaveLength(1);
+    expect(main.calls('update.restart')).toHaveLength(1);
   });
 });
 
 describe('an update installed', () => {
-  const updated = () => within(inbox()).queryByRole('button', { name: 'Updated to 1.2.0' });
   const about = { version: '1.2.0', updated: true };
+  const updated = () => within(screen.getByRole('status')).queryByText('Loom was updated to 1.2.0.');
+  const whatsNew = () => screen.getByRole('button', { name: 'What’s new' });
 
-  it('is said in the sidebar footer until dismissed', async () => {
-    renderApp({ about });
-    expect(updated()).not.toBeNull();
-    await act(async () => fireEvent.click(within(inbox()).getByRole('button', { name: 'Dismiss the update notice' })));
-    expect(updated()).toBeNull();
-  });
-
-  it('opens its release notes, which dismisses it, from the collapsed Inbox too', async () => {
+  it('is said once, in a toast', async () => {
     const main = renderApp({ about });
-    fireEvent.click(within(inbox()).getByRole('button', { name: 'Collapse the Inbox' }));
-    await act(async () => fireEvent.click(updated()!));
-    expect(main.invoked.find((i) => i.command === 'links.open')?.params).toEqual({ url: 'https://github.com/theholocoder/loom/releases/tag/v1.2.0' });
-    expect(updated()).toBeNull();
+    await waitFor(() => expect(updated()).not.toBeNull());
+    expect(main.calls('about.dismissUpdated')).toHaveLength(1);
+    expect(within(inbox()).queryByText(/updated to/i)).toBeNull();
   });
 
-  it('gives way to a newer one downloaded', () => {
+  it('opens its release notes', async () => {
     const main = renderApp({ about });
-    act(() => main.publish('update', { state: 'ready', version: '1.3.0' }));
+    await act(async () => fireEvent.click(whatsNew()));
+    expect(main.calls('links.open')).toEqual([{ url: 'https://github.com/theholocoder/loom/releases/tag/v1.2.0' }]);
     expect(updated()).toBeNull();
-    expect(restart()).not.toBeNull();
   });
 
-  it('stays when its release notes cannot be opened, saying why', async () => {
+  it.each([
+    ['together', true],
+    ['later', false],
+  ])('and a notice of leftover worktrees that comes %s are both seen', async (_, together) => {
+    const leftoverWorktrees = [{ projectId: 1, path: '/worktrees/old', branch: 'old' }];
+    const main = renderApp(together ? { about, leftoverWorktrees } : { about });
+    if (!together) act(() => main.publish('leftoverWorktrees', leftoverWorktrees));
+    const seen: (string | null)[] = [];
+    for (let i = 0; i < 2; i++) {
+      seen.push(screen.getByRole('group', { name: 'What was done' }).textContent);
+      await act(async () => fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Dismiss' })));
+    }
+    expect(seen).toEqual(expect.arrayContaining([expect.stringContaining('Loom was updated to 1.2.0.'), expect.stringContaining('leftover worktree')]));
+    expect(screen.queryByRole('group', { name: 'What was done' })).toBeNull();
+  });
+
+  it('says why its release notes cannot be opened', async () => {
     const main = new FakeMain({ about }, { 'links.open': () => Promise.reject(new Error('no browser')) });
     render(
       <ApiProvider api={main}>
         <App />
       </ApiProvider>,
     );
-    await act(async () => fireEvent.click(updated()!));
+    await act(async () => fireEvent.click(whatsNew()));
     expect(screen.getByRole('alert').textContent).toContain('no browser');
-    expect(updated()).not.toBeNull();
   });
 
   it('is said by nothing when the version has not changed', () => {

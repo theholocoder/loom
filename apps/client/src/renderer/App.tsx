@@ -8,7 +8,6 @@ import {
   CalendarClock,
   ChartColumn,
   ChevronDown,
-  CircleCheckBig,
   CircleDot,
   CircleFadingArrowUp,
   CodeXml,
@@ -38,7 +37,6 @@ import {
   Settings as SettingsIcon,
   SquareTerminal,
   Trash2,
-  X,
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
@@ -46,7 +44,7 @@ import { forgeName, mergeRequestRef, usesGit, type Project, type Session } from 
 import { MATCH_SYSTEM_LABEL, THEMES, type Theme, type ThemeChoice } from '../shared/appearance';
 import { isTyping } from './escape';
 import { useApi, useTopic } from './api';
-import { useReleaseNotes } from './release-notes';
+import { useUpdatedToast } from './release-notes';
 import { useAppearance } from './appearance';
 import { DatesProvider } from './dates';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
@@ -210,6 +208,7 @@ function Workspace() {
   useCleanupNotice(select);
   useNestedSessionToasts(select);
   useAgentRecoveredToasts(select);
+  useUpdatedToast();
   const squashMerges = useSquashMergeStore(select);
   const reply = (session: Session) => {
     select(session);
@@ -745,55 +744,21 @@ function PageNav({ rail, page, onPage, onFeedback }: { rail: boolean; page: Page
       <FootButton label="Schedules" icon={CalendarClock} current={page === 'schedules'} alert={someCouldNotStart ? 'A Schedule could not start its Session' : undefined} onClick={() => onPage('schedules')} />
       <FootButton label="Send feedback" icon={MessageSquareText} current={false} onClick={(event) => onFeedback(event.currentTarget)} />
       <span className="grow" />
-      <UpdateNotice labelled={!rail} />
+      <RestartToUpdate />
       <FootButton label="Dashboard" icon={ChartColumn} current={page === 'dashboard'} onClick={() => onPage('dashboard')} />
     </nav>
   );
 }
 
-function UpdateNotice({ labelled }: { labelled: boolean }) {
+function RestartToUpdate() {
   const update = useTopic('update');
-  const about = useTopic('about');
-  if (update?.state === 'ready') return <RestartToUpdate version={update.version} labelled={labelled} />;
-  if (about?.updated) return <UpdatedNotice version={about.version} labelled={labelled} />;
-  return null;
-}
-
-function UpdatedNotice({ version, labelled }: { version: string; labelled: boolean }) {
   const api = useApi();
   const toast = useToast();
-  const dismiss = () => void api.invoke('about.dismissUpdated').catch((error: Error) => toast.show({ message: error.message, failed: true }));
-  const openReleaseNotes = useReleaseNotes(dismiss);
-  const label = `Updated to ${version}`;
-  return (
-    <>
-      <button className={labelled ? 'update-btn updated' : 'icon-btn update-btn'} type="button" title={`Loom was updated to ${version}: see what’s new`} aria-label={labelled ? undefined : label} onClick={() => openReleaseNotes(version)}>
-        <CircleCheckBig />
-        {labelled && <span className="ellipsis">{label}</span>}
-      </button>
-      {labelled && (
-        <button className="icon-btn sm" type="button" title="Dismiss" aria-label="Dismiss the update notice" onClick={dismiss}>
-          <X className="sm" />
-        </button>
-      )}
-    </>
-  );
-}
-
-function RestartToUpdate({ version, labelled }: { version: string; labelled: boolean }) {
-  const api = useApi();
-  const toast = useToast();
+  if (update?.state !== 'ready') return null;
   const restart = () => api.invoke('update.restart').catch((error: Error) => toast.show({ message: error.message, failed: true }));
   return (
-    <button
-      className={labelled ? 'update-btn' : 'icon-btn update-btn'}
-      type="button"
-      title={`Loom ${version} is downloaded: restart to install it now, or it installs on the next quit`}
-      aria-label={labelled ? undefined : 'Restart to update'}
-      onClick={() => void restart()}
-    >
+    <button className="icon-btn update-btn" type="button" title={`Loom ${update.version} is downloaded: restart to install it now, or it installs on the next quit`} aria-label="Restart to update" onClick={() => void restart()}>
       <CircleFadingArrowUp />
-      {labelled && 'Restart to update'}
     </button>
   );
 }
