@@ -1,10 +1,11 @@
 import type { Attachment, Server, Session } from '../../shared/api';
-import { addressOf, siteOf, siteSaid, type BrowserPage } from '../../shared/browser';
+import { addressOf, siteOf, siteSaid, type BrowserPage, type PageAlert } from '../../shared/browser';
 import type { Clock, TimerHandle } from '../clock';
 import type { ToolAnswer } from '../environments/bridge-connection';
 import type { Browser, Interruption, OpenPage } from './browser';
 import { wordsOf } from './browser-words';
-import { actionOf, WrongArguments } from './browser-arguments';
+import { actionOf, sizeOf, WrongArguments } from './browser-arguments';
+import type { Evaluated } from './page';
 import { ElementGone, NoSuchOption } from './page-action';
 import { IMAGE_IS_CONTENT, markOf, pageContent } from './page-content';
 import { linesOf, PageMoved } from './page-tree';
@@ -44,6 +45,7 @@ const MAX_LISTED_SERVERS = 20;
 const WAIT_S = 10;
 const MAX_WAIT_S = 60;
 const LOOK_AGAIN_MS = 300;
+const MAX_VALUE = 64 * 1024;
 
 const erred = (text: string): ToolAnswer => ({ text, isError: true });
 type Line = string | undefined | null | false;
@@ -55,6 +57,7 @@ const pageSaid = (address: string, title: string, ...more: Line[]) => pageConten
 class Refusal extends Error {}
 
 const NO_PAGE = 'No page is open. Open one with browser_open.';
+const NO_ALERT = 'No alert is open on the page: there is nothing to answer.';
 
 export class BrowserTools {
   private readonly queues = new Map<number, Promise<ToolAnswer>>();
@@ -73,6 +76,9 @@ export class BrowserTools {
     },
     browser_act: this.onPage('browser_act', (...call) => this.act(...call)),
     browser_wait_for: this.onPage('browser_wait_for', (...call) => this.waitFor(...call)),
+    browser_evaluate: this.onPage('browser_evaluate', (...call) => this.evaluate(...call)),
+    browser_resize: this.onPage('browser_resize', (...call) => this.resize(...call)),
+    browser_dialog: this.onPage('browser_dialog', (...call) => this.dialog(...call)),
   };
 
   on(): boolean {
@@ -152,11 +158,11 @@ export class BrowserTools {
     const mayRead = sites.may(session.id, site);
     const size = page?.view.size();
     return said(
-      !state ? NO_PAGE : mayRead ? pageSaid(page?.view.address() || state.url, state.title, page?.alert !== undefined && `alert: ${page.alert}`) : `site: ${site ?? 'none'}, which the user hasn't allowed you to use yet. Opening or reading it asks them.`,
+      !state ? NO_PAGE : mayRead ? pageSaid(page?.view.address() || state.url, state.title, page && state.alert && this.alertSaid(session, page, state.alert)) : `site: ${site ?? 'none'}, which the user hasn't allowed you to use yet. Opening or reading it asks them.`,
       state && `state: ${stateSaid(state)}`,
       state && `control: ${state.control === 'user' ? `the user. ${USER_HAS_CONTROL}` : 'you'}`,
       size && `size: ${size.width} x ${size.height}`,
-      page?.alert !== undefined && ALERT,
+      state?.alert && this.alertBlocks(session),
       servers.length > 0 ? `This Session's Servers:\n${servers.slice(0, MAX_LISTED_SERVERS).map(serverSaid).join('\n')}` : "This Session has no Server running that Loom knows of.",
     );
   }
@@ -167,10 +173,10 @@ export class BrowserTools {
     if (typeof asked !== 'string') throw new Refusal('Give the address to open, such as http://localhost:3000, or a port, such as 3000.');
     const address = addressOf(asked);
     this.checkControl(session);
-    if (browser.pageOf(session.id)?.alert !== undefined) throw new Refusal(ALERT);
+    this.checkNoAlert(session);
     await this.askFor(session, siteOf(address)!, until);
     this.checkControl(session);
-    if (browser.pageOf(session.id)?.alert !== undefined) throw new Refusal(ALERT);
+    this.checkNoAlert(session);
     if (!this.closedPanel.has(session.id)) await this.options.showPanel(session.id);
     const loaded = await this.loaded(session, until, browser.open(session.id, address, 'agent'));
     if (browser.stateOf(session.id)?.control === 'user') throw new Refusal(TAKEN);
@@ -233,41 +239,114 @@ export class BrowserTools {
       if (node === undefined) throw new Refusal(goneSaid(ref));
       return node;
     });
-    const acting = (page.acting = new AbortController());
-    const interrupted = new Promise<Interruption>((stop) => acting.signal.addEventListener('abort', () => stop(acting.signal.reason as Interruption)));
-    const acted = page.view.act(action, acting.signal).then(() => this.settled(session, until));
-    acted.catch(() => undefined);
     try {
-      const interruption = await Promise.race([acted, interrupted]);
-      if (interruption === 'taken') throw new Refusal(TAKEN);
-      if (interruption === 'stopped') throw new Refusal(STOPPED);
-      if (interruption === 'gone') this.checkProblem(this.stateOf(session));
+      await this.during(session, page, until, (signal) => page.view.act(action, signal));
     } catch (error) {
       if (error instanceof ElementGone) throw new Refusal(goneSaid(String(args.ref)));
       if (error instanceof NoSuchOption) return { ...said('The list has no such option. Its options:', pageContent(error.options.map((option) => `- ${option}`).join('\n'))), isError: true };
       if (error instanceof PageLate) throw new Refusal("The page didn't answer in time. The action may have worked: read the page with browser_snapshot before you try it again.");
       throw error;
+    }
+    return said(...this.changedSince(url, session, page));
+  }
+
+  private async during<T>(session: Session, page: OpenPage, until: number, work: (signal: AbortSignal) => Promise<T>): Promise<{ done: T } | undefined> {
+    const acting = (page.acting = new AbortController());
+    const interrupted = new Promise<Interruption>((stop) => acting.signal.addEventListener('abort', () => stop(acting.signal.reason as Interruption)));
+    let result: { done: T } | undefined;
+    const worked = work(acting.signal).then(async (done) => {
+      result = { done };
+      await this.loaded(session, until, this.options.browser.until(session.id, (state) => !state?.loading));
+    });
+    worked.catch(() => undefined);
+    try {
+      const interruption = await Promise.race([worked, interrupted]);
+      if (interruption === 'taken') throw new Refusal(TAKEN);
+      if (interruption === 'stopped') throw new Refusal(STOPPED);
     } finally {
       if (page.acting === acting) page.acting = undefined;
     }
-    const state = this.stateOf(session);
-    this.checkProblem(state);
+    this.checkProblem(this.stateOf(session));
     this.checkStillAllowed(session, page);
+    return result;
+  }
+
+  private changedSince(url: string, session: Session, page: OpenPage): Line[] {
+    const { title, alert, loading } = this.stateOf(session);
     const now = page.view.address();
     const errors = this.errorsOf(session, page);
-    const changes = [now !== url && `address: ${now}`, now !== url && state.title && `title: ${state.title}`, page.alert !== undefined && `alert: ${page.alert}`, ...errors.lines].filter((line): line is string => !!line);
-    return said(
+    const changes = [now !== url && `address: ${now}`, now !== url && title && `title: ${title}`, alert && this.alertSaid(session, page, alert), ...errors.lines].filter((line): line is string => !!line);
+    return [
       changes.length ? 'Done. What changed:' : "Done. The address didn't change, and the page logged no new error.",
       changes.length > 0 && pageContent(changes.join('\n')),
       ...errors.byLoom,
-      state.loading && 'The page is still loading.',
-      page.alert !== undefined && ALERT,
-    );
+      loading && 'The page is still loading.',
+      alert && this.alertBlocks(session),
+    ];
   }
 
-  private async settled(session: Session, until: number): Promise<undefined> {
-    await this.loaded(session, until, this.options.browser.until(session.id, (state) => !state?.loading));
-    return undefined;
+  private async evaluate(session: Session, args: Args, until: number): Promise<ToolAnswer> {
+    const { script } = args;
+    if (typeof script !== 'string' || !script.trim()) throw new WrongArguments('Give the script to run, such as document.title.');
+    this.checkControl(session);
+    const page = await this.allowedPage(session, until);
+    this.checkControl(session);
+    const url = page.view.address();
+    let ran: { done: Evaluated } | undefined;
+    try {
+      ran = await this.during(session, page, until, () => page.view.evaluate(script));
+    } catch (error) {
+      if (error instanceof PageLate) throw new Refusal("The script didn't end in time. It may have done part of its work, or still be waiting: read the page before you run it again.");
+      throw error;
+    }
+    const changes = this.changedSince(url, session, page);
+    if (!ran) return said('The script was cut short, so its value is lost.', ...changes);
+    const thrown = 'thrown' in ran.done;
+    const value = 'thrown' in ran.done ? ran.done.thrown : ran.done.value;
+    return { ...said(thrown ? 'The script failed:' : 'The script returned:', pageContent(valueSaid(value)), ...changes), isError: thrown };
+  }
+
+  private async resize(session: Session, args: Args, until: number): Promise<ToolAnswer> {
+    const size = sizeOf(args);
+    this.checkControl(session);
+    const page = await this.allowedPage(session, until);
+    this.checkControl(session);
+    await this.options.browser.resize(session.id, size);
+    const { width, height } = page.view.size();
+    return said(size ? `The page is now ${width} x ${height}. It stays so until you fill the Panel again, or the user changes it.` : `The page fills the Browser Panel again: ${width} x ${height}.`);
+  }
+
+  private async dialog(session: Session, args: Args, until: number): Promise<ToolAnswer> {
+    const { accept, text } = args;
+    if (typeof accept !== 'boolean') throw new WrongArguments('Say with accept whether to accept the alert or dismiss it.');
+    this.checkControl(session);
+    const page = this.pageShown(session);
+    if (page.site === undefined || !this.stateOf(session).alert) throw new Refusal(NO_ALERT);
+    await this.askFor(session, page.site, until);
+    this.checkControl(session);
+    this.checkStillAllowed(session, page);
+    const { alert } = this.stateOf(session);
+    if (!alert) throw new Refusal(NO_ALERT);
+    if (!this.mayReadAlert(session, alert)) throw new Refusal(`This alert comes from a frame of ${siteSaid(alert.site)}, which the user hasn't allowed you to use, so only they can answer it. Tell them.`);
+    if (page.toldAlert !== alert) throw new Refusal(linesSaid("Loom answered nothing: you haven't read this alert yet. Call browser_dialog again to answer it.", pageContent(this.alertSaid(session, page, alert))));
+    if (text !== undefined && (typeof text !== 'string' || alert.kind !== 'prompt')) throw new WrongArguments('Only a prompt takes a text.');
+    const url = page.view.address();
+    await this.during(session, page, until, () => page.view.answer({ accept, ...(accept && alert.kind === 'prompt' && { text: text ?? alert.preset ?? '' }) }));
+    return said(...this.changedSince(url, session, page));
+  }
+
+  private mayReadAlert(session: Session, { site }: PageAlert): boolean {
+    return site === undefined || this.options.sites.may(session.id, site);
+  }
+
+  private alertSaid(session: Session, page: OpenPage, alert: PageAlert): string {
+    if (!this.mayReadAlert(session, alert)) return `${alert.kind}: (from a frame of a site the user hasn't allowed)`;
+    page.toldAlert = alert;
+    return `${alert.kind}: ${alert.text}${alert.preset ? `\nanswer it holds: ${alert.preset}` : ''}`;
+  }
+
+  private alertBlocks(session: Session): string {
+    return this.options.browser.stateOf(session.id)?.control === 'user' ? ALERT_FOR_USER : ALERT;
   }
 
   private async waitFor(session: Session, args: Args, callEnds: number): Promise<ToolAnswer> {
@@ -317,11 +396,23 @@ export class BrowserTools {
   }
 
   private readyPage(session: Session): OpenPage {
+    const page = this.pageShown(session);
+    this.checkNoAlert(session);
+    return page;
+  }
+
+  private pageShown(session: Session): OpenPage {
     this.checkProblem(this.stateOf(session));
     const page = this.options.browser.pageOf(session.id);
     if (!page) throw new Refusal(NO_PAGE);
-    if (page.alert !== undefined) throw new Refusal(ALERT);
     return page;
+  }
+
+  private checkNoAlert(session: Session): void {
+    const { browser, sites } = this.options;
+    const [page, alert] = [browser.pageOf(session.id), browser.stateOf(session.id)?.alert];
+    if (!page || !alert) return;
+    throw new Refusal(linesSaid(this.alertBlocks(session), sites.may(session.id, page.site) && pageContent(this.alertSaid(session, page, alert))));
   }
 
   private checkControl(session: Session): void {
@@ -401,7 +492,9 @@ const TAKEN = `The user took control of the page while you were using it, so thi
 
 const goneSaid = (ref: string) => `The element ${ref} is gone, or the page has changed since you read it. Read the page again with browser_snapshot for new references.`;
 
-const ALERT = 'An alert of the page is open and blocks it. Only the user can answer it for now: tell them, and end your turn or carry on with other work.';
+const ALERT = 'An alert of the page is open and blocks it. Answer it with browser_dialog. The user can answer it too, in the Browser Panel.';
+
+const ALERT_FOR_USER = 'An alert of the page is open and blocks it. The user has control of the page, so they answer it: end your turn, or carry on with other work.';
 
 function stateSaid({ loading, problem }: BrowserPage): string {
   if (problem?.kind === 'crashed') return 'crashed';
@@ -412,6 +505,12 @@ function stateSaid({ loading, problem }: BrowserPage): string {
 
 function serverSaid({ name, ports }: Server): string {
   return `- ${name}: ${ports.length ? ports.map((port) => `http://localhost:${port}`).join(', ') : 'no port'}`;
+}
+
+function valueSaid(value: string): string {
+  const bytes = Buffer.from(value);
+  if (bytes.length <= MAX_VALUE) return value;
+  return `${new TextDecoder().decode(bytes.subarray(0, MAX_VALUE), { stream: true })}\n(cut after 64 KB of ${Math.ceil(bytes.length / 1024)}: return only the parts you need)`;
 }
 
 function treeSaid(lines: string[]): string {

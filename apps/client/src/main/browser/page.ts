@@ -1,12 +1,9 @@
-import type { Control, Point, Rect } from '../../shared/browser';
+import type { AlertAnswer, Control, PageAlert, PageSize, PickedElement, Point, PointedElement, Rect } from '../../shared/browser';
 import type { PageAction } from './page-action';
 import type { PageError } from './page-errors';
 import type { PageFrame } from './page-tree';
 
-export interface PageSize {
-  width: number;
-  height: number;
-}
+export type Evaluated = { value: string } | { thrown: string };
 
 export interface PageEvents {
   navigated(url: string, to: { sameDocument: boolean }): void;
@@ -17,7 +14,8 @@ export interface PageEvents {
   closed(): void;
   failed(error: PageError): void;
   failuresLost(): void;
-  alert(message: string | undefined): void;
+  alert(alert: PageAlert | undefined): void;
+  hovered(hovered: boolean): void;
   mayUse(site: string | undefined): boolean;
   mayGo(url: string): true | Promise<boolean>;
 }
@@ -32,6 +30,11 @@ export interface Page {
   size(): PageSize;
   act(action: PageAction, signal: AbortSignal): Promise<void>;
   scroll(at: Point, by: Point): Promise<void>;
+  evaluate(script: string): Promise<Evaluated>;
+  pointAt(at: Point): Promise<PointedElement | null>;
+  pick(at: Point): Promise<PickedElement | null>;
+  answer(answer: AlertAnswer): Promise<void>;
+  resize(size: PageSize | undefined): Promise<void>;
   hold(who: Control): void;
   read(): Promise<PageFrame[]>;
   screenshot(): Promise<Uint8Array>;

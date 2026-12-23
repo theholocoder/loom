@@ -12,6 +12,41 @@ export interface BrowserPage {
   control: Control;
   acting?: string;
   problem?: BrowserProblem;
+  alert?: PageAlert;
+  size?: PageSize;
+  hovered?: true;
+}
+
+export interface PageAlert {
+  kind: 'alert' | 'confirm' | 'prompt';
+  text: string;
+  preset?: string;
+  site?: string;
+}
+
+export interface PointedElement {
+  tag: string;
+  box: Rect;
+}
+
+export interface PickedElement {
+  tag: string;
+  page: string;
+  onlyThis?: true;
+  frame?: string;
+  selector: string;
+  html: string;
+  image?: Uint8Array;
+}
+
+export interface AlertAnswer {
+  accept: boolean;
+  text?: string;
+}
+
+export interface PageSize {
+  width: number;
+  height: number;
 }
 
 export interface Point {
@@ -22,6 +57,12 @@ export interface Point {
 export interface Rect extends Point {
   width: number;
   height: number;
+}
+
+export function fitted({ width, height }: PageSize, room: Rect): Rect {
+  const scale = Math.min(1, room.width / width, room.height / height);
+  const [across, down] = [width * scale, height * scale];
+  return { x: room.x + (room.width - across) / 2, y: room.y + (room.height - down) / 2, width: across, height: down };
 }
 
 export const BROWSER_OVERLAY = 'loom-browser-overlay';

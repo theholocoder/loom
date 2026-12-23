@@ -162,11 +162,12 @@ export class PageHands {
   }
 
   private async mouse(type: string, { x, y }: Point, more: object = {}): Promise<void> {
-    await this.page.send('Input.dispatchMouseEvent', { type, x, y, ...more });
+    const { scale } = this.page;
+    await this.page.send('Input.dispatchMouseEvent', { type, x: x * scale, y: y * scale, ...more });
   }
 
   private async wheel({ x, y }: Point, by: Point): Promise<void> {
-    await this.page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: by.x, deltaY: by.y });
+    await this.mouse('mouseWheel', { x, y }, { deltaX: by.x, deltaY: by.y });
   }
 
   private async openPointOf(target: Target, signal: AbortSignal): Promise<Point> {

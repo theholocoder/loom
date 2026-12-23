@@ -1,6 +1,7 @@
 import type { Session } from '../../shared/api';
-import { addressOf, siteOf, siteSaid, type BrowserPage, type Control, type Point, type Rect } from '../../shared/browser';
+import { addressOf, siteOf, siteSaid, type AlertAnswer, type BrowserPage, type Control, type PageAlert, type PageSize, type PickedElement, type Point, type PointedElement, type Rect } from '../../shared/browser';
 import { UserError } from '../../shared/errors';
+import { withoutUndefined } from '../../shared/objects';
 import { Topic } from '../topic';
 import type { Page, PageEngine } from './page';
 import { PageErrors } from './page-errors';
@@ -20,7 +21,7 @@ export interface OpenPage {
   view: Page;
   address: string;
   errors: PageErrors;
-  alert?: string;
+  toldAlert?: PageAlert;
   acting?: AbortController;
   openedBy: Control;
   site?: string;
@@ -98,7 +99,33 @@ export class Browser {
 
   async scroll(sessionId: number, at: Point, by: Point): Promise<void> {
     const page = this.pages.get(sessionId);
-    if (page && page.alert === undefined && this.stateOf(sessionId)?.control === 'agent') await page.view.scroll(at, by);
+    if (page && !this.stateOf(sessionId)?.alert) await page.view.scroll(at, by);
+  }
+
+  async pointAt(sessionId: number, at: Point): Promise<PointedElement | null> {
+    return (await this.pageToPick(sessionId)?.view.pointAt(at)) ?? null;
+  }
+
+  async pick(sessionId: number, at: Point): Promise<PickedElement | null> {
+    try {
+      return (await this.pageToPick(sessionId)?.view.pick(at)) ?? null;
+    } catch (error) {
+      throw new UserError('The page changed or didn’t answer. Pick the element again.', { cause: error });
+    }
+  }
+
+  private pageToPick(sessionId: number): OpenPage | undefined {
+    const state = this.stateOf(sessionId);
+    return state?.alert || state?.problem ? undefined : this.pages.get(sessionId);
+  }
+
+  async answer(sessionId: number, answer: AlertAnswer): Promise<void> {
+    await this.pages.get(sessionId)?.view.answer(answer);
+  }
+
+  async resize(sessionId: number, size: PageSize | undefined): Promise<void> {
+    this.change(sessionId, { size });
+    await this.pages.get(sessionId)?.view.resize(size);
   }
 
   shows(sessionId: number, acting: string | undefined): void {
@@ -115,9 +142,9 @@ export class Browser {
     });
   }
 
-  place(sessionId: number, { rect, visible, over }: { rect?: Rect; visible: boolean; over: boolean }): void {
+  place(sessionId: number, { rect, visible, over }: { rect?: Rect; visible: boolean; over?: Rect }): void {
     this.pages.get(sessionId)?.view.place(rect, visible);
-    this.options.engine?.overlay(rect, visible && over);
+    this.options.engine?.overlay(over, visible && !!over);
   }
 
   async still(sessionId: number): Promise<Uint8Array | null> {
@@ -178,11 +205,12 @@ export class Browser {
       failuresLost: () => errors.lost(),
       mayUse: (site) => sites.may(sessionId, site),
       mayGo: (url) => (this.pages.get(sessionId) === page ? this.mayGo(sessionId, page, url) : Promise.resolve(false)),
-      alert: (message) =>
+      alert: (alert) =>
         mine(() => {
-          page.alert = message;
-          if (message !== undefined) page.acting?.abort('alert' satisfies Interruption);
+          this.change(sessionId, { alert });
+          if (alert) page.acting?.abort('alert' satisfies Interruption);
         }),
+      hovered: (hovered) => mine(() => this.stateOf(sessionId)?.hovered !== (hovered || undefined) && this.change(sessionId, { hovered: hovered || undefined })),
       titled: (title) => mine(() => this.change(sessionId, { title })),
       loading: (loading) => mine(() => (loading || !page.gated || this.stateOf(sessionId)?.control === 'user') && this.change(sessionId, { loading })),
       unreachable: (why) =>
@@ -192,9 +220,8 @@ export class Browser {
         }),
       crashed: () =>
         mine(() => {
-          page.alert = undefined;
           page.acting?.abort('gone' satisfies Interruption);
-          this.change(sessionId, { loading: false, problem: { kind: 'crashed' } });
+          this.change(sessionId, { loading: false, alert: undefined, problem: { kind: 'crashed' } });
         }),
       closed: () =>
         mine(() => {
@@ -202,14 +229,15 @@ export class Browser {
           page.acting?.abort('gone' satisfies Interruption);
           this.refsOf(sessionId).clear();
           sites.onlyOn(sessionId, undefined);
-          this.change(sessionId, { loading: false, problem: { kind: 'closed' } });
+          this.change(sessionId, { loading: false, alert: undefined, problem: { kind: 'closed' } });
         }),
     });
     const page: OpenPage = { view, address, errors, openedBy: 'agent', gated: 0 };
     this.pages.set(sessionId, page);
-    const control = this.stateOf(sessionId)?.control ?? 'agent';
-    this.topicOf(sessionId).set({ url: address, title: '', loading: true, control });
+    const { control = 'agent', size } = this.stateOf(sessionId) ?? {};
+    this.topicOf(sessionId).set({ url: address, title: '', loading: true, control, ...(size && { size }) });
     view.hold(control);
+    if (size) view.resize(size).catch(() => undefined);
     return page;
   }
 
@@ -250,7 +278,7 @@ export class Browser {
 
   private change(sessionId: number, change: Partial<BrowserPage>): void {
     const topic = this.topicOf(sessionId);
-    if (topic.value) topic.set({ ...topic.value, ...change });
+    if (topic.value) topic.set(withoutUndefined({ ...topic.value, ...change }));
   }
 
   private topicOf(sessionId: number): Topic<BrowserPage | null> {
