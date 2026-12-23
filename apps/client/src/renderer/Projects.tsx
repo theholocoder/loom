@@ -376,13 +376,15 @@ function MachineSwitch({ projects, selected, onPick }: { projects: ShownProject[
   if (projects.length < 2) return null;
   const nameOf = (id: number) => machines.find(({ number }) => number === machineOf(id))?.name ?? 'This machine';
   return (
-    <span className="seg machine-switch" role="radiogroup" aria-label="Machine">
-      {projects.map(({ id }) => (
-        <button key={id} type="button" role="radio" className={id === selected ? 'on' : undefined} aria-checked={id === selected} onClick={() => onPick(id)}>
-          {nameOf(id)}
-        </button>
-      ))}
-    </span>
+    <div className="machine-switch">
+      <span className="seg" role="radiogroup" aria-label="Machine">
+        {projects.map(({ id }) => (
+          <button key={id} type="button" role="radio" className={id === selected ? 'on' : undefined} aria-checked={id === selected} onClick={() => onPick(id)}>
+            {nameOf(id)}
+          </button>
+        ))}
+      </span>
+    </div>
   );
 }
 
