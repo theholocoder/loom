@@ -55,6 +55,18 @@ jobs:
         env:
           LOOM_SMOKE_HEADLESS: ${{ runner.os == 'Linux' && '1' || '' }}
 
+      - name: Temporary, find the alert crash
+        if: always() && runner.os == 'Windows'
+        shell: bash
+        working-directory: apps/client
+        run: |
+          set +e
+          for mode in sync gone drop first; do
+            for run in 1 2 3; do MODE=$mode timeout 120 node_modules/electron/dist/electron.exe e2e/alert-crash-probe.cjs; echo "PROBE $mode $run exit $?"; done
+          done
+          DEBUG=pw:browser npx playwright test e2e/browser.spec.ts -g "answer an alert" --repeat-each=40 --reporter=line 2>&1 | grep -E "did exit|Error:|passed|failed|FATAL|ERROR:"
+          exit 1
+
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
