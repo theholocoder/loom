@@ -86,6 +86,7 @@ export class Machines implements LinkedLooms {
   async start(api: LoomApi): Promise<void> {
     this.api = api;
     await rm(join(this.options.userDataDir, UPLOADS_FOLDER), { recursive: true, force: true }).catch(() => {});
+    if (this.closing.signal.aborted) return;
     await this.inTurn(async () => {
       if (this.accessOn) await this.listen();
       for (const { number, address } of this.store.all()) if (address !== null) await this.reach(number);

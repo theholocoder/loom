@@ -364,6 +364,7 @@ describe("the Inbox's width and whether it is shown", () => {
     await (await startMain({ userDataDir })).close();
     const db = new Database(join(userDataDir, 'loom.db'));
     db.prepare("insert or replace into settings (key, value) values ('inbox', ?)").run(JSON.stringify(stored));
+    db.prepare('drop table machine_links').run();
     db.pragma('user_version = 44');
     db.close();
 
