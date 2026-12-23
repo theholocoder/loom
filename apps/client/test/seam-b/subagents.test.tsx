@@ -7,7 +7,10 @@ import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { fakeScrolling } from './scrolling';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.innerWidth = 1440;
+});
 
 const project: Project = {
   id: 1,
@@ -37,9 +40,9 @@ const inner: Subagent = { id: 'ses_child2', parentId: 'ses_child1', depth: 2, to
 
 const card = (toolCallId: string, subagentId: string, status: 'running' | 'completed' = 'completed'): TranscriptItem => ({ kind: 'tool', id: 1, toolCallId, title: 'subagent', name: 'subagent', toolKind: 'think', status, subagentId });
 
-function openSession(session: Partial<Session> = {}, { items = [card('call_sub', 'ses_child1')], subagents = [explore, inner] }: { items?: TranscriptItem[]; subagents?: Subagent[] } = {}) {
+function openSession(session: Partial<Session> = {}, { items = [card('call_sub', 'ses_child1')], subagents = [explore, inner], replies = {} }: { items?: TranscriptItem[]; subagents?: Subagent[]; replies?: ConstructorParameters<typeof FakeMain>[1] } = {}) {
   const shown = { ...base, ...session };
-  const main = new FakeMain({ projects: [project], sessions: [shown] });
+  const main = new FakeMain({ projects: [project], sessions: [shown] }, replies);
   render(
     <ApiProvider api={main}>
       <App />
@@ -55,6 +58,14 @@ function openSession(session: Partial<Session> = {}, { items = [card('call_sub',
   const subagentTranscript = (subagentId: string, list: TranscriptItem[]) => act(() => main.publish('subagentTranscript', list, { sessionId: 7, subagentId }));
   return { main, chat, subagentTranscript };
 }
+
+const breadcrumb = () => screen.getByRole('navigation', { name: 'Breadcrumb' });
+const crumb = (name: string) => within(breadcrumb()).getByRole('button', { name });
+const crumbs = () => within(breadcrumb()).getAllByRole('listitem').map((item) => item.textContent);
+const trailState = () => breadcrumb().nextElementSibling!.textContent;
+const shownLog = () => screen.getByRole('log').getAttribute('aria-label');
+const escape = (target: Element = document.activeElement ?? document.body, init: KeyboardEventInit = {}) => fireEvent.keyDown(target, { key: 'Escape', ...init });
+const deepest: Subagent = { id: 'ses_child3', parentId: 'ses_child2', depth: 3, toolCallId: 'call_deep', description: 'List the fixtures', status: 'completed', startedAt: 1000, endedAt: 13_000 };
 
 const subagentCard = (name: RegExp) => screen.getByRole('button', { name });
 
@@ -81,7 +92,7 @@ describe('Subagents', () => {
     expect(within(shown).queryByRole('button', { name: /Stop/ })).toBeNull();
   });
 
-  it("open readonly in place of the conversation, a footer in place of the composer, nested ones within, back going up one level", () => {
+  it("open readonly in place of the conversation, a footer with the model and Stop in place of the composer, nested ones within", () => {
     const { chat, subagentTranscript } = openSession();
     expect(screen.getByRole('textbox', { name: 'Prompt' })).toBeTruthy();
 
@@ -95,11 +106,8 @@ describe('Subagents', () => {
     expect(screen.queryByRole('log', { name: 'Conversation' })).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'Prompt' })).toBeNull();
     const footer = screen.getByRole('contentinfo', { name: 'Subagent' });
-    expect(within(footer).getByText('explore')).toBeTruthy();
-    expect(within(footer).getByText('opencode/pulse-free')).toBeTruthy();
-    expect(within(footer).getByText('Running')).toBeTruthy();
-    expect(within(footer).getByText('Explore auth')).toBeTruthy();
-    expect(within(footer).getByRole('button', { name: 'Stop Subagent Explore auth' })).toBeTruthy();
+    expect(footer.textContent).toBe('opencode/pulse-freeStop');
+    expect(within(footer).getAllByRole('button')).toEqual([within(footer).getByRole('button', { name: 'Stop Subagent Explore auth' })]);
 
     fireEvent.click(within(view).getByRole('button', { name: /Open Subagent Read the tests/ }));
     const saidAt = Date.UTC(2026, 10, 11, 9, 30);
@@ -109,12 +117,12 @@ describe('Subagents', () => {
     expect(read.getByRole('time').getAttribute('dateTime')).toBe('2026-11-11T09:30:00.000Z');
     expect(read.getAllByRole('separator')).toHaveLength(1);
     const nested = screen.getByRole('contentinfo', { name: 'Subagent' });
-    expect(within(nested).getByText('anthropic/claude-haiku-5-5')).toBeTruthy();
-    expect(within(nested).queryByRole('button', { name: /Stop/ })).toBeNull();
+    expect(nested.textContent).toBe('anthropic/claude-haiku-5-5');
+    expect(within(nested).queryByRole('button')).toBeNull();
 
-    fireEvent.click(within(nested).getByRole('button', { name: 'Back to Explore auth' }));
+    fireEvent.click(crumb('explore · Explore auth'));
     expect(screen.getByRole('log', { name: 'Subagent Explore auth' })).toBeTruthy();
-    fireEvent.click(within(screen.getByRole('contentinfo', { name: 'Subagent' })).getByRole('button', { name: 'Back to Fix the login bug' }));
+    fireEvent.click(crumb('Session'));
     expect(chat()).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Prompt' })).toBeTruthy();
   });
@@ -126,7 +134,7 @@ describe('Subagents', () => {
     fireEvent.click(subagentCard(/Open Subagent Explore auth/));
     expect(scrolling.topOf(screen.getByRole('log', { name: 'Subagent Explore auth' }))).toBe(700);
 
-    fireEvent.click(within(screen.getByRole('contentinfo', { name: 'Subagent' })).getByRole('button', { name: 'Back to Fix the login bug' }));
+    fireEvent.click(crumb('Session'));
     expect(scrolling.topOf(chat())).toBe(700);
   });
 
@@ -250,5 +258,185 @@ describe('Subagents', () => {
     expect(within(screen.getByRole('group', { name: 'Session at a glance' })).getByText('1 Background command')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Stop the Background commands' })).toBeNull();
+  });
+});
+
+describe("the Subagent view's breadcrumb", () => {
+  function openDeepest() {
+    const opened = openSession({ runningSubagents: 1 }, { subagents: [explore, inner, deepest] });
+    fireEvent.click(screen.getByRole('button', { name: '3 Subagents, 1 running' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Subagents' })).getByRole('button', { name: /List the fixtures/ }));
+    return opened;
+  }
+
+  it('takes the place of the Glance strip, naming every level from the Session down', () => {
+    openDeepest();
+
+    expect(screen.queryByRole('group', { name: 'Session at a glance' })).toBeNull();
+    expect(crumbs()).toEqual(['Session', 'explore · Explore auth', 'general · Read the tests', 'List the fixtures']);
+    expect(within(breadcrumb()).getAllByRole('button')).toHaveLength(3);
+    expect(breadcrumb().querySelector('[aria-current="page"]')?.textContent).toBe('List the fixtures');
+    expect(trailState()).toBe('Completed12s');
+
+    fireEvent.click(crumb('explore · Explore auth'));
+    expect(shownLog()).toBe('Subagent Explore auth');
+    expect(crumbs()).toEqual(['Session', 'explore · Explore auth']);
+
+    fireEvent.click(crumb('Session'));
+    expect(shownLog()).toBe('Conversation');
+    expect(screen.getByRole('group', { name: 'Session at a glance' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+  });
+
+  it.each([
+    ['completed', 'Completed1m'],
+    ['failed', 'Failed1m'],
+    ['interrupted', 'Stopped1m'],
+  ] as const)('follows a Subagent that ends as %s while shown, its Stop going', (status, state) => {
+    const { main } = openSession();
+    fireEvent.click(subagentCard(/Open Subagent Explore auth/));
+    expect(trailState()).toMatch(/^Running1m \d+s$/);
+    screen.getByRole('button', { name: 'Stop Subagent Explore auth' }).focus();
+
+    act(() => main.publish('subagents', [{ ...explore, status, endedAt: explore.startedAt + 60_000 }, inner], { sessionId: 7 }));
+    expect(trailState()).toBe(state);
+    expect(shownLog()).toBe('Subagent Explore auth');
+    expect(screen.queryByRole('button', { name: /^Stop Subagent/ })).toBeNull();
+    escape();
+    expect(shownLog()).toBe('Conversation');
+  });
+
+  it.each([
+    ['Needs approval', { kind: 'approval', id: 2, title: 'a.txt', tool: 'write', detail: 'a.txt', state: 'asked', subagent: { id: 'ses_child1', description: 'Explore auth' } }],
+    ['Asked a question', { kind: 'question', id: 2, message: 'Which one?', fields: [], state: 'asked', subagent: { id: 'ses_child1', description: 'Explore auth' } }],
+  ] as [string, TranscriptItem][])('says %s while the Subagent waits on the user', (state, item) => {
+    openSession({ status: 'waiting', waitingReason: 'approval', runningSubagents: 1 }, { items: [card('call_sub', 'ses_child1'), item] });
+    fireEvent.click(subagentCard(/Open Subagent Explore auth/));
+    expect(trailState()).toBe(state);
+  });
+
+  it('goes up one level on each Escape, then leaves Escape to the Session', () => {
+    openDeepest();
+
+    escape();
+    expect(shownLog()).toBe('Subagent Read the tests');
+    escape(undefined, { repeat: true });
+    expect(shownLog()).toBe('Subagent Read the tests');
+    escape();
+    expect(shownLog()).toBe('Subagent Explore auth');
+    escape();
+    expect(shownLog()).toBe('Conversation');
+    expect(escape()).toBe(true);
+    expect(shownLog()).toBe('Conversation');
+  });
+
+  it('leaves Escape to an open menu, then takes the next one', () => {
+    openDeepest();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+
+    escape();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(shownLog()).toBe('Subagent List the fixtures');
+    escape();
+    expect(shownLog()).toBe('Subagent Read the tests');
+  });
+
+  it('leaves Escape to a dialog and to a field being typed in', () => {
+    openDeepest();
+    const dialog = document.body.appendChild(document.createElement('div'));
+    dialog.setAttribute('aria-modal', 'true');
+    escape(document.body);
+    expect(shownLog()).toBe('Subagent List the fixtures');
+    dialog.remove();
+
+    const field = document.body.appendChild(document.createElement('input'));
+    escape(field);
+    expect(shownLog()).toBe('Subagent List the fixtures');
+    field.remove();
+  });
+
+  it('hands the focus to the Subagent shown, then back to the composer in the Session', () => {
+    openSession();
+    const open = subagentCard(/Open Subagent Explore auth/);
+    open.focus();
+    fireEvent.click(open);
+    expect(document.activeElement).toBe(screen.getByRole('log', { name: 'Subagent Explore auth' }));
+
+    crumb('Session').focus();
+    fireEvent.click(crumb('Session'));
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Prompt' }));
+  });
+
+  it('leaves Escape to the Archive dialog, which takes it for itself', async () => {
+    openSession({ status: 'waiting', waitingReason: 'finished' }, { replies: { 'sessions.archive': () => ({ archived: false, unsavedWork: { uncommitted: true, unpushedCommits: 0, detached: false } }) } });
+    fireEvent.click(subagentCard(/Open Subagent Explore auth/));
+    fireEvent.keyDown(document.body, { key: 'e' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Archive with unsaved work?' });
+
+    expect(escape(dialog)).toBe(false);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(shownLog()).toBe('Subagent Explore auth');
+  });
+
+  it('leaves Escape to a terminal', () => {
+    openDeepest();
+    const terminal = document.body.appendChild(document.createElement('div'));
+    terminal.className = 'terminal-screen';
+    escape(terminal);
+    expect(shownLog()).toBe('Subagent List the fixtures');
+    terminal.remove();
+  });
+
+  it('leads to the Session from a Subagent whose parent is unknown', () => {
+    openSession({}, { items: [card('call_inner', 'ses_child2')], subagents: [inner] });
+    fireEvent.click(subagentCard(/Open Subagent Read the tests/));
+    expect(crumbs()).toEqual(['Session', 'general · Read the tests']);
+    escape();
+    expect(shownLog()).toBe('Conversation');
+  });
+
+  it("closes the Glance strip's Popover on the way in, so it stays closed on the way back", () => {
+    openSession({ context: { used: 50_000, size: 200_000 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Context 25% used' }));
+    fireEvent.click(subagentCard(/Open Subagent Explore auth/));
+    fireEvent.click(crumb('Session'));
+    expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull();
+  });
+
+  it('leaves Escape to Review mode, entered after the Subagent was opened', () => {
+    openDeepest();
+    fireEvent.keyDown(document.body, { key: 'D', ctrlKey: true, shiftKey: true });
+    expect(screen.getByRole('region', { name: 'Review mode' })).toBeTruthy();
+
+    escape(document.body);
+    expect(screen.queryByRole('region', { name: 'Review mode' })).toBeNull();
+    expect(shownLog()).toBe('Subagent List the fixtures');
+    escape(document.body);
+    expect(shownLog()).toBe('Subagent Read the tests');
+  });
+
+  it('leaves Escape to the Side area while it is a drawer over the Subagent', () => {
+    window.innerWidth = 1000;
+    openDeepest();
+    fireEvent.click(screen.getByRole('button', { name: 'Show the Side area' }));
+    expect(document.querySelector('.drawer-scrim')).toBeTruthy();
+
+    escape();
+    expect(document.querySelector('.drawer-scrim')).toBeNull();
+    expect(shownLog()).toBe('Subagent List the fixtures');
+    escape();
+    expect(shownLog()).toBe('Subagent Read the tests');
+  });
+
+  it("is gone once another Session opens, and coming back shows the Session's conversation", () => {
+    const { main } = openDeepest();
+    act(() => main.publish('sessions', [{ ...base, runningSubagents: 1 }, { ...base, id: 8, title: 'Other work' }]));
+    openFromSidebar('Other work');
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+    expect(shownLog()).toBe('Conversation');
+
+    openFromSidebar('Fix the login bug');
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+    expect(shownLog()).toBe('Conversation');
   });
 });

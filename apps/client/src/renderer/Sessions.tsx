@@ -1,5 +1,6 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { APPROVAL_MODES, type ErrorSource, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, canRunUserCommands, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { DelegationFilterBar, nestedSessions, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type DelegationFilter } from './NestedSessions';
 import { delegationParts, needsYouOf, type DelegationPart } from './delegation-log';
@@ -50,10 +51,11 @@ import { useConversationFoot } from './conversation-foot';
 import { useNow } from './now';
 import { ContextGauge, effortsOf, effortTaken, listedModels, ModelGoneNote, ModelMarker } from './ModelPicker';
 import { CommentNoteForm, Composer, joinedFiles, type SentDraft } from './Composer';
-import { SubagentCard, SubagentView } from './Subagents';
+import { SubagentCard, SubagentTrail, SubagentView, type SubagentAsk } from './Subagents';
 import { withNote, type PendingComment } from './diff-comments';
 import { useSessionMenu } from './SessionMenu';
 import { isFreeEscape, isSessionCovered } from './escape';
+import { isFocusLost } from './modal-focus';
 import { addToContextMenu, selectedText } from './ContextMenu';
 import { SESSION_DRAFT, ANSWERED_STEP, sessionDraft, useDraft, useDraftKeeper, useDraftPart, useKeptState, useOwnersHolding } from './drafts';
 import { ErrorAlert } from './action';
@@ -760,6 +762,14 @@ export function SessionView({
     if (asked) asked.focus();
     else focusConversation();
   };
+  const goTo = (subagentId: string | undefined) => {
+    flushSync(() => {
+      setPopover(undefined);
+      setViewing(subagentId);
+    });
+    if (isFocusLost()) focusConversation();
+  };
+  const viewedAsk = viewed && items.find((i): i is SubagentAsk => (i.kind === 'question' || i.kind === 'approval') && i.state === 'asked' && i.subagent?.id === viewed.id);
   const menu = useSessionMenu(session, actionFailed);
   const status = statusOf(session);
   const working = session.status === 'working';
@@ -1108,7 +1118,7 @@ export function SessionView({
           subagent={subagentOfCall(item, subagents)!}
           sessionModel={session.model ?? agentConfig?.model}
           models={offeredModels}
-          onOpen={() => setViewing(subagentOfCall(item, subagents)!.id)}
+          onOpen={() => goTo(subagentOfCall(item, subagents)!.id)}
           onStop={stopSubagent && (() => stopSubagent(subagentOfCall(item, subagents)!.id))}
         />
       ) : (
@@ -1206,11 +1216,12 @@ export function SessionView({
         side={noWorktree ? undefined : { shown: sideShown, onToggle: () => panels.toggleArea('side') }}
         dock={hasDock ? { shown: dock.open, onToggle: () => panels.toggleArea('dock') } : undefined}
         menu={menu}
+        trail={viewed && <SubagentTrail session={session} subagent={viewed} subagents={subagents} asking={viewedAsk} onGoTo={goTo} onContextMenu={menu.onContextMenu} />}
         onShowChanges={() => panels.show('changes')}
         onShowMergeRequest={showMergeRequest}
         onShowIssue={() => panels.show('issue')}
         onShowSessions={() => panels.show('sessions')}
-        onOpenSubagent={setViewing}
+        onOpenSubagent={goTo}
         onArchive={() => void archiver.archive(session).catch((e: unknown) => actionFailed((e as Error).message))}
         onError={actionFailed}
       >
@@ -1226,9 +1237,9 @@ export function SessionView({
               session={session}
               subagent={viewed}
               subagents={subagents}
-              asking={items.find((i): i is Extract<TranscriptItem, { kind: 'question' | 'approval' }> => (i.kind === 'question' || i.kind === 'approval') && i.state === 'asked' && i.subagent?.id === viewed.id)}
-              onOpen={setViewing}
-              onBack={setViewing}
+              asking={viewedAsk}
+              escapes={!panels.review && !(panels.drawer && sideShown)}
+              onGoTo={goTo}
               onStop={stopSubagent}
             />
           ) : (

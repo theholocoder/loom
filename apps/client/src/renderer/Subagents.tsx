@@ -1,5 +1,5 @@
 import { ArrowLeft, CircleCheckBig, CircleSlash, LoaderCircle, OctagonX, Square, Workflow } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode } from 'react';
 import { keepsWhenSaid, modelNameIn, startsSubagent, subagentOfCall, type ModelChoice, type Session, type Subagent, type SubagentStatus, type TranscriptItem } from '../shared/api';
 import { useTopic } from './api';
 import { formatDuration, formatTokens } from './Dashboard';
@@ -10,6 +10,9 @@ import { ModelName } from './ModelPicker';
 import { Popover } from './Popover';
 import { PlanCard, ToolCard, ToolRunCard, withRuns } from './WorkCards';
 import { useConversationFoot } from './conversation-foot';
+import { isFreeEscape, isTyping } from './escape';
+import { isFocusLost } from './modal-focus';
+import { WAITING } from './status-looks';
 import { countText } from '../shared/counted';
 
 const STATUS: Record<SubagentStatus, { label: string; icon: ReactNode }> = {
@@ -43,6 +46,78 @@ function StatusLine({ subagent }: { subagent: Subagent }) {
       </span>
       <span>{look.label}</span>
     </span>
+  );
+}
+
+export type SubagentAsk = Extract<TranscriptItem, { kind: 'question' | 'approval' }>;
+
+function SubagentState({ subagent, asking }: { subagent: Subagent; asking: SubagentAsk | undefined }) {
+  const now = useNow(subagent.status === 'running' && !asking);
+  if (asking) {
+    const { label, icon: Icon } = WAITING[asking.kind];
+    return (
+      <span className="subagent-status asking">
+        <Icon className="sm" aria-hidden="true" />
+        <span>{label}</span>
+      </span>
+    );
+  }
+  return (
+    <span className={`subagent-state ${subagent.status}`}>
+      <StatusLine subagent={subagent} />
+      <span>{elapsed(subagent, now)}</span>
+    </span>
+  );
+}
+
+function ancestorsOf(subagent: Subagent, subagents: readonly Subagent[]): Subagent[] {
+  const parent = subagents.find((s) => s.id === subagent.parentId);
+  return parent ? [...ancestorsOf(parent, subagents), parent] : [];
+}
+
+function crumbName(subagent: Subagent): string {
+  return [subagent.agent, subagent.description].filter(Boolean).join(' · ');
+}
+
+export function SubagentTrail({
+  session,
+  subagent,
+  subagents,
+  asking,
+  onGoTo,
+  onContextMenu,
+}: {
+  session: Session;
+  subagent: Subagent;
+  subagents: readonly Subagent[];
+  asking: SubagentAsk | undefined;
+  onGoTo: (subagentId: string | undefined) => void;
+  onContextMenu?: MouseEventHandler;
+}) {
+  return (
+    <div className="subagent-trail" onContextMenu={onContextMenu}>
+      <nav aria-label="Breadcrumb">
+        <ol>
+          <li className="crumb-session">
+            <button type="button" title={session.title} onClick={() => onGoTo(undefined)}>
+              <ArrowLeft className="sm" aria-hidden="true" />
+              Session
+            </button>
+          </li>
+          {ancestorsOf(subagent, subagents).map((ancestor) => (
+            <li key={ancestor.id}>
+              <button type="button" title={crumbName(ancestor)} onClick={() => onGoTo(ancestor.id)}>
+                <span className="ellipsis">{crumbName(ancestor)}</span>
+              </button>
+            </li>
+          ))}
+          <li className="crumb-current" aria-current="page" title={crumbName(subagent)}>
+            <span className="ellipsis">{crumbName(subagent)}</span>
+          </li>
+        </ol>
+      </nav>
+      <SubagentState subagent={subagent} asking={asking} />
+    </div>
   );
 }
 
@@ -110,16 +185,16 @@ export function SubagentView({
   subagent,
   subagents,
   asking,
-  onOpen,
-  onBack,
+  escapes,
+  onGoTo,
   onStop,
 }: {
   session: Session;
   subagent: Subagent;
   subagents: readonly Subagent[];
-  asking: Extract<TranscriptItem, { kind: 'question' | 'approval' }> | undefined;
-  onOpen: (subagentId: string) => void;
-  onBack: (to: string | undefined) => void;
+  asking: SubagentAsk | undefined;
+  escapes: boolean;
+  onGoTo: (subagentId: string | undefined) => void;
   onStop?: (subagentId: string) => void;
 }) {
   const items = useTopic('subagentTranscript', { sessionId: session.id, subagentId: subagent.id }) ?? [];
@@ -127,7 +202,6 @@ export function SubagentView({
   const sessionModel = session.model ?? session.agentConfig?.model;
   const models = session.agentConfig?.models;
   const model = subagent.model ?? sessionModel;
-  const now = useNow(subagent.status === 'running');
   const conversationParts = withRuns(
     items,
     (item) => (item.kind === 'tool' && !startsSubagent(item, subagents) ? item : undefined),
@@ -136,6 +210,22 @@ export function SubagentView({
   const chat = useRef<HTMLDivElement>(null);
   const foot = useConversationFoot(chat);
   useLayoutEffect(foot.goToFoot, [subagent.id]);
+  useEffect(() => {
+    if (isFocusLost()) chat.current?.focus();
+  }, [subagent.id]);
+  const goUp = useRef<() => void>(undefined);
+  goUp.current = () => onGoTo(parent?.id);
+  useEffect(() => {
+    if (!escapes) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || isTyping(event.target) || !isFreeEscape(event)) return;
+      event.preventDefault();
+      goUp.current?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [escapes]);
+  const canStop = subagent.status === 'running' && onStop;
   return (
     <>
       <div ref={foot.attach} className="chat subagent-chat" role="log" aria-label={`Subagent ${subagent.description}`} tabIndex={-1}>
@@ -156,7 +246,7 @@ export function SubagentView({
                 subagent={subagentOfCall(item, subagents)!}
                 sessionModel={sessionModel}
                 models={models}
-                onOpen={() => onOpen(subagentOfCall(item, subagents)!.id)}
+                onOpen={() => onGoTo(subagentOfCall(item, subagents)!.id)}
                 onStop={onStop && (() => onStop(subagentOfCall(item, subagents)!.id))}
               />
             ) : (
@@ -168,30 +258,18 @@ export function SubagentView({
         {asking && (
           <div className="interruption" role="note">
             <span>{asking.kind === 'approval' ? `It asks to ${asking.tool}: ${asking.title}.` : `It asks: ${asking.message || 'a question'}.`}</span>
-            <button type="button" className="link" onClick={() => onBack(undefined)}>
+            <button type="button" className="link" onClick={() => onGoTo(undefined)}>
               Answer it in the Session
             </button>
           </div>
         )}
       </div>
-      <footer className="subagent-footer" aria-label="Subagent">
-        <button type="button" className="subagent-back" aria-label={`Back to ${parent?.description ?? session.title}`} title={`Back to ${parent?.description ?? session.title}`} onClick={() => onBack(parent?.id)}>
-          <ArrowLeft className="sm" />
-          <span className="subagent-back-name">{parent?.description ?? session.title}</span>
-        </button>
-        <span className="subagent-facts">
-          {subagent.agent && <span className="tool-name">{subagent.agent}</span>}
-          {model && (
-            <span className="muted">
-              <ModelName id={model} name={modelNameIn(models, model)} />
-            </span>
-          )}
-          <StatusLine subagent={subagent} />
-          {subagent.status === 'running' && <span className="muted">{elapsed(subagent, now)}</span>}
-        </span>
-        <span className="grow subagent-description">{subagent.description}</span>
-        {subagent.status === 'running' && onStop && <StopButton subagent={subagent} onStop={() => onStop(subagent.id)} />}
-      </footer>
+      {(model || canStop) && (
+        <footer className="subagent-footer" aria-label="Subagent">
+          <span className="grow muted">{model && <ModelName id={model} name={modelNameIn(models, model)} />}</span>
+          {canStop && <StopButton subagent={subagent} onStop={() => onStop(subagent.id)} />}
+        </footer>
+      )}
     </>
   );
 }

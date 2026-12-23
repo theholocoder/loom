@@ -320,7 +320,14 @@ export function CloseSessionDialog({
   const close = (choice: CloseChoice) => run(() => onClose(servers?.length ? { ...choice, stopServers } : choice));
   const choices = unsavedWork ? unsavedChoices(unsavedWork, verb) : plain ? [{ label: plain, className: verb === 'delete' ? 'danger' : 'primary', choice: {} }] : [];
   return (
-    <div className="scrim" onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
+    <div
+      className="scrim"
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        onCancel();
+      }}
+    >
       <div className="card modal" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-text`}>
         <div className="card-head">
           {unsavedWork ? <TriangleAlert className="sm warn-icon" /> : icon}
