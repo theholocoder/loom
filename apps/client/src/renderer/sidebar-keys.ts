@@ -14,12 +14,20 @@ interface Place {
   element: HTMLElement;
   list: string;
   item: string | undefined;
+  order?: string[];
 }
 
 const listOf = (element: Element) => element.closest<HTMLElement>('[data-sidebar-list]');
 const itemsIn = (list: Element) => [...list.querySelectorAll<HTMLElement>('[data-sidebar-item]')];
 const controlsIn = (within: Element) => [...within.querySelectorAll<HTMLElement>(CONTROLS)].filter((control) => !control.closest(OVERLAYS));
 const itemOf = (element: Element) => element.closest<HTMLElement>('[data-sidebar-item]') ?? element.closest('.item')?.querySelector<HTMLElement>('[data-sidebar-item]') ?? undefined;
+
+export function sidebarSessionId(element: EventTarget | null): number | undefined {
+  if (!(element instanceof Element)) return undefined;
+  const id = /^session-(\d+)$/.exec(itemOf(element)?.dataset.sidebarItem ?? '')?.[1];
+  return id === undefined ? undefined : Number(id);
+}
+
 const actionsOf = (item: Element) => {
   const row = item.closest('.item');
   return row ? controlsIn(row).filter((control) => control !== item) : [];
@@ -64,13 +72,13 @@ export function useSidebarKeys(): RefObject<HTMLDivElement | null> {
 
     const keepFocus = () => {
       if (!focused || !isFocusLost()) return;
-      const { element, list: name, item } = focused;
+      const { element, list: name, item, order = orders.get(name) ?? [] } = focused;
       if (element.isConnected) {
         if (canHoldFocus(element)) focused = undefined;
         return;
       }
       const list = lists().find((l) => l.dataset.sidebarList === name) ?? lists().find((l) => l.dataset.sidebarList === 'Inbox');
-      const next = list && (closest(orders.get(name) ?? [], item, itemsIn(list)) ?? list.querySelector<HTMLElement>('[data-sidebar-empty]'));
+      const next = list && (closest(order, item, itemsIn(list)) ?? list.querySelector<HTMLElement>('[data-sidebar-empty]'));
       if (next) next.focus();
       else focused = undefined;
     };
@@ -78,6 +86,10 @@ export function useSidebarKeys(): RefObject<HTMLDivElement | null> {
     const onFocusIn = ({ target }: FocusEvent) => {
       if (!(target instanceof HTMLElement)) return;
       const list = listOf(target);
+      if (!list && focused && target.closest(OVERLAYS)) {
+        focused = { order: orders.get(focused.list), ...focused, element: target };
+        return;
+      }
       focused = list ? { element: target, list: list.dataset.sidebarList!, item: itemOf(target)?.dataset.sidebarItem } : undefined;
       setTabStops();
       if (list && target.matches(':focus-visible')) target.scrollIntoView?.({ block: 'nearest' });
@@ -85,6 +97,7 @@ export function useSidebarKeys(): RefObject<HTMLDivElement | null> {
 
     const onFocusOut = ({ target }: FocusEvent) => {
       const element = target as HTMLElement;
+      if (!listOf(element) && element.closest(OVERLAYS)) return;
       queueMicrotask(() => {
         if (canHoldFocus(element) && document.activeElement !== element && !sidebar.contains(document.activeElement)) focused = undefined;
       });

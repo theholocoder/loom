@@ -18,10 +18,16 @@ import { NestedSessionsIcon } from './NestedSessions';
 import { SessionDots } from './NestedSessionsPanel';
 import { isBlocked, reasonText, SessionReason } from './SessionReason';
 import { isSnoozed, SnoozeButton } from './Snooze';
-import { canMarkUnread, useSessionMenu } from './SessionMenu';
+import { canArchiveByShortcut, canMarkUnread, useMarkUnread, useSessionMenu } from './SessionMenu';
 import { copyable } from './ContextMenu';
 import { emptySidebarList, sidebarItem, sidebarList, useSidebarKeys } from './sidebar-keys';
+import { useToast } from './Toast';
 import { UnreadDot } from './UnreadDot';
+
+export interface SidebarCommand {
+  sessionId: number;
+  run: 'archive' | 'markUnread';
+}
 
 export interface InboxProps {
   sessions: Session[];
@@ -32,14 +38,30 @@ export interface InboxProps {
   newSessionShown: boolean;
   onOpenNewSessionDraft: () => void;
   onDiscardNewSessionDraft: () => void;
+  command: SidebarCommand | undefined;
+  onCommandDone: () => void;
 }
 
-export function InboxList({ sessions: current, projectsWithRemoved, groupByProject, selectedId, onSelect, newSessionShown, onOpenNewSessionDraft, onDiscardNewSessionDraft }: InboxProps) {
+export function InboxList({ sessions: current, projectsWithRemoved, groupByProject, selectedId, onSelect, newSessionShown, onOpenNewSessionDraft, onDiscardNewSessionDraft, command, onCommandDone }: InboxProps) {
   const keys = useSidebarKeys();
   const now = useNow();
   const drafted = useDraftedSessionIds();
   const sessions = current.map(placedWhereItWas);
   const asItIs = new Map(current.map((s) => [s.id, s]));
+  const archiver = useArchive();
+  const markUnread = useMarkUnread();
+  const toast = useToast();
+  useEffect(() => {
+    if (!command) return;
+    onCommandDone();
+    const session = asItIs.get(command.sessionId);
+    if (!session) return;
+    const { applies, run } = {
+      archive: { applies: canArchiveByShortcut, run: archiver.archive },
+      markUnread: { applies: canMarkUnread, run: markUnread },
+    }[command.run];
+    if (applies(session)) run(session).catch((e: unknown) => toast.show({ message: (e as Error).message, failed: true }));
+  }, [command]);
   const removedIds = useRemovedProjectIds();
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
   const toggleTree = (treeId: number) =>
@@ -95,6 +117,7 @@ export function InboxList({ sessions: current, projectsWithRemoved, groupByProje
   const viewedCard = (label: string, list: Session[]) => holdsViewed(list) && sectionCards(label, list.filter((s) => s.id === selectedId));
   return (
     <div ref={keys} className="side-lists">
+      {archiver.dialog}
       <div className="side-list">
         <NewSessionDraftEntry
           render={(draft) => (

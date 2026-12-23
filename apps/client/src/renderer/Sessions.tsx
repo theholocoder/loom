@@ -54,7 +54,7 @@ import { ContextGauge, effortsOf, effortTaken, listedModels, ModelGoneNote, Mode
 import { CommentNoteForm, Composer, joinedFiles, type SentDraft } from './Composer';
 import { SubagentCard, SubagentTrail, SubagentView, type SubagentAsk } from './Subagents';
 import { withNote, type PendingComment } from './diff-comments';
-import { useSessionMenu } from './SessionMenu';
+import { useMarkUnread, useSessionMenu } from './SessionMenu';
 import { isFreeEscape, isSessionCovered } from './escape';
 import { isFocusLost } from './modal-focus';
 import { addToContextMenu, selectedText } from './ContextMenu';
@@ -774,6 +774,7 @@ export function SessionView({
   const archiver = useArchive();
   const reopener = useReopen();
   const deleter = useDelete();
+  const markUnread = useMarkUnread();
   const toast = useToast();
   const actionFailed = (message: string | undefined) => {
     if (message !== undefined) toast.show({ message, failed: true });
@@ -865,10 +866,7 @@ export function SessionView({
       openInEditor: () => api.invoke('sessions.openInEditor', { id }),
       openInTerminal: () => api.invoke('sessions.openInTerminal', { id }),
       retry: () => (retryable ? api.invoke('sessions.retry', { id }) : Promise.resolve()),
-      markUnread: async () => {
-        if (!(await api.invoke('sessions.setUnread', { id, unread: true }))) return;
-        toast.show({ message: `Marked “${session.title}” unread`, undo: () => api.invoke('sessions.setUnread', { id, unread: false }) });
-      },
+      markUnread: () => markUnread(session),
       snooze: async () => setPopover({ kind: 'snooze' }),
       wake: () => api.invoke('sessions.snooze', { id, until: null }),
       rename: async () => setPopover({ kind: 'rename' }),

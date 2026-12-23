@@ -9,6 +9,7 @@ import { useDelete } from './Delete';
 import { Popover } from './Popover';
 import type { NewSessionWorkingCopy } from './Sessions';
 import { canSnooze, isSnoozed, SnoozeMenu } from './Snooze';
+import { useToast } from './Toast';
 
 export const NewSessionContext = createContext<(projectId: number, workingCopy: NewSessionWorkingCopy) => void>(() => {});
 
@@ -29,6 +30,19 @@ export function canMarkUnread(session: Session): boolean {
 
 export function awaitsAnswer(session: Session): boolean {
   return session.status === 'waiting' && (session.waitingReason === 'approval' || session.waitingReason === 'question');
+}
+
+export function canArchiveByShortcut(session: Session): boolean {
+  return session.status !== 'archived' && !archiveRunning(session) && !awaitsAnswer(session);
+}
+
+export function useMarkUnread(): (session: Session) => Promise<void> {
+  const api = useApi();
+  const toast = useToast();
+  return async ({ id, title }) => {
+    if (!(await api.invoke('sessions.setUnread', { id, unread: true }))) return;
+    toast.show({ message: `Marked “${title}” unread`, undo: () => api.invoke('sessions.setUnread', { id, unread: false }) });
+  };
 }
 
 export interface SessionMenu {
