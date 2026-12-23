@@ -65,6 +65,8 @@ jobs:
         working-directory: apps/client
         env:
           SENTRY_AUTH_TOKEN: ${{ inputs.upload && secrets.SENTRY_AUTH_TOKEN || '' }}
+          # electron-builder skips even ad-hoc signing on pull requests, to protect certificates: there is none here.
+          CSC_FOR_PULL_REQUEST: true
         run: pnpm package ${{ matrix.target }}
 
       - name: Self-test (better-sqlite3)
