@@ -75,6 +75,7 @@ export function SessionHeader({
   trail,
   onShowChanges,
   onShowMergeRequest,
+  onShowBrowser,
   onShowIssue,
   onShowSessions,
   onOpenSubagent,
@@ -95,6 +96,7 @@ export function SessionHeader({
   trail?: ReactNode;
   onShowChanges: () => void;
   onShowMergeRequest: (at?: 'reviews') => void;
+  onShowBrowser: () => void;
   onShowIssue: () => void;
   onShowSessions: () => void;
   onOpenSubagent: (subagentId: string) => void;
@@ -232,7 +234,7 @@ export function SessionHeader({
               onOpenSubagent(subagentId);
             }}
           />
-          <ServersChip session={session} servers={servers} open={popover?.kind === 'servers'} onToggle={() => onPopover(popover?.kind === 'servers' ? undefined : { kind: 'servers' })} onError={onError} />
+          <ServersChip session={session} servers={servers} open={popover?.kind === 'servers'} onToggle={() => onPopover(popover?.kind === 'servers' ? undefined : { kind: 'servers' })} onShowBrowser={onShowBrowser} onError={onError} />
           <BackgroundCommandsChip count={session.backgroundCommands} />
         </GlanceStrip>
       ))}

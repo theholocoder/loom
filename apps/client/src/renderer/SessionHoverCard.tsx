@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type RefObject } from 'react';
 import { isUnderOverlay } from './modal-focus';
+import { useCoversPage } from './page-cover';
 import { useNow } from './now';
 import { SessionCardContent, sessionCardClass, type SessionCardContentProps } from './SessionCardContent';
 
@@ -84,6 +85,7 @@ export function useHoverCard(scroller: RefObject<HTMLElement | null>) {
 export function SessionHoverCard({ anchor, ...content }: { anchor: HTMLElement } & Omit<SessionCardContentProps, 'now' | 'nested' | 'withProjectAndBranch'>) {
   const now = useNow();
   const card = useRef<HTMLDivElement>(null);
+  useCoversPage(card);
   useLayoutEffect(() => {
     const { style, offsetHeight } = card.current!;
     const { top, right } = anchor.getBoundingClientRect();

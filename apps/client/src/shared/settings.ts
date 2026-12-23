@@ -1,5 +1,6 @@
 import { CHECKS_FILTERS, DEFAULT_MY_ISSUES_VIEW, DEFAULT_MY_MERGE_REQUESTS_VIEW, FORGE_LIST_SORTS, MERGE_REQUEST_ROLE_FILTERS, DEFAULT_APPROVALS, DEFAULT_AUTO_ARCHIVE, DEFAULT_DIFF_COLLAPSED_PATTERNS, DEFAULT_DIFF_VIEW, DEFAULT_NOTIFICATIONS, DEFAULT_SMART_NAMES, isApprovalMode, isUsageChipLimit, isUsageRange, MODEL_PRICE_KINDS, modelKey, type ApprovalSetting, type Either, type CommandName, type Commands, type HelperModelSettings, type ModelPrice, type Settings } from './api';
 import { DEFAULT_APPEARANCE, isAccent, isDarkTheme, isDensity, isFontSize, isLightTheme, isMonoFont, isThemeChoice, isUiFont } from './appearance';
+import { isSite } from './browser';
 import { checkTrueOrFalse } from './checks';
 import { splitCommandLine } from './command-line';
 import { DEFAULT_DATE_SETTINGS, isDateFormat, isHourCycle } from './dates';
@@ -42,6 +43,8 @@ const SETTINGS = {
   autoArchive: fields(DEFAULT_AUTO_ARCHIVE, { on: trueOrFalse('Whether Sessions left Waiting are auto-archived'), days: wholeAtLeastOne('Auto-archive waits a whole number of days, at least 1.') }, { what: "Auto-archive's settings", part: "part of auto-archive's settings" }),
   deleteMergedBranches: checked(false, trueOrFalse('Whether merged branches are deleted')),
   nestedSessions: checked(false, trueOrFalse('Whether Nested sessions are on')),
+  browser: checked(false, trueOrFalse('Whether the browser is on')),
+  browserSites: { default: [], read: (stored) => (Array.isArray(stored) ? stored.filter(isSite) : []) },
   delegationInstructions: checked('', checkDelegationInstructions),
   preReleases: checked(false, trueOrFalse('Whether Loom gets pre-releases')),
   approvalModeDefault: checked('supervised', oneOf(isApprovalMode, 'an Approval mode')),
@@ -165,6 +168,12 @@ export const SETTINGS_COMMANDS: { [C in SettingsCommandName]: SettingsCommand<C>
     const trimmed = path.trim();
     const paths = trimmed ? { ...others, [agent]: checkRootedPath(trimmed, `the path of ${agent}`) } : others;
     return { agentPaths: { ...agentPaths, [environmentId]: paths } };
+  },
+  'settings.setBrowserSite': ({ site, allowed }, { browserSites }) => {
+    if (!isSite(site)) throw new Error(`"${String(site)}" is not a site.`);
+    checkTrueOrFalse(allowed, 'Whether the agent may use a site');
+    const others = browserSites.filter((other) => other !== site);
+    return { browserSites: allowed ? [...others, site].sort() : others };
   },
   'settings.setKeybinding': ({ name, shortcut }, { keybindings }) => ({ keybindings: remap(keybindings, name, shortcut) }),
   'settings.setSingleKeyShortcuts': ({ on }, { keybindings }) => {

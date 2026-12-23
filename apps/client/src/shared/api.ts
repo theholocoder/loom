@@ -1,4 +1,5 @@
 import type { Appearance } from './appearance';
+import type { BrowserPage, Control, Point, Rect } from './browser';
 import type { DateSettings } from './dates';
 import type { LayoutSettings, PanelArea, PanelDimension, PanelKind, PanelStack, SessionPanels } from './panels';
 import type { ProjectColor } from './projects';
@@ -1000,6 +1001,8 @@ export interface Settings extends Appearance, DateSettings {
   myMergeRequests: MyMergeRequestsView;
   myIssues: MyIssuesView;
   nestedSessions: boolean;
+  browser: boolean;
+  browserSites: string[];
   delegationInstructions: string;
   preReleases: boolean;
 }
@@ -1170,7 +1173,7 @@ export interface DelegationReport {
 
 export type QuestionItem = { kind: 'question'; id: number; message: string; fields: QuestionField[]; state: QuestionState; answer?: Answer; subagent?: AskingSubagent };
 
-export type ApprovalActionKind = 'command' | 'change' | 'delete' | 'move' | 'read' | 'tool';
+export type ApprovalActionKind = 'site' | 'command' | 'change' | 'delete' | 'move' | 'read' | 'tool';
 
 export type ApprovalItem = {
   kind: 'approval';
@@ -1250,6 +1253,7 @@ export type TranscriptItem =
       diffs?: ToolDiff[];
       truncated?: boolean;
       subagentId?: string;
+      images?: Attachment[];
     }
   | QuestionItem
   | { kind: 'trust'; id: number; message: string; state: TrustState }
@@ -1464,11 +1468,19 @@ export interface Commands {
   'settings.setAgentOn': { params: { agent: string; on: boolean }; result: Settings };
   'settings.setAgentPath': { params: { agent: string; environmentId: string; path: string }; result: Settings };
   'settings.setKeybinding': { params: { name: ShortcutName; shortcut: Shortcut | null | 'default' }; result: Settings };
+  'settings.setBrowserSite': { params: { site: string; allowed: boolean }; result: Settings };
   'settings.setSingleKeyShortcuts': { params: { on: boolean }; result: Settings };
   'settings.resetKeybindings': { params: void; result: Settings };
   'settings.systemLocale': { params: void; result: string };
   'settings.setPanelSize': { params: { kind: PanelKind; dimension: PanelDimension; size: number }; result: Settings };
   'settings.setPanelPlace': { params: { kind: PanelKind; area: PanelArea; stack?: PanelStack }; result: Settings };
+  'browser.open': { params: { id: number; address: string }; result: void };
+  'browser.reload': { params: { id: number }; result: void };
+  'browser.control': { params: { id: number; control: Control }; result: void };
+  'browser.scroll': { params: { id: number; at: Point; by: Point }; result: void };
+  'browser.place': { params: { id: number; rect?: Rect; visible: boolean; over: boolean }; result: void };
+  'browser.still': { params: { id: number }; result: Uint8Array | null };
+  'browser.clearData': { params: void; result: void };
   'window.showing': { params: { sessionId: number | null }; result: void };
   'sessions.list': { params: void; result: Session[] };
   'sessions.searchConversations': { params: { words: string[] }; result: ConversationMatch[] };
@@ -1591,6 +1603,7 @@ export interface Topics {
   reviewThreads: ReviewThread[];
   terminals: TerminalInfo[];
   terminalOutput: TerminalOutput;
+  browserPage: BrowserPage | null;
   servers: Server[];
   database: DatabaseStatus;
   openSession: OpenSessionRequest | null;
@@ -1635,6 +1648,7 @@ export interface TopicParams {
   reviewThreads: { sessionId: number };
   terminals: { sessionId: number };
   terminalOutput: { id: number };
+  browserPage: { sessionId: number };
   servers: { sessionId: number };
   subagents: { sessionId: number };
   agentCommands: { sessionId: number };

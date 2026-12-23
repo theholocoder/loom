@@ -1,7 +1,8 @@
-import { CircleDot, FileDiff, GitPullRequest, Sparkles, SquareTerminal, type LucideIcon } from 'lucide-react';
+import { CircleDot, FileDiff, GitPullRequest, Globe, Sparkles, SquareTerminal, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { usesGit, type Project, type Session, type TerminalInfo } from '../shared/api';
 import { areaOf, PANEL_SPECS, terminalOf, type PanelId, type PanelKind, type PanelKindSpec } from '../shared/panels';
+import { BrowserPanel } from './BrowserPanel';
 import { ChangesView } from './Changes';
 import { IssuePanel } from './IssuePanel';
 import { useTopic } from './api';
@@ -30,12 +31,14 @@ export interface PanelProps {
 
 export interface PanelOffering {
   nestedSessionsOn: boolean;
+  browserOn: boolean;
   sessions: Session[] | undefined;
   projects: Project[] | undefined;
 }
 
 export function usePanelOffering(): PanelOffering {
-  return { nestedSessionsOn: useTopic('settings')?.nestedSessions ?? false, sessions: useTopic('sessions'), projects: useTopic('projects') };
+  const settings = useTopic('settings');
+  return { nestedSessionsOn: settings?.nestedSessions ?? false, browserOn: settings?.browser ?? false, sessions: useTopic('sessions'), projects: useTopic('projects') };
 }
 
 export interface PanelKindView extends PanelKindSpec {
@@ -95,6 +98,13 @@ export const PANELS: Record<PanelKind, PanelKindView> = {
     label: 'Skills',
     icon: Sparkles,
     render: (props) => <Skills {...props} />,
+  },
+  browser: {
+    ...PANEL_SPECS.browser,
+    label: 'Browser',
+    icon: Globe,
+    offered: (session, { browserOn }) => browserOn && session.status !== 'archived',
+    render: ({ session }) => <BrowserPanel key={session.id} session={session} />,
   },
   terminal: {
     ...PANEL_SPECS.terminal,

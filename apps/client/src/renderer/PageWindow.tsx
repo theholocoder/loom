@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { isUnderOverlay } from './modal-focus';
 import { useWindowLayout } from './WindowLayout';
+import { Scrim } from './page-cover';
 
 export type Page = 'projects' | 'merge-requests' | 'issues' | 'schedules' | 'dashboard' | 'settings';
 
@@ -37,13 +38,13 @@ export function PageWindow({ page, onClose, children }: { page: Page; onClose: (
   }, []);
   const title = PAGE_TITLES[page];
   return (
-    <div className={narrow ? 'page-window-scrim narrow' : 'page-window-scrim'} onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <Scrim className={narrow ? 'page-window-scrim narrow' : 'page-window-scrim'} onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div ref={element} className={COMPACT.has(page) ? `${PAGE_WINDOW_CLASS} compact` : PAGE_WINDOW_CLASS} role="dialog" aria-label={title} tabIndex={-1}>
         <button className="icon-btn page-window-close" type="button" title="Close (Esc)" aria-label={`Close ${title}`} onClick={onClose}>
           <X />
         </button>
         {children}
       </div>
-    </div>
+    </Scrim>
   );
 }

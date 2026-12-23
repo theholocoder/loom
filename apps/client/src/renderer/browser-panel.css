@@ -1,0 +1,43 @@
+.browser-panel { position: absolute; inset: 0; display: flex; flex-direction: column; container-type: inline-size; }
+
+.browser-bar { flex: none; position: relative; display: flex; align-items: center; gap: 8px; height: 40px; box-sizing: border-box; padding: 0 8px; border-bottom: 1px solid var(--line); min-width: 0; }
+.browser-panel[data-driver="user"] .browser-bar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent); }
+.browser-address { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 28px; box-sizing: border-box; padding: 0 5px 0 11px; border: 1px solid transparent; border-radius: 14px; background: var(--panel2); }
+.browser-address:focus-within { border-color: var(--accent); background: var(--bg); }
+.browser-who { flex: none; display: inline-flex; color: var(--muted); transition: color .25s; }
+.browser-panel[data-driver="acting"] .browser-who { color: var(--work); }
+.browser-panel[data-driver="user"] .browser-who { color: var(--accent); }
+.browser-address input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; }
+.browser-address input:focus { color: var(--text); }
+.browser-reload { flex: none; opacity: 0; transition: opacity .12s; }
+.browser-bar:hover .browser-reload, .browser-address:focus-within .browser-reload { opacity: 1; }
+
+.browser-control { flex: none; height: 28px; white-space: nowrap; font-size: 12.5px; border-radius: 14px; padding: 0 11px; color: var(--text); }
+@container (max-width: 400px) {
+  .browser-control-label { display: none; }
+  .browser-control { width: 28px; padding: 0; justify-content: center; }
+}
+
+.browser-page { flex: 1; min-height: 0; margin-left: 3px; position: relative; }
+.browser-page > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.browser-empty { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 20px; text-align: center; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.browser-empty > svg { flex: none; width: 22px; height: 22px; margin-bottom: 4px; }
+.browser-empty strong { color: var(--text); font-weight: 600; font-size: 14px; }
+.browser-empty > button { margin-top: 10px; }
+.browser-empty ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+
+html.browser-overlay, html.browser-overlay body { background: transparent; }
+.browser-veil { position: absolute; inset: 0; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow .3s; }
+.browser-veil.acting { box-shadow: inset 0 0 0 2px var(--work); }
+.browser-caption { position: absolute; left: 0; bottom: 0; max-width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px 0 10px; border-radius: 0 9px 0 0; background: var(--work); color: var(--bg); font-size: 12px; font-weight: 500; animation: browser-rise .16s ease-out; }
+@keyframes browser-rise { from { opacity: 0; transform: translateY(4px); } }
+.browser-pulse { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: browser-pulse 1.2s ease-in-out infinite; }
+@keyframes browser-pulse { 50% { opacity: .35; } }
+.browser-caption.nudge { left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100% - 16px); height: 30px; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); color: var(--muted); font-weight: 400; box-shadow: 0 2px 10px var(--shadow); animation: none; }
+.browser-caption.nudge > svg { flex: none; }
+.browser-caption.nudge button { flex: none; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 12px; color: var(--text); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .browser-pulse, .browser-caption { animation: none; }
+}

@@ -233,7 +233,7 @@ export function SubagentView({
         {subagent.prompt && <SubagentPrompt from={parent ? `Subagent ${parent.description}` : session.agent} text={subagent.prompt} />}
         {withDays(conversationParts, (item) => ('run' in item || !keepsWhenSaid(item) ? undefined : item.at), (item, at, parts) =>
           'run' in item ? (
-            <ToolRunCard key={item.run[0]!.id} run={item.run} live={subagent.status === 'running' && at === parts.length - 1} />
+            <ToolRunCard key={item.run[0]!.id} run={item.run} live={subagent.status === 'running' && at === parts.length - 1} sessionId={session.id} />
           ) : item.kind === 'agent' ? (
             <AgentMessage key={item.id} said={[item]} footer={{ at: item.at }} />
           ) : item.kind === 'thinking' ? (

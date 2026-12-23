@@ -1153,7 +1153,7 @@ export function SessionView({
     );
   const showPart = (item: ConversationPart, last: boolean): ReactNode =>
     'run' in item ? (
-      <ToolRunCard key={item.run[0]!.id} run={item.run} live={working && last} />
+      <ToolRunCard key={item.run[0]!.id} run={item.run} live={working && last} sessionId={session.id} />
     ) : 'said' in item ? (
       <AgentMessage
         key={item.said[0]!.id}
@@ -1284,6 +1284,7 @@ export function SessionView({
         trail={viewed && <SubagentTrail session={session} subagent={viewed} subagents={subagents} asking={viewedAsk} onGoTo={goTo} onContextMenu={menu.onContextMenu} />}
         onShowChanges={() => panels.show('changes')}
         onShowMergeRequest={showMergeRequest}
+        onShowBrowser={() => panels.show('browser')}
         onShowIssue={() => panels.show('issue')}
         onShowSessions={() => panels.show('sessions')}
         onOpenSubagent={goTo}
@@ -1530,7 +1531,7 @@ function ConversationSoFar({ fork, environmentRunning }: { fork: ForkOrigin; env
   if (!turns.length) return null;
   const earlier = Math.max(0, turns.length - TURNS_BEFORE_FORK);
   const show = (part: ConversationPart): ReactNode => {
-    if ('run' in part) return <ToolRunCard key={part.run[0]!.id} run={part.run} live={false} />;
+    if ('run' in part) return <ToolRunCard key={part.run[0]!.id} run={part.run} live={false} sessionId={fork.sessionId} />;
     if ('said' in part) return <AgentMessage key={part.said[0]!.id} said={part.said} imageSource={{ sessionId: fork.sessionId, running: environmentRunning }} footer={part.answer && { at: saidAt(part) }} />;
     if ('work' in part)
       return (

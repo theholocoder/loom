@@ -176,6 +176,37 @@ describe('Approval requests', () => {
     expect(toggle('MCP and extension tools').textContent).toContain('Ask');
   });
 
+  it('asks for a site by its name, for once, the Session or always', async () => {
+    const site: TranscriptItem = { kind: 'approval', id: 1, title: 'Use shop.tail1234.ts.net in the browser', tool: 'Browser', actionKind: 'site', detail: 'shop.tail1234.ts.net', always: true, state: 'asked' };
+    const { card, click, decisions } = openSession([site]);
+
+    expect(card().textContent).toContain('Let the agent use this site?');
+    expect(card().textContent).toContain('shop.tail1234.ts.net');
+    expect(within(card()).getByRole('button', { name: 'Approve once' })).toBeTruthy();
+    expect(within(card()).getByRole('button', { name: 'Approve always' })).toBeTruthy();
+    await click(/Approve for this Session/);
+
+    expect(decisions()).toEqual([{ id: 7, itemId: 1, decision: 'session' }]);
+  });
+
+  it('Settings lists the sites always allowed, and removes one', async () => {
+    const main = new FakeMain({ settings: { ...DEFAULT_SETTINGS, browser: true, browserSites: ['shop.tail1234.ts.net', 'example.com'] } });
+    render(
+      <ApiProvider api={main}>
+        <App />
+      </ApiProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    settingsPage('Experimental');
+    const sites = () => within(screen.getByRole('list', { name: 'Sites always allowed' })).getAllByRole('listitem').map((site) => site.textContent);
+    expect(sites()).toEqual(['shop.tail1234.ts.net', 'example.com']);
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Remove example.com' })));
+
+    expect(main.calls('settings.setBrowserSite')).toEqual([{ site: 'example.com', allowed: false }]);
+    expect(sites()).toEqual(['shop.tail1234.ts.net']);
+  });
+
   it('Settings picks the Approval mode new Sessions start in', async () => {
     const main = new FakeMain({ settings: DEFAULT_SETTINGS });
     render(

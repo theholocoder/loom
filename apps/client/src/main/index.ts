@@ -3,10 +3,12 @@ import { join } from 'node:path';
 import { app, BrowserWindow, dialog, Menu, nativeTheme, Notification, shell } from 'electron';
 import type { AppUpdater } from 'electron-updater';
 import { DEFAULT_APPEARANCE, windowLook, type Appearance, type WindowLook } from '../shared/appearance';
+import { BROWSER_OVERLAY } from '../shared/browser';
 import { MIN_WINDOW } from '../shared/window';
 import { AVATAR_IMAGE_TYPES } from '../shared/projects';
 import { systemClock } from './clock';
 import { bridgeBinaryPath } from './environments/bridge-path';
+import { ElectronPages } from './browser/electron-pages';
 import { serveApi } from './ipc';
 import { confinePages, PAGES_BLINK_FEATURES, registerPageScheme, servePages } from './page-frames';
 import { createLoom, type Loom } from './loom';
@@ -31,6 +33,7 @@ let loom: Loom | undefined;
 let sessions: Session[] = [];
 let quitConfirmed = false;
 let restartingForUpdate = false;
+const browserPages = new ElectronPages();
 const selfTesting = !!process.env.LOOM_SELF_TEST;
 const SELF_TEST_TIMEOUT_MS = 60_000;
 // As early as can be, with userData settled: Sentry keeps what it couldn't send yet there.
@@ -59,7 +62,8 @@ function createWindow(look: WindowLook): BrowserWindow {
   const openOutside = (url: string) => {
     if (isWebLink(url)) void shell.openExternal(url);
   };
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (frameName === BROWSER_OVERLAY) return browserPages.openOverlay(win);
     openOutside(url);
     return { action: 'deny' };
   });
@@ -264,6 +268,7 @@ if (!app.requestSingleInstanceLock()) {
         sqliteDriver: sqliteDriverOverride(),
         claudeWrapper: await claudeWrapperOverride(),
         sendFeedback: telemetry.sendFeedback,
+        browser: browserPages,
       });
     } catch (error) {
       console.error('Loom could not start:', error);
@@ -301,6 +306,7 @@ if (!app.requestSingleInstanceLock()) {
       ];
     });
     const win = (window = createWindow(shown));
+    browserPages.showIn(win);
     win.on(
       'close',
       guardQuit({

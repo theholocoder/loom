@@ -26,6 +26,7 @@ import { DELEGATION_INSTRUCTIONS_EXAMPLE } from '../shared/nested-sessions';
 import { WORKTREE_SCRIPT_TIMEOUT_MINUTES, worktreeScriptError } from '../shared/worktree-script';
 import { NestedSessionsIcon, DelegationInstructionsSetting, TAKEN_AT_NEXT_START } from './NestedSessions';
 import { countText } from '../shared/counted';
+import { Scrim } from './page-cover';
 
 export interface AddedProject {
   project: Project;
@@ -150,7 +151,7 @@ function EnvironmentChoice({ distros, onChoose, onCancel }: { distros: Environme
   useEffect(() => choose.current?.focus(), []);
   const options = [{ id: NATIVE_ENVIRONMENT_ID, label: 'Windows' }, ...distros.map((d) => ({ id: d.id, label: `${d.label} (WSL)` }))];
   return (
-    <div className="scrim" {...scrimKeepingFocus(onCancel)}>
+    <Scrim {...scrimKeepingFocus(onCancel)}>
       <div className="card modal" role="dialog" aria-modal="true" aria-labelledby={`${name}-title`} aria-describedby={`${name}-text`} tabIndex={-1}>
         <div className="card-head">
           <FolderGit2 className="sm" />
@@ -174,7 +175,7 @@ function EnvironmentChoice({ distros, onChoose, onCancel }: { distros: Environme
           </button>
         </div>
       </div>
-    </div>
+    </Scrim>
   );
 }
 
@@ -701,7 +702,7 @@ function RemoveProject({ project }: { project: Project }) {
         Remove
       </button>
       {step && createPortal(
-        <div className="scrim" {...scrimKeepingFocus(cancel)}>
+        <Scrim {...scrimKeepingFocus(cancel)}>
           <div ref={card} className="card modal" role="alertdialog" aria-modal="true" aria-labelledby={`remove-${project.id}-title`} aria-describedby={`remove-${project.id}-text`} tabIndex={-1}>
             <div className="card-head">
               <TriangleAlert className="sm warn-icon" />
@@ -741,7 +742,7 @@ function RemoveProject({ project }: { project: Project }) {
               </button>
             </div>
           </div>
-        </div>,
+        </Scrim>,
         document.body,
       )}
     </>

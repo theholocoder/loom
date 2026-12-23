@@ -10,6 +10,7 @@ import { worktreeServers } from './Servers';
 import { useToast } from './Toast';
 import { ErrorAlert, useAction } from './action';
 import { useLeavingSession } from './LeavingSession';
+import { Scrim } from './page-cover';
 
 export interface Archiver {
   archive: (session: Session) => Promise<void>;
@@ -332,8 +333,7 @@ export function CloseSessionDialog({
   const close = (choice: CloseChoice) => run(() => onClose(servers?.length ? { ...choice, stopServers } : choice));
   const choices = unsavedWork ? unsavedChoices(unsavedWork, verb) : plain ? [{ label: plain, className: verb === 'delete' ? 'danger' : 'primary', choice: {} }] : [];
   return (
-    <div
-      className="scrim"
+    <Scrim
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;
         e.preventDefault();
@@ -393,6 +393,6 @@ export function CloseSessionDialog({
           ))}
         </div>
       </div>
-    </div>
+    </Scrim>
   );
 }

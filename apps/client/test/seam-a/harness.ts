@@ -8,6 +8,7 @@ import { createLoom, type Loom } from '../../src/main/loom';
 import type { Clock, TimerHandle } from '../../src/main/clock';
 import type { AgentAdapter } from '../../src/main/agents/adapter';
 import type { Agent } from '../../src/main/agents/registry';
+import type { PageEngine } from '../../src/main/browser/page';
 import type { Updater } from '../../src/main/updates';
 import type { SqliteDriver } from '../../src/main/storage/sqlite';
 import type { Feedback, LoomApi, TopicArgs, TopicName, Topics } from '../../src/shared/api';
@@ -152,6 +153,7 @@ export async function startMain(
     chooseFolder?: (defaultPath?: string) => Promise<string | null>;
     chooseImage?: (defaultPath?: string) => Promise<string | null>;
     readUsage?: boolean;
+    browser?: PageEngine;
   } = {},
 ): Promise<MainHarness> {
   const ownDir = !options.userDataDir;
@@ -217,6 +219,7 @@ export async function startMain(
     chooseFolder: options.chooseFolder,
     chooseImage: options.chooseImage,
     readUsage: options.readUsage ?? false,
+    browser: options.browser,
     bridgePath: options.bridgePath ?? realBridgePath,
     spawnBridge: (command, args, env) => {
       if (command !== (options.bridgePath ?? realBridgePath)) return spawn(command, args, { stdio: 'pipe', env: { ...machine.bridgeEnv(), ...env } });

@@ -51,6 +51,7 @@ export type MessageDelivery = 'sent' | 'queued';
 export interface NestedSessionToolsOptions {
   sessions: () => Iterable<Session>;
   on: () => boolean;
+  browserOn: () => boolean;
   hasNoGit: (projectId: number) => boolean;
   start: (parent: Session, request: NestedSessionRequest) => Promise<StartedSession>;
   transcript: (id: number) => Promise<TranscriptItem[]>;
@@ -178,6 +179,7 @@ export class NestedSessionTools {
       { name: 'LOOM_SESSION_TOKEN', value: token },
       { name: 'LOOM_CALL_TIMEOUT_MS', value: String(TOOL_CALL_TIMEOUT_MS) },
       ...(this.options.on() ? [{ name: 'LOOM_NESTED_SESSIONS', value: '1' }] : []),
+      ...(this.options.browserOn() ? [{ name: 'LOOM_BROWSER', value: '1' }] : []),
     ];
   }
 

@@ -5,6 +5,7 @@ export interface PanelsOptions {
   layout(): LayoutSettings;
   ended(id: number): boolean;
   usesGit(sessionId: number): boolean;
+  browser(): boolean;
 }
 
 export class Panels {
@@ -75,7 +76,7 @@ export class Panels {
   }
 
   private applied(sessionId: number, panels: SessionPanels): SessionPanels {
-    return servedPanels(panels, this.options.layout(), (id) => this.options.ended(id), this.options.usesGit(sessionId));
+    return servedPanels(panels, { layout: this.options.layout(), ended: (id) => this.options.ended(id), usesGit: this.options.usesGit(sessionId), browserOn: this.options.browser() });
   }
 
   private publish(sessionId: number): void {

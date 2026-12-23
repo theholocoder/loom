@@ -1,6 +1,6 @@
 import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
-import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, canRunUserCommands, hasNothingToSend, stopsBackgroundCommands, withUserCommandsRunning, type AgentConfig, type AgentRecovery, type AgentRun, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type FeedbackItem, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type NestedSessionEvent, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
+import { FORGE_CLI, isApprovalMode, MAX_AUTO_PROMPTS, MAX_LISTED_FILES, modelNameIn, primaryAgentName, canRunUserCommands, hasNothingToSend, stopsBackgroundCommands, withUserCommandsRunning, type AgentConfig, type AgentRecovery, type AgentRun, type Answer, type BabysitStatus, type EndedMergeRequestState, type ForgeLink, type MergeRequestState, type ApprovalCategory, type ApprovalDecision, type ApprovalMode, type ApprovalPolicy, type ApprovalState, type ArchiveResult, type ArchiveStep, type AutoArchiveSettings, type CleanupNotice, type LeftoverWorktree, type RemoveLeftoverResult, type ReopenResult, type SendResult, type Attachment, type CloseSessionParams, type DeleteResult, type EndedBranch, type FeedbackItem, type MergeRequestEnded, type Branches, type Commands, type DiffScope, type DiffSummary, type FileDiff, type Issue, type NestedSessionAction, type NestedSessionEvent, type DelegationReport, type ModelChoice, type AgentPick, type PrimaryAgent, type Project, type RemoveProjectResult, type Session, type UnsavedSession, type UnsavedWork, type SessionStatus, type SessionSetup, setupFailed, awaitsWorktree, type TokenCounts, type TranscriptItem, type WaitingReason } from '../../shared/api';
 import { heldBackTogether, type HeldBack } from '../../shared/nested-sessions';
 import { issueBranch, namedByModel, suggestBranch } from '../../shared/branches';
 import { SessionForks, type GivenContext, type NativeFork } from './session-forks';
@@ -23,9 +23,9 @@ import { actionKindOf, classifyApproval, folderToShow, mayPush, type ApprovalCon
 import { checkAttachments, type Attachments } from './attachments';
 import { Subagents } from './subagents';
 import { launchRecovering, type RecoveringEnvironment } from './agent-recovery';
-import { NestedSessionTools, type NestedSessionRequest, type MessageDelivery, type StartedSession } from './nested-session-tools';
+import { NestedSessionTools, type NestedSessionRequest, type NestedSessionToolsOptions, type MessageDelivery, type StartedSession } from './nested-session-tools';
 import { delegationInstructions } from './delegation-instructions';
-import { SESSION_INSTRUCTIONS } from './session-instructions';
+import { BROWSER_INSTRUCTIONS, SESSION_INSTRUCTIONS } from './session-instructions';
 import { archiveFailedNotification, eventNotification, messageNotification, notificationOf, promptTextOf, withoutArchive } from './nested-session-notifications';
 import type { ToolAnswer, ToolCall } from '../environments/bridge-connection';
 import type { AgentCommand, AskingSubagent, ErrorSource, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
@@ -49,6 +49,9 @@ import { NestedSessionInbox } from './nested-session-inbox';
 import { RenderedPages } from './rendered-pages';
 import { AgentImages } from './agent-images';
 import { LinkCalls, type LinkTool } from './link-calls';
+import { BrowserCalls } from '../browser/browser-calls';
+import type { ScreenshotTaker } from '../browser/browser-tools';
+import type { SiteAnswer } from '../browser/site-access';
 import { RunCards } from './run-cards';
 import type { Namer, SessionNames } from './smart-names';
 import { baseNamed, checkBranch, checkExisting, checkIssue, checkPick, CONTINUE_AFTER_STOP_PROMPT, CONTINUE_PROMPT, continueAfterErrorPrompt, issuePrompt, mergeRequestPrompt, isSlashCommand, messageOf, promptText, sentByParent, titleOf, type Message } from './session-inputs';
@@ -76,6 +79,7 @@ export interface SessionsOptions {
   approvalModeDefault: () => ApprovalMode;
   approvals: () => ApprovalPolicy;
   nestedSessions: () => boolean;
+  browser: BrowserForSessions;
   delegationInstructions: () => string;
   agentOn: (agent: string) => boolean;
   namedIssue: (projectId: number, issue: string) => Promise<Issue>;
@@ -93,6 +97,17 @@ export interface SessionsOptions {
   namer?: Namer;
   onNestedSessionAction: (action: NestedSessionAction) => void;
   onAgentRecovered?: (recovery: AgentRecovery) => void;
+}
+
+const APPROVAL_STATES: Record<ApprovalDecision, ApprovalState> = { once: 'approved', session: 'approved-session', always: 'approved-always', deny: 'denied' };
+
+export interface BrowserForSessions {
+  on(): boolean;
+  tools: NestedSessionToolsOptions['toolsOfAnySession'];
+  whatOf(id: number, ref: string): string | undefined;
+  takeScreenshots(id: number, by: ScreenshotTaker): Attachment[];
+  runStarted(id: number): void;
+  runStopped(id: number): void;
 }
 
 export interface ModelGone {
@@ -132,6 +147,8 @@ type Run = { background?: true; interruption?: Interruption };
 const OUTPUT_PUBLISHED_EVERY_MS = 1000;
 const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed', 'closed', 'question-asked']);
 type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; asks?: string; error?: string };
+type AgentRequestId = string;
+type Asker = AgentRequestId | ((answer: SiteAnswer) => void);
 type LastRun = { waitingReason: 'finished' } | { waitingReason: 'error'; error: string };
 type Failure = { source: ErrorSource; evenIfWaiting?: boolean; limitResetsAt?: number };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
@@ -179,6 +196,7 @@ export class Sessions {
   private readonly agentImages: AgentImages;
   private readonly forks: SessionForks;
   private readonly linkCalls: LinkCalls;
+  private readonly browserCalls: BrowserCalls;
   private readonly runCards: RunCards;
   private readonly userCommands: UserCommands;
   private readonly nestedSessionTools: NestedSessionTools;
@@ -189,7 +207,7 @@ export class Sessions {
   private readonly closing: Map<number, Promise<void>>;
   private readonly launching: Map<number, Promise<AgentSession | undefined>>;
   private readonly toolsChanged = new Set<number>();
-  private readonly toolsLaunched: Map<number, boolean>;
+  private readonly toolsLaunched: Map<number, string>;
   private readonly archiving = new Map<number, Promise<unknown>>();
   private readonly deleting = new Map<number, Promise<unknown>>();
   private readonly nestedStarts = new Map<number, Set<Promise<unknown>>>();
@@ -199,7 +217,7 @@ export class Sessions {
   private readonly mergeRequestEnding = new Set<number>();
   private readonly archivedFrom: Map<number, Pick<StatusChange, 'waitingReason' | 'error'>>;
   private readonly removing = new Set<number>();
-  private readonly asks: Map<number, Map<number, string>>;
+  private readonly asks: Map<number, Map<number, Asker>>;
   private readonly grants: Map<number, Set<ApprovalCategory>>;
   private readonly approvedCalls: Map<number, Set<string>>;
   private readonly denyMessages: Map<number, string>;
@@ -271,10 +289,12 @@ export class Sessions {
     this.forks = new SessionForks({ store, transcripts, attachments: options.attachments, agentImages: this.agentImages, forksOf: (session) => this.adapterOf(session).forks, inRun: inRunOrAsking });
     this.runCards = new RunCards({ perSession, store, transcripts });
     this.userCommands = new UserCommands({ clock, perSession, store, transcripts, environmentOf, lastEnded: (id, end) => this.lastUserCommandEnded(id, end.kind === 'stopped') });
+    this.browserCalls = new BrowserCalls({ perSession, browser: options.browser, subagentRuns: (id) => this.subagentRuns(id) });
     this.linkCalls = new LinkCalls({ perSession, transcripts, link: (id, tool, named) => this.linkNamed(id, tool, named) });
     this.nestedSessionTools = new NestedSessionTools({
       sessions: () => store.values(),
       on: () => options.nestedSessions(),
+      browserOn: () => options.browser.on(),
       hasNoGit: (projectId) => this.hasNoGit(projectId),
       start: (parent, request) => this.startNestedSession(parent, request),
       transcript: (id) => this.transcriptItems(id),
@@ -288,6 +308,7 @@ export class Sessions {
         show_image: (session, args) => this.agentImages.attach(session, args),
         render_html: (session, args) => this.pages.readFile(session, args),
         babysit_merge_request: (session) => this.babysitMergeRequest(session.id),
+        ...options.browser.tools,
       },
     });
     this.live = perSession.map();
@@ -430,6 +451,15 @@ export class Sessions {
 
   list(): Session[] {
     return this.store.list().map(withUserCommandsRunning);
+  }
+
+  find(id: number): Session | undefined {
+    const session = this.store.find(id);
+    return session && withUserCommandsRunning(session);
+  }
+
+  subagentRuns(id: number): boolean {
+    return this.subagents.running(id) > 0;
   }
 
   async create(params: Commands['sessions.create']['params'], options: { title?: string; parentId?: number } = {}): Promise<Session> {
@@ -1019,6 +1049,8 @@ export class Sessions {
 
   private interrupt(id: number, run: Run, interruption: Interruption): void {
     run.interruption = interruption;
+    this.expireSiteAsks(id);
+    this.options.browser.runStopped(id);
     this.delivering.get(id)?.abort();
     this.live.get(id)?.cancel();
   }
@@ -1299,7 +1331,7 @@ export class Sessions {
     const item = items[itemId];
     if (item?.kind !== 'question') throw new Error('There is no such question in this Session.');
     const requestId = this.asks.get(id)?.get(itemId);
-    if (item.state !== 'asked' || requestId === undefined) throw new UserError('The agent is no longer asking this question.');
+    if (item.state !== 'asked' || typeof requestId !== 'string') throw new UserError('The agent is no longer asking this question.');
     const values = answer === null ? null : checkAnswer(item.fields, answer);
     this.settleAsk(id, itemId, answer === null ? { ...item, state: 'dismissed' } : { ...item, state: 'answered', answer: values! });
     this.live.get(id)?.answer(requestId, { kind: 'question', answer: values });
@@ -1316,7 +1348,7 @@ export class Sessions {
       if (this.store.get(other).projectId !== projectId) continue;
       for (const [seq, requestId] of [...asked.entries()]) {
         const card = this.transcripts.of(other).value[seq];
-        if (card?.kind !== 'trust') continue;
+        if (card?.kind !== 'trust' || typeof requestId !== 'string') continue;
         this.settleAsk(other, seq, { ...card, state: trusted ? 'trusted' : 'untrusted' });
         this.live.get(other)?.answer(requestId, { kind: 'trust', trusted });
       }
@@ -1328,28 +1360,33 @@ export class Sessions {
     this.store.get(id);
     const item = (await this.transcripts.load(id)).value[itemId];
     if (item?.kind !== 'approval') throw new Error('There is no such Approval request in this Session.');
-    const requestId = this.asks.get(id)?.get(itemId);
-    if (item.state !== 'asked' || requestId === undefined) throw new UserError('The agent is no longer asking for this approval.');
+    const asker = this.asks.get(id)?.get(itemId);
+    if (item.state !== 'asked' || asker === undefined) throw new UserError('The agent is no longer asking for this approval.');
     if (decision !== 'once' && decision !== 'session' && decision !== 'always' && decision !== 'deny') throw new Error(`"${String(decision)}" is not a decision on an Approval request.`);
     if (decision === 'session' && item.defaultBranch) throw new UserError(`A push to ${item.defaultBranch}, the default branch, always asks: approve it once, or deny it.`);
-    if (decision === 'session' && !item.category) throw new UserError("Loom can't tell what kind of action this is, so it can only be approved once.");
+    if (decision === 'session' && !item.category && item.actionKind !== 'site') throw new UserError("Loom can't tell what kind of action this is, so it can only be approved once.");
     if (decision === 'always' && !item.always) throw new UserError("The agent doesn't offer to always allow this: approve it once, or for this Session.");
     if (message !== undefined && typeof message !== 'string') throw new Error('A message to the agent must be text.');
     const agent = this.live.get(id);
+    const said = message?.trim();
+    if (typeof asker === 'function') {
+      if (said) this.resetAutoPrompts(id);
+      this.settleAsk(id, itemId, { ...item, state: APPROVAL_STATES[decision], ...(decision === 'deny' && said && { message: said }) });
+      asker(decision === 'deny' ? { decision, message: said } : { decision });
+      return;
+    }
     if (decision === 'deny') {
-      const said = message?.trim();
       if (said) {
         this.denyMessages.set(id, [this.denyMessages.get(id), said].filter(Boolean).join('\n\n'));
         this.resetAutoPrompts(id);
       }
       this.settleAsk(id, itemId, { ...item, state: 'denied', ...(said ? { message: said } : {}) });
-      agent?.answer(requestId, { kind: 'approval', approved: false });
+      agent?.answer(asker, { kind: 'approval', approved: false });
       return;
     }
     this.approveCall(id, item.toolCallId);
-    const state = decision === 'session' ? 'approved-session' : decision === 'always' ? 'approved-always' : 'approved';
-    this.settleAsk(id, itemId, { ...item, state });
-    agent?.answer(requestId, { kind: 'approval', approved: true, ...(decision === 'always' && { always: true }) });
+    this.settleAsk(id, itemId, { ...item, state: APPROVAL_STATES[decision] });
+    agent?.answer(asker, { kind: 'approval', approved: true, ...(decision === 'always' && { always: true }) });
     if (decision !== 'session') return;
     const category = item.category!;
     const grants = this.grants.get(id) ?? new Set();
@@ -1398,16 +1435,33 @@ export class Sessions {
     );
   }
 
+  askSite(id: number, site: string): Promise<SiteAnswer> {
+    if (!this.inRun(id) || this.runs.get(id)?.interruption) return Promise.resolve({ decision: 'unasked' });
+    return new Promise((answer) => {
+      this.ask(id, answer, { kind: 'approval', title: `Use ${site} in the browser`, tool: 'Browser', actionKind: 'site', detail: site, always: true, state: 'asked' });
+    });
+  }
+
+  private expireSiteAsks(id: number): void {
+    for (const [seq, asker] of [...(this.asks.get(id) ?? [])]) {
+      const card = this.transcripts.of(id).value[seq];
+      if (card?.kind !== 'approval' || typeof asker !== 'function') continue;
+      this.settleAsk(id, seq, { ...card, state: 'expired' });
+      asker({ decision: 'unasked' });
+    }
+  }
+
   private denyApprovals(id: number): void {
     const asked = this.asks.get(id);
     if (!asked) return;
     const agent = this.live.get(id);
-    for (const [seq, requestId] of [...asked.entries()]) {
+    for (const [seq, asker] of [...asked.entries()]) {
       const card = this.transcripts.of(id).value[seq];
       if (card?.kind !== 'approval') continue;
       asked.delete(seq);
       this.transcripts.replace(id, { ...card, state: 'denied' });
-      agent?.answer(requestId, { kind: 'approval', approved: false });
+      if (typeof asker === 'function') asker({ decision: 'deny' });
+      else agent?.answer(asker, { kind: 'approval', approved: false });
     }
     if (asked.size === 0) this.asks.delete(id);
   }
@@ -2033,15 +2087,23 @@ export class Sessions {
     this.store.update(id, { title: trimmed });
   }
 
-  nestedSessionsSwitched(): void {
+  loomToolsSwitched(): void {
     for (const id of this.live.keys()) this.restartIfToolsChanged(id);
+  }
+
+  nestedSessionsSwitched(): void {
+    this.loomToolsSwitched();
     for (const { id } of this.list()) this.nestedSessionInbox.waiting(id);
   }
 
   private restartIfToolsChanged(id: number): void {
-    if (this.toolsLaunched.get(id) === this.options.nestedSessions()) return;
+    if (this.toolsLaunched.get(id) === this.toolsOffered()) return;
     this.toolsChanged.add(id);
     this.restartForTools(id);
+  }
+
+  private toolsOffered(): string {
+    return [this.options.nestedSessions() && 'nested sessions', this.options.browser.on() && 'browser'].filter(Boolean).join(', ');
   }
 
   private restartForTools(id: number, { startingRun = false } = {}): void {
@@ -2050,7 +2112,7 @@ export class Sessions {
     if (!startingRun && (this.inRun(id) || this.betweenRuns.has(id))) return;
     if (this.switching.has(id) || this.runningInBackground(id) > 0) return;
     this.toolsChanged.delete(id);
-    this.closeAgent(id, 'restart its agent with the Nested session tools switched');
+    this.closeAgent(id, "restart its agent with Loom's tools switched");
   }
 
   linkIssue({ id, issue }: Commands['sessions.linkIssue']['params']): void {
@@ -2241,11 +2303,13 @@ export class Sessions {
   }
 
   private loomToolsOf(session: Session, bridgeAddress: string | undefined): Pick<LoomTools, 'env' | 'instructions'> {
-    const on = this.options.nestedSessions();
-    this.toolsLaunched.set(session.id, on);
-    if (!on) return { ...(bridgeAddress && { env: this.nestedSessionTools.env(session, bridgeAddress) }), instructions: SESSION_INSTRUCTIONS };
+    this.toolsLaunched.set(session.id, this.toolsOffered());
     const usersInstructions = this.options.project(session.projectId)?.delegationInstructions || this.options.delegationInstructions() || undefined;
-    const instructions = `${SESSION_INSTRUCTIONS}\n\n${delegationInstructions(usersInstructions)}`;
+    const instructions = [
+      SESSION_INSTRUCTIONS,
+      ...(this.options.browser.on() ? [BROWSER_INSTRUCTIONS] : []),
+      ...(this.options.nestedSessions() ? [delegationInstructions(usersInstructions)] : []),
+    ].join('\n\n');
     return { ...(bridgeAddress && { env: this.nestedSessionTools.env(session, bridgeAddress) }), instructions };
   }
 
@@ -2271,7 +2335,7 @@ export class Sessions {
       throw new UserError(this.store.has(id) ? 'This Session is archived.' : 'This Session was deleted.');
     }
     this.live.set(id, agent);
-    if (this.toolsLaunched.get(id) !== this.options.nestedSessions()) this.toolsChanged.add(id);
+    if (this.toolsLaunched.get(id) !== this.toolsOffered()) this.toolsChanged.add(id);
     if (agent.id !== this.store.get(id).agentSessionId) this.usage.newConversation(id, fork?.costFrom);
     this.store.update(id, { agentSessionId: agent.id, canStopSubagents: agent.stopSubagent ? true : undefined });
     if (fork) this.forks.handedOver(id);
@@ -2338,7 +2402,7 @@ export class Sessions {
         else this.backgroundCommands.set(id, event.running);
         return this.backgroundChanged(id);
       case 'subagent-event':
-        return this.subagents.event(id, event.subagentId, event.event);
+        return this.subagents.event(id, event.subagentId, 'toolCallId' in event.event ? this.browserCalls.told(id, event.event, event.subagentId) : event.event);
       case 'config':
         return this.configured(id, event.config);
       case 'commands':
@@ -2496,13 +2560,13 @@ export class Sessions {
     return !this.inRun(id) && !this.archiving.has(id) && !this.deleting.has(id) && !this.removing.has(session.projectId);
   }
 
-  private ask(id: number, requestId: string, card: AskCard): void {
+  private ask(id: number, asker: Asker, card: AskCard): void {
     this.transcripts.endStreaming(id);
     this.transcripts.add(id, card);
     const seq = this.transcripts.of(id).value.length - 1;
     let asked = this.asks.get(id);
     if (!asked) this.asks.set(id, (asked = new Map()));
-    asked.set(seq, requestId);
+    asked.set(seq, asker);
     this.setStatus(id, { status: 'waiting', ...askedBy(card) });
   }
 
@@ -2536,7 +2600,7 @@ export class Sessions {
   }
 
   private toolReported(id: number, event: ToolEvent): void {
-    this.pages.toolReported(id, event);
+    this.pages.toolReported(id, this.browserCalls.told(id, event));
     this.linkCalls.notice(id, event);
   }
 
@@ -2593,6 +2657,7 @@ export class Sessions {
 
   private startRun(id: number, run: Run = {}): void {
     this.runs.set(id, run);
+    this.options.browser.runStarted(id);
     this.restartWorkingTime(id);
   }
 
@@ -2601,13 +2666,16 @@ export class Sessions {
     this.agentRuns.get(id)?.set(null);
     this.transcripts.endStreaming(id);
     const items = this.transcripts.of(id).value;
-    const kept = new Map([...(this.asks.get(id) ?? [])].filter(([seq]) => this.fromRunningSubagent(id, items[seq])));
+    const asked = [...(this.asks.get(id) ?? [])];
+    const kept = new Map(asked.filter(([seq]) => this.fromRunningSubagent(id, items[seq])));
+    for (const [seq, asker] of asked) if (!kept.has(seq) && typeof asker === 'function') asker({ decision: 'unasked' });
     if (kept.size) this.asks.set(id, kept);
     else this.asks.delete(id);
     this.approvedCalls.delete(id);
     this.denyMessages.delete(id);
     this.linkCalls.endRun(id);
     this.pages.endRun(id);
+    this.browserCalls.endRun(id);
     this.agentImages.endRun(id);
     this.runCards.endRun(id);
     this.transcripts.endGoingItems(id, kept);

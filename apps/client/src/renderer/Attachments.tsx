@@ -130,11 +130,11 @@ function useShownContent({ sessionId, running }: ImageSource, { itemId, index, i
   return content;
 }
 
-export function AttachmentList({ sessionId, attachments }: { sessionId: number; attachments: Attachment[] }) {
+export function AttachmentList({ sessionId, attachments, label = 'Attachments' }: { sessionId: number; attachments: Attachment[]; label?: string }) {
   const ids = attachments.map(({ hash }, index) => `${index}:${hash}`);
   return (
     <AttachmentGallery ids={ids}>
-      <ul className="attachments" aria-label="Attachments">
+      <ul className="attachments" aria-label={label}>
         {attachments.map((attachment, index) => (
           <SentAttachment key={ids[index]} id={ids[index]!} sessionId={sessionId} attachment={attachment} />
         ))}

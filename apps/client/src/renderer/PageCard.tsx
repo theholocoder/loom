@@ -7,6 +7,7 @@ import { MAX_PAGE_HEIGHT, PAGE_SANDBOX, pageUrl, readPageReport, type PageReport
 import { useApi } from './api';
 import { usePageTheme } from './page-theme';
 import { matchesShortcut, SHORTCUTS, useBindings, type Bindings, type ShortcutEntry } from './shortcuts';
+import { Scrim } from './page-cover';
 
 const FIRST_HEIGHT = 320;
 const MIN_HEIGHT = 40;
@@ -198,8 +199,7 @@ function LinkDialog({ url, onOpen, onCancel }: { url: string; onOpen: () => void
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
   return (
-    <div
-      className="scrim"
+    <Scrim
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
@@ -224,6 +224,6 @@ function LinkDialog({ url, onOpen, onCancel }: { url: string; onOpen: () => void
           </button>
         </div>
       </div>
-    </div>
+    </Scrim>
   );
 }

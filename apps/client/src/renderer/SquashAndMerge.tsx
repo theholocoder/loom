@@ -5,6 +5,7 @@ import { ciErrorOf, failedChecks, mergeRequestRef, squashTitle, type ForgeKind, 
 import { ErrorText } from './ErrorText';
 import { countText } from '../shared/counted';
 import { changesRequestedBy } from './merge-problems';
+import { Scrim } from './page-cover';
 
 export function SquashAndMergeDialog({
   kind,
@@ -33,8 +34,7 @@ export function SquashAndMergeDialog({
   if (failing.length) warnings.push({ about: 'failing', text: <FailedChecks names={failing} /> });
   if (askingForChanges.length) warnings.push({ about: 'changes', text: `${listed(askingForChanges)} asked for changes.` });
   return createPortal(
-    <div
-      className="scrim"
+    <Scrim
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
@@ -73,7 +73,7 @@ export function SquashAndMergeDialog({
           </button>
         </div>
       </div>
-    </div>,
+    </Scrim>,
     document.body,
   );
 }

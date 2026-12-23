@@ -1,5 +1,5 @@
 import { withoutUndefined } from '../../shared/objects';
-import { keepsWhenSaid, type Ask, type PlanEntry, type TranscriptItem } from '../../shared/api';
+import { keepsWhenSaid, type Ask, type Attachment, type PlanEntry, type TranscriptItem } from '../../shared/api';
 import type { AgentEvent } from '../agents/adapter';
 import type { Clock, TimerHandle } from '../clock';
 import type { LoomDatabase } from '../storage/database';
@@ -14,6 +14,7 @@ export const CHECKPOINT_MS = 1000;
 export type NewItem = TranscriptItem extends infer I ? (I extends TranscriptItem ? Omit<I, 'id'> : never) : never;
 
 export type ToolEvent = Extract<AgentEvent, { type: 'tool-started' | 'tool-updated' }>;
+export type RecordedCall = ToolEvent & { images?: Attachment[] };
 
 type StreamedKind = 'agent' | 'thinking';
 
@@ -105,7 +106,7 @@ export class Transcript {
     }
   }
 
-  recordTool({ type: _type, scriptCalls: _scriptCalls, ...call }: ToolEvent): void {
+  recordTool({ type: _type, scriptCalls: _scriptCalls, ...call }: RecordedCall): void {
     const input = call.input === undefined ? undefined : capToolOutput(call.input);
     const output = call.output === undefined ? undefined : capToolOutput(call.output);
     const diffs = call.diffs === undefined ? undefined : capToolDiffs(call.diffs);
@@ -230,7 +231,7 @@ export class Transcripts {
     if (last?.kind === 'agent' && !last.endedRun) this.replace(id, { ...last, endedRun: { at: this.deps.clock.now(), lastItem: items.at(-1)!.id } });
   }
 
-  recordTool(id: number, event: ToolEvent): void {
+  recordTool(id: number, event: RecordedCall): void {
     this.transcript(id).recordTool(event);
   }
 

@@ -1,5 +1,6 @@
-export function queue<K>(chains: Map<K, Promise<void>>, key: K, task: () => Promise<void>): Promise<void> {
-  const queued: Promise<void> = (chains.get(key) ?? Promise.resolve()).then(task).finally(() => {
+export function queue<K, T>(chains: Map<K, Promise<T>>, key: K, task: () => Promise<T>): Promise<T> {
+  const before: Promise<unknown> = chains.get(key) ?? Promise.resolve();
+  const queued: Promise<T> = before.then(task).finally(() => {
     if (chains.get(key) === queued) chains.delete(key);
   });
   chains.set(key, queued);

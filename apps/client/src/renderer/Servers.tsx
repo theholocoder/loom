@@ -1,4 +1,4 @@
-import { CircleStop, Container, Server as ServerIcon } from 'lucide-react';
+import { CircleStop, Container, ExternalLink, Server as ServerIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { LoomApi, Server, Session } from '../shared/api';
 import { useApi, useTopic } from './api';
@@ -15,7 +15,7 @@ export function useServers(session: Session): Server[] | undefined {
   return session.status === 'archived' ? undefined : servers;
 }
 
-export function ServersChip({ session, servers, open, onToggle, onError }: { session: Session; servers: Server[] | undefined; open: boolean; onToggle: () => void; onError: (message: string | undefined) => void }) {
+export function ServersChip({ session, servers, open, onToggle, onShowBrowser, onError }: { session: Session; servers: Server[] | undefined; open: boolean; onToggle: () => void; onShowBrowser: () => void; onError: (message: string | undefined) => void }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const anchor = useChipAnchor('servers', trigger);
   if (!servers?.length) return null;
@@ -28,14 +28,14 @@ export function ServersChip({ session, servers, open, onToggle, onError }: { ses
       </button>
       {open && (
         <Popover anchor={anchor} role="dialog" label="Servers" className="details" onClose={onToggle}>
-          <ServersGroup session={session} servers={servers} onError={onError} />
+          <ServersGroup session={session} servers={servers} onShowBrowser={onShowBrowser} onClose={onToggle} onError={onError} />
         </Popover>
       )}
     </GlanceChip>
   );
 }
 
-function ServersGroup({ session, servers, onError }: { session: Session; servers: Server[]; onError: (message: string | undefined) => void }) {
+function ServersGroup({ session, servers, onShowBrowser, onClose, onError }: { session: Session; servers: Server[]; onShowBrowser: () => void; onClose: () => void; onError: (message: string | undefined) => void }) {
   const api = useApi();
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   const stop = (keys: string[]) => {
@@ -51,7 +51,14 @@ function ServersGroup({ session, servers, onError }: { session: Session; servers
     );
   };
   const now = useNow(UPTIME_TICK_MS);
-  const openPort = (port: number) => attempt(onError, () => api.invoke('links.open', { url: `http://localhost:${port}` }));
+  const browserOn = useTopic('settings')?.browser ?? false;
+  const openOutside = (port: number) => attempt(onError, () => api.invoke('links.open', { url: `http://localhost:${port}` }));
+  const openInPanel = (port: number) =>
+    attempt(onError, async () => {
+      await api.invoke('browser.open', { id: session.id, address: String(port) });
+      onShowBrowser();
+      onClose();
+    });
   return (
     <section aria-label="Servers">
       <div className="servers-head">
@@ -68,7 +75,7 @@ function ServersGroup({ session, servers, onError }: { session: Session; servers
       </div>
       <ul className="details-list">
         {servers.map((server) => (
-          <ServerRow key={server.key} server={server} name={shortName(server, servers)} now={now} stopping={stopping.has(server.key)} onStop={() => stop([server.key])} onOpenPort={openPort} />
+          <ServerRow key={server.key} server={server} name={shortName(server, servers)} now={now} stopping={stopping.has(server.key)} onStop={() => stop([server.key])} onOpenPort={browserOn ? openInPanel : openOutside} onOpenOutside={browserOn ? openOutside : undefined} />
         ))}
       </ul>
     </section>
@@ -89,7 +96,7 @@ function lookOf(server: Server) {
     : { Icon: ServerIcon, what: `Local server · pid ${server.pid}`, detail: server.command };
 }
 
-function ServerRow({ server, name, now, stopping, onStop, onOpenPort }: { server: Server; name: string; now: number; stopping: boolean; onStop: () => void; onOpenPort: (port: number) => void }) {
+function ServerRow({ server, name, now, stopping, onStop, onOpenPort, onOpenOutside }: { server: Server; name: string; now: number; stopping: boolean; onStop: () => void; onOpenPort: (port: number) => void; onOpenOutside?: (port: number) => void }) {
   const { Icon, what, detail } = lookOf(server);
   const facts = server.startedAt === undefined ? what : `${what} · up ${formatDuration(Math.max(0, now - server.startedAt))}`;
   return (
@@ -109,6 +116,11 @@ function ServerRow({ server, name, now, stopping, onStop, onOpenPort }: { server
             :{port}
           </button>
         ))}
+        {onOpenOutside && server.ports[0] !== undefined && (
+          <button type="button" className="icon-btn sm" title="Open in your own browser" aria-label={`Open ${name} in your own browser`} onClick={() => onOpenOutside(server.ports[0]!)}>
+            <ExternalLink />
+          </button>
+        )}
       </div>
       <button className="icon-btn sm" type="button" title={`Stop ${name}`} aria-label={`Stop ${name}`} disabled={stopping} onClick={onStop}>
         <CircleStop />

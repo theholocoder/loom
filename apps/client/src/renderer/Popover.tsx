@@ -1,6 +1,7 @@
 import './popover.css';
 import { Check, ChevronDown } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCoversPage } from './page-cover';
 
 export interface Rect {
   top: number;
@@ -80,6 +81,7 @@ export function Popover({
   children: ReactNode;
 }) {
   const popover = useRef<HTMLDivElement>(null);
+  useCoversPage(popover);
   const [placement, setPlacement] = useState<Placement>();
   const close = useRef(onClose);
   close.current = onClose;

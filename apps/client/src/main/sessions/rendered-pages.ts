@@ -9,7 +9,7 @@ import { askedPage, askedPageIn, embedImages, imageReader, inputWithoutHtml, isR
 import type { PerSession } from './per-session';
 import type { SessionEnvironment } from './sessions';
 import type { SessionStore } from './session-store';
-import type { ToolEvent, Transcripts } from './transcripts';
+import type { RecordedCall, ToolEvent, Transcripts } from './transcripts';
 
 type PageItem = Extract<TranscriptItem, { kind: 'html' }>;
 
@@ -44,7 +44,7 @@ export class RenderedPages {
     }
   }
 
-  toolReported(id: number, event: ToolEvent): void {
+  toolReported(id: number, event: RecordedCall): void {
     const pages = this.pagesRendered(id, event);
     const rendering = this.renderCalls.get(id)?.has(event.toolCallId);
     this.deps.transcripts.recordTool(id, rendering && event.input !== undefined ? { ...event, input: inputWithoutHtml(event.input) } : event);

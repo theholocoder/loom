@@ -125,6 +125,9 @@ export class SessionForks {
         });
         return { ...settled, attachments: await Promise.all(images) };
       }
+      case 'tool':
+        await Promise.all((settled.images ?? []).map((image) => attachments.copy(from, to, image)));
+        return settled;
       case 'html':
         await Promise.all([settled.source, settled.page].flatMap((hash) => (hash ? [attachments.copy(from, to, { name: PAGE_SOURCE_NAME, hash })] : [])));
         return settled;

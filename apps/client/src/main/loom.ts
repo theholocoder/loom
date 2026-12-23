@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import type { AgentRecovery, HelperModelSettings, AgentStatus, Checkout, CleanupNotice, Commands, NestedSessionAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { awaitsWorktree, helperModelOn, modelNameIn, usesGit, withoutGitDetails } from '../shared/api';
+import { placeOf, withPanelShown } from '../shared/panels';
 import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
 import { AcpAdapter } from './agents/acp-adapter';
@@ -20,6 +21,10 @@ import { bridgeBinaryPath } from './environments/bridge-path';
 import { attachmentsDirOf, tempDirOf } from './environments/folders';
 import { BridgeNotInstalled, Environment, type SpawnBridge } from './environments/environment';
 import type { ToolCall } from './environments/bridge-connection';
+import { Browser } from './browser/browser';
+import { BrowserTools } from './browser/browser-tools';
+import type { PageEngine } from './browser/page';
+import { SiteAccess } from './browser/site-access';
 import { Projects } from './projects/projects';
 import { MyForge } from './projects/my-forge';
 import { Attachments } from './sessions/attachments';
@@ -72,6 +77,7 @@ export interface LoomOptions {
   sqliteDriver?: SqliteDriver;
   sendFeedback?: (feedback: Feedback) => void;
   readUsage?: boolean;
+  browser?: PageEngine;
 }
 
 export interface Loom {
@@ -292,6 +298,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const hasGit = (session: Session) => usesGit(session, projectService.get(session.projectId));
   const panels = await Panels.load(db, {
     layout: () => settingsService.value.layout,
+    browser: () => settingsService.value.browser,
     ended: (id) => terminals.ended(id),
     usesGit: (id) => {
       const session = sessionService.list().find((s) => s.id === id);
@@ -311,6 +318,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
         autoArchive: () => void sessionService.archiveLeftWaiting(),
         agentsOff: () => adoptFirstReady(),
         modelPrices: () => usageSync.repriced(),
+        browser: () => {
+          browser.switched();
+          sessionService.loomToolsSwitched();
+        },
         nestedSessions: () => sessionService.nestedSessionsSwitched(),
         preReleases: () => updates.setPreReleases(settingsService.value.preReleases),
       },
@@ -423,7 +434,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const refreshLeftovers = () => inBackground(findLeftovers().catch((error: unknown) => console.error('could not look for leftover worktrees:', error)));
   const openSession = new Topic<OpenSessionRequest | null>(null);
   let showing: number | null = null;
-  const sessionOf = (id: number) => sessionService.list().find((s) => s.id === id);
+  const sessionOf = (id: number) => sessionService.find(id);
   const listedModelName: ListedModelName = (agent, model) =>
     modelNameIn(
       sessionService.list().flatMap((s) => (s.agent === agent ? (s.agentConfig?.models ?? []) : [])),
@@ -448,6 +459,28 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       return environment && { label: environment.status.label, os: () => environment.status.bridge?.os, ready: () => environment.ready(), openChannel: (params) => environment.openChannel(params) };
     },
     onChange: (sessionId) => panels.terminalsChanged(sessionId),
+  });
+  const sites = new SiteAccess({
+    fullAccess: (id) => !!sessionOf(id)?.fullAccess,
+    always: () => settingsService.value.browserSites,
+    allowAlways: (site) => settingsService.run('settings.setBrowserSite', { site, allowed: true }),
+    ask: (id, site) => sessionService.askSite(id, site),
+  });
+  const browser = new Browser({ engine: options.browser, on: () => settingsService.value.browser, session: sessionOf, sites });
+  const attachments = new Attachments(options.userDataDir);
+  const browserTools = new BrowserTools({
+    browser,
+    sites,
+    clock: options.clock,
+    on: () => settingsService.value.browser,
+    servers: (id) => servers.list(id),
+    showPanel: async (id) => {
+      const shown = panels.of(id);
+      if (placeOf(shown, 'browser') && browser.pageOf(id)) return;
+      await panels.set(id, withPanelShown(shown, 'browser', settingsService.value.layout));
+    },
+    keepScreenshot: async (id, image) => (await attachments.store(id, [{ name: 'Screenshot.png', mimeType: 'image/png', data: image }]))[0]!,
+    subagentRuns: (id) => sessionService.subagentRuns(id),
   });
   const sessionForge = new SessionForge({
     session: sessionOf,
@@ -508,6 +541,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       publishSessions(list);
       babysit?.sessionsChanged(list);
       terminals.sessionsChanged(list);
+      browser.sessionsChanged(list);
     },
     linkNamedIssue: (id, issue) => sessionForge.linkNamedIssue(id, issue),
     onNews: (id, reason) => notifications.news(id, reason),
@@ -526,6 +560,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     projectTrust: { get: (id) => projectService.trusted(id), set: (id, trusted) => projectService.setTrusted(id, trusted) },
     approvals: () => settingsService.value.approvals,
     nestedSessions: () => settingsService.value.nestedSessions,
+    browser: browserTools,
     delegationInstructions: () => settingsService.value.delegationInstructions,
     agentOn,
     namedIssue: (projectId, issue) => projectService.namedIssue(projectId, issue),
@@ -534,7 +569,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     deleteMergedBranches: () => settingsService.value.deleteMergedBranches,
     autoArchive: () => settingsService.value.autoArchive,
     approvalModeDefault: () => settingsService.value.approvalModeDefault,
-    attachments: new Attachments(options.userDataDir),
+    attachments,
     offered: async (projectId, agent) => {
       const environment = environmentById(environmentIdOf(projectId));
       if (!environment) throw new Error(`unknown Environment for Project ${projectId}`);
@@ -638,6 +673,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     reviewThreads: ({ sessionId }, listener) => babysitter.subscribeThreads(sessionId, listener),
     terminals: ({ sessionId }, listener) => terminals.subscribeList(sessionId, listener),
     terminalOutput: ({ id }, listener) => terminals.subscribeOutput(id, listener),
+    browserPage: ({ sessionId }, listener) => browser.subscribe(sessionId, listener),
     servers: ({ sessionId }, listener) => servers.subscribe(sessionId, listener),
     subagents: ({ sessionId }, listener) => sessionService.subscribeSubagents(sessionId, listener),
     agentCommands: ({ sessionId }, listener) => sessionService.subscribeAgentCommands(sessionId, listener),
@@ -724,6 +760,13 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       return changed;
     },
     'settings.systemLocale': () => options.systemLocale || ownLocale(),
+    'browser.open': ({ id, address }) => void browser.open(id, address, 'user'),
+    'browser.reload': ({ id }) => browser.reload(id),
+    'browser.control': ({ id, control }) => browser.control(id, control),
+    'browser.scroll': ({ id, at, by }) => browser.scroll(id, at, by),
+    'browser.place': ({ id, rect, visible, over }) => browser.place(id, { rect, visible, over }),
+    'browser.still': ({ id }) => browser.still(id),
+    'browser.clearData': () => browser.clearData(),
     'window.showing': ({ sessionId }) => {
       if (sessionId !== null && typeof sessionId !== 'number') throw new Error('The Session shown is a Session id, or null for none.');
       showing = sessionId;
@@ -812,7 +855,12 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.setPanels': async ({ id, panels: state }) => {
       if (!sessionService.list().some((s) => s.id === id)) throw new Error(`unknown Session ${id}`);
       await settingsService.kept();
-      return panels.set(id, state);
+      const had = placeOf(panels.of(id), 'browser') !== undefined;
+      await panels.set(id, state);
+      const has = placeOf(panels.of(id), 'browser') !== undefined;
+      if (had === has) return;
+      browserTools.panelToggled(id, has);
+      if (!has) browser.close(id);
     },
     'sessions.openInEditor': ({ id, file }) => openInSession(id, 'editor', file),
     'sessions.openInTerminal': ({ id }) => openInSession(id, 'terminal'),
@@ -884,6 +932,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       updates.stop();
       await scheduler.stop();
       await babysitter.stop();
+      browser.closeAll();
       await terminals.closeAll();
       sessionForge.stop();
       servers.close();
