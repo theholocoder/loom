@@ -32,11 +32,16 @@ export class NestedSessionInbox {
     }
   }
 
-  tell({ parentId }: Session, notification: NestedSessionNotification | undefined): void {
+  tell(session: Session, notification: NestedSessionNotification | undefined): void {
+    if (!notification || session.parentId === undefined) return;
+    this.holdForParent(session, notification);
+    this.waiting(session.parentId);
+  }
+
+  holdForParent({ parentId }: Session, notification: NestedSessionNotification): void {
     const parent = parentId === undefined ? undefined : this.deps.store.find(parentId);
-    if (!notification || !parent || parent.status === 'archived') return;
+    if (!parent || parent.status === 'archived') return;
     this.hold(parent.id, [...(this.held.get(parent.id) ?? []), notification]);
-    this.schedule(parent.id);
   }
 
   archiveUndone({ id, parentId }: Session): void {

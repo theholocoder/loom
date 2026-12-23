@@ -26,7 +26,7 @@ import { launchRecovering, type RecoveringEnvironment } from './agent-recovery';
 import { NestedSessionTools, type NestedSessionRequest, type MessageDelivery, type StartedSession } from './nested-session-tools';
 import { delegationInstructions } from './delegation-instructions';
 import { SESSION_INSTRUCTIONS } from './session-instructions';
-import { archiveFailedNotification, eventNotification, messageNotification, notificationOf, promptTextOf } from './nested-session-notifications';
+import { archiveFailedNotification, eventNotification, messageNotification, notificationOf, promptTextOf, withoutArchive } from './nested-session-notifications';
 import type { ToolAnswer, ToolCall } from '../environments/bridge-connection';
 import type { AgentCommand, AskingSubagent, ErrorSource, SubscriptionLimitReport, NewAttachment, Subagent } from '../../shared/api';
 import { Topic } from '../topic';
@@ -131,7 +131,7 @@ type Interruption = { sendNow?: number };
 type Run = { background?: true; interruption?: Interruption };
 const OUTPUT_PUBLISHED_EVERY_MS = 1000;
 const SETTLING_EVENTS = new Set<AgentEvent['type']>(['run-settled', 'run-failed', 'closed', 'question-asked']);
-type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; asks?: string; error?: string; parentTold?: true };
+type StatusChange = { status: SessionStatus; waitingReason?: WaitingReason; asks?: string; error?: string };
 type LastRun = { waitingReason: 'finished' } | { waitingReason: 'error'; error: string };
 type Failure = { source: ErrorSource; evenIfWaiting?: boolean; limitResetsAt?: number };
 type UnsavedHandling = Required<Pick<CloseSessionParams, 'discard' | 'commitWork'>>;
@@ -196,6 +196,7 @@ export class Sessions {
   private readonly reopening = new Map<number, Promise<void>>();
   private readonly scripts = new Map<number, RunningScript>();
   private readonly scriptFailures = new Map<number, string>();
+  private readonly mergeRequestEnding = new Set<number>();
   private readonly archivedFrom: Map<number, Pick<StatusChange, 'waitingReason' | 'error'>>;
   private readonly removing = new Set<number>();
   private readonly asks: Map<number, Map<number, string>>;
@@ -249,7 +250,8 @@ export class Sessions {
       autoArchive: options.autoArchive,
       leftWaiting: (session) => this.isLeftWaiting(session),
       archive: (id) => this.archive({ id }),
-      tellParent: (id) => this.tellParent(id, { kind: 'archived', by: 'loom' }),
+      holdForParent: (id) => this.holdForParent(id, { kind: 'archived', by: 'loom' }),
+      tellParent: (id) => this.tellParentWhatIsHeld(id),
       addItem: (id, item) => transcripts.add(id, item),
       onCleanup: options.onCleanup,
     });
@@ -1485,7 +1487,8 @@ export class Sessions {
     this.archiving.set(id, archiving);
     try {
       const result = await archiving;
-      if (result.archived && !wasArchived && progress?.parentHears) this.tellParent(id, progress.parentHears);
+      const parentHears = wasArchived ? withoutArchive(progress?.parentHears) : progress?.parentHears;
+      if (result.archived && parentHears) this.tellParent(id, parentHears);
       if (tracked) {
         if (result.archived) this.archiveProgress.done(id);
         else this.archiveProgress.clear(id);
@@ -1500,8 +1503,18 @@ export class Sessions {
   }
 
   private tellParent(id: number, event: NestedSessionEvent): void {
+    this.holdForParent(id, event);
+    this.tellParentWhatIsHeld(id);
+  }
+
+  private holdForParent(id: number, event: NestedSessionEvent): void {
     const session = this.store.get(id);
-    this.nestedSessionInbox.tell(session, eventNotification(session, event));
+    this.nestedSessionInbox.holdForParent(session, eventNotification(session, event));
+  }
+
+  private tellParentWhatIsHeld(id: number): void {
+    const parentId = this.store.find(id)?.parentId;
+    if (parentId !== undefined) this.nestedSessionInbox.waiting(parentId);
   }
 
   private async archiveThen(id: number, unsaved: UnsavedHandling, after: AfterArchive | undefined): Promise<ArchiveResult> {
@@ -1836,6 +1849,7 @@ export class Sessions {
       },
     };
     let result: ArchiveResult;
+    this.mergeRequestEnding.add(id);
     try {
       result = await this.archive({ id }, { ...(state === 'merged' && { after: deleteBranch }), parentHears: { kind: state, number: ended.number, archive: 'done' } });
     } catch (error) {
@@ -1843,14 +1857,16 @@ export class Sessions {
       const message = (error as Error).message;
       this.transcripts.add(id, { ...card, archived: false });
       this.transcripts.add(id, { kind: 'error', message, source: 'archive' });
-      this.setStatus(id, { status: 'waiting', waitingReason: 'error', error: message, parentTold: true });
+      this.setStatus(id, { status: 'waiting', waitingReason: 'error', error: message });
       const session = this.store.get(id);
       this.nestedSessionInbox.tell(session, archiveFailedNotification(session, state, ended.number, message));
       return true;
+    } finally {
+      this.mergeRequestEnding.delete(id);
     }
     if (!result.archived) {
       this.transcripts.add(id, { ...card, archived: false, unsavedWork: result.unsavedWork });
-      this.setStatus(id, { status: 'waiting', waitingReason: 'unsaved-work', parentTold: true });
+      this.setStatus(id, { status: 'waiting', waitingReason: 'unsaved-work' });
       this.tellParent(id, { kind: state, number: ended.number, archive: 'unsaved-work' });
       return true;
     }
@@ -2468,10 +2484,10 @@ export class Sessions {
     return true;
   }
 
-  private news(id: number, reason: WaitingReason, parentTold = false): void {
+  private news(id: number, reason: WaitingReason): void {
     const session = this.store.get(id);
     if (withUserCommandsRunning(session) === session) this.options.onNews?.(id, reason);
-    if (!parentTold) this.nestedSessionInbox.tell(session, notificationOf(session, reason, this.transcripts.loaded(id)?.value ?? []));
+    if (!this.mergeRequestEnding.has(id)) this.nestedSessionInbox.tell(session, notificationOf(session, reason, this.transcripts.loaded(id)?.value ?? []));
   }
 
   private takesNotifications(id: number): boolean {
@@ -2602,7 +2618,7 @@ export class Sessions {
     return !!subagent && this.subagents.find(id, subagent.id)?.status === 'running';
   }
 
-  private setStatus(id: number, { status, waitingReason, asks, error, parentTold }: StatusChange): void {
+  private setStatus(id: number, { status, waitingReason, asks, error }: StatusChange): void {
     const updatedAt = this.options.clock.now();
     const unread = status === 'waiting';
     const was = this.store.get(id);
@@ -2624,7 +2640,7 @@ export class Sessions {
     this.watchStuck(id);
     const reason = waitingReason ?? 'finished';
     const again = was.status === 'waiting' && was.waitingReason === reason && reason !== 'feedback';
-    if (status === 'waiting' && was.status !== 'archived' && !again) this.news(id, reason, parentTold);
+    if (status === 'waiting' && was.status !== 'archived' && !again) this.news(id, reason);
     if (status === 'waiting') this.nestedSessionInbox.waiting(id);
   }
 

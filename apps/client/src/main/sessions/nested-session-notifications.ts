@@ -57,13 +57,13 @@ export function archiveFailedNotification(session: Session, state: EndedMergeReq
   return notificationAbout(session, 'failed', `its Merge request #${number} was ${ENDED[state]}, but Loom couldn't archive it: ${error}`);
 }
 
+export function withoutArchive<E extends NestedSessionEvent>(event: E | undefined): E | undefined {
+  if (!event || event.kind === 'archived') return undefined;
+  return event.kind === 'merged' || event.kind === 'closed' ? withoutUndefined({ ...event, archive: undefined }) : event;
+}
+
 export function withArchiveUndone(notifications: NestedSessionNotification[], sessionId: number): NestedSessionNotification[] {
-  return notifications.flatMap((notification) => {
-    if (notification.sessionId !== sessionId) return [notification];
-    if (notification.kind === 'archived') return [];
-    if (notification.kind !== 'merged' && notification.kind !== 'closed') return [notification];
-    return [withoutUndefined({ ...notification, archive: undefined })];
-  });
+  return notifications.map((notification) => (notification.sessionId === sessionId ? withoutArchive(notification) : notification)).filter((notification) => notification !== undefined);
 }
 
 function asked<K extends 'question' | 'approval'>(items: TranscriptItem[], kind: K): Extract<TranscriptItem, { kind: K }> | undefined {

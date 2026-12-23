@@ -26,6 +26,7 @@ export class Snoozes {
       autoArchive: () => AutoArchiveSettings;
       leftWaiting: (session: Session) => boolean;
       archive: (id: number) => Promise<ArchiveResult>;
+      holdForParent: (id: number) => void;
       tellParent: (id: number) => void;
       addItem: (id: number, item: NewItem) => void;
       onCleanup?: (notice: CleanupNotice) => void;
@@ -100,13 +101,14 @@ export class Snoozes {
       try {
         const result = await this.deps.archive(id);
         if (!result.archived) continue;
+        this.deps.holdForParent(id);
         this.deps.addItem(id, { kind: 'auto-archived', days });
         archived.push(id);
       } catch (error) {
         console.error(`could not auto-archive Session ${id}:`, error);
       }
     }
-    for (const id of archived) if (this.deps.store.find(id)?.status === 'archived') this.deps.tellParent(id);
+    for (const id of archived) this.deps.tellParent(id);
     if (archived.length) this.deps.onCleanup?.({ kind: 'auto-archived', sessionIds: archived, days });
   }
 
