@@ -663,6 +663,79 @@ test('a page cannot take the keyboard, and any kind of link in it asks first', a
   }
 });
 
+test('a page lines up with the text and shows whole, but one that grows with its frame scrolls', async () => {
+  const { window, region, page, machine } = await renderPage('<h1>Long</h1><div style="height:1500px"></div>');
+  const height = async () => (await region.locator('iframe').boundingBox())!.height;
+  try {
+    await expect.poll(height).toBeGreaterThan(1500);
+    expect(await page.locator('html').evaluate((html) => html.scrollHeight - html.clientHeight)).toBe(0);
+    const reply = (await window.getByText('There it is.').boundingBox())!;
+    const heading = (await page.getByRole('heading').boundingBox())!;
+    expect(Math.abs(heading.x - reply.x)).toBeLessThan(1);
+    expect(heading.y - (await region.locator('iframe').boundingBox())!.y).toBeLessThan(1);
+
+    await page.locator('div').evaluate((div) => (div.style.height = 'calc(100vh + 32px)'));
+    await expect.poll(height).toBe(600);
+    await window.waitForTimeout(500);
+    expect(await height()).toBe(600);
+  } finally {
+    await app?.close();
+    app = undefined;
+    rmSync(machine.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('a page shows whole again once it settles', async () => {
+  const { region, page, machine } = await renderPage('<div style="height:12000px"></div>');
+  const height = async () => (await region.locator('iframe').boundingBox())!.height;
+  try {
+    await expect.poll(height).toBe(600);
+    await page.locator('div').evaluate((div) => (div.style.height = '2000px'));
+    await expect.poll(height).toBe(2000);
+
+    await page.locator('div').evaluate(async (div) => {
+      div.style.height = '300px';
+      for (let grown = 300; grown < 1500; grown += 10) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        div.style.height = `${grown + 10}px`;
+      }
+    });
+    await expect.poll(height).toBe(1500);
+  } finally {
+    await app?.close();
+    app = undefined;
+    rmSync(machine.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('scrolling up over a page leaves the foot of the conversation, and its actions show under it', async () => {
+  const { window, region, page, machine } = await renderPage('<div style="height:3000px"></div>');
+  const chat = window.getByRole('log', { name: 'Conversation' });
+  const below = () => chat.evaluate((view) => view.scrollHeight - view.scrollTop - view.clientHeight);
+  try {
+    await expect.poll(async () => (await region.locator('iframe').boundingBox())!.height).toBe(3000);
+    await expect.poll(below).toBeLessThan(2);
+    const actions = region.locator('.msg-actions');
+    await expect(actions).toHaveCSS('opacity', '0');
+    await actions.hover();
+    await expect(actions).toHaveCSS('opacity', '1');
+
+    const { x, y, width, height } = (await chat.boundingBox())!;
+    await window.mouse.click(x + width / 2, y + height / 3);
+
+    await window.mouse.wheel(0, -600);
+    await expect.poll(below).toBeGreaterThan(500);
+    await page.locator('div').evaluate((div) => (div.style.height = '3200px'));
+    await expect.poll(async () => (await region.locator('iframe').boundingBox())!.height).toBe(3200);
+    await window.waitForTimeout(300);
+    expect(await below()).toBeGreaterThan(700);
+  } finally {
+    await app?.close();
+    app = undefined;
+    rmSync(machine.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
 test('a page stuck in a loop leaves Loom working', async () => {
   const { window, machine } = await renderPage('<p>Stuck</p><script>setTimeout(() => { for (;;); }, 300)</script>');
   try {

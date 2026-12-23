@@ -1,9 +1,9 @@
-import { AppWindow, Check, Copy, ExternalLink, Maximize2, TriangleAlert, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, Maximize2, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { TranscriptItem } from '../shared/api';
 import { isWebLink } from '../shared/links';
-import { PAGE_SANDBOX, pageUrl, readPageReport, type PageReport } from '../shared/pages';
+import { MAX_PAGE_HEIGHT, PAGE_SANDBOX, pageUrl, readPageReport, type PageReport } from '../shared/pages';
 import { useApi } from './api';
 import { usePageTheme } from './page-theme';
 import { matchesShortcut, SHORTCUTS, useBindings, type Bindings, type ShortcutEntry } from './shortcuts';
@@ -11,7 +11,6 @@ import { matchesShortcut, SHORTCUTS, useBindings, type Bindings, type ShortcutEn
 const FIRST_HEIGHT = 320;
 const MIN_HEIGHT = 40;
 const TRANSIENT_ACTIVATION_MS = 5000;
-export const MAX_PAGE_HEIGHT = 600;
 
 type PageItem = Extract<TranscriptItem, { kind: 'html' }>;
 
@@ -58,30 +57,38 @@ export function PageCard({ sessionId, item, onOpenLink }: { sessionId: number; i
       onCancel={() => setLink(undefined)}
     />
   );
+  const copySource = item.source && <CopySource sessionId={sessionId} itemId={item.id} />;
   return (
     <div className="page-slot" style={{ minHeight: room }}>
       <section ref={card} className={large ? 'page-card large' : 'page-card'} aria-label={item.title} {...(large ? { role: 'dialog', 'aria-modal': true } : {})}>
-        <header className="page-head">
-          <AppWindow className="sm" />
-          <span className="grow ellipsis" title={item.title}>
-            {item.title}
-          </span>
-          {item.source && <CopySource sessionId={sessionId} itemId={item.id} />}
-          {item.page && !large && (
-            <button ref={open} className="icon-btn sm" type="button" aria-label="Open large" title="Open large" onClick={() => setRoom(card.current?.offsetHeight ?? 0)}>
-              <Maximize2 className="sm" />
-            </button>
-          )}
-          {large && (
+        {large && (
+          <header className="page-head">
+            <span className="grow ellipsis" title={item.title}>
+              {item.title}
+            </span>
+            {copySource}
             <button ref={close} className="icon-btn sm" type="button" aria-label="Close" title="Close (Esc)" onClick={closeLarge}>
               <X className="sm" />
             </button>
-          )}
-        </header>
+          </header>
+        )}
         {item.page ? (
           <PageFrame title={item.title} src={pageUrl({ sessionId, itemId: item.id, key: item.key })} large={large} onLink={(url) => setLink((asked) => asked ?? url)} onEscape={closeLarge} />
         ) : (
           <p className="page-state">{item.error ?? 'Preparing the page…'}</p>
+        )}
+        {!large && (
+          <div className="msg-actions">
+            {copySource}
+            {item.page && (
+              <button ref={open} className="icon-btn sm" type="button" aria-label="Open large" title="Open large" onClick={() => setRoom(card.current?.offsetHeight ?? 0)}>
+                <Maximize2 className="sm" />
+              </button>
+            )}
+            <span className="ellipsis" title={item.title}>
+              {item.title}
+            </span>
+          </div>
         )}
         {large && linkDialog}
       </section>

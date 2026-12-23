@@ -83,8 +83,10 @@ describe('a page in the conversation', () => {
     open();
     report({ loom: 'height', height: 250 });
     expect(iframe().style.height).toBe('250px');
+    report({ loom: 'height', height: 2_400 });
+    expect(iframe().style.height).toBe('2400px');
     report({ loom: 'height', height: 90_000 });
-    expect(iframe().style.height).toBe('600px');
+    expect(iframe().style.height).toBe('10000px');
     report({ loom: 'height', height: -5 });
     expect(iframe().style.height).toBe('40px');
     report({ loom: 'height', height: 'huge' });
@@ -119,6 +121,16 @@ describe('a page in the conversation', () => {
     act(() => iframe().focus());
     report({ loom: 'key', key: 'Escape', code: 'Escape' });
     expect(document.querySelector('[role=dialog][aria-label=Sales]')).toBeNull();
+  });
+
+  it('shows its title and actions under it, and above it once large', () => {
+    open();
+    const follows = (element: Element) => !!(iframe().compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(screen.getByText('Sales'))).toBe(true);
+    expect(follows(screen.getByRole('button', { name: 'Copy source' }))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Open large' }));
+    expect(follows(screen.getByText('Sales'))).toBe(false);
+    expect(follows(screen.getByTitle('Close (Esc)'))).toBe(false);
   });
 
   it('copies its source', async () => {
