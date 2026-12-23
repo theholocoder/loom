@@ -763,7 +763,10 @@ export function SessionView({
     else focusConversation();
   };
   const goTo = (subagentId: string | undefined) => {
-    flushSync(() => setViewing(subagentId));
+    flushSync(() => {
+      setPopover(undefined);
+      setViewing(subagentId);
+    });
     if (isFocusLost()) focusConversation();
   };
   const viewedAsk = viewed && items.find((i): i is SubagentAsk => (i.kind === 'question' || i.kind === 'approval') && i.state === 'asked' && i.subagent?.id === viewed.id);

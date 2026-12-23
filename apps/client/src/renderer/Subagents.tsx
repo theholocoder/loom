@@ -10,7 +10,7 @@ import { ModelName } from './ModelPicker';
 import { Popover } from './Popover';
 import { PlanCard, ToolCard, ToolRunCard, withRuns } from './WorkCards';
 import { useConversationFoot } from './conversation-foot';
-import { isFreeEscape, isTypedIn } from './escape';
+import { isFreeEscape, isTyping } from './escape';
 import { isFocusLost } from './modal-focus';
 import { WAITING } from './status-looks';
 import { countText } from '../shared/counted';
@@ -218,7 +218,7 @@ export function SubagentView({
   useEffect(() => {
     if (!escapes) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || isTypedIn(event) || !isFreeEscape(event)) return;
+      if (event.repeat || isTyping(event.target) || !isFreeEscape(event)) return;
       event.preventDefault();
       goUp.current?.();
     };

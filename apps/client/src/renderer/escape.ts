@@ -6,8 +6,8 @@ export function isFreeEscape(event: KeyboardEvent): boolean {
   return !isSessionCovered();
 }
 
-export function isTypedIn(event: KeyboardEvent): boolean {
-  return event.target instanceof Element && !!event.target.closest('input, textarea, [contenteditable]');
+export function isTyping(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select, [contenteditable="true"]'));
 }
 
 export function isSessionCovered(): boolean {

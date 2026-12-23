@@ -44,6 +44,7 @@ import {
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { forgeName, mergeRequestRef, usesGit, type Project, type Session } from '../shared/api';
 import { MATCH_SYSTEM_LABEL, THEMES, type Theme, type ThemeChoice } from '../shared/appearance';
+import { isTyping } from './escape';
 import { useApi, useTopic } from './api';
 import { useReleaseNotes } from './release-notes';
 import { useAppearance } from './appearance';
@@ -568,10 +569,6 @@ function Workspace() {
 
 function focusedElement(): HTMLElement | null {
   return document.activeElement instanceof HTMLElement ? document.activeElement : null;
-}
-
-function isTyping(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select, [contenteditable="true"]'));
 }
 
 function stepWaiting(waiting: Session[], shown: Session | undefined, step: 1 | -1): Session | undefined {

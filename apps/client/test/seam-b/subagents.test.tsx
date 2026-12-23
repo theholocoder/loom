@@ -40,9 +40,9 @@ const inner: Subagent = { id: 'ses_child2', parentId: 'ses_child1', depth: 2, to
 
 const card = (toolCallId: string, subagentId: string, status: 'running' | 'completed' = 'completed'): TranscriptItem => ({ kind: 'tool', id: 1, toolCallId, title: 'subagent', name: 'subagent', toolKind: 'think', status, subagentId });
 
-function openSession(session: Partial<Session> = {}, { items = [card('call_sub', 'ses_child1')], subagents = [explore, inner] }: { items?: TranscriptItem[]; subagents?: Subagent[] } = {}) {
+function openSession(session: Partial<Session> = {}, { items = [card('call_sub', 'ses_child1')], subagents = [explore, inner], replies = {} }: { items?: TranscriptItem[]; subagents?: Subagent[]; replies?: ConstructorParameters<typeof FakeMain>[1] } = {}) {
   const shown = { ...base, ...session };
-  const main = new FakeMain({ projects: [project], sessions: [shown] });
+  const main = new FakeMain({ projects: [project], sessions: [shown] }, replies);
   render(
     <ApiProvider api={main}>
       <App />
@@ -365,6 +365,42 @@ describe("the Subagent view's breadcrumb", () => {
     crumb('Session').focus();
     fireEvent.click(crumb('Session'));
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Prompt' }));
+  });
+
+  it('leaves Escape to the Archive dialog, which takes it for itself', async () => {
+    openSession({ status: 'waiting', waitingReason: 'finished' }, { replies: { 'sessions.archive': () => ({ archived: false, unsavedWork: { uncommitted: true, unpushedCommits: 0, detached: false } }) } });
+    fireEvent.click(subagentCard(/Open Subagent Explore auth/));
+    fireEvent.keyDown(document.body, { key: 'e' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Archive with unsaved work?' });
+
+    expect(escape(dialog)).toBe(false);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(shownLog()).toBe('Subagent Explore auth');
+  });
+
+  it('leaves Escape to a terminal', () => {
+    openDeepest();
+    const terminal = document.body.appendChild(document.createElement('div'));
+    terminal.className = 'terminal-screen';
+    escape(terminal);
+    expect(shownLog()).toBe('Subagent List the fixtures');
+    terminal.remove();
+  });
+
+  it('leads to the Session from a Subagent whose parent is unknown', () => {
+    openSession({}, { items: [card('call_inner', 'ses_child2')], subagents: [inner] });
+    fireEvent.click(subagentCard(/Open Subagent Read the tests/));
+    expect(crumbs()).toEqual(['Session', 'general · Read the tests']);
+    escape();
+    expect(shownLog()).toBe('Conversation');
+  });
+
+  it("closes the Glance strip's Popover on the way in, so it stays closed on the way back", () => {
+    openSession({ context: { used: 50_000, size: 200_000 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Context 25% used' }));
+    fireEvent.click(subagentCard(/Open Subagent Explore auth/));
+    fireEvent.click(crumb('Session'));
+    expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull();
   });
 
   it('leaves Escape to Review mode, entered after the Subagent was opened', () => {
