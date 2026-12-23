@@ -554,4 +554,19 @@ export const migrations: Migration[] = [
   async (db) => {
     for (const column of ['diff_files', 'diff_added', 'diff_removed']) await db.schema.alterTable('sessions').addColumn(column, 'integer').execute();
   },
+  async (db) => {
+    const row = (await db.selectFrom('settings').select('value').where('key', '=', 'inbox').executeTakeFirst()) as { value: string } | undefined;
+    if (!row) return;
+    let inbox: unknown;
+    try {
+      inbox = JSON.parse(row.value);
+    } catch {
+      return;
+    }
+    if (typeof inbox !== 'object' || inbox === null) return;
+    const { width, open } = inbox as Record<string, unknown>;
+    // Changing one part used to store the other's default with it: 360px, and open.
+    const value = JSON.stringify({ width: width === 360 ? null : width, open: open === true ? null : open });
+    await db.updateTable('settings').set({ value }).where('key', '=', 'inbox').execute();
+  },
 ];

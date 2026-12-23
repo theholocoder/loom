@@ -41,7 +41,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { forgeName, mergeRequestRef, usesGit, type Project, type Session } from '../shared/api';
 import { MATCH_SYSTEM_LABEL, THEMES, type Theme, type ThemeChoice } from '../shared/appearance';
 import { isTyping } from './escape';
@@ -85,8 +85,8 @@ import { SquashMergesProvider, useSquashMergeStore } from './squash-merges';
 import { Welcome } from './Welcome';
 import { AddProjectContext, type AddProject } from './AddProject';
 import { ResizeEdge } from './ResizeEdge';
-import { useInbox, useWindowSize, WindowLayoutProvider } from './WindowLayout';
-import { INBOX_WIDTH, windowLayout } from '../shared/window';
+import { useInbox, useInboxFold, useWindowSize, WindowLayoutProvider } from './WindowLayout';
+import { toggledInbox, windowLayout } from '../shared/window';
 
 type View = 'session' | 'new-session';
 
@@ -284,7 +284,14 @@ function Workspace() {
   const forgeProjects = projects.filter((p) => p.forge.state === 'available');
   const inbox = useInbox();
   const windowSize = useWindowSize();
-  const layout = { ...windowLayout(windowSize.width, inbox.value), height: windowSize.height };
+  const [sideShown, setSideShown] = useState(false);
+  const layout = { ...windowLayout(windowSize.width, inbox.value, sideShown), height: windowSize.height, setSideShown };
+  const showsSession = !!behind;
+  useLayoutEffect(() => {
+    if (!showsSession) setSideShown(false);
+  }, [showsSession]);
+  const { inboxList, showInbox } = useInboxFold(layout.inboxOpen);
+  const toggleInbox = () => inbox.setOpen(toggledInbox(layout));
 
   const waiting = inboxOrder(sessions, projectsWithRemoved, groupByProject);
   const inInbox = inboxCount(sessions);
@@ -309,7 +316,7 @@ function Workspace() {
     openPage,
     showHelp: (returnFocus) => setHelp({ returnFocus }),
     sendFeedback: openFeedback,
-    toggleInbox: inbox.toggle,
+    toggleInbox,
   });
 
   const openPalette = () => setPalette({ returnFocus: focusedElement() });
@@ -405,32 +412,63 @@ function Workspace() {
       <FoldedGroupsProvider value={foldedGroups}>
       <div className="app" style={{ '--inbox-width': `${layout.inboxWidth}px` } as CSSProperties}>
         <ContextMenuHost />
-        {inbox.value.open ? (
-          <aside className="side" id="inbox" aria-label="Inbox">
-            <ResizeEdge
-              side="right"
-              label="Resize the Inbox"
-              controls="inbox"
-              size={layout.inboxWidth}
-              min={layout.inboxBounds.min}
-              max={layout.inboxBounds.max}
-              preferred={INBOX_WIDTH.preferred}
-              onResize={inbox.resize}
-            />
-            <div className="side-top">
-              <div className="brand">
-                <Logo working={sessions.some((s) => s.status === 'working')} /> Loom<span className="grow" />
-                {newButtons}
-                <button className="icon-btn" type="button" title="Collapse the Inbox" aria-label="Collapse the Inbox" aria-expanded="true" aria-controls="inbox" onClick={inbox.toggle}>
-                  <PanelLeftClose />
+        <aside className={layout.inboxOpen ? 'side' : 'side rail'} id="inbox" aria-label="Inbox">
+          {layout.inboxOpen ? (
+            <>
+              <ResizeEdge
+                side="right"
+                label="Resize the Inbox"
+                controls="inbox"
+                size={layout.inboxWidth}
+                min={layout.inboxBounds.min}
+                max={layout.inboxBounds.max}
+                preferred={layout.inboxBounds.preferred}
+                onResize={inbox.resize}
+                onReset={inbox.resetWidth}
+              />
+              <div className="side-top">
+                <div className="brand">
+                  <Logo working={sessions.some((s) => s.status === 'working')} /> Loom<span className="grow" />
+                  {newButtons}
+                  <button className="icon-btn" type="button" title="Collapse the Inbox" aria-label="Collapse the Inbox" aria-expanded="true" aria-controls="inbox" onClick={toggleInbox}>
+                    <PanelLeftClose />
+                  </button>
+                </div>
+                <button className="search" type="button" title="Search Sessions and actions" aria-label="Search Sessions and actions" aria-haspopup="dialog" onClick={openPalette}>
+                  <Search />
+                  <span>Search…</span>
+                  {bindings.palette && <kbd>{shortcutLabel(bindings.palette)}</kbd>}
                 </button>
               </div>
-              <button className="search" type="button" title="Search Sessions and actions" aria-label="Search Sessions and actions" aria-haspopup="dialog" onClick={openPalette}>
-                <Search />
-                <span>Search…</span>
-                {bindings.palette && <kbd>{shortcutLabel(bindings.palette)}</kbd>}
+            </>
+          ) : (
+            <>
+              <button
+                ref={showInbox}
+                className="icon-btn"
+                type="button"
+                title={`Show the Inbox (${inInbox})`}
+                aria-label="Show the Inbox"
+                aria-description={`${inInbox} in the Inbox`}
+                aria-expanded="false"
+                aria-controls="inbox"
+                onClick={toggleInbox}
+              >
+                <PanelLeftOpen />
+                {inInbox > 0 && (
+                  <span className="badge" aria-hidden="true">
+                    {inInbox}
+                  </span>
+                )}
               </button>
-            </div>
+              {newButtons}
+              <button className="icon-btn" type="button" title="Search Sessions and actions" aria-label="Search Sessions and actions" aria-haspopup="dialog" onClick={openPalette}>
+                <Search />
+              </button>
+              <span className="grow" />
+            </>
+          )}
+          <div ref={inboxList} className="side-fold" hidden={!layout.inboxOpen}>
             <InboxList
               sessions={sessions}
               projectsWithRemoved={projectsWithRemoved}
@@ -441,35 +479,9 @@ function Workspace() {
               onOpenNewSessionDraft={() => openNewSession({ projectId: currentProject })}
               onDiscardNewSessionDraft={discardNewSessionDraft}
             />
-            <PageNav rail={false} page={page?.name} onPage={openPage} onFeedback={openFeedback} />
-          </aside>
-        ) : (
-          <aside className="side rail" id="inbox" aria-label="Inbox">
-            <button
-              className="icon-btn"
-              type="button"
-              title={`Show the Inbox (${inInbox})`}
-              aria-label="Show the Inbox"
-              aria-description={`${inInbox} in the Inbox`}
-              aria-expanded="false"
-              aria-controls="inbox"
-              onClick={inbox.toggle}
-            >
-              <PanelLeftOpen />
-              {inInbox > 0 && (
-                <span className="badge" aria-hidden="true">
-                  {inInbox}
-                </span>
-              )}
-            </button>
-            {newButtons}
-            <button className="icon-btn" type="button" title="Search Sessions and actions" aria-label="Search Sessions and actions" aria-haspopup="dialog" onClick={openPalette}>
-              <Search />
-            </button>
-            <span className="grow" />
-            <PageNav rail page={page?.name} onPage={openPage} onFeedback={openFeedback} />
-          </aside>
-        )}
+          </div>
+          <PageNav rail={!layout.inboxOpen} page={page?.name} onPage={openPage} onFeedback={openFeedback} />
+        </aside>
         <div className="main-pane" inert={!!page}>
         {view === 'new-session' ? (
           <NewSession

@@ -8,6 +8,7 @@ import { formatCost, formatDuration, formatTokens } from './Dashboard';
 import { useDates } from './dates';
 import { contextPercent } from './ModelPicker';
 import { DetailsRow } from './DetailsRow';
+import { GlanceChip, useChipAnchor } from './GlanceStrip';
 import { useNow } from './now';
 import { Popover } from './Popover';
 
@@ -87,6 +88,7 @@ function useStandings(session: Session, project: Project | undefined, now: numbe
 
 export function UsageChip({ session, project, open, onToggle }: { session: Session; project: Project | undefined; open: boolean; onToggle: () => void }) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const anchor = useChipAnchor('usage', trigger);
   const dates = useDates();
   const now = Math.max(useNow(), Date.now());
   const standings = useStandings(session, project, now);
@@ -116,7 +118,7 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
     addToContextMenu(event, items);
   };
   return (
-    <span className="g-chip" onContextMenu={onContextMenu}>
+    <GlanceChip id="usage" onContextMenu={onContextMenu}>
       <button ref={trigger} type="button" title={tip} aria-label={label} aria-description={tip} aria-haspopup="dialog" aria-expanded={open} onClick={onToggle}>
         <Gauge className="sm" />
         <span className="meter" aria-hidden="true">
@@ -132,7 +134,7 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
         )}
       </button>
       {open && (
-        <Popover anchor={trigger} role="dialog" label="Usage" className="details" maxHeight={USAGE_MAX_HEIGHT} onClose={onToggle}>
+        <Popover anchor={anchor} role="dialog" label="Usage" className="details" maxHeight={USAGE_MAX_HEIGHT} onClose={onToggle}>
           <h4 tabIndex={-1} data-autofocus>
             <Gauge className="sm" />
             Usage
@@ -146,7 +148,7 @@ export function UsageChip({ session, project, open, onToggle }: { session: Sessi
           </ul>
         </Popover>
       )}
-    </span>
+    </GlanceChip>
   );
 }
 

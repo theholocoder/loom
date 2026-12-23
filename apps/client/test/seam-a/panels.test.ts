@@ -344,7 +344,7 @@ describe("the Inbox's width and whether it is shown", () => {
     const userDataDir = await before();
     const main = await startMain({ userDataDir });
     expect((await waitFor(main.api, 'settings', () => true)).inbox).toEqual(DEFAULT_INBOX);
-    await main.api.invoke('settings.set', { inbox: { width: 300.6 } });
+    expect((await main.api.invoke('settings.set', { inbox: { width: 300.6 } })).inbox).toEqual({ width: 301, open: null });
     expect((await main.api.invoke('settings.set', { inbox: { open: false } })).inbox).toEqual({ width: 301, open: false });
     expect((await main.api.invoke('settings.set', { inbox: { width: 10_000 } })).inbox).toEqual({ width: INBOX_WIDTH.max, open: false });
     expect((await main.api.invoke('settings.set', { inbox: { width: 10 } })).inbox).toEqual({ width: INBOX_WIDTH.min, open: false });
@@ -352,6 +352,23 @@ describe("the Inbox's width and whether it is shown", () => {
 
     const again = await startMain({ userDataDir });
     expect((await waitFor(again.api, 'settings', () => true)).inbox).toEqual({ width: INBOX_WIDTH.min, open: false });
+    expect((await again.api.invoke('settings.set', { inbox: { width: null, open: null } })).inbox).toEqual(DEFAULT_INBOX);
+  });
+
+  it.each([
+    [{ width: 360, open: false }, { width: null, open: false }],
+    [{ width: 300, open: true }, { width: 300, open: null }],
+    [{ width: 360, open: true }, DEFAULT_INBOX],
+  ])('leave out the defaults an older Loom kept with a choice: %j', async (stored, inbox) => {
+    const userDataDir = await before();
+    await (await startMain({ userDataDir })).close();
+    const db = new Database(join(userDataDir, 'loom.db'));
+    db.prepare("insert or replace into settings (key, value) values ('inbox', ?)").run(JSON.stringify(stored));
+    db.pragma('user_version = 44');
+    db.close();
+
+    const main = await startMain({ userDataDir });
+    expect((await waitFor(main.api, 'settings', () => true)).inbox).toEqual(inbox);
   });
 
   it('refuse a width that is not a number, or a shown that is not true or false', async () => {

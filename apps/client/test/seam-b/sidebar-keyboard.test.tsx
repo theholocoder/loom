@@ -316,3 +316,51 @@ describe('the focus, when its row changes', () => {
     expect(document.activeElement).toBe(document.body);
   });
 });
+
+describe('a sidebar folded and unfolded again', () => {
+  const foldBy = () => press('B', { ctrlKey: true, shiftKey: true });
+
+  it('keeps its Tab stop, and gives the focus back to the card that had it', async () => {
+    renderApp(three);
+    focus(button('Middle'));
+    expect(tabStops()[0]).toEqual(['Middle']);
+    await act(async () => foldBy());
+    expect(focused()).toBe('Show the Inbox');
+    await act(async () => foldBy());
+    expect(focused()).toBe('Middle');
+    expect(tabStops()[0]).toEqual(['Middle']);
+    press('ArrowDown');
+    expect(focused()).toBe('Last');
+  });
+
+  it('gives the focus to the next Tab stop when that card left meanwhile', async () => {
+    const { publish } = renderApp(three);
+    focus(button('Middle'));
+    await act(async () => foldBy());
+    await publish([three[0]!, three[2]!]);
+    expect(focused()).toBe('Show the Inbox');
+    await act(async () => foldBy());
+    expect([focused()]).toEqual(tabStops()[0]);
+  });
+
+  it('gives the focus to that card where it moved meanwhile', async () => {
+    const { change } = renderApp(three);
+    focus(button('Middle'));
+    await act(async () => foldBy());
+    await change(2, { mergeRequest: { number: 4, url: 'https://github.com/acme/loom/pull/4' }, pinned: true });
+    await act(async () => foldBy());
+    expect(focused()).toBe('Middle');
+    expect(tabStops()[0]).toEqual(['Middle']);
+  });
+
+  it('leaves the focus where the user took it meanwhile', async () => {
+    renderApp(three);
+    fireEvent.click(button('First'));
+    focus(button('Middle'));
+    await act(async () => foldBy());
+    const title = within(screen.getByRole('region', { name: 'Session header' })).getByRole('button', { name: 'First' });
+    focus(title);
+    await act(async () => foldBy());
+    expect(document.activeElement).toBe(title);
+  });
+});

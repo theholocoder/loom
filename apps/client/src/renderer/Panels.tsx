@@ -94,7 +94,7 @@ export interface PanelsControl {
 }
 
 export function usePanels(sessionId: number, hasGit: boolean): PanelsControl {
-  const { narrow } = useWindowLayout();
+  const { sideIsDrawer } = useWindowLayout();
   const api = useApi();
   const stored = useTopic('panels', { sessionId });
   const [local, setLocal] = useState<SessionPanels>();
@@ -107,7 +107,7 @@ export function usePanels(sessionId: number, hasGit: boolean): PanelsControl {
   const [moved, setMoved] = useState<PanelId>();
   const [dragging, setDragging] = useState<PanelId>();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  useEffect(() => setDrawerOpen(false), [narrow]);
+  useEffect(() => setDrawerOpen(false), [sideIsDrawer]);
   const [review, setReview] = useState<PanelId>();
   const reviewing = useRef(review);
   reviewing.current = review;
@@ -139,9 +139,9 @@ export function usePanels(sessionId: number, hasGit: boolean): PanelsControl {
     if (reviewing.current === panel || lacksGit(panel)) return;
     if (reviewing.current && (areaOf(latest.current, panel) ?? panelArea(layoutNow, kindOf(panel))) === 'side') setReview(undefined);
     const next = update((state) => showing(inLayout(state, layoutNow), panel, layoutNow));
-    if (narrow && next && panelsIn(next.side).includes(panel)) setDrawerOpen(true);
+    if (sideIsDrawer && next && panelsIn(next.side).includes(panel)) setDrawerOpen(true);
   };
-  const sideShownIn = (state: SessionPanels) => state.side.open && (!narrow || drawerOpen);
+  const sideShownIn = (state: SessionPanels) => state.side.open && (!sideIsDrawer || drawerOpen);
   const newTerminal = async (layoutNow = layout.value) => {
     if (opening.current) return;
     opening.current = true;
@@ -150,7 +150,7 @@ export function usePanels(sessionId: number, hasGit: boolean): PanelsControl {
     if (!latest.current[area].open) update((state) => ({ ...state, [area]: { ...state[area], open: true } }));
     if (area === 'side') {
       setReview(undefined);
-      if (narrow) setDrawerOpen(true);
+      if (sideIsDrawer) setDrawerOpen(true);
     }
     try {
       const terminal = await api.invoke('terminals.open', { sessionId, ...START_SIZE });
@@ -166,11 +166,11 @@ export function usePanels(sessionId: number, hasGit: boolean): PanelsControl {
     const state = latest.current[area];
     if (area === 'side' && reviewing.current) {
       setReview(undefined);
-      if (narrow) setDrawerOpen(true);
+      if (sideIsDrawer) setDrawerOpen(true);
       if (!state.open) update((all) => ({ ...all, side: { ...all.side, open: true } }));
       return;
     }
-    if (area === 'side' && narrow) {
+    if (area === 'side' && sideIsDrawer) {
       if (drawerOpen && state.open) return setDrawerOpen(false);
       setDrawerOpen(true);
       if (!state.open) update((all) => ({ ...all, side: { ...all.side, open: true } }));
@@ -189,7 +189,7 @@ export function usePanels(sessionId: number, hasGit: boolean): PanelsControl {
     const next = samePlace(was, to) ? layout.value : layout.setPlace(kind, to);
     if (reviewing.current && ((to.area === 'side' && from.area !== 'side') || reviewing.current === panel)) setReview(undefined);
     update((state) => showing(inLayout(withPanelAt(state, panel, to, { at, shown: true }), next), panel, next));
-    if (narrow && from.area !== to.area) setDrawerOpen(to.area === 'side');
+    if (sideIsDrawer && from.area !== to.area) setDrawerOpen(to.area === 'side');
     setMoved(panel);
   }
 
@@ -210,7 +210,7 @@ export function usePanels(sessionId: number, hasGit: boolean): PanelsControl {
   return {
     ready: !!stored,
     state: current,
-    drawer: narrow,
+    drawer: sideIsDrawer,
     sideShown,
     closeDrawer: () => setDrawerOpen(false),
     review,

@@ -57,7 +57,7 @@ const SETTINGS = {
   approvals: fields(DEFAULT_APPROVALS, eachPart(DEFAULT_APPROVALS, checkApprovalSetting), { what: 'The approval settings', part: 'an approval category' }),
   notifications: fields(DEFAULT_NOTIFICATIONS, eachPart(DEFAULT_NOTIFICATIONS, trueOrFalse('Whether a notification is on')), { what: 'The notification settings', part: 'a kind of notification' }),
   layout: { default: DEFAULT_LAYOUT, read: readLayout },
-  inbox: fields(DEFAULT_INBOX, { width: inboxWidth, open: trueOrFalse('Whether the Inbox is shown') }, { what: "The Inbox's settings", part: "part of the Inbox's settings" }),
+  inbox: fields(DEFAULT_INBOX, { width: orNull(inboxWidth), open: orNull(trueOrFalse('Whether the Inbox is shown')) }, { what: "The Inbox's settings", part: "part of the Inbox's settings" }),
   groupByProject: checked(false, trueOrFalse('Whether lists are grouped by Project')),
   showEssentials: checked(true, trueOrFalse('Whether Essentials is shown')),
   lastSession: { default: undefined, read: (stored) => (Number.isSafeInteger(stored) ? (stored as number) : undefined) },
@@ -277,6 +277,10 @@ function trueOrFalse(what: string): Check<boolean> {
     checkTrueOrFalse(value, what);
     return value;
   };
+}
+
+function orNull<V>(check: Check<V>): Check<V | null> {
+  return (value, context) => (value === null ? null : check(value, context));
 }
 
 function wholeAtLeastOne(wrong: string): Check<number> {
