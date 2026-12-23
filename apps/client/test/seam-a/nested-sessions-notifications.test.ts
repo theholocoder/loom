@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, tempMachine, until, waitFor, type AcpMessage, type AcpTurn, type MainHarness, type Machine } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
@@ -226,6 +228,107 @@ describe('Nested session notifications', () => {
       expect(prompted(items).at(-1)).toEqual({ text: '', notifications: [{ sessionId: 2, title: 'Login bug', kind: 'finished' }] });
       expect(promptsTo(machine, 'Fix it.').at(-1)).toContain('Please add a test');
     });
+
+    async function pollEnded(main: MainHarness) {
+      await main.elapse(3 * MINUTE);
+      await waitFor(main.api, 'sessions', session(2, (s) => s.mergeRequestState !== 'open'));
+    }
+
+    it.each([
+      ['merged', 'had its Merge request #12 merged, and Loom archived it.'],
+      ['closed', 'had its Merge request #12 closed without merging, and Loom archived it.'],
+    ] as const)('tell the Parent session once that its Merge request was %s, which archived it', async (state, told) => {
+      const { machine, main, parent, forge } = await babysatNestedSession([{ chunks: ['Noted.'] }, { chunks: ['Next piece.'] }], [{ chunks: ['Fixed.'] }]);
+
+      forge({ state });
+      await pollEnded(main);
+
+      const items = await said(main, parent.id, 'Next piece.');
+      await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
+      expect(prompted(items).slice(2)).toEqual([{ text: '', notifications: [{ sessionId: 2, title: 'Login bug', kind: state, number: 12, archive: 'done' }] }]);
+      expect(promptsTo(machine, 'Follow the billing issues').at(-1)).toBe(`${HEADING}\n- Your Nested session 2 “Login bug” ${told}`);
+    });
+
+    it('tell the Parent session both that its Merge request was merged and that unsaved work kept it from being archived', async () => {
+      const { machine, main, parent, forge } = await babysatNestedSession([{ chunks: ['Noted.'] }, { chunks: ['Work left.'] }], [{ chunks: ['Fixed.'] }]);
+      const { workingCopy } = (await main.api.invoke('sessions.list')).find((s) => s.id === 2)!;
+      writeFileSync(join(workingCopy.path, 'notes.md'), 'Not committed yet\n');
+
+      forge({ state: 'merged' });
+      await pollEnded(main);
+
+      const items = await said(main, parent.id, 'Work left.');
+      expect((await main.api.invoke('sessions.list')).find((s) => s.id === 2)).toMatchObject({ status: 'waiting', waitingReason: 'unsaved-work' });
+      expect(prompted(items).slice(2)).toEqual([{ text: '', notifications: [{ sessionId: 2, title: 'Login bug', kind: 'merged', number: 12, archive: 'unsaved-work' }] }]);
+      expect(promptsTo(machine, 'Follow the billing issues').at(-1)).toBe(`${HEADING}\n- Your Nested session 2 “Login bug” had its Merge request #12 merged, but Loom didn't archive it: its worktree has unsaved work.`);
+    });
+
+    it('of several merges while the Parent session works go together, in one turn', async () => {
+      const machine = tempMachine();
+      const pieces = [
+        { id: 2, issue: 31, title: 'Login bug', branch: 'loom/31-fix-login-bug', number: 12 },
+        { id: 3, issue: 32, title: 'Logout bug', branch: 'loom/32-fix-logout-bug', number: 13 },
+      ];
+      const issues = pieces.map(({ issue, title }) => ({ number: issue, title: `Fix ${title.toLowerCase()}`, body: '', url: `https://github.com/theholocoder/loom/issues/${issue}` }));
+      const forge = (activity: Record<string, unknown> = {}) =>
+        machine.installForgeCli('gh', { signedInHosts: ['github.com'], issues, mergeRequests: pieces.map(({ number, branch }) => ({ number, branch, url: `https://github.com/theholocoder/loom/pull/${number}`, ...activity })) });
+      forge();
+      machine.installOpencode({
+        version: 'opencode v2.1.4',
+        integrations: signedIn,
+        acp: {
+          turns: [],
+          promptTurns: { 'Follow the billing issues': [{ chunks: [...pieces.map(({ issue, title }) => startSession({ prompt: `Fix ${title}.`, title, issue: `#${issue}` })), { hold: 'parent' }, 'Done.'] }, { chunks: ['Both merged.'] }], 'Fix Login bug.': [{ chunks: ['Fixed.'] }], 'Fix Logout bug.': [{ chunks: ['Fixed.'] }] },
+        },
+      });
+      const checkout = machine.gitClone(machine.gitOrigin('loom', 'main'), 'loom');
+      git(checkout, 'remote', 'set-url', 'origin', 'https://github.com/theholocoder/loom.git');
+      const { main, project } = await withNestedSessions(machine, checkout);
+      await waitFor(main.api, 'projects', (projects) => projects.some((p) => p.forge.state === 'available'));
+      const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Follow the billing issues' });
+      for (const { id } of pieces) await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.babysit?.lastPollAt !== undefined));
+
+      forge({ state: 'merged' });
+      await main.elapse(3 * MINUTE);
+      for (const { id } of pieces) await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'merge-request-ended'), { sessionId: id });
+      machine.release('parent');
+
+      const items = await said(main, parent.id, 'Both merged.');
+      await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
+      const turns = prompted(items).slice(1);
+      expect(turns).toHaveLength(1);
+      expect(turns[0]!.notifications!.filter((n) => n.kind !== 'finished').sort((x, y) => x.sessionId - y.sessionId)).toEqual(pieces.map(({ id, title, number }) => ({ sessionId: id, title, kind: 'merged', number, archive: 'done' })));
+    });
+
+    it('tell the Parent session once of a merge whose archive failed, with why', async () => {
+      const { machine, main, parent, forge } = await babysatNestedSession([{ chunks: ['Noted.'] }, { chunks: ['Archive failed.'] }], [{ chunks: ['Fixed.'] }]);
+      const { workingCopy } = (await main.api.invoke('sessions.list')).find((s) => s.id === 2)!;
+      git(workingCopy.path, 'worktree', 'lock', workingCopy.path);
+
+      forge({ state: 'merged' });
+      await pollEnded(main);
+
+      const items = await said(main, parent.id, 'Archive failed.');
+      await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
+      const { error } = (await main.api.invoke('sessions.list')).find((s) => s.id === 2)!;
+      expect(error).toContain('is still there');
+      expect(prompted(items).slice(2)).toEqual([{ text: '', notifications: [{ sessionId: 2, title: 'Login bug', kind: 'failed', detail: `its Merge request #12 was merged, but Loom couldn't archive it: ${error}` }] }]);
+      expect(promptsTo(machine, 'Follow the billing issues')).toHaveLength(3);
+    });
+
+    it('still tell the Parent session of a merge whose archive was undone while it was held, no longer saying it is archived', async () => {
+      const { machine, main, parent, forge } = await babysatNestedSession([{ chunks: ['Noted.'] }, { chunks: [{ hold: 'parent' }, 'Busy.'] }, { chunks: ['Merge noted.'] }], [{ chunks: ['Fixed.'] }]);
+      await main.api.invoke('sessions.send', { id: parent.id, prompt: 'Look at the invoices.' });
+
+      forge({ state: 'merged' });
+      await pollEnded(main);
+      await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'merge-request-ended'), { sessionId: 2 });
+      expect(await main.api.invoke('sessions.unarchive', { id: 2 })).toEqual({ reopened: true });
+      machine.release('parent');
+
+      await said(main, parent.id, 'Merge noted.');
+      expect(promptsTo(machine, 'Follow the billing issues').at(-1)).toBe(`${HEADING}\n- Your Nested session 2 “Login bug” had its Merge request #12 merged.`);
+    });
   });
 
   it("wait for the user's next message once the user stopped the Parent session, rather than start it again", async () => {
@@ -300,5 +403,92 @@ describe('Nested session notifications', () => {
     const items = await said(main, parent.id, 'Both noted.');
     await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
     expect(prompted(items).slice(1)).toEqual([{ text: '/src/cart.ts throws on checkout', notifications: [{ sessionId: 2, title: 'Cart', kind: 'finished' }] }]);
+  });
+
+  describe('on an archive', () => {
+    const HOUR = 60 * 60_000;
+    const DAY = 24 * HOUR;
+
+    async function parentOfCart(parentThen: AcpTurn[]) {
+      const { machine, checkout } = parentMachine({ prompt: 'Redesign the checkout', chunks: [startSession({ prompt: 'Write the cart', title: 'Cart' }), 'Done.'], then: [{ chunks: ['Noted.'] }, ...parentThen] }, { 'Write the cart': [{ chunks: ['Cart written.'] }] });
+      const { main, project } = await withNestedSessions(machine, checkout);
+      const parent = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', branch: 'loom/checkout-redesign', prompt: 'Redesign the checkout' });
+      await said(main, parent.id, 'Noted.');
+      await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
+      return { machine, main, parent };
+    }
+
+    it('by the user tell the Parent session who archived it', async () => {
+      const { machine, main, parent } = await parentOfCart([{ chunks: ['Cart gone.'] }]);
+
+      await main.api.invoke('sessions.archive', { id: 2 });
+
+      const items = await said(main, parent.id, 'Cart gone.');
+      expect(prompted(items).slice(2)).toEqual([{ text: '', notifications: [{ sessionId: 2, title: 'Cart', kind: 'archived', by: 'user' }] }]);
+      expect(promptsTo(machine, 'Redesign the checkout').at(-1)).toBe(`${HEADING}\n- Your Nested session 2 “Cart” was archived by the user.`);
+    });
+
+    it('by Loom, once left Waiting, tell the Parent session so', async () => {
+      const { machine, main, parent } = await parentOfCart([]);
+      await main.api.invoke('sessions.snooze', { id: parent.id, until: main.clock.now() + 7 * DAY });
+      await main.api.invoke('settings.set', { autoArchive: { on: true, days: 1 } });
+
+      await main.elapse(DAY + 2 * HOUR);
+
+      const items = await said(main, parent.id, 'Started.');
+      expect(prompted(items).slice(2)).toEqual([{ text: '', notifications: [{ sessionId: 2, title: 'Cart', kind: 'archived', by: 'loom' }] }]);
+      expect(machine.acpMessages().filter((m) => m.message.method === 'session/prompt').map(textOf).at(-1)).toBe(`${HEADING}\n- Your Nested session 2 “Cart” was archived by Loom, after being left Waiting.`);
+    });
+
+    it('by Loom of a Parent session left Waiting too start no turn in it', async () => {
+      const { main, parent } = await parentOfCart([]);
+      await main.api.invoke('settings.set', { autoArchive: { on: true, days: 1 } });
+
+      await main.elapse(DAY + 2 * HOUR);
+
+      await waitFor(main.api, 'sessions', (list) => list.every((s) => s.status === 'archived'));
+      await waitFor(main.api, 'cleanupNotice', (notice) => notice?.kind === 'auto-archived' && notice.sessionIds.length === 2);
+      expect(prompted(await waitFor(main.api, 'transcript', () => true, { sessionId: parent.id }))).toHaveLength(2);
+    });
+
+    it('the Parent session did itself tell it nothing', async () => {
+      const { machine, main, parent } = await parentOfCart([{ chunks: [loomTool('archive_session', { session: 2 }), 'Archived it.'] }, { chunks: ['Carried on.'] }]);
+
+      await main.api.invoke('sessions.send', { id: parent.id, prompt: 'Archive the cart.' });
+      await said(main, parent.id, 'Archived it.');
+      await waitFor(main.api, 'sessions', session(2, (s) => s.status === 'archived'));
+      await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
+      await main.api.invoke('sessions.send', { id: parent.id, prompt: 'Carry on.' });
+
+      const items = await said(main, parent.id, 'Carried on.');
+      expect(prompted(items).slice(2)).toEqual([{ text: 'Archive the cart.' }, { text: 'Carry on.' }]);
+      expect(promptsTo(machine, 'Redesign the checkout').at(-1)).toBe('Carry on.');
+    });
+
+    it("along with the Parent session's own tell it nothing, once reopened either", async () => {
+      const { main, parent } = await parentOfCart([{ chunks: ['Back.'] }]);
+
+      expect(await main.api.invoke('sessions.archive', { id: parent.id })).toEqual({ archived: true });
+      expect((await main.api.invoke('sessions.list')).map((s) => s.status)).toEqual(['archived', 'archived']);
+      await main.api.invoke('sessions.send', { id: parent.id, prompt: 'Back to it.' });
+
+      const items = await waitFor(main.api, 'transcript', (all) => prompted(all).length === 3, { sessionId: parent.id });
+      expect(prompted(items).at(-1)).toEqual({ text: 'Back to it.' });
+    });
+
+    it('undone while they are held are dropped', async () => {
+      const { machine, main, parent } = await parentOfCart([{ chunks: [{ hold: 'parent' }, 'Busy.'] }, { chunks: ['Carried on.'] }]);
+      await main.api.invoke('sessions.send', { id: parent.id, prompt: 'Look at the totals.' });
+      await main.api.invoke('sessions.archive', { id: 2 });
+      expect(await main.api.invoke('sessions.unarchive', { id: 2 })).toEqual({ reopened: true });
+      machine.release('parent');
+      await said(main, parent.id, 'Busy.');
+      await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
+
+      await main.api.invoke('sessions.send', { id: parent.id, prompt: 'Carry on.' });
+
+      const items = await said(main, parent.id, 'Carried on.');
+      expect(prompted(items).slice(2)).toEqual([{ text: 'Look at the totals.' }, { text: 'Carry on.' }]);
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { Bell, ChevronRight, CirclePause, Layers, MessageSquareText, type LucideIcon } from 'lucide-react';
+import { Archive, Bell, ChevronRight, CirclePause, GitMerge, GitPullRequestClosed, Layers, MessageSquareText, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { NestedSessionAction, NestedSessionNotification, NestedSessionNotificationKind, LoomApi, Session, SessionAskItem, TranscriptItem, UnsavedSession, UnsavedWork } from '../shared/api';
 import { heldBackTogether, NOTIFICATION_HAPPENED, delegationInstructionsError } from '../shared/nested-sessions';
@@ -107,6 +107,9 @@ const NOTIFICATION_LOOKS: Record<NestedSessionNotificationKind, { icon: LucideIc
   approval: waitingLook('approval'),
   babysit: waitingLook('feedback'),
   message: { icon: MessageSquareText, className: 'muted' },
+  merged: { icon: GitMerge, className: 'tone-accent' },
+  closed: { icon: GitPullRequestClosed, className: 'muted' },
+  archived: { icon: Archive, className: 'muted' },
 };
 
 export function NotificationLabels({ notifications, onOpen }: { notifications: NestedSessionNotification[]; onOpen?: (session: Session) => void }) {

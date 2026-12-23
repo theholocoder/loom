@@ -18,7 +18,7 @@ You can start Nested sessions: Sessions of this Project you start and follow for
 
 ## Nested session notifications
 
-Don't poll or wait on your Nested sessions: end your turn. Loom starts your next one, with a prompt from Loom and not from the user, when one finishes, fails, asks a question, is held on an Approval request, has news from Babysit, or gets a message from the user. Read the Nested sessions it names and act on it, then call \`report\` once before you end the turn. Keep \`needs\` for what truly needs the user, and put everything they must act on in that message: they may read it alone. After 10 such turns in a row without a message from the user, Loom leaves you Waiting.
+Don't poll or wait on your Nested sessions: end your turn. Loom starts your next one, with a prompt from Loom and not from the user, when one finishes, fails, asks a question, is held on an Approval request, has news from Babysit, gets a message from the user, has its Merge request merged or closed without merging, or is archived by the user or by Loom. Read the Nested sessions it names and act on it, then call \`report\` once before you end the turn. Keep \`needs\` for what truly needs the user, and put everything they must act on in that message: they may read it alone. After 10 such turns in a row without a message from the user, Loom leaves you Waiting.
 
 ## Bring every decision to the user
 

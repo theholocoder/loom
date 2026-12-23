@@ -164,9 +164,12 @@ describe('archiving or deleting a Session with Nested sessions', () => {
 
     it("archives a Nested session with its own, leaving its Parent session alone", async () => {
       const { machine, checkout } = threeLevels();
-      const { main, cart } = await withANestedSessionOfANestedSession(machine, checkout);
+      const { main, parent, cart } = await withANestedSessionOfANestedSession(machine, checkout);
 
       expect(await main.api.invoke('sessions.archive', { id: cart.id })).toEqual({ archived: true });
+      const items = await waitFor(main.api, 'transcript', (all) => all.some((i) => i.kind === 'user' && i.notifications?.some((n) => n.kind === 'archived')), { sessionId: parent.id });
+      expect(items.flatMap((i) => (i.kind === 'user' ? (i.notifications ?? []) : [])).filter((n) => n.kind === 'archived')).toEqual([{ sessionId: cart.id, title: 'Cart', kind: 'archived', by: 'user' }]);
+      await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
       expect(await statuses(main)).toEqual({ 'Redesign the checkout': 'waiting', Cart: 'archived', 'Cart totals': 'archived' });
     });
 

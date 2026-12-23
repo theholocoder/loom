@@ -27,6 +27,9 @@ export const NOTIFICATION_HAPPENED: Record<NestedSessionNotificationKind, string
   approval: 'is held on an Approval request',
   babysit: 'has news on its Merge request',
   message: 'got a message from you',
+  merged: 'had its Merge request merged',
+  closed: 'had its Merge request closed without merging',
+  archived: 'was archived',
 };
 
 export function startedByNotifications(item: Extract<TranscriptItem, { kind: 'user' }>): boolean {
