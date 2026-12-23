@@ -1,6 +1,7 @@
 import { plainText } from './plain-text';
 
 const REPLY_EXCERPT_LENGTH = 200;
+const REPLYING = 'Replying to your message:';
 
 export function markdownQuote(text: string): string[] {
   return text
@@ -20,5 +21,12 @@ export function replyExcerpt(message: string): string {
 }
 
 export function replyPrompt(excerpt: string, prompt: string): string {
-  return ['Replying to your message:', '', ...markdownQuote(excerpt), '', prompt.trim()].join('\n').trimEnd();
+  return [REPLYING, '', ...markdownQuote(excerpt), '', prompt.trim()].join('\n').trimEnd();
+}
+
+export function withoutReplyQuote(prompt: string): string {
+  if (!prompt.startsWith(`${REPLYING}\n\n>`)) return prompt;
+  const lines = prompt.split('\n').slice(2);
+  const quoted = lines.findIndex((line) => !line.startsWith('>'));
+  return quoted === -1 ? prompt : lines.slice(quoted).join('\n').trim();
 }

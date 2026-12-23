@@ -200,6 +200,7 @@ just dev            # build the bridge and start Loom
 | `Ctrl Shift M` | Show or create the Merge request |
 | `` Ctrl ` `` | Toggle the terminal |
 | `Ctrl B` / `Ctrl Shift B` | Toggle the Side area / the Inbox |
+| `Ctrl Shift O` | The conversation's Outline |
 | `Ctrl I` | Session details |
 | `Ctrl Shift E` | Open in editor |
 | `Ctrl Shift Enter` | Retry the last prompt |

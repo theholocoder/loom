@@ -6,6 +6,7 @@ const KEYS_UP = new Set(['ArrowUp', 'PageUp', 'Home']);
 export interface ConversationFoot {
   attach: RefCallback<HTMLElement>;
   goToFoot: () => void;
+  followIfThere: () => void;
 }
 
 export function useConversationFoot(chat: RefObject<HTMLElement | null>): ConversationFoot {
@@ -16,6 +17,12 @@ export function useConversationFoot(chat: RefObject<HTMLElement | null>): Conver
     if (!view) return;
     view.scrollTop = view.scrollHeight - view.clientHeight;
     lastTop.current = view.scrollTop;
+  };
+  const followIfThere = () => {
+    const view = chat.current;
+    if (!view) return;
+    lastTop.current = view.scrollTop;
+    following.current = view.scrollHeight - view.scrollTop - view.clientHeight < 1;
   };
   const attach = useCallback((view: HTMLElement | null) => {
     chat.current = view;
@@ -86,5 +93,6 @@ export function useConversationFoot(chat: RefObject<HTMLElement | null>): Conver
       following.current = true;
       toFoot();
     },
+    followIfThere,
   };
 }

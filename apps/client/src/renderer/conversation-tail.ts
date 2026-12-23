@@ -9,6 +9,7 @@ export interface ConversationTail {
   hasEarlier: boolean;
   showEarlier: () => void;
   showTurn: (itemId: number) => void;
+  showStart: () => void;
   backToLatest: () => void;
   foot: ConversationFoot;
 }
@@ -31,6 +32,11 @@ export function useConversationTail(items: TranscriptItem[], conversation: RefOb
     const all = messages();
     const target = all.filter((m) => Number(m.dataset.itemId) <= itemId).at(-1) ?? all[0];
     target?.scrollIntoView?.({ block: 'start' });
+    foot.followIfThere();
+  };
+  const scrollToStart = () => {
+    if (conversation.current) conversation.current.scrollTop = 0;
+    foot.followIfThere();
   };
   const showFrom = (at: number, then: () => void) => {
     afterShowing.current = then;
@@ -53,6 +59,10 @@ export function useConversationTail(items: TranscriptItem[], conversation: RefOb
       const turnAt = starts.findLast((at) => items[at]!.id <= itemId) ?? 0;
       if (turnAt >= firstShownAt) scrollToTurn(itemId);
       else showFrom(turnAt, () => scrollToTurn(itemId));
+    },
+    showStart: () => {
+      if (firstShownAt === 0) scrollToStart();
+      else showFrom(0, scrollToStart);
     },
     backToLatest: () => {
       if (from === undefined) return foot.goToFoot();

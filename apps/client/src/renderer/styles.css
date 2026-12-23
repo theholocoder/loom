@@ -103,6 +103,33 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--line); 
 .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .convo, .main { --col: 760px; --gutter: 28px; --chat-pad: max(var(--gutter), calc((100% - var(--col)) / 2)); }
 .chat { flex: 1; overflow: auto; scrollbar-gutter: stable; padding: 20px calc(var(--chat-pad) - 10px) 20px var(--chat-pad); }
+.conversation, .conversation-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.conversation { --handle-right: max(10px, calc(var(--chat-pad) - 34px)); position: relative; overflow: hidden; }
+.conversation .chat { position: relative; }
+.conversation-view { transform-origin: 50% var(--zoom-y, 50%); transition: transform .28s cubic-bezier(.2, .7, .2, 1), opacity .2s; }
+.conversation.zoomed > .conversation-view { transform: scale(.9); opacity: 0; }
+.turn-tint { position: absolute; left: calc(var(--chat-pad) - 12px); right: calc(var(--chat-pad) - 12px); border-radius: 12px; background: var(--accent); opacity: .07; pointer-events: none; }
+.turn-handle { position: absolute; top: 0; right: var(--handle-right); width: 18px; height: 28px; padding: 0; justify-content: center; border: 0; background: none; color: var(--muted); opacity: .7; cursor: grab; }
+.turn-handle::after { content: ''; position: absolute; inset: -6px -4px -6px -8px; }
+.turn-handle:hover, .conversation.zoomed > .turn-handle { background: var(--hover); opacity: 1; }
+.turn-handle:hover, .conversation.scrubbing > .turn-handle { color: var(--accent); }
+.conversation.scrubbing, .conversation.scrubbing * { cursor: grabbing; }
+.outline { position: absolute; inset: 0; overflow: auto; scrollbar-gutter: stable; padding: 14px calc(max(var(--chat-pad), 44px) - 10px) 20px calc(max(var(--chat-pad), 28px) - 12px); background: var(--bg); transform-origin: 50% var(--zoom-y, 50%); animation: outline-in .28s cubic-bezier(.2, .7, .2, 1); }
+.outline.leaving { animation: outline-out .22s ease-in forwards; pointer-events: none; }
+@keyframes outline-in { from { transform: scale(1.05); opacity: 0; } }
+@keyframes outline-out { to { transform: scale(1.05); opacity: 0; } }
+.outline-turn { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; width: 100%; padding: 7px 12px; border: 0; border-radius: 8px; background: none; text-align: left; --ring-offset: -2px; }
+.outline-turn[aria-current] { background: var(--sel); }
+.conversation.scrubbing .outline-turn { background: none; }
+.outline-turn[data-target], .conversation.scrubbing .outline-turn[data-target] { background: var(--sel); box-shadow: inset 0 0 0 1px var(--accent); }
+.outline-turn > .asked, .outline-turn > .answered { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.outline-turn > .asked { font-weight: 600; }
+.outline-turn > .answered { color: var(--muted); font-size: 13px; }
+.outline-turn > .when { display: flex; gap: 12px; justify-content: flex-end; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.outline-turn .mark { color: var(--accent); font-weight: 600; }
+.outline-start { position: absolute; top: 8px; right: calc(var(--handle-right) - 3px); width: 24px; height: 24px; padding: 0; justify-content: center; border-radius: 50%; background: var(--panel); color: var(--muted); }
+.outline-start:hover { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .conversation-view { transition: none; } .outline, .outline.leaving { animation: none; } .outline.leaving { display: none; } }
 .msg { margin: 10px 0; overflow-wrap: anywhere; line-height: 1.6; }
 .msg.user { display: flex; flex-direction: column; align-items: flex-end; margin: 14px 0 4px; }
 .notification-labels { align-self: stretch; margin: 16px 0 4px; }
@@ -1283,7 +1310,7 @@ input.toggle:disabled { cursor: not-allowed; }
 [data-density="compact"] .B-item .hover-actions { margin-top: 3px; }
 [data-density="compact"] .section-head { padding: 6px 12px; }
 [data-density="compact"] .main-head { padding: 6px 16px; }
-[data-density="compact"] .convo, [data-density="compact"] .main { --gutter: 20px; }
+[data-density="compact"] .convo, [data-density="compact"] .main { --gutter: 26px; }
 [data-density="compact"] .chat { padding-block: 12px; }
 [data-density="compact"] .msg { margin-block: 6px 2px; line-height: 1.5; }
 [data-density="compact"] .msg.user .bubble { padding: 5px 12px; }
