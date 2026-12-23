@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import type { AgentRecovery, HelperModelSettings, AgentStatus, Checkout, CleanupNotice, Commands, NestedSessionAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { awaitsWorktree, helperModelOn, modelNameIn, usesGit, withoutGitDetails } from '../shared/api';
+import { placeOf } from '../shared/panels';
 import { slashed, within } from '../shared/paths';
 import type { AgentAdapter } from './agents/adapter';
 import { AcpAdapter } from './agents/acp-adapter';
@@ -20,6 +21,8 @@ import { bridgeBinaryPath } from './environments/bridge-path';
 import { attachmentsDirOf, tempDirOf } from './environments/folders';
 import { BridgeNotInstalled, Environment, type SpawnBridge } from './environments/environment';
 import type { ToolCall } from './environments/bridge-connection';
+import { Browser } from './browser/browser';
+import type { PageEngine } from './browser/page';
 import { Projects } from './projects/projects';
 import { MyForge } from './projects/my-forge';
 import { Attachments } from './sessions/attachments';
@@ -72,6 +75,7 @@ export interface LoomOptions {
   sqliteDriver?: SqliteDriver;
   sendFeedback?: (feedback: Feedback) => void;
   readUsage?: boolean;
+  browser?: PageEngine;
 }
 
 export interface Loom {
@@ -292,6 +296,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const hasGit = (session: Session) => usesGit(session, projectService.get(session.projectId));
   const panels = await Panels.load(db, {
     layout: () => settingsService.value.layout,
+    browser: () => settingsService.value.browser,
     ended: (id) => terminals.ended(id),
     usesGit: (id) => {
       const session = sessionService.list().find((s) => s.id === id);
@@ -311,6 +316,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
         autoArchive: () => void sessionService.archiveLeftWaiting(),
         agentsOff: () => adoptFirstReady(),
         modelPrices: () => usageSync.repriced(),
+        browser: () => browser.switched(),
         nestedSessions: () => sessionService.nestedSessionsSwitched(),
         preReleases: () => updates.setPreReleases(settingsService.value.preReleases),
       },
@@ -449,6 +455,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
     onChange: (sessionId) => panels.terminalsChanged(sessionId),
   });
+  const browser = new Browser({ engine: options.browser, on: () => settingsService.value.browser, session: sessionOf });
   const sessionForge = new SessionForge({
     session: sessionOf,
     project: (id) => projectService.get(id),
@@ -508,6 +515,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       publishSessions(list);
       babysit?.sessionsChanged(list);
       terminals.sessionsChanged(list);
+      browser.sessionsChanged(list);
     },
     linkNamedIssue: (id, issue) => sessionForge.linkNamedIssue(id, issue),
     onNews: (id, reason) => notifications.news(id, reason),
@@ -638,6 +646,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     reviewThreads: ({ sessionId }, listener) => babysitter.subscribeThreads(sessionId, listener),
     terminals: ({ sessionId }, listener) => terminals.subscribeList(sessionId, listener),
     terminalOutput: ({ id }, listener) => terminals.subscribeOutput(id, listener),
+    browserPage: ({ sessionId }, listener) => browser.subscribe(sessionId, listener),
     servers: ({ sessionId }, listener) => servers.subscribe(sessionId, listener),
     subagents: ({ sessionId }, listener) => sessionService.subscribeSubagents(sessionId, listener),
     agentCommands: ({ sessionId }, listener) => sessionService.subscribeAgentCommands(sessionId, listener),
@@ -724,6 +733,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       return changed;
     },
     'settings.systemLocale': () => options.systemLocale || ownLocale(),
+    'browser.open': ({ id, address }) => browser.open(id, address),
+    'browser.reload': ({ id }) => browser.reload(id),
+    'browser.place': ({ id, rect, visible }) => browser.place(id, rect, visible),
+    'browser.still': ({ id }) => browser.still(id),
+    'browser.clearData': () => browser.clearData(),
     'window.showing': ({ sessionId }) => {
       if (sessionId !== null && typeof sessionId !== 'number') throw new Error('The Session shown is a Session id, or null for none.');
       showing = sessionId;
@@ -812,7 +826,8 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.setPanels': async ({ id, panels: state }) => {
       if (!sessionService.list().some((s) => s.id === id)) throw new Error(`unknown Session ${id}`);
       await settingsService.kept();
-      return panels.set(id, state);
+      await panels.set(id, state);
+      if (!placeOf(panels.of(id), 'browser')) browser.close(id);
     },
     'sessions.openInEditor': ({ id, file }) => openInSession(id, 'editor', file),
     'sessions.openInTerminal': ({ id }) => openInSession(id, 'terminal'),
@@ -884,6 +899,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       updates.stop();
       await scheduler.stop();
       await babysitter.stop();
+      browser.closeAll();
       await terminals.closeAll();
       sessionForge.stop();
       servers.close();

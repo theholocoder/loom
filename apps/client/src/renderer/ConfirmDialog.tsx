@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { ErrorAlert } from './action';
+import { Scrim } from './page-cover';
 
 export function ConfirmDialog({
   id,
@@ -27,8 +28,7 @@ export function ConfirmDialog({
     if (focusCancel) cancel.current?.focus();
   }, [focusCancel]);
   return (
-    <div
-      className="scrim"
+    <Scrim
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;
         e.preventDefault();
@@ -49,6 +49,6 @@ export function ConfirmDialog({
           {children}
         </div>
       </div>
-    </div>
+    </Scrim>
   );
 }

@@ -6,6 +6,7 @@ import { ErrorText } from './ErrorText';
 import { useApi } from './api';
 import { useToast } from './Toast';
 import { ErrorAlert, useAction } from './action';
+import { Scrim } from './page-cover';
 
 const KINDS: { kind: FeedbackKind; label: string; icon: typeof Bug; placeholder: string }[] = [
   { kind: 'bug', label: 'Something went wrong', icon: Bug, placeholder: 'What happened, and what did you expect?' },
@@ -30,8 +31,7 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
       onClose();
     });
   return createPortal(
-    <div
-      className="scrim"
+    <Scrim
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
@@ -86,7 +86,7 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </form>
-    </div>,
+    </Scrim>,
     document.body,
   );
 }

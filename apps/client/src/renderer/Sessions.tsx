@@ -1284,6 +1284,7 @@ export function SessionView({
         trail={viewed && <SubagentTrail session={session} subagent={viewed} subagents={subagents} asking={viewedAsk} onGoTo={goTo} onContextMenu={menu.onContextMenu} />}
         onShowChanges={() => panels.show('changes')}
         onShowMergeRequest={showMergeRequest}
+        onShowBrowser={() => panels.show('browser')}
         onShowIssue={() => panels.show('issue')}
         onShowSessions={() => panels.show('sessions')}
         onOpenSubagent={goTo}

@@ -45,6 +45,7 @@ import { useApi, useTopic } from './api';
 import { addToContextMenu, MenuButton, type ContextMenuSection } from './ContextMenu';
 import { PANELS, usePanelOffering, type PanelBadge, type PanelOffering } from './panel-kinds';
 import { useSessionPanels } from './panel-context';
+import { useCoversPage } from './page-cover';
 import { Popover } from './Popover';
 import { ResizeEdge } from './ResizeEdge';
 import { shortcutLabel, useBindings } from './shortcuts';
@@ -407,6 +408,8 @@ export function PanelArea({
     element.current?.querySelector<HTMLElement>(`#${tabIdOf(area, moved)}`)?.focus();
     onMoved();
   }, [moved, open.join()]);
+  useCoversPage(element, { reach: 'outside', when: drawer });
+  useCoversPage(element, { reach: 'everywhere', when: !!control.dragging });
   useDrawer(drawer, element, control.closeDrawer);
   useReview(!!reviewing, element, control.leaveReview);
   const Element = area === 'side' ? 'aside' : 'section';

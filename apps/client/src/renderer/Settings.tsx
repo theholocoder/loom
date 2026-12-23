@@ -20,7 +20,7 @@ import { Select } from './Popover';
 import { LeftoverWorktrees } from './LeftoverWorktrees';
 import { ModelPrices } from './ModelPrices';
 import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
-import { useAction } from './action';
+import { ErrorAlert, useAction } from './action';
 import { useToast } from './Toast';
 import { NESTED_SESSIONS_DESCRIPTION, DELEGATION_INSTRUCTIONS_EXAMPLE } from '../shared/nested-sessions';
 import { DelegationInstructionsSetting, TAKEN_AT_NEXT_START } from './NestedSessions';
@@ -439,6 +439,29 @@ function onOffSetting(read: (settings: SettingsValues) => boolean, change: (api:
 const AutoPromptDefault = onOffSetting((s) => s.autoPromptDefault, (api, on) => api.invoke('settings.set', { autoPromptDefault: on }));
 const SingleKeyShortcuts = onOffSetting((s) => s.keybindings.singleKeys, (api, on) => api.invoke('settings.setSingleKeyShortcuts', { on }));
 const AutoArchiveOn = onOffSetting((s) => s.autoArchive.on, (api, on) => api.invoke('settings.set', { autoArchive: { on } }));
+const BrowserOn = onOffSetting((s) => s.browser, (api, on) => api.invoke('settings.set', { browser: on }));
+
+function ClearBrowserData() {
+  const api = useApi();
+  const { busy, error, run } = useAction();
+  const [cleared, setCleared] = useState(false);
+  const clear = () =>
+    run(async () => {
+      setCleared(false);
+      await api.invoke('browser.clearData');
+      setCleared(true);
+    });
+  return (
+    <>
+      <button type="button" disabled={busy} onClick={clear}>
+        Clear browser data
+      </button>
+      {cleared && <span role="status">Cleared</span>}
+      <ErrorAlert error={error} />
+    </>
+  );
+}
+
 const NestedSessionsOn = onOffSetting((s) => s.nestedSessions, (api, on) => api.invoke('settings.set', { nestedSessions: on }));
 const PreReleases = onOffSetting((s) => s.preReleases, (api, on) => api.invoke('settings.set', { preReleases: on }));
 const DeleteMergedBranches = onOffSetting((s) => s.deleteMergedBranches, (api, on) => api.invoke('settings.set', { deleteMergedBranches: on }));
@@ -1107,6 +1130,19 @@ const SECTIONS: SettingsSection[] = [
         wide: true,
         shownWhen: (settings) => settings.nestedSessions,
         Control: DefaultDelegationInstructions,
+      },
+      {
+        title: 'Browser',
+        description: 'A Browser Panel in each Session, with a page you and the agent share. The agent can open the app it works on, look at it and use it while you watch.',
+        keywords: 'web page preview localhost panel',
+        Control: BrowserOn,
+      },
+      {
+        title: 'Browser data',
+        description: 'The cookies, sign-ins and files the Browser Panel keeps, shared by all Sessions and apart from your own browser’s.',
+        keywords: 'cookies cache sign out privacy web page',
+        shownWhen: (settings) => settings.browser,
+        Control: ClearBrowserData,
       },
     ],
   },

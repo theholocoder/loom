@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { ipcMain, session, type IpcMainEvent } from 'electron';
 import type { CommandName, LoomApi, TopicArgs, TopicName, Unsubscribe } from '../shared/api';
 import { IPC, type PageLoadId } from '../shared/ipc-channels';
 import { listChange, sentAsChanges } from '../shared/list-changes';
@@ -87,9 +87,14 @@ function endSubscriptions(page: LoadedPage): void {
   page.subscriptions.clear();
 }
 
+function fromLoomsWindow({ sender, senderFrame }: IpcMainEvent): boolean {
+  return sender.session === session.defaultSession && senderFrame === sender.mainFrame;
+}
+
 export function serveApi(api: LoomApi): void {
   // Sent like topic values, not with ipcMain.handle: Electron delivers a handle's reply out of order with them.
   ipcMain.on(IPC.invoke, async (event, pageLoadId: PageLoadId, call: number, command: CommandName, params: unknown) => {
+    if (!fromLoomsWindow(event)) return;
     const sender = event.sender;
     const answered = await answer(api, command, params);
     if (reachable(sender)) sender.send(IPC.answer, pageLoadId, call, answered);
@@ -97,11 +102,12 @@ export function serveApi(api: LoomApi): void {
 
   const subscriptions = new RendererSubscriptions(api);
   ipcMain.on(IPC.subscribe, (event, pageLoadId: PageLoadId, subscription: number, topic: TopicName, params: unknown) => {
+    if (!fromLoomsWindow(event)) return;
     try {
       subscriptions.subscribe(event.sender, pageLoadId, subscription, topic, params);
     } catch (error) {
       console.error(`renderer subscription to "${topic}" refused:`, error);
     }
   });
-  ipcMain.on(IPC.unsubscribe, (event, pageLoadId: PageLoadId, subscription: number) => subscriptions.unsubscribe(event.sender, pageLoadId, subscription));
+  ipcMain.on(IPC.unsubscribe, (event, pageLoadId: PageLoadId, subscription: number) => fromLoomsWindow(event) && subscriptions.unsubscribe(event.sender, pageLoadId, subscription));
 }

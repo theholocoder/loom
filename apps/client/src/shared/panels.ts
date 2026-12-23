@@ -19,7 +19,7 @@ export function samePlace(a: PanelPlace, b: PanelPlace): boolean {
   return a.area === b.area && a.stack === b.stack;
 }
 
-export const PANEL_KINDS = ['sessions', 'changes', 'merge-request', 'issue', 'skills', 'terminal'] as const;
+export const PANEL_KINDS = ['sessions', 'changes', 'merge-request', 'issue', 'skills', 'terminal', 'browser'] as const;
 export type PanelKind = (typeof PANEL_KINDS)[number];
 
 export const PANEL_DIMENSIONS = ['width', 'height'] as const;
@@ -48,6 +48,7 @@ export const PANEL_SPECS: Record<PanelKind, PanelKindSpec> = {
   'merge-request': { area: 'side', width: { min: 320, preferred: 400 }, height: { min: 160, preferred: 320 }, several: false },
   issue: { area: 'side', width: { min: 300, preferred: 380 }, height: { min: 120, preferred: 260 }, several: false },
   skills: { area: 'side', width: { min: 260, preferred: 340 }, height: { min: 120, preferred: 260 }, several: false },
+  browser: { area: 'side', width: { min: 320, preferred: 560 }, height: { min: 160, preferred: 340 }, several: false },
   terminal: { area: 'dock', width: { min: 320, preferred: 520 }, height: { min: 120, preferred: 280 }, several: true },
 };
 

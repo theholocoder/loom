@@ -1,4 +1,5 @@
 import type { Appearance } from './appearance';
+import type { BrowserPage, Rect } from './browser';
 import type { DateSettings } from './dates';
 import type { LayoutSettings, PanelArea, PanelDimension, PanelKind, PanelStack, SessionPanels } from './panels';
 import type { ProjectColor } from './projects';
@@ -1000,6 +1001,7 @@ export interface Settings extends Appearance, DateSettings {
   myMergeRequests: MyMergeRequestsView;
   myIssues: MyIssuesView;
   nestedSessions: boolean;
+  browser: boolean;
   delegationInstructions: string;
   preReleases: boolean;
 }
@@ -1469,6 +1471,11 @@ export interface Commands {
   'settings.systemLocale': { params: void; result: string };
   'settings.setPanelSize': { params: { kind: PanelKind; dimension: PanelDimension; size: number }; result: Settings };
   'settings.setPanelPlace': { params: { kind: PanelKind; area: PanelArea; stack?: PanelStack }; result: Settings };
+  'browser.open': { params: { id: number; address: string }; result: void };
+  'browser.reload': { params: { id: number }; result: void };
+  'browser.place': { params: { id: number; rect?: Rect; visible: boolean }; result: void };
+  'browser.still': { params: { id: number }; result: Uint8Array | null };
+  'browser.clearData': { params: void; result: void };
   'window.showing': { params: { sessionId: number | null }; result: void };
   'sessions.list': { params: void; result: Session[] };
   'sessions.searchConversations': { params: { words: string[] }; result: ConversationMatch[] };
@@ -1591,6 +1598,7 @@ export interface Topics {
   reviewThreads: ReviewThread[];
   terminals: TerminalInfo[];
   terminalOutput: TerminalOutput;
+  browserPage: BrowserPage | null;
   servers: Server[];
   database: DatabaseStatus;
   openSession: OpenSessionRequest | null;
@@ -1635,6 +1643,7 @@ export interface TopicParams {
   reviewThreads: { sessionId: number };
   terminals: { sessionId: number };
   terminalOutput: { id: number };
+  browserPage: { sessionId: number };
   servers: { sessionId: number };
   subagents: { sessionId: number };
   agentCommands: { sessionId: number };

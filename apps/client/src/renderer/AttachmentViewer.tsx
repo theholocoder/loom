@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from './appearance';
 import { FileView } from './FileDiffView';
+import { Scrim } from './page-cover';
 
 export type PreviewContent = { image: string } | { text: string };
 
@@ -47,8 +48,7 @@ function Viewer({ viewed: { id, name, content }, index, count, go, onClose }: { 
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, []);
   return createPortal(
-    <div
-      className="scrim"
+    <Scrim
       onMouseDown={(event) => {
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
@@ -77,7 +77,7 @@ function Viewer({ viewed: { id, name, content }, index, count, go, onClose }: { 
           <StepButton label="Next attachment" className="next" icon={ChevronRight} atEnd={index === count - 1} onClick={() => go(1)} />
         </>
       )}
-    </div>,
+    </Scrim>,
     document.body,
   );
 }

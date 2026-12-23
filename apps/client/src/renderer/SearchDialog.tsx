@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
+import { Scrim } from './page-cover';
 
 export interface SearchDialogProps {
   label: string;
@@ -15,7 +16,7 @@ export function SearchDialog({ label, className, icon: Icon, search, onKeyDown, 
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   return (
-    <div className="scrim palette-scrim" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <Scrim className="scrim palette-scrim" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div
         className={className ? `popover palette ${className}` : 'popover palette'}
         role="dialog"
@@ -35,6 +36,6 @@ export function SearchDialog({ label, className, icon: Icon, search, onKeyDown, 
         </div>
         {children}
       </div>
-    </div>
+    </Scrim>
   );
 }

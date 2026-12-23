@@ -42,6 +42,7 @@ const SETTINGS = {
   autoArchive: fields(DEFAULT_AUTO_ARCHIVE, { on: trueOrFalse('Whether Sessions left Waiting are auto-archived'), days: wholeAtLeastOne('Auto-archive waits a whole number of days, at least 1.') }, { what: "Auto-archive's settings", part: "part of auto-archive's settings" }),
   deleteMergedBranches: checked(false, trueOrFalse('Whether merged branches are deleted')),
   nestedSessions: checked(false, trueOrFalse('Whether Nested sessions are on')),
+  browser: checked(false, trueOrFalse('Whether the browser is on')),
   delegationInstructions: checked('', checkDelegationInstructions),
   preReleases: checked(false, trueOrFalse('Whether Loom gets pre-releases')),
   approvalModeDefault: checked('supervised', oneOf(isApprovalMode, 'an Approval mode')),

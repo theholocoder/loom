@@ -1,6 +1,7 @@
 import { OctagonX, Undo2, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ErrorText } from './ErrorText';
+import { useCoversPage } from './page-cover';
 import { shortcutLabel, useBindings } from './shortcuts';
 
 export const TOAST_MS = 8000;
@@ -28,6 +29,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastContent & { key: number; returnFocus: HTMLElement | null }>();
   const [held, setHeld] = useState({ pointer: false, focus: false });
   const element = useRef<HTMLDivElement>(null);
+  useCoversPage(element, { when: !!toast });
   const shown = useRef(toast);
   shown.current = toast;
   const next = useRef(0);

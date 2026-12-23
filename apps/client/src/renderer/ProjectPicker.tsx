@@ -4,6 +4,7 @@ import type { Project } from '../shared/api';
 import { AddProjectLabel, useAddProjectThenPick } from './AddProject';
 import { Popover, stepIndex } from './Popover';
 import { ProjectAvatar } from './ProjectAvatar';
+import { Scrim } from './page-cover';
 
 export function filterProjects(projects: Project[], filter: string): Project[] {
   const needle = filter.trim().toLowerCase();
@@ -21,7 +22,7 @@ interface ProjectChoice {
 export function ProjectPicker(choice: ProjectChoice) {
   const { onClose } = choice;
   return (
-    <div className="scrim" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <Scrim onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div
         className="popover project-options picker-modal"
         role="dialog"
@@ -35,7 +36,7 @@ export function ProjectPicker(choice: ProjectChoice) {
       >
         <ProjectOptions {...choice} />
       </div>
-    </div>
+    </Scrim>
   );
 }
 
