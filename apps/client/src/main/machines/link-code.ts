@@ -2,12 +2,14 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { CodeEnd } from '../../shared/machines';
 import type { Clock, TimerHandle } from '../clock';
 import type { PublicKey } from './identity';
+import { networkOf } from './private-addresses';
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_BYTES = 10;
 const CODE_LENGTH = 16;
 const CODE_LASTS_MS = 5 * 60_000;
-const MAX_TRIES = 5;
+const MAX_TRIES_PER_NETWORK = 5;
+const MAX_TRIES = 1_000;
 
 export interface LinkExchange {
   connecting: PublicKey;
@@ -44,7 +46,7 @@ export function sameProof(proof: string, expected: string): boolean {
 }
 
 export class LinkCode {
-  private shown: { code: string; expiresAt: number; triesLeft: number; timer: TimerHandle } | undefined;
+  private shown: { code: string; expiresAt: number; tries: number; triesFrom: Map<string, number>; timer: TimerHandle } | undefined;
   private ended: CodeEnd | undefined;
 
   constructor(
@@ -62,7 +64,8 @@ export class LinkCode {
     this.shown = {
       code: newLinkCode(),
       expiresAt: this.clock.now() + CODE_LASTS_MS,
-      triesLeft: MAX_TRIES,
+      tries: 0,
+      triesFrom: new Map(),
       timer: this.clock.setTimeout(() => this.end('expired'), CODE_LASTS_MS),
     };
     this.onChange();
@@ -72,12 +75,16 @@ export class LinkCode {
     this.end(undefined);
   }
 
-  use(proof: string, exchange: LinkExchange): string | undefined {
+  use(address: string, proof: string, exchange: LinkExchange): string | undefined {
     if (this.shown && this.clock.now() >= this.shown.expiresAt) this.end('expired');
     if (!this.shown) return undefined;
+    const network = networkOf(address);
+    const tries = this.shown.triesFrom.get(network) ?? 0;
+    if (tries >= MAX_TRIES_PER_NETWORK) return undefined;
     const code = readLinkCode(this.shown.code)!;
     if (!sameProof(proof, linkProof(code, 'connecting', exchange))) {
-      if (--this.shown.triesLeft === 0) this.end('tries');
+      this.shown.triesFrom.set(network, tries + 1);
+      if (++this.shown.tries >= MAX_TRIES) this.end('tries');
       return undefined;
     }
     this.end('used');

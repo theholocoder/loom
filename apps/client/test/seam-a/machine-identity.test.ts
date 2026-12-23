@@ -1,5 +1,5 @@
 import { createPrivateKey, createPublicKey, X509Certificate } from 'node:crypto';
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadIdentity, MACHINE_KEY_FILE } from '../../src/main/machines/identity';
@@ -28,6 +28,14 @@ describe("this machine's identity", () => {
     expect(await loadIdentity(folder)).toEqual(made);
     expect(readdirSync(folder)).toEqual([MACHINE_KEY_FILE]);
     if (process.platform !== 'win32') expect(statSync(join(folder, MACHINE_KEY_FILE)).mode & 0o777).toBe(0o600);
+  });
+
+  it.skipIf(process.platform === 'win32')('is closed to other users again when a copy left it open', async () => {
+    const folder = tempDir('loom-identity-');
+    await loadIdentity(folder);
+    chmodSync(join(folder, MACHINE_KEY_FILE), 0o644);
+    await loadIdentity(folder);
+    expect(statSync(join(folder, MACHINE_KEY_FILE)).mode & 0o777).toBe(0o600);
   });
 
   it('is never replaced when its file is damaged, since every link would be lost with it', async () => {

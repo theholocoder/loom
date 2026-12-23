@@ -292,6 +292,7 @@ export interface MachineLinksTable {
   own_name: string | null;
   address: string | null;
   reaches_this: number;
+  version: string;
 }
 
 export interface Schema {

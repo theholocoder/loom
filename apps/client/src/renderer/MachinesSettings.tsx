@@ -1,6 +1,6 @@
 import { CircleCheckBig, CircleX, Link, LoaderCircle, TriangleAlert, Unlink } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { DEFAULT_LINK_PORT, isPort } from '../shared/machine-address';
+import { DEFAULT_LINK_PORT, isPort, PORT_RULE } from '../shared/machine-address';
 import type { CodeEnd, LinkedMachine, LinkState, MachineAccess } from '../shared/machines';
 import { ErrorAlert, useAction } from './action';
 import { useApi, useTopic } from './api';
@@ -12,7 +12,7 @@ import { Setting, TextSetting } from './SettingControls';
 const CODE_ENDED: Record<CodeEnd, string> = {
   used: 'The code was used.',
   expired: 'The code expired.',
-  tries: 'The code was typed wrong too many times.',
+  tries: 'Too many wrong codes were tried.',
 };
 
 function useAccess(): MachineAccess | undefined {
@@ -21,7 +21,7 @@ function useAccess(): MachineAccess | undefined {
 
 export function MachineNameSetting({ label }: { label: string }) {
   const access = useAccess();
-  return <TextSetting label={label} stored={access?.name ?? ''} save={(api, name) => api.invoke('machines.renameThis', { name }).then(() => name.trim())} />;
+  return <TextSetting label={label} stored={access?.name ?? ''} save={(api, name) => api.invoke('machines.renameThis', { name })} />;
 }
 
 export function MachineAccessSetting({ label }: { label: string }) {
@@ -67,7 +67,7 @@ export function MachineAccessDetails() {
           stored={String(access.port)}
           width="90px"
           inputMode="numeric"
-          check={(value) => (isPort(Number(value)) ? undefined : 'A port is a whole number from 1 to 65535.')}
+          check={(value) => (isPort(Number(value)) ? undefined : PORT_RULE)}
           save={async (api, value) => {
             await api.invoke('machines.setPort', { port: Number(value) });
             return String(Number(value));
@@ -174,14 +174,14 @@ function MachineRow({ machine: { number, name, address, link, version, reachesTh
   return (
     <tr>
       <td>
-        <TextSetting label={`Name of ${name}`} stored={name} save={(api, value) => api.invoke('machines.rename', { number, name: value }).then(() => value.trim())} />
+        <TextSetting label={`Name of ${name}`} stored={name} save={(api, value) => api.invoke('machines.rename', { number, name: value })} />
         {reachesThis && <div className="muted">{accessOn ? 'Can use this machine' : 'Can use this machine when access is on'}</div>}
       </td>
       <td>
         {address === null ? (
           <span className="muted">—</span>
         ) : (
-          <TextSetting label={`Address of ${name}`} stored={address} save={(api, value) => api.invoke('machines.setAddress', { number, address: value }).then(() => value.trim())} />
+          <TextSetting label={`Address of ${name}`} stored={address} save={(api, value) => api.invoke('machines.setAddress', { number, address: value })} />
         )}
       </td>
       <td>{link ? <MachineState link={link} name={name} /> : <span className="muted">This machine can't use it</span>}</td>

@@ -3,18 +3,18 @@ import type { GuestWire } from './dial';
 import type { PublicKey } from './identity';
 import { linkProof, newNonce, sameProof, type LinkCode, type LinkExchange } from './link-code';
 import type { Hello } from './link-messages';
-import type { Peer } from './listener';
+import type { Caller } from './listener';
 
-export interface Accepted {
+interface Accepted {
   hello: Hello;
   port?: number;
 }
 
-export async function showCodeTo({ wire, key }: Peer, connectingNonce: string, own: PublicKey, hello: () => Hello, code: LinkCode): Promise<Accepted | undefined> {
+export async function showCodeTo({ wire, key, address }: Caller, connectingNonce: string, own: PublicKey, hello: () => Hello, code: LinkCode): Promise<Accepted | undefined> {
   const exchange: LinkExchange = { connecting: key, showing: own, connectingNonce, showingNonce: newNonce() };
   wire.send({ type: 'challenge', nonce: exchange.showingNonce });
   const claim = await wire.next();
-  const proof = claim.type === 'proof' ? code.use(claim.proof, exchange) : undefined;
+  const proof = claim.type === 'proof' ? code.use(address, claim.proof, exchange) : undefined;
   if (!proof) {
     wire.sendLast({ type: 'refused', reason: 'code' });
     return undefined;

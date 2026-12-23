@@ -1,13 +1,17 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createServer } from 'node:tls';
 import { describe, expect, it } from 'vitest';
 import type { LoomApi, NewAttachment, Session, TerminalOutput, TranscriptItem } from '../../src/shared/api';
 import { UserError } from '../../src/shared/errors';
+import { tlsOptions } from '../../src/main/machines/dial';
 import { loadIdentity } from '../../src/main/machines/identity';
+import { encodeLinkFrame } from '../../src/main/machines/link-frames';
+import { Uploads } from '../../src/main/machines/link-uploads';
 import type { LinkedLoom } from '../../src/main/machines/linked-looms';
 import { ManualClock, tempDir } from './harness';
-import { cableTo, linkIs, linkTwo, showCode, startMachine, stranger, type TestMachine, type TestMachineOptions } from './linked-machines';
+import { cableTo, linkIs, linkTwo, reachedBack, showCode, startMachine, stranger, type TestMachine, type TestMachineOptions } from './linked-machines';
 
 async function linked(options: { laptop?: TestMachineOptions; workstation?: TestMachineOptions } = {}) {
   const clock = new ManualClock();
@@ -254,6 +258,26 @@ describe('a connection that drops', () => {
     await reconnected(clock, laptop);
     expect(workstation.loom.invoked).toHaveLength(1);
   });
+
+  it("doesn't resend a command when the laptop slept after the drop", async () => {
+    const { clock, laptop, workstation, cable, api } = await linked();
+    const started = held<void>();
+    workstation.loom.commands['sessions.send'] = () => {
+      started.release();
+      return Promise.resolve();
+    };
+    cable.pullBack();
+    const sent = api.invoke('sessions.send', { id: 1, prompt: 'Go' }).catch((error: unknown) => error);
+    await started.promise;
+    const lost = laptop.until(linkIs('connecting'));
+    cable.cut();
+    await lost;
+    cable.plugIn();
+    clock.jumpTo(clock.now() + 60 * 60_000);
+    await reconnected(clock, laptop);
+    expect(((await sent) as Error).message).toContain('Check whether it was done');
+    expect(workstation.loom.invoked).toHaveLength(1);
+  });
 });
 
 describe('removing a link', () => {
@@ -288,9 +312,7 @@ describe('removing a link', () => {
     const clock = new ManualClock();
     const [laptop, workstation] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock)];
     await linkTwo(laptop, workstation, { reachesThis: true });
-    const met = workstation.until(linkIs('connected'));
-    clock.advance(1_000);
-    await met;
+    await reachedBack(clock, workstation);
     const lost = workstation.until(linkIs('connecting'));
     await laptop.machines.commands['machines.remove']({ number: 1 });
     await lost;
@@ -323,6 +345,34 @@ describe('a machine with another key at the same address', () => {
     const back = laptop.until(linkIs('connected'));
     await laptop.machines.commands['machines.setAddress']({ number: 1, address: workstation.address() });
     await back;
+  });
+});
+
+describe('a linked machine that misbehaves', () => {
+  it('is left at once when it sends nonsense with its first words', async () => {
+    const clock = new ManualClock();
+    const laptop = await startMachine(clock, { name: 'laptop' });
+    const workstation = await startMachine(clock);
+    const api = await linkTwo(laptop, workstation);
+    api.subscribe('transcript', () => {}, { sessionId: 1 });
+    const identity = await loadIdentity(workstation.userDataDir);
+    const { port } = workstation.access();
+    await workstation.stop();
+    await laptop.until(linkIs('connecting'));
+
+    const closed = held<void>();
+    const hello = { protocol: { version: 1, oldest: 1 }, app: '1.0.0', name: 'workstation', features: [], run: crypto.randomUUID() };
+    const impostor = createServer({ ...tlsOptions(identity), requestCert: true }, (socket) => {
+      socket.on('error', () => {});
+      socket.on('close', () => closed.release());
+      socket.once('data', () => socket.write(Buffer.concat([{ type: 'hello', hello }, { type: 'value', id: 1, value: 'nonsense' }].map((message) => encodeLinkFrame(message, 4096)))));
+    });
+    await new Promise<void>((resolve) => impostor.listen(port, resolve));
+    clock.advance(1_000);
+    await closed.promise;
+    await laptop.machines.commands['machines.remove']({ number: 1 });
+    expect(await new Promise((resolve) => impostor.getConnections((_error, count) => resolve(count)))).toBe(0);
+    await new Promise((resolve) => impostor.close(resolve));
   });
 });
 
@@ -389,6 +439,11 @@ describe('attachments sent to a linked machine', () => {
     expect(received[2]!.bytes.equals(pasted)).toBe(true);
     for (const { path } of received) if (path) expect(existsSync(path)).toBe(false);
     expect(readdirSync(join(workstation.userDataDir, 'link-uploads'))).toEqual([]);
+  });
+
+  it('say to attach again when the owning Loom restarted halfway', async () => {
+    const uploads = new Uploads(tempDir('loom-uploads-'), new ManualClock());
+    await expect(uploads.write({ upload: crypto.randomUUID(), size: 4, offset: 2, data: new Uint8Array(2) })).rejects.toThrow('Attach it again');
   });
 
   it('are refused by name when this machine has no such file', async () => {

@@ -1589,11 +1589,11 @@ export interface Commands {
   'schedules.delete': { params: { id: number }; result: void };
   'machines.setAccess': { params: { on: boolean }; result: void };
   'machines.setPort': { params: { port: number }; result: void };
-  'machines.renameThis': { params: { name: string }; result: void };
+  'machines.renameThis': { params: { name: string }; result: string };
   'machines.newCode': { params: void; result: void };
   'machines.link': { params: LinkMachineParams; result: void };
-  'machines.rename': { params: { number: MachineNumber; name: string }; result: void };
-  'machines.setAddress': { params: { number: MachineNumber; address: string }; result: void };
+  'machines.rename': { params: { number: MachineNumber; name: string }; result: string };
+  'machines.setAddress': { params: { number: MachineNumber; address: string }; result: string };
   'machines.remove': { params: { number: MachineNumber }; result: void };
   'worktrees.removeLeftover': { params: { projectId: number; path: string; discard?: boolean }; result: RemoveLeftoverResult };
 }

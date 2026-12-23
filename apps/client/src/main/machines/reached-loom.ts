@@ -7,12 +7,13 @@ import { parseMachineAddress } from '../../shared/machine-address';
 import type { LinkedMachine, LinkState, OfflineReason } from '../../shared/machines';
 import type { Clock, TimerHandle } from '../clock';
 import { answersWithin, dial, OtherMachine, type GuestWire } from './dial';
-import type { Identity, PublicKey } from './identity';
+import type { Identity } from './identity';
 import { loomToUpdate, type Answer, type GuestMessage, type Hello } from './link-messages';
+import type { MachineLink } from './link-store';
 import { sendAttachments } from './link-uploads';
 import type { LinkedLoom } from './linked-looms';
 
-export const HELLO_WITHIN_MS = 10_000;
+const HELLO_WITHIN_MS = 10_000;
 const OFFLINE_AFTER_MS = 60_000;
 const FIRST_RETRY_MS = 1_000;
 const LONGEST_RETRY_MS = 30_000;
@@ -20,20 +21,11 @@ const STEADY_AFTER_MS = 30_000;
 const INCOMPATIBLE_RETRY_MS = 60_000;
 const MAX_LIST_LENGTH = 1_000_000;
 
-export interface LinkRow {
-  number: number;
-  publicKey: PublicKey;
-  name: string;
-  address: string | null;
-  reachesThis: boolean;
-  version?: string;
-}
-
-export interface RemoteLoomOptions {
+interface ReachedLoomOptions {
   clock: Clock;
   identity: Identity;
   hello: () => Hello;
-  row: () => LinkRow;
+  link: () => MachineLink;
   onHello: (hello: Hello) => void;
   onChange: () => void;
 }
@@ -54,14 +46,15 @@ interface Subscription {
   list: unknown[];
 }
 
-export class RemoteLoom implements LinkedLoom {
+export class ReachedLoom implements LinkedLoom {
   readonly api: LoomApi;
   private state: LinkState = { state: 'connecting' };
-  private features_: ReadonlySet<string> = new Set();
+  private offered: ReadonlySet<string> = new Set();
   private wire: GuestWire | undefined;
   private run: string | undefined;
   private readonly calls = new Map<string, PendingCall>();
   private readonly subscriptions = new Map<number, Subscription>();
+  private readonly discarded = new Set<string>();
   private nextSubscription = 1;
   private attempt = new AbortController();
   private retryIn = FIRST_RETRY_MS;
@@ -71,7 +64,7 @@ export class RemoteLoom implements LinkedLoom {
   private offlineTimer: TimerHandle | undefined;
   private stopped = false;
 
-  constructor(private readonly options: RemoteLoomOptions) {
+  constructor(private readonly options: ReachedLoomOptions) {
     this.lostAt = options.clock.now();
     this.api = {
       invoke: (command, ...params) => this.invoke(command, params[0] as object | undefined) as never,
@@ -80,12 +73,12 @@ export class RemoteLoom implements LinkedLoom {
   }
 
   get machine(): LinkedMachine {
-    const { number, name, address, reachesThis, version } = this.options.row();
-    return { number, name, address, link: this.state, reachesThis, ...(version !== undefined && { version }) };
+    const { number, name, address, reachesThis, version } = this.options.link();
+    return { number, name, address, link: this.state, reachesThis, version };
   }
 
   get features(): ReadonlySet<string> {
-    return this.features_;
+    return this.offered;
   }
 
   start(): void {
@@ -106,23 +99,23 @@ export class RemoteLoom implements LinkedLoom {
     this.attempt.abort();
     this.clearTimers();
     this.wire?.close();
-    this.failCalls(() => new UserError(`${this.name} is no longer linked to this machine.`));
+    this.failCalls(() => this.unlinked());
     this.subscriptions.clear();
   }
 
   private get name(): string {
-    return this.options.row().name;
+    return this.options.link().name;
   }
 
   private async connect(): Promise<void> {
     this.attempt.abort();
     const attempt = (this.attempt = new AbortController());
     if (this.retryTimer !== undefined) this.options.clock.clearTimeout(this.retryTimer);
-    const { clock, identity, hello, row } = this.options;
+    const { clock, identity, hello, link } = this.options;
     try {
-      const address = parseMachineAddress(row().address ?? '');
+      const address = parseMachineAddress(link().address ?? '');
       if (!address) throw new UserError('The address is wrong.');
-      const dialled = await dial(address, row().publicKey, identity, clock, attempt.signal);
+      const dialled = await dial(address, link().publicKey, identity, clock, attempt.signal);
       const { wire } = dialled;
       attempt.signal.addEventListener('abort', () => wire !== this.wire && wire.close());
       if (attempt.signal.aborted) return wire.close();
@@ -164,15 +157,20 @@ export class RemoteLoom implements LinkedLoom {
     }
     this.clearTimers();
     this.metAt = clock.now();
+    const away = clock.now() - this.lostAt >= OFFLINE_AFTER_MS;
+    if (away) this.failCalls((call) => this.unanswered(call));
     this.wire = wire;
     this.run = hello.run;
-    this.features_ = new Set(hello.features);
+    this.offered = new Set(hello.features);
+    wire.whenClosed(() => this.dropped(wire));
     wire.trust((message) => {
       if (message.type === 'answer') this.answered(message.id, message.answer);
       else if (message.type === 'value') this.published(message.id, message.value);
+      else if (message.type === 'ended') console.warn(`a linked machine ended the topic "${this.subscriptions.get(message.id)?.topic}"`);
     });
-    wire.whenClosed(() => this.dropped(wire));
     if (wire.closed) return;
+    for (const upload of this.discarded) wire.send({ type: 'discard', upload });
+    this.discarded.clear();
     for (const [id, subscription] of this.subscriptions) this.sendSubscription(id, subscription);
     for (const call of [...this.calls.values()]) this.sendCall(call);
     this.setState({ state: 'connected' });
@@ -216,8 +214,12 @@ export class RemoteLoom implements LinkedLoom {
     for (const timer of [this.retryTimer, this.offlineTimer]) if (timer !== undefined) this.options.clock.clearTimeout(timer);
   }
 
+  private unlinked(): UserError {
+    return new UserError(`${this.name} is no longer linked to this machine.`);
+  }
+
   private unreachable(): UserError | undefined {
-    if (this.stopped) return new UserError(`${this.name} is no longer linked to this machine.`);
+    if (this.stopped) return this.unlinked();
     if (this.state.state === 'offline') return new UserError(`${this.name} is offline.`);
     if (this.state.state === 'incompatible') return new UserError(this.state.update === 'this' ? `Update Loom on this machine to use ${this.name}.` : `Update Loom on ${this.name} to use it from here.`);
     return undefined;
@@ -240,7 +242,7 @@ export class RemoteLoom implements LinkedLoom {
     if (!attachments?.length) return this.call({ type: 'command', id: randomUUID(), command, ...(params && { params }) });
     const { sent, discard } = await sendAttachments(attachments, randomUUID, {
       chunk: (chunk) => this.call({ type: 'chunk', id: randomUUID(), ...chunk }),
-      discard: (upload) => this.wire?.send({ type: 'discard', upload }),
+      discard: (upload) => void (this.wire ? this.wire.send({ type: 'discard', upload }) : this.discarded.add(upload)),
     });
     try {
       return await this.call({ type: 'command', id: randomUUID(), command, params: { ...params, attachments: sent } });

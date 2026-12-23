@@ -1,4 +1,4 @@
-export const MAX_MACHINE_NAME = 60;
+const MAX_MACHINE_NAME = 60;
 
 export function machineName(text: string): string {
   return text

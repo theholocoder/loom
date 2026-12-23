@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPrivateAddress, plainAddress, privateAddressesOf } from '../../src/main/machines/private-addresses';
+import { isPrivateAddress, networkOf, plainAddress, privateAddressesOf } from '../../src/main/machines/private-addresses';
 import { DEFAULT_LINK_PORT, machineAddressText, parseMachineAddress } from '../../src/shared/machine-address';
 
 describe('the addresses Loom links over', () => {
@@ -17,6 +17,14 @@ describe('the addresses Loom links over', () => {
   it('shows an IPv4 address without its IPv6 form', () => {
     expect(plainAddress('::ffff:192.168.1.20')).toBe('192.168.1.20');
     expect(plainAddress('fd00::1')).toBe('fd00::1');
+  });
+
+  it('takes the addresses one machine can give itself as one', () => {
+    expect(networkOf('192.168.1.20')).toBe('192.168.1.20');
+    expect(networkOf('fd00:1:2:3::1')).toBe(networkOf('fd00:1:2:3:ffff::9'));
+    expect(networkOf('fd00:1:2:3::1')).not.toBe(networkOf('fd00:1:2:4::1'));
+    expect(networkOf('fe80::1%eth0')).toBe('fe80:0:0:0');
+    expect(networkOf('::1')).toBe('0:0:0:0');
   });
 
   it('looks a name up and checks what it finds', async () => {

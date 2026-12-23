@@ -20,7 +20,7 @@ export function tlsOptions({ pem }: Identity) {
   return { key: pem, cert: pem, minVersion: 'TLSv1.3', rejectUnauthorized: false } as const;
 }
 
-export function peerKey(socket: TLSSocket): PublicKey | undefined {
+export function shownKey(socket: TLSSocket): PublicKey | undefined {
   try {
     const certificate = socket.getPeerX509Certificate();
     return certificate && publicKeyText(certificate.publicKey);
@@ -62,7 +62,7 @@ function dialAddress(host: string, port: number, identity: Identity, clock: Cloc
     };
     const giveUp = () => finish(undefined);
     const secured = () => {
-      const key = peerKey(socket);
+      const key = shownKey(socket);
       finish(key && { key, wire: new Wire(socket, clock, readOwnerMessage) });
     };
     const timer = clock.setTimeout(giveUp, DIAL_TIMEOUT_MS);

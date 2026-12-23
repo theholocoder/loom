@@ -22,7 +22,7 @@ interface Upload {
   touchedAt: number;
 }
 
-export interface Chunk {
+interface Chunk {
   upload: string;
   size: number;
   offset: number;
@@ -81,7 +81,7 @@ export class Uploads {
   }
 
   private async add({ upload: id, size, offset, data }: Chunk): Promise<void> {
-    const upload = this.uploads.get(id) ?? (await this.begin(id, size));
+    const upload = this.uploads.get(id) ?? (await this.begin(id, size, offset));
     if (upload.size !== size || upload.received !== offset || offset + data.byteLength > size) throw new Error('an upload continued in the wrong place');
     for (let written = 0; written < data.byteLength; ) {
       const { bytesWritten } = await upload.file.write(data, written, data.byteLength - written, offset + written);
@@ -92,7 +92,8 @@ export class Uploads {
     if (upload.received === size) await upload.file.close();
   }
 
-  private async begin(id: string, size: number): Promise<Upload> {
+  private async begin(id: string, size: number, offset: number): Promise<Upload> {
+    if (offset > 0) throw new UserError("An attachment didn't arrive whole. Attach it again.");
     if (size > MAX_ATTACHMENT_BYTES) throw new UserError(`An attachment can be at most ${bytesLabel(MAX_ATTACHMENT_BYTES)}.`);
     const idleSince = this.clock.now() - IDLE_UPLOAD_MS;
     for (const [idle, { touchedAt }] of this.uploads) if (touchedAt < idleSince) await this.remove(idle);
@@ -106,7 +107,7 @@ export class Uploads {
   }
 }
 
-export interface UploadCalls {
+interface UploadCalls {
   chunk(chunk: Chunk): Promise<unknown>;
   discard(upload: string): void;
 }

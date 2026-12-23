@@ -578,6 +578,7 @@ export const migrations: Migration[] = [
       .addColumn('own_name', 'text')
       .addColumn('address', 'text')
       .addColumn('reaches_this', 'integer', (c) => c.notNull())
+      .addColumn('version', 'text', (c) => c.notNull())
       .execute();
   },
 ];

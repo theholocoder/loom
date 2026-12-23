@@ -49,7 +49,7 @@ describe("Settings' Machines page", () => {
     main.publish('machines', { access: { ...on, code: { code: 'ABCD-EFGH-JKMN-PQRS', expiresAt: Date.now() + 60_000 } }, linked: [] });
     await screen.findByRole('button', { name: 'Copy code ABCD-EFGH-JKMN-PQRS' });
     main.publish('machines', { access: { ...on, codeEnded: 'tries' }, linked: [] });
-    await screen.findByText('The code was typed wrong too many times.');
+    await screen.findByText('Too many wrong codes were tried.');
     expect(screen.queryByText('ABCD-EFGH-JKMN-PQRS')).toBeNull();
   });
 
@@ -119,6 +119,18 @@ describe("Settings' Machines page", () => {
     expect(row('tablet').getByText('Can use this machine')).toBeTruthy();
     expect(row('moved').getByText(/Another machine answers at this address/)).toBeTruthy();
     expect(row('strict').getByText(/refuses this machine/)).toBeTruthy();
+  });
+
+  it('shows the name and the address as Loom kept them', async () => {
+    openMachines(off, [workstation], { 'machines.rename': () => 'tower', 'machines.setAddress': () => '192.168.1.31' });
+    const name = screen.getByRole('textbox', { name: 'Name of workstation' }) as HTMLInputElement;
+    fireEvent.change(name, { target: { value: '' } });
+    fireEvent.blur(name);
+    await waitFor(() => expect(name.value).toBe('tower'));
+    const address = screen.getByRole('textbox', { name: 'Address of workstation' }) as HTMLInputElement;
+    fireEvent.change(address, { target: { value: '192.168.1.31:24618' } });
+    fireEvent.blur(address);
+    await waitFor(() => expect(address.value).toBe('192.168.1.31'));
   });
 
   it('renames a machine and corrects its address', async () => {

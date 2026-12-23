@@ -75,7 +75,9 @@ export class Wire<Sent extends { type: string }, Received extends { type: string
     this.decoder.limit = this.frameLimit = LINKED_FRAME_LIMIT;
     this.receive = receive;
     this.ping();
-    for (const message of this.early.splice(0)) receive(message);
+    this.closingOnNonsense(() => {
+      for (const message of this.early.splice(0)) if (!this.ended) receive(message);
+    });
   }
 
   close(): void {
@@ -99,15 +101,21 @@ export class Wire<Sent extends { type: string }, Received extends { type: string
   private received(chunk: Buffer): void {
     if (this.ended) return;
     this.heardAt = this.clock.now();
-    try {
+    this.closingOnNonsense(() => {
       this.decoder.push(chunk);
       for (let frame = this.decoder.next(); frame && !this.ended; frame = this.decoder.next()) {
         const message = this.read(frame.message);
         if (message !== 'unknown') this.pass(message);
         else if (!this.receive) throw new Error('an unlinked machine sent a message Loom does not know');
       }
+    });
+  }
+
+  private closingOnNonsense(work: () => void): void {
+    try {
+      work();
     } catch {
-      console.warn('closed a connection to a linked machine: it sent something Loom could not read');
+      if (this.receive) console.warn('closed a connection to a linked machine: it sent something Loom could not use');
       this.close();
     }
   }

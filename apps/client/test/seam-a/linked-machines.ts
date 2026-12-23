@@ -112,22 +112,32 @@ export async function linkTwo(from: TestMachine, to: TestMachine, { reachesThis 
   return from.machines.get(from.linked()[0]!.number)!.api;
 }
 
+export async function reachedBack(clock: ManualClock, machine: TestMachine): Promise<void> {
+  await machine.until((value) => linkIs('connected')(value) || linkIs('offline')(value));
+  if (linkIs('connected')(machine.machines.topic.value)) return;
+  const met = machine.until(linkIs('connected'));
+  clock.advance(1_000);
+  await met;
+}
+
 export interface Cable {
   address: string;
   cut(): void;
   pull(): void;
+  pullBack(): void;
   plugIn(): void;
 }
 
 export async function cableTo(port: number): Promise<Cable> {
   const pairs = new Set<[Socket, Socket]>();
   let pulled = false;
+  let pulledBack = false;
   const server: Server = createServer((near) => {
     const far = connect(port, '127.0.0.1');
     const pair: [Socket, Socket] = [near, far];
     pairs.add(pair);
     for (const [from, to] of [pair, [far, near] as const]) {
-      from.on('data', (chunk) => void (pulled || to.write(chunk)));
+      from.on('data', (chunk) => void (pulled || (pulledBack && from === far) || to.write(chunk)));
       from.on('error', () => {});
       from.on('close', () => {
         if (!pulled) to.destroy();
@@ -143,7 +153,7 @@ export async function cableTo(port: number): Promise<Cable> {
     cut();
     await new Promise((resolve) => server.close(resolve));
   });
-  return { address: `127.0.0.1:${(server.address() as AddressInfo).port}`, cut, pull: () => (pulled = true), plugIn: () => (pulled = false) };
+  return { address: `127.0.0.1:${(server.address() as AddressInfo).port}`, cut, pull: () => (pulled = true), pullBack: () => (pulledBack = true), plugIn: () => (pulled = pulledBack = false) };
 }
 
 export interface Stranger {

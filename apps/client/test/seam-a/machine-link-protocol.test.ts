@@ -121,40 +121,54 @@ describe('a one-time code', () => {
 
   it('works once', () => {
     const { code, typed } = shown();
-    expect(code.use(linkProof(typed, 'connecting', exchange), exchange)).toBe(linkProof(typed, 'showing', exchange));
+    expect(code.use('192.168.1.20', linkProof(typed, 'connecting', exchange), exchange)).toBe(linkProof(typed, 'showing', exchange));
     expect(code.state).toEqual({ code: null, ended: 'used' });
-    expect(code.use(linkProof(typed, 'connecting', exchange), exchange)).toBeUndefined();
+    expect(code.use('192.168.1.20', linkProof(typed, 'connecting', exchange), exchange)).toBeUndefined();
   });
 
   it('proves both keys and both nonces', () => {
     for (const other of [{ connecting: 'middle' as PublicKey }, { showing: 'middle' as PublicKey }, { connectingNonce: 'c' }, { showingNonce: 'c' }]) {
       const { code, typed } = shown();
-      expect(code.use(linkProof(typed, 'connecting', { ...exchange, ...other }), exchange)).toBeUndefined();
+      expect(code.use('192.168.1.20', linkProof(typed, 'connecting', { ...exchange, ...other }), exchange)).toBeUndefined();
     }
   });
 
   it("isn't proven by the other side's own proof", () => {
     const { code, typed } = shown();
-    expect(code.use(linkProof(typed, 'showing', exchange), exchange)).toBeUndefined();
+    expect(code.use('192.168.1.20', linkProof(typed, 'showing', exchange), exchange)).toBeUndefined();
   });
 
   it('expires after five minutes', () => {
     const { clock, code, typed } = shown();
     clock.advance(5 * 60_000);
     expect(code.state).toEqual({ code: null, ended: 'expired' });
-    expect(code.use(linkProof(typed, 'connecting', exchange), exchange)).toBeUndefined();
+    expect(code.use('192.168.1.20', linkProof(typed, 'connecting', exchange), exchange)).toBeUndefined();
   });
 
   it('expires on time even when the machine slept through its timer', () => {
     const { clock, code, typed } = shown();
     clock.jumpTo(clock.now() + 60 * 60_000);
-    expect(code.use(linkProof(typed, 'connecting', exchange), exchange)).toBeUndefined();
+    expect(code.use('192.168.1.20', linkProof(typed, 'connecting', exchange), exchange)).toBeUndefined();
   });
 
-  it('ends after five wrong tries', () => {
+  it('stops answering an address after five wrong tries, but not the others', () => {
     const { code, typed } = shown();
-    for (let tried = 0; tried < 5; tried++) expect(code.use('00'.repeat(32), exchange)).toBeUndefined();
+    const right = linkProof(typed, 'connecting', exchange);
+    for (let tried = 0; tried < 5; tried++) expect(code.use('192.168.1.66', '00'.repeat(32), exchange)).toBeUndefined();
+    expect(code.use('192.168.1.66', right, exchange)).toBeUndefined();
+    expect(code.use('192.168.1.20', right, exchange)).toBeDefined();
+  });
+
+  it('counts the addresses one IPv6 machine can take as one', () => {
+    const { code, typed } = shown();
+    for (let tried = 0; tried < 5; tried++) code.use(`fd00:1:2:3::${tried}`, '00'.repeat(32), exchange);
+    expect(code.use('fd00:1:2:3:4:5:6:7', linkProof(typed, 'connecting', exchange), exchange)).toBeUndefined();
+    expect(code.use('fd00:1:2:4::1', linkProof(typed, 'connecting', exchange), exchange)).toBeDefined();
+  });
+
+  it('ends after too many wrong tries from everywhere', () => {
+    const { code } = shown();
+    for (let tried = 0; tried < 1_000; tried++) code.use(`10.0.${tried >> 8}.${tried & 255}`, '00'.repeat(32), exchange);
     expect(code.state).toEqual({ code: null, ended: 'tries' });
-    expect(code.use(linkProof(typed, 'connecting', exchange), exchange)).toBeUndefined();
   });
 });

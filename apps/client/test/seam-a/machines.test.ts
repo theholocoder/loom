@@ -4,7 +4,7 @@ import type { GuestMessage, OwnerMessage } from '../../src/main/machines/link-me
 import { Guest } from '../../src/main/machines/guest';
 import type { OwnerWire } from '../../src/main/machines/listener';
 import { ManualClock, startMain, tempDir, tempMachine, waitFor } from './harness';
-import { StandInLoom } from './linked-machines';
+import { linkTwo, StandInLoom, startMachine } from './linked-machines';
 
 const linking = { port: 0 };
 
@@ -39,6 +39,18 @@ describe('two Looms', () => {
     const { access, linked } = await waitFor(api, 'machines', () => true);
     expect(access).toMatchObject({ on: false, addresses: [], code: null });
     expect(linked).toEqual([]);
+  });
+});
+
+describe('a linked machine that is offline', () => {
+  it('keeps the version it last had across a restart', async () => {
+    const clock = new ManualClock();
+    const laptop = await startMachine(clock, { name: 'laptop' });
+    const workstation = await startMachine(clock, { appVersion: '0.9.1' });
+    await linkTwo(laptop, workstation);
+    await workstation.stop();
+    await laptop.stop();
+    expect((await startMachine(clock, { userDataDir: laptop.userDataDir })).linked()[0]!.version).toBe('0.9.1');
   });
 });
 

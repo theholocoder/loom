@@ -1,5 +1,9 @@
 export const DEFAULT_LINK_PORT = 24618;
 
+export const PORT_RULE = 'A port is a whole number from 1 to 65535.';
+
+export const ADDRESS_RULE = 'Type an address such as 192.168.1.20, or the name of the machine.';
+
 export interface MachineAddress {
   host: string;
   port: number;

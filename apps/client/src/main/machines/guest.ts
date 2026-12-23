@@ -1,8 +1,7 @@
 import type { CommandName, LoomApi, TopicArgs, TopicName, Unsubscribe } from '../../shared/api';
-import { isExpected } from '../../shared/errors';
 import { commandAccess, topicAccess } from '../../shared/link-access';
 import { listChange, sentAsChanges } from '../../shared/list-changes';
-import { answer } from '../answer';
+import { answer, failure } from '../answer';
 import type { Clock } from '../clock';
 import { FrameTooLarge } from './link-frames';
 import type { Answer, GuestMessage } from './link-messages';
@@ -76,15 +75,17 @@ export class Guest {
     this.forgetOldCalls();
     const call: AnsweredCall = { wire };
     this.calls.set(message.id, call);
-    void this.run(message).then((answered) => {
-      call.answer = answered;
+    void this.run(message).then((answer) => {
+      call.answer = answer;
       call.at = this.clock.now();
-      sendAnswer(call.wire, message.id, answered);
+      sendAnswer(call.wire, message.id, answer);
     });
   }
 
   private async run(message: Call): Promise<Answer> {
-    if (message.type === 'chunk') return answered(() => this.uploads.write(message));
+    if (message.type === 'chunk') {
+      return this.uploads.write(message).then(() => ({}), failure);
+    }
     const { command, params } = message;
     if (commandAccess(command) !== 'session-machine') return { error: "This isn't available from another machine.", expected: true };
     let attached: Awaited<ReturnType<Uploads['attached']>>;
@@ -106,24 +107,12 @@ export class Guest {
   }
 }
 
-async function answered(work: () => Promise<unknown>): Promise<Answer> {
-  try {
-    return { result: await work() };
-  } catch (error) {
-    return failure(error);
-  }
-}
-
-function failure(error: unknown): Answer {
-  return { error: error instanceof Error ? error.message : String(error), expected: isExpected(error) };
-}
-
 function sendAnswer(wire: OwnerWire, id: string, answer: Answer): void {
   try {
     wire.send({ type: 'answer', id, answer });
   } catch (error) {
-    if (!(error instanceof FrameTooLarge)) throw error;
-    wire.send({ type: 'answer', id, answer: { error: 'The answer is too big to send to another machine.', expected: true } });
+    const why = error instanceof FrameTooLarge ? 'The answer is too big to send to another machine.' : 'Loom could not send the answer to another machine.';
+    wire.send({ type: 'answer', id, answer: { error: why, expected: true } });
   }
 }
 
@@ -140,8 +129,7 @@ function subscribe(api: LoomApi, wire: OwnerWire, subscriptions: Map<number, Uns
     if (ended) return;
     try {
       wire.send({ type: 'value', id, value });
-    } catch (error) {
-      if (!(error instanceof FrameTooLarge)) throw error;
+    } catch {
       end();
       wire.send({ type: 'ended', id });
     }
