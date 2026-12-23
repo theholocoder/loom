@@ -502,11 +502,7 @@ button.section-head { width: 100%; background: none; border: 0; border-top: 1px 
 button.section-head:hover { background: none; }
 button.search { border: 0; width: 100%; text-align: left; }
 .side-foot .icon-btn[aria-current="page"] { color: var(--accent); }
-.update-btn { color: var(--ok); font-size: 12px; white-space: nowrap; }
-.update-btn svg { width: 15px; height: 15px; flex: none; }
-.update-btn.updated { min-width: 0; border-color: transparent; background: none; color: var(--muted); }
-.update-btn.updated svg { color: var(--ok); }
-.update-btn.updated:hover { color: var(--text); }
+.icon-btn.update-btn { color: var(--ok); }
 .empty { padding: 30px; color: var(--muted); text-align: center; display: flex; gap: 8px; justify-content: center; align-items: center; }
 .empty:has(> .error-details) { flex-direction: column; }
 .st-idle { color: var(--muted); } .st-connected { color: var(--ok); } .st-starting { color: var(--work); } .st-unresponsive { color: var(--wait); }
