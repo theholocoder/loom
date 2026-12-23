@@ -69,7 +69,7 @@ import { DraftsProvider } from './drafts';
 import { NewSession, SessionView, useForkDraft, useNewSessionDraft, useSetupDraftsCleanup, type NewSessionChoices, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
 import type { MessageFork } from './Fork';
 import { useReplaceDraft } from './ReplaceDraft';
-import { canMarkUnread, NewSessionContext } from './SessionMenu';
+import { awaitsAnswer, canMarkUnread, NewSessionContext } from './SessionMenu';
 import { openable } from './SessionDetails';
 import { ContextMenuHost } from './ContextMenu';
 import { GIT_PAGE_ID, Settings } from './Settings';
@@ -663,10 +663,6 @@ function paletteActions(app: {
     { label: 'Send feedback…', icon: MessageSquareText, run: app.sendFeedback },
   ];
   return actions.filter((action): action is PaletteAction => !!action);
-}
-
-function awaitsAnswer(session: Session): boolean {
-  return session.status === 'waiting' && (session.waitingReason === 'approval' || session.waitingReason === 'question');
 }
 
 function currentProjectId(selected: Session | undefined, sessions: Session[], projects: Project[]): number | undefined {

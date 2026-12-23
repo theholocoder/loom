@@ -2,11 +2,13 @@ import { Copy, Ellipsis, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Popover } from './Popover';
+import { ariaShortcut, shortcutLabel, useBindings, type ShortcutName } from './shortcuts';
 
 export interface ContextMenuItem {
   label: string;
   icon?: LucideIcon;
   disabled?: boolean;
+  shortcut?: ShortcutName;
   run?: () => void;
   open?: (anchor: RefObject<HTMLElement | null>, close: () => void) => ReactNode;
 }
@@ -142,15 +144,18 @@ function MenuItems({ anchor, label, sections, onPick, onClose, maxHeight }: { an
 }
 
 function Section({ first, section, onPick }: { first: boolean; section: ContextMenuSection; onPick: (item: ContextMenuItem) => void }) {
+  const bindings = useBindings();
   return (
     <>
       {!first && <div role="separator" className="menu-separator" />}
       {section.map((item) => {
         const Icon = item.icon;
+        const shortcut = item.shortcut && bindings[item.shortcut];
         return (
-          <button key={item.label} type="button" role="menuitem" aria-label={item.label} disabled={item.disabled} onClick={() => onPick(item)}>
+          <button key={item.label} type="button" role="menuitem" aria-label={item.label} aria-keyshortcuts={shortcut && ariaShortcut(shortcut)} disabled={item.disabled} onClick={() => onPick(item)}>
             {Icon ? <Icon className="sm" /> : <span className="menu-icon-space" />}
             <span className="grow">{item.label}</span>
+            {shortcut && <kbd aria-hidden="true">{shortcutLabel(shortcut)}</kbd>}
           </button>
         );
       })}

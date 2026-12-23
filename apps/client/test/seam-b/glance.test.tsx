@@ -70,7 +70,7 @@ const openMenu = () => {
   fireEvent.click(within(header()).getByRole('button', { name: 'More actions' }));
   return screen.getByRole('menu', { name: 'Session actions' });
 };
-const menuItems = () => within(openMenu()).getAllByRole('menuitem').map((item) => `${item.textContent}${(item as HTMLButtonElement).disabled ? ' (off)' : ''}`);
+const menuItems = () => within(openMenu()).getAllByRole('menuitem').map((item) => `${item.getAttribute('aria-label')}${(item as HTMLButtonElement).disabled ? ' (off)' : ''}`);
 
 describe('the Session header', () => {
   it('keeps the worktree-missing warning in the line', () => {
