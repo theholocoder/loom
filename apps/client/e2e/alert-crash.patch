@@ -1,0 +1,39 @@
+diff --git i/apps/client/src/main/browser/electron-pages.ts w/apps/client/src/main/browser/electron-pages.ts
+index 4e06f39..c8e6498 100644
+--- i/apps/client/src/main/browser/electron-pages.ts
++++ w/apps/client/src/main/browser/electron-pages.ts
+@@ -322,6 +322,8 @@ class ElectronPage implements Page {
+   }
+ 
+   private endRenderer(): Promise<void> {
++    this.alerts.leave();
++    this.contents.endFrameSubscription();
+     return new Promise((ended) => {
+       this.contents.once('render-process-gone', () => ended());
+       this.contents.forcefullyCrashRenderer();
+diff --git i/apps/client/src/main/browser/page-alerts.ts w/apps/client/src/main/browser/page-alerts.ts
+index bdbf686..6ae0a4d 100644
+--- i/apps/client/src/main/browser/page-alerts.ts
++++ w/apps/client/src/main/browser/page-alerts.ts
+@@ -49,8 +49,7 @@ export class PageAlerts {
+     electron.on('-cancel-dialogs', () => this.dismissAll());
+     contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+       if (!isMainFrame || isSameDocument || !this.open) return;
+-      this.leaving = true;
+-      this.dismissAll();
++      this.leave();
+     });
+     contents.on('did-navigate', () => (this.leaving = false));
+     contents.on('did-fail-load', (_event, _code, _description, _url, isMainFrame) => isMainFrame && (this.leaving = false));
+@@ -61,6 +60,11 @@ export class PageAlerts {
+     return this.waiting.length > 0;
+   }
+ 
++  leave(): void {
++    this.leaving = true;
++    this.dismissAll();
++  }
++
+   answer({ accept, text = '' }: AlertAnswer): void {
+     const answered = this.waiting.shift();
+     if (!answered) return;

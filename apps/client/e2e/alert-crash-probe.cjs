@@ -21,12 +21,17 @@ app.whenReady().then(async () => {
     contents.debugger.sendCommand('Page.enable').catch(() => undefined);
     for (let tries = 0; !waiting.length && tries < 300; tries++) await wait(10);
     const gone = new Promise((done) => contents.once('render-process-gone', done));
+    const captured = mode.startsWith('captured');
+    if (captured) contents.beginFrameSubscription(true, () => undefined);
+    if (captured) await wait(round * 5);
+    if (mode === 'captured-ended') contents.endFrameSubscription();
     if (mode === 'first') {
       leaving = true;
       answerAll();
     }
     contents.forcefullyCrashRenderer();
     await gone;
+    if (mode === 'captured-late') setTimeout(() => contents.endFrameSubscription(), round * 5);
     if (round % 10 === 9) console.log(`${mode}: ${round + 1} rounds`);
   }
   app.exit(0);
