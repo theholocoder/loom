@@ -11,6 +11,10 @@ on:
         description: Upload the builds and their update metadata as workflow artifacts.
         type: boolean
         default: false
+      macos:
+        description: Build for macOS too. GitHub often has no Apple Silicon runner free, and gives up on the job after 15 minutes.
+        type: boolean
+        default: false
     secrets:
       SENTRY_AUTH_TOKEN:
         description: A Sentry token that can upload source maps to the loom project; a release's build uploads them.
@@ -22,28 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            target: --linux
-            installer: apps/client/dist/Loom-*-x86_64.AppImage
-            files: |
-              apps/client/dist/Loom-*-x86_64.AppImage
-              apps/client/dist/latest-linux.yml
-          - os: windows-latest
-            target: --win
-            installer: apps/client/dist/Loom-Setup-*.exe
-            files: |
-              apps/client/dist/Loom-Setup-*.exe
-              apps/client/dist/Loom-Setup-*.exe.blockmap
-              apps/client/dist/latest.yml
-          - os: macos-latest
-            target: --mac
-            installer: apps/client/dist/Loom-*-arm64.dmg
-            files: apps/client/dist/Loom-*-arm64.dmg
-          - os: macos-15-intel
-            target: --mac
-            installer: apps/client/dist/Loom-*-x64.dmg
-            files: apps/client/dist/Loom-*-x64.dmg
+        os: ${{ fromJSON(inputs.macos && '["ubuntu-latest","windows-latest","macos-latest","macos-15-intel"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -67,10 +50,12 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ inputs.upload && secrets.SENTRY_AUTH_TOKEN || '' }}
           # electron-builder skips even ad-hoc signing on pull requests, to protect certificates: there is none here.
           CSC_FOR_PULL_REQUEST: true
-        run: pnpm package ${{ matrix.target }}
+        run: pnpm package
 
       - name: Self-test (better-sqlite3)
-        run: node scripts/self-test-package.mjs ${{ matrix.installer }}
+        run: |
+          shopt -s nullglob
+          node scripts/self-test-package.mjs apps/client/dist/Loom-*.{AppImage,exe,dmg}
         shell: bash
 
       - name: Self-test (node:sqlite)
@@ -90,6 +75,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: loom-${{ runner.os }}-${{ runner.arch }}
-          path: ${{ matrix.files }}
+          path: |
+            apps/client/dist/Loom-*-x86_64.AppImage
+            apps/client/dist/latest-linux.yml
+            apps/client/dist/Loom-Setup-*.exe
+            apps/client/dist/Loom-Setup-*.exe.blockmap
+            apps/client/dist/latest.yml
+            apps/client/dist/Loom-*.dmg
           if-no-files-found: error
           retention-days: 7

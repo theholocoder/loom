@@ -172,6 +172,7 @@ jobs:
     with:
       ref: ${{ inputs.dry_run && github.sha || needs.version.outputs.tag }}
       upload: true
+      macos: true
     secrets:
       SENTRY_AUTH_TOKEN: ${{ !inputs.dry_run && secrets.SENTRY_AUTH_TOKEN || '' }}
 
