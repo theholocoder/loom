@@ -104,7 +104,7 @@ A **Project** setting: a script Loom runs in each worktree it creates for a **Se
 The agent has finished, was stopped or interrupted, hit an error, is stuck, has asked a question, is held on an **Approval request**, its **Merge request** has new feedback from **Babysit**, or was merged or closed while its worktree has uncommitted changes or unpushed commits; the **Session** needs the user's attention. A run that fails while a **Subagent** works leaves the Session Waiting on the error; if the user then settles what that Subagent asked, the Session is **Working** until its Subagents and **Background commands** end, then Waiting on the error again, unless the agent takes up the result or has a message to answer.
 
 **Page**:
-HTML an agent shows the user in a **Session**'s conversation, with Loom's `render_html` tool, as a card that runs it live. The agent gives the HTML itself, or a file in the working copy or the temp directory that Loom copies at the call. It may use JavaScript and the web, but is decoupled from Loom: it can't reach Loom, the user's files or the local network. Loom keeps it, and the local images it shows, with the **Session**'s history.
+HTML an agent shows the user in a **Session**'s conversation, with Loom's `render_html` tool, as part of the agent's message, running live. The agent gives the HTML itself, or a file in the working copy or the temp directory that Loom copies at the call. It may use JavaScript and the web, but is decoupled from Loom: it can't reach Loom, the user's files or the local network. Loom keeps it, and the local images it shows, with the **Session**'s history.
 _Avoid_: Artifact, widget, HTML file (a Page is Loom's own copy, even of a file in the working copy)
 
 **Queued message**:

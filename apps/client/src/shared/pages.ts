@@ -1,6 +1,9 @@
 export const PAGE_SCHEME = 'loom-html';
 export const PAGE_SANDBOX = 'allow-scripts';
 export const PAGE_SOURCE_NAME = 'page.html';
+export const MAX_PAGE_HEIGHT = 10_000;
+const SCROLLING_PAGE_HEIGHT = 600;
+const MAX_GROWTHS_WITH_FRAME = 10;
 
 export interface PageAddress {
   sessionId: number;
@@ -34,7 +37,9 @@ export function readPageReport(data: unknown): PageReport | undefined {
 
 const BASE_STYLE = `
 html { background: var(--bg); color: var(--text); font: 14px/1.5 var(--font, system-ui, sans-serif); }
-body { margin: 16px; }
+body { margin: 0; }
+:where(body > :nth-child(1 of :not(script, style))) { margin-top: 0; }
+:where(body > :nth-last-child(1 of :not(script, style))) { margin-bottom: 0; }
 a { color: var(--accent); }
 code, pre, kbd, samp { font-family: var(--mono, ui-monospace, monospace); }
 img { max-width: 100%; }
@@ -49,12 +54,25 @@ const FRAME_SCRIPT = `(() => {
   addEventListener('message', (event) => {
     if (event.source === parent && event.data && typeof event.data.loomTheme === 'string') theme.textContent = event.data.loomTheme;
   });
-  let sent;
-  const measure = () => {
+  const contentHeight = () => {
     const root = document.documentElement;
     const own = Math.ceil(root.getBoundingClientRect().height);
-    const height = root.scrollHeight > root.clientHeight ? Math.max(own, root.scrollHeight) : own;
-    if (height !== sent) send({ loom: 'height', height: (sent = height) });
+    return root.scrollHeight > root.clientHeight ? Math.max(own, root.scrollHeight) : own;
+  };
+  let sent;
+  let scrolls = false;
+  let growthsWithFrame = 0;
+  let frameWidth = innerWidth;
+  const report = (height) => {
+    sent = height;
+    scrolls ||= height > ${MAX_PAGE_HEIGHT} || growthsWithFrame > ${MAX_GROWTHS_WITH_FRAME};
+    send({ loom: 'height', height: scrolls ? Math.min(height, ${SCROLLING_PAGE_HEIGHT}) : height });
+  };
+  const measure = () => {
+    const height = contentHeight();
+    if (height === sent) return;
+    growthsWithFrame = 0;
+    report(height);
   };
   const sizes = new ResizeObserver(measure);
   sizes.observe(document.documentElement);
@@ -64,8 +82,10 @@ const FRAME_SCRIPT = `(() => {
   });
   addEventListener('load', measure);
   addEventListener('resize', () => {
-    sent = undefined;
-    measure();
+    const height = contentHeight();
+    growthsWithFrame = innerWidth === frameWidth && height > sent ? growthsWithFrame + 1 : 0;
+    frameWidth = innerWidth;
+    report(height);
   });
   const href = (node) => /^(a|area)$/.test(node.localName) ? node.getAttribute('href') ?? node.getAttribute('xlink:href') : null;
   const linkOf = (event) => event.composedPath().find((node) => href(node) !== null && !href(node).trim().startsWith('#'));

@@ -83,7 +83,7 @@ var tools = []map[string]any{{
 		"Loom keeps a copy as the file is when you call it, so changing the file later doesn't change the page. Loom says why if it refuses one.\n\n" +
 		"The page is sandboxed. Inline scripts and styles run, and it can load scripts, styles, fonts, images and data from public https URLs, such as a chart library from a CDN. " +
 		"It can't reach localhost, files, cookies or browser storage, open frames or popups, or submit forms: handle button clicks in a script instead of form submits. It can't send anything back to you, so you won't see the page or what the user does in it.\n\n" +
-		"It shows about 700px wide and up to 600px high before it scrolls, and the user can enlarge it: lay it out responsively, and avoid vh units. " +
+		"It shows as part of your message, about 700px wide and as high as its content, and the user can enlarge it: lay it out responsively, and avoid vh units. Its edges line up with your text: don't give the page a background, an outer margin or a frame of its own. " +
 		"Loom sets the colours and fonts of the user's theme, which may be light or dark, with CSS variables to use in place of your own: " +
 		"--bg, --panel, --panel2, --line, --text, --muted, --accent, --accent-text, --ok, --wait (a warning), --err, --p1 to --p3 (chart series), --font and --mono. Text and background already use them.\n\n" +
 		"<img src> may be the path of an image in the working copy (absolute, or relative to its root, also in a page given by its path) or the temp directory. Scripts and stylesheets can't be local files: inline them.",

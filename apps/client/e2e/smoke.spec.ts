@@ -663,6 +663,28 @@ test('a page cannot take the keyboard, and any kind of link in it asks first', a
   }
 });
 
+test('a page lines up with the text and shows whole, but one that grows with its frame scrolls', async () => {
+  const { window, region, page, machine } = await renderPage('<h1>Long</h1><div style="height:1500px"></div><script></script>');
+  const height = async () => (await region.locator('iframe').boundingBox())!.height;
+  try {
+    await expect.poll(height).toBeGreaterThan(1500);
+    expect(await page.locator('html').evaluate((html) => html.scrollHeight - html.clientHeight)).toBe(0);
+    const reply = (await window.getByText('There it is.').boundingBox())!;
+    const heading = (await page.getByRole('heading').boundingBox())!;
+    expect(Math.abs(heading.x - reply.x)).toBeLessThan(1);
+    expect(heading.y - (await region.locator('iframe').boundingBox())!.y).toBeLessThan(1);
+
+    await page.locator('div').evaluate((div) => (div.style.height = 'calc(100vh + 32px)'));
+    await expect.poll(height).toBe(600);
+    await window.waitForTimeout(500);
+    expect(await height()).toBe(600);
+  } finally {
+    await app?.close();
+    app = undefined;
+    rmSync(machine.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
 test('a page stuck in a loop leaves Loom working', async () => {
   const { window, machine } = await renderPage('<p>Stuck</p><script>setTimeout(() => { for (;;); }, 300)</script>');
   try {
