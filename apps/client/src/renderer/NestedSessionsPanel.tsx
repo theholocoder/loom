@@ -3,6 +3,7 @@ import { mergeRequestRef, type Project, type Session } from '../shared/api';
 import { countText } from '../shared/counted';
 import { useTopic } from './api';
 import { NestedSessionsIcon, nestedSessions } from './NestedSessions';
+import { GlanceChip } from './GlanceStrip';
 import { StatusIcon, statusOf } from './Sessions';
 
 export function useNestedSessions(parent: Session): Session[] {
@@ -25,13 +26,13 @@ export function NestedSessionsChip({ parent, onShow }: { parent: Session; onShow
   const count = countText(sessions.length, 'Nested session');
   const unarchived = sessions.filter((s) => s.status !== 'archived');
   return (
-    <span className="g-chip">
+    <GlanceChip id="sessions">
       <button type="button" title="Show its Nested sessions" aria-label={`Show its Nested sessions: ${count}`} aria-controls="session-side" onClick={onShow}>
         <NestedSessionsIcon className="sm" aria-hidden="true" />
         {unarchived.length > 0 && <SessionDots sessions={unarchived} />}
         {count}
       </button>
-    </span>
+    </GlanceChip>
   );
 }
 

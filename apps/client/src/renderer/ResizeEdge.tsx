@@ -19,6 +19,7 @@ export function ResizeEdge({
   max,
   preferred,
   onResize,
+  onReset,
 }: {
   side: EdgeSide;
   label: string;
@@ -28,6 +29,7 @@ export function ResizeEdge({
   max: number;
   preferred: number;
   onResize: (size: number, done: boolean) => void;
+  onReset?: () => void;
 }) {
   const resize = useRef(onResize);
   resize.current = onResize;
@@ -39,12 +41,16 @@ export function ResizeEdge({
     event.preventDefault();
     const from = { at: across ? event.clientX : event.clientY, size };
     const sizeAt = (e: MouseEvent) => clamp(from.size + grows * ((across ? e.clientX : e.clientY) - from.at));
-    const move = (e: MouseEvent) => resize.current(sizeAt(e), false);
+    let moved = false;
+    const move = (e: MouseEvent) => {
+      moved ||= sizeAt(e) !== from.size;
+      if (moved) resize.current(sizeAt(e), false);
+    };
     const up = (e: MouseEvent) => {
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
       document.body.classList.remove(bodyClass);
-      resize.current(sizeAt(e), true);
+      if (moved || sizeAt(e) !== from.size) resize.current(sizeAt(e), true);
     };
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
@@ -69,7 +75,7 @@ export function ResizeEdge({
       title="Drag to resize, double-click to reset"
       tabIndex={0}
       onMouseDown={start}
-      onDoubleClick={() => onResize(clamp(preferred), true)}
+      onDoubleClick={() => (onReset ? onReset() : onResize(clamp(preferred), true))}
       onKeyDown={key}
     />
   );

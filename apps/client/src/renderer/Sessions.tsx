@@ -29,6 +29,7 @@ import { codeRightClicked } from './Markdown';
 import { AutoArchivedCard, useArchive, useRemovedProject } from './Archive';
 import { useReopen } from './Reopen';
 import { useToast } from './Toast';
+import { useSideShown } from './WindowLayout';
 import { useDelete } from './Delete';
 import { QuestionHead, QuestionCard, TrustCard, useDropSettledQuestions, useQuestionPanel } from './Questions';
 import { ApprovalCard } from './Approvals';
@@ -768,6 +769,7 @@ export function SessionView({
   const panels = usePanels(session.id, hasGit);
   const { side, dock } = panels.state;
   const sideShown = panels.sideShown && !noWorktree;
+  useSideShown(panels.ready ? !noWorktree && (sideShown || !!panels.review) : undefined);
   const hasDock = !noWorktree && (runsTerminals || panelsIn(dock).length > 0);
   const archiver = useArchive();
   const reopener = useReopen();

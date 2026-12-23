@@ -10,6 +10,7 @@ import { agentAmong, readyAgentsOf } from './agents';
 import { useApi, useTopic } from './api';
 import { useCheckoutModels, useCheckoutPrimaryAgents } from './checkout';
 import { ConfirmDialog } from './ConfirmDialog';
+import { GlanceChip } from './GlanceStrip';
 import { useDates } from './dates';
 import { effortsOf, effortTaken } from './ModelPicker';
 import { useNow } from './now';
@@ -338,11 +339,11 @@ export function ScheduleChip({ session }: { session: Session }): ReactNode {
   if (!schedule) return null;
   const label = `Started by the Schedule ${schedule.name}`;
   return (
-    <span className="g-chip">
+    <GlanceChip id="schedule">
       <button type="button" title={label} aria-label={label} onClick={() => open(schedule.id)}>
         <CalendarClock className="sm" />
         <span className="ellipsis">{schedule.name}</span>
       </button>
-    </span>
+    </GlanceChip>
   );
 }

@@ -17,12 +17,13 @@ import {
   PanelRight,
   SquareTerminal,
 } from 'lucide-react';
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { awaitsWorktree, usesGit, ciErrorOf, mergeRequestRef, readCiOf, type BabysitCi, type DiffStat, type ForgeLink, type Project, type RemovedProject, type Session } from '../shared/api';
 import { NestedSessionsChip } from './NestedSessionsPanel';
 import { useApi } from './api';
 import { useDates } from './dates';
 import { HeaderArchive, ProjectRemoved, WorktreeMissing } from './Archive';
+import { GlanceChip, GlanceStrip, useChipAnchor } from './GlanceStrip';
 import { copyable, copyText, MenuButtonMenu, type ContextMenuSection } from './ContextMenu';
 import { IssueSearch } from './IssuePicker';
 import { Popover } from './Popover';
@@ -39,7 +40,8 @@ import { ServersChip, useServers } from './Servers';
 import { SubagentsChip } from './Subagents';
 import { UsageChip } from './UsageChip';
 
-export type DetailsAnchor = 'title' | 'branch' | 'menu';
+type HeaderAnchor = 'title' | 'menu';
+export type DetailsAnchor = HeaderAnchor | 'branch';
 
 export type HeaderPopover =
   | { kind: 'details'; from: DetailsAnchor }
@@ -49,6 +51,7 @@ export type HeaderPopover =
   | { kind: 'subagents' }
   | { kind: 'servers' }
   | { kind: 'usage' }
+  | { kind: 'more' }
   | { kind: 'snooze' }
   | { kind: 'rename' };
 
@@ -85,7 +88,7 @@ export function SessionHeader({
   status: StatusLook;
   flags?: ReactNode;
   popover: HeaderPopover | undefined;
-  onPopover: (popover: HeaderPopover | undefined) => void;
+  onPopover: Dispatch<SetStateAction<HeaderPopover | undefined>>;
   side?: { shown: boolean; onToggle: () => void };
   dock?: { shown: boolean; onToggle: () => void };
   menu: SessionMenu;
@@ -100,9 +103,8 @@ export function SessionHeader({
   children?: ReactNode;
 }) {
   const api = useApi();
-  const anchors: Record<DetailsAnchor, RefObject<HTMLButtonElement | null>> = {
+  const anchors: Record<HeaderAnchor, RefObject<HTMLButtonElement | null>> = {
     title: useRef<HTMLButtonElement>(null),
-    branch: useRef<HTMLButtonElement>(null),
     menu: useRef<HTMLButtonElement>(null),
   };
   const servers = useServers(session);
@@ -127,6 +129,7 @@ export function SessionHeader({
     ...menu.sections(),
   ];
   const shownProject = project ?? removedProject;
+  const strip = { moreOpen: popover?.kind === 'more', onMoreOpen: (open: boolean) => onPopover((now) => (open ? { kind: 'more' } : now?.kind === 'more' ? undefined : now)), onContextMenu: menu.onContextMenu };
 
   return (
     <>
@@ -199,40 +202,25 @@ export function SessionHeader({
           <Ellipsis />
         </button>
         {popover?.kind === 'menu' && <MenuButtonMenu anchor={anchors.menu} label="Session actions" sections={menuSections()} onClose={close} />}
-        {details && <SessionDetails session={session} project={project} anchor={anchors[details]} onClose={close} onError={onError} />}
+        {details && details !== 'branch' && <SessionDetails session={session} project={project} anchor={anchors[details]} onClose={close} onError={onError} />}
         {popover?.kind === 'snooze' && <SnoozeMenu anchor={anchors.title} session={session} onClose={close} onError={onError} />}
         {popover?.kind === 'rename' && <RenameSession anchor={anchors.title} session={session} onClose={close} onError={onError} />}
         {children}
       </div>
       {trail ?? (noWorktree ? (
         (session.issue || session.scheduleId !== undefined) && (
-          <div className="glance" role="group" aria-label="Session at a glance" onContextMenu={menu.onContextMenu}>
+          <GlanceStrip {...strip}>
             <ScheduleChip session={session} />
             <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
-          </div>
+          </GlanceStrip>
         )
       ) : (
-        <div className="glance" role="group" aria-label="Session at a glance" onContextMenu={menu.onContextMenu}>
-          {hasGit && (
-            <span className="g-chip">
-              <button
-                ref={anchors.branch}
-                type="button"
-                title={session.branch ? `${session.branch} · Session details` : 'Session details'}
-                aria-haspopup="dialog"
-                aria-expanded={details === 'branch'}
-                onClick={() => toggleDetails('branch')}
-                {...copyable('branch name', session.branch)}
-              >
-                <GitBranch className="sm" />
-                {session.branch ? <span className="tech branch">{session.branch}</span> : <span className="muted">No branch yet</span>}
-              </button>
-            </span>
-          )}
+        <GlanceStrip {...strip}>
+          {hasGit && <BranchChip session={session} project={project} open={details === 'branch'} onToggle={() => toggleDetails('branch')} onError={onError} />}
           <ScheduleChip session={session} />
+          <MergeRequestChips session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />
           {hasGit && <ChangesChip stat={session.diffStat} onClick={onShowChanges} />}
           <IssueChip session={session} project={project} open={popover?.kind === 'issue'} onPopover={onPopover} onShow={onShowIssue} onError={onError} />
-          <MergeRequestChip session={session} project={project} popover={popover} onPopover={onPopover} onShow={onShowMergeRequest} onError={onError} />
           <UsageChip session={session} project={project} open={popover?.kind === 'usage'} onToggle={() => onPopover(popover?.kind === 'usage' ? undefined : { kind: 'usage' })} />
           <NestedSessionsChip parent={session} onShow={onShowSessions} />
           <SubagentsChip
@@ -246,8 +234,32 @@ export function SessionHeader({
           />
           <ServersChip session={session} servers={servers} open={popover?.kind === 'servers'} onToggle={() => onPopover(popover?.kind === 'servers' ? undefined : { kind: 'servers' })} onError={onError} />
           <BackgroundCommandsChip count={session.backgroundCommands} />
-        </div>
+        </GlanceStrip>
       ))}
+    </>
+  );
+}
+
+function BranchChip({ session, project, open, onToggle, onError }: { session: Session; project: Project | undefined; open: boolean; onToggle: () => void; onError: (message: string | undefined) => void }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const anchor = useChipAnchor('branch', trigger);
+  return (
+    <>
+      <GlanceChip id="branch">
+        <button
+          ref={trigger}
+          type="button"
+          title={session.branch ? `${session.branch} · Session details` : 'Session details'}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={onToggle}
+          {...copyable('branch name', session.branch)}
+        >
+          <GitBranch className="sm" />
+          {session.branch ? <span className="tech branch">{session.branch}</span> : <span className="muted">No branch yet</span>}
+        </button>
+      </GlanceChip>
+      {open && <SessionDetails session={session} project={project} anchor={anchor} onClose={onToggle} onError={onError} />}
     </>
   );
 }
@@ -255,28 +267,28 @@ export function SessionHeader({
 function BackgroundCommandsChip({ count }: { count: number | undefined }) {
   if (!count) return null;
   return (
-    <span className="g-chip">
+    <GlanceChip id="commands">
       <span className="g-static" title="Commands the agent left running in the background. The Session is Working until they end.">
         <SquareTerminal className="sm" />
         {countText(count, 'Background command')}
       </span>
-    </span>
+    </GlanceChip>
   );
 }
 
 function ChangesChip({ stat, onClick }: { stat: DiffStat | undefined; onClick: () => void }) {
   if (!stat || stat.files === 0) {
     return (
-      <span className={stat ? 'g-chip quiet' : 'g-chip'}>
+      <GlanceChip id="changes" quiet={!!stat}>
         <button type="button" title="Show Changes" aria-label={stat ? 'Show changes: no changes' : 'Show changes'} onClick={onClick}>
           <FileDiff className="sm" />
           {stat ? 'No changes' : 'Changes'}
         </button>
-      </span>
+      </GlanceChip>
     );
   }
   return (
-    <span className="g-chip">
+    <GlanceChip id="changes">
       <button type="button" title="Show Changes" aria-label={`Show changes: ${diffStatLabel(stat)}`} onClick={onClick}>
         <span className="diff-stat">
           <FileDiff className="sm" />
@@ -285,7 +297,7 @@ function ChangesChip({ stat, onClick }: { stat: DiffStat | undefined; onClick: (
           <span className="del">−{stat.removed}</span>
         </span>
       </button>
-    </span>
+    </GlanceChip>
   );
 }
 
@@ -314,27 +326,28 @@ function IssueChip({
 }) {
   const api = useApi();
   const trigger = useRef<HTMLButtonElement>(null);
+  const anchor = useChipAnchor('issue', trigger);
   const { issue } = session;
   if (issue) {
     return (
-      <span className="g-chip">
+      <GlanceChip id="issue">
         <button type="button" title={`Issue #${issue.number}`} aria-controls="session-side" onClick={onShow}>
           <CircleDot className="sm" />
           <span className="tech">#{issue.number}</span>
         </button>
-      </span>
+      </GlanceChip>
     );
   }
   if (!project || !canActOnForge(session, project)) return null;
   const link = ({ number, url }: ForgeLink) => attempt(onError, () => api.invoke('sessions.linkIssue', { id: session.id, issue: { number, url } }));
   return (
-    <span className="g-chip quiet">
+    <GlanceChip id="issue" quiet>
       <button ref={trigger} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => onPopover(open ? undefined : { kind: 'issue' })}>
         <CircleDot className="sm" />
         Link issue
       </button>
-      {open && <IssueSearch project={project} anchor={trigger} onPick={link} onClose={() => onPopover(undefined)} />}
-    </span>
+      {open && <IssueSearch project={project} anchor={anchor} onPick={link} onClose={() => onPopover(undefined)} />}
+    </GlanceChip>
   );
 }
 
@@ -346,7 +359,7 @@ const CI_LOOKS: Record<BabysitCi, { label: string; icon: ReactNode; tone: string
 
 const CI_HEADINGS: Record<BabysitCi, string> = { passed: 'All checks have passed', failed: 'Some checks failed', pending: 'Checks are running' };
 
-function MergeRequestChip({
+function MergeRequestChips({
   session,
   project,
   popover,
@@ -362,6 +375,7 @@ function MergeRequestChip({
   onError: (message: string | undefined) => void;
 }) {
   const ciTrigger = useRef<HTMLButtonElement>(null);
+  const ciAnchor = useChipAnchor('checks', ciTrigger);
   const { mergeRequest, mergeRequestState: state } = session;
   if (!mergeRequest && !canActOnForge(session, project)) return null;
   const ref = mergeRequest && mergeRequestRef(project?.forge.kind, mergeRequest.number);
@@ -373,40 +387,50 @@ function MergeRequestChip({
   const ciLook = ci ? CI_LOOKS[ci] : { label: unreadable ? 'CI unknown' : 'Checks', icon: <CircleMinus className="sm" />, tone: 'muted' };
   const discussed = mergeRequest && !ended && reviews && (reviews.reviews || reviews.comments) ? reviews : undefined;
   const discussion = discussed && (discussed.reviews ? countText(discussed.reviews, 'review') : countText(discussed.comments, 'comment'));
+  const [discussionCount, discussionNoun] = discussion?.split(' ') ?? [];
   return (
-    <span className={mergeRequest ? 'g-chip' : 'g-chip quiet'}>
-      <button type="button" title={ref ? `Merge request ${ref}` : 'No Merge request yet'} aria-label={ref ? `Merge request ${ref}` : 'No Merge request yet'} aria-controls="session-side" onClick={() => onShow()}>
-        {mergeRequest ? (
-          <>
-            {ended ? <span className={ended.tone}>{ended.icon}</span> : <GitPullRequest className="sm" />}
-            <span className="tech">{ref}</span>
-            {ended && <span className={ended.tone}>{ended.label}</span>}
-          </>
-        ) : (
-          <>
-            <GitPullRequestCreate className="sm" />
-            Merge request
-          </>
-        )}
-      </button>
-      {showsCi && (
-        <button ref={ciTrigger} type="button" title={session.babysit?.stale ? `${ciLook.label} (may be out of date)` : ciLook.label} aria-haspopup="dialog" aria-expanded={popover?.kind === 'checks'} onClick={() => onPopover(popover?.kind === 'checks' ? undefined : { kind: 'checks' })}>
-          <span className={`row ${ciLook.tone}`}>
-            {ciLook.icon}
-            {ciLook.label}
-          </span>
+    <>
+      <GlanceChip id="merge-request" quiet={!mergeRequest}>
+        <button type="button" title={ref ? `Merge request ${ref}` : 'No Merge request yet'} aria-label={ref ? `Merge request ${ref}` : 'No Merge request yet'} aria-controls="session-side" onClick={() => onShow()}>
+          {mergeRequest ? (
+            <>
+              {ended ? <span className={ended.tone}>{ended.icon}</span> : <GitPullRequest className="sm" />}
+              <span className="tech">{ref}</span>
+              {ended && <span className={ended.tone}>{ended.label}</span>}
+            </>
+          ) : (
+            <>
+              <GitPullRequestCreate className="sm" />
+              Merge request
+            </>
+          )}
         </button>
+      </GlanceChip>
+      {showsCi && (
+        <GlanceChip id="checks">
+          <button ref={ciTrigger} type="button" title={session.babysit?.stale ? `${ciLook.label} (may be out of date)` : ciLook.label} aria-haspopup="dialog" aria-expanded={popover?.kind === 'checks'} onClick={() => onPopover(popover?.kind === 'checks' ? undefined : { kind: 'checks' })}>
+            <span className={`row ${ciLook.tone}`}>
+              {ciLook.icon}
+              {ciLook.label}
+            </span>
+          </button>
+          {popover?.kind === 'checks' && <ChecksPopover session={session} anchor={ciAnchor} onClose={() => onPopover(undefined)} onError={onError} />}
+        </GlanceChip>
       )}
       {discussed && (
-        <button type="button" title={discussed.changesRequested ? `${discussion}, changes requested` : discussion} aria-label={`${discussion}${discussed.changesRequested ? ', changes requested' : ''}: show them`} aria-controls="session-side" onClick={() => onShow('reviews')}>
-          <span className={discussed.changesRequested ? 'row tone-pending' : 'row'}>
-            <MessageSquare className="sm" />
-            {discussion}
-          </span>
-        </button>
+        <GlanceChip id="reviews">
+          <button type="button" title={discussed.changesRequested ? `${discussion}, changes requested` : discussion} aria-label={`${discussion}${discussed.changesRequested ? ', changes requested' : ''}: show them`} aria-controls="session-side" onClick={() => onShow('reviews')}>
+            <span className={discussed.changesRequested ? 'row tone-pending' : 'row'}>
+              <MessageSquare className="sm" />
+              <span>
+                {discussionCount}
+                <span className="noun"> {discussionNoun}</span>
+              </span>
+            </span>
+          </button>
+        </GlanceChip>
       )}
-      {popover?.kind === 'checks' && showsCi && <ChecksPopover session={session} anchor={ciTrigger} onClose={() => onPopover(undefined)} onError={onError} />}
-    </span>
+    </>
   );
 }
 

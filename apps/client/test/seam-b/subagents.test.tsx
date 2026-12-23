@@ -416,8 +416,11 @@ describe("the Subagent view's breadcrumb", () => {
   });
 
   it('leaves Escape to the Side area while it is a drawer over the Subagent', () => {
-    window.innerWidth = 1000;
     openDeepest();
+    act(() => {
+      window.innerWidth = 720;
+      window.dispatchEvent(new Event('resize'));
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Show the Side area' }));
     expect(document.querySelector('.drawer-scrim')).toBeTruthy();
 

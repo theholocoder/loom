@@ -216,7 +216,7 @@ describe('Review mode', () => {
   it('takes the main area in a narrow window too, rather than the drawer, which stays closed after', () => {
     renderApp();
     act(() => {
-      window.innerWidth = 900;
+      window.innerWidth = 720;
       window.dispatchEvent(new Event('resize'));
     });
     try {

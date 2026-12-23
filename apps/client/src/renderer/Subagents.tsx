@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEventHandler, t
 import { keepsWhenSaid, modelNameIn, startsSubagent, subagentOfCall, type ModelChoice, type Session, type Subagent, type SubagentStatus, type TranscriptItem } from '../shared/api';
 import { useTopic } from './api';
 import { formatDuration, formatTokens } from './Dashboard';
+import { GlanceChip, useChipAnchor } from './GlanceStrip';
 import { Markdown } from './Markdown';
 import { AgentMessage } from './Messages';
 import { withDays } from './MessageTimes';
@@ -276,6 +277,7 @@ export function SubagentView({
 
 export function SubagentsChip({ session, open, onToggle, onOpen }: { session: Session; open: boolean; onToggle: () => void; onOpen: (subagentId: string) => void }) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const anchor = useChipAnchor('subagents', trigger);
   const subagents = useTopic('subagents', { sessionId: session.id }) ?? [];
   const running = session.runningSubagents ?? 0;
   const count = Math.max(subagents.length, running);
@@ -283,13 +285,13 @@ export function SubagentsChip({ session, open, onToggle, onOpen }: { session: Se
   const name = countText(count, 'Subagent');
   const label = running === 0 ? name : running === count ? `${name} running` : `${name}, ${running} running`;
   return (
-    <span className="g-chip">
+    <GlanceChip id="subagents">
       <button ref={trigger} type="button" title={label} aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={onToggle}>
         <Workflow className="sm" />
         {name}
       </button>
       {open && (
-        <Popover anchor={trigger} role="dialog" label="Subagents" className="subagents-popover" onClose={onToggle}>
+        <Popover anchor={anchor} role="dialog" label="Subagents" className="subagents-popover" onClose={onToggle}>
           <ul className="subagent-list">
             {inTreeOrder(subagents).map((subagent) => (
               <li key={subagent.id} style={{ paddingLeft: `${(subagent.depth - 1) * 16}px` }}>
@@ -303,7 +305,7 @@ export function SubagentsChip({ session, open, onToggle, onOpen }: { session: Se
           </ul>
         </Popover>
       )}
-    </span>
+    </GlanceChip>
   );
 }
 

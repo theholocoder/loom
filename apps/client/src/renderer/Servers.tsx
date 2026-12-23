@@ -4,6 +4,7 @@ import type { LoomApi, Server, Session } from '../shared/api';
 import { useApi, useTopic } from './api';
 import { formatDuration } from './Dashboard';
 import { DetailsRow } from './DetailsRow';
+import { GlanceChip, useChipAnchor } from './GlanceStrip';
 import { useNow } from './now';
 import { Popover } from './Popover';
 import { attempt } from './attempt';
@@ -16,20 +17,21 @@ export function useServers(session: Session): Server[] | undefined {
 
 export function ServersChip({ session, servers, open, onToggle, onError }: { session: Session; servers: Server[] | undefined; open: boolean; onToggle: () => void; onError: (message: string | undefined) => void }) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const anchor = useChipAnchor('servers', trigger);
   if (!servers?.length) return null;
   const label = countText(servers.length, 'server');
   return (
-    <span className="g-chip">
+    <GlanceChip id="servers">
       <button ref={trigger} type="button" title={servers.map((s) => s.name).join(', ')} aria-label={`${label} running`} aria-haspopup="dialog" aria-expanded={open} onClick={onToggle}>
         <ServerIcon className="sm" />
         {label}
       </button>
       {open && (
-        <Popover anchor={trigger} role="dialog" label="Servers" className="details" onClose={onToggle}>
+        <Popover anchor={anchor} role="dialog" label="Servers" className="details" onClose={onToggle}>
           <ServersGroup session={session} servers={servers} onError={onError} />
         </Popover>
       )}
-    </span>
+    </GlanceChip>
   );
 }
 

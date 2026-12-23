@@ -201,8 +201,12 @@ A place an open **Session**'s **Panels** sit, as tabs. There are two: the **Side
 One row of tabs in a **Panel area**, one Panel shown at a time. An area has one, or two once split: the **Side area**'s one above the other, the **Dock**'s side by side. The second takes the size of the Panel it shows along the area. A stack left with no Panel goes, and its area is one again.
 _Avoid_: Pane, group, split (the act, not the thing)
 
+**Rail**:
+The sidebar folded to a 48px strip of icons. The user folds it, or a window under 1100px does while it is under 860px or a **Panel** shows in the **Side area** or in **Review mode**; it comes back when that ends. A width or a fold the user chose wins at every size, a sidebar they unfolded in such a window included, and only their choices are kept.
+_Avoid_: Collapsed Inbox, mini sidebar
+
 **Side area**:
-The **Panel area** to the right of the conversation, running from the **Glance strip** to the bottom. In a narrow window it slides over the conversation instead of sitting beside it.
+The **Panel area** to the right of the conversation, running from the **Glance strip** to the bottom. In a window under 1100px, showing a Panel in it folds the sidebar to its rail, unless the user keeps the sidebar open. It slides over the conversation only when the sidebar, the conversation and a Panel can't fit side by side.
 _Avoid_: Sidebar, right panel, right area
 
 **Dock**:
@@ -213,7 +217,7 @@ _Avoid_: Bottom bar, bottom area
 Which kind of **Panel** sits in which **Panel area** and **Panel stack**, and each kind's size. One for the whole app, kept when Loom quits. Which Panels are open, which one is shown and whether each Panel area is shown belong to each **Session**.
 
 **Glance strip**:
-The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, its usage, its issue, its **Subagents**, its **Nested sessions**), each opening its detail, and how many **Background commands** run. The usage chip shows the context used and, on a Claude Code Session, what is left of a **Subscription limit**: the one closest to running out, or the one the user picks from its right-click menu; its detail adds up the tokens the Session's Subagents used, which are no part of its context, but none of its **Nested sessions**'. They wrap onto a second row when the header is narrow.
+The chips under an open **Session**'s header showing what is changing right now (its **Merge request** and checks, its changes, its usage, its issue, its **Subagents**, its **Nested sessions**), each opening its detail, and how many **Background commands** run. The usage chip shows the context used and, on a Claude Code Session, what is left of a **Subscription limit**: the one closest to running out, or the one the user picks from its right-click menu; its detail adds up the tokens the Session's Subagents used, which are no part of its context, but none of its **Nested sessions**'. They stay on one row: when the header is narrow, the changes and the reviews are shortened, then the chips that don't fit go behind a "+N" chip, which lists them. The Merge request's CI and review chips are the last to go.
 _Avoid_: Status bar, Session info
 
 **Subscription limit**:

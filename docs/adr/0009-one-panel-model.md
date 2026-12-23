@@ -11,7 +11,8 @@ We rejected one app-wide set of open Panels because Terminals belong to one Sess
 
 - **The composer spans only the conversation column.** The Side area runs full height, from the Glance strip to the bottom, beside it. The Dock spans the whole Session under both.
 - **Review mode hides the Side area** while it's on. The reviewed Panel is the Side area's content, so keeping both would mean three columns. Leaving review mode (Esc or ⤢) brings the Side area back as it was.
-- **Below 1100px the Side area becomes an overlay drawer** over the conversation, with a scrim. It closes when you click outside, press Esc or open another Session. The Dock doesn't change.
+- **Below 1100px a Panel in the Side area folds the sidebar to its 48px rail** (#572), and the sidebar comes back when the Side area closes. Below 860px the sidebar is always a rail. A width or a fold the user chose wins, and an automatic fold is never saved.
+- **The Side area becomes an overlay drawer** over the conversation, with a scrim, only when the sidebar as it would then be, the conversation's 360px and a Panel's 320px can't fit. It closes when you click outside, press Esc or open another Session. The Dock doesn't change.
 - **Tab overflow:** the active tab always keeps its label. When tabs don't fit, the inactive ones drop to icon and badge (with a tooltip) first. Those that still don't fit go into a ⌄ menu, last tab first.
 
 `docs/prototypes/side-panels.html` shows all of this.
