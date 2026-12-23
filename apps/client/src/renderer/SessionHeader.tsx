@@ -69,6 +69,7 @@ export function SessionHeader({
   side,
   dock,
   menu,
+  trail,
   onShowChanges,
   onShowMergeRequest,
   onShowIssue,
@@ -88,6 +89,7 @@ export function SessionHeader({
   side?: { shown: boolean; onToggle: () => void };
   dock?: { shown: boolean; onToggle: () => void };
   menu: SessionMenu;
+  trail?: ReactNode;
   onShowChanges: () => void;
   onShowMergeRequest: (at?: 'reviews') => void;
   onShowIssue: () => void;
@@ -202,7 +204,7 @@ export function SessionHeader({
         {popover?.kind === 'rename' && <RenameSession anchor={anchors.title} session={session} onClose={close} onError={onError} />}
         {children}
       </div>
-      {noWorktree ? (
+      {trail ?? (noWorktree ? (
         (session.issue || session.scheduleId !== undefined) && (
           <div className="glance" role="group" aria-label="Session at a glance" onContextMenu={menu.onContextMenu}>
             <ScheduleChip session={session} />
@@ -245,7 +247,7 @@ export function SessionHeader({
           <ServersChip session={session} servers={servers} open={popover?.kind === 'servers'} onToggle={() => onPopover(popover?.kind === 'servers' ? undefined : { kind: 'servers' })} onError={onError} />
           <BackgroundCommandsChip count={session.backgroundCommands} />
         </div>
-      )}
+      ))}
     </>
   );
 }

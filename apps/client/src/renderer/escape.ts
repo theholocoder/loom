@@ -6,6 +6,10 @@ export function isFreeEscape(event: KeyboardEvent): boolean {
   return !isSessionCovered();
 }
 
+export function isTypedIn(event: KeyboardEvent): boolean {
+  return event.target instanceof Element && !!event.target.closest('input, textarea, [contenteditable]');
+}
+
 export function isSessionCovered(): boolean {
   return !!document.querySelector(`[aria-modal="true"], .popover, .${PAGE_WINDOW_CLASS}`);
 }
