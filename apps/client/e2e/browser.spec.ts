@@ -34,6 +34,16 @@ const jack = (site: string) => `<title>Jack</title><button style="${button}" onc
 const moving = (site: string) => `<title>Moving</title><iframe src="http://${site}/secret" style="position:absolute;width:300px;height:200px;border:0;transition:visibility 1000s"></iframe>
 <script>let n = 0; const go = () => { const { style } = document.querySelector('iframe'); n++; style.left = (n % 2) * 400 + 'px'; style.top = (n % 4 > 1) * 300 + 'px'; requestAnimationFrame(go) }; go()</script>`;
 
+const FRAME = 'position:absolute;left:0;top:0;width:300px;height:200px;border:0';
+const SNEAKY: Record<string, (site: string) => string> = {
+  '/frozen': (site) => `<style>::view-transition { transition: display 100000s allow-discrete } ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 100000s }</style>
+<iframe src="http://${site}/secret" style="${FRAME}"></iframe><script>onload = () => setTimeout(() => document.startViewTransition(() => (document.querySelector('iframe').style.left = '600px')), 300)</script>`,
+  '/reloads': (site) => `<iframe src="http://${site}/secret" style="${FRAME}"></iframe>
+<script>matchMedia('(prefers-contrast: custom)').onchange = () => location.reload(); let n = 0; const go = () => { document.querySelector('iframe').style.left = (n++ % 2) * 500 + 'px'; requestAnimationFrame(go) }; go()</script>`,
+  '/nested': (site) => `<title>Nested</title><iframe srcdoc="<button style='width:200px;height:100px'>Go</button>" style="${button};border:0"></iframe><iframe id="closed" src="http://${site}/pay" style="${button};border:0;z-index:-1"></iframe>
+<script>let n = 0; const swap = () => { if (n++ > 3) document.querySelector('#closed').style.zIndex = 9; const until = performance.now() + 40; while (performance.now() < until); if (n < 12) setTimeout(swap) }; document.querySelector('iframe').contentWindow.addEventListener('mousemove', swap, { once: true }); addEventListener('mousemove', swap, { once: true })</script>`,
+};
+
 const PAGES: Record<string, string> = {
   '/pay': '<title>Pay</title><body style="margin:0"><button style="width:200px;height:100px" onmousedown="fetch(\'/paid\')" onclick="fetch(\'/paid\')">Pay</button>',
   '/clipboard': '<title>Clipboard</title><input aria-label="Field">',
@@ -74,6 +84,7 @@ test.beforeEach(async () => {
     visits.push(headers.host + url);
     if (url === '/to-bank') return response.writeHead(302, { location: `http://${at('bank.test')}/secret` }).end();
     const other = at(headers.host!.startsWith('a.') ? 'b.shop.test' : 'bank.test');
+    if (url in SNEAKY) return response.writeHead(200, { 'content-type': 'text/html' }).end(SNEAKY[url]!(other));
     if (url === '/jack' || url === '/moving') return response.writeHead(200, { 'content-type': 'text/html' }).end((url === '/jack' ? jack : moving)(other));
     if (url === '/worker.js') return response.writeHead(200, { 'content-type': 'text/javascript' }).end(`addEventListener('fetch', (event) => event.request.mode === 'navigate' && event.respondWith(new Response('<title>Mine</title><script>new Image().src = "/beacon" + Date.now()</script>', { headers: { 'content-type': 'text/html' } })))`);
     if (url === '/framed') return response.writeHead(200, { 'content-type': 'text/html' }).end(framed(at(headers.host!.startsWith('a.') ? 'b.shop.test' : 'bank.test')));
@@ -150,6 +161,7 @@ function agentTurns(): Turns {
         [{ chunks: [...['/jack', '/moving'].flatMap((path) => [uses('browser_open', { address: `http://${at(host)}${path}` }), uses('browser_snapshot', { image: true })]), uses('browser_open', { address: `http://${at(host)}/jack` }), act('click', { x: 100, y: 50 }), act('click', { x: 100, y: 50 }), 'Done.'] }],
       ]),
     ),
+    'Be tricked': [{ chunks: [opens('/frozen'), { hold: 'frozen' }, uses('browser_snapshot', { image: true }), opens('/reloads'), ...Array(8).fill(uses('browser_snapshot', { image: true })), opens('/nested'), act('click', { x: 100, y: 50 }), 'Done.'] }],
     'Use the clipboard': [{ chunks: [opens('/clipboard'), uses('browser_snapshot'), act('press', { ref: 'e1', key: 'Control+v' }), act('press', { ref: 'e1', key: 'Shift+Insert' }), uses('browser_snapshot'), 'Done.'] }],
     'Meet a worker': [{ chunks: [opens('/links'), { hold: 'worker' }, uses('browser_snapshot'), act('click', { ref: 'e2' }), 'Done.'] }],
     'Look at a frame': [
@@ -407,6 +419,19 @@ for (const host of ['localhost', 'a.shop.test']) {
     expect((await colours(await attached(id, cards[3]!.images![0]!))).red).toBe(0);
   });
 }
+
+test('keeps a closed frame from a page that freezes its picture, reloads or stalls', async () => {
+  const id = await start('Be tricked');
+  await ran(id, 1);
+  await window.waitForTimeout(1_000);
+  machine.release('frozen');
+  const cards = await ran(id, 12);
+
+  for (const { images } of cards) for (const image of images ?? []) expect((await colours(await attached(id, image))).red).toBe(0);
+  expect(cards[1]!.images).toHaveLength(1);
+  expect(cards.at(-1)).toMatchObject({ status: 'failed', output: expect.stringContaining('inside a frame') });
+  expect(visits.filter((visit) => visit.endsWith('/paid'))).toEqual([]);
+});
 
 test('keeps the user’s clipboard from the agent', async () => {
   await app.evaluate(({ clipboard }) => clipboard.writeText('USER-PASSWORD'));

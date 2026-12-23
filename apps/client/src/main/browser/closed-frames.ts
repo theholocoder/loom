@@ -1,6 +1,7 @@
 import type { WebContents, WebFrameMain } from 'electron';
 import { siteOf, type Point, type Rect } from '../../shared/browser';
 import type { PageDebugger } from './page-debugger';
+import { PageMoved } from './page-tree';
 import { withTimeLimit } from './time-limit';
 
 const ELEMENT = 1;
@@ -17,7 +18,7 @@ const OUT_OF_REACH = [
 const HIDDEN = [...OUT_OF_REACH, { name: 'color-gamut', value: 'rec2020' }];
 const RULES = `
 @media (forced-colors: none) and (prefers-contrast: custom) { ${FRAMES} { pointer-events: none !important; ${STILL} } }
-@media (forced-colors: none) and (prefers-contrast: custom) and (color-gamut: rec2020) { ${FRAMES} { visibility: hidden !important } ::view-transition { display: none !important } }`;
+@media (forced-colors: none) and (prefers-contrast: custom) and (color-gamut: rec2020) { ${FRAMES} { visibility: hidden !important } ${['', '-group(*)', '-image-pair(*)', '-old(*)', '-new(*)'].map((part) => `::view-transition${part}`).join(', ')} { display: none !important; ${STILL} } }`;
 
 interface DomNode {
   nodeType: number;
@@ -41,14 +42,15 @@ export class ClosedFrame extends Error {
 }
 
 export class ClosedFrames {
-  private ruled = false;
+  private documents = 0;
+  private ruled: number | undefined;
 
   constructor(
     private readonly contents: WebContents,
     private readonly page: PageDebugger,
     private readonly mayUse: (site: string | undefined) => boolean,
   ) {
-    contents.on('did-navigate', () => (this.ruled = false));
+    contents.on('did-navigate', () => this.documents++);
   }
 
   async areas(): Promise<Rect[]> {
@@ -62,26 +64,43 @@ export class ClosedFrames {
     return areas;
   }
 
-  hidden<T>(work: () => Promise<T>): Promise<T> {
-    return this.allOpen ? work() : this.under(HIDDEN, work);
+  async hidden<T>(work: () => Promise<T>): Promise<T> {
+    if (!this.allOpen) return this.under(HIDDEN, work);
+    const done = await work();
+    return this.allOpen ? done : this.under(HIDDEN, work);
   }
 
-  async outOfReach<T>(target: Point, work: () => Promise<T>): Promise<T> {
-    if (this.allOpen) return work();
-    await this.checkPoint(target);
-    return (await this.inMainFrame(target)) ? this.under(OUT_OF_REACH, work) : work();
+  async outOfReach<T>(points: Point[], work: () => Promise<T>): Promise<T> {
+    for (const point of points) await this.checkPoint(point);
+    const inMain = await Promise.all(points.map((point) => this.inMainFrame(point)));
+    if (inMain.every(Boolean)) return this.under(OUT_OF_REACH, work);
+    if (!this.allOpen) throw new Error("this is inside a frame, in a page that also holds a frame of a site the user hasn't allowed you to use. Open this frame's own address with browser_open to use it");
+    return work();
   }
 
   private async under<T>(features: { name: string; value: string }[], work: () => Promise<T>): Promise<T> {
-    if (!this.ruled) await withTimeLimit(this.contents.insertCSS(RULES, { cssOrigin: 'user' }), CSS_TIMEOUT_MS);
-    this.ruled = true;
+    const { documents } = this;
+    if (this.ruled !== documents) await withTimeLimit(this.contents.insertCSS(RULES, { cssOrigin: 'user' }), CSS_TIMEOUT_MS);
+    this.checkSame(documents);
+    this.ruled = documents;
     await this.page.send('Emulation.setEmulatedMedia', { features });
     try {
       await new Promise((applied) => setTimeout(applied, APPLIED_MS));
-      return await work();
+      this.checkSame(documents);
+      const done = await work();
+      this.checkSame(documents);
+      return done;
     } finally {
       if (!this.contents.isDestroyed()) await this.page.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => undefined);
     }
+  }
+
+  get document(): number {
+    return this.documents;
+  }
+
+  checkSame(document: number): void {
+    if (document !== this.documents) throw new PageMoved('the page changed while Loom used it. Read it again before you go on');
   }
 
   async checkPoint(point: Point): Promise<void> {
@@ -94,7 +113,11 @@ export class ClosedFrames {
   }
 
   private async inMainFrame(point: Point): Promise<boolean> {
-    const [{ frameId }, main] = await Promise.all([this.nodeAt(point), this.page.mainFrameId()]);
+    const main = await this.page.mainFrameId();
+    const { frameId } = await this.nodeAt(point).catch((error: Error) => {
+      if (/no node found/i.test(error.message)) return { frameId: main };
+      throw error;
+    });
     return frameId === main;
   }
 

@@ -16,7 +16,7 @@ Pages on `localhost`, names under it and loopback addresses are free. Any other 
 - **Before the page leaves.** While the agent has control, Loom cancels a navigation or a redirect to such a site. If a tool call is running, Loom asks the user, and loads the address once they allow it; otherwise the page stays where it is. The site gets nothing before the answer. `webRequest` checks again for what Electron's navigation events miss. It can't be the only gate: a service worker answers a navigation without a request.
 - **At each read and action.** The page may already be on a site the user opened, or come back from the browser's cache, which makes no request. So every tool checks the site the page is on, before and after.
 
-A frame of a site not allowed is closed to the agent too: its content is left out of the page's tree and painted over in screenshots, and Loom refuses a click, a scroll or a key that would land in it. A page could move such a frame between the check and the act, so when one is present Loom also hides every frame during a screenshot, and puts every frame out of the pointer's reach during a click or a drag. Frames never ask on their own, because pages embed many. To use such a site, the agent opens its address, which asks.
+A frame of a site not allowed is closed to the agent too: its content is left out of the page's tree and painted over in screenshots, and Loom refuses a click, a scroll or a key that would land in it. A page could move such a frame between the check and the act, so when one is present Loom also hides every frame during a screenshot, and puts every frame out of the pointer's reach during a click or a drag. For the same reason it refuses a click inside any other frame of such a page: the agent opens that frame's own address instead. Frames never ask on their own, because pages embed many. To use such a site, the agent opens its address, which asks.
 
 "Once" lasts until the page leaves the site, fails to load or closes. "Always" is kept in Settings, for every Session.
 
@@ -41,7 +41,7 @@ This amends ADR 0006: these are more of Loom's own tools.
 
 - The view covers Loom's own interface, so Loom hides it, behind a still image, whenever a menu or a dialog overlaps it.
 - A form that posts to a site not allowed yet is loaded as a plain address once the user allows it: the agent has to send it again.
-- A page can still slip a frame of a site not allowed under the agent's scroll or key press, in the instant between Loom's check and the act, or under its click when the agent clicks inside another frame.
+- A page can still slip a frame of a site not allowed under the agent's scroll or key press, between Loom's check and the act. A page that keeps its main thread busy can stretch that moment.
 - Going back in the page's history to a site with a service worker can load it before the user is asked. The agent still can't read or use it.
 - A button the agent clicks in a page can replace what is on the clipboard, as it can in any browser.
 - Loom never sends a TLS client certificate.

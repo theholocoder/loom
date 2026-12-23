@@ -10,6 +10,7 @@ const STILL_READINGS = 3;
 const LETTER_MS = 30;
 const TYPING_MS = 1_500;
 const DRAG_STEPS = 12;
+const NOWHERE = { x: -1, y: -1 };
 const LEFT = { button: 'left', buttons: 1 };
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -63,7 +64,7 @@ export class PageHands {
   private async perform(action: PageAction, signal: AbortSignal): Promise<void> {
     switch (action.kind) {
       case 'click':
-        return this.click(await this.openPointOf(action.at, signal), action.double ? 2 : 1);
+        return this.click(await this.openPointOf(action.at, signal), action.double ? 2 : 1, signal);
       case 'hover':
         return this.mouse('mouseMoved', await this.openPointOf(action.at, signal));
       case 'type':
@@ -81,7 +82,8 @@ export class PageHands {
       case 'drag':
       {
         const from = await this.openPointOf(action.from, signal);
-        return this.closed.outOfReach(from, () => this.drag(from, action.to, signal));
+        const to = 'node' in action.to ? await this.centreOf(action.to.node) : action.to;
+        return this.closed.outOfReach([from, to], () => this.drag(from, action.to, signal));
       }
     }
   }
@@ -89,7 +91,7 @@ export class PageHands {
   private async type({ at, text, replace }: Extract<PageAction, { kind: 'type' }>, signal: AbortSignal): Promise<void> {
     if (at) {
       if ('node' in at && (await this.call<boolean>(at.node, setPicked, text))) return;
-      await this.click(await this.openPointOf(at, signal), 1);
+      await this.click(await this.openPointOf(at, signal), 1, signal);
     }
     this.closed.checkKeyboard();
     if (replace) {
@@ -117,11 +119,14 @@ export class PageHands {
     await this.page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...up });
   }
 
-  private async click(at: Point, clicks: 1 | 2): Promise<void> {
-    await this.closed.outOfReach(at, async () => {
+  private async click(at: Point, clicks: 1 | 2, signal: AbortSignal): Promise<void> {
+    const { document } = this.closed;
+    await this.closed.outOfReach([at], async () => {
       await this.mouse('mouseMoved', at);
       for (let clickCount = 1; clickCount <= clicks; clickCount++) {
         await this.closed.checkPoint(at);
+        this.closed.checkSame(document);
+        signal.throwIfAborted();
         await this.mouse('mousePressed', at, { ...LEFT, clickCount });
         await this.mouse('mouseReleased', at, { ...LEFT, buttons: 0, clickCount });
       }
@@ -131,6 +136,7 @@ export class PageHands {
   private async drag(from: Point, target: Target, signal: AbortSignal): Promise<void> {
     await this.mouse('mouseMoved', from);
     await this.closed.checkPoint(from);
+    signal.throwIfAborted();
     await this.mouse('mousePressed', from, { ...LEFT, clickCount: 1 });
     let at = from;
     try {
@@ -144,7 +150,7 @@ export class PageHands {
       }
       await this.closed.checkPoint(at);
     } catch (error) {
-      at = from;
+      at = NOWHERE;
       throw error;
     } finally {
       await this.mouse('mouseReleased', at, { ...LEFT, buttons: 0, clickCount: 1 });

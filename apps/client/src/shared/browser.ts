@@ -37,6 +37,10 @@ export function siteOf(address: string): string | undefined {
   return hostname.replace(/\.$/, '');
 }
 
+export function siteSaid(site: string | undefined): string {
+  return site !== undefined && site.length <= 100 && /^[a-z0-9.:[\]-]+$/.test(site) ? site : 'another site';
+}
+
 export function isSite(value: unknown): value is string {
   return typeof value === 'string' && siteOf(`https://${value}`) === value;
 }

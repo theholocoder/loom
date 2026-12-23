@@ -1,5 +1,5 @@
 import type { Attachment, Server, Session } from '../../shared/api';
-import { addressOf, siteOf, type BrowserPage } from '../../shared/browser';
+import { addressOf, siteOf, siteSaid, type BrowserPage } from '../../shared/browser';
 import type { Clock, TimerHandle } from '../clock';
 import type { ToolAnswer } from '../environments/bridge-connection';
 import type { Browser, Interruption, OpenPage } from './browser';
@@ -25,6 +25,7 @@ type Args = Record<string, unknown>;
 
 const CALL_MS = 7 * 60_000;
 const LOAD_WAIT_MS = 15_000;
+const MAX_LOOM_LINES = 5;
 const MAX_TREE = 40_000;
 const MAX_LISTED_SERVERS = 20;
 const WAIT_S = 10;
@@ -147,7 +148,7 @@ export class BrowserTools {
     const loaded = await this.loaded(session, until, browser.open(session.id, address, 'agent'));
     if (browser.stateOf(session.id)?.control === 'user') throw new Refusal(TAKEN);
     const page = browser.pageOf(session.id);
-    if (page?.stoppedAt !== undefined) throw new Refusal(`This address leads to ${page.stoppedAt}, which the user hasn't allowed you to use, so Loom didn't go there. Don't try another way: tell the user, or carry on with other work.`);
+    if (page?.stoppedAt !== undefined) throw new Refusal(`This address leads to ${siteSaid(page.stoppedAt)}, which the user hasn't allowed you to use, so Loom didn't go there. Don't try another way: tell the user, or carry on with other work.`);
     const state = this.stateOf(session);
     this.checkProblem(state);
     if (page?.site !== undefined) this.checkStillAllowed(session, page);
@@ -288,7 +289,7 @@ export class BrowserTools {
 
   private checkStillAllowed(session: Session, { site }: OpenPage): void {
     if (this.options.sites.may(session.id, site)) return;
-    throw new Refusal(`The page is now on ${site ?? 'no site'}, which the user hasn't allowed you to use. Reading it with browser_snapshot asks them.`);
+    throw new Refusal(`The page is now on ${siteSaid(site)}, which the user hasn't allowed you to use. Reading it with browser_snapshot asks them.`);
   }
 
   private async askFor(session: Session, site: string, until: number): Promise<void> {
@@ -332,7 +333,8 @@ export class BrowserTools {
   }
 
   private errorsOf(session: Session, page: OpenPage | undefined): { lines: string[]; byLoom: string[] } {
-    const { lines, byLoom, missing } = page?.errors.read((site) => site === undefined || this.options.sites.may(session.id, site)) ?? { lines: [], byLoom: [], missing: false };
+    const { lines, byLoom: all, missing } = page?.errors.read((site) => site === undefined || this.options.sites.may(session.id, site)) ?? { lines: [], byLoom: [], missing: false };
+    const byLoom = all.length > MAX_LOOM_LINES ? [...all.slice(0, MAX_LOOM_LINES), `Loom did so ${all.length - MAX_LOOM_LINES} more times.`] : all;
     if (!lines.length && !missing) return { lines: [], byLoom };
     const said = ['errors and failed requests since the last read:', ...lines.map((line) => `- ${line.replaceAll('\n', '\n  ')}`), ...(missing ? ['- (the page had more of them than Loom keeps: some are missing)'] : [])];
     return { lines: said, byLoom };

@@ -177,6 +177,37 @@ describe('A site that isn’t local', () => {
     expect(click!.output).not.toContain('secret');
   });
 
+  it('asks about one site at a time, however many a page tries', async () => {
+    const { main, id, browser, machine } = await withBrowser({ prepare: page, turns: [{ chunks: [opens('3000'), reads, { hold: 'many' }, clicks, 'Done.'] }] });
+    await ran(main, id, 2);
+    browser.page.onAct = () => {
+      for (const site of ['a_the_user_says', 'b', 'c', 'd', 'e', 'f', 'g']) void browser.page.events.mayGo(`https://${site}.example/`);
+    };
+    machine.release('many');
+    await decides(main, id, 'deny');
+    const [, , click] = await ran(main, id, 3);
+
+    expect(await approvals(main, id)).toHaveLength(1);
+    expect(click!.output).not.toContain('a_the_user_says');
+    expect(click!.output!.match(/^Loom stopped/gm)).toHaveLength(5);
+  });
+
+  it('leaves alone the page opened since a late answer', async () => {
+    const { main, id, browser, machine } = await withBrowser({ prepare: page, turns: [{ chunks: [opens('3000'), reads, { hold: 'link' }, clicks, 'Done.'] }] });
+    await ran(main, id, 2);
+    browser.page.onAct = () => void browser.page.goes(BANK);
+    machine.release('link');
+    await asked(main, id);
+    browser.page.events.closed();
+    await main.api.invoke('browser.open', { id, address: '4000' });
+    await decides(main, id, 'deny');
+    await ran(main, id, 3);
+
+    const now = await waitFor(main.api, 'browserPage', (state) => state?.loading === false, { sessionId: id });
+    expect(now).toMatchObject({ url: 'http://localhost:4000/' });
+    expect(now?.problem).toBeUndefined();
+  });
+
   it('never asks about where the user goes', async () => {
     const { main, id, browser } = await withBrowser({ turns: [{ chunks: [opens('3000'), 'Done.'] }] });
     await ran(main, id, 1);

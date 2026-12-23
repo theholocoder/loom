@@ -1,5 +1,5 @@
 import type { Session } from '../../shared/api';
-import { addressOf, siteOf, type BrowserPage, type Control, type Point, type Rect } from '../../shared/browser';
+import { addressOf, siteOf, siteSaid, type BrowserPage, type Control, type Point, type Rect } from '../../shared/browser';
 import { UserError } from '../../shared/errors';
 import { Topic } from '../topic';
 import type { Page, PageEngine } from './page';
@@ -32,7 +32,7 @@ export class Browser {
   private readonly pages = new Map<number, OpenPage>();
   private readonly topics = new Map<number, Topic<BrowserPage | null>>();
   private readonly refs = new Map<number, PageRefs>();
-  private readonly calls = new Map<number, { refused: boolean }>();
+  private readonly calls = new Map<number, { refused: boolean; asking?: string }>();
 
   constructor(private readonly options: BrowserOptions) {}
 
@@ -186,7 +186,7 @@ export class Browser {
           if (message !== undefined) page.acting?.abort('alert' satisfies Interruption);
         }),
       titled: (title) => mine(() => this.change(sessionId, { title })),
-      loading: (loading) => mine(() => (loading || !page.gated) && this.change(sessionId, { loading })),
+      loading: (loading) => mine(() => (loading || !page.gated || this.stateOf(sessionId)?.control === 'user') && this.change(sessionId, { loading })),
       unreachable: (why) =>
         mine(() => {
           sites.onlyOn(sessionId, page.site);
@@ -225,20 +225,26 @@ export class Browser {
   private async gate(sessionId: number, page: OpenPage, site: string): Promise<boolean> {
     const { sites } = this.options;
     const call = this.calls.get(sessionId);
-    const asks = !!call && !call.refused;
+    const asks = !!call && !call.refused && (call.asking ?? site) === site;
     page.gated++;
     this.change(sessionId, { loading: true });
     try {
       if (asks) {
+        call.asking = site;
         await sites.ask(sessionId, site);
-        if (sites.may(sessionId, site)) return true;
+        call.asking = undefined;
+        if (this.pages.get(sessionId) !== page) return false;
+        if (sites.may(sessionId, site)) {
+          page.stoppedAt = undefined;
+          return true;
+        }
         call.refused = true;
       }
     } finally {
       page.gated--;
     }
     page.stoppedAt = site;
-    page.errors.add({ text: `Loom stopped the page from going to ${site}: ${asks ? 'the user has not allowed it' : 'you may not use that site yet. Open it with browser_open to ask the user'}`, site: page.site, byLoom: true });
+    page.errors.add({ text: `Loom stopped the page from going to ${siteSaid(site)}: ${asks ? 'the user has not allowed it' : 'you may not use that site yet. Open it with browser_open to ask the user'}`, site: page.site, byLoom: true });
     if (page.site === undefined) this.change(sessionId, { loading: false, problem: { kind: 'unreachable', why: `it leads to ${site}, which you haven't allowed the agent to use` } });
     else this.change(sessionId, { url: page.view.address(), loading: page.gated > 0 });
     return false;

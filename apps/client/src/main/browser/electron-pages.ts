@@ -1,5 +1,5 @@
 import { nativeImage, screen, session as electronSessions, WebContentsView, type BrowserWindow, type Session, type WebContents, type WebPreferences, type WindowOpenHandlerResponse } from 'electron';
-import { siteOf, type Control, type Point, type Rect } from '../../shared/browser';
+import { siteOf, siteSaid, type Control, type Point, type Rect } from '../../shared/browser';
 import { allFramesOpen, ClosedFrames } from './closed-frames';
 import type { Page, PageEngine, PageEvents, PageSize } from './page';
 import { PageDebugger } from './page-debugger';
@@ -271,7 +271,9 @@ class ElectronPage implements Page {
     if (!may) return;
     const at = this.navigations;
     void may.then((allowed) => {
-      if (allowed && at === this.navigations && !this.contents.isDestroyed()) void this.contents.loadURL(url).catch(() => undefined);
+      if (this.contents.isDestroyed()) return;
+      if (allowed && at === this.navigations) void this.contents.loadURL(url).catch(() => undefined);
+      else this.events.loading(this.contents.isLoading());
     });
   }
 
@@ -294,7 +296,7 @@ class ElectronPage implements Page {
 
   refused(what: string, url = ''): void {
     const site = siteOf(url);
-    this.events.failed({ text: `Loom refused ${what}${site === undefined ? '' : ` to or from ${site}`}`, site: siteOf(this.address()), byLoom: true });
+    this.events.failed({ text: `Loom refused ${what}${site === undefined ? '' : ` to or from ${siteSaid(site)}`}`, site: siteOf(this.address()), byLoom: true });
     if (site !== undefined && allFramesOpen(this.contents, this.events.mayUse)) this.events.failed({ text: `address of ${what} Loom refused: ${url}`, site: siteOf(this.address()) });
   }
 
