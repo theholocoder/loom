@@ -87,6 +87,8 @@ describe('archiving or deleting a Session with Nested sessions', () => {
     const { machine, checkout } = twoSessions();
     const { main, parent, cart, totals } = await withTwoNestedSessions(machine, checkout);
     expect(await main.api.invoke('sessions.archive', { id: totals.id })).toEqual({ archived: true });
+    await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'user' && i.notifications?.some((n) => n.kind === 'archived')), { sessionId: parent.id });
+    await waitFor(main.api, 'sessions', session(parent.id, (s) => s.status === 'waiting'));
     writeFileSync(join(cart.workingCopy.path, 'cart.ts'), 'export const cart = [];\n');
 
     expect(await main.api.invoke('sessions.delete', { id: parent.id })).toEqual({
