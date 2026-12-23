@@ -161,7 +161,7 @@ function agentTurns(): Turns {
         [{ chunks: [...['/jack', '/moving'].flatMap((path) => [uses('browser_open', { address: `http://${at(host)}${path}` }), uses('browser_snapshot', { image: true })]), uses('browser_open', { address: `http://${at(host)}/jack` }), act('click', { x: 100, y: 50 }), act('click', { x: 100, y: 50 }), 'Done.'] }],
       ]),
     ),
-    'Be tricked': [{ chunks: [opens('/frozen'), { hold: 'frozen' }, uses('browser_snapshot', { image: true }), opens('/reloads'), ...Array(8).fill(uses('browser_snapshot', { image: true })), opens('/nested'), act('click', { x: 100, y: 50 }), 'Done.'] }],
+    'Be tricked': [{ chunks: [opens('/frozen'), { hold: 'frozen' }, uses('browser_snapshot', { image: true }), opens('/nested'), act('click', { x: 100, y: 50 }), opens('/reloads'), ...Array(8).fill(uses('browser_snapshot', { image: true })), 'Done.'] }],
     'Use the clipboard': [{ chunks: [opens('/clipboard'), uses('browser_snapshot'), act('press', { ref: 'e1', key: 'Control+v' }), act('press', { ref: 'e1', key: 'Shift+Insert' }), uses('browser_snapshot'), 'Done.'] }],
     'Meet a worker': [{ chunks: [opens('/links'), { hold: 'worker' }, uses('browser_snapshot'), act('click', { ref: 'e2' }), 'Done.'] }],
     'Look at a frame': [
@@ -266,17 +266,18 @@ test('lets the agent open and read a page through the bridge, and shows it to th
   expect(read!.output).toContain('[image/png ');
   await window.getByRole('complementary', { name: 'Inbox' }).getByRole('button', { name: 'Check the shop' }).click();
   await expect(window.getByRole('textbox', { name: 'Address' })).toHaveValue(new RegExp(new URL(address).host));
-  await window.getByRole('button', { name: 'Worked · 2 calls' }).click();
+  await window.getByRole('button', { name: /^Worked .*· 2 calls$/ }).click();
   await expect(window.getByRole('button', { name: 'Open Screenshot.png' })).toBeVisible();
 });
 
 test('gives the agent the errors of a page, and outlives an endless loop of them', async () => {
-  const [, missing, , errors] = await ran(await start('Check the errors'), 4);
+  const outputs = (await ran(await start('Check the errors'), 4)).map(({ output }) => output);
+  const [missing, errors] = [outputs.slice(0, 2).join('\n'), outputs.slice(2).join('\n')];
 
-  expect(missing!.output).toContain('ReferenceError: cart is not defined');
-  expect(missing!.output).toContain(`404 (Not Found) (${address}/not-there.png)`);
-  expect(errors!.output).toContain('- heading "Errors"');
-  expect(errors!.output).toContain('some are missing');
+  expect(missing).toContain('ReferenceError: cart is not defined');
+  expect(missing).toContain(`404 (Not Found) (${address}/not-there.png)`);
+  expect(errors).toContain('- heading "Errors"');
+  expect(errors).toContain('some are missing');
 });
 
 test('tells the agent when the page is stuck, and opens another', async () => {
@@ -324,8 +325,12 @@ test('leaves the page to the user who takes control, until it is given back', as
 
 test('tells the agent that an alert waits for the user', async () => {
   test.skip(!!process.env.LOOM_SMOKE_HEADLESS, 'a native box needs a display');
+  const alerts: string[] = [];
+  // Playwright closes an alert that nothing listens for.
+  app.context().on('dialog', (dialog) => void alerts.push(dialog.message()));
   const [, , asked, read] = await ran(await start('Ask first'), 4);
 
+  expect(alerts).toEqual(['Sure?']);
   expect(asked!.output).toContain('alert: Sure?');
   expect(read).toMatchObject({ status: 'failed', output: expect.stringContaining('Only the user can answer it') });
 });
@@ -429,7 +434,7 @@ test('keeps a closed frame from a page that freezes its picture, reloads or stal
 
   for (const { images } of cards) for (const image of images ?? []) expect((await colours(await attached(id, image))).red).toBe(0);
   expect(cards[1]!.images).toHaveLength(1);
-  expect(cards.at(-1)).toMatchObject({ status: 'failed', output: expect.stringContaining('inside a frame') });
+  expect(cards[3]).toMatchObject({ status: 'failed', output: expect.stringContaining('inside a frame') });
   expect(visits.filter((visit) => visit.endsWith('/paid'))).toEqual([]);
 });
 
