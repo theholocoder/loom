@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
-import { fromTheNewMenu, moreWaysToStart, newSessionButton, pickedProject, startNewSession } from './new-session';
+import { fromTheNewMenu, moreWaysToStart, newSessionButton, pickedProject, pickProject, startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 
 afterEach(cleanup);
@@ -272,8 +272,7 @@ describe('the + button', () => {
   it('keeps the form as it is when already on it, giving the prompt the focus back', () => {
     start([]);
     const pane = startNewSession();
-    fireEvent.click(projectSelect(pane));
-    fireEvent.click(screen.getByRole('option', { name: 'docs' }));
+    pickProject(pane, 'docs');
     fireEvent.click(within(pane).getByRole('radio', { name: 'Checkout' }));
     newSessionButton().focus();
     startNewSession();
@@ -294,15 +293,85 @@ describe('the + button', () => {
 });
 
 describe("the New Session screen's Project select", () => {
+  it('opens on the selected Project with its filter focused, each Project showing its avatar and path', () => {
+    const pane = openNewSession(new FakeMain({ projects, sessions: [session(1, 2, 10)] }));
+    fireEvent.click(projectSelect(pane));
+
+    expect(document.activeElement).toBe(filter());
+    expect(highlighted()).toBe('web-shop');
+    expect(rows().every((row) => row.querySelector('.proj-avatar'))).toBe(true);
+    expect(rows().map((row) => row.querySelector('.picker-path')?.textContent)).toEqual(projects.map((p) => p.checkout.path));
+  });
+
+  it('filters by name or path and selects the highlighted Project on Enter', () => {
+    const pane = openNewSession(new FakeMain({ projects }));
+    fireEvent.click(projectSelect(pane));
+    fireEvent.change(filter(), { target: { value: 'DEV' } });
+    expect(names()).toEqual(['billing-api', 'web-shop']);
+    fireEvent.keyDown(filter(), { key: 'ArrowDown' });
+    fireEvent.keyDown(filter(), { key: 'Enter' });
+
+    expect(pickedProject(pane)).toBe('web-shop');
+    expect(screen.queryByRole('dialog', { name: 'Project' })).toBeNull();
+    expect(document.activeElement).toBe(within(pane).getByRole('textbox', { name: 'Prompt' }));
+  });
+
+  it('keeps the focus in the filter on Tab', () => {
+    const pane = openNewSession(new FakeMain({ projects }));
+    fireEvent.click(projectSelect(pane));
+    expect(fireEvent.keyDown(filter(), { key: 'Tab' })).toBe(false);
+    expect(document.activeElement).toBe(filter());
+  });
+
+  it('leaves the keys to an input method while it composes', () => {
+    const pane = openNewSession(new FakeMain({ projects }));
+    fireEvent.click(projectSelect(pane));
+    fireEvent.change(filter(), { target: { value: 'docs' } });
+    for (const key of ['Enter', 'Escape']) fireEvent.keyDown(filter(), { key, isComposing: true });
+    expect(screen.getByRole('dialog', { name: 'Project' })).toBeTruthy();
+    expect(pickedProject(pane)).toBe('billing-api');
+  });
+
+  it('stays on the side it opened on when the filter shortens the list', () => {
+    const main = new FakeMain({ projects });
+    const pane = openNewSession(main);
+    const trigger = projectSelect(pane);
+    const viewport = window.innerHeight;
+    trigger.getBoundingClientRect = () => new DOMRect(100, viewport - 180, 100, 30);
+    let height = 400;
+    const scrollHeight = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => height);
+    fireEvent.click(trigger);
+    const side = () => screen.getByRole('dialog', { name: 'Project' }).dataset.side;
+    expect(side()).toBe('up');
+
+    height = 60;
+    fireEvent(window, new Event('resize'));
+
+    expect(side()).toBe('up');
+    scrollHeight.mockRestore();
+  });
+
+  it('closes on Escape, keeping the Project and giving the select the focus back', () => {
+    const pane = openNewSession(new FakeMain({ projects }));
+    fireEvent.click(projectSelect(pane));
+    fireEvent.change(filter(), { target: { value: 'docs' } });
+    fireEvent.keyDown(filter(), { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog', { name: 'Project' })).toBeNull();
+    expect(pickedProject(pane)).toBe('billing-api');
+    expect(document.activeElement).toBe(projectSelect(pane));
+  });
+
   it('ends with adding a Project, which opens the folder dialog on the Projects page', async () => {
     const main = new FakeMain({ projects });
     const pane = openNewSession(main);
     fireEvent.click(projectSelect(pane));
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['billing-api', 'web-shop', 'docs', 'Add a Project…']);
+    expect(names()).toEqual(['billing-api', 'web-shop', 'docs']);
+    expect(screen.getAllByRole('option').at(-1)).toBe(addOption());
 
     fireEvent.click(addOption());
 
-    expect(screen.queryByRole('listbox', { name: 'Project' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Project' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Projects' }).getAttribute('aria-current')).toBe('page');
     await waitFor(() => expect(main.invoked.map((i) => i.command)).toContain('dialogs.chooseFolder'));
   });

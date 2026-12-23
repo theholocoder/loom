@@ -20,11 +20,11 @@ const GAP = 4;
 const MARGIN = 8;
 export const POPOVER_MAX_HEIGHT = 320;
 
-export function placePopover(trigger: Rect, viewport: { width: number; height: number }, size: { width: number; height: number }, tallest = POPOVER_MAX_HEIGHT): Placement {
+export function placePopover(trigger: Rect, viewport: { width: number; height: number }, size: { width: number; height: number }, tallest = POPOVER_MAX_HEIGHT, keptSide?: Placement['side']): Placement {
   const below = viewport.height - trigger.bottom - GAP - MARGIN;
   const above = trigger.top - GAP - MARGIN;
   const wanted = Math.min(size.height, tallest);
-  const side = wanted <= below || below >= above ? 'down' : 'up';
+  const side = keptSide ?? (wanted <= below || below >= above ? 'down' : 'up');
   const room = Math.max(0, side === 'down' ? below : above);
   const left = Math.max(MARGIN, Math.min(trigger.left, viewport.width - MARGIN - size.width));
   return {
@@ -67,6 +67,7 @@ export function Popover({
   label,
   className,
   maxHeight = POPOVER_MAX_HEIGHT,
+  keepSide = false,
   children,
 }: {
   anchor: RefObject<HTMLElement | null>;
@@ -75,6 +76,7 @@ export function Popover({
   label: string;
   className?: string;
   maxHeight?: number;
+  keepSide?: boolean;
   children: ReactNode;
 }) {
   const popover = useRef<HTMLDivElement>(null);
@@ -87,9 +89,14 @@ export function Popover({
     const trigger = anchor.current;
     if (!el || !trigger) return;
     const box = el.getBoundingClientRect();
-    const next = placePopover(trigger.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, { width: box.width, height: el.scrollHeight || maxHeight }, maxHeight);
-    setPlacement((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-  }, [anchor, maxHeight]);
+    const triggerBox = trigger.getBoundingClientRect();
+    const size = { width: box.width, height: el.scrollHeight || maxHeight };
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    setPlacement((prev) => {
+      const next = placePopover(triggerBox, viewport, size, maxHeight, keepSide ? prev?.side : undefined);
+      return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+    });
+  }, [anchor, maxHeight, keepSide]);
 
   useLayoutEffect(place);
 
@@ -141,11 +148,6 @@ export interface SelectOption<T> {
   className?: string;
 }
 
-export interface SelectAction {
-  label: ReactNode;
-  run: () => void;
-}
-
 export function Select<T extends string | number>({
   label,
   value,
@@ -156,7 +158,6 @@ export function Select<T extends string | number>({
   className,
   variant = 'field',
   disabled = false,
-  action,
   note,
 }: {
   label: string;
@@ -168,7 +169,6 @@ export function Select<T extends string | number>({
   className?: string;
   variant?: 'field' | 'compact';
   disabled?: boolean;
-  action?: SelectAction;
   note?: string;
 }) {
   const id = useId();
@@ -216,21 +216,6 @@ export function Select<T extends string | number>({
               )}
             </button>
           ))}
-          {action && (
-            <button
-              type="button"
-              role="option"
-              aria-selected={false}
-              className="option-action"
-              onClick={() => {
-                setOpen(false);
-                trigger.current?.focus();
-                action.run();
-              }}
-            >
-              {action.label}
-            </button>
-          )}
           {note && (
             <p id={noteId} className="select-note">
               {note}

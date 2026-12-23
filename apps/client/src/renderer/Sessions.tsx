@@ -22,8 +22,8 @@ import { PanelArea, PanelDropStrips, usePanels } from './Panels';
 import { canRunTerminals } from './panel-kinds';
 import { SessionPanelProvider, useSessionPanelStore, type PanelRequests } from './panel-context';
 import { Popover, Select, type SelectOption } from './Popover';
-import { ProjectAvatar } from './ProjectAvatar';
-import { AddProjectLabel, ProjectSelect, useAddProjectThenPick } from './AddProject';
+import { ProjectSelect } from './ProjectPicker';
+import { AddProjectLabel, useAddProjectThenPick } from './AddProject';
 import { Switch } from './Switch';
 import { codeRightClicked } from './Markdown';
 import { AutoArchivedCard, useArchive, useRemovedProject } from './Archive';
@@ -442,7 +442,7 @@ export function NewSession({
               )}
               <span className="setup-key">Project</span>
               <div className="setup-value">
-                {fork ? <b>{chosen.name}</b> : <ProjectSelect icon={<ProjectAvatar project={chosen} size={18} />} projects={projects} value={chosen.id} onChange={pickProject} />}
+                {fork ? <b>{chosen.name}</b> : <ProjectSelect projects={projects} selected={chosen} onChange={pickProject} />}
               </div>
               {!noGit && (
                 <>

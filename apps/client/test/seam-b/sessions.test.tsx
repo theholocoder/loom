@@ -5,7 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import { APPROVAL_MODES, type Project, type SendResult, type Session, type TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { withDetails } from '../../src/shared/errors';
-import { pickedProject, startNewSession } from './new-session';
+import { pickedProject, pickProject, startNewSession } from './new-session';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { fakeScrolling } from './scrolling';
@@ -293,17 +293,13 @@ describe('starting a Session', () => {
     renderApp(new FakeMain({ projects: [onCheckout, inExisting] }, { 'projects.branches': () => ({ ...branches, checkoutBranch: 'trunk' }) }));
     const pane = startNewSession();
     const checked = () => within(within(pane).getByRole('radiogroup', { name: 'Work in' })).getByRole('radio', { checked: true }).textContent;
-    const pickProject = (name: string) => {
-      fireEvent.click(within(pane).getByRole('button', { name: 'Project' }));
-      fireEvent.click(screen.getByRole('option', { name }));
-    };
     await waitFor(() => expect(checked()).toBe('Checkout (trunk)'));
 
-    pickProject('web-shop');
+    pickProject(pane, 'web-shop');
     expect(checked()).toBe('Existing branch');
 
     fireEvent.click(within(pane).getByRole('radio', { name: 'New worktree' }));
-    pickProject('billing-api');
+    pickProject(pane, 'billing-api');
     expect(checked()).toBe('New worktree');
   });
 
@@ -527,8 +523,7 @@ describe('starting a Session', () => {
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
     await within(pane).findByRole('alert');
 
-    fireEvent.click(within(pane).getByRole('button', { name: 'Project' }));
-    fireEvent.click(screen.getByRole('option', { name: 'web-shop' }));
+    pickProject(pane, 'web-shop');
 
     expect(within(pane).queryByRole('alert')).toBeNull();
     expect(document.activeElement).toBe(within(pane).getByRole('textbox', { name: 'Prompt' }));
