@@ -301,6 +301,7 @@ export function NewSession({
   const lastPicked = draftProject(useDraft(NEW_SESSION_DRAFT));
   const hidden = !found && lastPicked?.id === projectId && isHidden(lastPicked, projects) ? lastPicked : undefined;
   const chosen = found ?? hidden ?? projects[0];
+  if (chosen && chosen.id !== projectId) setProjectId(chosen.id);
   const machine = useMachineRunning(chosen?.id ?? THIS_MACHINE);
   const unreachable = !!hidden || !!machine?.reconnecting;
   const fork = restored?.fork;

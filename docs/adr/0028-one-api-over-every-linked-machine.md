@@ -6,7 +6,7 @@ The main process of the linked Loom does the rest. It merges the lists of every 
 
 `shared/link-access.ts` sorts every command and topic into one group, and fails to compile when one is missing:
 
-- `session-machine`: open to links, and sent to the machine that owns the Session or the Project.
+- `session-machine`: open to links, and sent to the machine that owns the Session or the Project. Those that name neither are lists, merged, or checks, which every connected machine runs; what is read with the user's own Forge accounts, or detects this machine's agents, stays here.
 - `this-loom`: always answered by the Loom the user is looking at.
 - `unavailable`: refused for another machine's Sessions.
 

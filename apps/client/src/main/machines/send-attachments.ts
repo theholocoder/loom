@@ -1,16 +1,18 @@
-import { open, stat } from 'node:fs/promises';
-import { bytesLabel, MAX_ATTACHMENT_BYTES, type LoomApi, type NewAttachment } from '../../shared/api';
+import { open } from 'node:fs/promises';
+import type { LoomApi, NewAttachment } from '../../shared/api';
 import { UserError } from '../../shared/errors';
 import { machineOfName, nameOnMachine, THIS_MACHINE, type MachineNumber } from '../../shared/machine-ids';
+import { checkAttachments } from '../sessions/attachments';
 
 const CHUNK_BYTES = 1024 * 1024;
 
 type ReadAt = (offset: number) => Promise<Uint8Array>;
 
 export async function sendAttachments(api: LoomApi, machine: MachineNumber, attachments: NewAttachment[]): Promise<NewAttachment[]> {
+  await checkAttachments(attachments.filter((attachment) => !isKeptElsewhere(attachment)));
   const sent: NewAttachment[] = [];
   for (const attachment of attachments) {
-    if ('path' in attachment && machineOfName(attachment.path) !== THIS_MACHINE) {
+    if (isKeptElsewhere(attachment)) {
       sent.push(attachment);
       continue;
     }
@@ -21,20 +23,22 @@ export async function sendAttachments(api: LoomApi, machine: MachineNumber, atta
   return sent;
 }
 
+function isKeptElsewhere(attachment: NewAttachment): boolean {
+  return 'path' in attachment && machineOfName(attachment.path) !== THIS_MACHINE;
+}
+
 function sendBytes(api: LoomApi, data: Uint8Array): Promise<string> {
   return send(api, data.byteLength, async (offset) => data.subarray(offset, offset + CHUNK_BYTES));
 }
 
 async function sendFile(api: LoomApi, name: string, source: string): Promise<string> {
-  const found = await stat(source).catch(() => undefined);
-  if (!found?.isFile()) throw new UserError(`"${name}" is not a file to attach.`);
-  if (found.size > MAX_ATTACHMENT_BYTES) throw new UserError(`"${name}" is over ${bytesLabel(MAX_ATTACHMENT_BYTES)}, too big to attach.`);
   const file = await open(source, 'r');
   try {
-    return await send(api, found.size, async (offset) => {
-      const buffer = new Uint8Array(Math.min(CHUNK_BYTES, found.size - offset));
+    const { size } = await file.stat();
+    return await send(api, size, async (offset) => {
+      const buffer = new Uint8Array(Math.min(CHUNK_BYTES, size - offset));
       const { bytesRead } = await file.read(buffer, 0, buffer.byteLength, offset);
-      if (!bytesRead && offset < found.size) throw new UserError(`"${name}" is shorter than when its upload began.`);
+      if (!bytesRead && offset < size) throw new UserError(`"${name}" is shorter than when its upload began.`);
       return buffer.subarray(0, bytesRead);
     });
   } finally {

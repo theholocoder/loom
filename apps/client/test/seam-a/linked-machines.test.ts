@@ -252,6 +252,20 @@ describe("a linked machine's ids", () => {
     expect(other.calls('sessions.setPanels')).toEqual([{ id: 1, panels: { side: { panels: ['browser', 'changes'], shown: 'changes', open: false }, dock: served.dock } }]);
   });
 
+  it('drop the tab of a Terminal that ended before its machine told', async () => {
+    const other = new FakeMain({ sessions: [linkedSession({ branch: 'main' })] });
+    const none: SessionPanels = { side: { panels: ['changes'], shown: 'changes', open: false }, dock: { panels: [], shown: null, open: false } };
+    other.publish('panels', none, { sessionId: 1 });
+    const { api } = await linkedTo(other);
+    now(api, 'panels', { sessionId: here(1) });
+    const terminal = `terminal:${here(4)}` as const;
+
+    await api.invoke('sessions.setPanels', { id: here(1), panels: { ...none, dock: { panels: [terminal], shown: terminal, open: true } } });
+    other.publish('panels', none, { sessionId: 1 });
+
+    expect(now(api, 'panels', { sessionId: here(1) })).toEqual(none);
+  });
+
   it('leave the Browser Panel shown on its own machine when another area changes', async () => {
     const other = new FakeMain({ sessions: [linkedSession({ branch: 'main' })], settings: { ...new FakeMain().value('settings'), browser: true } });
     const side = { panels: ['browser' as const], shown: 'browser' as const, open: true };

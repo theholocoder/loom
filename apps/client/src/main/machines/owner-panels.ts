@@ -1,4 +1,4 @@
-import { areaOf, PANEL_AREAS, panelsIn, placeOf, stackOf, withoutPanel, withPanelAt, type PanelId, type PanelPlace, type SessionPanels } from '../../shared/panels';
+import { areaOf, PANEL_AREAS, panelsIn, placeOf, stackOf, terminalOf, withoutPanel, withPanelAt, type PanelId, type PanelPlace, type SessionPanels } from '../../shared/panels';
 
 type Listener = (panels: SessionPanels) => void;
 
@@ -57,7 +57,7 @@ function sameShown(a: SessionPanels, b: SessionPanels, { area, stack }: PanelPla
 }
 
 function following(arranged: SessionPanels, before: SessionPanels, served: SessionPanels): SessionPanels {
-  const closed = allIn(before).filter((panel) => !areaOf(served, panel));
+  const closed = allIn(arranged).filter((panel) => !areaOf(served, panel) && (terminalOf(panel) !== undefined || areaOf(before, panel)));
   const kept = closed.reduce(withoutPanel, arranged);
   const opened = allIn(served).filter((panel) => panel !== 'browser' && !areaOf(before, panel) && !areaOf(kept, panel));
   return opened.reduce((panels, panel) => withPanelAt(panels, panel, placeOf(served, panel)!, { shown: isShown(served, panel) }), kept);

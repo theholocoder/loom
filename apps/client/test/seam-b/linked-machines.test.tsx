@@ -335,6 +335,20 @@ describe('a machine that drops', () => {
     expect(composer().textContent).toContain('Do it');
   });
 
+  it('never moves an open new Session to another Project, even one the user didn’t pick', async () => {
+    const billing = onMachine(DESK, project(4, 'billing', 'git@github.com:acme/billing.git'));
+    const other = onMachine(LAPTOP, project(1, 'other', 'git@github.com:acme/other.git'));
+    const main = start({ projects: [billing, other], sessions: [], machinesInView: [desk, laptop] });
+    fireEvent.click(inbox().getByRole('button', { name: 'New Session' }));
+    await typeIn(composer(), 'Do it');
+    act(() => {
+      main.publish('machinesInView', [laptop]);
+      main.publish('projects', [other]);
+    });
+    expect(screen.getByRole('button', { name: 'Project' }).textContent).toContain('billing');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true);
+  });
+
   it('says so when a new Session’s Project was removed on its machine', async () => {
     const onlyThere = onMachine(DESK, project(4, 'billing', 'git@github.com:acme/billing.git'));
     const main = start({ projects: [here, onlyThere], sessions: [session(deskId, 'Add export', { projectId: onlyThere.id })] });
