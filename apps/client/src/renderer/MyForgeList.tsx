@@ -64,7 +64,7 @@ export function MyForgeList<T extends ForgeItem>({
                   <ProjectAvatar project={project} size={AVATAR_SIZE} />
                 </span>
               ) : (
-                <NoProjectAvatar name={item.repository} size={AVATAR_SIZE} />
+                <NoProjectAvatar name={item.repository.split('/')[0]!} size={AVATAR_SIZE} />
               )}
               <span className="my-row-text">{row(item)}</span>
             </button>

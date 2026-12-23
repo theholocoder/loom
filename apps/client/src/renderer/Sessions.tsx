@@ -77,6 +77,10 @@ function holdsPrompt(parts: DraftParts): boolean {
   return (draftText(parts).trim() !== '' && !textAnswersQuestion) || draftFiles(parts).length > 0;
 }
 
+function isUntouched(parts: DraftParts): boolean {
+  return parts.get('prefilled') === draftText(parts) && draftFiles(parts).length === 0;
+}
+
 export interface NewSessionDraft {
   text: string;
   files: string[];
@@ -94,11 +98,11 @@ export function useNewSessionDraft(): { held: () => { choices?: NewSessionChoice
   return {
     held: () => {
       const parts = drafts.get(NEW_SESSION_DRAFT);
-      return parts && holdsPrompt(parts) ? { choices: draftChoices(parts) } : undefined;
+      return parts && holdsPrompt(parts) && !isUntouched(parts) ? { choices: draftChoices(parts) } : undefined;
     },
     take: () => drafts.take(NEW_SESSION_DRAFT),
     putBack: (parts) => drafts.keep(NEW_SESSION_DRAFT, Object.fromEntries(parts)),
-    fill: (text, choices) => drafts.keep(NEW_SESSION_DRAFT, { text, caret: text.length, files: [], choices }),
+    fill: (text, choices) => drafts.keep(NEW_SESSION_DRAFT, { text, caret: text.length, files: [], choices, prefilled: text }),
   };
 }
 
@@ -210,10 +214,11 @@ function existingOptions(branches: Branches): PickerOption<ExistingPick>[] {
 
 function whereBranchIs(pick: ExistingPick | undefined, branches: Branches | undefined): ExistingPick | 'checkout' | undefined {
   if (!pick || 'worktree' in pick || !branches) return pick;
-  const { name } = pick.branch;
+  const { name, remote } = pick.branch;
   if (branches.checkoutBranch === name) return 'checkout';
   const worktree = branches.worktrees.find((listed) => listed.branch === name);
   if (worktree) return { worktree };
+  if (remote && branches.bases.some((listed) => listed.remote && listed.name === name)) return pick;
   const branch = branches.existing.find((listed) => listed.name === name);
   return branch ? { branch } : pick;
 }

@@ -291,7 +291,8 @@ describe('Start Session on a merge request', () => {
 
   it.each([
     ['only on origin', { existing: [{ name: 'branch-12', remote: true }] }, 'origin/branch-12', { branch: { name: 'branch-12', remote: true } }],
-    ['here', { existing: [{ name: 'branch-12', remote: false }] }, 'branch-12', { branch: { name: 'branch-12', remote: false } }],
+    ["here and on origin, taking origin's", { bases: [{ name: 'branch-12', remote: true }], existing: [{ name: 'branch-12', remote: false }] }, 'origin/branch-12', { branch: { name: 'branch-12', remote: true } }],
+    ['only here', { existing: [{ name: 'branch-12', remote: false }] }, 'branch-12', { branch: { name: 'branch-12', remote: false } }],
     ['checked out in a worktree', { worktrees: [{ path: '/w/12', branch: 'branch-12' }] }, 'branch-12', { worktree: '/w/12' }],
   ])('works on its own branch when it is %s, with a prompt to edit', async (_where, listedBranches, label, existing) => {
     const main = listing(listedBranches);
@@ -338,6 +339,25 @@ describe('Start Session on a merge request', () => {
     const pane = await start(listing({}), /New header/);
 
     expect(promptText(within(pane).getByRole('textbox', { name: 'Prompt' }))).toMatch(/Merge request #4: New header[^]*Review it[^]*Don't edit, push or post anything/);
+  });
+
+  it('replaces the prompt it filled in without asking, until the user edits it', async () => {
+    const main = listing({});
+    await start(main, /Add retries/);
+    const startOnHeader = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'My merge requests' }));
+      const view = screen.getByRole('dialog', { name: 'My merge requests' });
+      fireEvent.click(await within(view).findByRole('button', { name: /New header/ }));
+      fireEvent.click(within(view).getByRole('button', { name: 'Start Session' }));
+    };
+    await startOnHeader();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    const prompt = await screen.findByRole('textbox', { name: 'Prompt' });
+    expect(promptText(prompt)).toContain('Merge request #4');
+
+    typeIn(prompt, 'Mine now');
+    await startOnHeader();
+    expect(await screen.findByRole('alertdialog', { name: 'Replace your unsent prompt?' })).toBeTruthy();
   });
 
   it('asks before it replaces an unsent prompt', async () => {
@@ -392,8 +412,8 @@ describe('Start Session on a merge request', () => {
     const view = openScreen(new FakeMain({ projects: [project] }, { 'forge.myMergeRequests': () => listed, 'forge.mergeRequest': () => ({ ...details, reviews }) }));
     fireEvent.click(await within(view).findByRole('button', { name: /Add retries/ }));
 
-    const review = await within(view).findByRole('article', { name: /Review by bob/ }).catch(() => view);
-    const verdict = [...review.querySelectorAll('.chip.verdict')].find((chip) => chip.textContent === 'Changes requested');
+    await within(view).findByText('A few things');
+    const verdict = [...view.querySelectorAll('.chip.verdict')].find((chip) => chip.textContent === 'Changes requested');
     expect(verdict?.classList.contains('changes-requested')).toBe(true);
     expect(view.querySelector('.changes')).toBeNull();
   });

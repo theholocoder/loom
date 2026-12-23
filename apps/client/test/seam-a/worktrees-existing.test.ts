@@ -41,6 +41,27 @@ describe('a worktree Session in an existing worktree', () => {
     expect(existsSync(created.workingCopy.path)).toBe(true);
   });
 
+  it("brings a local branch up to origin's when it is only behind, and leaves one with commits of its own", async () => {
+    const { machine, checkout } = machineWithClone();
+    const elsewhere = machine.folder('elsewhere');
+    git(checkout, 'worktree', 'add', '--quiet', '--detach', elsewhere);
+    git(checkout, 'branch', '--no-track', 'behind');
+    git(checkout, 'branch', '--no-track', 'diverged');
+    const theirs = machine.commit(elsewhere, 'theirs.txt', 'theirs\n');
+    git(elsewhere, 'push', '--quiet', 'origin', 'HEAD:refs/heads/behind', 'HEAD:refs/heads/diverged');
+    git(elsewhere, 'switch', '--quiet', 'diverged');
+    const ours = machine.commit(elsewhere, 'ours.txt', 'ours\n');
+    git(elsewhere, 'switch', '--quiet', '--detach');
+    const { main, project } = await withProject(machine, checkout);
+    const startOn = async (name: string) => {
+      const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', existing: { branch: { name, remote: true } }, prompt: 'Review it' });
+      return git(created.workingCopy.path, 'rev-parse', 'HEAD');
+    };
+
+    expect(await startOn('behind')).toBe(theirs);
+    expect(await startOn('diverged')).toBe(ours);
+  });
+
   it("rejects a folder that isn't one of the checkout's other worktrees, making nothing", async () => {
     const { machine, checkout } = machineWithClone();
     const { main, project } = await withProject(machine, checkout);
