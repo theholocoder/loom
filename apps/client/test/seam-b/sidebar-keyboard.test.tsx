@@ -36,6 +36,7 @@ const session = (id: number, title: string, change: Partial<Session> = {}): Sess
 
 const working = { status: 'working', waitingReason: undefined } as const;
 const archived = { status: 'archived', waitingReason: undefined } as const;
+const unsavedWork = { uncommitted: true, unpushedCommits: 0, detached: false };
 const three = [session(1, 'First'), session(2, 'Middle'), session(3, 'Last')];
 
 function renderApp(sessions: Session[], { groupByProject = false, ...handlers }: { groupByProject?: boolean } & ConstructorParameters<typeof FakeMain>[1] = {}) {
@@ -77,6 +78,11 @@ function blurAsChromiumDoes(turnedOff: HTMLButtonElement) {
   turnedOff.disabled = false;
   turnedOff.blur();
   turnedOff.disabled = true;
+}
+
+async function moveAsChromiumDoes(to: HTMLElement) {
+  await act(async () => (document.activeElement as HTMLElement).blur());
+  focus(to);
 }
 
 describe('the sidebar lists in the Tab order', () => {
@@ -314,6 +320,186 @@ describe('the focus, when its row changes', () => {
     await act(async () => {});
     await change(2, working);
     expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe('E and U in the sidebar', () => {
+  const archivedIds = (main: FakeMain) => (main.calls('sessions.archive') as { id: number }[]).map(({ id }) => id);
+  const markedUnread = (main: FakeMain) => (main.calls('sessions.setUnread') as { id: number; unread: boolean }[]).filter(({ unread }) => unread).map(({ id }) => id);
+  const pressed = (key: string, init = {}) => act(async () => void press(key, init));
+  const openFirst = (sessions: Session[], options: Parameters<typeof renderApp>[1] = {}) => {
+    const app = renderApp(sessions, options);
+    fireEvent.keyDown(document.body, { key: 'j' });
+    expect(shownTitle()).toBe('First');
+    return app;
+  };
+
+  it('archive the focused Session, not the one shown, and the focus goes to the next', async () => {
+    const { main } = openFirst(three);
+    focus(button('Middle'));
+    await pressed('e');
+    expect(archivedIds(main)).toEqual([2]);
+    expect(shownTitle()).toBe('First');
+    await waitFor(() => expect(focused()).toBe('Last'));
+    expect(screen.getByRole('group', { name: 'What was done' }).textContent).toContain('Archived “Middle”');
+  });
+
+  it('mark the focused Session unread, not the one shown, with an Undo', async () => {
+    const { main } = openFirst(three, { 'sessions.setUnread': () => true });
+    focus(button('Middle'));
+    await pressed('u');
+    expect(markedUnread(main)).toEqual([2]);
+    expect(shownTitle()).toBe('First');
+    const done = screen.getByRole('group', { name: 'What was done' });
+    expect(done.textContent).toContain('Marked “Middle” unread');
+    await act(async () => void fireEvent.click(within(done).getByRole('button', { name: 'Undo' })));
+    expect(main.calls('sessions.setUnread').at(-1)).toEqual({ id: 2, unread: false });
+  });
+
+  it('act on the row whose action has the focus', async () => {
+    const { main } = openFirst(three, { 'sessions.setUnread': () => true });
+    focus(action('Last', 'Snooze'));
+    await pressed('u');
+    await pressed('e');
+    expect(markedUnread(main)).toEqual([3]);
+    expect(archivedIds(main)).toEqual([3]);
+  });
+
+  it('act on the Session shown from its own row and from outside the sidebar', async () => {
+    const { main } = openFirst(three, { 'sessions.setUnread': () => true });
+    focus(button('First'));
+    await pressed('u');
+    act(() => (document.activeElement as HTMLElement).blur());
+    await pressed('u');
+    expect(markedUnread(main)).toEqual([1, 1]);
+    focus(button('First'));
+    await pressed('e');
+    await waitFor(() => expect(shownTitle()).toBe('Middle'));
+    act(() => (document.activeElement as HTMLElement).blur());
+    await pressed('e');
+    expect(archivedIds(main)).toEqual([1, 2]);
+  });
+
+  it.each([
+    ['e', 'one waiting for an Approval request', { waitingReason: 'approval' }],
+    ['e', 'one waiting for an answer', { waitingReason: 'question' }],
+    ['e', 'an archived one', archived],
+    ['e', 'one being archived', { archiving: { steps: ['stop-agent'], done: 0, before: { status: 'waiting', waitingReason: 'finished', updatedAt: 998 }, startedAt: 1 } }],
+    ['u', 'one already unread', { unread: true }],
+    ['u', 'an archived one', archived],
+  ] as [string, string, Partial<Session>][])('%s does nothing on %s, nor on the Session shown', async (key, _, change) => {
+    const { main } = openFirst([session(1, 'First', { pinned: true }), session(2, 'Middle', change)]);
+    if (change.status === 'archived') fireEvent.click(button('Archived'));
+    focus(button('Middle'));
+    await pressed(key);
+    expect(archivedIds(main)).toEqual([]);
+    expect(markedUnread(main)).toEqual([]);
+    expect(focused()).toBe('Middle');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'What was done' })).toBeNull();
+  });
+
+  it.each(['Parent', 'loom', 'Archived', 'New Session draft'])('act on the Session shown from the header or draft “%s”', async (head) => {
+    const { main } = renderApp([session(1, 'First', { pinned: true }), session(2, 'Parent', { treeId: 2 }), session(3, 'Child', { treeId: 2, parentId: 2 })], { groupByProject: true, 'sessions.setUnread': () => true });
+    startNewSession();
+    typeIn(screen.getByRole('textbox', { name: 'Prompt' }), 'Fix it');
+    fireEvent.click(button('First'));
+    const at = [...document.querySelectorAll<HTMLElement>('[data-sidebar-item]:not([data-sidebar-item^="session-"])')].find((item) => (item.getAttribute('aria-label') ?? item.textContent)!.includes(head))!;
+    focus(at);
+    await waitFor(async () => {
+      await pressed('u');
+      expect(markedUnread(main)).not.toEqual([]);
+    }, { timeout: 3_000 });
+    expect([...new Set(markedUnread(main))]).toEqual([1]);
+    await pressed('e');
+    expect(archivedIds(main)).toEqual([1]);
+  });
+
+  it('ask before archiving with unsaved work, then move the focus on', async () => {
+    const { main } = openFirst(three, {
+      'sessions.archive': ({ id, discard }) => {
+        if (!discard) return { archived: false, unsavedWork };
+        main.publish('sessions', main.value('sessions').map((s) => (s.id === id ? { ...s, ...archived } : s)));
+        return { archived: true };
+      },
+    });
+    focus(button('Middle'));
+    await pressed('e');
+    const dialog = within(await screen.findByRole('alertdialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(focused()).toBe('Middle'));
+    await pressed('e');
+    const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', { name: /discard/i });
+    await moveAsChromiumDoes(confirm);
+    await act(async () => void fireEvent.click(confirm));
+    await waitFor(() => expect(focused()).toBe('Last'));
+    expect(shownTitle()).toBe('First');
+  });
+
+  it('keep asking about a Session that changes section meanwhile', async () => {
+    const { change, main } = openFirst([...three, session(4, 'Busy', working)], { 'sessions.archive': () => ({ archived: false, unsavedWork }) });
+    fireEvent.click(button('Working'));
+    focus(button('Busy'));
+    await pressed('e');
+    await screen.findByRole('alertdialog');
+    await change(4, { status: 'waiting', waitingReason: 'finished' });
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(focused()).toBe('Busy'));
+    expect(archivedIds(main)).toEqual([4]);
+  });
+
+  it('give the focus to the row that took its place when it left a section that has others', async () => {
+    const { change } = openFirst([...three, session(4, 'Busy', working), session(5, 'Busier', working), session(6, 'Busiest', working)], { 'sessions.archive': () => ({ archived: false, unsavedWork }) });
+    fireEvent.click(button('Working'));
+    focus(button('Busier'));
+    await pressed('e');
+    await screen.findByRole('alertdialog');
+    await change(5, { status: 'waiting', waitingReason: 'finished' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(focused()).toBe('Busiest'));
+  });
+
+  it('ask about each Session in turn when a second one is archived before the first dialog opens', async () => {
+    const answers = new Map<number, () => void>();
+    const { main } = openFirst(three, { 'sessions.archive': ({ id }) => new Promise((done) => answers.set(id, () => done({ archived: false, unsavedWork }))) });
+    await act(async () => main.publish('sessions', three.map((s) => ({ ...s, branch: `loom/${s.title}` }))));
+    for (const title of ['Middle', 'Last']) {
+      focus(button(title));
+      await pressed('e');
+    }
+    await act(async () => answers.get(2)!());
+    await act(async () => answers.get(3)!());
+    expect(screen.getByRole('alertdialog').textContent).toContain('loom/Middle');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('alertdialog').textContent).toContain('loom/Last');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await waitFor(() => expect(focused()).toBe('Last'));
+  });
+
+  it('say why the focused Session couldn’t be archived', async () => {
+    openFirst(three, { 'sessions.archive': () => Promise.reject(new Error('its worktree is locked')) });
+    focus(button('Middle'));
+    await pressed('e');
+    expect((await screen.findByRole('alert')).textContent).toContain('its worktree is locked');
+    expect(focused()).toBe('Middle');
+  });
+
+  it('follow their rebound shortcuts, while the command palette acts on the Session shown', async () => {
+    const { main } = openFirst(three, { 'sessions.setUnread': () => true });
+    await act(async () => main.publish('settings', { ...DEFAULT_SETTINGS, keybindings: { singleKeys: true, remapped: { archive: { key: 'x' }, markUnread: { key: 'y' } } } }));
+    focus(button('Middle'));
+    await pressed('e');
+    await pressed('u');
+    expect([...archivedIds(main), ...markedUnread(main)]).toEqual([]);
+    await pressed('y');
+    expect(markedUnread(main)).toEqual([2]);
+    await pressed('k', { ctrlKey: true });
+    await act(async () => void fireEvent.click(screen.getByRole('option', { name: /Archive this Session/ })));
+    expect(archivedIds(main)).toEqual([1]);
+    focus(button('Middle'));
+    await pressed('x');
+    expect(archivedIds(main)).toEqual([1, 2]);
   });
 });
 

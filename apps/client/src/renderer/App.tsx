@@ -52,7 +52,7 @@ import { DatesProvider } from './dates';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { DatabaseProblem } from './DatabaseProblem';
 import { FeedbackDialog } from './Feedback';
-import { inboxCount, inboxOrder, InboxList, isShownInInbox, placedWhereItWas, sidebarOrder, useProjectsWithRemoved } from './Inbox';
+import { inboxCount, inboxOrder, InboxList, isShownInInbox, placedWhereItWas, sidebarOrder, useProjectsWithRemoved, type SidebarCommand } from './Inbox';
 import { LeavingSessionProvider, useLeavingSessionStore } from './LeavingSession';
 import { groupKeyOf } from './my-forge-items';
 import { FoldedGroupsProvider, useFoldedGroupsStore } from './ProjectGroup';
@@ -80,6 +80,7 @@ import { useNestedSessionToasts } from './NestedSessions';
 import { canSnooze, isSnoozed } from './Snooze';
 import { ShortcutHelp } from './ShortcutHelp';
 import { BindingsProvider, isTerminalShortcut, matchesShortcut, shortcutLabel, SHORTCUTS, typingGuard, useBindings, type Bindings, type ShortcutName } from './shortcuts';
+import { sidebarSessionId } from './sidebar-keys';
 import { ToastHost, useToast } from './Toast';
 import { SquashMergesProvider, useSquashMergeStore } from './squash-merges';
 import { Welcome } from './Welcome';
@@ -163,6 +164,7 @@ function Workspace() {
   const [replyRequest, setReplyRequest] = useState(0);
   const [turnRequest, setTurnRequest] = useState<{ itemId: number }>();
   const [command, setCommand] = useState<SessionCommand>();
+  const [sidebarCommand, setSidebarCommand] = useState<SidebarCommand>();
   const [retryable, setRetryable] = useState(false);
   const [newSession, setNewSession] = useState<NewSessionForm>({ from: { view: 'session' }, generation: 0, revisits: 0 });
   const [pickingForIssue, setPickingForIssue] = useState<{ returnFocus: HTMLElement | null }>();
@@ -385,6 +387,12 @@ function Workspace() {
         return;
       }
       if (event.repeat && matchesShortcut(bindings.archive, event)) return event.preventDefault();
+      const sessionId = sidebarSessionId(event.target);
+      const onRow = sessionId !== undefined && SIDEBAR_COMMANDS.find((name) => matchesShortcut(bindings[name], event));
+      if (onRow) {
+        event.preventDefault();
+        return setSidebarCommand({ sessionId, run: onRow });
+      }
       const action = actions.find((a) => a.shortcut && matchesShortcut(a.shortcut, event));
       if (!action) return;
       event.preventDefault();
@@ -478,6 +486,8 @@ function Workspace() {
               newSessionShown={view === 'new-session' && !page}
               onOpenNewSessionDraft={() => openNewSession({ projectId: currentProject })}
               onDiscardNewSessionDraft={discardNewSessionDraft}
+              command={sidebarCommand}
+              onCommandDone={() => setSidebarCommand(undefined)}
             />
           </div>
           <PageNav rail={!layout.inboxOpen} page={page?.name} onPage={openPage} onFeedback={openFeedback} />
@@ -582,6 +592,8 @@ function Workspace() {
     </NewSessionContext.Provider>
   );
 }
+
+const SIDEBAR_COMMANDS = ['archive', 'markUnread'] as const satisfies ShortcutName[];
 
 function focusedElement(): HTMLElement | null {
   return document.activeElement instanceof HTMLElement ? document.activeElement : null;

@@ -20,13 +20,25 @@ const askedIn = new WeakMap<object, Set<number>>();
 
 const BEING_ARCHIVED = 'This Session is being archived.';
 
+interface HeldArchive {
+  session: Session;
+  unsavedWork?: UnsavedWork;
+  heldBack?: UnsavedSession[];
+  servers?: Server[];
+  withSessions?: true;
+  error?: string;
+}
+
 export function useArchive(): Archiver {
   const api = useApi();
   const toast = useToast();
   const leaving = useLeavingSession();
   const sessions = useTopic('sessions');
   const asked = askedIn.get(api) ?? askedIn.set(api, new Set()).get(api)!;
-  const [held, setHeld] = useState<{ session: Session; unsavedWork?: UnsavedWork; heldBack?: UnsavedSession[]; servers?: Server[]; withSessions?: true; error?: string }>();
+  const [allHeld, setAllHeld] = useState<HeldArchive[]>([]);
+  const held = allHeld[0];
+  const hold = (next: HeldArchive) => setAllHeld((all) => [...all.filter((h) => h.session.id !== next.session.id), next]);
+  const release = () => setAllHeld((all) => all.slice(1));
   const unarchived = held?.withSessions ? nestedSessionsBelow(held.session, sessions).filter((s) => s.status !== 'archived') : [];
   const { unsavedWork, heldBack } = useUnsavedWork(held?.withSessions && [...unarchived, held.session], held);
   const archive = async (session: Session) => {
@@ -35,11 +47,11 @@ export function useArchive(): Archiver {
     asked.add(session.id);
     try {
       const servers = await worktreeServers(api, session.id);
-      if (nestedSessionsBelow(session, sessions).some((s) => s.status !== 'archived')) return setHeld({ session, servers, withSessions: true });
-      if (servers.length) return setHeld({ session, servers });
+      if (nestedSessionsBelow(session, sessions).some((s) => s.status !== 'archived')) return hold({ session, servers, withSessions: true });
+      if (servers.length) return hold({ session, servers });
       const left = leaving(session.id);
       const result = await api.invoke('sessions.archive', { id: session.id });
-      if (!result.archived) return setHeld({ session, unsavedWork: result.unsavedWork, heldBack: result.heldBack });
+      if (!result.archived) return hold({ session, unsavedWork: result.unsavedWork, heldBack: result.heldBack });
       archived(session, 0, left());
     } finally {
       asked.delete(session.id);
@@ -75,7 +87,7 @@ export function useArchive(): Archiver {
         const sessionsArchived = unarchived.length;
         const { id } = held.session;
         if (asked.has(id)) throw new UserError(BEING_ARCHIVED);
-        setHeld(undefined);
+        release();
         let result: ArchiveResult;
         const left = leaving(id, unarchived);
         asked.add(id);
@@ -84,18 +96,18 @@ export function useArchive(): Archiver {
         } catch (e) {
           left('partly');
           const shown = (await api.invoke('sessions.list').catch(() => [])).find((s) => s.id === id)?.archiving?.error;
-          return shown ? undefined : setHeld({ ...held, error: (e as Error).message });
+          return shown ? undefined : hold({ ...held, error: (e as Error).message });
         } finally {
           asked.delete(id);
         }
         if (!result.archived) {
           left('partly');
-          return setHeld({ ...held, error: undefined, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, held.session.id) });
+          return hold({ ...held, error: undefined, unsavedWork: result.unsavedWork, heldBack: result.heldBack, servers: await worktreeServers(api, held.session.id) });
         }
         const selectAgain = left();
         if (!choice.discard) archived(held.session, sessionsArchived, selectAgain);
       }}
-      onCancel={() => setHeld(undefined)}
+      onCancel={release}
     />
   );
   return { archive, dialog };

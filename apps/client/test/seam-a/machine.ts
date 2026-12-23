@@ -196,6 +196,7 @@ export interface ScriptedMine {
   updatedAt?: string;
   checks?: string;
   approved?: boolean;
+  changesRequested?: boolean;
   conflicts?: boolean;
   branch?: string;
   fromFork?: boolean;

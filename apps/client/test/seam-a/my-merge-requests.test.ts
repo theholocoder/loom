@@ -44,6 +44,7 @@ describe('My merge requests', () => {
           fromFork: false,
           checks: 'failed',
           approved: false,
+          changesRequested: false,
           conflicts: true,
         },
         {
@@ -61,6 +62,7 @@ describe('My merge requests', () => {
           fromFork: true,
           checks: 'pending',
           approved: true,
+          changesRequested: false,
           conflicts: false,
         },
       ],
@@ -83,6 +85,28 @@ describe('My merge requests', () => {
     expect(mergeRequests).toEqual([
       expect.objectContaining({ account: gitlab, number: 7, repository: 'acme/api', title: 'Fix login', author: 'bob', roles: ['review-requested'], sourceBranch: 'login', fromFork: true, checks: 'passed', approved: true, conflicts: false }),
     ]);
+  });
+
+  it.each([
+    ['gh', 'github.com', 'https://github.com/acme/api/pull'],
+    ['glab', 'gitlab.example.org', 'https://gitlab.example.org/acme/api/-/merge_requests'],
+  ] as const)('says which ones a reviewer requested changes on, through %s, in the one request', async (cli, host, url) => {
+    const machine = tempMachine();
+    machine.installForgeCli(cli, {
+      signedInHosts: [host],
+      mine: [
+        { number: 1, url: `${url}/1`, repository: 'acme/api', title: 'Sent back', roles: ['authored'], checks: 'SUCCESS', changesRequested: true },
+        { number: 2, url: `${url}/2`, repository: 'acme/api', title: 'Unread', roles: ['authored'], checks: 'SUCCESS' },
+      ],
+    });
+    const main = await started(machine);
+
+    const { mergeRequests } = await main.api.invoke('forge.myMergeRequests');
+
+    expect(mergeRequests.map(({ number, changesRequested }) => [number, changesRequested])).toEqual([[1, true], [2, false]]);
+    const requests = machine.forgeCliInvocations(cli).filter((args) => args[1] === 'graphql');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.find((arg) => arg.startsWith('query='))).toContain(cli === 'gh' ? 'reviewDecision' : 'reviewers { nodes { mergeRequestInteraction { reviewState } } }');
   });
 
   it("shows the other accounts' merge requests when one account's read fails, and names it", async () => {
