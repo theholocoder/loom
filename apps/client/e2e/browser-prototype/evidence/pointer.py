@@ -58,5 +58,9 @@ while True:
             at = to
         elif what in ("down", "up"):
             button({"left": 272, "right": 273}[args[0] if args else "left"], what == "down")
+        elif what == "wheel":
+            send(5, 5, struct.pack("<I", 0))
+            send(5, 3, struct.pack("<IIi", now(), 0, int(float(args[0]) * 256)))
+            send(5, 4)
         elif what == "sleep":
             time.sleep(float(args[0]))

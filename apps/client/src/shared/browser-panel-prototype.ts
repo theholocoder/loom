@@ -1,5 +1,4 @@
 export const BROWSER_PROTOTYPE_FLAG = '--loom-browser-prototype';
-export const BROWSER_DESIGN_FLAG = '--loom-browser-design';
 export const BROWSER_PROTOTYPE_CHANNEL = 'browser-prototype';
 export const BROWSER_OVERLAY = 'browser-prototype-overlay';
 
@@ -15,6 +14,13 @@ export interface PageState {
   gone?: 'crashed' | 'closed';
 }
 
+export interface Wheel {
+  x: number;
+  y: number;
+  deltaX: number;
+  deltaY: number;
+}
+
 export interface PickedElement {
   session: number;
   url: string;
@@ -27,7 +33,6 @@ export type PrototypeEvent = { state: PageState } | { picked: PickedElement };
 
 export interface BrowserPrototypeApi {
   url: string;
-  design: string;
   invoke(command: string, args: object): Promise<unknown>;
   onEvent(listener: (event: PrototypeEvent) => void): () => void;
 }

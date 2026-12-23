@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { BROWSER_OVERLAY, type BrowserPrototypeApi, type PageState, type PickedElement } from '../shared/browser-panel-prototype';
+import { BROWSER_OVERLAY, type BrowserPrototypeApi, type PageState, type PickedElement, type Wheel } from '../shared/browser-panel-prototype';
 
 declare global {
   interface Window {
@@ -38,6 +38,7 @@ export interface BrowserPage {
   takeControl(): void;
   giveBack(): void;
   pick(on: boolean): void;
+  scroll(wheel: Wheel): void;
 }
 
 export function useBrowserPage(session: number): BrowserPage {
@@ -63,6 +64,7 @@ export function useBrowserPage(session: number): BrowserPage {
     takeControl: () => void call('control', { session, control: 'user' }),
     giveBack: () => void call('control', { session, control: 'agent' }),
     pick: (on) => void call('pick', { session, on }),
+    scroll: (wheel) => void call('scroll', { session, ...wheel }),
   };
 }
 

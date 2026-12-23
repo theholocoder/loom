@@ -1,17 +1,60 @@
-.browser-panel { position: absolute; inset: 0; display: flex; flex-direction: column; }
-.browser-bar { flex-wrap: nowrap; }
-.browser-bar form { flex: 1; min-width: 0; }
-.browser-bar input { width: 100%; box-sizing: border-box; padding: 4px 10px; border: 1px solid transparent; border-radius: 14px; background: var(--panel2); color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; }
-.browser-bar input:focus { color: var(--text); }
-.browser-bar button { flex: none; white-space: nowrap; font-size: 12.5px; }
 .browser-page { flex: 1; min-height: 0; margin-left: 3px; position: relative; }
 .browser-page > img { position: absolute; inset: 0; width: 100%; height: 100%; }
-.browser-panel:has(.browser-gone) .browser-page { display: none; }
-.browser-gone { flex: 1; flex-direction: column; }
 html.browser-overlay, body.browser-overlay { background: transparent; }
 .browser-tools { width: max-content; }
 .browser-tools.whole { position: absolute; inset: 0; width: auto; }
-.browser-hover { display: none; width: max-content; margin-left: auto; padding: 8px 20px 8px 8px; }
-.browser-tools.whole:hover .browser-hover, .browser-hover.shown, .browser-hover:hover { display: block; }
-.browser-hover .icon-btn { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); box-shadow: 0 2px 8px var(--shadow); }
-.browser-hover .icon-btn:hover { background: var(--hover); }
+
+.bf-panel { position: absolute; inset: 0; display: flex; flex-direction: column; container-type: inline-size; --bf-driver: transparent; }
+.bf-panel[data-driver="user"], .bf-panel[data-driver="picking"] { --bf-driver: var(--accent); }
+
+.bf-bar { flex: none; position: relative; display: flex; align-items: center; gap: 8px; height: 40px; box-sizing: border-box; padding: 0 8px; border-bottom: 1px solid var(--line); min-width: 0; }
+.bf-bar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--bf-driver); transition: background .25s; }
+
+.bf-address { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 28px; box-sizing: border-box; padding: 0 5px 0 9px; border: 1px solid transparent; border-radius: 14px; background: var(--panel2); }
+.bf-address:focus-within { border-color: var(--accent); background: var(--bg); }
+.bf-who { flex: none; display: inline-flex; color: var(--muted); transition: color .25s; }
+.bf-panel[data-driver="acting"] .bf-who { color: var(--work); }
+.bf-panel[data-driver="user"] .bf-who { color: var(--accent); }
+.bf-address input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; }
+.bf-address input:focus { color: var(--text); }
+.bf-reload { flex: none; opacity: 0; transition: opacity .12s; }
+.bf-bar:hover .bf-reload, .bf-address:focus-within .bf-reload { opacity: 1; }
+
+.bf-control { flex: none; height: 28px; white-space: nowrap; font-size: 12.5px; border-radius: 14px; padding: 0 11px; color: var(--text); }
+.bf-control:disabled { opacity: .5; cursor: default; }
+@container (max-width: 400px) {
+  .bf-control-label { display: none; }
+  .bf-control { width: 28px; padding: 0; justify-content: center; }
+}
+
+.bf-picking { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 28px; padding-left: 6px; font-size: 12.5px; color: var(--text); }
+.bf-picking > svg { flex: none; color: var(--accent); }
+.bf-picking-what { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bf-picking button { flex: none; height: 28px; border-radius: 14px; font-size: 12.5px; white-space: nowrap; }
+
+.bf-panel:has(.bf-gone) .browser-page { display: none; }
+.bf-gone { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 20px; text-align: center; color: var(--muted); font-size: 13px; }
+.bf-gone > svg { width: 22px; height: 22px; margin-bottom: 4px; }
+.bf-gone strong { color: var(--text); font-weight: 600; font-size: 14px; }
+.bf-gone button { margin-top: 10px; }
+
+.bf-veil { position: absolute; inset: 0; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow .3s; }
+.bf-veil.bf-acting { box-shadow: inset 0 0 0 2px var(--work); }
+.bf-tools { display: none; width: max-content; margin-left: auto; padding: 8px 20px 8px 8px; position: relative; }
+.browser-tools.whole:hover .bf-tools, .bf-tools.bf-shown, .bf-tools:hover { display: block; }
+.bf-tools .icon-btn { width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); box-shadow: 0 1px 6px var(--shadow); }
+.bf-tools .icon-btn:hover { background: var(--hover); color: var(--accent); }
+
+.bf-caption { position: absolute; left: 0; bottom: 0; max-width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px 0 10px; border-radius: 0 9px 0 0; background: var(--work); color: var(--bg); font-size: 12px; font-weight: 500; animation: bf-rise .16s ease-out; }
+@keyframes bf-rise { from { opacity: 0; transform: translateY(4px); } }
+.bf-sentence { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bf-pulse { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: bf-pulse 1.2s ease-in-out infinite; }
+@keyframes bf-pulse { 50% { opacity: .35; } }
+.bf-nudge { left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100% - 16px); height: 30px; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); color: var(--muted); font-weight: 400; box-shadow: 0 2px 10px var(--shadow); animation: none; }
+.bf-nudge > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bf-nudge > svg { flex: none; }
+.bf-nudge button { flex: none; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 12px; color: var(--text); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bf-pulse, .bf-caption { animation: none; }
+}

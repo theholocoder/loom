@@ -1,10 +1,10 @@
 import { ipcMain, session as sessions, WebContentsView, type BrowserWindow, type Rectangle, type WebContents, type WebPreferences, type WindowOpenHandlerResponse } from 'electron';
-import { BROWSER_DESIGN_FLAG, BROWSER_PROTOTYPE_CHANNEL, BROWSER_PROTOTYPE_FLAG, type Control, type PageState, type PrototypeEvent } from '../shared/browser-panel-prototype';
+import { BROWSER_PROTOTYPE_CHANNEL, BROWSER_PROTOTYPE_FLAG, type Control, type PageState, type PrototypeEvent, type Wheel } from '../shared/browser-panel-prototype';
 
 export const BROWSER_PROTOTYPE = !!process.env.LOOM_BROWSER_PROTOTYPE;
 
 export const browserPrototypeArguments = BROWSER_PROTOTYPE
-  ? [`${BROWSER_PROTOTYPE_FLAG}=${process.env.LOOM_BROWSER_PROTOTYPE_URL ?? 'about:blank'}`, `${BROWSER_DESIGN_FLAG}=${process.env.LOOM_BROWSER_DESIGN ?? ''}`]
+  ? [`${BROWSER_PROTOTYPE_FLAG}=${process.env.LOOM_BROWSER_PROTOTYPE_URL ?? 'about:blank'}`]
   : [];
 
 const CONSOLE_KEPT = 200;
@@ -22,6 +22,8 @@ interface Page {
   errorsDropped: boolean;
   second: { at: number; count: number };
   dialog?: string;
+  pressing: boolean;
+  scrolling?: Promise<unknown>;
   hoverEnds?: NodeJS.Timeout;
 }
 
@@ -86,7 +88,7 @@ export class BrowserPrototype {
       const view = new WebContentsView({ webPreferences: { ...GUEST_PREFERENCES, partition } });
       view.setVisible(false);
       this.win.contentView.addChildView(view, this.overlay ? this.win.contentView.children.indexOf(this.overlay) : undefined);
-      this.own({ view, contents: view.webContents, state: { session, url, control: 'agent', picking: false, hovered: false }, errors: [], errorsDropped: false, second: { at: 0, count: 0 } });
+      this.own({ view, contents: view.webContents, state: { session, url, control: 'agent', picking: false, hovered: false }, errors: [], errorsDropped: false, pressing: false, second: { at: 0, count: 0 } });
       void view.webContents.loadURL(url).catch(() => undefined);
     },
     place: ({ session, rect, visible }: { session: number; rect?: Rectangle; visible: boolean }) => {
@@ -109,6 +111,13 @@ export class BrowserPrototype {
       const page = this.page(session);
       this.change(page, { control });
       (control === 'user' ? page.contents : this.win.webContents).focus();
+    },
+    scroll: async ({ session, x, y, deltaX, deltaY }: { session: number } & Wheel) => {
+      const page = this.page(session);
+      if (page.state.gone || page.dialog !== undefined || page.pressing) return;
+      const zoom = this.win.webContents.getZoomFactor();
+      page.scrolling = this.cdp(page, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: x * zoom, y: y * zoom, deltaX: deltaX * zoom, deltaY: deltaY * zoom }).catch(() => undefined);
+      await page.scrolling;
     },
     pick: ({ session, on }: { session: number; on: boolean }) => this.pick(this.page(session), on),
   };
@@ -262,12 +271,31 @@ export class BrowserPrototype {
   private async press(page: Page, role: string, name: string): Promise<void> {
     const backendNodeId = (await this.snapshot(page.state.session)).find((node) => node.role === role && node.name === name)?.node;
     if (!backendNodeId) throw new Error(`No ${role} "${name}".`);
-    await this.cdp(page, 'DOM.scrollIntoViewIfNeeded', { backendNodeId });
-    const { quads } = await this.cdp<{ quads: number[][] }>(page, 'DOM.getContentQuads', { backendNodeId });
-    const [x1, y1, , , x2, y2] = quads[0] as [number, number, number, number, number, number];
-    const at = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
-    await this.cdp(page, 'Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
-    for (const type of ['mousePressed', 'mouseReleased']) await this.cdp(page, 'Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+    page.pressing = true;
+    try {
+      await page.scrolling;
+      const at = await this.settledCenter(page, backendNodeId);
+      await this.cdp(page, 'Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+      for (const type of ['mousePressed', 'mouseReleased']) await this.cdp(page, 'Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+    } finally {
+      page.pressing = false;
+    }
+  }
+
+  private async settledCenter(page: Page, backendNodeId: number): Promise<{ x: number; y: number }> {
+    let last: { x: number; y: number } | undefined;
+    let still = 0;
+    for (let reading = 0; reading < 40; reading++) {
+      await this.cdp(page, 'DOM.scrollIntoViewIfNeeded', { backendNodeId });
+      const { quads } = await this.cdp<{ quads: number[][] }>(page, 'DOM.getContentQuads', { backendNodeId });
+      const [x1, y1, , , x2, y2] = quads[0] as [number, number, number, number, number, number];
+      const at = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+      still = last && last.x === at.x && last.y === at.y ? still + 1 : 0;
+      if (still === 3) return at;
+      last = at;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('The element keeps moving.');
   }
 
   click(session: number, role: string, name: string): Promise<void> {

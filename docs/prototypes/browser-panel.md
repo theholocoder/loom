@@ -27,9 +27,12 @@ The user settled these after the comparison:
 - Loom's shortcuts needn't work in the page while the user has control. While the agent has control the page never takes the keyboard, so they work.
 - The user never sees the console. The agent's console tool says when errors were dropped, and an action blocked by an alert says so.
 - The Panel shows the page, perhaps an address bar, and the control button. Tools such as picking appear when the pointer is over the page.
+- The user can scroll the page while the agent has control.
+- Sending a prompt while the user has control doesn't give it back, until trying the feature shows whether it should.
+- Of two proposed designs, the user leaned towards Fable's, which the branch now has. Opus's is at commit `f05dbb0`.
 - Still open: where sign-in popups open.
 
-The branch now has only `WebContentsView`, with this trimmed Panel. The comparison below was made at commit `7145af0`, which still has both embeddings. `LOOM_BROWSER_DESIGN=fable` or `opus` shows a proposed design.
+The branch now has only `WebContentsView`, with this trimmed Panel. The comparison below was made at commit `7145af0`, which still has both embeddings.
 
 Building it showed three more things:
 
