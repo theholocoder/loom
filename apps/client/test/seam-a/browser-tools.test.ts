@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PageLate } from '../../src/main/browser/time-limit';
 import { BROWSER_INSTRUCTIONS, SESSION_INSTRUCTIONS } from '../../src/main/sessions/session-instructions';
 import { DEFAULT_SESSION_PANELS, panelsIn } from '../../src/shared/panels';
 import { eventually, processEnded, waitFor, type MainHarness } from './harness';
@@ -70,6 +71,21 @@ describe('the browser tools', () => {
     expect(read!.images).toMatchObject([{ name: 'Screenshot.png', mimeType: 'image/png' }]);
     const { name, hash } = read!.images![0]!;
     expect(new TextDecoder().decode(await main.api.invoke('sessions.attachment', { id, name, hash }))).toBe('a screenshot');
+  });
+
+  it('read the page without a screenshot, and say why, when Loom can’t be sure what the screenshot shows', async () => {
+    const unsure = (page: StandInPage) => {
+      shop(page);
+      page.screenshot = () => Promise.reject(new PageLate("the page didn't answer"));
+    };
+    const { main, id } = await withBrowser({ prepare: unsure, turns: [{ chunks: [opens, uses('browser_snapshot', { image: true })] }] });
+
+    const [, read] = await ran(main, id, 2);
+
+    expect(read).toMatchObject({ status: 'completed' });
+    expect(read!.images).toBeUndefined();
+    expect(read!.output).toContain('- button "Add" [ref=e3]');
+    expect(read!.output).toContain("Loom withheld the screenshot: the page didn't answer. Loom gives one only when it is sure that frames of sites the user hasn't allowed are hidden in it.");
   });
 
   it('give each error and failed request once, those of a loop counted', async () => {

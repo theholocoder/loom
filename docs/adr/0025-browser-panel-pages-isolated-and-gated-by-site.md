@@ -16,7 +16,7 @@ Pages on `localhost`, names under it and loopback addresses are free. Any other 
 - **Before the page leaves.** While the agent has control, Loom cancels a navigation or a redirect to such a site. If a tool call is running, Loom asks the user, and loads the address once they allow it; otherwise the page stays where it is. The site gets nothing before the answer. `webRequest` checks again for what Electron's navigation events miss. It can't be the only gate: a service worker answers a navigation without a request.
 - **At each read and action.** The page may already be on a site the user opened, or come back from the browser's cache, which makes no request. So every tool checks the site the page is on, before and after.
 
-A frame of a site not allowed is closed to the agent too: its content is left out of the page's tree and painted over in screenshots, and Loom refuses a click, a scroll or a key that would land in it. A page could move such a frame between the check and the act, so when one is present Loom also hides every frame during a screenshot, and puts every frame out of the pointer's reach during a click or a drag. For the same reason it refuses a click inside any other frame of such a page: the agent opens that frame's own address instead. Frames never ask on their own, because pages embed many. To use such a site, the agent opens its address, which asks.
+A frame of a site not allowed is closed to the agent too: its content is left out of the page's tree and painted over in screenshots, and Loom refuses a click, a scroll or a key that would land in it. A page could move such a frame between the check and the act, so when one is present Loom also hides every frame during a screenshot, and puts every frame out of the pointer's reach during a click or a drag. For the same reason it refuses a click inside any other frame of such a page: the agent opens that frame's own address instead. When Loom can't be sure that such a frame is hidden, it withholds the screenshot and tells the agent why. Frames never ask on their own, because pages embed many. To use such a site, the agent opens its address, which asks.
 
 "Once" lasts until the page leaves the site, fails to load or closes. "Always" is kept in Settings, for every Session.
 
@@ -50,3 +50,11 @@ This amends ADR 0006: these are more of Loom's own tools.
 - A frame from another origin, even one the user allowed, runs in another process, and Loom doesn't read it yet.
 - Some sign-in pages, Google's among them, may refuse an embedded browser.
 - A page can still learn that it runs in Electron, from its user agent.
+
+## Not verified yet
+
+- The fixes of the second security review have tests, but no third review.
+- No real Claude Code or OpenCode session has used the browser tools.
+- Windows is not tested.
+
+If a closed frame still leaks to the agent, the next step isn't another patch. It is a simpler rule, for the user to choose: while the agent has control, Loom doesn't load frames of sites that aren't allowed. Embedded payment, video or sign-in frames would then stay blank until the user allows their site.

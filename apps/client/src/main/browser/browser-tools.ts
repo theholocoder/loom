@@ -164,7 +164,7 @@ export class BrowserTools {
   private async snapshot(session: Session, args: Args, until: number): Promise<ToolAnswer> {
     const page = await this.allowedPage(session, until);
     const lines = await this.treeOf(session);
-    const image = args.image === true ? await page.view.screenshot() : undefined;
+    const { image, withheld } = args.image === true ? await this.screenshotOf(page) : {};
     const state = this.stateOf(session);
     this.checkStillAllowed(session, page);
     const errors = this.errorsOf(session, page);
@@ -175,9 +175,19 @@ export class BrowserTools {
         pageContent([`address: ${page.view.address()}`, state.title && `title: ${state.title}`, ...errors.lines, 'page:', treeSaid(lines)].filter(Boolean).join('\n')),
         ...errors.byLoom,
         image && IMAGE_IS_CONTENT,
+        withheld,
       ),
       ...(image && { image: { mimeType: 'image/png', data: Buffer.from(image).toString('base64') } }),
     };
+  }
+
+  private async screenshotOf(page: OpenPage): Promise<{ image?: Uint8Array; withheld?: string }> {
+    try {
+      return { image: await page.view.screenshot() };
+    } catch (error) {
+      if (error instanceof PageMoved) throw error;
+      return { withheld: `Loom withheld the screenshot: ${(error as Error).message}. Loom gives one only when it is sure that frames of sites the user hasn't allowed are hidden in it.` };
+    }
   }
 
   private async act(session: Session, args: Args, until: number): Promise<ToolAnswer> {
