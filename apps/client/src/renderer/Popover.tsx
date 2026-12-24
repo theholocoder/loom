@@ -36,7 +36,7 @@ export function placePopover(trigger: Rect, viewport: { width: number; height: n
   };
 }
 
-const ITEMS = '[role="option"], [role="menuitem"]:not(:disabled)';
+const ITEMS = '[role="option"], [role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)';
 
 export function stepIndex(index: number, length: number): number {
   return Math.max(0, Math.min(length - 1, index));

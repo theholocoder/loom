@@ -84,16 +84,13 @@ export class ClosedFrames {
     if (this.ruled !== documents) await withTimeLimit(this.contents.insertCSS(RULES, { cssOrigin: 'user' }), CSS_TIMEOUT_MS);
     this.checkSame(documents);
     this.ruled = documents;
-    await this.page.send('Emulation.setEmulatedMedia', { features });
-    try {
+    return this.page.underMedia(features, async () => {
       await new Promise((applied) => setTimeout(applied, APPLIED_MS));
       this.checkSame(documents);
       const done = await work();
       this.checkSame(documents);
       return done;
-    } finally {
-      if (!this.contents.isDestroyed()) await this.page.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => undefined);
-    }
+    });
   }
 
   get document(): number {
@@ -158,7 +155,7 @@ export class ClosedFrames {
 // Chromium also gives a document's own <html> the id of the frame it is in.
 const holdsFrame = ({ nodeType, nodeName, frameId }: DomNode) => nodeType === ELEMENT && frameId !== undefined && nodeName !== 'HTML';
 
-function siteOfLiveFrame(frame: WebFrameMain): string | undefined {
+export function siteOfLiveFrame(frame: WebFrameMain): string | undefined {
   return siteOf(frame.origin) ?? siteOf(frame.url) ?? (frame.parent ? siteOfLiveFrame(frame.parent) : undefined);
 }
 

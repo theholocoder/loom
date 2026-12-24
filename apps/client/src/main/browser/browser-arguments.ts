@@ -1,5 +1,6 @@
 import { isActionKind } from './browser-words';
 import type { PageAction, Target } from './page-action';
+import type { PageSize } from '../../shared/browser';
 
 type Args = Record<string, unknown>;
 
@@ -47,6 +48,16 @@ export function actionOf(args: Args, nodeOf: (ref: string) => number): PageActio
     case 'drag':
       return { kind, from: needed(at, 'what to drag'), to: needed(target(args.toRef, args.toX, args.toY), 'where to drag it, with toRef or toX and toY') };
   }
+}
+
+const SMALLEST = 100;
+const LARGEST = 4000;
+
+export function sizeOf({ width, height, fill }: Args): PageSize | undefined {
+  if (fill === true) return undefined;
+  if (!isNumber(width) || !isNumber(height)) throw new WrongArguments('Give a width and a height, or fill to fill the Browser Panel.');
+  if ([width, height].some((side) => side < SMALLEST || side > LARGEST)) throw new WrongArguments(`Give a width and a height from ${SMALLEST} to ${LARGEST} pixels.`);
+  return { width: Math.round(width), height: Math.round(height) };
 }
 
 function isNumber(value: unknown): value is number {

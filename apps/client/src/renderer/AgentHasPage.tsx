@@ -1,6 +1,7 @@
 import { Bot, Hand } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Point } from '../shared/browser';
+import { PickTool } from './PickOnPage';
 
 const CAPTION_LINGERS_MS = 1100;
 const NUDGE_LASTS_MS = 2600;
@@ -15,7 +16,7 @@ export function useLingering(sentence: string | undefined): string | undefined {
   return sentence ?? shown;
 }
 
-export function AgentHasPage({ acting, onTakeControl, onScroll }: { acting: string | undefined; onTakeControl: () => void; onScroll: (at: Point, by: Point) => void }) {
+export function AgentHasPage({ acting, onPick, onTakeControl, onScroll }: { acting: string | undefined; onPick?: () => void; onTakeControl: () => void; onScroll: (at: Point, by: Point) => void }) {
   const [nudges, setNudges] = useState(0);
   useEffect(() => {
     if (!nudges) return;
@@ -23,13 +24,14 @@ export function AgentHasPage({ acting, onTakeControl, onScroll }: { acting: stri
     return () => clearTimeout(end);
   }, [nudges]);
   return (
-    <>
+    <div className="browser-held">
       <div
         className={acting ? 'browser-veil acting' : 'browser-veil'}
         data-testid="browser-veil"
         onPointerDown={() => setNudges((times) => times + 1)}
         onWheel={({ clientX, clientY, deltaX, deltaY }) => onScroll({ x: clientX, y: clientY }, { x: deltaX, y: deltaY })}
       />
+      {onPick && <PickTool onPick={onPick} />}
       {nudges > 0 ? (
         <div className="browser-caption nudge" role="status">
           <Bot className="sm" />
@@ -46,6 +48,6 @@ export function AgentHasPage({ acting, onTakeControl, onScroll }: { acting: stri
           </div>
         )
       )}
-    </>
+    </div>
   );
 }

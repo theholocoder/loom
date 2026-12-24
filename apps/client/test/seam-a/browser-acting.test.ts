@@ -80,7 +80,7 @@ describe('browser_act', () => {
         events.failed({ text: 'TypeError: no cart', site: 'localhost' });
       }
       if (kind !== 'press') return;
-      events.alert('Buy it all?');
+      events.alert({ kind: 'confirm', text: 'Buy it all?' });
       return new Promise(() => {});
     };
     machine.release('act');
@@ -90,7 +90,7 @@ describe('browser_act', () => {
     expect(moved!.output).toContain('What changed:\n<page-content');
     expect(moved!.output).toContain('address: http://localhost:3000/cart\nerrors and failed requests since the last read:\n- TypeError: no cart');
     expect(same!.output).toBe("Done. The address didn't change, and the page logged no new error.");
-    expect(alerted!.output).toContain('alert: Buy it all?');
+    expect(alerted!.output).toContain('confirm: Buy it all?');
     expect(alerted!.status).toBe('completed');
   });
 
@@ -173,7 +173,7 @@ describe('who has control', () => {
     expect((await pageOf(main, id))?.control).toBe('user');
   });
 
-  it('lets the user scroll the page the agent has, and theirs without Loom', async () => {
+  it('lets the user scroll the page, whoever has control', async () => {
     const { main, id, browser } = await withBrowser();
     await main.api.invoke('browser.open', { id, address: '3000' });
     const wheel = { at: { x: 5, y: 6 }, by: { x: 0, y: 120 } };
@@ -182,7 +182,7 @@ describe('who has control', () => {
     await main.api.invoke('browser.control', { id, control: 'user' });
     await main.api.invoke('browser.scroll', { id, ...wheel });
 
-    expect(browser.page.scrolled).toEqual([wheel]);
+    expect(browser.page.scrolled).toEqual([wheel, wheel]);
   });
 });
 

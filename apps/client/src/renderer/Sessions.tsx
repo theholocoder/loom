@@ -2,6 +2,7 @@ import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, GitBr
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { APPROVAL_MODES, type ErrorSource, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, canRunUserCommands, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ExistingWorktree, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
+import type { PickedElement } from '../shared/browser';
 import { DelegationFilterBar, nestedSessions, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type DelegationFilter } from './NestedSessions';
 import { delegationParts, needsYouOf, type DelegationPart } from './delegation-log';
 import { WAITING } from './status-looks';
@@ -9,6 +10,7 @@ import { goingOn, awaitedLimitReset, inRunOrAsking, lastOfConversation } from '.
 import { branchName, branchNameProblem, issueBranch, namedByModel, suggestBranch } from '../shared/branches';
 import { splitDetails } from '../shared/errors';
 import { panelsIn } from '../shared/panels';
+import { withElementsFolded } from '../shared/picked-elements';
 import { replyExcerpt, replyPrompt } from '../shared/quotes';
 import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
@@ -1104,7 +1106,11 @@ export function SessionView({
     setZoomedOut(false);
     setShowingTurn(itemId);
   };
-  const panelContext = useSessionPanelStore({ diffComments, reviewNotes, openSession: onOpenSession, showInConversation }, panels.show);
+  const addPicked = (element: PickedElement) => {
+    setPending((list) => [...list, { comment: { element } }]);
+    setReplyFocus((n) => n + 1);
+  };
+  const panelContext = useSessionPanelStore({ diffComments, addPicked, reviewNotes, openSession: onOpenSession, showInConversation }, panels.show);
   const showFile = (path: string) => panelContext.show('changes', path);
   const showMergeRequest = (to?: PanelRequests['merge-request']) => panelContext.show('merge-request', to);
 
@@ -1663,8 +1669,8 @@ function Queue({
         ) : (
           <li key={message.id}>
             <ListPlus className="sm" />
-            <span className="grow ellipsis" title={message.text}>
-              {message.text}
+            <span className="grow ellipsis" title={withElementsFolded(message.text)}>
+              {withElementsFolded(message.text)}
             </span>
             {message.userCommands && <UserCommandsCount count={message.userCommands.length} />}
             {message.attachments && (
