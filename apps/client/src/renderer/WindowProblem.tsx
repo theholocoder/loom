@@ -12,8 +12,8 @@ export class WindowProblem extends Component<{ children: ReactNode }, { failed: 
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div className="window-problem">
-        <h1 role="alert">
+      <div className="window-problem" role="alert" aria-labelledby="window-problem-title">
+        <h1 id="window-problem-title">
           <TriangleAlert /> Loom couldn't show this window
         </h1>
         <p>Your Sessions keep running. If this began after you linked a machine, remove it below, then try again.</p>
