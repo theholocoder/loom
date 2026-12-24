@@ -2,6 +2,7 @@ const MAX_FRAME_SIZE = 16 << 20;
 
 export function encodeFrame(message: unknown): Buffer {
   const payload = Buffer.from(JSON.stringify(message), 'utf8');
+  if (payload.length > MAX_FRAME_SIZE) throw new Error(`the message is too large for the bridge: ${payload.length} bytes, over the ${MAX_FRAME_SIZE} byte limit`);
   const header = Buffer.alloc(4);
   header.writeUInt32BE(payload.length);
   return Buffer.concat([header, payload]);

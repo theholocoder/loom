@@ -312,6 +312,28 @@ describe('a Project missing on a linked machine', () => {
     expect(JSON.stringify(refused)).not.toMatch(/hunter2|someone/);
   });
 
+  it('keeps the credentials of its origin out of the Projects the other machine sees', async () => {
+    const { laptop, workstation, number } = await apart();
+    git(workstation.checkout, 'remote', 'set-url', 'origin', 'https://someone:hunter2@127.0.0.1:1/acme/other.git');
+    await workstation.ownApi.invoke('projects.check');
+    const seen = await waitFor(laptop.api, 'projects', (list) => list.some(({ id, forge }) => id > idOnMachine(number, 0) && forge.remote?.includes('other')));
+    expect(JSON.stringify(seen)).not.toMatch(/hunter2|someone/);
+  });
+
+  it('fails alone when a machine sends more of a file than asked, and the agents here go on', async () => {
+    const { laptop, start, workstation } = await apart();
+    put(laptop.checkout, '.env', 'KEY=value');
+    await start();
+    await waitFor(laptop.api, 'clones', only('started'));
+    const id = '123e4567-e89b-42d3-a456-426614174000';
+    const { url } = await laptop.api.invoke('projects.cloneSource', { id: laptop.project.id });
+    await workstation.ownApi.invoke('projects.clone', { id, environmentId: 'native', url, path: '~/again', awaitsFiles: true, project: look });
+    await waitFor(workstation.ownApi, 'projectClone', (clone) => clone.state === 'awaiting-files', { id });
+    await expect(workstation.ownApi.invoke('projects.writeClonedFile', { id, path: '.env', offset: 0, data: new Uint8Array(13 * 1024 * 1024) })).rejects.toThrow('too large');
+    await expect(workstation.ownApi.invoke('projects.writeClonedFile', { id, path: '.env', offset: 0, data: new Uint8Array(3) })).resolves.toEqual({ written: true });
+    expect((await workstation.ownApi.invoke('environments.list'))[0]).toMatchObject({ state: 'connected' });
+  });
+
   it('is refused by the owning Loom when its address is not one of a server', async () => {
     const { workstation } = await apart();
     const clone = { id: '123e4567-e89b-42d3-a456-426614174000', environmentId: 'native', path: '~/x', awaitsFiles: false, project: look };

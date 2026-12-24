@@ -157,7 +157,7 @@ export class ClonesElsewhere {
       const chunk = await this.api.invoke('projects.readIgnoredFile', { id: projectId, path, offset });
       signal.throwIfAborted();
       if (offset === 0) size = chunk.size;
-      if (chunk.size !== size || (chunk.data.byteLength === 0 && offset < size)) throw new UserError(`"${path}" changed while Loom copied it. Try again.`);
+      if (chunk.size !== size || offset + chunk.data.byteLength > size || (chunk.data.byteLength === 0 && offset < size)) throw new UserError(`"${path}" changed while Loom copied it. Try again.`);
       const { data, executable } = chunk;
       const { written } = await this.api.invoke('projects.writeClonedFile', { id, path, offset, data, ...(executable && { executable: true }) });
       signal.throwIfAborted();

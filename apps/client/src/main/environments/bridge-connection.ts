@@ -121,12 +121,13 @@ export class BridgeConnection {
     if (this.closedReason) return Promise.reject(this.closedReason);
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
+      const frame = encodeFrame(params === undefined ? { id, method } : { id, method, params });
       const timer = this.clock.setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`bridge did not answer "${method}" within ${timeoutMs} ms`));
       }, timeoutMs);
       this.pending.set(id, { resolve: resolve as (r: unknown) => void, reject, timer });
-      this.child.stdin!.write(encodeFrame(params === undefined ? { id, method } : { id, method, params }));
+      this.child.stdin!.write(frame);
     });
   }
 

@@ -1,5 +1,5 @@
 import { FORGE_CLI, GLAB_MIN_VERSION, type ForgeKind, type ForgeStatus } from '../../shared/api';
-import { parseRemote } from '../../shared/origins';
+import { parseRemote, withoutCredentials } from '../../shared/origins';
 import { isOlder, parseVersion } from '../agents/version';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import { describeFailure } from '../environments/failures';
@@ -54,7 +54,7 @@ export async function detectForge(call: BridgeCall, checkoutPath: string): Promi
   if (remote.exitCode !== 0) {
     return { state: 'error', error: `git remote get-url origin failed: ${describeFailure('git', remote)}` };
   }
-  const url = remote.stdout.trim();
+  const url = withoutCredentials(remote.stdout.trim());
   const parsed = parseRemote(url);
   if (!parsed) return { state: 'unsupported', remote: url };
   const kind = forgeKind(parsed.host);
