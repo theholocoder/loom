@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
-import { join } from 'node:path';
 import type { Commands, LoomApi } from '../../shared/api';
 import { UserError } from '../../shared/errors';
 import { ADDRESS_RULE, DEFAULT_LINK_PORT, isPort, PORT_RULE, machineAddressText, parseMachineAddress, type MachineAddress } from '../../shared/machine-address';
@@ -99,10 +98,6 @@ export class Machines {
     for (const loom of this.reached.values()) loom.stop();
     await this.stopListening();
     for (const loom of this.served.values()) loom.leave();
-  }
-
-  get(machine: MachineNumber): LinkedLoom | undefined {
-    return this.reached.get(machine);
   }
 
   private get accessOn(): boolean {
@@ -387,12 +382,13 @@ export class Machines {
 
   private async remove(number: MachineNumber): Promise<void> {
     this.store.get(number);
-    await this.store.remove(number);
+    const removed = this.store.remove(number);
     this.reached.get(number)?.stop();
     this.reached.delete(number);
     this.served.get(number)?.leave();
     this.served.delete(number);
     this.publish();
+    await removed;
   }
 }
 

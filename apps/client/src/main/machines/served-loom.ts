@@ -75,7 +75,7 @@ export class ServedLoom {
 
   private async run({ command, params }: CallMessage): Promise<Answer> {
     if (commandAccess(command) !== 'session-machine') return { error: "This isn't available from another machine.", expected: true };
-    if (!this.attachesOnlyKeptFiles(params)) return { error: 'Loom refused to attach a file of this machine that was not sent to it.', expected: true };
+    if (!this.attachesOnlyKeptFiles(params)) return { error: 'Loom refused to attach a file that was not sent to it.', expected: true };
     return answer(this.api, command as CommandName, params);
   }
 

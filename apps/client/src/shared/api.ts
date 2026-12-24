@@ -1,9 +1,8 @@
 import type { MachineNumber } from './machine-ids';
-import type { LinkMachineParams, Machines } from './machines';
+import type { LinkMachineParams, MachineInView, Machines } from './machines';
 import type { Appearance } from './appearance';
 import type { BrowserPage, Control, Point, Rect } from './browser';
 import type { DateSettings } from './dates';
-import type { MachineInView } from './machines';
 import type { LayoutSettings, PanelArea, PanelDimension, PanelKind, PanelStack, SessionPanels } from './panels';
 import type { ProjectColor } from './projects';
 import type { Schedule, ScheduleDraft } from './schedules';

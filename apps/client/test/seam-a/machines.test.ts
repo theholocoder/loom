@@ -1,6 +1,6 @@
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { LoomApi } from '../../src/shared/api';
 import type { LinkedMessage, OwnerMessage } from '../../src/main/machines/link-messages';
 import { ServedLoom } from '../../src/main/machines/served-loom';
@@ -141,13 +141,16 @@ describe('a transcript too long for one message', () => {
     const last = { id: 9 };
     topic.set([long(), long(), long(), last]);
     let got: unknown[] = [];
-    const arrived = (condition: () => boolean) => vi.waitFor(() => expect(condition()).toBe(true), { timeout: 20_000 });
-    api.subscribe('transcript', (list) => (got = list), { sessionId: 1 });
-    await arrived(() => got.length === 4);
+    let arrived = () => {};
+    const withLength = (length: number) => new Promise<void>((resolve) => (arrived = () => got.length === length && resolve()));
+    const whole = withLength(4);
+    api.subscribe('transcript', (list) => ((got = list), arrived()), { sessionId: 1 });
+    await whole;
     const [first, second] = got;
 
+    const longer = withLength(5);
     topic.set([long(), long(), long(), last, { id: 10 }]);
-    await arrived(() => got.length === 5);
+    await longer;
     expect(got.slice(3)).toEqual([last, { id: 10 }]);
     expect([got[0] === first, got[1] === second]).toEqual([false, false]);
   });

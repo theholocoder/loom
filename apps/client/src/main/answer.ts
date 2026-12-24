@@ -7,10 +7,6 @@ export async function answer(api: LoomApi, command: CommandName, params: unknown
     return { result: await (api.invoke as (command: CommandName, params?: unknown) => Promise<unknown>)(command, params) };
   } catch (error) {
     if (!isExpected(error)) console.error(`${command} failed:`, error);
-    return failure(error);
+    return { error: error instanceof Error ? error.message : String(error), ...(isExpected(error) && { expected: true }) };
   }
-}
-
-export function failure(error: unknown): { error: string; expected?: true } {
-  return { error: error instanceof Error ? error.message : String(error), ...(isExpected(error) && { expected: true }) };
 }

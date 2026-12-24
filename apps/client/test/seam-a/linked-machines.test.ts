@@ -2,9 +2,10 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { now, ready, said, signedIn, waiting } from './looms-at-work';
 import { InProcessLinks } from './in-process-links';
 import { FakeMain } from '../seam-b/fake-main';
-import type { EnvironmentStatus, LoomApi, Project, Session, TopicArgs, TopicName, Topics, TranscriptItem } from '../../src/shared/api';
+import type { LoomApi, Project, Session, TranscriptItem } from '../../src/shared/api';
 import { idOnMachine, nameOnMachine } from '../../src/shared/machine-ids';
 import type { SessionPanels } from '../../src/shared/panels';
 
@@ -13,17 +14,7 @@ const MINUTE = 60_000;
 const here = (ownId: number) => idOnMachine(WORKSTATION, ownId);
 const envHere = (ownId: string) => nameOnMachine(WORKSTATION, ownId);
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
-const waiting = (id: number, reason: string) => (list: Session[]) => list.some((s) => s.id === id && s.status === 'waiting' && s.waitingReason === reason);
-const said = (text: string) => (list: TranscriptItem[]) => list.some((i) => i.kind === 'agent' && i.text === text);
 const question = { elicit: { message: 'Which color?', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Color' } }, required: [] } } };
-
-function now<T extends TopicName>(api: LoomApi, topic: T, ...params: TopicArgs<T>): Topics[T] {
-  let value: Topics[T] | undefined;
-  api.subscribe(topic, (read) => (value = read), ...params)();
-  return value as Topics[T];
-}
 
 interface RunningLoom {
   main: MainHarness;
@@ -175,6 +166,12 @@ async function linkedTo(other: FakeMain) {
 }
 
 describe("a linked machine's ids", () => {
+  it.each([idOnMachine(-1, 5), idOnMachine(1, 5), 1.5])('leave out a list whose id could name a Session of another machine: %s', async (id) => {
+    const { main, links } = await linkedTo(new FakeMain({ sessions: [linkedSession()] }));
+    links.link(WORKSTATION + 1, 'Impostor', new FakeMain({ sessions: [linkedSession({ id })] }));
+    expect(now(main.api, 'sessions').map((session) => session.id)).toEqual([here(1)]);
+  });
+
   it('are translated wherever a Session, a transcript, a Panel or a result names one', async () => {
     const other = new FakeMain(
       {

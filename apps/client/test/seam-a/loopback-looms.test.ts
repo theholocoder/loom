@@ -3,15 +3,12 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadIdentity } from '../../src/main/machines/identity';
-import type { EnvironmentStatus, LoomApi, Session, TopicArgs, TopicName, Topics, TranscriptItem } from '../../src/shared/api';
+import type { TranscriptItem } from '../../src/shared/api';
 import { idOnMachine } from '../../src/shared/machine-ids';
+import { now, ready, said, signedIn, waiting } from './looms-at-work';
 import { startMain, tempDir, tempMachine, waitFor, type AcpTurn } from './harness';
 import { cableTo, stranger } from './loopback-links';
 
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const waiting = (id: number, reason: string) => (list: Session[]) => list.some((s) => s.id === id && s.status === 'waiting' && s.waitingReason === reason);
-const said = (text: string) => (list: TranscriptItem[]) => list.some((i) => i.kind === 'agent' && i.text === text);
 const push = { permission: { toolCallId: 'call_sh', name: 'shell', title: 'git push --force', kind: 'execute', locations: [], rawInput: { command: 'git push --force' } } };
 
 type RunningLoom = Awaited<ReturnType<typeof loom>>;
@@ -35,12 +32,6 @@ async function link(from: RunningLoom, to: RunningLoom) {
   const { linked } = await waitFor(from.api, 'machines', ({ linked }) => linked.at(-1)?.link?.state === 'connected');
   await waitFor(from.api, 'projects', (list) => list.length > 1);
   return { number: linked.at(-1)!.number, port: access.port, cable };
-}
-
-function now<T extends TopicName>(api: LoomApi, topic: T, ...params: TopicArgs<T>): Topics[T] {
-  let value: Topics[T] | undefined;
-  api.subscribe(topic, (read) => (value = read), ...params)();
-  return value as Topics[T];
 }
 
 describe('two Looms linked over the network', () => {

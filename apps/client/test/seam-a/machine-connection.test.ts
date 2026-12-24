@@ -1,17 +1,15 @@
-import { randomBytes } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { createServer } from 'node:tls';
 import { describe, expect, it } from 'vitest';
-import type { LoomApi, NewAttachment, Session, TerminalOutput, TranscriptItem } from '../../src/shared/api';
+import type { LoomApi, Session, TerminalOutput, TranscriptItem } from '../../src/shared/api';
 import { UserError } from '../../src/shared/errors';
 import { tlsOptions } from '../../src/main/machines/dial';
 import { loadIdentity } from '../../src/main/machines/identity';
 import { encodeLinkFrame } from '../../src/main/machines/link-frames';
 import type { LinkedLoom } from '../../src/main/machines/linked-looms';
-import { ManualClock, tempDir } from './harness';
-import { cableTo, linkIs, linkTwo, reachedBack, showCode, startMachine, stranger, type TestMachine, type TestMachineOptions } from './loopback-links';
+import { ManualClock } from './harness';
+import { cableTo, linkIs, linkTwo, reachedBack, reachedLoom, showCode, startMachine, stranger, type TestMachine, type TestMachineOptions } from './loopback-links';
 
 async function linked(options: { laptop?: TestMachineOptions; workstation?: TestMachineOptions } = {}) {
   const clock = new ManualClock();
@@ -325,7 +323,7 @@ describe('removing a link', () => {
     const refused = workstation.until(linkIs('offline'));
     clock.advance(2_000);
     await refused;
-    expect(laptop.machines.get(1)).toBeUndefined();
+    expect(reachedLoom(laptop, 1)).toBeUndefined();
   });
 
   it('is not needed to close access: turning it off cuts every machine off', async () => {
@@ -391,7 +389,7 @@ describe('two versions of Loom', () => {
   it('work together when close enough, each saying what it has', async () => {
     const [laptop] = await linkedAs({ protocol: { version: 3, oldest: 2 }, features: ['clone', 'update'] }, { protocol: { version: 2, oldest: 1 }, features: ['clone'] });
     await laptop.until(linkIs('connected'));
-    expect([...laptop.machines.get(1)!.features]).toEqual(['clone']);
+    expect([...reachedLoom(laptop, 1)!.features]).toEqual(['clone']);
   });
 
   it.each([
@@ -401,7 +399,7 @@ describe('two versions of Loom', () => {
     const [laptop, workstation] = await linkedAs({ protocol: own }, { protocol: other, appVersion: '9.0.0' });
     await laptop.until(linkIs('incompatible'));
     expect(laptop.linked()[0]).toMatchObject({ link: { state: 'incompatible', update }, version: '9.0.0' });
-    await expect(laptop.machines.get(1)!.api.invoke('sessions.list')).rejects.toThrow(message);
+    await expect(reachedLoom(laptop, 1)!.api.invoke('sessions.list')).rejects.toThrow(message);
     expect(workstation.loom.invoked).toEqual([]);
   });
 });

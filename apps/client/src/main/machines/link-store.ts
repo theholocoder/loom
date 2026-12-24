@@ -123,8 +123,8 @@ export class LinkStore {
   }
 
   async remove(number: MachineNumber): Promise<void> {
-    await this.db.deleteFrom('machine_links').where('number', '=', number).execute();
     this.links.delete(number);
+    await this.db.deleteFrom('machine_links').where('number', '=', number).execute();
   }
 
   private keep(row: Selectable<MachineLinksTable>): MachineLink {

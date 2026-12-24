@@ -8,7 +8,7 @@ import { loadIdentity } from '../../src/main/machines/identity';
 import { LinkStore } from '../../src/main/machines/link-store';
 import { linkProof, newLinkCode, newNonce, readLinkCode } from '../../src/main/machines/link-code';
 import { ManualClock, tempDir } from './harness';
-import { linkTwo, reachedBack, showCode, silentAddress, startMachine, stranger } from './loopback-links';
+import { linkIs, linkTwo, reachedBack, reachedLoom, showCode, silentAddress, startMachine, stranger } from './loopback-links';
 
 const seenFrom = vi.hoisted(() => ({ address: undefined as string | undefined, apart: 0 }));
 vi.mock('../../src/main/machines/private-addresses', async (original) => {
@@ -78,7 +78,7 @@ describe('linking two machines', () => {
 
     expect(laptop.linked()).toEqual([{ number: 1, name: 'workstation', address: workstation.address(), link: { state: 'connected' }, version: '1.1.0', reachesThis: false }]);
     expect(workstation.linked()).toEqual([{ number: 1, name: 'laptop', address: null, link: null, version: '1.2.0', reachesThis: true }]);
-    expect(workstation.machines.get(1)).toBeUndefined();
+    expect(reachedLoom(workstation, 1)).toBeUndefined();
     expect(laptop.access().on).toBe(false);
     expect(workstation.access()).toMatchObject({ code: null, codeEnded: 'used' });
   });
@@ -94,7 +94,7 @@ describe('linking two machines', () => {
     expect(workstation.linked()).toMatchObject([{ reachesThis: true, address: laptop.address() }]);
     laptop.loom.commands['sessions.list'] = () => ['on the laptop'];
     workstation.loom.commands['sessions.list'] = () => ['on the workstation'];
-    expect(await workstation.machines.get(1)!.api.invoke('sessions.list')).toEqual(['on the laptop']);
+    expect(await reachedLoom(workstation, 1)!.api.invoke('sessions.list')).toEqual(['on the laptop']);
     expect(await toWorkstation.invoke('sessions.list')).toEqual(['on the workstation']);
   });
 
@@ -210,6 +210,18 @@ describe('linking two machines', () => {
     expect(laptop.access().on).toBe(false);
     const caller = connect(access.port, '127.0.0.1');
     await expect(once(caller, 'connect')).rejects.toThrow('ECONNREFUSED');
+  });
+
+  it('cuts a removed machine off, even when Loom fails to keep that it was removed', async () => {
+    const clock = new ManualClock();
+    const [laptop, workstation] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock)];
+    await linkTwo(laptop, workstation, { reachesThis: true });
+    await workstation.db.schema.alterTable('machine_links').renameTo('machine_links_gone').execute();
+    const dropped = laptop.until(linkIs('connecting'));
+    await expect(workstation.machines.commands['machines.remove']({ number: 1 })).rejects.toThrow();
+    await dropped;
+    expect(workstation.linked()).toEqual([]);
+    expect(workstation.links.value).toEqual([]);
   });
 
   it('lets in no machine linked before until the new link is made', async () => {

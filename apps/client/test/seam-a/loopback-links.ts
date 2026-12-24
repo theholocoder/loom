@@ -8,7 +8,7 @@ import { loadIdentity, type Identity } from '../../src/main/machines/identity';
 import type { OwnerMessage } from '../../src/main/machines/link-messages';
 import type { LinkedLoom } from '../../src/main/machines/linked-looms';
 import { Machines, type LinkingOptions } from '../../src/main/machines/machines';
-import { openDatabase } from '../../src/main/storage/database';
+import { openDatabase, type LoomDatabase } from '../../src/main/storage/database';
 import { Topic } from '../../src/main/topic';
 import { ManualClock, tempDir } from './harness';
 
@@ -45,6 +45,7 @@ export class StandInLoom {
 }
 
 export interface TestMachine {
+  db: LoomDatabase;
   machines: Machines;
   links: Topic<readonly LinkedLoom[]>;
   loom: StandInLoom;
@@ -78,6 +79,7 @@ export async function startMachine(clock: ManualClock, { name = 'workstation', u
   await machines.start(loom.api);
   await machines.commands['machines.renameThis']({ name });
   return {
+    db,
     machines,
     links,
     loom,
@@ -113,7 +115,7 @@ export async function linkTwo(from: TestMachine, to: TestMachine, { reachesThis 
   const code = await showCode(to);
   await from.machines.commands['machines.link']({ address: address ?? to.address(), code, reachesThis });
   await from.until(linkIs('connected'));
-  return from.machines.get(from.linked()[0]!.number)!.api;
+  return reachedLoom(from, from.linked()[0]!.number)!.api;
 }
 
 export async function reachedBack(clock: ManualClock, machine: TestMachine): Promise<void> {
@@ -188,4 +190,8 @@ export async function stranger(to: { access(): { port: number } }, clock: Manual
   const { wire } = await dial({ host: '127.0.0.1', port: to.access().port }, 'any', own, clock, new AbortController().signal);
   undo.push(() => wire.close());
   return { wire, identity: own, send: (message) => wire.send(message as never), next: () => wire.next().catch(() => 'closed' as const) };
+}
+
+export function reachedLoom({ links }: TestMachine, number: number): LinkedLoom | undefined {
+  return links.value.find(({ machine }) => machine.number === number);
 }
