@@ -14,7 +14,7 @@ import { ErrorText } from './ErrorText';
 import { machineOf, THIS_MACHINE, type MachineNumber } from '../shared/machine-ids';
 import { useApi, useTopic } from './api';
 import { inSentence, runsHere, useMachineRunning, useReachableMachines } from './machines';
-import { agentPicksThere, branchPicksThere, type AgentPicks, type BranchPicks, type ExistingPick } from './carried-picks';
+import { agentPicksThere, branchPicksThere, carriedTo, type AgentPicks, type BranchPicks, type CarriedPicks, type ExistingPick } from './carried-picks';
 import { MachinePicker } from './MachinePicker';
 import { useSessionPlaces, type StartingPlace } from './session-places';
 import { groupIdOf, onePerGroup, useShownProjects, type ShownProject } from './shown-projects';
@@ -207,11 +207,6 @@ export interface NewSessionChoices extends BranchPicks, AgentPicks {
   carried?: CarriedPicks;
 }
 
-interface CarriedPicks {
-  to: number;
-  existing: boolean;
-}
-
 function choicesOf(session: Session): NewSessionChoices {
   const { projectId, workingCopy, agent, model, effort, primaryAgent, fullAccess } = session;
   return { projectId, workingCopy: workingCopy.kind, agent, model, effort, ...(primaryAgent && { primaryAgent: { agent, id: primaryAgent } }), approvalMode: fullAccess ? 'full' : 'supervised' };
@@ -314,7 +309,7 @@ export function NewSession({
   });
   const [projectId, setProjectId] = useState(opened.project?.id ?? restored?.projectId ?? initialProjectId);
   const [insteadOf, setInsteadOf] = useState(opened.insteadOf);
-  const [carried, setCarried] = useState(continuesDraft && opened.project ? { to: opened.project.id, existing: true } : restored?.carried);
+  const [carried, setCarried] = useState(continuesDraft && opened.project ? carriedTo(opened.project.id) : restored?.carried);
   const found = projects.find((p) => p.id === projectId);
   const lastPicked = draftProject(useDraft(NEW_SESSION_DRAFT));
   const hidden = !found && lastPicked?.id === projectId && isHidden(lastPicked, projects, hasLinkedMachines) ? lastPicked : undefined;
@@ -333,12 +328,12 @@ export function NewSession({
   const moved = carried !== undefined && carried.to === chosen?.id;
   const setExisting = (pick: ExistingPick | undefined) => {
     setExistingPick(pick);
-    setCarried(carried && { ...carried, existing: false });
+    setCarried(carried && { ...carried, withExisting: false });
   };
   const branchPicks = { base: basePick, existing: existingPick };
   const branchesCarried = moved ? branchPicksThere(branchPicks, listed) : { kept: branchPicks, checking: false };
   const pickedBase = branchesCarried.kept.base;
-  const pickedExisting = carried?.existing ? branchesCarried.kept.existing : existingPick;
+  const pickedExisting = carried?.withExisting ? branchesCarried.kept.existing : existingPick;
   const forkedIn = fork && forkPlace(fork, branches);
   const pickedPlace = whereBranchIs(pickedExisting, branches);
   const pickedInCheckout = pickedWorkingCopy === 'existing' && pickedPlace === 'checkout';
@@ -438,10 +433,10 @@ export function NewSession({
   };
   const pickMachine = (number: MachineNumber) => {
     const there = chosen && places.on(chosen, number);
-    if (!there) return;
+    if (!there || there.id === chosen.id) return;
     setProjectId(there.id);
     setInsteadOf(undefined);
-    setCarried({ to: there.id, existing: true });
+    setCarried(carriedTo(there.id));
     setError(undefined);
     setFocusRequest((n) => n + 1);
   };
@@ -710,15 +705,15 @@ function isAsked(item: TranscriptItem): item is Extract<TranscriptItem, { kind: 
   return (item.kind === 'question' || item.kind === 'trust' || item.kind === 'approval') && item.state === 'asked';
 }
 
-function leftOff(parts: DraftParts | undefined, projects: Project[], holdsOwn: boolean): NewSessionChoices | undefined {
+function leftOff(parts: DraftParts | undefined, projects: Project[], hasLinkedMachines: boolean): NewSessionChoices | undefined {
   const choices = draftChoices(parts);
   const picked = draftProject(parts);
-  const kept = projects.some((p) => p.id === choices?.projectId) || (picked?.id === choices?.projectId && isHidden(picked, projects, holdsOwn));
+  const kept = projects.some((p) => p.id === choices?.projectId) || (picked?.id === choices?.projectId && isHidden(picked, projects, hasLinkedMachines));
   return parts && holdsPrompt(parts) && kept ? choices : undefined;
 }
 
-function isHidden(project: Project | undefined, projects: Project[], holdsOwn: boolean): boolean {
-  return !!project && (holdsOwn || !runsHere(project)) && !projects.some((p) => p.id === project.id);
+function isHidden(project: Project | undefined, projects: Project[], hasLinkedMachines: boolean): boolean {
+  return !!project && (hasLinkedMachines || !runsHere(project)) && !projects.some((p) => p.id === project.id);
 }
 
 function FixedBranch({ name }: { name: string }) {

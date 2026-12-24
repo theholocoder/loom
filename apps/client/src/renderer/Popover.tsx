@@ -161,6 +161,7 @@ export function Select<T extends string | number>({
   className,
   variant = 'field',
   disabled = false,
+  repicks = false,
   note,
 }: {
   label: string;
@@ -172,6 +173,7 @@ export function Select<T extends string | number>({
   className?: string;
   variant?: 'field' | 'compact';
   disabled?: boolean;
+  repicks?: boolean;
   note?: string;
 }) {
   const id = useId();
@@ -202,7 +204,7 @@ export function Select<T extends string | number>({
                 if (option.disabled) return;
                 setOpen(false);
                 trigger.current?.focus();
-                if (option.value !== value) onChange(option.value);
+                if (repicks || option.value !== value) onChange(option.value);
               }}
             >
               {option.icon}

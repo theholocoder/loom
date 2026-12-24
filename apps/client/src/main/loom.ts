@@ -198,12 +198,12 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     const settled = work.catch(() => {}).finally(() => background.delete(settled));
     background.add(settled);
   };
-  let setForSessions: Pick<EnvironmentStatus, 'agentsOff' | 'smartNames'> = {};
-  const publishEnvironments = () => environments.set([...environmentsById.values()].map((e) => ({ ...e.status, ...setForSessions })));
-  const publishSetForSessions = ({ agentsOff, smartNames }: SettingsValues) => {
+  let sessionSettings: Pick<EnvironmentStatus, 'agentsOff' | 'smartNames'> = {};
+  const publishEnvironments = () => environments.set([...environmentsById.values()].map((e) => ({ ...e.status, ...sessionSettings })));
+  const publishSessionSettings = ({ agentsOff, smartNames }: SettingsValues) => {
     const next = { ...(agentsOff.length > 0 && { agentsOff }), ...(helperModelOn(smartNames, (agent) => !agentsOff.includes(agent)) && { smartNames: true as const }) };
-    if (JSON.stringify(next) === JSON.stringify(setForSessions)) return;
-    setForSessions = next;
+    if (JSON.stringify(next) === JSON.stringify(sessionSettings)) return;
+    sessionSettings = next;
     publishEnvironments();
   };
   const watchEnvironment = () => {
@@ -339,7 +339,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     db,
     (value) => {
       settings.set(value);
-      publishSetForSessions(value);
+      publishSessionSettings(value);
       panels.republish();
     },
     {
@@ -360,7 +360,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   );
   updates.setPreReleases(settingsService.value.preReleases);
   const settings = new Topic<SettingsValues>(settingsService.value);
-  publishSetForSessions(settingsService.value);
+  publishSessionSettings(settingsService.value);
   const firstReady = (statuses: AgentStatus[]) => agents.all().find(({ name }) => agentOn(name) && statuses.some((status) => status.name === name && status.state === 'ready'))?.name;
   let adoptingDefaultAgent: Promise<void> | undefined;
   const adoptFirstReady = () => {

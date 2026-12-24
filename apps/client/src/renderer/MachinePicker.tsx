@@ -18,6 +18,7 @@ export function MachinePicker({ machines, picked, onPick }: { machines: MachineC
       value={picked}
       options={machines.map(({ number, name, detail, problem }) => ({ value: number, label: name, description: problem ?? detail, disabled: problem !== undefined }))}
       onChange={onPick}
+      repicks
     />
   );
 }

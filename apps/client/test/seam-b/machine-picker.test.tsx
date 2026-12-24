@@ -242,7 +242,7 @@ describe('the machine last used for a Project', () => {
     expect(await started(main)).toMatchObject({ projectId: here.id, prompt: 'Do it' });
   });
 
-  it('asks to pick again when the Project was removed and added back on the machine', () => {
+  it('asks to pick again when the Project was removed and added back on the machine', async () => {
     const main = start();
     startNewSession();
     pickMachine('desk');
@@ -250,6 +250,8 @@ describe('the machine last used for a Project', () => {
     act(() => main.publish('projects', [here, { ...there, id: there.id + 1 }]));
     expect(form().getByText('This Project was removed. Pick another Project or machine.')).toBeTruthy();
     expect(sendButton().disabled).toBe(true);
+    pickMachine('desk');
+    expect(await started(main)).toMatchObject({ projectId: there.id + 1, prompt: 'Do it' });
   });
 
   it('is not shared with another checkout of the same repository', async () => {
@@ -370,6 +372,21 @@ describe('what the picked machine offers', () => {
     await waitFor(() => expect(sendButton().disabled).toBe(false));
     fireEvent.click(await screen.findByRole('option', { name: 'high' }));
     expect(await started(main)).toMatchObject({ projectId: there.id, effort: 'high' });
+  });
+
+  it('keeps the model when its models can’t be listed', async () => {
+    const main = start({}, {
+      'projects.models': ({ id }) => {
+        if (id === here.id) return [model('big')];
+        throw new Error('OpenCode did not answer.');
+      },
+    });
+    startNewSession();
+    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
+    typeIn(composer(), 'Do it');
+    pickMachine('desk');
+    expect(await started(main)).toMatchObject({ projectId: there.id, model: 'big' });
   });
 
   it('is still checked when the form is left meanwhile', async () => {
