@@ -141,11 +141,28 @@ function subscribe(api: LoomApi, wire: OwnerWire, subscriptions: Map<number, Uns
     }
   };
   const tooBig = () => console.warn(`a value of the topic "${topic}" was too big to send to a linked machine`);
-  const publish = topic === 'terminalOutput' ? (value: unknown) => void (send(value) || tooBig()) : latestOnly(wire, topic, send, tooBig);
+  let paused = false;
+  const resume = () => {
+    if (ended) return;
+    paused = false;
+    open();
+  };
+  const replayedOnceDrained = (value: unknown) => {
+    if (paused) return;
+    if (!wire.congested) return void (send(value) || tooBig());
+    paused = true;
+    unsubscribe?.();
+    unsubscribe = undefined;
+    wire.whenDrained(resume);
+  };
+  const publish = topic === 'terminalOutput' ? replayedOnceDrained : latestOnly(wire, topic, send, tooBig);
+  const open = () => {
+    unsubscribe = api.subscribe(topic, publish as never, ...((params === undefined ? [] : [params]) as TopicArgs<TopicName>));
+    if (ended || paused) unsubscribe();
+  };
   subscriptions.set(id, end);
   try {
-    unsubscribe = api.subscribe(topic, publish as never, ...((params === undefined ? [] : [params]) as TopicArgs<TopicName>));
-    if (ended) unsubscribe();
+    open();
   } catch {
     subscriptions.delete(id);
     ended = true;

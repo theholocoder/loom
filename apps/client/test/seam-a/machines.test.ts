@@ -159,7 +159,7 @@ describe('a transcript too long for one message', () => {
 });
 
 describe('a linked machine on a slow connection', () => {
-  it('gets only the latest value once it catches up, and all of the terminal output', () => {
+  it('gets only the latest value once it catches up, and the terminal output again from its replay', () => {
     const loom = new StandInLoom();
     const sent: OwnerMessage[] = [];
     let receive: (message: LinkedMessage) => void = () => {};
@@ -184,13 +184,16 @@ describe('a linked machine on a slow connection', () => {
       loom.topic('terminalOutput', { id: 7 }).set(value);
       loom.topic('transcript', { sessionId: 7 }).set(value);
     }
+    expect(sent).toEqual([]);
     wire.congested = false;
     const waiting = drained;
     drained = new Set();
     for (const run of waiting) run();
 
     expect(sent.filter((message) => message.type === 'value' && message.id === 1)).toEqual([{ type: 'value', id: 1, value: ['c'] }]);
-    expect(sent.filter((message) => message.type === 'value' && message.id === 2)).toHaveLength(3);
+    expect(sent.filter((message) => message.type === 'value' && message.id === 2)).toEqual([{ type: 'value', id: 2, value: ['c'] }]);
+    loom.topic('terminalOutput', { id: 7 }).set(['d']);
+    expect(sent.at(-1)).toEqual({ type: 'value', id: 2, value: ['d'] });
     expect(sent.filter((message) => message.type === 'value' && message.id === 3)).toEqual([{ type: 'value', id: 3, value: { length: 1, changed: [[0, 'c']] } }]);
   });
 });

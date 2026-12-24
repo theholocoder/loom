@@ -7,7 +7,7 @@ import { ManualClock, until } from './harness';
 const id = '123e4567-e89b-42d3-a456-426614174000';
 const project = { name: 'App', color: 'blue', branchPrefix: 'loom' } as const;
 
-function clonesIn(answer: (method: string) => unknown, { projectsRoot = '~/loom/projects' } = {}) {
+function clonesIn(answer: (method: string) => unknown, { projectsRoot = '~/loom/projects', home = '/home/loic' } = {}) {
   const asked: { method: string; params: unknown }[] = [];
   const link = vi.fn();
   const request = async (method: string, _timeout: number, params: unknown) => {
@@ -16,7 +16,7 @@ function clonesIn(answer: (method: string) => unknown, { projectsRoot = '~/loom/
   };
   const clones = new ProjectClones({
     clock: new ManualClock(),
-    environment: () => ({ label: 'Ubuntu', home: () => '/home/loic', ready: async () => {}, request: request as never }),
+    environment: () => ({ label: 'Ubuntu', home: () => home, ready: async () => {}, request: request as never }),
     projectsRoot: () => projectsRoot,
     link,
   });
@@ -30,6 +30,11 @@ it('puts a clone on a Windows drive where a WSL Environment sees it', async () =
   expect(await clones.folder({ environmentId, url })).toEqual({ path: '/mnt/d/code/app', inUse: false });
   expect(await clones.folder({ environmentId, url, path: '\\\\wsl.localhost\\Ubuntu\\srv\\app' })).toEqual({ path: '/srv/app', inUse: false });
   expect(await clones.folder({ environmentId, url, path: '~/app' })).toEqual({ path: '/home/loic/app', inUse: false });
+});
+
+it('suggests a folder of Windows with its own slashes', async () => {
+  const { clones } = clonesIn(() => ({ inUse: false }), { home: 'C:\\Users\\loic' });
+  expect(await clones.folder({ environmentId: 'native', url: 'https://github.com/acme/app.git' })).toEqual({ path: 'C:\\Users\\loic\\loom\\projects\\app', inUse: false });
 });
 
 it('removes a clone cancelled while it goes to its place', async () => {

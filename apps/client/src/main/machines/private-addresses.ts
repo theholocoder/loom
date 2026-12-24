@@ -49,11 +49,15 @@ export async function privateAddressesOf(host: string): Promise<string[]> {
   return reachable;
 }
 
-const VIRTUAL_INTERFACE = /^(docker|br-|veth|virbr|vmnet|vboxnet|vEthernet)/i;
+const VIRTUAL_INTERFACE = /^(docker|br-|veth(?!ernet)|virbr|vmnet|vboxnet|vEthernet \((Default Switch|WSL))/i;
+
+export function isVirtualInterface(name: string): boolean {
+  return VIRTUAL_INTERFACE.test(name);
+}
 
 export function ownPrivateAddresses(): string[] {
   const found = Object.entries(networkInterfaces())
-    .filter(([name]) => !VIRTUAL_INTERFACE.test(name))
+    .filter(([name]) => !isVirtualInterface(name))
     .flatMap(([, addresses]) => addresses ?? [])
     .filter(({ internal, address }) => !internal && isPrivateAddress(address) && !/^fe80:/i.test(address));
   const ipv4First = [...found.filter(({ family }) => family === 'IPv4'), ...found.filter(({ family }) => family !== 'IPv4')];

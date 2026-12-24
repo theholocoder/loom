@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { TerminalInfo } from '../shared/api';
 import { useApi, useTopic } from './api';
 import { useTheme } from './appearance';
+import { useMachineRunning } from './machines';
 import { fitTerminal, terminalScreen } from './terminals';
 
 export function TerminalView({ terminal, focusPending, onFocused }: { terminal: TerminalInfo; focusPending: boolean; onFocused: () => void }) {
@@ -9,6 +10,7 @@ export function TerminalView({ terminal, focusPending, onFocused }: { terminal: 
   const host = useRef<HTMLDivElement>(null);
   const settings = useTopic('settings');
   const theme = useTheme();
+  const machine = useMachineRunning(terminal.sessionId);
   useEffect(() => {
     const screen = terminalScreen(api, terminal);
     host.current!.append(screen.element);
@@ -31,5 +33,14 @@ export function TerminalView({ terminal, focusPending, onFocused }: { terminal: 
     const frame = requestAnimationFrame(() => terminalScreen(api, terminal).restyle());
     return () => cancelAnimationFrame(frame);
   }, [theme, settings?.accent, settings?.monoFont]);
-  return <div ref={host} className="terminal-host" />;
+  return (
+    <>
+      {machine?.reconnecting && (
+        <p className="terminal-away" role="status">
+          Reconnecting to {machine.name}. What you type here isn't sent.
+        </p>
+      )}
+      <div ref={host} className="terminal-host" />
+    </>
+  );
 }

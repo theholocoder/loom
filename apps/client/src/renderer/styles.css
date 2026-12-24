@@ -870,6 +870,7 @@ button.preview::after { content: ''; position: absolute; inset: 0; border-radius
 .review-head b { font-weight: 600; }
 .review-head .review-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
 .terminal-host { flex: 1; min-height: 0; padding: 4px 0 0 8px; }
+.terminal-away { flex: none; margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .terminal-screen { height: 100%; }
 .resize-edge { position: absolute; z-index: 3; }
 .resize-edge.left { left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; }

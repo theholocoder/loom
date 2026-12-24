@@ -24,6 +24,7 @@ import { localWrapper, type ReleaseSource, type WrapperRelease } from './agents/
 import type { SqliteDriver } from './storage/sqlite';
 import { updatesItself, whyNoUpdates, type Updater } from './updates';
 import type { Session } from '../shared/api';
+import type { CloneElsewhere } from '../shared/clones';
 import { applicationMenu, windowShortcut, type MenuContext, type WindowAction } from './window-menu';
 
 if (process.env.LOOM_USER_DATA_DIR) app.setPath('userData', process.env.LOOM_USER_DATA_DIR);
@@ -32,6 +33,7 @@ let window: BrowserWindow | undefined;
 const menuContext: MenuContext = { platform: process.platform, dev: !app.isPackaged };
 let loom: Loom | undefined;
 let sessions: Session[] = [];
+let clones: CloneElsewhere[] = [];
 let quitConfirmed = false;
 let restartingForUpdate = false;
 const build = { packaged: app.isPackaged, platform: process.platform, env: process.env };
@@ -133,7 +135,7 @@ function notify({ title, body, onClick }: DesktopNotification): void {
 }
 
 function quitAsking(): string | null {
-  return quitConfirmed ? null : quitQuestion(sessions);
+  return quitConfirmed ? null : quitQuestion(sessions, clones);
 }
 
 async function askToQuit(message: string): Promise<boolean> {
@@ -294,7 +296,7 @@ if (!app.requestSingleInstanceLock()) {
     }
     let appearance: Appearance = DEFAULT_APPEARANCE;
     let stopWatching: (() => void)[] | undefined;
-    const api = loom.ownApi;
+    const { api: mergedApi, ownApi: api } = loom;
     const currentLook = () => windowLook(appearance, nativeTheme.shouldUseDarkColors);
     let shown = currentLook();
     const showLook = () => {
@@ -312,6 +314,7 @@ if (!app.requestSingleInstanceLock()) {
           showLook();
         }),
         api.subscribe('sessions', (list) => (sessions = list)),
+        mergedApi.subscribe('clones', (list) => (clones = list)),
       ];
     });
     const win = (window = createWindow(shown));

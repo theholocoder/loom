@@ -176,7 +176,8 @@ function folderIn(environment: CloneEnvironment, typed: string): string {
   if (!path.startsWith('~')) return path;
   const home = environment.home();
   if (!home) throw new UserError(`Loom doesn't know your home folder in ${environment.label}. Type the whole path.`);
-  return expandHome(path, home);
+  const whole = expandHome(path, home);
+  return /^[a-z]:\\/i.test(home) ? whole.replaceAll('/', '\\') : whole;
 }
 
 function checkGiven({ name, color, branchPrefix }: ClonedProject): void {

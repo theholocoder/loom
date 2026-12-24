@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
+import { idOnMachine } from '../../src/shared/machine-ids';
+import { TerminalView } from '../../src/renderer/TerminalView';
 import type { Project, Session, TerminalInfo } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
@@ -345,4 +347,17 @@ describe('the dock', () => {
     expect(within(palette).getByRole('option', { name: 'Open in terminal' }).querySelector('kbd')).toBeNull();
     expect(within(palette).getByRole('option', { name: 'Toggle terminal' }).querySelector('kbd')?.textContent).toBe('Ctrl `');
   });
+});
+
+it("says that a linked machine's terminal gets nothing typed while Loom reconnects", () => {
+  const sessionId = idOnMachine(1, 7);
+  const main = new FakeMain({ machinesInView: [{ number: 1, name: 'desk', reconnecting: true }] });
+  render(
+    <ApiProvider api={main}>
+      <TerminalView terminal={{ id: idOnMachine(1, 1), sessionId, title: 'Terminal 1' }} focusPending={false} onFocused={() => {}} />
+    </ApiProvider>,
+  );
+  expect(screen.getByRole('status').textContent).toBe("Reconnecting to desk. What you type here isn't sent.");
+  act(() => main.publish('machinesInView', [{ number: 1, name: 'desk', reconnecting: false }]));
+  expect(screen.queryByRole('status')).toBeNull();
 });

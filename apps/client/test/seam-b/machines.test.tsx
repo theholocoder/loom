@@ -228,6 +228,17 @@ describe('a window a linked machine broke', () => {
     quiet.mockRestore();
   });
 
+  it('says nothing of linked machines when there are none', () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <ApiProvider api={new FakeMain({ projects: [{ id: 1 }] as never })}>
+        <App />
+      </ApiProvider>,
+    );
+    expect(screen.getByRole('alert').textContent?.trim()).toBe("Loom couldn't show this windowYour Sessions keep running.Try again");
+    quiet.mockRestore();
+  });
+
   it('says why a machine could not be removed for good, even when it was the last one', async () => {
     const main = openMachines(off, [workstation], {
       'machines.remove': () => {

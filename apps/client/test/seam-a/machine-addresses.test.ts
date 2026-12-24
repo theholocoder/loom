@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPrivateAddress, plainAddress, privateAddressesOf } from '../../src/main/machines/private-addresses';
+import { isPrivateAddress, isVirtualInterface, plainAddress, privateAddressesOf } from '../../src/main/machines/private-addresses';
 import { DEFAULT_LINK_PORT, machineAddressText, parseMachineAddress } from '../../src/shared/machine-address';
 
 describe('the addresses Loom links over', () => {
@@ -17,6 +17,14 @@ describe('the addresses Loom links over', () => {
   it('shows an IPv4 address without its IPv6 form', () => {
     expect(plainAddress('::ffff:192.168.1.20')).toBe('192.168.1.20');
     expect(plainAddress('fd00::1')).toBe('fd00::1');
+  });
+
+  it.each(['docker0', 'br-1a2b', 'veth12ab', 'vEthernet (Default Switch)', 'vEthernet (WSL (Hyper-V firewall))'])('leaves out %s, which no other machine reaches', (name) => {
+    expect(isVirtualInterface(name)).toBe(true);
+  });
+
+  it.each(['eth0', 'wlan0', 'tailscale0', 'Wi-Fi', 'vEthernet (External)'])('shows %s', (name) => {
+    expect(isVirtualInterface(name)).toBe(false);
   });
 
   it('looks a name up and checks what it finds', async () => {
