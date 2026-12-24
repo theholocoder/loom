@@ -15,6 +15,8 @@ describe('the origin of a Project', () => {
     ['gcrypt::https://someone:hunter2@github.com/acme/app', 'gcrypt::https://github.com/acme/app'],
     ["ext::sh -c 'connect someone:hunter2'", 'ext::'],
     ['someone:hunter2@github.com/acme/app', 'github.com/acme/app'],
+    ['u:hunter2@git.example.com:app', 'git.example.com:app'],
+    ['u:hunter2@github.com/acme/app', 'github.com/acme/app'],
     ['someone:hunt/er2@git.example.com:app', 'git.example.com:app'],
     ['someone:hunt@er2@git.example.com:app', 'git.example.com:app'],
     ['someone:hunter2@git.example.com:acme/app@2.git', 'git.example.com:acme/app@2.git'],
@@ -31,6 +33,11 @@ describe('the origin of a Project', () => {
     ['C:\\repos\\app', 'C:\\repos\\app'],
   ])('%s is kept as %s', (origin, kept) => {
     expect(withoutCredentials(origin)).toBe(kept);
+  });
+
+  it.each(['codecommit::us-east-1://someone@billing', 'gcrypt::git@git.example.com:acme/billing', 'gcrypt::https://github.com/acme/billing'])('has no identity behind a remote helper, as in %s', (origin) => {
+    expect(originIdentity(origin)).toBeNull();
+    expect(originIdentity(withoutCredentials(origin))).toBeNull();
   });
 
   it('has no identity when its address is malformed', () => {

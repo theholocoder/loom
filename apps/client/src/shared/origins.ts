@@ -1,4 +1,7 @@
+const REMOTE_HELPER = /^([a-z0-9][a-z0-9+.-]*::)(.*)$/is;
+
 export function parseRemote(url: string): { host: string; repository: string } | undefined {
+  if (REMOTE_HELPER.test(url)) return undefined;
   let host: string;
   let path: string;
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) {
@@ -26,10 +29,9 @@ export function originIdentity(remoteUrl: string): string | null {
   return remote ? `${remote.host}/${remote.repository.toLowerCase()}` : null;
 }
 
-const REMOTE_HELPER = /^([a-z0-9][a-z0-9+.-]*::)(.*)$/is;
 const NETWORK_ORIGIN = /^([a-z][a-z0-9+.-]*:\/\/)(?:([^/?#]*)@)?([^?#]*)/i;
 const ANY_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
-const WINDOWS_DRIVE = /^[a-z]:/i;
+const WINDOWS_DRIVE = /^[a-z]:(?![^/\\]*@)/i;
 const PASSWORD_BEFORE_A_PLACE = /^[^/]*:.*@(?=[^/:@]+[:/].)/s;
 
 export function withoutCredentials(origin: string): string {
