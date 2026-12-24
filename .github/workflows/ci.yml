@@ -61,8 +61,8 @@ jobs:
         working-directory: apps/client
         run: |
           set +e
-          for mode in captured captured-late captured-ended first; do
-            for run in 1 2 3 4; do MODE=$mode timeout 150 node_modules/electron/dist/electron.exe e2e/alert-crash-probe.cjs > probe.log 2>&1; echo "PROBE $mode $run exit $? rounds $(grep -c rounds probe.log)"; done
+          for run in $(seq 40); do
+            for mode in captured captured-ended; do MODE=$mode timeout 150 node_modules/electron/dist/electron.exe e2e/alert-crash-probe.cjs > probe.log 2>&1; echo "PROBE $mode $run exit $? rounds $(grep -c rounds probe.log)"; done
           done
           stress() {
             DEBUG=pw:browser npx playwright test e2e/browser.spec.ts -g "answer an alert" --fully-parallel --workers=4 --repeat-each=160 --reporter=line > stress.log 2>&1
@@ -70,9 +70,7 @@ jobs:
             grep -E "^ +[0-9]+ (passed|failed)" stress.log
             grep -E "Error:|^ +> [0-9]+ \|" stress.log | grep -v OpenCode | sort | uniq -c | head -20
           }
-          stress before
-          (cd ../.. && git apply apps/client/e2e/alert-crash.patch) && npx electron-vite build > build.log 2>&1; echo "BUILD exit $?"
-          stress after
+          stress final
           exit 1
 
       - name: Upload Playwright report
