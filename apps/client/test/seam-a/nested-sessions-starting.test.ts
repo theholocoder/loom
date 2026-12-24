@@ -3,15 +3,14 @@ import { eventually, processEnded, startMain, tempDir, tempMachine, waitFor, typ
 import type { TranscriptItem } from '../../src/shared/api';
 import { DELEGATION_INSTRUCTIONS_MAX } from '../../src/shared/nested-sessions';
 import { DELEGATION_INSTRUCTIONS } from '../../src/main/sessions/delegation-instructions';
-import { SESSION_INSTRUCTIONS } from '../../src/main/sessions/session-instructions';
 import { TOOL_CALL_TIMEOUT_MS } from '../../src/main/sessions/nested-session-tools';
-import { signedIn, mcpEnv, session, started, startSession, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
+import { DEFAULT_INSTRUCTIONS, signedIn, mcpEnv, session, started, startSession, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
 
 const windows = process.platform === 'win32';
 
 const instructionsOf = (m: AcpMessage | ClaudeAcpMessage) => mcpEnv(m).find((v) => v.name === 'LOOM_MCP_INSTRUCTIONS')?.value;
 
-const delegating = (instructions: string) => `${SESSION_INSTRUCTIONS}\n\n${instructions}`;
+const delegating = (instructions: string) => `${DEFAULT_INSTRUCTIONS}\n\n${instructions}`;
 
 function machineWith(turns: AcpTurn[], acp: Omit<NonNullable<OpencodeScript['acp']>, 'turns'> = {}): { machine: Machine; checkout: string } {
   const machine = tempMachine();
@@ -57,8 +56,8 @@ describe('the Nested sessions experiment', () => {
       { name: 'LOOM_CALL_TIMEOUT_MS', value: String(TOOL_CALL_TIMEOUT_MS) },
     ];
     expect(envs).toEqual([
-      [...calls, { name: 'LOOM_MCP_INSTRUCTIONS', value: SESSION_INSTRUCTIONS }],
-      [...calls, { name: 'LOOM_NESTED_SESSIONS', value: '1' }, { name: 'LOOM_MCP_INSTRUCTIONS', value: delegating(DELEGATION_INSTRUCTIONS) }],
+      [...calls, { name: 'LOOM_BROWSER', value: '1' }, { name: 'LOOM_MCP_INSTRUCTIONS', value: DEFAULT_INSTRUCTIONS }],
+      [...calls, { name: 'LOOM_NESTED_SESSIONS', value: '1' }, { name: 'LOOM_BROWSER', value: '1' }, { name: 'LOOM_MCP_INSTRUCTIONS', value: delegating(DELEGATION_INSTRUCTIONS) }],
     ]);
   });
 });
@@ -84,7 +83,7 @@ describe('switching the experiment', () => {
     expect(items.map((i) => i.kind)).toEqual(['user', 'agent', 'user', 'tool', 'agent']);
     expect(items.find((i) => i.kind === 'tool')).toMatchObject({ title: 'loom_list_sessions', status: 'completed', output: '[]' });
     expect(opened(machine).map((m) => [m.message.method, instructionsOf(m), delegates(m)])).toEqual([
-      ['session/new', SESSION_INSTRUCTIONS, false],
+      ['session/new', DEFAULT_INSTRUCTIONS, false],
       ['session/resume', delegating(DELEGATION_INSTRUCTIONS), true],
     ]);
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === plain.id)).toMatchObject({ workingCopy: plain.workingCopy, branch: 'loom/checkout', fullAccess: true });
@@ -114,9 +113,9 @@ describe('switching the experiment', () => {
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === 'Alone again.'), { sessionId: id });
 
     expect(opened(machine).map((m) => [m.message.method, instructionsOf(m)])).toEqual([
-      ['session/new', SESSION_INSTRUCTIONS],
+      ['session/new', DEFAULT_INSTRUCTIONS],
       ['session/resume', delegating(DELEGATION_INSTRUCTIONS)],
-      ['session/resume', SESSION_INSTRUCTIONS],
+      ['session/resume', DEFAULT_INSTRUCTIONS],
     ]);
   });
 });
@@ -215,7 +214,7 @@ describe.skipIf(windows)('Nested sessions on Claude Code', () => {
     const main = await startMain({ machine, userDataDir: tempDir('loom-user-data-') });
     await waitFor(main.api, 'environments', (envs) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready');
     await main.api.invoke('settings.set', { nestedSessions: true });
-    await main.api.invoke('settings.set', { delegationInstructions: 'Écris la spécification d’abord.' });
+    await main.api.invoke('settings.set', { browser: false, delegationInstructions: 'Écris la spécification d’abord.' });
     const project = await main.api.invoke('projects.link', { path: checkout });
 
     const on = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Redesign the checkout' });

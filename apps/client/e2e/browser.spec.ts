@@ -116,7 +116,6 @@ test.beforeEach(async () => {
   await window.evaluate(async (path) => {
     const loom = (globalThis as unknown as { loom: LoomApi }).loom;
     await new Promise<void>((ready) => loom.subscribe('environments', (all: EnvironmentStatus[]) => all.some((e) => e.agents?.some((a) => a.state === 'ready')) && ready()));
-    await loom.invoke('settings.set', { browser: true });
     const project = await loom.invoke('projects.link', { path });
     await loom.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Build the shop' });
   }, machine.gitRepo('shop'));

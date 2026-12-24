@@ -46,6 +46,7 @@ Loom has no server and no account of its own. It drives the agents you already h
 - **Subagents and background runs** show in the Session, each with its prompt and the tokens it used. Type `@` to ask for one by type. On Claude Code, a message queued while the agent works can steer its current turn.
 - **Your own commands**: type `!` in a Session's composer to run a shell command in its working copy. The result shows in the conversation and goes to the agent with your next message, unless you exclude it.
 - **Pages**: the agent can show you a chart, a table or a small app as live HTML right in the conversation, sandboxed away from Loom and your files. It can also show images, such as a screenshot of its work, in its answers.
+- **Browser Panel**: a web page you and the agent share in each Session. The agent opens the app it works on, reads it and uses it while you watch, and you can take control at any time or pick an element to send it. It asks before it uses a site that isn't served on your machine. Turn it off in Settings.
 - **Attachments**: paste or drop images and files of up to 1 GiB into the prompt; images and text files show a preview, opened with a click.
 - **Usage at a glance**: the context used and, on Claude Code, what is left of your 5-hour and weekly subscription limits, with when they reset. When Claude Code stops at a limit, Loom can continue the Session once the limit resets.
 

@@ -197,7 +197,7 @@ describe('Approval requests', () => {
       </ApiProvider>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    settingsPage('Experimental');
+    settingsPage('Sessions');
     const sites = () => within(screen.getByRole('list', { name: 'Sites always allowed' })).getAllByRole('listitem').map((site) => site.textContent);
     expect(sites()).toEqual(['shop.tail1234.ts.net', 'example.com']);
 

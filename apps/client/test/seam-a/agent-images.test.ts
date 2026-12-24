@@ -40,7 +40,7 @@ describe("a Session's agent", () => {
 
     const [opened] = machine.acpMessages().filter((m) => m.message.method === 'session/new');
     const env = (opened!.message.params!.mcpServers as Array<{ env: Array<{ name: string; value: string }> }>)[0]!.env;
-    expect(env.find((v) => v.name === 'LOOM_MCP_INSTRUCTIONS')?.value).toBe(SESSION_INSTRUCTIONS);
+    expect(env.find((v) => v.name === 'LOOM_MCP_INSTRUCTIONS')?.value).toContain(SESSION_INSTRUCTIONS);
     expect(SESSION_INSTRUCTIONS).toContain('show_image');
   });
 });

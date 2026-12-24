@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { waitFor, type AcpTurn, type Machine } from './harness';
-import { SESSION_INSTRUCTIONS } from '../../src/main/sessions/session-instructions';
+import { DEFAULT_INSTRUCTIONS } from './nested-sessions';
 import { GITHUB, GITLAB, pr, mr, type MergeRequests, machineOn, withSession, session, cards } from './merge-requests';
 
 describe('Merge request linking after each turn', () => {
@@ -85,7 +85,7 @@ describe("the agent's Link merge request tool", () => {
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
 
     const created = machine.acpMessages().find((m) => m.message.method === 'session/new')!;
-    expect(created.message.params!.mcpServers).toEqual([{ name: 'loom', command: expect.stringMatching(/loom-bridge/), args: ['mcp'], env: [{ name: 'LOOM_BRIDGE_ADDRESS', value: expect.any(String) }, { name: 'LOOM_SESSION_TOKEN', value: expect.any(String) }, { name: 'LOOM_CALL_TIMEOUT_MS', value: expect.any(String) }, { name: 'LOOM_MCP_INSTRUCTIONS', value: SESSION_INSTRUCTIONS }] }]);
+    expect(created.message.params!.mcpServers).toEqual([{ name: 'loom', command: expect.stringMatching(/loom-bridge/), args: ['mcp'], env: [{ name: 'LOOM_BRIDGE_ADDRESS', value: expect.any(String) }, { name: 'LOOM_SESSION_TOKEN', value: expect.any(String) }, { name: 'LOOM_CALL_TIMEOUT_MS', value: expect.any(String) }, { name: 'LOOM_BROWSER', value: '1' }, { name: 'LOOM_MCP_INSTRUCTIONS', value: DEFAULT_INSTRUCTIONS }] }]);
   });
 
   it('links the Merge request the agent names when it calls the tool', async () => {
