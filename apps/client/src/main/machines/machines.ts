@@ -19,7 +19,7 @@ import { LINK_FEATURES, LINK_PROTOCOL, loomToUpdate, type Hello, type Protocol }
 import { LinkStore, type MachineLink } from './link-store';
 import type { LinkedLoom } from './linked-looms';
 import { linkWithCode, showCodeTo } from './linking';
-import { LinkListener, type Caller, type OwnerWire } from './listener';
+import { LinkListener, type Caller } from './listener';
 import { ownPrivateAddresses } from './private-addresses';
 import { ReachedLoom } from './reached-loom';
 import { WireClosed } from './wire';
@@ -234,23 +234,28 @@ export class Machines {
     const { wire, key } = caller;
     const first = await wire.next();
     if (first.type === 'link') return this.linkFrom(caller, first.nonce);
-    const link = this.store.access.on ? this.store.allowed(key) : undefined;
+    const link = this.allowed(key);
     if (first.type !== 'hello' || !link) return wire.sendLast({ type: 'refused', reason: 'not-linked' });
     if (link.awaited) this.seen(link.number);
     wire.send({ type: 'hello', hello: this.hello() });
     if (loomToUpdate(this.hello().protocol, first.hello.protocol)) {
       this.heard(link.number, first.hello);
-      return this.updateFor(wire);
+      return this.updateFor(caller);
     }
     caller.known();
     this.servedLoom(link.number).serve(wire);
     this.heard(link.number, first.hello);
   }
 
-  private async updateFor(wire: OwnerWire): Promise<void> {
+  private allowed(key: PublicKey): MachineLink | undefined {
+    return this.store.access.on ? this.store.allowed(key) : undefined;
+  }
+
+  private async updateFor({ wire, key }: Caller): Promise<void> {
     const { update } = this.options;
     wire.send({ type: 'update', update: update.topic.value });
     const asked = await wire.next();
+    if (!this.allowed(key)) return wire.sendLast({ type: 'refused', reason: 'not-linked' });
     if (asked.type === 'install') answerInstall(wire, update, asked);
   }
 

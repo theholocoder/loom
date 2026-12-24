@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { nameOnMachine, idOnMachine } from '../../src/shared/machine-ids';
@@ -34,8 +34,12 @@ async function apart() {
   const { number, cable, port } = await link(laptop, workstation);
   const there = nameOnMachine(number, 'native');
   const folder = join(far.home, 'loom', 'projects', 'app').replaceAll('\\', '/');
-  const start = (params: Partial<CloneElsewhereParams> = {}) => laptop.api.invoke('clones.start', { projectId: laptop.project.id, environmentId: there, path: folder, files: [], session, ...params });
-  return { laptop, workstation, ssh, url, number, there, folder, cable, port, start };
+  const shown = () => laptop.api.invoke('projects.cloneSource', { id: laptop.project.id }).then(
+    (source) => source.url,
+    () => url,
+  );
+  const start = async (params: Partial<CloneElsewhereParams> = {}) => laptop.api.invoke('clones.start', { projectId: laptop.project.id, environmentId: there, url: await shown(), path: folder, files: [], session, ...params });
+  return { laptop, workstation, ssh, origin, url, number, there, folder, cable, port, start };
 }
 
 const projectsOf = async ({ ownApi }: RunningLoom) => (await ownApi.invoke('projects.list')).length;
@@ -120,18 +124,17 @@ describe('a Project missing on a linked machine', () => {
   });
 
   it("shows git's own error, keeps the first prompt, and starts it when tried again", async () => {
-    const { laptop, workstation, folder, start } = await apart();
-    const { api, checkout } = laptop;
-    const url = git(checkout, 'remote', 'get-url', 'origin');
-    git(checkout, 'remote', 'set-url', 'origin', url.replace('app.git', 'gone.git'));
+    const { laptop, workstation, origin, folder, start } = await apart();
+    const { api } = laptop;
+    renameSync(origin, `${origin}-away`);
 
     await start();
     const [failed] = await waitFor(api, 'clones', only('failed'));
-    expect((failed as { error: string }).error).toMatch(/gone\.git.*does not appear to be a git repository/s);
+    expect((failed as { error: string }).error).toMatch(/app\.git.*does not appear to be a git repository/s);
     nothingLeftBeside(folder);
     expect(await projectsOf(workstation)).toBe(1);
 
-    git(checkout, 'remote', 'set-url', 'origin', url);
+    renameSync(`${origin}-away`, origin);
     await api.invoke('clones.retry', { id: failed!.id });
     const [done] = await waitFor(api, 'clones', only('started'));
     const said = await waitFor(api, 'transcript', (list) => list.some((i) => i.kind === 'user'), { sessionId: (done as { sessionId: number }).sessionId });

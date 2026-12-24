@@ -148,6 +148,7 @@ describe('the form for a Project to clone', () => {
     expect(main.calls('clones.start')[0]).toMatchObject({
       projectId: here.id,
       environmentId: DESK_NATIVE,
+      url: LOOM_ORIGIN,
       path: SUGGESTED,
       files: [{ path: '.env' }, { path: 'notes.txt' }],
       session: { workingCopy: 'worktree', agent: 'OpenCode', prompt: 'Do it' },
@@ -389,6 +390,32 @@ describe('a clone', () => {
     });
     expect(await screen.findByRole('button', { name: 'Open' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
+  });
+
+  it('says both that its Session started and which files were not sent', async () => {
+    const main = await cloning();
+    openFromSidebar('Fix login');
+    const started = session(idOnMachine(DESK, 90), 'New one', { projectId: cloned.id });
+    act(() => {
+      main.publish('projects', [here, cloned]);
+      main.publish('sessions', [fixLogin, started]);
+      main.publish('clones', [clone({ state: 'started', clonedAs: cloned.id, sessionId: started.id }, { leftOut: ['.env'] })]);
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    expect(await screen.findByText('Not sent, since the repository has its own: .env')).toBeTruthy();
+  });
+
+  it('keeps the other prompt when its Session started before the answer', async () => {
+    const main = await cloning({ 'clones.dismiss': () => Promise.reject(new Error('This clone is over.')) });
+    startNewSession();
+    typeIn(composer(), 'Something else');
+    fireEvent.click(inList().getByRole('button'));
+    fireEvent.click(page().getByRole('button', { name: 'Cancel' }));
+    act(() => main.publish('clones', []));
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Replace your unsent prompt?' })).getByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(main.calls('clones.dismiss')).toHaveLength(1));
+    fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: 'New Session draft' }));
+    expect(promptText(composer())).toBe('Something else');
   });
 
   it('leaves no page behind once cancelled', async () => {

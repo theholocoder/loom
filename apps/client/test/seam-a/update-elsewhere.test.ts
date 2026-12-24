@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { loadIdentity } from '../../src/main/machines/identity';
 import type { Session } from '../../src/shared/api';
 import { UserError } from '../../src/shared/errors';
 import { ManualClock, until, waitFor } from './harness';
-import { cableTo, linkIs, linkTwo, showCode, startMachine, type TestMachine, type TestMachineOptions } from './loopback-links';
+import { cableTo, linkIs, linkTwo, showCode, startMachine, stranger, type TestMachine, type TestMachineOptions } from './loopback-links';
 import { StandInUpdater } from './stand-in-updater';
 import { link, loom } from './two-looms';
 
@@ -127,6 +129,20 @@ describe('a linked machine that is too old to work with this one', () => {
     await update(laptop);
     expect(updater.installs).toEqual([{ agreed: true }]);
     expect(seen(laptop)).toEqual({ state: 'restarting', working: 0 });
+  });
+
+  it('no longer installs for a machine it removed meanwhile', async () => {
+    const updater = new StandInUpdater();
+    const { laptop, workstation, clock } = await linked({ updater });
+    const older = await stranger(workstation, clock, await loadIdentity(laptop.userDataDir));
+    older.send({ type: 'hello', hello: { protocol: { version: 0, oldest: 0 }, app: '0.1.0', name: 'laptop', features: [], run: randomUUID() } });
+    expect(await older.next()).toMatchObject({ type: 'hello' });
+    expect(await older.next()).toMatchObject({ type: 'update' });
+    await workstation.machines.commands['machines.remove']({ number: 1 });
+    updater.answer('2.0.0');
+    older.send({ type: 'install', id: randomUUID(), working: 9 });
+    expect(await older.next()).toEqual({ type: 'refused', reason: 'not-linked' });
+    expect(updater.checks).toEqual([]);
   });
 
   it('refuses in plain words when it runs a package', async () => {

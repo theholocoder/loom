@@ -9,7 +9,7 @@ import { StandInLoom } from './loopback-links';
 
 const workstation = (state: 'connected' | 'connecting') => ({ machine: { number: 1, name: 'workstation', link: { state } }, features: new Set(['clone']) }) as unknown as LinkedLoom;
 
-async function cloned(files: CloneElsewhereParams['files'] = [], more: StandInLoom['commands'] = {}) {
+async function cloned(files: CloneElsewhereParams['files'] = [], more: StandInLoom['commands'] = {}, begins = files.length === 0) {
   const loom = new StandInLoom();
   const looms = new Topic<readonly LinkedLoom[]>([workstation('connected')]);
   let sessionStarts!: (session: { id: number }) => void;
@@ -23,8 +23,8 @@ async function cloned(files: CloneElsewhereParams['files'] = [], more: StandInLo
     ...more,
   };
   const clones = new ClonesElsewhere(loom.api, looms);
-  const { id } = await clones.commands['clones.start']({ projectId: 1, environmentId: 'machine:1:native', path: '~/app', files, session: { workingCopy: 'checkout', prompt: 'Fix it' } });
-  if (files.length === 0) await until(() => clones.topic.value[0]?.state === 'cloning' && loom.invoked.some(({ command }) => command === 'projects.clone'));
+  const { id } = await clones.commands['clones.start']({ projectId: 1, environmentId: 'machine:1:native', url: 'git@fixture.test:app.git', path: '~/app', files, session: { workingCopy: 'checkout', prompt: 'Fix it' } });
+  if (begins) await until(() => clones.topic.value[0]?.state === 'cloning' && loom.invoked.some(({ command }) => command === 'projects.clone'));
   const started = () => loom.invoked.filter(({ command }) => command === 'sessions.start').length;
   const finish = () => projectClone.set({ state: 'done', projectId: idOnMachine(1, 2) });
   const is = (state: CloneElsewhere['state']) => until(() => clones.topic.value[0]?.state === state);
@@ -65,5 +65,22 @@ describe('a folder of ignored files to send', () => {
     await is('failed');
     expect(clones.topic.value[0]).toMatchObject({ id, error: '"data" lists a file outside it: ".claude/settings.local.json".' });
     expect(loom.invoked.some(({ command }) => command === 'projects.clone' || command === 'projects.readIgnoredFile')).toBe(false);
+  });
+});
+
+describe('the address of a clone', () => {
+  it('is the one shown, or nothing is cloned', async () => {
+    const { clones, loom, is } = await cloned([], { 'projects.cloneSource': () => ({ url: 'git@fixture.test:other.git' }) }, false);
+    await is('failed');
+    expect(clones.topic.value[0]).toMatchObject({ error: "The Project's origin changed to git@fixture.test:other.git. Go back to the form to clone from there." });
+    expect(loom.invoked.some(({ command }) => command === 'projects.clone')).toBe(false);
+  });
+});
+
+describe('a clone that is over', () => {
+  it('says so when it is dismissed again', async () => {
+    const { clones, id } = await cloned();
+    await clones.commands['clones.dismiss']({ id });
+    await expect(clones.commands['clones.dismiss']({ id })).rejects.toThrow('This clone is over.');
   });
 });

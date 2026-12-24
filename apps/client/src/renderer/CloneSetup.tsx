@@ -26,7 +26,7 @@ export interface CloneSetup {
   folder: Loaded<CloneFolder>;
   ignored: Loaded<IgnoredFiles>;
   held: boolean;
-  destination: () => Pick<CloneElsewhereParams, 'environmentId' | 'path' | 'files'>;
+  destination: () => Pick<CloneElsewhereParams, 'environmentId' | 'url' | 'path' | 'files'>;
 }
 
 const isTicked = (ticks: Ticks, entry: IgnoredEntry) => ticks[entry.path] ?? isTickedByDefault(entry);
@@ -73,6 +73,7 @@ export function useCloneSetup(project: Project | undefined, pick: ClonePick | un
     held: pick !== undefined && (!free || !ignored),
     destination: () => ({
       environmentId: pick!.environmentId,
+      url: url!,
       path: free!.path,
       files: ignored && 'value' in ignored ? ignored.value.entries.filter((entry) => isTicked(ticks, entry)).map(({ path, folder: isFolder }) => ({ path, ...(isFolder && { folder: true }) })) : [],
     }),

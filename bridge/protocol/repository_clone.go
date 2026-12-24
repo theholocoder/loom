@@ -233,9 +233,9 @@ func sshCommand(ctx context.Context, env shellenv.Env, gitPath string) string {
 	if command := env.Get("GIT_SSH_COMMAND"); command != "" {
 		return command
 	}
-	outsideAnyRepository := toolCommand(ctx, env, gitPath, "config", "--get", "core.sshCommand")
-	outsideAnyRepository.Env = append(outsideAnyRepository.Env, "GIT_DIR="+os.DevNull)
-	if configured, err := outsideAnyRepository.Output(); err == nil {
+	readConfigured := toolCommand(ctx, env, gitPath, "config", "--get", "core.sshCommand")
+	readConfigured.Env = append(readConfigured.Env, "GIT_DIR="+os.DevNull)
+	if configured, err := readConfigured.Output(); err == nil {
 		if command := strings.TrimSpace(string(configured)); command != "" {
 			return command
 		}

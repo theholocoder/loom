@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Commands, LoomApi, Project } from '../../shared/api';
-import type { CloneElsewhere, CloneElsewhereParams, CloneElsewhereState, ProjectClone } from '../../shared/clones';
+import { folderName, type CloneElsewhere, type CloneElsewhereParams, type CloneElsewhereState, type ProjectClone } from '../../shared/clones';
 import { UserError } from '../../shared/errors';
 import { machineOf, machineOfName, nameOnMachine, THIS_MACHINE, type MachineNumber } from '../../shared/machine-ids';
 import { CLONE_FEATURE } from '../../shared/machines';
@@ -71,7 +71,7 @@ export class ClonesElsewhere {
 
   private dismiss(id: string): void {
     const job = this.jobs.get(id);
-    if (!job) return;
+    if (!job) throw new UserError('This clone is over.');
     if (job.sessionAsked) throw new UserError('The clone is finished, and its Session is starting.');
     this.jobs.delete(id);
     job.stopping.abort(new Dismissed());
@@ -102,6 +102,7 @@ export class ClonesElsewhere {
     const id = nameOnMachine(target, randomUUID());
     job.leftOut = [];
     const { url } = await this.steadily([source], signal, () => this.api.invoke('projects.cloneSource', { id: params.projectId }));
+    if (url !== params.url) throw new UserError(`The Project's origin changed to ${url}. Go back to the form to clone from there.`);
     const files = await this.filesToCopy(job, signal);
     const project = await this.project(params.projectId);
     const known = new Set((await this.projectsThere(job, signal)).map(({ id }) => id));
@@ -284,10 +285,6 @@ export class ClonesElsewhere {
     const away = state.state === 'failed' || state.state === 'started' ? undefined : [target, source].find((machine) => !this.isConnected(machine));
     return { id, projectId, environmentId, path, prompt, ...(leftOut.length > 0 && { leftOut }), ...(away !== undefined && { reconnecting: this.nameOf(away) }), ...state } as CloneElsewhere;
   }
-}
-
-function folderName(path: string): string {
-  return path.split(/[/\\]/).filter(Boolean).at(-1) ?? '';
 }
 
 function untilAborted<T>(signal: AbortSignal, wait: (resolve: (value: T) => void, reject: (error: Error) => void) => () => void): Promise<T> {

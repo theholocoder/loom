@@ -1,7 +1,7 @@
 import { FolderDown, LoaderCircle, OctagonX } from 'lucide-react';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { Project } from '../shared/api';
-import { repositoryNameOf, type CloneElsewhere, type ClonePhase } from '../shared/clones';
+import { folderName, type CloneElsewhere, type ClonePhase } from '../shared/clones';
 import { machineOfName } from '../shared/machine-ids';
 import { ErrorAlert, useAction } from './action';
 import { useApi, useTopic } from './api';
@@ -67,7 +67,7 @@ export function useStartedClones(shownId: string | undefined, onStarted: (clone:
       const project = projects?.find(({ id }) => id === clone.clonedAs);
       if (project) places.remember(project);
       onStarted(clone, clone.id === shownId);
-      if (clone.leftOut) toast.show({ message: `Not sent, since the repository has its own: ${clone.leftOut.join(', ')}` });
+      if (clone.leftOut) toast.show({ message: `Not sent, since the repository has its own: ${clone.leftOut.join(', ')}`, background: true });
       api.invoke('clones.dismiss', { id: clone.id }).catch((error: unknown) => console.error('could not drop a finished clone:', error));
     }
   }, [clones]);
@@ -84,7 +84,7 @@ export function CloneList({ projects, shownId, onOpen }: { projects: Project[]; 
             <div className="row-lines">
               <div className="l1">
                 <ProgressIcon clone={clone} />
-                <span className="title grow ellipsis">{projects.find(({ id }) => id === clone.projectId)?.name ?? repositoryNameOf(clone.path)}</span>
+                <span className="title grow ellipsis">{projects.find(({ id }) => id === clone.projectId)?.name ?? folderName(clone.path)}</span>
               </div>
               <div className="l2">
                 <span className="ellipsis">{progressOf(clone)}</span>
@@ -102,7 +102,7 @@ export function CloneView({ clone, project, askBackToForm, onBackToForm, onLeave
   const places = useSessionPlaces();
   const { busy, error, run } = useAction();
   const machine = machineOfName(clone.environmentId);
-  const name = project?.name ?? repositoryNameOf(clone.path);
+  const name = project?.name ?? folderName(clone.path);
   const where = inSentence(machine, places.nameOf(machine));
   const failed = clone.state === 'failed';
   const dismiss = (then: () => void) =>

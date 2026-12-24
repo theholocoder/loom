@@ -43,6 +43,7 @@ export interface ClonedProject {
 export interface CloneElsewhereParams {
   projectId: number;
   environmentId: string;
+  url: string;
   path: string;
   files: Pick<IgnoredEntry, 'path' | 'folder'>[];
   session: Omit<Commands['sessions.start']['params'], 'projectId'>;
@@ -85,6 +86,10 @@ export function cloneUrl(origin: string): string {
   }
   if (URL_WITH_A_SCHEME.test(url) || A_SCHEME_AS_HOST.test(url) || PASSWORD_BEFORE_A_HOST.test(url) || !SCP_URL.test(url)) throw new UserError(CLONE_URL_RULE);
   return url;
+}
+
+export function folderName(path: string): string {
+  return path.split(/[/\\]/).filter(Boolean).at(-1) ?? '';
 }
 
 export function repositoryNameOf(url: string): string {
