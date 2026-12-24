@@ -19,7 +19,7 @@ import (
 	"github.com/theholocoder/loom/bridge/report"
 )
 
-const ProtocolVersion = 8
+const ProtocolVersion = 9
 
 // MaxFrameSize bounds a single frame so a corrupt length can't make the
 // bridge allocate without limit.
@@ -74,10 +74,11 @@ func Serve(r io.Reader, w io.Writer, info Info, machine Machine) error {
 	if machine.ClaudeUsageURL == "" {
 		machine.ClaudeUsageURL = claudeUsageURL
 	}
-	s := &server{info: info, home: machine.Home, wsl: machine.WSL, claudeUsageURL: machine.ClaudeUsageURL, environ: machine.Environ, env: newEnvironment(ctx, machine), channels: newChannels(ctx, out, machine.StopGrace, machine.Shell), uploads: newUploads(), leads: newLeadCalls(ctx, out)}
+	s := &server{out: out, info: info, home: machine.Home, wsl: machine.WSL, claudeUsageURL: machine.ClaudeUsageURL, environ: machine.Environ, env: newEnvironment(ctx, machine), channels: newChannels(ctx, out, machine.StopGrace, machine.Shell), uploads: newUploads(), clones: newRepositoryClones(), leads: newLeadCalls(ctx, out)}
 	var inFlight sync.WaitGroup
 	defer s.channels.wait()
 	defer s.uploads.abortAll()
+	defer s.clones.discardAll()
 	defer inFlight.Wait()
 	defer cancel()
 	for {
@@ -107,11 +108,13 @@ func Serve(r io.Reader, w io.Writer, info Info, machine Machine) error {
 }
 
 type server struct {
+	out            *writer
 	info           Info
 	home           string
 	env            *environment
 	channels       *channels
 	uploads        *uploads
+	clones         *repositoryClones
 	leads          *leadCalls
 	wsl            string
 	environ        []string
@@ -256,6 +259,48 @@ func (s *server) handle(ctx context.Context, req request) response {
 			return reply(nil, err)
 		}
 		return reply(statFiles(params))
+	case "files.ignored":
+		var params ignoredParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(listIgnored(ctx, s.env.get(), params))
+	case "files.readIgnored":
+		var params readIgnoredParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(readIgnored(ctx, s.env.get(), params))
+	case "clone.check":
+		var params cloneCheckParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(checkCloneFolder(params))
+	case "clone.run":
+		var params cloneRunParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(s.clones.run(ctx, s.env.get(), s.out, params))
+	case "clone.writeFile":
+		var params cloneFileParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(s.clones.writeFile(params))
+	case "clone.place":
+		var params cloneParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(s.clones.place(params))
+	case "clone.discard":
+		var params cloneParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return reply(nil, err)
+		}
+		return reply(s.clones.discard(params))
 	case "opencode.probe":
 		var params probeParams
 		if err := decodeParams(req.Params, &params); err != nil {
