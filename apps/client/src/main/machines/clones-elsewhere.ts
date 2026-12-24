@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Commands, LoomApi } from '../../shared/api';
-import type { CloneElsewhere, CloneElsewhereParams, CloneElsewhereState, IgnoredEntry, ProjectClone } from '../../shared/clones';
+import type { CloneElsewhere, CloneElsewhereParams, CloneElsewhereState, ProjectClone } from '../../shared/clones';
 import { UserError } from '../../shared/errors';
 import { machineOf, machineOfName, nameOnMachine, THIS_MACHINE, type MachineNumber } from '../../shared/machine-ids';
 import { Topic } from '../topic';
@@ -8,7 +8,7 @@ import type { LinkedLoom, LinkedLooms } from './linked-looms';
 import { CLONE_FEATURE } from './link-messages';
 import { checkOwnAttachments } from './send-attachments';
 
-export type MergedCommand = Extract<keyof Commands, `clones.${string}`>;
+export type CloneCommand = Extract<keyof Commands, `clones.${string}`>;
 
 interface Job {
   id: string;
@@ -18,15 +18,14 @@ interface Job {
   source: MachineNumber;
   target: MachineNumber;
   stopping: AbortController;
+  sessionAsked: boolean;
 }
-
-type FileToCopy = Pick<IgnoredEntry, 'path' | 'size'>;
 
 class Dismissed extends Error {}
 
 export class ClonesElsewhere {
   readonly topic = new Topic<CloneElsewhere[]>([]);
-  readonly commands: { [C in MergedCommand]: (params: Commands[C]['params']) => Promise<Commands[C]['result']> } = {
+  readonly commands: { [C in CloneCommand]: (params: Commands[C]['params']) => Promise<Commands[C]['result']> } = {
     'clones.start': (params) => this.start(params),
     'clones.retry': (params) => this.retry(params),
     'clones.dismiss': async ({ id }) => this.dismiss(id),
@@ -37,6 +36,7 @@ export class ClonesElsewhere {
   private readonly changed = new Set<() => void>();
   private readonly unsubscribe: () => void;
   private looms = new Map<MachineNumber, LinkedLoom>();
+  private reachable = new Set<MachineNumber>();
 
   constructor(
     private readonly api: LoomApi,
@@ -52,7 +52,7 @@ export class ClonesElsewhere {
   }
 
   private async start(params: CloneElsewhereParams): Promise<{ id: string }> {
-    const job: Job = { id: randomUUID(), params, state: { state: 'cloning', phase: 'preparing' }, leftOut: [], source: machineOf(params.projectId), target: machineOfName(params.environmentId), stopping: new AbortController() };
+    const job: Job = { id: randomUUID(), params, state: { state: 'cloning', phase: 'preparing' }, leftOut: [], source: machineOf(params.projectId), target: machineOfName(params.environmentId), stopping: new AbortController(), sessionAsked: false };
     for (const machine of [job.source, job.target]) this.checkCanClone(machine);
     await checkOwnAttachments(params.session.attachments);
     this.jobs.set(job.id, job);
@@ -71,7 +71,7 @@ export class ClonesElsewhere {
   private dismiss(id: string): void {
     const job = this.jobs.get(id);
     if (!job) return;
-    if (job.state.state === 'starting') throw new UserError('The clone is finished, and its Session is starting.');
+    if (job.sessionAsked) throw new UserError('The clone is finished, and its Session is starting.');
     this.jobs.delete(id);
     job.stopping.abort(new Dismissed());
     this.publish();
@@ -91,7 +91,8 @@ export class ClonesElsewhere {
     const projectId = cloned ?? (await this.clone(job, signal));
     this.show(job, { state: 'starting', projectId });
     await this.connected([job.target], signal);
-    const session = await this.api.invoke('sessions.start', { ...job.params.session, projectId });
+    job.sessionAsked = true;
+    const session = await this.api.invoke('sessions.start', { ...job.params.session, projectId }).finally(() => (job.sessionAsked = false));
     this.show(job, { state: 'started', sessionId: session.id });
   }
 
@@ -121,26 +122,26 @@ export class ClonesElsewhere {
     return { name, color, branchPrefix };
   }
 
-  private async filesToCopy({ source, params }: Job, signal: AbortSignal): Promise<FileToCopy[]> {
-    const files = new Map<string, FileToCopy>();
+  private async filesToCopy({ source, params }: Job, signal: AbortSignal): Promise<string[]> {
+    const files = new Set<string>();
     for (const { path, folder } of params.files) {
       if (!folder) {
-        files.set(path, { path, size: 0 });
+        files.add(path);
         continue;
       }
       const { entries, truncated } = await this.steadily([source], signal, () => this.api.invoke('projects.ignoredFiles', { id: params.projectId, folder: path }));
       if (truncated) throw new UserError(`"${path}" holds too many files to copy. Untick it, or copy it yourself.`);
-      for (const entry of entries) files.set(entry.path, entry);
+      for (const entry of entries) files.add(entry.path);
     }
-    return [...files.values()];
+    return [...files];
   }
 
-  private async copy(job: Job, id: string, files: FileToCopy[], signal: AbortSignal): Promise<void> {
+  private async copy(job: Job, id: string, files: string[], signal: AbortSignal): Promise<void> {
     job.leftOut = [];
-    for (const [copied, file] of files.entries()) {
+    for (const [copied, path] of files.entries()) {
       this.show(job, { state: 'copying', copied, total: files.length });
-      const written = await this.steadily([job.source, job.target], signal, () => this.copyFile(job.params.projectId, id, file.path, signal));
-      if (!written) job.leftOut.push(file.path);
+      const written = await this.steadily([job.source, job.target], signal, () => this.copyFile(job.params.projectId, id, path, signal));
+      if (!written) job.leftOut.push(path);
     }
     this.show(job, { state: 'copying', copied: files.length, total: files.length });
   }
@@ -236,10 +237,11 @@ export class ClonesElsewhere {
   }
 
   private update(looms: readonly LinkedLoom[]): void {
-    const before = this.looms;
     this.looms = new Map(looms.map((loom) => [loom.machine.number, loom]));
-    for (const [number, { machine }] of before) {
-      if (machine.link?.state === 'connected' && !this.isConnected(number)) this.drops.set(number, (this.drops.get(number) ?? 0) + 1);
+    const before = this.reachable;
+    this.reachable = new Set([...this.looms.keys()].filter((number) => this.isConnected(number)));
+    for (const number of before) {
+      if (!this.reachable.has(number)) this.drops.set(number, (this.drops.get(number) ?? 0) + 1);
     }
     for (const { source, target, stopping } of this.jobs.values()) {
       if (![source, target].every((machine) => this.isLinked(machine))) stopping.abort(new UserError('That machine is no longer linked.'));

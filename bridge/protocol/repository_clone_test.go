@@ -273,6 +273,72 @@ func TestFilesAreCopiedIntoACloneInChunks(t *testing.T) {
 	}
 }
 
+func TestACopiedFileTheCloneDoesNotIgnoreStaysOutOfItsChanges(t *testing.T) {
+	f := startCloning(t)
+	path := f.cloneTo("app")
+	names := []string{".env", "odd [a] name*.txt", "#notes ", "deep/!x"}
+	if runtime.GOOS == "windows" {
+		names = []string{".env", "odd [a] name.txt", "deep/!x"}
+	}
+	for i, name := range names {
+		f.copyFile(i+2, name, "TOKEN=abc")
+	}
+	f.call(20, "clone.place", map[string]any{"clone": "c1"})
+	if got := git(t, path, "status", "--porcelain"); got != "" {
+		t.Errorf("status = %q, want no change", got)
+	}
+	write(t, filepath.Join(path, "odd a name.txt"), "mine", 0o644)
+	if got := git(t, path, "status", "--porcelain"); got == "" {
+		t.Error("the rules hide more than the copied files")
+	}
+}
+
+func TestACopiedFileTheRepositoryAsksToTrackFailsTheClone(t *testing.T) {
+	f := startCloning(t)
+	write(t, filepath.Join(f.remote, ".gitignore"), "!.env\n", 0o644)
+	git(t, f.remote, "add", ".")
+	git(t, f.remote, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Track it")
+	path := f.cloneTo("app")
+	f.copyFile(2, ".env", "TOKEN=abc")
+	if errObj := f.errorOf(3, "clone.place", map[string]any{"clone": "c1"}); errObj["code"] != "not_ignored" {
+		t.Errorf("clone.place error = %v, want not_ignored", errObj)
+	}
+	assertNothingAt(t, path)
+}
+
+func TestACloneIsNeverAFolderOfGitsOwn(t *testing.T) {
+	f := startCloning(t)
+	for i, name := range []string{".git", ".GIT/app", "app/.git/hooks"} {
+		path := filepath.Join(f.parent, filepath.FromSlash(name))
+		if errObj := f.errorOf(2*i+1, "clone.check", map[string]any{"path": path}); errObj["code"] != "unsafe_path" {
+			t.Errorf("clone.check %s: error = %v", name, errObj)
+		}
+		if errObj := f.errorOf(2*i+2, "clone.run", map[string]any{"clone": "c1", "url": f.url(), "path": path}); errObj["code"] != "unsafe_path" {
+			t.Errorf("clone.run %s: error = %v", name, errObj)
+		}
+	}
+	assertNothingAt(t, f.parent)
+}
+
+func TestACloneSweepsWhatAKilledBridgeLeftLongAgo(t *testing.T) {
+	f := startCloning(t)
+	long := time.Now().Add(-8 * 24 * time.Hour)
+	for name, when := range map[string]time.Time{".loom-clone-1": long, ".loom-clone-2": time.Now(), ".loom-clone-mine": long} {
+		inside := map[bool]string{true: "notes", false: "r"}[name == ".loom-clone-mine"]
+		write(t, filepath.Join(f.parent, name, inside, ".env"), "TOKEN=abc", 0o600)
+		if err := os.Chtimes(filepath.Join(f.parent, name), when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.cloneTo("app")
+	assertNothingAt(t, filepath.Join(f.parent, ".loom-clone-1"))
+	for _, kept := range []string{".loom-clone-2", ".loom-clone-mine"} {
+		if _, err := os.Stat(filepath.Join(f.parent, kept)); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestACopiedFileNeverReplacesOneOfTheRepository(t *testing.T) {
 	f := startCloning(t)
 	path := f.cloneTo("app")
@@ -405,6 +471,8 @@ func TestAFolderReadOnlyByItsOwnerMakesItsFilesPrivate(t *testing.T) {
 		t.Skip("Windows has no such modes")
 	}
 	repo := ignoringRepo(t)
+	write(t, filepath.Join(repo, "group.log"), "shared", 0o640)
+	write(t, filepath.Join(repo, "open.log"), "shared", 0o644)
 	write(t, filepath.Join(repo, "secrets", "key.pem"), "key", 0o644)
 	if err := os.Chmod(filepath.Join(repo, "secrets"), 0o700); err != nil {
 		t.Fatal(err)
@@ -412,5 +480,11 @@ func TestAFolderReadOnlyByItsOwnerMakesItsFilesPrivate(t *testing.T) {
 	p := startBridgeWithGit(t)
 	if got := p.call(1, "files.readIgnored", map[string]any{"checkout": repo, "path": "secrets/key.pem", "offset": 0, "length": 9}); got["private"] != true {
 		t.Errorf("read = %v, want it private", got)
+	}
+	if got := p.call(2, "files.readIgnored", map[string]any{"checkout": repo, "path": "group.log", "offset": 0, "length": 9}); got["private"] != true {
+		t.Errorf("read = %v, want what other users can't read to stay private", got)
+	}
+	if got := p.call(3, "files.readIgnored", map[string]any{"checkout": repo, "path": "open.log", "offset": 0, "length": 9}); got["private"] == true {
+		t.Errorf("read = %v, want it open", got)
 	}
 }

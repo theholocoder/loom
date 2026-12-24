@@ -11,6 +11,7 @@ describe('the address a Project is cloned from', () => {
     ['https://git.example.com/app.git?token=hunter2#hunter2', 'https://git.example.com/app.git'],
     ['ssh://git@git.example.com:2222/acme/app.git', 'ssh://git@git.example.com:2222/acme/app.git'],
     ['ssh://git:hunter2@git.example.com/acme/app.git', 'ssh://git@git.example.com/acme/app.git'],
+    ['ssh://git%3Ahunter2@git.example.com/app.git', 'ssh://git@git.example.com/app.git'],
     ['ssh://git@[::1]:2222/app.git', 'ssh://git@[::1]:2222/app.git'],
     ['git@github.com:acme/app.git\n', 'git@github.com:acme/app.git'],
     ['github.com:acme/app.git', 'github.com:acme/app.git'],
@@ -47,6 +48,8 @@ describe('the address a Project is cloned from', () => {
     ['https://github.com/acme/app/', 'app'],
     ['git@github.com:app.git', 'app'],
     ['git@github.com:acme/..', 'project'],
+    ['git@github.com:acme/.git.git', 'project'],
+    ['https://github.com/acme/GIT~1', 'project'],
     ['git@github.com:acme/a|b?.git', 'a-b-'],
   ])('%s is cloned in a folder named %s', (url, name) => {
     expect(repositoryNameOf(url)).toBe(name);

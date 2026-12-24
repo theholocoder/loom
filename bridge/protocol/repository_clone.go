@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ const (
 	clonedFolder       = "r"
 	cloneProtocols     = "https:ssh"
 	maxCloneLine       = 64 << 10
+	abandonedAfter     = 7 * 24 * time.Hour
 )
 
 type repositoryClones struct {
@@ -57,11 +59,21 @@ func checkCloneFolder(params cloneCheckParams) (*cloneCheckResult, *Error) {
 	if !filepath.IsAbs(params.Path) {
 		return nil, &Error{Code: "bad_params", Message: "clone.check needs a whole path"}
 	}
+	if failed := refuseGitFolder(params.Path); failed != nil {
+		return nil, failed
+	}
 	inUse, err := folderInUse(params.Path)
 	if err != nil {
 		return nil, &Error{Code: "stat_failed", Message: err.Error()}
 	}
 	return &cloneCheckResult{InUse: inUse}, nil
+}
+
+func refuseGitFolder(folder string) *Error {
+	if slices.ContainsFunc(strings.Split(filepath.ToSlash(folder), "/"), isGitFolderName) {
+		return &Error{Code: "unsafe_path", Message: fmt.Sprintf("%s is a folder of git's own", folder)}
+	}
+	return nil
 }
 
 type cloneRunParams struct {
@@ -84,6 +96,9 @@ type cloneProgressEvent struct {
 func (cs *repositoryClones) run(ctx context.Context, env shellenv.Env, out *writer, params cloneRunParams) (*cloneRunResult, *Error) {
 	if params.Clone == "" || params.URL == "" || !filepath.IsAbs(params.Path) {
 		return nil, &Error{Code: "bad_params", Message: "clone.run needs a clone, a url and a whole path"}
+	}
+	if failed := refuseGitFolder(params.Path); failed != nil {
+		return nil, failed
 	}
 	gitPath, err := env.LookPath("git")
 	if err != nil {
@@ -150,9 +165,23 @@ func (c *repositoryClone) stage() error {
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
 	}
+	sweepAbandoned(parent)
 	staging, err := os.MkdirTemp(parent, cloneFolderPattern)
 	c.staging = staging
 	return err
+}
+
+func sweepAbandoned(parent string) {
+	left, _ := filepath.Glob(filepath.Join(parent, cloneFolderPattern))
+	for _, staging := range left {
+		info, err := os.Lstat(staging)
+		if err != nil || !info.IsDir() || time.Since(info.ModTime()) < abandonedAfter {
+			continue
+		}
+		if entries, err := os.ReadDir(staging); err == nil && len(entries) == 1 && entries[0].Name() == clonedFolder && entries[0].IsDir() {
+			_ = removeAll(staging)
+		}
+	}
 }
 
 func (c *repositoryClone) remove() error {
@@ -298,23 +327,30 @@ type cloneParams struct {
 	Clone string `json:"clone"`
 }
 
-func (cs *repositoryClones) place(params cloneParams) (*struct{}, *Error) {
+func (cs *repositoryClones) place(ctx context.Context, env shellenv.Env, params cloneParams) (*struct{}, *Error) {
 	c := cs.find(params.Clone)
 	if c == nil {
 		return nil, unknownClone(params.Clone)
 	}
-	if failed := c.place(); failed != nil {
+	if failed := c.place(ctx, env); failed != nil {
 		return nil, failed
 	}
 	cs.take(params.Clone)
 	return &struct{}{}, nil
 }
 
-func (c *repositoryClone) place() *Error {
+func (c *repositoryClone) place(ctx context.Context, env shellenv.Env) *Error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.cloned {
 		return notCloned()
+	}
+	gitPath, err := env.LookPath("git")
+	if err != nil {
+		return &Error{Code: "not_found", Message: "git is not on the PATH"}
+	}
+	if failed := c.ignoreCopied(gitLister(ctx, env, gitPath, filepath.Join(c.staging, clonedFolder))); failed != nil {
+		return failed
 	}
 	if failed := c.checkFree(); failed != nil {
 		return failed

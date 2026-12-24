@@ -60,7 +60,7 @@ import { Dates, dateSettingsOf, ownLocale } from '../shared/dates';
 import type { Schedule } from '../shared/schedules';
 import type { CannotUpdate, MachineInView } from '../shared/machines';
 import type { LinkedLoom, LinkedLooms } from './machines/linked-looms';
-import type { MergedCommand } from './machines/clones-elsewhere';
+import type { CloneCommand } from './machines/clones-elsewhere';
 import { OwnUpdate } from './own-update';
 import { MergedApi } from './machines/merged-api';
 
@@ -730,7 +730,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     projectClone: (params, listener) => projectClones.subscribe(params, listener),
     subagentTranscript: ({ sessionId, subagentId }, listener) => sessionService.subscribeSubagentTranscript(sessionId, subagentId, listener),
   };
-  const commands: { [C in Exclude<keyof Commands, MergedCommand>]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> } = {
+  const commands: { [C in Exclude<keyof Commands, CloneCommand>]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> } = {
     'environments.list': () => environments.value,
     'environments.detect': async () => {
       await listDistros();

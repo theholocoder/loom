@@ -62,9 +62,11 @@ const NETWORK_URL = /^(https|ssh):\/\/(?:([^/?#]*)@)?((?:\[[0-9a-f:.]+\]|[^\s/@:
 const SCP_URL = /^(?:([^\s/@:-][^\s/@:]*)@)?([^\s/@:-][^\s/@:]+):(?![:-])([^:].*)$/;
 const URL_WITH_A_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 const PASSWORD_BEFORE_A_HOST = /^[^@/]*:[^/]*@/;
+const PASSWORD_MARK = /:|%3a/i;
+const A_FOLDER_OF_GITS_OWN = /^(?:\.*|\.git[. ]*|git~\d+)$/i;
 const CONTROL_CHARACTER = /\p{Cc}/u;
 
-export const CLONE_URL_RULE = 'Loom clones over https or ssh only.';
+const CLONE_URL_RULE = 'Loom clones over https or ssh only.';
 
 export function cloneUrl(origin: string): string {
   const url = origin.trim();
@@ -73,7 +75,7 @@ export function cloneUrl(origin: string): string {
   if (network) {
     const [, scheme, credentials, host, path] = network as unknown as [string, string, string | undefined, string, string];
     const protocol = scheme.toLowerCase();
-    const user = protocol === 'ssh' ? credentials?.split(':')[0] : undefined;
+    const user = protocol === 'ssh' ? credentials?.split(PASSWORD_MARK)[0] : undefined;
     if (user?.startsWith('-')) throw new UserError(CLONE_URL_RULE);
     return `${protocol}://${user ? `${user}@` : ''}${host}${path}`;
   }
@@ -88,5 +90,5 @@ export function repositoryNameOf(url: string): string {
     .split(/[/:\\]/)
     .at(-1)!;
   const folder = name.replaceAll(/[<>"|?*]/g, '-');
-  return /^\.*$/.test(folder) ? 'project' : folder;
+  return A_FOLDER_OF_GITS_OWN.test(folder) ? 'project' : folder;
 }

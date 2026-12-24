@@ -47,7 +47,7 @@ export class OwnUpdate {
 
   private async go(agreedTo: number): Promise<void> {
     if (this.updates.status.value.state !== 'ready') {
-      if (!(await this.updates.look())) throw new UserError('There is no newer version of Loom to install there yet.');
+      if (!(await this.updates.look())) throw new UserError('Loom found no newer version there. If there is one, check that machine\'s internet connection.');
       this.checkAgreed(agreedTo);
     }
     this.show({ state: 'restarting' });

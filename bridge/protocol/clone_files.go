@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -152,6 +153,50 @@ func copiedMode(private, executable bool) os.FileMode {
 	}
 	return mode
 }
+
+func (c *repositoryClone) ignoreCopied(git listNames) *Error {
+	names := slices.Sorted(maps.Keys(c.copied))
+	shown, failed := notIgnored(git, names)
+	if failed != nil || len(shown) == 0 {
+		return failed
+	}
+	if err := exclude(filepath.Join(c.staging, clonedFolder, ".git", "info"), shown); err != nil {
+		return &Error{Code: "write_failed", Message: err.Error()}
+	}
+	shown, failed = notIgnored(git, shown)
+	if failed == nil && len(shown) > 0 {
+		return &Error{Code: "not_ignored", Message: fmt.Sprintf("%q would show as a change in the clone: this repository asks git not to ignore it", shown[0])}
+	}
+	return failed
+}
+
+func notIgnored(git listNames, names []string) ([]string, *Error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	ignored, failed := whichIgnored(git, names)
+	return slices.DeleteFunc(slices.Clone(names), func(name string) bool { return ignored[name] }), failed
+}
+
+func exclude(info string, names []string) error {
+	if err := os.MkdirAll(info, 0o755); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(filepath.Join(info, "exclude"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	if err != nil {
+		return err
+	}
+	rules := "\n"
+	for _, name := range names {
+		if !strings.ContainsAny(name, "\r\n") {
+			rules += "/" + excludedLiterally.Replace(name) + "\n"
+		}
+	}
+	_, err = file.WriteString(rules)
+	return errors.Join(err, file.Close())
+}
+
+var excludedLiterally = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, " ", `\ `)
 
 type ignoredParams struct {
 	Checkout string `json:"checkout"`
@@ -374,7 +419,7 @@ func readIgnored(ctx context.Context, env shellenv.Env, params readIgnoredParams
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, &Error{Code: "read_failed", Message: err.Error()}
 	}
-	return &readIgnoredResult{Data: data[:read], Size: info.Size(), Private: ownerOnly(root, append(folders, params.Path)), Executable: runtime.GOOS != "windows" && info.Mode()&0o100 != 0}, nil
+	return &readIgnoredResult{Data: data[:read], Size: info.Size(), Private: hiddenFromOthers(root, folders, params.Path), Executable: runtime.GOOS != "windows" && info.Mode()&0o100 != 0}, nil
 }
 
 func checkIgnored(ctx context.Context, env shellenv.Env, checkout, name string) *Error {
@@ -392,9 +437,12 @@ func checkIgnored(ctx context.Context, env shellenv.Env, checkout, name string) 
 	return nil
 }
 
-func ownerOnly(root *os.Root, names []string) bool {
-	return runtime.GOOS != "windows" && slices.ContainsFunc(names, func(name string) bool {
+func hiddenFromOthers(root *os.Root, folders []string, file string) bool {
+	lacks := func(name string, bit os.FileMode) bool {
 		info, err := root.Lstat(name)
-		return err != nil || info.Mode().Perm()&0o077 == 0
+		return err != nil || info.Mode().Perm()&bit == 0
+	}
+	return runtime.GOOS == "windows" || lacks(file, 0o004) || slices.ContainsFunc(append([]string{"."}, folders...), func(folder string) bool {
+		return lacks(folder, 0o001)
 	})
 }

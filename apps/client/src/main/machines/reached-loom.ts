@@ -158,7 +158,7 @@ export class ReachedLoom implements LinkedLoom {
     try {
       await new Promise<void>((resolve, reject) => {
         this.installing = { id, working, resolve, reject };
-        timer = this.options.clock.setTimeout(() => reject(new UserError(`${this.name} didn't answer. Check there whether it is updating.`)), INSTALL_ANSWER_WITHIN_MS);
+        timer = this.options.clock.setTimeout(() => reject(this.didNotAnswerInstall()), INSTALL_ANSWER_WITHIN_MS);
         if (this.wire) this.wire.send({ type: 'install', id, working });
         else void this.connect();
       });
@@ -177,8 +177,12 @@ export class ReachedLoom implements LinkedLoom {
     this.options.onChange();
   }
 
+  private didNotAnswerInstall(): UserError {
+    return new UserError(`${this.name} didn't answer. Check there whether it is updating.`);
+  }
+
   private failed(reason: OfflineReason | undefined): void {
-    this.installing?.reject(new UserError(`${this.name} didn't answer. Check there whether it is updating.`));
+    this.installing?.reject(this.didNotAnswerInstall());
     if (reason) this.goOffline(reason);
     else if (this.state.state === 'incompatible' || this.state.state === 'offline') this.setState({ state: 'offline', ...this.since });
     this.retryLater();

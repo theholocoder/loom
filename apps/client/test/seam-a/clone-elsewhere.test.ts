@@ -35,10 +35,19 @@ async function apart() {
   const there = nameOnMachine(number, 'native');
   const folder = join(far.home, 'loom', 'projects', 'app').replaceAll('\\', '/');
   const start = (params: Partial<CloneElsewhereParams> = {}) => laptop.api.invoke('clones.start', { projectId: laptop.project.id, environmentId: there, path: folder, files: [], session, ...params });
-  return { laptop, workstation, origin, ssh, url, number, there, folder, cable, port, start };
+  return { laptop, workstation, ssh, url, number, there, folder, cable, port, start };
 }
 
 const projectsOf = async ({ ownApi }: RunningLoom) => (await ownApi.invoke('projects.list')).length;
+
+function stagedFiles(folder: string): string[] {
+  return (existsSync(dirname(folder)) ? readdirSync(dirname(folder)) : [])
+    .filter((name) => name.startsWith('.loom-clone-'))
+    .flatMap((name) => {
+      const clone = join(dirname(folder), name, 'r');
+      return existsSync(clone) ? readdirSync(clone).map((file) => join(clone, file)) : [];
+    });
+}
 
 function nothingLeftBeside(folder: string): void {
   expect(existsSync(folder)).toBe(false);
@@ -94,6 +103,7 @@ describe('a Project missing on a linked machine', () => {
       expect(statSync(join(folder, '.env')).mode & 0o077).toBe(0);
       expect(statSync(join(folder, 'local/a/run.sh')).mode & 0o100).toBe(0o100);
     }
+    expect(git(folder, 'status', '--porcelain')).toBe('');
     expect(await projectsOf(workstation)).toBe(2);
   });
 
@@ -110,7 +120,7 @@ describe('a Project missing on a linked machine', () => {
   });
 
   it("shows git's own error, keeps the first prompt, and starts it when tried again", async () => {
-    const { laptop, workstation, origin, folder, start } = await apart();
+    const { laptop, workstation, folder, start } = await apart();
     const { api, checkout } = laptop;
     const url = git(checkout, 'remote', 'get-url', 'origin');
     git(checkout, 'remote', 'set-url', 'origin', url.replace('app.git', 'gone.git'));
@@ -122,7 +132,6 @@ describe('a Project missing on a linked machine', () => {
     expect(await projectsOf(workstation)).toBe(1);
 
     git(checkout, 'remote', 'set-url', 'origin', url);
-    expect(existsSync(origin)).toBe(true);
     await api.invoke('clones.retry', { id: failed!.id });
     const [done] = await waitFor(api, 'clones', only('started'));
     const said = await waitFor(api, 'transcript', (list) => list.some((i) => i.kind === 'user'), { sessionId: (done as { sessionId: number }).sessionId });
@@ -198,7 +207,24 @@ describe('a Project missing on a linked machine', () => {
     expect(await projectsOf(workstation)).toBe(2);
   });
 
-  it('sends its files again after a drop', async () => {
+  it('sends a file again from its start after a drop halfway', async () => {
+    const { laptop, folder, cable, port, start } = await apart();
+    const long = Buffer.alloc(16 * 1024 * 1024, 'KEY=value');
+    writeFileSync(join(laptop.checkout, '.env'), long);
+    await start({ files: [{ path: '.env' }] });
+    await waitFor(laptop.api, 'clones', only('copying'));
+    await until(() => stagedFiles(folder).some((path) => path.endsWith('.env') && statSync(path).size > 0));
+    cable.leadTo(1);
+    cable.cut();
+    const [cut] = await waitFor(laptop.api, 'clones', ([clone]) => clone?.reconnecting === 'workstation');
+    expect(cut).toMatchObject({ state: 'copying', copied: 0, total: 1 });
+    cable.leadTo(port);
+    laptop.clock.advance(30_000);
+    await waitFor(laptop.api, 'clones', only('started'));
+    expect(readFileSync(join(folder, '.env')).equals(long)).toBe(true);
+  });
+
+  it('sends its files after a drop before they left', async () => {
     const { laptop, ssh, folder, cable, port, start } = await apart();
     put(laptop.checkout, '.env', 'A=1\n');
     ssh.far.hold();
@@ -224,7 +250,7 @@ describe('a Project missing on a linked machine', () => {
     cable.cut();
     await waitFor(laptop.api, 'clones', ([clone]) => clone?.reconnecting === 'workstation');
     ssh.far.release();
-    await until(() => readdirSync(dirname(folder)).some((name) => existsSync(join(dirname(folder), name, 'r', 'README.md'))));
+    await until(() => stagedFiles(folder).some((path) => path.endsWith('README.md')));
     for (let day = 0; day < 2; day++) await workstation.elapse(24 * 60 * 60_000);
     await until(() => !existsSync(join(workstation.machine.home, 'loom')));
   });
@@ -273,11 +299,11 @@ describe('a Project missing on a linked machine', () => {
     await ownApi.invoke('projects.clone', { id, environmentId: 'native', url, path: folder, awaitsFiles: true, project: look });
     await waitFor(ownApi, 'projectClone', (clone) => clone.state === 'awaiting-files', { id });
     const write = (path: string) => ownApi.invoke('projects.writeClonedFile', { id, path, offset: 0, data: Buffer.from('owned') });
-    for (const path of ['../../escaped', '/tmp/loom-escaped', '.git/hooks/post-checkout', '.GIT/config', 'a/../../escaped', '.']) await expect(write(path)).rejects.toThrow();
+    for (const path of ['../../escaped', '/tmp/loom-escaped', '.git/hooks/post-checkout', '.GIT/config', 'a/../../escaped', '.']) await expect(write(path)).rejects.toThrow('Loom refuses the path');
     if (!onWindows) {
       const staged = readdirSync(dirname(folder)).find((name) => name.startsWith('.loom-clone-'))!;
       symlinkSync(machine.home, join(dirname(folder), staged, 'r', 'out'));
-      await expect(write('out/escaped')).rejects.toThrow();
+      await expect(write('out/escaped')).rejects.toThrow('it leads elsewhere');
       expect(existsSync(join(machine.home, 'escaped'))).toBe(false);
     }
     expect(await write('README.md')).toEqual({ written: false });

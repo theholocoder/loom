@@ -1,6 +1,7 @@
 import type { Commands, Project } from '../../shared/api';
 import { branchPrefixError } from '../../shared/branches';
 import { cloneUrl, repositoryNameOf, type ClonedProject, type CloneFolder, type CloneProgress, type ProjectClone } from '../../shared/clones';
+import { pathInEnvironment } from '../../shared/environment-paths';
 import { UserError } from '../../shared/errors';
 import { isProjectColor, projectNameError } from '../../shared/projects';
 import { checkRootedPath } from '../../shared/settings';
@@ -52,7 +53,7 @@ export class ProjectClones {
     const environment = this.options.environment(environmentId);
     await environment.ready();
     const typed = path ?? `${this.options.projectsRoot().replace(/[/\\]+$/, '')}/${repositoryNameOf(cloneUrl(url))}`;
-    const folder = folderIn(environment, typed);
+    const folder = folderIn(environment, pathInEnvironment(environmentId, typed));
     return { path: folder, ...(await environment.request<{ inUse: boolean }>('clone.check', REQUEST_TIMEOUT_MS, { path: folder })) };
   }
 
@@ -123,16 +124,25 @@ export class ProjectClones {
     }
   }
 
-  private async place({ environment, params, path, status }: Clone): Promise<void> {
+  private async place(clone: Clone): Promise<void> {
+    const { environment, params, path, status } = clone;
     await environment.request('clone.place', REQUEST_TIMEOUT_MS, { clone: params.id });
     let project: Project;
     try {
+      if (clone.cancelled) throw new Error('cancelled');
       project = await this.options.link({ environmentId: params.environmentId, path }, params.project);
     } catch (error) {
-      await environment.request('files.remove', REMOVE_TIMEOUT_MS, { path });
+      await this.removePlaced(environment, path);
       throw error;
     }
     status.set({ state: 'done', projectId: project.id });
+  }
+
+  private async removePlaced(environment: CloneEnvironment, path: string): Promise<void> {
+    const remove = () => environment.request('files.remove', REMOVE_TIMEOUT_MS, { path });
+    await remove().catch(() => {
+      void environment.ready().then(remove).catch((error: unknown) => console.warn('could not remove a clone that is no Project:', error));
+    });
   }
 
   private async fail(clone: Clone, error: unknown): Promise<void> {

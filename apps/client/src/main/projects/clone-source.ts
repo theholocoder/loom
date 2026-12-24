@@ -7,7 +7,7 @@ import { GIT_TIMEOUT_MS } from './forge';
 const LIST_TIMEOUT_MS = 90_000;
 const READ_TIMEOUT_MS = 60_000;
 
-export const COPY_CHUNK_BYTES = 1024 * 1024;
+const COPY_CHUNK_BYTES = 1024 * 1024;
 
 export async function cloneSourceOf(call: BridgeCall, { name, checkout }: Project): Promise<{ url: string }> {
   const origin = await exec(call, 'git', ['-C', checkout.path, 'remote', 'get-url', 'origin'], GIT_TIMEOUT_MS);

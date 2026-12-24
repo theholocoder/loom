@@ -4,6 +4,7 @@ import { app, BrowserWindow, dialog, Menu, nativeTheme, Notification, shell } fr
 import type { AppUpdater } from 'electron-updater';
 import { DEFAULT_APPEARANCE, windowLook, type Appearance, type WindowLook } from '../shared/appearance';
 import { BROWSER_OVERLAY } from '../shared/browser';
+import { UserError } from '../shared/errors';
 import { MIN_WINDOW } from '../shared/window';
 import { AVATAR_IMAGE_TYPES } from '../shared/projects';
 import { systemClock } from './clock';
@@ -169,7 +170,6 @@ function releaseUpdater(): Updater | undefined {
       if (message !== null && !(await askToQuit(message))) return;
       quitConfirmed = true;
       const autoUpdater = await loaded();
-      autoUpdater.on('error', (error) => console.error('Loom could not install its update:', error));
       if (process.platform === 'linux') {
         if (restartingForUpdate) return;
         restartingForUpdate = true;
@@ -184,7 +184,14 @@ function releaseUpdater(): Updater | undefined {
         app.quit();
         return;
       }
-      autoUpdater.quitAndInstall(agreed, true);
+      await new Promise<never>((_, reject) => {
+        autoUpdater.once('error', (error) => {
+          console.error('Loom could not install its update:', error);
+          quitConfirmed = false;
+          reject(new UserError('Loom could not install its update. Try again.'));
+        });
+        autoUpdater.quitAndInstall(agreed, true);
+      });
     },
   };
 }

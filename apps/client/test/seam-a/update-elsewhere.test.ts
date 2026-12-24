@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Session } from '../../src/shared/api';
+import { UserError } from '../../src/shared/errors';
 import { ManualClock, until, waitFor } from './harness';
 import { cableTo, linkIs, linkTwo, showCode, startMachine, type TestMachine, type TestMachineOptions } from './loopback-links';
 import { StandInUpdater } from './stand-in-updater';
@@ -80,6 +81,17 @@ describe('a linked machine that has not downloaded an update', () => {
     await until(() => updater.installs.length === 1);
   });
 
+  it('offers it again when it could not be installed', async () => {
+    const updater = new StandInUpdater();
+    updater.quitAndInstall = () => Promise.reject(new UserError('Loom could not install its update. Try again.'));
+    const { laptop } = await linked({ updater });
+    updater.answer('2.0.0');
+    await laptop.until(({ linked: [machine] }) => machine?.update?.state === 'ready');
+    await update(laptop);
+    await laptop.until(({ linked: [machine] }) => machine?.update?.problem !== undefined);
+    expect(seen(laptop)).toEqual({ state: 'ready', version: '2.0.0', working: 0, problem: 'Loom could not install its update. Try again.' });
+  });
+
   it('says there is none', async () => {
     const updater = new StandInUpdater();
     const { laptop } = await linked({ updater });
@@ -88,7 +100,7 @@ describe('a linked machine that has not downloaded an update', () => {
     await until(() => updater.checks.length === 1);
     updater.answer(null);
     await laptop.until(({ linked: [machine] }) => machine?.update?.problem !== undefined);
-    expect(seen(laptop)).toEqual({ state: 'none', working: 0, problem: 'There is no newer version of Loom to install there yet.' });
+    expect(seen(laptop)).toEqual({ state: 'none', working: 0, problem: "Loom found no newer version there. If there is one, check that machine's internet connection." });
     expect(updater.installs).toEqual([]);
   });
 

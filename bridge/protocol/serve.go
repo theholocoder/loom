@@ -294,7 +294,7 @@ func (s *server) handle(ctx context.Context, req request) response {
 		if err := decodeParams(req.Params, &params); err != nil {
 			return reply(nil, err)
 		}
-		return reply(s.clones.place(params))
+		return reply(s.clones.place(ctx, s.env.get(), params))
 	case "clone.discard":
 		var params cloneParams
 		if err := decodeParams(req.Params, &params); err != nil {

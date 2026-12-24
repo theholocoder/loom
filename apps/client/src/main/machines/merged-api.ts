@@ -2,7 +2,7 @@ import type { CommandName, Commands, LoomApi, TopicArgs, TopicName, TopicParams,
 import { UserError } from '../../shared/errors';
 import { THIS_MACHINE, type MachineNumber } from '../../shared/machine-ids';
 import type { Clock } from '../clock';
-import { ClonesElsewhere, type MergedCommand } from './clones-elsewhere';
+import { ClonesElsewhere, type CloneCommand } from './clones-elsewhere';
 import { idsHere, idsOnOwner, type MachineIds, type Translate } from './id-translation';
 import type { LinkedLooms } from './linked-looms';
 import { LinkedMachines } from './linked-machines';
@@ -52,7 +52,7 @@ export class MergedApi implements LoomApi {
       if (owner !== THIS_MACHINE) throw this.unavailableOn(owner);
       return invokeOwn();
     }
-    if (Object.hasOwn(this.clones.commands, command)) return this.clones.commands[command as MergedCommand](params as never);
+    if (Object.hasOwn(this.clones.commands, command)) return this.clones.commands[command as CloneCommand](params as never);
     if (!Object.hasOwn(COMMAND_ROUTES, command)) return invokeOwn();
     const route = COMMAND_ROUTES[command as keyof typeof COMMAND_ROUTES] as AnyRoute;
     switch (route.to) {

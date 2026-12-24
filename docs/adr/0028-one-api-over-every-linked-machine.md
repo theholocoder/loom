@@ -34,12 +34,12 @@ The owning Loom decides. It refuses when more Sessions are working than the user
 
 The Loom that owns the new clone runs it, and the Loom the user is looking at leads: it reads the source's `origin`, asks for the clone, sends the ignored files, then starts the Session.
 
-- **The clone doesn't need the link.** It has an id the leading Loom makes, so asking twice after a drop starts one clone. It lands in a hidden folder beside its place, `.loom-clone-*`, and is renamed into place at the end. A failed or cancelled clone is removed with the folders made for it. One that waits for files is removed after 24 hours without any.
+- **The clone doesn't need the link.** It has an id the leading Loom makes, so asking twice after a drop starts one clone. It lands in a hidden folder beside its place, `.loom-clone-*`, and is renamed into place at the end. A failed or cancelled clone is removed with the folders made for it. If the bridge is killed, its hidden folder stays, and the next clone beside it removes it after a week. One that waits for files is removed after 24 hours without any.
 - **No credentials travel.** The user and password of an https address, its query and its fragment, and the password of an ssh one, are cut before the address leaves the machine, again on the machine that clones, and from what git prints.
 - **Only https and ssh.** Plain http is refused, since the sign-in of the other machine's git would travel in the clear. So are paths, `file:`, `ext::` and anything that starts with `-`. git is told the same through `GIT_ALLOW_PROTOCOL`.
 - **git never asks.** No terminal, no password helper window, and ssh in batch mode: git fails and the user reads its error.
-- **Ignored files** are read only when git ignores them and the user ticked them, and go through the leading Loom's memory in chunks of 1 MiB. The bridge refuses to write outside the clone, through a link, or in `.git`, and leaves out a file the repository has.
-- **The first prompt is kept in memory** by the leading Loom. If it quits, a clone without files to send still finishes, and its Session doesn't start.
+- **Ignored files** are read only when git ignores them and the user ticked them, and go through the leading Loom's memory in chunks of 1 MiB. The bridge refuses to write outside the clone, through a link, or in `.git`, and leaves out a file the repository has. A copied file is readable by its owner only, unless every user could read the first one. One that the clone wouldn't ignore is added to its `.git/info/exclude`, so that no Session commits it; the clone fails if the repository asks git to track it.
+- **The first prompt is kept in memory** by the leading Loom. If it quits, a clone without files to send still finishes, and its Session doesn't start. Once the Project is added there, the clone is over: dismissing it no longer removes it.
 
 An older Loom without cloning says so through the features of its `hello`, and the user is asked to update it.
 

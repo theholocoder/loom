@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, waitFor } from './harness';
 import { StandInUpdater } from './stand-in-updater';
-import { UPDATE_CHECK_INTERVAL_MS, updatesItself } from '../../src/main/updates';
+import { UPDATE_CHECK_INTERVAL_MS, updatesItself, whyNoUpdates } from '../../src/main/updates';
 
 describe('Loom updates itself', () => {
   it.each([
@@ -17,6 +17,14 @@ describe('Loom updates itself', () => {
   ] as const)('in %s: %s', (_, updates, build) => {
     expect(updatesItself(build)).toBe(updates);
   });
+});
+
+it.each([
+  ['development', { packaged: false, platform: 'darwin', env: {} }],
+  ['macos', { packaged: true, platform: 'darwin', env: {} }],
+  ['package', { packaged: true, platform: 'linux', env: {} }],
+] as const)('a Loom that does not update itself says why: %s', (why, build) => {
+  expect(whyNoUpdates(build)).toBe(why);
 });
 
 describe('updates', () => {
