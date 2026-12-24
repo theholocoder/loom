@@ -16,7 +16,7 @@ export function isPort(port: unknown): port is number {
 export function parseMachineAddress(text: string): MachineAddress | undefined {
   const typed = text.trim();
   const [, bracketed, name, portText] = /^(?:\[([0-9a-fA-F:.%\w-]+)\]|([\w.-]+))(?::(\d{1,5}))?$/.exec(typed) ?? [];
-  const bareIpv6 = /^[0-9a-fA-F]*:[0-9a-fA-F:.]*:[0-9a-fA-F:.]*(%[\w-]+)?$/.test(typed) ? typed : undefined;
+  const bareIpv6 = /^[0-9a-fA-F]*:[0-9a-fA-F:.]*:[0-9a-fA-F:.]*(%[\w.-]+)?$/.test(typed) ? typed : undefined;
   const host = bareIpv6 ?? bracketed ?? name;
   if (!host || host.length > 253) return undefined;
   const port = bareIpv6 || portText === undefined ? DEFAULT_LINK_PORT : Number(portText);

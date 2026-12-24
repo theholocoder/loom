@@ -146,27 +146,30 @@ export function LinkMachine() {
 export function LinkedMachines() {
   const machines = useTopic('machines');
   const [removing, setRemoving] = useState<LinkedMachine>();
-  if (!machines?.linked.length) return <p className="muted">None yet.</p>;
   return (
     <>
-      <div className="table-scroll">
-        <table className="data linked-machines" aria-label="Linked machines">
-          <thead>
-            <tr>
-              <th>Machine</th>
-              <th>Address</th>
-              <th>Status</th>
-              <th>Loom version</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {machines.linked.map((machine) => (
-              <MachineRow key={machine.number} machine={machine} accessOn={machines.access.on} onRemove={() => setRemoving(machine)} />
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {machines?.linked.length ? (
+        <div className="table-scroll">
+          <table className="data linked-machines" aria-label="Linked machines">
+            <thead>
+              <tr>
+                <th>Machine</th>
+                <th>Address</th>
+                <th>Status</th>
+                <th>Loom version</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {machines.linked.map((machine) => (
+                <MachineRow key={machine.number} machine={machine} accessOn={machines.access.on} onRemove={() => setRemoving(machine)} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="muted">None yet.</p>
+      )}
       {removing && <RemoveMachine machine={removing} onClose={() => setRemoving(undefined)} />}
     </>
   );

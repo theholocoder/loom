@@ -658,8 +658,8 @@ button.search { border: 0; width: 100%; text-align: left; }
 .danger { background: var(--err); color: var(--bg); border-color: var(--err); }
 .warn-icon, .flag-missing { color: var(--err); }
 
-.database-problem { max-width: 720px; margin: 60px auto; padding: 0 24px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
-.database-problem h1 { display: flex; gap: 8px; align-items: center; font-size: 18px; color: var(--err); }
+.database-problem, .window-problem { max-width: 720px; margin: 60px auto; padding: 0 24px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.database-problem h1, .window-problem h1 { display: flex; gap: 8px; align-items: center; font-size: 18px; color: var(--err); }
 .database-problem ul { margin: 0; padding-left: 20px; }
 .database-problem code { word-break: break-all; }
 .database-problem .error { color: var(--err); }

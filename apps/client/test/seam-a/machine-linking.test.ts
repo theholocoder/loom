@@ -224,6 +224,19 @@ describe('linking two machines', () => {
     expect(workstation.links.value).toEqual([]);
   });
 
+  it('gives a machine no access again from a removal Loom failed to keep', async () => {
+    const clock = new ManualClock();
+    const [laptop, workstation] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock)];
+    await linkTwo(laptop, workstation, { reachesThis: true });
+    const table = (from: string, to: string) => workstation.db.schema.alterTable(from).renameTo(to).execute();
+    await table('machine_links', 'machine_links_gone');
+    await expect(workstation.machines.commands['machines.remove']({ number: 1 })).rejects.toThrow();
+    await table('machine_links_gone', 'machine_links');
+
+    await linkTwo(workstation, laptop);
+    expect(workstation.linked()).toMatchObject([{ number: 2, reachesThis: false }]);
+  });
+
   it('lets in no machine linked before until the new link is made', async () => {
     const clock = new ManualClock();
     const [laptop, tablet] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock, { name: 'tablet' })];

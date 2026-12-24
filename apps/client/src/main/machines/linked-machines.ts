@@ -6,6 +6,7 @@ import type { Clock, TimerHandle } from '../clock';
 import { Topic } from '../topic';
 import { idsHere } from './id-translation';
 import type { LinkedLoom, LinkedLooms } from './linked-looms';
+import { checkList } from './list-items';
 import { LIST_TOPICS, type ListTopic } from './routes';
 import { subscribeUnlessRefused } from './subscribe-unless-refused';
 
@@ -125,6 +126,7 @@ export class LinkedMachines {
     const translate = LIST_TOPICS[topic] as (item: Topics[T][number], to: typeof ids) => Topics[T][number];
     const onList = (list: Topics[T]) => {
       if (machine.connected !== api) return;
+      checkList(topic, list);
       machine.lists = { ...machine.lists, [topic]: list.map((item) => translate(item, ids)) };
       this.publish(topic);
     };

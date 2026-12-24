@@ -87,6 +87,7 @@ import { sidebarSessionId } from './sidebar-keys';
 import { ToastHost, useToast } from './Toast';
 import { SquashMergesProvider, useSquashMergeStore } from './squash-merges';
 import { Welcome } from './Welcome';
+import { WindowProblem } from './WindowProblem';
 import { AddProjectContext, type AddProject } from './AddProject';
 import { ResizeEdge } from './ResizeEdge';
 import { useInbox, useInboxFold, useWindowSize, WindowLayoutProvider } from './WindowLayout';
@@ -103,7 +104,9 @@ export function App({ systemLocale }: { systemLocale?: string } = {}) {
       <DatesProvider systemLocale={systemLocale}>
         <ToastHost>
           <DraftsProvider>
-            <Workspace />
+            <WindowProblem>
+              <Workspace />
+            </WindowProblem>
           </DraftsProvider>
         </ToastHost>
       </DatesProvider>

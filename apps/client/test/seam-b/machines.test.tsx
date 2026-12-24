@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { LinkedMachine, MachineAccess } from '../../src/shared/machines';
@@ -156,5 +156,38 @@ describe("Settings' Machines page", () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(main.calls('machines.remove')).toEqual([{ number: 1 }]));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+});
+
+describe('a window a linked machine broke', () => {
+  it('offers to remove the machine, then shows again', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const main = new FakeMain({ machines: { access: off, linked: [workstation] }, projects: [{ id: 1 }] as never }, { 'machines.remove': () => {} });
+    render(
+      <ApiProvider api={main}>
+        <App />
+      </ApiProvider>,
+    );
+    expect(screen.getByRole('alert').textContent).toContain("Loom couldn't show this window");
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove workstation' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(main.calls('machines.remove')).toEqual([{ number: 1 }]));
+    main.publish('projects', []);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
+    quiet.mockRestore();
+  });
+
+  it('says why a machine could not be removed for good, even when it was the last one', async () => {
+    const main = openMachines(off, [workstation], {
+      'machines.remove': () => {
+        main.publish('machines', { access: off, linked: [] });
+        throw new Error('the disk is full');
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove workstation' }));
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: /Remove workstation/ })).getByRole('button', { name: 'Remove' }));
+    expect(await screen.findByText('the disk is full')).toBeTruthy();
   });
 });

@@ -12,7 +12,7 @@ export type Translate<T> = (value: T, ids: MachineIds) => T;
 
 export function idsHere(machine: MachineNumber): MachineIds {
   const id = (id: number) => {
-    if (!isOwnId(id)) throw new Error(`a linked machine sent ${String(id)}, which is no id of its own`);
+    if (!isOwnId(id)) throw new Error('a linked machine sent an id that is not one of its own');
     return idOnMachine(machine, id);
   };
   return { id, name: (name) => nameOnMachine(machine, name) };

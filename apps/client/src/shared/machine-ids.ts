@@ -8,7 +8,7 @@ export function idOnMachine(machine: MachineNumber, ownId: number): number {
   return machine * IDS_PER_MACHINE + ownId;
 }
 
-export function isOwnId(id: unknown): boolean {
+export function isOwnId(id: unknown): id is number {
   return Number.isInteger(id) && (id as number) >= 0 && (id as number) < IDS_PER_MACHINE;
 }
 

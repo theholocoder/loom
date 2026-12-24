@@ -107,6 +107,7 @@ export class LinkStore {
 
   async link(key: PublicKey, { name, app }: Hello, change: { address?: string; reachesThis?: true }): Promise<MachineLink> {
     const given = { name, version: app, ...(change.address !== undefined && { address: change.address }), ...(change.reachesThis && { reaches_this: 1 }) };
+    if (!this.all().some(({ publicKey }) => publicKey === key)) await this.db.deleteFrom('machine_links').where('public_key', '=', key).execute();
     return this.keep(
       await this.db
         .insertInto('machine_links')

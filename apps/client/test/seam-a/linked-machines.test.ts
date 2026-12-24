@@ -172,6 +172,17 @@ describe("a linked machine's ids", () => {
     expect(now(main.api, 'sessions').map((session) => session.id)).toEqual([here(1)]);
   });
 
+  it.each<[string, object]>([
+    ['a Project without its forge', { projects: [{ id: 1, name: 'loom', color: 'blue', branchPrefix: '', checkout: { environmentId: 'native', path: '/srv/loom' } }] }],
+    ['a Session without its working copy', { sessions: [{ ...linkedSession(), workingCopy: undefined }] }],
+    ['no list', { sessions: { length: 1 } }],
+    ['nothing in place of an item', { sessions: [null] }],
+  ])('leave out a list a machine sent wrong: %s', async (_what, sent) => {
+    const { main } = await linkedTo(new FakeMain(sent));
+    expect(now(main.api, 'sessions')).toEqual([]);
+    expect(now(main.api, 'projects')).toEqual([]);
+  });
+
   it('are translated wherever a Session, a transcript, a Panel or a result names one', async () => {
     const other = new FakeMain(
       {

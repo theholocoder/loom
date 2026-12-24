@@ -382,13 +382,13 @@ export class Machines {
 
   private async remove(number: MachineNumber): Promise<void> {
     this.store.get(number);
-    const removed = this.store.remove(number);
+    const removedFromDatabase = this.store.remove(number);
     this.reached.get(number)?.stop();
     this.reached.delete(number);
     this.served.get(number)?.leave();
     this.served.delete(number);
     this.publish();
-    await removed;
+    await removedFromDatabase;
   }
 }
 

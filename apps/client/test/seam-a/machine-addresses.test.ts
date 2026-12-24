@@ -35,6 +35,7 @@ describe('a typed machine address', () => {
     ['fd7a:115c:a1e0::1', 'fd7a:115c:a1e0::1', DEFAULT_LINK_PORT],
     ['[fd7a:115c:a1e0::1]:4000', 'fd7a:115c:a1e0::1', 4000],
     ['::1', '::1', DEFAULT_LINK_PORT],
+    ['fe80::1%eth0.100', 'fe80::1%eth0.100', DEFAULT_LINK_PORT],
   ])('reads %s', (text, host, port) => {
     expect(parseMachineAddress(text)).toEqual({ host, port });
     expect(parseMachineAddress(machineAddressText({ host, port }))).toEqual({ host, port });
