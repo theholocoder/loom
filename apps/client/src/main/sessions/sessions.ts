@@ -21,6 +21,7 @@ import { checkAnswer } from '../../shared/answers';
 import { lastOfConversation, goingOn, awaitedLimitReset, inRunOrAsking } from '../../shared/going-on';
 import { actionKindOf, classifyApproval, folderToShow, mayPush, type ApprovalContext, type ApprovalVerdict } from './approvals';
 import { checkAttachments, type Attachments } from './attachments';
+import { picturesOf } from './picked-element-prompt';
 import { Subagents } from './subagents';
 import { launchRecovering, type RecoveringEnvironment } from './agent-recovery';
 import { NestedSessionTools, type NestedSessionRequest, type NestedSessionToolsOptions, type MessageDelivery, type StartedSession } from './nested-session-tools';
@@ -791,8 +792,10 @@ export class Sessions {
 
   private async sendForUser(params: Commands['sessions.send']['params'], { carriesResults }: { carriesResults: boolean }): Promise<SendResult> {
     const { id, prompt, attachments: attached, comments, startFresh = false } = params;
-    const newAttachments = await checkAttachments(attached);
-    const text = promptText(prompt, { attached: newAttachments.length > 0, comments });
+    const given = await checkAttachments(attached);
+    const pictures = picturesOf(comments, given);
+    const newAttachments = await checkAttachments([...given, ...pictures.map(({ picture }) => picture)]);
+    const text = promptText(prompt, { attached: newAttachments.length > 0, comments, pictures });
     this.assertSetUp(id);
     await this.transcripts.load(id);
     if (this.store.get(id).status !== 'archived') {

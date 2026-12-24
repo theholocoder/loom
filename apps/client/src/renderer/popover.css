@@ -1,7 +1,7 @@
 
 .popover { position: fixed; z-index: 50; min-width: 220px; max-width: calc(100vw - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 4px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px var(--shadow); }
-.popover [role="option"], .popover [role="menuitem"] { display: flex; align-items: center; gap: 6px; flex-shrink: 0; color: var(--text); background: none; border: 0; border-radius: 6px; padding: 6px 10px; font-weight: 400; font-size: 13px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.popover [role="option"]:hover, .popover [role="menuitem"]:hover, .popover [role="option"]:focus-visible, .popover [role="menuitem"]:focus-visible { background: var(--hover); outline: none; }
+.popover [role="option"], .popover [role^="menuitem"] { display: flex; align-items: center; gap: 6px; flex-shrink: 0; color: var(--text); background: none; border: 0; border-radius: 6px; padding: 6px 10px; font-weight: 400; font-size: 13px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.popover [role="option"]:hover, .popover [role^="menuitem"]:hover, .popover [role="option"]:focus-visible, .popover [role^="menuitem"]:focus-visible { background: var(--hover); outline: none; }
 .popover [role="option"][aria-selected="true"] { color: var(--accent); }
 
 .popover:has(input:focus) [role="option"][data-enter] { background: var(--hover); }
@@ -83,8 +83,8 @@ button.select-field[aria-expanded="true"] { border-color: var(--accent); }
 
 .context-point { position: fixed; width: 0; height: 0; pointer-events: none; }
 .popover.context-menu { min-width: 200px; }
-.popover [role="menuitem"]:disabled { color: var(--muted); opacity: .6; cursor: default; }
-.popover [role="menuitem"]:disabled:hover { background: none; }
+.popover [role^="menuitem"]:disabled { color: var(--muted); opacity: .6; cursor: default; }
+.popover [role^="menuitem"]:disabled:hover { background: none; }
 .menu-separator { height: 1px; margin: 3px 4px; background: var(--line); flex-shrink: 0; }
 .menu-icon-space { width: 14px; flex-shrink: 0; }
 

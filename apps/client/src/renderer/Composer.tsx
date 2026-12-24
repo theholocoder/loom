@@ -1,6 +1,6 @@
-import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, Folder, FolderGit2, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Reply, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon } from 'lucide-react';
+import { ArrowUp, Bot, Box, ClipboardPaste, Copy, FileText, Folder, FolderGit2, ListPlus, MessageSquareCode, MessageSquareQuote, Paperclip, Reply, Scissors, Sparkles, Square, SquareSlash, SquareTerminal, User, X, type LucideIcon, SquareDashedMousePointer } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { attachmentFileName, attachmentReference, bytesLabel, diffCommentRange, isConversationComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type LoomApi, type MessageComment, type NewAttachment, type SkillSource, type SubagentType } from '../shared/api';
+import { attachmentFileName, attachmentReference, bytesLabel, diffCommentRange, isConversationComment, isElementComment, isImage, MAX_ATTACHMENT_BYTES, MAX_PASTED_ATTACHMENT_BYTES, type AgentCommand, type ElementComment, type LoomApi, type MessageComment, type NewAttachment, type SkillSource, type SubagentType } from '../shared/api';
 import { useApi } from './api';
 import { AttachmentChip, AttachmentGallery } from './Attachments';
 import { splitDetails } from '../shared/errors';
@@ -200,7 +200,7 @@ export function Composer({
     userCommands: tips && !!commandLine,
     mentions: tips && !!loadFiles,
     commands: tips && commands.length > 0,
-    diffComments: disabled ? 0 : comments.filter((c) => !isConversationComment(c)).length,
+    diffComments: disabled ? 0 : comments.filter((c) => !isConversationComment(c) && !isElementComment(c)).length,
   });
 
   const runUserCommand = async (run: CommandLine['run']) => {
@@ -388,7 +388,9 @@ export function Composer({
         )}
         {comments.length > 0 && (
           <ul className="attachments" aria-label="Comments">
-            {comments.map((comment, index) => (
+            {comments.map((comment, index) => isElementComment(comment) ? (
+              <ElementChip key={`${index}:${comment.element.tag}`} element={comment.element} onRemove={onRemoveComment && (() => onRemoveComment(index))} />
+            ) : (
               <CommentChip
                 key={`${index}:${commentTarget(comment)}`}
                 comment={comment}
@@ -723,10 +725,27 @@ async function clipboardImages(): Promise<File[]> {
 }
 
 function commentTarget(comment: MessageComment): string {
+  if (isElementComment(comment)) return comment.element.tag;
   return isConversationComment(comment) ? `“${quoteSummary(comment.quote)}”` : diffCommentRange(comment);
 }
 
-function CommentChip({ comment, onRemove, onEdit }: { comment: MessageComment; onRemove?: () => void; onEdit?: (note: string) => void }) {
+function ElementChip({ element: { tag, page, selector }, onRemove }: ElementComment & { onRemove?: () => void }) {
+  return (
+    <li className="chip comment-chip">
+      <span className="chip-edit" title={`${page}\n${selector}`}>
+        <SquareDashedMousePointer className="sm" />
+        <span className="tech what ellipsis">{tag}</span>
+      </span>
+      {onRemove && (
+        <button className="icon-btn sm" type="button" aria-label={`Remove the picked element ${tag}`} title="Remove" onClick={onRemove}>
+          <X className="sm" />
+        </button>
+      )}
+    </li>
+  );
+}
+
+function CommentChip({ comment, onRemove, onEdit }: { comment: Exclude<MessageComment, ElementComment>; onRemove?: () => void; onEdit?: (note: string) => void }) {
   const [editing, setEditing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const quoted = isConversationComment(comment);

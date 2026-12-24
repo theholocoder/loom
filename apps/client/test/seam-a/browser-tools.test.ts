@@ -138,7 +138,7 @@ describe('the browser tools', () => {
   it('say an alert blocks the page, that it crashed, or that it can’t be reached', async () => {
     const { main, id, browser, machine } = await withBrowser({ prepare: shop, turns: [{ chunks: [opens, { hold: 'alert' }, reads, loomTool('browser_status'), { hold: 'crash' }, reads, { hold: 'gone' }, opens] }] });
     await ran(main, id, 1);
-    browser.page.events.alert('Sure?');
+    browser.page.events.alert({ kind: 'alert', text: 'Sure?' });
     machine.release('alert');
     await ran(main, id, 3);
     browser.page.events.alert(undefined);

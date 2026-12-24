@@ -33,6 +33,12 @@ export function wordsOf(tool: string, args: Args, whatOf: (ref: string) => strin
       return args.image === true ? { did: 'Read the page and take a screenshot', doing: 'Taking a screenshot' } : both('Read', 'Reading', ' the page');
     case 'browser_wait_for':
       return both('Wait', 'Waiting', ` for ${textOf(args.address) ?? quoted(textOf(args.text) ?? textOf(args.element) ?? 'the page')}${args.gone === true ? ' to go' : ''}`);
+    case 'browser_evaluate':
+      return both('Run', 'Running', ' JavaScript in the page');
+    case 'browser_resize':
+      return args.fill === true ? both('Fill', 'Filling', ' the Panel with the page') : both('Resize', 'Resizing', ` the page to ${textOf(args.width) ?? '?'} × ${textOf(args.height) ?? '?'}`);
+    case 'browser_dialog':
+      return args.accept === true ? both('Accept', 'Accepting', ' the page’s alert') : both('Dismiss', 'Dismissing', ' the page’s alert');
     case 'browser_act': {
       if (!isActionKind(args.action)) return both('Use', 'Using', ' the page');
       const { did, doing } = ACTIONS[args.action];
