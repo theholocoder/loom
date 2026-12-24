@@ -356,7 +356,7 @@ describe('a machine that drops', () => {
     fireEvent.click(inbox().getByRole('button', { name: 'New Session' }));
     await typeIn(composer(), 'Do it');
     act(() => main.publish('projects', [here]));
-    expect(screen.getByText('desk no longer has this Project. Pick another one.')).toBeTruthy();
+    expect(screen.getByText('desk no longer has this Project. Pick another Project or machine.')).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true);
   });
 

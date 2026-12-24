@@ -1,7 +1,7 @@
 import { AlarmClock, AlarmClockOff, Archive, Bot, Check, CirclePause, Dot, GitBranch, GitPullRequest, ListPlus, LoaderCircle, MessageSquareQuote, Navigation, OctagonX, Paperclip, Pencil, Play, RotateCw, SendHorizontal, ShieldCheck, ShieldOff, Square, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { APPROVAL_MODES, type ErrorSource, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, helperModelOn, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, canRunUserCommands, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
+import { APPROVAL_MODES, type ErrorSource, startsSubagent, subagentOfCall, awaitsWorktree, usesGit, branchToOffer, setupFailed, type SetupStep, mergeRequestRef, canRunUserCommands, stopsBackgroundCommands, type ApprovalMode, type Branches, type Commands, type ExistingBranch, type ForgeKind, type Issue, hasNothingToSend, type NewAttachment, type Project, type QueuedMessage, type Session, type SessionAskItem, type TranscriptItem, type WaitingReason, type WorkingCopyChoice } from '../shared/api';
 import { DelegationFilterBar, nestedSessions, NeedsYouTurn, NotificationsPaused, QuietLog, SessionAskCard, ShowInConversation, type DelegationFilter } from './NestedSessions';
 import { delegationParts, needsYouOf, type DelegationPart } from './delegation-log';
 import { WAITING } from './status-looks';
@@ -14,7 +14,7 @@ import { ErrorText } from './ErrorText';
 import { machineOf, THIS_MACHINE, type MachineNumber } from '../shared/machine-ids';
 import { useApi, useTopic } from './api';
 import { inSentence, runsHere, useMachineRunning, useReachableMachines } from './machines';
-import { agentPicksThere, branchPicksThere, type ExistingPick } from './carried-picks';
+import { agentPicksThere, branchPicksThere, type AgentPicks, type BranchPicks, type ExistingPick } from './carried-picks';
 import { MachinePicker } from './MachinePicker';
 import { useSessionPlaces, type StartingPlace } from './session-places';
 import { groupIdOf, onePerGroup, useShownProjects, type ShownProject } from './shown-projects';
@@ -196,18 +196,13 @@ export function spins(session: Session): boolean {
 
 type FormWorkingCopy = WorkingCopyChoice | 'copy';
 
-export interface NewSessionChoices {
+export interface NewSessionChoices extends BranchPicks, AgentPicks {
   projectId: number;
   fork?: ForkOrigin;
   workingCopy?: FormWorkingCopy;
-  base?: ExistingBranch;
-  existing?: ExistingPick;
   branch?: string;
   issue?: Issue;
   agent?: string;
-  model?: string;
-  effort?: string;
-  primaryAgent?: { agent: string | undefined; id: string };
   approvalMode?: ApprovalMode;
   carried?: CarriedPicks;
 }
@@ -305,22 +300,24 @@ export function NewSession({
   const projects = useShownProjects() ?? [];
   const drafts = useDraftKeeper();
   const linkedMachines = useReachableMachines();
-  const holdsOwn = linkedMachines.length > 0;
-  const [restored] = useState(() => restore?.choices ?? leftOff(drafts.get(NEW_SESSION_DRAFT), projects, holdsOwn));
+  const hasLinkedMachines = linkedMachines.length > 0;
+  const [restored] = useState(() => restore?.choices ?? leftOff(drafts.get(NEW_SESSION_DRAFT), projects, hasLinkedMachines));
   const places = useSessionPlaces();
   const forIssue = !!pickIssue || !!restore?.choices?.issue;
+  const continuesDraft = !!restored && !restore?.choices;
   const [opened] = useState((): Partial<StartingPlace> => {
     const wanted = restored?.projectId ?? initialProjectId;
-    const continuesDraft = !!restored && !restore?.choices;
     const from = projects.find((p) => p.id === wanted) ?? (wanted === undefined ? projects[0] : undefined);
-    return from && !onItsMachine && !continuesDraft ? places.startFrom(from, { forIssue }) : {};
+    if (!from || onItsMachine) return {};
+    if (continuesDraft) return (pickIssue && !restored.fork && places.toReadIssues(from)) || {};
+    return places.startFrom(from, { forIssue });
   });
   const [projectId, setProjectId] = useState(opened.project?.id ?? restored?.projectId ?? initialProjectId);
   const [insteadOf, setInsteadOf] = useState(opened.insteadOf);
-  const [carried, setCarried] = useState(restored?.carried);
+  const [carried, setCarried] = useState(continuesDraft && opened.project ? { to: opened.project.id, existing: true } : restored?.carried);
   const found = projects.find((p) => p.id === projectId);
   const lastPicked = draftProject(useDraft(NEW_SESSION_DRAFT));
-  const hidden = !found && lastPicked?.id === projectId && isHidden(lastPicked, projects, holdsOwn) ? lastPicked : undefined;
+  const hidden = !found && lastPicked?.id === projectId && isHidden(lastPicked, projects, hasLinkedMachines) ? lastPicked : undefined;
   const chosen = found ?? hidden ?? (projects[0] && places.startFrom(projects[0]).project);
   if (chosen && chosen.id !== projectId) setProjectId(chosen.id);
   const machine = useMachineRunning(chosen?.id ?? THIS_MACHINE);
@@ -380,7 +377,7 @@ export function NewSession({
   const [effortPick, setEffort] = useState<string | undefined>(restored?.effort);
   const sourceAgentGone = !unreachable && fork !== undefined && pickedAgent !== undefined && pickedAgent !== agent;
   const primaryAgents = useCheckoutPrimaryAgents(chosen?.id, agent);
-  const [primaryAgentPick, setPickedPrimaryAgent] = useState<{ agent: string | undefined; id: string } | undefined>(restored?.primaryAgent);
+  const [primaryAgentPick, setPickedPrimaryAgent] = useState<AgentPicks['primaryAgent']>(restored?.primaryAgent);
   const agentPicks = { model: modelPick, effort: effortPick, primaryAgent: primaryAgentPick };
   const agentCarried = moved ? agentPicksThere(agentPicks, { agent, defaultModel: defaultPick?.model, models: models.listed, primaryAgents: primaryAgents.listed }) : { kept: agentPicks, checking: false };
   const pickedModel = sourceAgentGone ? undefined : agentCarried.kept.model;
@@ -432,7 +429,7 @@ export function NewSession({
     setEditedBranch(undefined);
     setIssue(undefined);
     setPickedBase(undefined);
-    setExisting(undefined);
+    setExistingPick(undefined);
     setModel(undefined);
     setEffort(undefined);
     setPickedPrimaryAgent(undefined);
@@ -450,8 +447,8 @@ export function NewSession({
   };
   const machineChosen = machineOf(chosen?.id ?? THIS_MACHINE);
   const machineName = places.nameOf(machineChosen);
-  const showsMachine = linkedMachines.length > 0 || machineChosen !== THIS_MACHINE;
-  const whyInstead = chosen && insteadOf && places.whyNot(chosen, insteadOf.machine, insteadOf);
+  const showsMachine = hasLinkedMachines || machineChosen !== THIS_MACHINE;
+  const whyInstead = chosen && insteadOf && places.whyNot(chosen, insteadOf.machine, insteadOf.purpose);
   const whyAway = chosen && !machine?.reconnecting ? places.whyNot(chosen, machineChosen) : undefined;
   const pickWorkingCopy = (choice: FormWorkingCopy) => {
     if (pickedPlace === 'checkout') setExisting(undefined);
@@ -588,7 +585,7 @@ export function NewSession({
               )}
               {unreachable && (
                 <div className="setup-note muted" role="status">
-                  {machine?.reconnecting ? `Reconnecting to ${machine.name}…` : `${whyAway ?? "This Project's machine is offline."} Pick another one.`}
+                  {machine?.reconnecting ? `Reconnecting to ${machine.name}…` : `${whyAway ?? 'This Project was removed.'}${fork ? '' : ' Pick another Project or machine.'}`}
                 </div>
               )}
               {checkingPicks && (
@@ -674,7 +671,10 @@ export function NewSession({
                       setModel(picked);
                       setEffort(undefined);
                     }}
-                    onEffort={setEffort}
+                    onEffort={(picked) => {
+                      setModel(pickedModel);
+                      setEffort(picked);
+                    }}
                   />
                   <Select<ApprovalMode>
                     variant="compact"

@@ -11,7 +11,7 @@ interface Purpose {
 
 export interface StartingPlace {
   project: ShownProject;
-  insteadOf?: Purpose & { machine: MachineNumber };
+  insteadOf?: { machine: MachineNumber; purpose: Purpose };
 }
 
 export interface SessionPlaces {
@@ -19,6 +19,7 @@ export interface SessionPlaces {
   nameOf: (machine: MachineNumber) => string;
   on: (project: ShownProject, machine: MachineNumber) => ShownProject | undefined;
   startFrom: (project: ShownProject, purpose?: Purpose) => StartingPlace;
+  toReadIssues: (project: ShownProject) => StartingPlace | undefined;
   whyNot: (project: ShownProject, machine: MachineNumber, purpose?: Purpose) => string | undefined;
   remember: (project: Project) => void;
 }
@@ -59,7 +60,14 @@ export function useSessionPlaces(): SessionPlaces {
     const last = identity === null ? undefined : lastMachines[identity];
     const found = ready.find(({ id }) => machineOf(id) === last) ?? ready[0] ?? project;
     const moved = last !== undefined && isKnown(last) && machineOf(found.id) !== last;
-    return { project: found, ...(moved && { insteadOf: { machine: last, ...purpose } }) };
+    return { project: found, ...(moved && { insteadOf: { machine: last, purpose } }) };
+  };
+
+  const toReadIssues = (project: ShownProject): StartingPlace | undefined => {
+    const purpose = { forIssue: true };
+    const canRead = ({ id }: ShownProject) => whyNot(project, machineOf(id), purpose) === undefined;
+    const { project: other } = startFrom(project, purpose);
+    return canRead(project) || !canRead(other) ? undefined : { project: other, insteadOf: { machine: machineOf(project.id), purpose } };
   };
 
   const remember = (project: Project) => {
@@ -69,5 +77,5 @@ export function useSessionPlaces(): SessionPlaces {
     api.invoke('settings.set', { lastMachines: { [identity]: machine } }).catch((error: unknown) => console.error('could not keep the machine last used:', error));
   };
 
-  return { machinesFor, nameOf, on, startFrom, whyNot, remember };
+  return { machinesFor, nameOf, on, startFrom, toReadIssues, whyNot, remember };
 }

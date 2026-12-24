@@ -210,7 +210,7 @@ describe('the machine last used for a Project', () => {
     typeIn(composer(), 'Do it');
     act(() => main.publish('projects', [there]));
     expect(picked()).toBe('This machine');
-    expect(form().getByText('This machine no longer has this Project. Pick another one.')).toBeTruthy();
+    expect(form().getByText('This machine no longer has this Project. Pick another Project or machine.')).toBeTruthy();
     expect(sendButton().disabled).toBe(true);
     pickMachine('desk');
     expect(await started(main)).toMatchObject({ projectId: there.id, prompt: 'Do it' });
@@ -235,11 +235,21 @@ describe('the machine last used for a Project', () => {
       main.publish('sessions', [fixLogin]);
       main.publish('environments', [environment('native')]);
     });
-    expect(form().getByText('That machine is no longer linked. Pick another one.')).toBeTruthy();
+    expect(form().getByText('That machine is no longer linked. Pick another Project or machine.')).toBeTruthy();
     expect(sendButton().disabled).toBe(true);
     pickMachine('This machine');
     expect(machine()).toBeNull();
     expect(await started(main)).toMatchObject({ projectId: here.id, prompt: 'Do it' });
+  });
+
+  it('asks to pick again when the Project was removed and added back on the machine', () => {
+    const main = start();
+    startNewSession();
+    pickMachine('desk');
+    typeIn(composer(), 'Do it');
+    act(() => main.publish('projects', [here, { ...there, id: there.id + 1 }]));
+    expect(form().getByText('This Project was removed. Pick another Project or machine.')).toBeTruthy();
+    expect(sendButton().disabled).toBe(true);
   });
 
   it('is not shared with another checkout of the same repository', async () => {
@@ -349,6 +359,19 @@ describe('what the picked machine offers', () => {
     expect(await started(main)).toMatchObject({ model: 'big' });
   });
 
+  it('takes an Effort picked there after a model it lacks was dropped', async () => {
+    const onDesk = { ...there, defaultModel: { model: 'small' } };
+    const main = start({ projects: [here, onDesk] }, { 'projects.models': ({ id }) => (id === here.id ? [model('big')] : [model('small', { efforts: ['low', 'high'] })]) });
+    startNewSession();
+    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
+    typeIn(composer(), 'Do it');
+    pickMachine('desk');
+    await waitFor(() => expect(sendButton().disabled).toBe(false));
+    fireEvent.click(await screen.findByRole('option', { name: 'high' }));
+    expect(await started(main)).toMatchObject({ projectId: there.id, effort: 'high' });
+  });
+
   it('is still checked when the form is left meanwhile', async () => {
     let answer: (models: ModelChoice[]) => void = () => {};
     const main = start({}, { 'projects.models': ({ id }) => (id === here.id ? [model('big')] : new Promise((resolve) => (answer = resolve))) });
@@ -411,6 +434,21 @@ describe('Sessions started from an issue or a Merge request', () => {
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Pick a Project' })).getByRole('option', { name: /loom/ }));
     expect(picked()).toBe('This machine');
     expect(form().getByText('desk can’t read the issues of this Project. This Session starts on this machine.')).toBeTruthy();
+    await waitFor(() => expect(main.calls('projects.issues')).toEqual([{ id: here.id }]));
+  });
+
+  it('move a held draft to a machine that can read them, and say so', async () => {
+    const main = start({ projects: [here, { ...there, forge: { ...there.forge, state: 'signed-out' } }] });
+    startNewSession();
+    pickMachine('desk');
+    typeIn(composer(), 'Do it');
+    openFromSidebar('Fix login');
+    fireEvent.click(screen.getByRole('button', { name: 'More ways to start' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /issue/i }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Pick a Project' })).getByRole('option', { name: /loom/ }));
+    expect(picked()).toBe('This machine');
+    expect(form().getByText('desk can’t read the issues of this Project. This Session starts on this machine.')).toBeTruthy();
+    expect(promptText(composer())).toBe('Do it');
     await waitFor(() => expect(main.calls('projects.issues')).toEqual([{ id: here.id }]));
   });
 
