@@ -8,7 +8,7 @@ import { loadIdentity } from '../../src/main/machines/identity';
 import { LinkStore } from '../../src/main/machines/link-store';
 import { linkProof, newLinkCode, newNonce, readLinkCode } from '../../src/main/machines/link-code';
 import { ManualClock, tempDir } from './harness';
-import { linkTwo, reachedBack, showCode, silentAddress, startMachine, stranger } from './linked-machines';
+import { linkTwo, reachedBack, showCode, silentAddress, startMachine, stranger } from './loopback-links';
 
 const seenFrom = vi.hoisted(() => ({ address: undefined as string | undefined, apart: 0 }));
 vi.mock('../../src/main/machines/private-addresses', async (original) => {
@@ -294,7 +294,7 @@ describe('a machine that is not linked', () => {
     expect(await caller.next()).toBe('closed');
   });
 
-  it.each([{ type: 'command', id: randomUUID(), command: 'sessions.list' }, { type: 'subscribe', id: 1, topic: 'sessions' }, { type: 'chunk', id: randomUUID(), upload: randomUUID(), size: 1, offset: 0, data: new Uint8Array(1) }])('can only try to link: $type', async (message) => {
+  it.each([{ type: 'command', id: randomUUID(), command: 'sessions.list' }, { type: 'subscribe', id: 1, topic: 'sessions' }])('can only try to link: $type', async (message) => {
     const { caller, workstation } = await open();
     caller.send(message);
     expect(await caller.next()).toEqual({ type: 'refused', reason: 'not-linked' });

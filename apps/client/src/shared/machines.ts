@@ -39,3 +39,9 @@ export interface LinkMachineParams {
   code: string;
   reachesThis: boolean;
 }
+
+export interface MachineInView {
+  number: MachineNumber;
+  name: string;
+  reconnecting: boolean;
+}

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { LoomApi, NewAttachment, TopicName, Unsubscribe } from '../../shared/api';
+import type { LoomApi, TopicName, Unsubscribe } from '../../shared/api';
 import { UserError } from '../../shared/errors';
 import { commandAccess, topicAccess } from '../../shared/link-access';
 import { sentAsChanges, withListChange, type ListChange } from '../../shared/list-changes';
@@ -10,7 +10,6 @@ import { answersWithin, dial, OtherMachine, type LinkedWire } from './dial';
 import type { Identity } from './identity';
 import { loomToUpdate, type Answer, type CallMessage, type Hello } from './link-messages';
 import type { MachineLink } from './link-store';
-import { sendAttachments } from './link-uploads';
 import type { LinkedLoom } from './linked-looms';
 
 const HELLO_WITHIN_MS = 10_000;
@@ -52,7 +51,6 @@ export class ReachedLoom implements LinkedLoom {
   private run: string | undefined;
   private readonly calls = new Map<string, PendingCall>();
   private readonly subscriptions = new Map<number, Subscription>();
-  private readonly discarded = new Set<string>();
   private nextSubscription = 1;
   private attempt = new AbortController();
   private retryIn = FIRST_RETRY_MS;
@@ -167,8 +165,6 @@ export class ReachedLoom implements LinkedLoom {
       else if (message.type === 'ended') console.warn(`a linked machine refused the topic "${this.subscriptions.get(message.id)?.topic}"`);
     });
     if (wire.closed) return;
-    for (const upload of this.discarded) wire.send({ type: 'discard', upload });
-    this.discarded.clear();
     for (const [id, subscription] of this.subscriptions) this.sendSubscription(id, subscription);
     for (const call of [...this.calls.values()]) this.sendCall(call);
     this.setState({ state: 'connected' });
@@ -241,17 +237,7 @@ export class ReachedLoom implements LinkedLoom {
 
   private async invoke(command: string, params: object | undefined): Promise<unknown> {
     if (commandAccess(command) !== 'session-machine') throw new UserError("This isn't available on another machine.");
-    const attachments = (params as { attachments?: NewAttachment[] } | undefined)?.attachments;
-    if (!attachments?.length) return this.call({ type: 'command', id: randomUUID(), command, ...(params && { params }) });
-    const { sent, discard } = await sendAttachments(attachments, randomUUID, {
-      chunk: (chunk) => this.call({ type: 'chunk', id: randomUUID(), ...chunk }),
-      discard: (upload) => void (this.wire ? this.wire.send({ type: 'discard', upload }) : this.discarded.add(upload)),
-    });
-    try {
-      return await this.call({ type: 'command', id: randomUUID(), command, params: { ...params, attachments: sent } });
-    } finally {
-      discard();
-    }
+    return this.call({ type: 'command', id: randomUUID(), command, ...(params && { params }) });
   }
 
   private call(message: CallMessage): Promise<unknown> {

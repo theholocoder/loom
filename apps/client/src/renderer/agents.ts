@@ -1,13 +1,22 @@
 import type { EnvironmentStatus, Project } from '../shared/api';
 import { useTopic } from './api';
+import { environmentIsHere } from './machines';
 import type { SelectOption } from './Popover';
 
 export const FIRST_READY = '';
 
+const NONE_OFF: readonly string[] = [];
+
+export function useAgentsOff(environmentId: string | undefined): readonly string[] {
+  const off = useTopic('settings')?.agentsOff ?? NONE_OFF;
+  return environmentId === undefined || environmentIsHere(environmentId) ? off : NONE_OFF;
+}
+
 export function useAgentOptions(environmentId: string | undefined, picked: string | undefined): SelectOption<string>[] {
   const environments = useTopic('environments') ?? [];
-  const off = useTopic('settings')?.agentsOff ?? [];
-  const reported = environments.filter((e) => environmentId === undefined || e.id === environmentId).flatMap((e) => (e.agents ?? []).map((a) => a.name)).filter((name) => !off.includes(name));
+  const offers = (id: string) => (environmentId === undefined ? environmentIsHere(id) : id === environmentId);
+  const off = useAgentsOff(environmentId);
+  const reported = environments.filter((e) => offers(e.id)).flatMap((e) => (e.agents ?? []).map((a) => a.name)).filter((name) => !off.includes(name));
   const names = [...new Set(picked === undefined ? reported : [picked, ...reported])];
   return [...(picked === undefined ? [{ value: FIRST_READY, label: 'The first agent found ready' }] : []), ...names.map((name) => ({ value: name, label: off.includes(name) ? `${name} (off)` : name }))];
 }

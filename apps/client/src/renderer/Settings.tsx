@@ -10,6 +10,7 @@ import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { useSystemLocale } from './dates';
 import { NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
+import { runsHere, useOwnEnvironments } from './machines';
 import { DATE_FORMATS, dateSettingsOf, Dates, HOUR_CYCLES, type DateSettings } from '../shared/dates';
 import { useReleaseNotes } from './release-notes';
 import { useTheme } from './appearance';
@@ -623,7 +624,7 @@ type HelperModelKey = 'smartNames';
 
 function useFallbackAgent(): string | undefined {
   const settings = useTopic('settings');
-  const environments = useTopic('environments') ?? [];
+  const environments = useOwnEnvironments() ?? [];
   if (settings?.defaultAgent) return settings.defaultAgent;
   return environments.flatMap((e) => e.agents ?? []).find(({ name, state }) => state === 'ready' && !settings?.agentsOff.includes(name))?.name;
 }
@@ -648,7 +649,7 @@ function helperModelControls(key: HelperModelKey) {
 
   function Model() {
     const current = useTopic('settings')?.[key];
-    const projectId = useTopic('projects')?.[0]?.id;
+    const projectId = useTopic('projects')?.find(runsHere)?.id;
     if (!current?.agent) return null;
     if (projectId === undefined) return <span className="muted">Add a Project to pick one from {current.agent}'s models.</span>;
     return <ModelOf current={current} agent={current.agent} projectId={projectId} />;
@@ -727,7 +728,7 @@ function DefaultDelegationInstructions() {
 }
 
 function EnvironmentsTable() {
-  const environments = useTopic('environments') ?? [];
+  const environments = useOwnEnvironments() ?? [];
   return (
     <div className="table-scroll">
       <table className="data">
@@ -1279,7 +1280,7 @@ export function anyAgentReady(environments: readonly EnvironmentStatus[] | undef
 }
 
 export function EnvironmentCheck() {
-  const environments = useTopic('environments');
+  const environments = useOwnEnvironments();
   if (!environments?.length) return <div className="muted">Starting your Environments…</div>;
   const hints = !anyAgentReady(environments);
   return (
@@ -1399,7 +1400,7 @@ const AGENT_STATE_LABELS: Record<AgentState, string> = {
 };
 
 function AgentSettings() {
-  const environments = useTopic('environments') ?? [];
+  const environments = useOwnEnvironments() ?? [];
   const settings = useTopic('settings');
   const names = [...new Set(environments.flatMap((env) => (env.agents ?? []).map((agent) => agent.name)))];
   if (!settings) return null;

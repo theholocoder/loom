@@ -8,12 +8,13 @@ import { useRead } from './forge-read';
 import { IssueContent } from './IssuePanel';
 import { linkedSessions, projectOf, shownIssues } from './my-forge-items';
 import { Checks, EitherChoice, FiltersButton, ItemActions, ItemRow, MyForgeList, notAProject, PlaceFilters, toggled, useView, type ItemState, type MyForgeListing } from './MyForgeList';
+import { useShownProjects } from './shown-projects';
 
 const OPEN: ItemState = { label: 'Open', icon: <CircleDot className="sm" />, tone: 'tone-passed' };
 
 export function MyIssues({ onOpenSession, onStartSession }: { onOpenSession: (session: Session) => void; onStartSession: (project: Project, issue: Issue) => void }) {
   const api = useApi();
-  const projects = useTopic('projects') ?? [];
+  const projects = useShownProjects() ?? [];
   const sessions = useTopic('sessions') ?? [];
   const [view, change] = useView(useTopic('settings')?.myIssues ?? DEFAULT_MY_ISSUES_VIEW, (myIssues) => api.invoke('settings.set', { myIssues }), 'My issues');
   return (

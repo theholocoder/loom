@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import type { Commands, LoomApi } from '../../shared/api';
@@ -18,8 +17,7 @@ import { loadIdentity, type Identity, type PublicKey } from './identity';
 import { LinkCode, readLinkCode } from './link-code';
 import { LINK_FEATURES, LINK_PROTOCOL, loomToUpdate, type Hello, type Protocol } from './link-messages';
 import { LinkStore, type MachineLink } from './link-store';
-import { UPLOADS_FOLDER } from './link-uploads';
-import type { LinkedLoom, LinkedLooms } from './linked-looms';
+import type { LinkedLoom } from './linked-looms';
 import { linkWithCode, showCodeTo } from './linking';
 import { LinkListener, type Caller } from './listener';
 import { ownPrivateAddresses } from './private-addresses';
@@ -37,6 +35,7 @@ export interface LinkingOptions {
 
 interface MachinesOptions extends LinkingOptions {
   db: LoomDatabase;
+  links: Topic<readonly LinkedLoom[]>;
   userDataDir: string;
   appVersion: string;
   clock: Clock;
@@ -44,12 +43,11 @@ interface MachinesOptions extends LinkingOptions {
 
 type MachineCommandName = Extract<keyof Commands, `machines.${string}`>;
 
-export class Machines implements LinkedLooms {
+export class Machines {
   readonly topic: Topic<MachinesValue>;
   readonly commands: { [C in MachineCommandName]: (params: Commands[C]['params']) => Promise<Commands[C]['result']> };
   private readonly served = new Map<MachineNumber, ServedLoom>();
   private readonly reached = new Map<MachineNumber, ReachedLoom>();
-  private readonly listeners = new Set<(looms: readonly LinkedLoom[]) => void>();
   private readonly code: LinkCode;
   private readonly run = randomUUID();
   private readonly closing = new AbortController();
@@ -86,8 +84,6 @@ export class Machines implements LinkedLooms {
 
   async start(api: LoomApi): Promise<void> {
     this.api = api;
-    await rm(join(this.options.userDataDir, UPLOADS_FOLDER), { recursive: true, force: true }).catch(() => {});
-    if (this.closing.signal.aborted) return;
     await this.inTurn(async () => {
       if (this.accessOn) await this.listen();
       for (const { number, address } of this.store.all()) if (address !== null) await this.reach(number);
@@ -102,17 +98,11 @@ export class Machines implements LinkedLooms {
     await this.changes;
     for (const loom of this.reached.values()) loom.stop();
     await this.stopListening();
-    await Promise.all([...this.served.values()].map((loom) => loom.leave()));
+    for (const loom of this.served.values()) loom.leave();
   }
 
   get(machine: MachineNumber): LinkedLoom | undefined {
     return this.reached.get(machine);
-  }
-
-  subscribe(listener: (looms: readonly LinkedLoom[]) => void): () => void {
-    this.listeners.add(listener);
-    listener([...this.reached.values()]);
-    return () => this.listeners.delete(listener);
   }
 
   private get accessOn(): boolean {
@@ -146,7 +136,7 @@ export class Machines implements LinkedLooms {
 
   private publish(): void {
     this.topic.set(this.value());
-    for (const listener of [...this.listeners]) listener([...this.reached.values()]);
+    this.options.links.set([...this.reached.values()]);
   }
 
   private inTurn<T>(change: () => Promise<T>): Promise<T> {
@@ -259,7 +249,7 @@ export class Machines implements LinkedLooms {
     const known = this.served.get(number);
     if (known) return known;
     const { clock, userDataDir } = this.options;
-    const loom = new ServedLoom(this.api!, clock, join(userDataDir, UPLOADS_FOLDER));
+    const loom = new ServedLoom(this.api!, clock, userDataDir);
     this.served.set(number, loom);
     return loom;
   }
@@ -400,10 +390,9 @@ export class Machines implements LinkedLooms {
     await this.store.remove(number);
     this.reached.get(number)?.stop();
     this.reached.delete(number);
-    const left = this.served.get(number)?.leave();
+    this.served.get(number)?.leave();
     this.served.delete(number);
     this.publish();
-    await left;
   }
 }
 

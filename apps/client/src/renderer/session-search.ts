@@ -1,19 +1,28 @@
 import { mergeRequestRef, type ConversationMatch, type Project, type Session } from '../shared/api';
+import type { MachineInView } from '../shared/machines';
+import { machineRunning } from './machines';
+import { onePerGroup } from './shown-projects';
 import { isSnoozed } from './Snooze';
 
-export type Filter = { kind: 'is' | 'project' | 'has'; value: string };
+export type Filter = { kind: 'is' | 'project' | 'has' | 'machine'; value: string };
 
 export interface SessionQuery {
   filters: Filter[];
   words: string[];
 }
 
-const TOKEN = /(is|project|has):(?:"([^"]*)"?|(\S*))|(\S+)/gi;
+const tokenWith = (kinds: string) => new RegExp(`(${kinds}):(?:"([^"]*)"?|(\\S*))|(\\S+)`, 'gi');
+const TOKEN = tokenWith('is|project|has');
+const TOKEN_WITH_MACHINES = tokenWith('is|project|has|machine');
 
-export function parseQuery(query: string): SessionQuery {
+function tokenOf(machines: MachineInView[]): RegExp {
+  return machines.length ? TOKEN_WITH_MACHINES : TOKEN;
+}
+
+export function parseQuery(query: string, machines: MachineInView[]): SessionQuery {
   const filters: Filter[] = [];
   const words: string[] = [];
-  for (const [, kind, quoted, plain, word] of query.matchAll(TOKEN)) {
+  for (const [, kind, quoted, plain, word] of query.matchAll(tokenOf(machines))) {
     const value = (quoted ?? plain ?? '').toLowerCase();
     if (word !== undefined) words.push(word.toLowerCase());
     else if (value) filters.push({ kind: kind!.toLowerCase() as Filter['kind'], value });
@@ -33,17 +42,18 @@ const IS_FILTERS: Record<string, (s: Session) => boolean> = {
   unread: (s) => s.unread,
 };
 
-export function suggestedFilters(projects: Project[]): string[] {
+export function suggestedFilters(projects: Project[], machines: MachineInView[]): string[] {
   return [
     ...Object.keys(IS_FILTERS).map((value) => `is:${value}`),
     ...['mr', 'issue'].map((value) => `has:${value}`),
-    ...projects.map((p) => filterToken({ kind: 'project', value: p.name })),
+    ...machines.map(({ name }) => filterToken({ kind: 'machine', value: name })),
+    ...onePerGroup(projects).map((p) => filterToken({ kind: 'project', value: p.name })),
   ];
 }
 
-export function toggleFilter(query: string, token: string): string {
+export function toggleFilter(query: string, token: string, machines: MachineInView[]): string {
   const wanted = token.toLowerCase();
-  const tokens = [...query.matchAll(TOKEN)].map((match) => match[0]);
+  const tokens = [...query.matchAll(tokenOf(machines))].map((match) => match[0]);
   const next = tokens.some((t) => t.toLowerCase() === wanted) ? tokens.filter((t) => t.toLowerCase() !== wanted) : [...tokens, token];
   return next.length ? `${next.join(' ')} ` : '';
 }
@@ -55,9 +65,10 @@ export interface SessionHit {
   said?: ConversationMatch;
 }
 
-export function searchSessions(sessions: Session[], projects: Project[], { filters, words }: SessionQuery, conversations: ConversationMatch[] = []): SessionHit[] {
+export function searchSessions(sessions: Session[], projects: Project[], machines: MachineInView[], { filters, words }: SessionQuery, conversations: ConversationMatch[] = []): SessionHit[] {
   const said = new Map(conversations.map((match) => [match.id, match]));
   const projectOf = (s: Session) => projects.find((p) => p.id === s.projectId);
+  const machineNameOf = (s: Session) => machineRunning(s.id, machines)?.name;
   const passes = (s: Session, { kind, value }: Filter) => {
     switch (kind) {
       case 'is':
@@ -66,11 +77,13 @@ export function searchSessions(sessions: Session[], projects: Project[], { filte
         return value === 'mr' ? !!s.mergeRequest : value === 'issue' ? !!s.issue : true;
       case 'project':
         return !!projectOf(s)?.name.toLowerCase().startsWith(value);
+      case 'machine':
+        return !!machineNameOf(s)?.toLowerCase().startsWith(value);
     }
   };
   const haystack = (s: Session) => {
     const project = projectOf(s);
-    return [s.title, s.branch, project?.name, s.issue && `#${s.issue.number}`, s.mergeRequest && mergeRequestRef(project?.forge.kind, s.mergeRequest.number)]
+    return [s.title, s.branch, project?.name, machineNameOf(s), s.issue && `#${s.issue.number}`, s.mergeRequest && mergeRequestRef(project?.forge.kind, s.mergeRequest.number)]
       .filter(Boolean)
       .join(' ')
       .toLowerCase();

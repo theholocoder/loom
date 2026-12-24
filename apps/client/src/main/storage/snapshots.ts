@@ -46,7 +46,7 @@ export function restoresSoFar(userDataDir: string): number {
 
 function countRestore(userDataDir: string): void {
   const path = join(userDataDir, RESTORES_FILE);
-  writeFileSync(`${path}.new`, String(restoresSoFar(userDataDir) + 1));
+  writeFileSync(`${path}.new`, String(restoresSoFar(userDataDir) + 1), { flush: true });
   renameSync(`${path}.new`, path);
 }
 

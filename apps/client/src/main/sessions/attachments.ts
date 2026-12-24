@@ -1,8 +1,8 @@
 import { UserError } from '../../shared/errors';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { copyFile, mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { copyFile, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
@@ -16,6 +16,7 @@ import {
   MAX_PASTED_ATTACHMENT_BYTES,
   MAX_PREVIEW_BYTES,
   type Attachment,
+  type Commands,
   type NewAttachment,
 } from '../../shared/api';
 import { PAGE_SOURCE_NAME } from '../../shared/pages';
@@ -24,6 +25,8 @@ import type { BridgeCall } from '../environments/exec';
 import { uploadFile } from '../environments/upload';
 
 export const ATTACHMENTS_FOLDER = 'attachments';
+
+const UPLOADS_FOLDER = 'uploads';
 
 const COPY_TIMEOUT_MS = 5 * 60_000;
 
@@ -53,6 +56,10 @@ export interface AttachmentEnvironment {
   request: BridgeCall;
   folder: string;
   local: boolean;
+}
+
+export function isKeptByLoom(userDataDir: string, path: string): boolean {
+  return isAbsolute(path) && [UPLOADS_FOLDER, ATTACHMENTS_FOLDER].some((folder) => resolve(path).startsWith(join(userDataDir, folder) + sep));
 }
 
 export class Attachments {
@@ -86,8 +93,33 @@ export class Attachments {
       const kept: Attachment = { name, mimeType: mimeTypeOf(name, attachment.mimeType), size, hash: hash.digest('hex') };
       await rename(partial, this.path(sessionId, kept));
       stored.push(kept);
+      if ('path' in attachment && this.isUpload(attachment.path)) await rm(attachment.path, { force: true });
     }
     return stored;
+  }
+
+  async upload({ path, offset, data }: Commands['attachments.upload']['params']): Promise<{ path: string }> {
+    if (!(data instanceof Uint8Array) || !Number.isSafeInteger(offset) || offset < 0) throw new Error('An upload needs its bytes and where they go.');
+    if (path !== undefined && !this.isUpload(path)) throw new Error('This is not an upload of an attachment.');
+    if (offset + data.byteLength > MAX_ATTACHMENT_BYTES) throw new UserError(`An attachment is at most ${bytesLabel(MAX_ATTACHMENT_BYTES)}.`);
+    const folder = join(this.userDataDir, UPLOADS_FOLDER);
+    await mkdir(folder, { recursive: true });
+    const upload = path ?? join(folder, randomUUID());
+    const file = await open(upload, path === undefined ? 'wx' : 'r+');
+    try {
+      await file.write(data, 0, data.byteLength, offset);
+    } finally {
+      await file.close();
+    }
+    return { path: upload };
+  }
+
+  async clearUploads(): Promise<void> {
+    await rm(join(this.userDataDir, UPLOADS_FOLDER), { recursive: true, force: true });
+  }
+
+  private isUpload(path: string): boolean {
+    return dirname(path) === join(this.userDataDir, UPLOADS_FOLDER) && /^[0-9a-f-]{36}$/.test(basename(path));
   }
 
   async copy(from: number, to: number, attachment: Pick<Attachment, 'name' | 'hash'>): Promise<void> {

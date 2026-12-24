@@ -6,6 +6,7 @@ import type { LinkedMachine, LinkState, Machines as MachinesValue } from '../../
 import { dial, type LinkedWire } from '../../src/main/machines/dial';
 import { loadIdentity, type Identity } from '../../src/main/machines/identity';
 import type { OwnerMessage } from '../../src/main/machines/link-messages';
+import type { LinkedLoom } from '../../src/main/machines/linked-looms';
 import { Machines, type LinkingOptions } from '../../src/main/machines/machines';
 import { openDatabase } from '../../src/main/storage/database';
 import { Topic } from '../../src/main/topic';
@@ -45,6 +46,7 @@ export class StandInLoom {
 
 export interface TestMachine {
   machines: Machines;
+  links: Topic<readonly LinkedLoom[]>;
   loom: StandInLoom;
   userDataDir: string;
   access(): MachinesValue['access'];
@@ -62,7 +64,8 @@ export interface TestMachineOptions extends LinkingOptions {
 
 export async function startMachine(clock: ManualClock, { name = 'workstation', userDataDir = tempDir('loom-machine-'), appVersion = '1.0.0', ...linking }: TestMachineOptions = {}): Promise<TestMachine> {
   const db = await openDatabase(userDataDir);
-  const machines = await Machines.load({ port: 0, ...linking, db, userDataDir, appVersion, clock });
+  const links = new Topic<readonly LinkedLoom[]>([]);
+  const machines = await Machines.load({ port: 0, ...linking, db, links, userDataDir, appVersion, clock });
   const loom = new StandInLoom();
   let stopped = false;
   const stop = async () => {
@@ -76,6 +79,7 @@ export async function startMachine(clock: ManualClock, { name = 'workstation', u
   await machines.commands['machines.renameThis']({ name });
   return {
     machines,
+    links,
     loom,
     userDataDir,
     access: () => machines.topic.value.access,
@@ -179,7 +183,7 @@ export interface Stranger {
   next(): Promise<OwnerMessage | 'closed'>;
 }
 
-export async function stranger(to: TestMachine, clock: ManualClock, identity?: Identity): Promise<Stranger> {
+export async function stranger(to: { access(): { port: number } }, clock: ManualClock, identity?: Identity): Promise<Stranger> {
   const own = identity ?? (await loadIdentity(tempDir('loom-stranger-')));
   const { wire } = await dial({ host: '127.0.0.1', port: to.access().port }, 'any', own, clock, new AbortController().signal);
   undo.push(() => wire.close());

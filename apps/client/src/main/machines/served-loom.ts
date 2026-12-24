@@ -1,11 +1,11 @@
 import type { CommandName, LoomApi, TopicArgs, TopicName, Unsubscribe } from '../../shared/api';
 import { commandAccess, topicAccess } from '../../shared/link-access';
-import { listChange, sentAsChanges } from '../../shared/list-changes';
-import { answer, failure } from '../answer';
+import { listChange, sentAsChanges, type ListChange } from '../../shared/list-changes';
+import { answer } from '../answer';
+import { isKeptByLoom } from '../sessions/attachments';
 import type { Clock } from '../clock';
 import { FrameTooLarge } from './link-frames';
 import type { Answer, CallMessage, LinkedMessage } from './link-messages';
-import { Uploads } from './link-uploads';
 import type { OwnerWire } from './listener';
 
 const ANSWERS_KEPT_MS = 30 * 60_000;
@@ -19,16 +19,13 @@ interface AnsweredCall {
 
 export class ServedLoom {
   private readonly calls = new Map<string, AnsweredCall>();
-  private readonly uploads: Uploads;
   private wire: OwnerWire | undefined;
 
   constructor(
     private readonly api: LoomApi,
     private readonly clock: Clock,
-    uploadsFolder: string,
-  ) {
-    this.uploads = new Uploads(uploadsFolder, clock);
-  }
+    private readonly userDataDir: string,
+  ) {}
 
   serve(wire: OwnerWire): void {
     this.wire?.close();
@@ -42,12 +39,9 @@ export class ServedLoom {
     wire.trust((message) => {
       switch (message.type) {
         case 'command':
-        case 'chunk':
           return this.call(wire, message);
         case 'got':
           return void this.calls.delete(message.id);
-        case 'discard':
-          return void this.uploads.discard(message.upload).catch(() => {});
         case 'subscribe':
           return subscribe(this.api, wire, subscriptions, message);
         case 'unsubscribe':
@@ -57,10 +51,9 @@ export class ServedLoom {
     });
   }
 
-  async leave(): Promise<void> {
+  leave(): void {
     this.wire?.close();
     this.calls.clear();
-    await this.uploads.clear();
   }
 
   private call(wire: OwnerWire, message: CallMessage): void {
@@ -80,23 +73,20 @@ export class ServedLoom {
     });
   }
 
-  private async run(message: CallMessage): Promise<Answer> {
-    if (message.type === 'chunk') {
-      return this.uploads.write(message).then(() => ({}), failure);
-    }
-    const { command, params } = message;
+  private async run({ command, params }: CallMessage): Promise<Answer> {
     if (commandAccess(command) !== 'session-machine') return { error: "This isn't available from another machine.", expected: true };
-    let attached: Awaited<ReturnType<Uploads['attached']>>;
-    try {
-      attached = await this.uploads.attached(params);
-    } catch (error) {
-      return failure(error);
-    }
-    try {
-      return await answer(this.api, command as CommandName, attached.params);
-    } finally {
-      await attached.done().catch(() => {});
-    }
+    if (!this.attachesOnlyKeptFiles(params)) return { error: 'Loom refused to attach a file of this machine that was not sent to it.', expected: true };
+    return answer(this.api, command as CommandName, params);
+  }
+
+  private attachesOnlyKeptFiles(params: object | undefined): boolean {
+    const attachments = (params as { attachments?: unknown } | undefined)?.attachments;
+    if (attachments === undefined) return true;
+    if (!Array.isArray(attachments)) return false;
+    return attachments.every((attachment: unknown) => {
+      if (typeof attachment !== 'object' || attachment === null) return false;
+      return !('path' in attachment) || (typeof attachment.path === 'string' && isKeptByLoom(this.userDataDir, attachment.path));
+    });
   }
 
   private forgetOldCalls(): void {
@@ -124,16 +114,16 @@ function subscribe(api: LoomApi, wire: OwnerWire, subscriptions: Map<number, Uns
     unsubscribe?.();
   };
   const send = (value: unknown): boolean => {
-    if (ended) return false;
+    if (ended) return true;
     try {
       wire.send({ type: 'value', id, value });
       return true;
     } catch {
-      console.warn(`a value of the topic "${topic}" was too big to send to a linked machine`);
       return false;
     }
   };
-  const publish = topic === 'terminalOutput' ? send : latestOnly(wire, topic, send);
+  const tooBig = () => console.warn(`a value of the topic "${topic}" was too big to send to a linked machine`);
+  const publish = topic === 'terminalOutput' ? (value: unknown) => void (send(value) || tooBig()) : latestOnly(wire, topic, send, tooBig);
   subscriptions.set(id, end);
   try {
     unsubscribe = api.subscribe(topic, publish as never, ...((params === undefined ? [] : [params]) as TopicArgs<TopicName>));
@@ -145,13 +135,26 @@ function subscribe(api: LoomApi, wire: OwnerWire, subscriptions: Map<number, Uns
   }
 }
 
-function latestOnly(wire: OwnerWire, topic: TopicName, send: (value: unknown) => boolean): (value: unknown) => void {
+type Send = (value: unknown) => boolean;
+
+function sendInParts(send: Send, change: ListChange<unknown>, sentLength: number): boolean {
+  if (send(change)) return true;
+  const { length, changed } = change;
+  if (changed.length < 2) return false;
+  const middle = changed.length >> 1;
+  const known = Math.min(length, Math.max(sentLength, changed[middle]![0]));
+  return sendInParts(send, { length: known, changed: changed.slice(0, middle) }, sentLength) && sendInParts(send, { length, changed: changed.slice(middle) }, known);
+}
+
+function latestOnly(wire: OwnerWire, topic: TopicName, send: Send, tooBig: () => void): (value: unknown) => void {
   let sent: readonly unknown[] = [];
   let latest: unknown;
   const sendLatest = () => {
-    if (!sentAsChanges(topic)) return void send(latest);
+    if (!sentAsChanges(topic)) return void (send(latest) || tooBig());
     const list = latest as readonly unknown[];
-    sent = send(listChange(sent, list)) ? list : [];
+    const whole = sendInParts(send, listChange(sent, list), sent.length);
+    sent = whole ? list : [];
+    if (!whole) tooBig();
   };
   return (value) => {
     latest = value;

@@ -11,7 +11,10 @@ import { splitDetails } from '../shared/errors';
 import { panelsIn } from '../shared/panels';
 import { replyExcerpt, replyPrompt } from '../shared/quotes';
 import { ErrorText } from './ErrorText';
+import { THIS_MACHINE } from '../shared/machine-ids';
 import { useApi, useTopic } from './api';
+import { runsHere, useMachineRunning } from './machines';
+import { onePerGroup, useShownProjects, type ShownProject } from './shown-projects';
 import { useDates } from './dates';
 import { SearchPicker, type Loaded, type PickerOption } from './SearchPicker';
 import { IssuePicker } from './IssuePicker';
@@ -46,7 +49,7 @@ import { ConversationOutline } from './ConversationOutline';
 import { useConversationTail } from './conversation-tail';
 import { promptedTurns } from './outline';
 import { AgentOptions } from './AgentOptions';
-import { agentAmong, readyAgentsOf } from './agents';
+import { agentAmong, readyAgentsOf, useAgentsOff } from './agents';
 import { primaryAgentOf, useAgentCommands, useCheckoutModels, useCheckoutPrimaryAgents, useSessionModels, useSessionPrimaryAgents } from './checkout';
 import { isSnoozed } from './Snooze';
 import { withDays } from './MessageTimes';
@@ -74,6 +77,7 @@ type DraftParts = ReadonlyMap<string, unknown>;
 const draftText = (parts: DraftParts | undefined) => (parts?.get('text') as string | undefined) ?? '';
 const draftFiles = (parts: DraftParts | undefined) => (parts?.get('files') as SentDraft['files'] | undefined) ?? [];
 const draftChoices = (parts: DraftParts | undefined) => parts?.get('choices') as NewSessionChoices | undefined;
+const draftProject = (parts: DraftParts | undefined) => parts?.get('project') as ShownProject | undefined;
 
 function holdsPrompt(parts: DraftParts): boolean {
   const textAnswersQuestion = parts.get(ANSWERED_STEP) !== undefined;
@@ -289,11 +293,17 @@ export function NewSession({
   onDiscard: () => void;
 }) {
   const api = useApi();
-  const projects = useTopic('projects') ?? [];
+  const projects = useShownProjects() ?? [];
   const drafts = useDraftKeeper();
   const [restored] = useState(() => restore?.choices ?? leftOff(drafts.get(NEW_SESSION_DRAFT), projects));
   const [projectId, setProjectId] = useState(restored?.projectId ?? initialProjectId);
-  const chosen = projects.find((p) => p.id === projectId) ?? projects[0];
+  const found = projects.find((p) => p.id === projectId);
+  const lastPicked = draftProject(useDraft(NEW_SESSION_DRAFT));
+  const hidden = !found && lastPicked?.id === projectId && isHidden(lastPicked, projects) ? lastPicked : undefined;
+  const chosen = found ?? hidden ?? projects[0];
+  if (chosen && chosen.id !== projectId) setProjectId(chosen.id);
+  const machine = useMachineRunning(chosen?.id ?? THIS_MACHINE);
+  const unreachable = !!hidden || !!machine?.reconnecting;
   const fork = restored?.fork;
   const [pickedWorkingCopy, setPickedWorkingCopy] = useState<FormWorkingCopy | undefined>(restored?.workingCopy ?? initialWorkingCopy?.workingCopy);
   const [pickedBase, setPickedBase] = useState<ExistingBranch | undefined>(restored?.base);
@@ -329,7 +339,7 @@ export function NewSession({
   const branchErrorId = useId();
   const environments = useTopic('environments');
   const settings = useTopic('settings');
-  const agentsOff = settings?.agentsOff ?? [];
+  const agentsOff = useAgentsOff(chosen?.checkout.environmentId);
   const readyAgents = readyAgentsOf(environments, chosen, agentsOff);
   const [pickedAgent, setPickedAgent] = useState<string | undefined>(restored?.agent);
   const agent = agentAmong(readyAgents, pickedAgent, agentsOff.includes(chosen?.defaultAgent ?? '') ? undefined : chosen?.defaultAgent);
@@ -338,7 +348,7 @@ export function NewSession({
   const models = useCheckoutModels(chosen?.id, agent);
   const [modelPick, setModel] = useState<string | undefined>(restored?.model);
   const [effortPick, setEffort] = useState<string | undefined>(restored?.effort);
-  const sourceAgentGone = fork !== undefined && pickedAgent !== undefined && pickedAgent !== agent;
+  const sourceAgentGone = !unreachable && fork !== undefined && pickedAgent !== undefined && pickedAgent !== agent;
   const pickedModel = sourceAgentGone ? undefined : modelPick;
   const pickedEffort = sourceAgentGone ? undefined : effortPick;
   const primaryAgents = useCheckoutPrimaryAgents(chosen?.id, agent);
@@ -361,6 +371,9 @@ export function NewSession({
   useEffect(() => {
     if (choices) drafts.keepPart(NEW_SESSION_DRAFT, 'choices', choices);
   }, [keptChoices]);
+  useEffect(() => {
+    if (chosen) drafts.keepPart(NEW_SESSION_DRAFT, 'project', chosen);
+  }, [chosen]);
   const escape = useRef<() => void>(undefined);
   escape.current = () => !draft.trim() && editedBranch === undefined && onLeave();
   useEffect(() => {
@@ -444,7 +457,7 @@ export function NewSession({
               )}
               <span className="setup-key">Project</span>
               <div className="setup-value">
-                {fork ? <b>{chosen.name}</b> : <ProjectSelect projects={projects} selected={chosen} onChange={pickProject} />}
+                {fork ? <b>{chosen.name}</b> : <ProjectSelect projects={onePerGroup(projects)} selected={chosen} onChange={pickProject} />}
               </div>
               {!noGit && (
                 <>
@@ -508,6 +521,11 @@ export function NewSession({
                   </div>
                 </>
               )}
+              {unreachable && (
+                <div className="setup-note muted" role="status">
+                  {!machine ? "This Project's machine is offline." : machine.reconnecting ? `Reconnecting to ${machine.name}…` : `This Project is no longer on ${machine.name}. Pick another one.`}
+                </div>
+              )}
               {locatingBranch && (
                 <div className="setup-note muted" role="status">
                   Looking for the branch…
@@ -550,7 +568,7 @@ export function NewSession({
               refreshCommands={refreshCommands}
               canSendEmpty={!!issue && issue.url !== fork?.issueUrl}
               disabled={needsWorktree}
-              held={!!branchError || locatingBranch}
+              held={!!branchError || locatingBranch || unreachable}
               remarks={<ErrorAlert error={error} />}
               agentPicker={
                 readyAgents.length > 1 && agent !== undefined ? (
@@ -624,7 +642,13 @@ function isAsked(item: TranscriptItem): item is Extract<TranscriptItem, { kind: 
 
 function leftOff(parts: DraftParts | undefined, projects: Project[]): NewSessionChoices | undefined {
   const choices = draftChoices(parts);
-  return parts && holdsPrompt(parts) && choices && projects.some((p) => p.id === choices.projectId) ? choices : undefined;
+  const picked = draftProject(parts);
+  const kept = projects.some((p) => p.id === choices?.projectId) || (picked?.id === choices?.projectId && isHidden(picked, projects));
+  return parts && holdsPrompt(parts) && kept ? choices : undefined;
+}
+
+function isHidden(project: Project | undefined, projects: Project[]): boolean {
+  return !!project && !runsHere(project) && !projects.some((p) => p.id === project.id);
 }
 
 function FixedBranch({ name }: { name: string }) {
@@ -767,7 +791,9 @@ export function SessionView({
   const [viewing, setViewing] = useState<string>();
   useEffect(() => setViewing(undefined), [session.id]);
   const viewed = viewing === undefined ? undefined : subagents.find((s) => s.id === viewing);
-  const project = useTopic('projects')?.find((p) => p.id === session.projectId);
+  const project = useShownProjects()?.find((p) => p.id === session.projectId);
+  const machine = useMachineRunning(session.id);
+  const reconnecting = !!machine?.reconnecting;
   const hasGit = usesGit(session, project);
   const announcedCommands = useTopic('agentCommands', { sessionId: session.id }) ?? undefined;
   const { commands, refresh: refreshCommands } = useAgentCommands(project?.id, announcedCommands, session.agent);
@@ -979,6 +1005,7 @@ export function SessionView({
   };
 
   const composerSituation = (): string | undefined => {
+    if (machine?.reconnecting) return `Reconnecting to ${machine.name}. You can write, and send when it is back.`;
     if (setup === 'failed') return "This Session couldn't be set up.";
     if (noWorktree) return 'You can write the next message while it sets up…';
     if (agentWorking) return `Queue a message for when ${session.agent} finishes…`;
@@ -1346,7 +1373,7 @@ export function SessionView({
             placeholder={situation ?? (session.status === 'archived' ? 'Reply to reopen this Session…' : `Reply to ${session.agent}…`)}
             tips={situation === undefined}
             disabled={composerDisabled}
-            held={noWorktree || (!loaded && answeredStep !== undefined)}
+            held={reconnecting || noWorktree || (!loaded && answeredStep !== undefined)}
             dock={panel && { ref: panel.ref, label: 'Question', above: <QuestionHead panel={panel} />, below: panel.buttons }}
             clearKey={stepKey}
             clearKeyKnown={loaded}
@@ -1398,7 +1425,7 @@ export function SessionView({
             }
             gauge={session.context && <ContextGauge context={session.context} />}
             onStop={agentWorking || stopsUserCommands || stopsBackgroundCommands(session) ? () => void runCommand(() => api.invoke('sessions.stop', { id: session.id })) : undefined}
-            commandLine={takesUserCommands && !freeAnswer ? { history: userCommandsHistory, held: !canRunNow, powerShell: environment?.bridge?.os === 'windows', run: runUserCommand } : undefined}
+            commandLine={takesUserCommands && !freeAnswer ? { history: userCommandsHistory, held: reconnecting || !canRunNow, powerShell: environment?.bridge?.os === 'windows', run: runUserCommand } : undefined}
             stopLabel={agentWorking ? undefined : stopsUserCommands ? 'Stop the running commands' : 'Stop the Background commands'}
             queue={
               session.queue && session.status !== 'archived' ? (

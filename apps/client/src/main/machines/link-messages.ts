@@ -43,8 +43,6 @@ interface LinkedMessages extends LinkingMessages {
   hello: { hello: Hello };
   command: { id: string; command: string; params?: object };
   got: { id: string };
-  chunk: { id: string; upload: string; size: number; offset: number; data: Uint8Array };
-  discard: { upload: string };
   subscribe: { id: number; topic: string; params?: object };
   unsubscribe: { id: number };
   ping: {};
@@ -61,8 +59,7 @@ interface OwnerMessages extends LinkingAnswers {
 type MessageOf<M> = { [T in keyof M]: { type: T } & M[T] }[keyof M];
 
 export type LinkedMessage = MessageOf<LinkedMessages>;
-export type CallMessage = Extract<LinkedMessage, { type: 'command' | 'chunk' }>;
-export type Chunk = Omit<Extract<LinkedMessage, { type: 'chunk' }>, 'type' | 'id'>;
+export type CallMessage = Extract<LinkedMessage, { type: 'command' }>;
 export type OwnerMessage = MessageOf<OwnerMessages>;
 
 type Read<T> = (value: unknown) => T | undefined;
@@ -77,7 +74,6 @@ const digest = text(/^[0-9a-f]{64}$/);
 const name = text(/^[\w.]{1,100}$/);
 const count: Read<number> = (value) => (Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : undefined);
 const port: Read<number> = (value) => (isPort(value) ? value : undefined);
-const bytes: Read<Uint8Array> = (value) => (value instanceof Uint8Array ? value : undefined);
 const plainObject: Read<object> = (value) => (typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array) ? value : undefined);
 const refusal: Read<Refusal> = (value) => (value === 'code' ? 'code' : typeof value === 'string' ? 'not-linked' : undefined);
 
@@ -108,8 +104,6 @@ const LINKED_SHAPES: Shapes<LinkedMessages> = {
   accept: { hello, port: { optional: port } },
   command: { id: uuid, command: name, params: { optional: plainObject } },
   got: { id: uuid },
-  chunk: { id: uuid, upload: uuid, size: count, offset: count, data: bytes },
-  discard: { upload: uuid },
   subscribe: { id: count, topic: name, params: { optional: plainObject } },
   unsubscribe: { id: count },
   ping: {},

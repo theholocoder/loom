@@ -55,6 +55,9 @@ import { UsageSync } from './usage/usage-sync';
 import { isWebLink } from '../shared/links';
 import { Dates, dateSettingsOf, ownLocale } from '../shared/dates';
 import type { Schedule } from '../shared/schedules';
+import type { MachineInView } from '../shared/machines';
+import type { LinkedLoom, LinkedLooms } from './machines/linked-looms';
+import { MergedApi } from './machines/merged-api';
 
 export interface LoomOptions {
   userDataDir: string;
@@ -80,20 +83,38 @@ export interface LoomOptions {
   readUsage?: boolean;
   browser?: PageEngine;
   linking?: LinkingOptions;
+  linkedLooms?: LinkedLooms;
 }
 
 export interface Loom {
   api: LoomApi;
+  ownApi: LoomApi;
   close(): Promise<void>;
 }
 
+type OwnLoom = Pick<Loom, 'close'> & { api: LoomApi };
+
 export async function createLoom(options: LoomOptions): Promise<Loom> {
+  const links = new Topic<readonly LinkedLoom[]>([]);
+  const own = await createOwnLoom(options, links);
+  const merged = new MergedApi(own.api, options.linkedLooms ?? links, options.clock);
+  return {
+    api: merged,
+    ownApi: own.api,
+    close: () => {
+      merged.close();
+      return own.close();
+    },
+  };
+}
+
+async function createOwnLoom(options: LoomOptions, links: Topic<readonly LinkedLoom[]>): Promise<OwnLoom> {
   const database = new Topic<DatabaseStatus>({ state: 'ok' });
   const open = () => openDatabase(options.userDataDir, { now: () => options.clock.now(), driver: options.sqliteDriver });
   const updates = new Updates(options.updater, options.clock);
-  let started: Loom | undefined;
+  let started: OwnLoom | undefined;
   try {
-    started = await startLoom(options, await open(), database, updates);
+    started = await startLoom(options, await open(), database, updates, links);
     updates.start();
     return started;
   } catch (error) {
@@ -106,7 +127,7 @@ export async function createLoom(options: LoomOptions): Promise<Loom> {
   const restore = async () => {
     restoreLatestSnapshot(join(options.userDataDir, DATABASE_FILE), options.userDataDir, options.clock.now());
     try {
-      started = await startLoom(options, await open(), database, updates);
+      started = await startLoom(options, await open(), database, updates, links);
     } catch (error) {
       if (error instanceof DatabaseDamagedError) database.set(damaged(options.userDataDir, error));
       throw error;
@@ -154,7 +175,7 @@ function damaged(userDataDir: string, error: DatabaseDamagedError): DatabaseStat
   return { state: 'damaged', path: error.path, problem: error.problem, snapshots: listSnapshots(userDataDir).reverse() };
 }
 
-async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic<DatabaseStatus>, updates: Updates): Promise<Loom> {
+async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic<DatabaseStatus>, updates: Updates, links: Topic<readonly LinkedLoom[]>): Promise<OwnLoom> {
   const spawnBridge: SpawnBridge = options.spawnBridge ?? ((command, args, env) => spawn(command, args, { stdio: 'pipe', env: { ...process.env, ...env } }));
 
   const claudeWrapper = new WrapperInstaller({ ...(options.claudeWrapper ?? { release: CLAUDE_AGENT_ACP, source: GITHUB_RELEASES }), userDataDir: options.userDataDir });
@@ -470,6 +491,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   });
   const browser = new Browser({ engine: options.browser, on: () => settingsService.value.browser, session: sessionOf, sites });
   const attachments = new Attachments(options.userDataDir);
+  await attachments.clearUploads();
   const browserTools = new BrowserTools({
     browser,
     sites,
@@ -667,9 +689,9 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     });
   };
 
-  const machines = await Machines.load({ ...options.linking, db, userDataDir: options.userDataDir, appVersion: options.appVersion, clock: options.clock });
+  const machines = await Machines.load({ ...options.linking, db, userDataDir: options.userDataDir, appVersion: options.appVersion, clock: options.clock, links });
 
-  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits: knownLimits.topic, leftoverWorktrees, schedules: scheduleList, cleanupNotice, nestedSessionAction, agentRecovered, machines: machines.topic };
+  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits: knownLimits.topic, leftoverWorktrees, schedules: scheduleList, cleanupNotice, nestedSessionAction, agentRecovered, machines: machines.topic, machinesInView: new Topic<MachineInView[]>([]) };
   const paramTopics: { [T in keyof TopicParams]: (params: TopicParams[T], listener: (value: Topics[T]) => void) => () => void } = {
     transcript: ({ sessionId }, listener) => sessionService.subscribeTranscript(sessionId, listener),
     agentRun: ({ sessionId }, listener) => sessionService.subscribeAgentRun(sessionId, listener),
@@ -789,6 +811,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'sessions.send': (params) => sessionService.send(params),
     'sessions.page': ({ id, itemId, key }) => sessionService.page(id, itemId, key),
     'sessions.pageSource': ({ id, itemId }) => sessionService.pageSource(id, itemId),
+    'attachments.upload': (params) => attachments.upload(params),
     'sessions.attachment': ({ id, name, hash }) => sessionService.attachment(id, { name, hash }),
     'sessions.attachmentPath': ({ id, name, hash }) => sessionService.attachmentPath(id, { name, hash }),
     'sessions.agentImage': ({ id, itemId, index }) => sessionService.agentImage(id, itemId, index),

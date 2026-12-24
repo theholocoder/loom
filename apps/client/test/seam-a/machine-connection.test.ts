@@ -9,10 +9,9 @@ import { UserError } from '../../src/shared/errors';
 import { tlsOptions } from '../../src/main/machines/dial';
 import { loadIdentity } from '../../src/main/machines/identity';
 import { encodeLinkFrame } from '../../src/main/machines/link-frames';
-import { Uploads } from '../../src/main/machines/link-uploads';
 import type { LinkedLoom } from '../../src/main/machines/linked-looms';
 import { ManualClock, tempDir } from './harness';
-import { cableTo, linkIs, linkTwo, reachedBack, showCode, startMachine, stranger, type TestMachine, type TestMachineOptions } from './linked-machines';
+import { cableTo, linkIs, linkTwo, reachedBack, showCode, startMachine, stranger, type TestMachine, type TestMachineOptions } from './loopback-links';
 
 async function linked(options: { laptop?: TestMachineOptions; workstation?: TestMachineOptions } = {}) {
   const clock = new ManualClock();
@@ -407,85 +406,18 @@ describe('two versions of Loom', () => {
   });
 });
 
-describe('attachments sent to a linked machine', () => {
-  async function sendTo(api: LoomApi, workstation: TestMachine, attachments: NewAttachment[]) {
-    const received: { name: string; mimeType?: string; bytes: Buffer; path?: string }[] = [];
-    workstation.loom.commands['sessions.send'] = (params) => {
-      for (const attachment of (params as { attachments: NewAttachment[] }).attachments) {
-        const { name, mimeType } = attachment;
-        received.push('path' in attachment ? { name, mimeType, bytes: readFileSync(attachment.path), path: attachment.path } : { name, mimeType, bytes: Buffer.from(attachment.data) });
-      }
-    };
-    await api.invoke('sessions.send', { id: 1, prompt: 'See this', attachments });
-    return received;
-  }
+describe('attachments named by their path', () => {
+  const attach = (api: LoomApi, path: string) => api.invoke('sessions.send', { id: 1, prompt: 'See this', attachments: [{ name: 'a.txt', path }] });
 
-  it('arrive whole, whatever their size, and leave no copy behind', async () => {
+  it("are taken when Loom keeps them on the owning machine", async () => {
     const { workstation, api } = await linked();
-    const folder = tempDir('loom-attached-');
-    const big = randomBytes(2 * 1024 * 1024 + 17);
-    writeFileSync(join(folder, 'video.mp4'), big);
-    writeFileSync(join(folder, 'empty.txt'), '');
-    const pasted = randomBytes(1024 * 1024 + 1);
-    const received = await sendTo(api, workstation, [
-      { name: 'video.mp4', path: join(folder, 'video.mp4') },
-      { name: 'empty.txt', path: join(folder, 'empty.txt') },
-      { name: 'pasted.png', mimeType: 'image/png', data: pasted },
-      { name: 'small.png', mimeType: 'image/png', data: new Uint8Array([1, 2]) },
-    ]);
-    expect(received.map(({ name, mimeType, bytes }) => [name, mimeType, bytes.length])).toEqual([
-      ['video.mp4', undefined, big.length],
-      ['empty.txt', undefined, 0],
-      ['pasted.png', 'image/png', pasted.length],
-      ['small.png', 'image/png', 2],
-    ]);
-    expect(received[0]!.bytes.equals(big)).toBe(true);
-    expect(received[2]!.bytes.equals(pasted)).toBe(true);
-    for (const { path } of received) if (path) expect(existsSync(path)).toBe(false);
-    expect(readdirSync(join(workstation.userDataDir, 'link-uploads'))).toEqual([]);
+    workstation.loom.commands['sessions.send'] = () => 'sent';
+    for (const kept of [join('uploads', 'a'), join('attachments', '1', 'a.txt')]) expect(await attach(api, join(workstation.userDataDir, kept))).toBe('sent');
   });
 
-  it('stay until the command that uses them ends, even when the linked Loom gave up on it', async () => {
-    const uploads = new Uploads(tempDir('loom-uploads-'), new ManualClock());
-    const upload = crypto.randomUUID();
-    await uploads.write({ upload, size: 2, offset: 0, data: new Uint8Array(2) });
-    const { params, done } = await uploads.attached({ attachments: [{ name: 'a.png', upload }] });
-    const [{ path }] = (params as { attachments: [{ path: string }] }).attachments;
-    await uploads.discard(upload);
-    expect(existsSync(path)).toBe(true);
-    await done();
-    expect(existsSync(path)).toBe(false);
-  });
-
-  it("aren't held by a command that was refused", async () => {
-    const folder = tempDir('loom-uploads-');
-    const uploads = new Uploads(folder, new ManualClock());
-    const upload = crypto.randomUUID();
-    await uploads.write({ upload, size: 2, offset: 0, data: new Uint8Array(2) });
-    await expect(uploads.attached({ attachments: [{ name: 'a.png', upload }, { name: 'b.png', upload: crypto.randomUUID() }] })).rejects.toThrow('Attach it again');
-    await uploads.discard(upload);
-    expect(readdirSync(folder)).toEqual([]);
-  });
-
-  it('are all gone once the machine is removed, one just begun included', async () => {
-    const folder = tempDir('loom-uploads-');
-    const uploads = new Uploads(folder, new ManualClock());
-    const chunk = () => uploads.write({ upload: crypto.randomUUID(), size: 4, offset: 0, data: new Uint8Array(2) });
-    const begun = chunk().catch(() => {});
-    await uploads.clear();
-    await begun;
-    expect(readdirSync(folder)).toEqual([]);
-    await expect(chunk()).rejects.toThrow('no longer linked');
-  });
-
-  it('say to attach again when the owning Loom restarted halfway', async () => {
-    const uploads = new Uploads(tempDir('loom-uploads-'), new ManualClock());
-    await expect(uploads.write({ upload: crypto.randomUUID(), size: 4, offset: 2, data: new Uint8Array(2) })).rejects.toThrow('Attach it again');
-  });
-
-  it('are refused by name when this machine has no such file', async () => {
+  it.each([['uploads', '..', 'machine-key.pem'], ['machine-key.pem'], ['uploads'], ['uploads-elsewhere', 'a']])('are refused when they are any other file of it: %s/%s', async (...parts) => {
     const { workstation, api } = await linked();
-    await expect(sendTo(api, workstation, [{ name: 'gone.txt', path: join(tempDir('loom-attached-'), 'gone.txt') }])).rejects.toThrow('"gone.txt" is not a file');
+    await expect(attach(api, [workstation.userDataDir, ...parts].join('/'))).rejects.toThrow('refused to attach a file');
     expect(workstation.loom.invoked).toEqual([]);
   });
 });
@@ -495,7 +427,7 @@ describe('the list of linked Looms', () => {
     const { laptop, workstation, cable } = await linked();
     const lists: (readonly LinkedLoom[])[] = [];
     const states: unknown[] = [];
-    laptop.machines.subscribe((looms) => {
+    laptop.links.subscribe((looms) => {
       lists.push(looms);
       states.push(looms[0]?.machine.link?.state);
     });
@@ -506,6 +438,6 @@ describe('the list of linked Looms', () => {
     expect(states.at(-1)).toBe('connecting');
     await laptop.machines.commands['machines.remove']({ number: 1 });
     expect(lists.at(-1)).toEqual([]);
-    workstation.machines.subscribe((looms) => expect(looms).toEqual([]));
+    workstation.links.subscribe((looms) => expect(looms).toEqual([]));
   });
 });

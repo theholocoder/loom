@@ -1,6 +1,6 @@
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { LoomApi } from '../../src/shared/api';
 import type { LinkedMessage, OwnerMessage } from '../../src/main/machines/link-messages';
 import { ServedLoom } from '../../src/main/machines/served-loom';
@@ -8,7 +8,7 @@ import type { OwnerWire } from '../../src/main/machines/listener';
 import { DATABASE_FILE } from '../../src/main/storage/database';
 import { restoreLatestSnapshot, snapshotsDir } from '../../src/main/storage/snapshots';
 import { ManualClock, startMain, tempDir, tempMachine, waitFor } from './harness';
-import { linkTwo, StandInLoom, startMachine } from './linked-machines';
+import { linkTwo, StandInLoom, startMachine } from './loopback-links';
 
 const linking = { port: 0 };
 
@@ -127,6 +127,29 @@ describe('a value too big for another machine', () => {
     topic.set([first, second]);
     await two;
     expect(got).toEqual([[first], [first, second]]);
+  });
+});
+
+describe('a transcript too long for one message', () => {
+  it('arrives in parts, and keeps what did not change when it changes in places', async () => {
+    const clock = new ManualClock();
+    const laptop = await startMachine(clock, { name: 'laptop' });
+    const workstation = await startMachine(clock);
+    const api = await linkTwo(laptop, workstation);
+    const long = () => new Uint8Array(24 * 1024 * 1024);
+    const topic = workstation.loom.topic('transcript', { sessionId: 1 });
+    const last = { id: 9 };
+    topic.set([long(), long(), long(), last]);
+    let got: unknown[] = [];
+    const arrived = (condition: () => boolean) => vi.waitFor(() => expect(condition()).toBe(true), { timeout: 20_000 });
+    api.subscribe('transcript', (list) => (got = list), { sessionId: 1 });
+    await arrived(() => got.length === 4);
+    const [first, second] = got;
+
+    topic.set([long(), long(), long(), last, { id: 10 }]);
+    await arrived(() => got.length === 5);
+    expect(got.slice(3)).toEqual([last, { id: 10 }]);
+    expect([got[0] === first, got[1] === second]).toEqual([false, false]);
   });
 });
 
