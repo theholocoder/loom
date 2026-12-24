@@ -403,7 +403,7 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 button.pick.full-access, button.pick.full-access b { color: var(--wait); }
 .full-access-mark { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--wait); font-size: 12.5px; white-space: nowrap; }
 .ctoolbar .full-access-mark { padding: 3px 8px; }
-.pick input.branch { border: 0; background: transparent; color: var(--text); outline: none; width: 22ch; padding: 0; }
+.pick input.branch, .clone-folder input { border: 0; background: transparent; color: var(--text); outline: none; width: 22ch; padding: 0; }
 .sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg span { padding: 2px 9px; font-size: 12px; cursor: pointer; color: var(--muted); display: inline-flex; gap: 4px; align-items: center; }

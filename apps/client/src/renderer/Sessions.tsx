@@ -578,7 +578,7 @@ export function NewSession({
                   {whyInstead} This Session starts on {inSentence(machineChosen, machineName)}.
                 </div>
               )}
-              {clone && <CloneRows pick={clone} setup={cloneSetup} machineName={machineName} onChange={setClonePick} />}
+              {clone && <CloneRows pick={clone} setup={cloneSetup} machineName={machineName} inWorktree={workingCopy === 'worktree'} onChange={setClonePick} />}
               {!noGit && (
                 <>
                   <span className="setup-key">Work in</span>

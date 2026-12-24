@@ -36,7 +36,7 @@ To clone it, start a new Session on the Project and pick that machine under **Ma
 
 The clone goes in the other machine's **Projects folder**, `~/loom/projects` unless you change it there in **Settings > Git**. Loom never clones into a folder that already has files.
 
-git doesn't clone the files it ignores, such as `.env`. Loom lists them, and you tick those to send. `.env` files are ticked to start with. A file you don't tick is never read.
+git doesn't clone the files it ignores, such as `.env`. Loom lists them, and you tick those to send. `.env` files are ticked to start with. A file you don't tick is never read. The files go in the clone's checkout. As on this machine, a Session in a new worktree gets only those the repository's `.worktreeinclude` names; pick **Checkout** if the first one needs the others.
 
 ## Update Loom on the other machine
 

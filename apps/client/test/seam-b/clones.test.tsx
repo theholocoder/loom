@@ -154,6 +154,16 @@ describe('the form for a Project to clone', () => {
     expect(main.calls('sessions.start')).toEqual([]);
   });
 
+  it('says which files a new worktree gets', async () => {
+    start();
+    startNewSession();
+    pickMachine('desk');
+    const note = /A new worktree gets those the repository's \.worktreeinclude names\./;
+    expect(await form().findByText(note)).toBeTruthy();
+    fireEvent.click(form().getByRole('radio', { name: 'Checkout' }));
+    expect(form().queryByText(note)).toBeNull();
+  });
+
   it('sends nothing that was unticked', async () => {
     const main = start();
     startNewSession();

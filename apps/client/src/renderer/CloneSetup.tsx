@@ -78,7 +78,7 @@ export function useCloneSetup(project: Project | undefined, pick: ClonePick | un
   };
 }
 
-export function CloneRows({ pick, setup, machineName, onChange }: { pick: ClonePick; setup: CloneSetup; machineName: string; onChange: (pick: ClonePick) => void }) {
+export function CloneRows({ pick, setup, machineName, inWorktree, onChange }: { pick: ClonePick; setup: CloneSetup; machineName: string; inWorktree: boolean; onChange: (pick: ClonePick) => void }) {
   const { source, folder, ignored } = setup;
   const machine = machineOfName(pick.environmentId);
   const environments = useTopic('environments')?.filter(({ id }) => machineOfName(id) === machine) ?? [];
@@ -123,7 +123,7 @@ export function CloneRows({ pick, setup, machineName, onChange }: { pick: CloneP
           <ErrorText text={problem} />
         </div>
       )}
-      {source && 'value' in source && <IgnoredFilesRow ignored={ignored} isTicked={(entry) => isTicked(pick, entry)} onTick={tick} />}
+      {source && 'value' in source && <IgnoredFilesRow ignored={ignored} inWorktree={inWorktree} isTicked={(entry) => isTicked(pick, entry)} onTick={tick} />}
     </>
   );
 }
@@ -136,7 +136,7 @@ function problemOf({ path }: ClonePick, { source, folder }: CloneSetup): string 
   return undefined;
 }
 
-function IgnoredFilesRow({ ignored, isTicked, onTick }: { ignored: Loaded<IgnoredFiles>; isTicked: (entry: IgnoredEntry) => boolean; onTick: (path: string, on: boolean) => void }) {
+function IgnoredFilesRow({ ignored, inWorktree, isTicked, onTick }: { ignored: Loaded<IgnoredFiles>; inWorktree: boolean; isTicked: (entry: IgnoredEntry) => boolean; onTick: (path: string, on: boolean) => void }) {
   if (ignored && 'value' in ignored && ignored.value.entries.length === 0) return null;
   return (
     <>
@@ -152,6 +152,7 @@ function IgnoredFilesRow({ ignored, isTicked, onTick }: { ignored: Loaded<Ignore
       ) : (
         <div className="clone-files">
           <span className="muted">Git ignores these, so a clone doesn't have them. Only those you tick are read and sent.</span>
+          {inWorktree && <span className="muted">They go in the clone's checkout. A new worktree gets those the repository's .worktreeinclude names.</span>}
           <ul aria-label="Files to send">
             {ignored.value.entries.map((entry) => (
               <li key={entry.path}>
