@@ -33,7 +33,7 @@ async function apart() {
   const workstation = await loom('workstation', { machine: far, checkout: other, turns: [{ chunks: ['Done there'] }], userDataDir: tempDir('loom-workstation-') });
   const { number, cable, port } = await link(laptop, workstation);
   const there = nameOnMachine(number, 'native');
-  const folder = join(far.home, 'loom', 'projects', 'app').replaceAll('\\', '/');
+  const folder = join(far.home, 'loom', 'projects', 'app');
   const shown = () => laptop.api.invoke('projects.cloneSource', { id: laptop.project.id }).then(
     (source) => source.url,
     () => url,
@@ -73,7 +73,7 @@ describe('a Project missing on a linked machine', () => {
     await waitFor(api, 'transcript', said('Done there'), { sessionId: id });
     await waitFor(api, 'sessions', waiting(id, 'finished'));
 
-    const cloned = (await workstation.ownApi.invoke('projects.list')).find(({ checkout }) => checkout.path === folder)!;
+    const cloned = (await workstation.ownApi.invoke('projects.list')).find(({ checkout }) => checkout.path === folder.replaceAll('\\', '/'))!;
     expect(cloned).toMatchObject({ name: 'The app', color: 'yellow', branchPrefix: 'loic' });
     expect(now(api, 'sessions').find((s) => s.id === id)!.projectId).toBe(idOnMachine(number, cloned.id));
     expect(git(folder, 'remote', 'get-url', 'origin')).toBe(url);
