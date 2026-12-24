@@ -26,7 +26,6 @@ export interface IgnoredFiles {
 export interface IgnoredFileChunk {
   data: Uint8Array;
   size: number;
-  private?: boolean;
   executable?: boolean;
 }
 
@@ -62,6 +61,7 @@ const NETWORK_URL = /^(https|ssh):\/\/(?:([^/?#]*)@)?((?:\[[0-9a-f:.]+\]|[^\s/@:
 const SCP_URL = /^(?:([^\s/@:-][^\s/@:]*)@)?([^\s/@:-][^\s/@:]+):(?![:-])([^:].*)$/;
 const URL_WITH_A_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 const PASSWORD_BEFORE_A_HOST = /^[^@/]*:[^/]*@/;
+const A_SCHEME_AS_HOST = /^(?:https?|ssh|git|file|ftps?):/i;
 const PASSWORD_MARK = /:|%3a/i;
 const A_FOLDER_OF_GITS_OWN = /^(?:\.*|\.git[. ]*|git~\d+)$/i;
 const CONTROL_CHARACTER = /\p{Cc}/u;
@@ -79,7 +79,7 @@ export function cloneUrl(origin: string): string {
     if (user?.startsWith('-')) throw new UserError(CLONE_URL_RULE);
     return `${protocol}://${user ? `${user}@` : ''}${host}${path}`;
   }
-  if (URL_WITH_A_SCHEME.test(url) || PASSWORD_BEFORE_A_HOST.test(url) || !SCP_URL.test(url)) throw new UserError(CLONE_URL_RULE);
+  if (URL_WITH_A_SCHEME.test(url) || A_SCHEME_AS_HOST.test(url) || PASSWORD_BEFORE_A_HOST.test(url) || !SCP_URL.test(url)) throw new UserError(CLONE_URL_RULE);
   return url;
 }
 

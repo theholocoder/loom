@@ -23,6 +23,8 @@ interface Job {
 
 class Dismissed extends Error {}
 
+class CloneGone extends UserError {}
+
 export class ClonesElsewhere {
   readonly topic = new Topic<CloneElsewhere[]>([]);
   readonly commands: { [C in CloneCommand]: (params: Commands[C]['params']) => Promise<Commands[C]['result']> } = {
@@ -99,16 +101,17 @@ export class ClonesElsewhere {
   private async clone(job: Job, signal: AbortSignal): Promise<number> {
     const { source, target, params } = job;
     const id = nameOnMachine(target, randomUUID());
+    job.leftOut = [];
     const { url } = await this.steadily([source], signal, () => this.api.invoke('projects.cloneSource', { id: params.projectId }));
     const files = await this.filesToCopy(job, signal);
     const project = await this.project(params.projectId);
     try {
       await this.steadily([target], signal, () => this.api.invoke('projects.clone', { id, url, environmentId: params.environmentId, path: params.path, project, awaitsFiles: files.length > 0 }));
-      if (files.length === 0) return await this.whenDone(job, id, signal);
+      if (files.length === 0) return await this.whenDone(job, id, url, signal);
       await this.reaches(job, id, signal, (clone) => clone.state === 'awaiting-files' || undefined);
       await this.copy(job, id, files, signal);
       await this.steadily([target], signal, () => this.api.invoke('projects.finishClone', { id }));
-      return await this.whenDone(job, id, signal);
+      return await this.whenDone(job, id, url, signal);
     } catch (error) {
       this.cancelThere(target, id);
       throw error;
@@ -137,7 +140,6 @@ export class ClonesElsewhere {
   }
 
   private async copy(job: Job, id: string, files: string[], signal: AbortSignal): Promise<void> {
-    job.leftOut = [];
     for (const [copied, path] of files.entries()) {
       this.show(job, { state: 'copying', copied, total: files.length });
       const written = await this.steadily([job.source, job.target], signal, () => this.copyFile(job.params.projectId, id, path, signal));
@@ -152,8 +154,8 @@ export class ClonesElsewhere {
       signal.throwIfAborted();
       if (offset === 0) size = chunk.size;
       if (chunk.size !== size || (chunk.data.byteLength === 0 && offset < size)) throw new UserError(`"${path}" changed while Loom copied it. Try again.`);
-      const { data, private: ownerOnly, executable } = chunk;
-      const { written } = await this.api.invoke('projects.writeClonedFile', { id, path, offset, data, ...(ownerOnly && { private: true }), ...(executable && { executable: true }) });
+      const { data, executable } = chunk;
+      const { written } = await this.api.invoke('projects.writeClonedFile', { id, path, offset, data, ...(executable && { executable: true }) });
       signal.throwIfAborted();
       if (!written) return false;
       offset += data.byteLength;
@@ -161,8 +163,22 @@ export class ClonesElsewhere {
     }
   }
 
-  private whenDone(job: Job, id: string, signal: AbortSignal): Promise<number> {
-    return this.reaches(job, id, signal, (clone) => (clone.state === 'done' ? clone.projectId : undefined));
+  private async whenDone(job: Job, id: string, url: string, signal: AbortSignal): Promise<number> {
+    try {
+      return await this.reaches(job, id, signal, (clone) => (clone.state === 'done' ? clone.projectId : undefined));
+    } catch (error) {
+      const finished = error instanceof CloneGone ? await this.projectCloned(job, url, signal) : undefined;
+      if (finished === undefined) throw error;
+      return finished;
+    }
+  }
+
+  private projectCloned({ target, params: { environmentId, path } }: Job, url: string, signal: AbortSignal): Promise<number | undefined> {
+    return this.steadily([target], signal, async () => {
+      const folder = await this.api.invoke('projects.cloneFolder', { environmentId, url, path });
+      const place = folder.path.replaceAll('\\', '/');
+      return (await this.api.invoke('projects.list')).find(({ checkout }) => checkout.environmentId === environmentId && checkout.path === place)?.id;
+    });
   }
 
   private reaches<T>(job: Job, id: string, signal: AbortSignal, wanted: (clone: ProjectClone) => T | undefined): Promise<T> {
@@ -173,7 +189,7 @@ export class ClonesElsewhere {
           const reached = wanted(clone);
           if (reached !== undefined) resolve(reached);
           else if (clone.state === 'failed') reject(new UserError(clone.error));
-          else if (clone.state === 'gone') reject(new UserError(`Loom restarted on ${this.nameOf(job.target)} before the clone was finished.`));
+          else if (clone.state === 'gone') reject(new CloneGone(`Loom restarted on ${this.nameOf(job.target)} before the clone was finished.`));
           else if (clone.state === 'cloning' && !signal.aborted) this.show(job, clone);
         },
         { id },

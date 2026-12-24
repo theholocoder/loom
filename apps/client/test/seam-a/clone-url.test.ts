@@ -27,6 +27,7 @@ describe('the address a Project is cloned from', () => {
     'http://git.example.com/app.git',
     'git://git.example.com/app.git',
     'ext::sh -c touch% /tmp/owned',
+    'https:/someone:hunter2@git.example.com/app.git',
     'https::https://git.example.com/app.git',
     '--upload-pack=touch /tmp/owned',
     '-oProxyCommand=touch:app',

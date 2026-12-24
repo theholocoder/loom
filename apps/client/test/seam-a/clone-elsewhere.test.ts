@@ -100,7 +100,7 @@ describe('a Project missing on a linked machine', () => {
     expect(existsSync(join(folder, 'server.pem'))).toBe(false);
     expect(existsSync(join(folder, 'node_modules'))).toBe(false);
     if (!onWindows) {
-      expect(statSync(join(folder, '.env')).mode & 0o077).toBe(0);
+      for (const path of ['.env', '.env.local']) expect(statSync(join(folder, path)).mode & 0o077).toBe(0);
       expect(statSync(join(folder, 'local/a/run.sh')).mode & 0o100).toBe(0o100);
     }
     expect(git(folder, 'status', '--porcelain')).toBe('');
@@ -187,6 +187,26 @@ describe('a Project missing on a linked machine', () => {
     nothingLeftBeside(folder);
     await laptop.api.invoke('clones.retry', { id: failed!.id });
     await waitFor(laptop.api, 'clones', only('started'));
+  });
+
+  it('goes on with a clone that finished before Loom restarted there', async () => {
+    const { laptop, workstation, ssh, cable, port, start } = await apart();
+    ssh.far.hold();
+    await start();
+    await until(() => ssh.far.connections().length > 0);
+    cable.leadTo(1);
+    cable.cut();
+    await waitFor(laptop.api, 'clones', ([clone]) => clone?.reconnecting === 'workstation');
+    ssh.far.release();
+    await waitFor(workstation.ownApi, 'projects', (list) => list.length === 2);
+    const { machine, userDataDir, checkout } = workstation;
+    await workstation.close();
+    const back = await loom('workstation', { machine, checkout, userDataDir, port });
+    cable.leadTo(port);
+    laptop.clock.advance(30_000);
+    await waitFor(laptop.api, 'clones', only('started'));
+    expect(ssh.far.connections()).toHaveLength(1);
+    expect(await projectsOf(back)).toBe(2);
   });
 
   it('is not cloned twice when only its Session could not start', async () => {

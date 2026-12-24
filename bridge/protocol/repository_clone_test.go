@@ -249,8 +249,8 @@ func TestTheBridgeLeavesNoUnfinishedCloneWhenItStops(t *testing.T) {
 func TestFilesAreCopiedIntoACloneInChunks(t *testing.T) {
 	f := startCloning(t)
 	path := f.cloneTo("app")
-	f.copyFile(2, "config/local/.env", "TOKEN=", map[string]any{"private": true})
-	f.copyFile(3, "config/local/.env", "abc\n", map[string]any{"offset": 6, "private": true})
+	f.copyFile(2, "config/local/.env", "TOKEN=")
+	f.copyFile(3, "config/local/.env", "abc\n", map[string]any{"offset": 6})
 	f.copyFile(4, "run.sh", "#!/bin/sh\n", map[string]any{"executable": true})
 	f.copyFile(5, "again.txt", "half of a lost try")
 	f.copyFile(6, "again.txt", "whole")
@@ -262,7 +262,7 @@ func TestFilesAreCopiedIntoACloneInChunks(t *testing.T) {
 	for _, want := range []struct {
 		path, content string
 		mode          os.FileMode
-	}{{"config/local/.env", "TOKEN=abc\n", 0o600}, {"run.sh", "#!/bin/sh\n", 0o755}, {"again.txt", "whole", 0o644}} {
+	}{{"config/local/.env", "TOKEN=abc\n", 0o600}, {"run.sh", "#!/bin/sh\n", 0o700}, {"again.txt", "whole", 0o600}} {
 		at := filepath.Join(path, filepath.FromSlash(want.path))
 		if got, err := os.ReadFile(at); err != nil || string(got) != want.content {
 			t.Errorf("%s = %q, %v; want %q", want.path, got, err, want.content)
@@ -304,6 +304,48 @@ func TestACopiedFileTheRepositoryAsksToTrackFailsTheClone(t *testing.T) {
 		t.Errorf("clone.place error = %v, want not_ignored", errObj)
 	}
 	assertNothingAt(t, path)
+}
+
+func TestACopiedFolderIsIgnoredWhateverItsOwnRulesSay(t *testing.T) {
+	f := startCloning(t)
+	path := f.cloneTo("app")
+	f.copyFile(2, "local/.gitignore", "*\n!.gitignore\n")
+	f.copyFile(3, "local/deep/key", "TOKEN=abc")
+	f.copyFile(4, "src/.env", "TOKEN=abc")
+	f.call(5, "clone.place", map[string]any{"clone": "c1"})
+	if got := git(t, path, "status", "--porcelain"); got != "" {
+		t.Errorf("status = %q, want no change", got)
+	}
+	write(t, filepath.Join(path, "src", "new.go"), "package main", 0o644)
+	if got := git(t, path, "status", "--porcelain"); got == "" {
+		t.Error("the rules hide a folder of the repository")
+	}
+}
+
+func TestIgnoringACopiedFileLeavesTheUsersTemplateAlone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links need a privilege on Windows")
+	}
+	dir := t.TempDir()
+	shared := filepath.Join(dir, "shared-ignore")
+	write(t, shared, "*.swp\n", 0o644)
+	if err := os.MkdirAll(filepath.Join(dir, "template", "info"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(shared, filepath.Join(dir, "template", "info", "exclude")); err != nil {
+		t.Fatal(err)
+	}
+	f := startCloning(t, "GIT_TEMPLATE_DIR="+filepath.Join(dir, "template"))
+	path := f.cloneTo("app")
+	f.copyFile(2, ".env", "TOKEN=abc")
+	f.copyFile(3, "a.swp", "x")
+	f.call(4, "clone.place", map[string]any{"clone": "c1"})
+	if got := git(t, path, "status", "--porcelain"); got != "" {
+		t.Errorf("status = %q, want no change", got)
+	}
+	if kept, _ := os.ReadFile(shared); string(kept) != "*.swp\n" {
+		t.Errorf("the user's own file became %q", kept)
+	}
 }
 
 func TestACloneIsNeverAFolderOfGitsOwn(t *testing.T) {
@@ -440,8 +482,8 @@ func TestOnlyIgnoredFilesOfTheCheckoutAreRead(t *testing.T) {
 	if decoded(first) != "TOKEN=" || decoded(rest) != "a\n" || first["size"] != float64(8) {
 		t.Errorf("read %v then %v", first, rest)
 	}
-	if runtime.GOOS != "windows" && (first["private"] != true || read(3, "node_modules/b.js", 0)["executable"] != true) {
-		t.Errorf("read = %v, want it private", first)
+	if runtime.GOOS != "windows" && read(3, "node_modules/b.js", 0)["executable"] != true {
+		t.Error("node_modules/b.js lost that it can run")
 	}
 
 	refused := map[string]string{"notes.txt": "not_ignored", ".env.example": "not_ignored", "../out": "unsafe_path", "node_modules/a/.git/config": "unsafe_path"}
@@ -463,28 +505,5 @@ func TestOnlyIgnoredFilesOfTheCheckoutAreRead(t *testing.T) {
 		if errObj := p.errorOf(id, "files.readIgnored", map[string]any{"checkout": repo, "path": path, "offset": 0, "length": 6}); errObj["code"] != code {
 			t.Errorf("reading %q: error = %v, want %s", path, errObj, code)
 		}
-	}
-}
-
-func TestAFolderReadOnlyByItsOwnerMakesItsFilesPrivate(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no such modes")
-	}
-	repo := ignoringRepo(t)
-	write(t, filepath.Join(repo, "group.log"), "shared", 0o640)
-	write(t, filepath.Join(repo, "open.log"), "shared", 0o644)
-	write(t, filepath.Join(repo, "secrets", "key.pem"), "key", 0o644)
-	if err := os.Chmod(filepath.Join(repo, "secrets"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	p := startBridgeWithGit(t)
-	if got := p.call(1, "files.readIgnored", map[string]any{"checkout": repo, "path": "secrets/key.pem", "offset": 0, "length": 9}); got["private"] != true {
-		t.Errorf("read = %v, want it private", got)
-	}
-	if got := p.call(2, "files.readIgnored", map[string]any{"checkout": repo, "path": "group.log", "offset": 0, "length": 9}); got["private"] != true {
-		t.Errorf("read = %v, want what other users can't read to stay private", got)
-	}
-	if got := p.call(3, "files.readIgnored", map[string]any{"checkout": repo, "path": "open.log", "offset": 0, "length": 9}); got["private"] == true {
-		t.Errorf("read = %v, want it open", got)
 	}
 }

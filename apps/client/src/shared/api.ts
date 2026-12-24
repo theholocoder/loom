@@ -1451,7 +1451,7 @@ export interface Commands {
   'projects.readIgnoredFile': { params: { id: number; path: string; offset: number }; result: IgnoredFileChunk };
   'projects.cloneFolder': { params: { environmentId: string; url: string; path?: string }; result: CloneFolder };
   'projects.clone': { params: { id: string; environmentId: string; url: string; path: string; project: ClonedProject; awaitsFiles: boolean }; result: void };
-  'projects.writeClonedFile': { params: { id: string; path: string; offset: number; data: Uint8Array; private?: boolean; executable?: boolean }; result: { written: boolean } };
+  'projects.writeClonedFile': { params: { id: string; path: string; offset: number; data: Uint8Array; executable?: boolean }; result: { written: boolean } };
   'projects.finishClone': { params: { id: string }; result: void };
   'projects.cancelClone': { params: { id: string }; result: void };
   'projects.remove': { params: { id: number; discard?: boolean }; result: RemoveProjectResult };

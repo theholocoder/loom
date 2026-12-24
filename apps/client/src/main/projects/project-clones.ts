@@ -42,6 +42,8 @@ interface Clone {
   waiting?: TimerHandle;
 }
 
+const RESTARTED = 'Loom restarted there before the clone was finished.';
+
 const GONE = new Topic<ProjectClone>({ state: 'gone' });
 
 export class ProjectClones {
@@ -79,12 +81,15 @@ export class ProjectClones {
     return (this.clones.get(id)?.status ?? GONE).subscribe(listener);
   }
 
-  async writeFile({ id, path, offset, data, private: ownerOnly, executable }: Commands['projects.writeClonedFile']['params']): Promise<{ written: boolean }> {
+  async writeFile({ id, path, offset, data, executable }: Commands['projects.writeClonedFile']['params']): Promise<{ written: boolean }> {
     const clone = this.clones.get(id);
-    if (clone?.status.value.state !== 'awaiting-files' || clone.placing) throw new UserError("This clone isn't waiting for files.");
+    if (!clone) throw new UserError(RESTARTED);
+    if (clone.status.value.state !== 'awaiting-files' || clone.placing) throw new UserError("This clone isn't waiting for files.");
     if (!(data instanceof Uint8Array)) throw new Error('a file to copy needs its bytes');
     this.awaitFiles(clone);
-    return clone.environment.request('clone.writeFile', REQUEST_TIMEOUT_MS, { clone: id, path, offset, data: Buffer.from(data).toString('base64'), private: ownerOnly === true, executable: executable === true });
+    return clone.environment.request<{ written: boolean }>('clone.writeFile', REQUEST_TIMEOUT_MS, { clone: id, path, offset, data: Buffer.from(data).toString('base64'), executable: executable === true }).catch((error: unknown) => {
+      throw isUnknownClone(error) ? new UserError(RESTARTED) : error;
+    });
   }
 
   async finish({ id }: { id: string }): Promise<void> {
@@ -180,7 +185,11 @@ function checkGiven({ name, color, branchPrefix }: ClonedProject): void {
   if (!isProjectColor(color)) throw new Error('unknown Project colour');
 }
 
+function isUnknownClone(error: unknown): boolean {
+  return error instanceof BridgeRequestError && error.code === 'unknown_clone';
+}
+
 function failureText(error: unknown): string {
-  if (error instanceof BridgeRequestError && error.code === 'unknown_clone') return 'Loom restarted there before the clone was finished.';
+  if (isUnknownClone(error)) return RESTARTED;
   return error instanceof Error ? error.message : String(error);
 }

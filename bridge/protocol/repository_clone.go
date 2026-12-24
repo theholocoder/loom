@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,11 +20,11 @@ import (
 )
 
 const (
-	cloneFolderPattern = ".loom-clone-*"
-	clonedFolder       = "r"
-	cloneProtocols     = "https:ssh"
-	maxCloneLine       = 64 << 10
-	abandonedAfter     = 7 * 24 * time.Hour
+	cloneFolderPrefix = ".loom-clone-"
+	clonedFolder      = "r"
+	cloneProtocols    = "https:ssh"
+	maxCloneLine      = 64 << 10
+	abandonedAfter    = 7 * 24 * time.Hour
 )
 
 type repositoryClones struct {
@@ -41,6 +42,7 @@ type repositoryClone struct {
 	parents []string
 	cloned  bool
 	copied  map[string]int64
+	made    []string
 }
 
 func newRepositoryClones() *repositoryClones {
@@ -111,6 +113,7 @@ func (cs *repositoryClones) run(ctx context.Context, env shellenv.Env, out *writ
 		return nil, &Error{Code: "bad_params", Message: fmt.Sprintf("a clone %q is already open", params.Clone)}
 	}
 	defer close(c.finished)
+	cs.sweepAbandoned(filepath.Dir(c.path))
 	result, failed := c.run(ctx, env, gitPath, params.URL, func(phase string, percent int) {
 		_ = out.write(event{Event: "clone.progress", Params: cloneProgressEvent{Clone: params.Clone, Phase: phase, Percent: percent}})
 	})
@@ -165,23 +168,9 @@ func (c *repositoryClone) stage() error {
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
 	}
-	sweepAbandoned(parent)
-	staging, err := os.MkdirTemp(parent, cloneFolderPattern)
+	staging, err := os.MkdirTemp(parent, cloneFolderPrefix+"*")
 	c.staging = staging
 	return err
-}
-
-func sweepAbandoned(parent string) {
-	left, _ := filepath.Glob(filepath.Join(parent, cloneFolderPattern))
-	for _, staging := range left {
-		info, err := os.Lstat(staging)
-		if err != nil || !info.IsDir() || time.Since(info.ModTime()) < abandonedAfter {
-			continue
-		}
-		if entries, err := os.ReadDir(staging); err == nil && len(entries) == 1 && entries[0].Name() == clonedFolder && entries[0].IsDir() {
-			_ = removeAll(staging)
-		}
-	}
 }
 
 func (c *repositoryClone) remove() error {
@@ -402,6 +391,34 @@ func (cs *repositoryClones) discardAll() {
 	for _, id := range ids {
 		_, _ = cs.discard(cloneParams{Clone: id})
 	}
+}
+
+func (cs *repositoryClones) sweepAbandoned(parent string) {
+	siblings, _ := os.ReadDir(parent)
+	for _, sibling := range siblings {
+		staging := filepath.Join(parent, sibling.Name())
+		if !strings.HasPrefix(sibling.Name(), cloneFolderPrefix) || !sibling.IsDir() || cs.isStaging(staging) {
+			continue
+		}
+		info, err := sibling.Info()
+		if err != nil || time.Since(info.ModTime()) < abandonedAfter {
+			continue
+		}
+		if entries, err := os.ReadDir(staging); err == nil && len(entries) == 1 && entries[0].Name() == clonedFolder && entries[0].IsDir() {
+			_ = removeAll(staging)
+		}
+	}
+}
+
+func (cs *repositoryClones) isStaging(folder string) bool {
+	cs.mu.Lock()
+	open := slices.Collect(maps.Values(cs.open))
+	cs.mu.Unlock()
+	return slices.ContainsFunc(open, func(c *repositoryClone) bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.staging == folder
+	})
 }
 
 func (cs *repositoryClones) add(id string, c *repositoryClone) bool {

@@ -79,7 +79,6 @@ type cloneFileParams struct {
 	Path       string `json:"path"`
 	Offset     int64  `json:"offset"`
 	Data       []byte `json:"data"`
-	Private    bool   `json:"private"`
 	Executable bool   `json:"executable"`
 }
 
@@ -123,7 +122,10 @@ func (c *repositoryClone) openCopied(root *os.Root, params cloneFileParams) (*os
 		return nil, &Error{Code: "bad_offset", Message: fmt.Sprintf("%q has %d bytes, not %d", params.Path, size, params.Offset)}
 	}
 	for _, folder := range foldersOf(params.Path) {
-		if err := root.Mkdir(folder, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		err := root.Mkdir(folder, 0o755)
+		if err == nil {
+			c.made = append(c.made, folder)
+		} else if !errors.Is(err, fs.ErrExist) {
 			return nil, &Error{Code: "write_failed", Message: err.Error()}
 		}
 		if failed := checkFolderInside(root, folder); failed != nil {
@@ -136,7 +138,7 @@ func (c *repositoryClone) openCopied(root *os.Root, params cloneFileParams) (*os
 	} else if params.Offset == 0 {
 		flags |= os.O_TRUNC
 	}
-	file, err := root.OpenFile(params.Path, flags, copiedMode(params.Private, params.Executable))
+	file, err := root.OpenFile(params.Path, flags, modeOf(params.Executable)&0o700)
 	if errors.Is(err, fs.ErrExist) {
 		return nil, nil
 	}
@@ -146,28 +148,37 @@ func (c *repositoryClone) openCopied(root *os.Root, params cloneFileParams) (*os
 	return file, nil
 }
 
-func copiedMode(private, executable bool) os.FileMode {
-	mode := modeOf(executable)
-	if private {
-		mode &= 0o700
-	}
-	return mode
-}
-
 func (c *repositoryClone) ignoreCopied(git listNames) *Error {
-	names := slices.Sorted(maps.Keys(c.copied))
-	shown, failed := notIgnored(git, names)
-	if failed != nil || len(shown) == 0 {
-		return failed
-	}
-	if err := exclude(filepath.Join(c.staging, clonedFolder, ".git", "info"), shown); err != nil {
-		return &Error{Code: "write_failed", Message: err.Error()}
+	info := filepath.Join(c.staging, clonedFolder, ".git", "info")
+	shown := slices.Sorted(maps.Keys(c.copied))
+	var failed *Error
+	for _, rule := range []func(string) string{excludedFile, c.excludedMadeFolder} {
+		shown, failed = notIgnored(git, shown)
+		if failed != nil || len(shown) == 0 {
+			return failed
+		}
+		if err := exclude(info, shown, rule); err != nil {
+			return &Error{Code: "write_failed", Message: err.Error()}
+		}
 	}
 	shown, failed = notIgnored(git, shown)
 	if failed == nil && len(shown) > 0 {
-		return &Error{Code: "not_ignored", Message: fmt.Sprintf("%q would show as a change in the clone: this repository asks git not to ignore it", shown[0])}
+		return &Error{Code: "not_ignored", Message: fmt.Sprintf("%q would show as a change in the clone: a .gitignore there asks git not to ignore it", shown[0])}
 	}
 	return failed
+}
+
+func excludedFile(name string) string {
+	return "/" + excludedLiterally.Replace(name)
+}
+
+func (c *repositoryClone) excludedMadeFolder(name string) string {
+	for _, folder := range foldersOf(name) {
+		if slices.Contains(c.made, folder) {
+			return excludedFile(folder) + "/"
+		}
+	}
+	return excludedFile(name)
 }
 
 func notIgnored(git listNames, names []string) ([]string, *Error) {
@@ -178,22 +189,29 @@ func notIgnored(git listNames, names []string) ([]string, *Error) {
 	return slices.DeleteFunc(slices.Clone(names), func(name string) bool { return ignored[name] }), failed
 }
 
-func exclude(info string, names []string) error {
-	if err := os.MkdirAll(info, 0o755); err != nil {
+func exclude(info string, names []string, rule func(name string) string) error {
+	if err := os.Mkdir(info, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	file, err := os.OpenFile(filepath.Join(info, "exclude"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
-	if err != nil {
+	if found, err := os.Lstat(info); err != nil || !found.IsDir() {
+		return errors.Join(err, fmt.Errorf("%s is not a folder", info))
+	}
+	target := filepath.Join(info, "exclude")
+	rules, err := os.ReadFile(target)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	rules := "\n"
+	rules = append(rules, '\n')
 	for _, name := range names {
 		if !strings.ContainsAny(name, "\r\n") {
-			rules += "/" + excludedLiterally.Replace(name) + "\n"
+			rules = append(rules, rule(name)+"\n"...)
 		}
 	}
-	_, err = file.WriteString(rules)
-	return errors.Join(err, file.Close())
+	// git copies the user's template folder as it is: a link in it would lead the rules to a file of theirs.
+	if err := os.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.WriteFile(target, rules, 0o644)
 }
 
 var excludedLiterally = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, " ", `\ `)
@@ -377,7 +395,6 @@ type readIgnoredParams struct {
 type readIgnoredResult struct {
 	Data       []byte `json:"data"`
 	Size       int64  `json:"size"`
-	Private    bool   `json:"private,omitempty"`
 	Executable bool   `json:"executable,omitempty"`
 }
 
@@ -396,8 +413,7 @@ func readIgnored(ctx context.Context, env shellenv.Env, params readIgnoredParams
 		return nil, &Error{Code: "read_failed", Message: err.Error()}
 	}
 	defer root.Close()
-	folders := foldersOf(params.Path)
-	for _, folder := range folders {
+	for _, folder := range foldersOf(params.Path) {
 		if failed := checkFolderInside(root, folder); failed != nil {
 			return nil, failed
 		}
@@ -419,7 +435,7 @@ func readIgnored(ctx context.Context, env shellenv.Env, params readIgnoredParams
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, &Error{Code: "read_failed", Message: err.Error()}
 	}
-	return &readIgnoredResult{Data: data[:read], Size: info.Size(), Private: hiddenFromOthers(root, folders, params.Path), Executable: runtime.GOOS != "windows" && info.Mode()&0o100 != 0}, nil
+	return &readIgnoredResult{Data: data[:read], Size: info.Size(), Executable: runtime.GOOS != "windows" && info.Mode()&0o100 != 0}, nil
 }
 
 func checkIgnored(ctx context.Context, env shellenv.Env, checkout, name string) *Error {
@@ -435,14 +451,4 @@ func checkIgnored(ctx context.Context, env shellenv.Env, checkout, name string) 
 		return &Error{Code: "not_ignored", Message: fmt.Sprintf("git doesn't ignore %q", name)}
 	}
 	return nil
-}
-
-func hiddenFromOthers(root *os.Root, folders []string, file string) bool {
-	lacks := func(name string, bit os.FileMode) bool {
-		info, err := root.Lstat(name)
-		return err != nil || info.Mode().Perm()&bit == 0
-	}
-	return runtime.GOOS == "windows" || lacks(file, 0o004) || slices.ContainsFunc(append([]string{"."}, folders...), func(folder string) bool {
-		return lacks(folder, 0o001)
-	})
 }
