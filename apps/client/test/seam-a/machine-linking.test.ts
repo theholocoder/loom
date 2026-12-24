@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { createServer, Socket } from 'node:net';
+import { once } from 'node:events';
+import { connect, createServer, Socket } from 'node:net';
 import { connect as tlsConnect, type ConnectionOptions } from 'node:tls';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as PrivateAddresses from '../../src/main/machines/private-addresses';
@@ -193,6 +194,22 @@ describe('linking two machines', () => {
     expect(laptop.access()).toMatchObject({ on: false, addresses: [] });
     await laptop.machines.commands['machines.setAccess']({ on: true });
     expect(laptop.access().on).toBe(true);
+  });
+
+  it('stops listening once the link fails, when Loom failed to keep that access was turned on meanwhile', async () => {
+    const clock = new ManualClock();
+    const laptop = await startMachine(clock, { name: 'laptop' });
+    const address = await silentAddress();
+    const linking = laptop.machines.commands['machines.link']({ address, code: newLinkCode(), reachesThis: true }).catch(() => {});
+    const { access } = await laptop.until(({ access }) => access.on);
+    const full = vi.spyOn(LinkStore.prototype, 'keepAccess').mockRejectedValue(new Error('the disk is full'));
+    await expect(laptop.machines.commands['machines.setAccess']({ on: true })).rejects.toThrow('the disk is full');
+    full.mockRestore();
+    clock.advance(60_000);
+    await linking;
+    expect(laptop.access().on).toBe(false);
+    const caller = connect(access.port, '127.0.0.1');
+    await expect(once(caller, 'connect')).rejects.toThrow('ECONNREFUSED');
   });
 
   it('lets in no machine linked before until the new link is made', async () => {

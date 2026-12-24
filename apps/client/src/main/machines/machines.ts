@@ -172,14 +172,15 @@ export class Machines implements LinkedLooms {
   }
 
   private async setAccess(on: boolean): Promise<void> {
-    this.accessWhileLinking = false;
     try {
       if (on) {
         await this.store.keepAccess({ on });
+        this.accessWhileLinking = false;
         await this.listen();
       } else {
+        this.accessWhileLinking = false;
         await this.stopListening();
-        await this.store.closeAccess();
+        await this.store.closeAccessEvenIfNotKept();
       }
     } finally {
       this.publish();

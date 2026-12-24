@@ -28,8 +28,7 @@ export interface MachineLink {
 const NUMBERS_PER_RESTORE = 1_000;
 
 async function settleRestores(db: LoomDatabase, restores: number): Promise<void> {
-  const settled = await db.selectFrom('settings').select('value').where('key', '=', RESTORES_KEY).executeTakeFirst();
-  if (restores === Number(settled?.value ?? 0)) return;
+  if (restores === ((await keptSetting<number>(db, RESTORES_KEY)) ?? 0)) return;
   await db.transaction().execute(async (trx) => {
     await trx.deleteFrom('machine_links').where('address', 'is', null).execute();
     await trx.updateTable('machine_links').set({ reaches_this: 0 }).execute();
@@ -43,8 +42,12 @@ async function settleRestores(db: LoomDatabase, restores: number): Promise<void>
 }
 
 async function accessIn(db: LoomDatabase): Promise<Access> {
-  const kept = await db.selectFrom('settings').select('value').where('key', '=', ACCESS_KEY).executeTakeFirst();
-  return kept ? (JSON.parse(kept.value) as Access) : { on: false };
+  return (await keptSetting<Access>(db, ACCESS_KEY)) ?? { on: false };
+}
+
+async function keptSetting<T>(db: LoomDatabase, key: string): Promise<T | undefined> {
+  const kept = await db.selectFrom('settings').select('value').where('key', '=', key).executeTakeFirst();
+  return kept && (JSON.parse(kept.value) as T);
 }
 
 async function keepSetting(db: LoomDatabase, key: string, kept: unknown): Promise<void> {
@@ -79,7 +82,7 @@ export class LinkStore {
     this.kept = access;
   }
 
-  async closeAccess(): Promise<void> {
+  async closeAccessEvenIfNotKept(): Promise<void> {
     this.kept = { ...this.kept, on: false };
     await this.keepAccess({ on: false });
   }
